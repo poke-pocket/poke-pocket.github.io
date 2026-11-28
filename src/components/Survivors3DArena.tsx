@@ -14,7 +14,6 @@ import { GEO_UNITS_PER_KM, geoToWorld, getActiveGeoTerrainOrigin, getProjectedGe
 import { getCompiledInterCityNetwork } from '../utils/interCityHighwayGraph';
 import { clearWorldCheckpoint, loadWorldCheckpoint, saveWorldCheckpoint, setActiveCareSessionFlag, wasActiveCareSessionOpen } from '../utils/worldCheckpoint';
 import { createInterCityHighwayStreamer3D } from '../world3d/interCityHighway3D';
-import { createRealOsmBuildingStreamer3D, type ProtectedOsmAreas3D } from '../world3d/realOsmBuildings3D';
 import { createWeatherVisuals3D } from '../world3d/weatherVisuals3D';
 import { DEFAULT_WORLD_TOUR_STATE, WORLD_CITIES, getDefaultHomeByLanguage, type WorldCityDef } from '../data/worldTour';
 import { type WorldLaunchPayload } from './WorldMapOverlay';
@@ -2050,7 +2049,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     scene.add(townsGroup);
     const activeGeoNow = getActiveGeoTerrainOrigin();
     let geoHighwayStreamer: ReturnType<typeof createInterCityHighwayStreamer3D> | null = null;
-    let realOsmBuildingStreamer: ReturnType<typeof createRealOsmBuildingStreamer3D> | null = null;
     if (!activeGeoNow) {
       const roadNetGroup = buildInterTownRoadNetwork3D(
         (x, z) => getTerrainHeight3D(x, z),
@@ -2083,24 +2081,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       mountedGeoCityIds.add(activeGeoNow.startCityId ?? 'shanghai');
     }
     const activeTownLayoutSpecs = [...townSpecs];
-    let cachedProtectedOsmAreas: ProtectedOsmAreas3D | null = null;
-    const invalidateProtectedOsmAreas = () => {
-      cachedProtectedOsmAreas = null;
-    };
-    const getProtectedOsmAreas = (): ProtectedOsmAreas3D => {
-      if (cachedProtectedOsmAreas) return cachedProtectedOsmAreas;
-      const lots: ProtectedOsmAreas3D['lots'] = [];
-      const parks: ProtectedOsmAreas3D['parks'] = [];
-      const centers: ProtectedOsmAreas3D['centers'] = [];
-      for (const spec of activeTownLayoutSpecs) {
-        const lay = generateTownLayout(spec);
-        lots.push(...lay.lots);
-        parks.push(...lay.parks);
-        centers.push({ x: spec.x, z: spec.z });
-      }
-      cachedProtectedOsmAreas = { lots, parks, centers };
-      return cachedProtectedOsmAreas;
-    };
     // Register active city streets & rails BEFORE building 3D meshes so terrain roadbeds grade 100% flat!
     registerActiveTownRoadLayouts3D(activeTownLayoutSpecs);
     let urbanSyncX=Infinity,urbanSyncZ=Infinity;
@@ -2108,13 +2088,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     syncUrbanAt(0,0,true);
     if (geoHighwayStreamer) {
       geoHighwayStreamer.updateAround(0, 0, true);
-    }
-    if (activeGeoNow) {
-      realOsmBuildingStreamer = createRealOsmBuildingStreamer3D({
-        scene,
-        getProtectedAreas: getProtectedOsmAreas,
-      });
-      realOsmBuildingStreamer.updateAround(0, 0, true);
     }
     const proceduralTowns: ProceduralTownInstance[] = townSpecs.map((spec) => {
       const t = buildProceduralTown3D(
@@ -2624,7 +2597,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     updateWorldAround(startPx, startPz);
     const unregisterRenderedTerrain=setRenderedTerrainSampler(createRenderedTerrainSampler(terrainPosAttr,terrainMesh));
     geoHighwayStreamer?.updateAround(startPx, startPz, true);
-    realOsmBuildingStreamer?.updateAround(startPx, startPz, true);
 
     // When real-Earth NASA/SRTM DEM elevation tiles finish streaming, rebuild coast-clipped coastal city AT MOST ONCE (and never tear down all flora meshes!)
     const startCityClean = activeGeoNow?.startCityId ?? 'shanghai';
@@ -2706,8 +2678,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       if (curSim) {
         updateWorldAround(curSim.px, curSim.pz);
         geoHighwayStreamer?.updateAround(curSim.px, curSim.pz, true);
-        invalidateProtectedOsmAreas();
-        realOsmBuildingStreamer?.updateAround(curSim.px, curSim.pz, true);
         const newFloor = getWalkableSurfaceHeight3D(curSim.px, curSim.pz, curSim.py);
         curSim.py = Math.max(WATER_LEVEL_3D - 0.15, newFloor);
         curSim.followers.forEach((f) => {
@@ -2716,8 +2686,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       } else {
         updateWorldAround(0, 0);
         geoHighwayStreamer?.updateAround(0, 0, true);
-        invalidateProtectedOsmAreas();
-        realOsmBuildingStreamer?.updateAround(0, 0, true);
       }
     }, { localOnly: true });
     syncSafeZones3D(0, 0);
@@ -2766,7 +2734,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       chunkState.z = 999999;
       updateWorldAround(destX, destZ);
       geoHighwayStreamer?.updateAround(destX, destZ, true);
-      realOsmBuildingStreamer?.updateAround(destX, destZ, true);
       const gy = Math.max(WATER_LEVEL_3D + 0.18, getWalkableSurfaceHeight3D(destX, destZ));
       curSim.px = destX;
       curSim.pz = destZ;
@@ -2886,7 +2853,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       chunkState.z = 999999;
       updateWorldAround(destX, destZ);
       geoHighwayStreamer?.updateAround(destX, destZ, true);
-      realOsmBuildingStreamer?.updateAround(destX, destZ, true);
 
       curSim.px = destX;
       curSim.pz = destZ;
@@ -2958,7 +2924,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       chunkState.z = 999999;
       updateWorldAround(tx, tz);
       geoHighwayStreamer?.updateAround(tx, tz, true);
-      realOsmBuildingStreamer?.updateAround(tx, tz, true);
       const gy = Math.max(WATER_LEVEL_3D + 0.16, getWalkableSurfaceHeight3D(tx, tz));
       curSim.px = tx;
       curSim.pz = tz;
@@ -3018,7 +2983,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       chunkState.z = 999999;
       updateWorldAround(destX, destZ);
       geoHighwayStreamer?.updateAround(destX, destZ, true);
-      realOsmBuildingStreamer?.updateAround(destX, destZ, true);
       const gy = Math.max(WATER_LEVEL_3D + 0.16, getWalkableSurfaceHeight3D(destX, destZ));
       curSim.px = destX;
       curSim.pz = destZ;
@@ -3771,7 +3735,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           syncFloraBillboards(camYawNow, camPitchNow, windClock);
           if (geoHighwayStreamer) {
             geoHighwayStreamer.updateAround(sim.px, sim.pz);
-            realOsmBuildingStreamer?.updateAround(sim.px, sim.pz);
             // Lazily mount neighboring real-world 3D cities when walking overland along an inter-city highway!
             if (Math.floor(sim.elapsed * 2) > Math.floor((sim.elapsed - dt) * 2)) {
               for (const gc of getProjectedGeoCities()) {
@@ -3816,8 +3779,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
                   townsGroup.add(neighborTown.group);
                   chunkState.x = 999999; // Refresh local terrain chunk normals & roadbed grading
                   geoHighwayStreamer.updateAround(sim.px, sim.pz, true);
-                  invalidateProtectedOsmAreas();
-                  realOsmBuildingStreamer?.updateAround(sim.px, sim.pz, true);
                   syncUpperFloors();
                   syncAutoNavTargets();
                 }
@@ -3956,7 +3917,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       unsubGeoDem();
       weatherVisuals3D.dispose();
       geoHighwayStreamer?.dispose();
-      realOsmBuildingStreamer?.dispose();
       setWalkableBuildingFloorZones3D([]);
       unregisterRenderedTerrain();
       unregisterRoadTerrainGrid();

@@ -186,12 +186,23 @@ export function geoToWorld(lat: number, lng: number, origin = activeOrigin): { x
   return { x, z };
 }
 
+let cachedMercLat = Number.NaN;
+let cachedMercYNorm = 0;
+
 function latLngToTileFrac(lat: number, lng: number, z: number): { fx: number; fy: number } {
   const n = 1 << z;
-  const clampedLat = Math.max(-85.0511, Math.min(85.0511, lat));
-  const rad = (clampedLat * Math.PI) / 180;
+  let yNorm: number;
+  if (lat === cachedMercLat) {
+    yNorm = cachedMercYNorm;
+  } else {
+    const clampedLat = Math.max(-85.0511, Math.min(85.0511, lat));
+    const rad = (clampedLat * Math.PI) / 180;
+    yNorm = (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) * 0.5;
+    cachedMercLat = lat;
+    cachedMercYNorm = yNorm;
+  }
   const fx = ((lng + 180) / 360) * n;
-  const fy = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n;
+  const fy = yNorm * n;
   return { fx, fy };
 }
 

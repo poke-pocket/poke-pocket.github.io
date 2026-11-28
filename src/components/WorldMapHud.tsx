@@ -28,7 +28,6 @@ import {
   WORLD_TOWNS_3D,
 } from '../data/survivorsTactics';
 import { generateTownLayout, hashCitySeed } from '../utils/townStreetGen';
-import { getRealBuildingsVersion, queryRealBuildingsInBounds, subscribeRealBuildingsLoaded } from '../utils/realBuildingsMvt';
 import { drawWorldMapAnomaliesGeo } from '../utils/worldMapAnomalies';
 import { HIGHWAY_ROAD_WIDTH_3D, getCompiledInterCityNetwork } from '../utils/interCityHighwayGraph';
 import { SHANGHAI_DISTRICT_LABELS } from '../data/shanghaiMasterplan';
@@ -289,7 +288,7 @@ function paintRealWorldMapTiles(
 
   // Safety cap so extreme pan never floods tile requests (fall back cleanly to pixel topography instead of blanking out!)
   const totalTiles = (txMax - txMin + 1) * (tyMax - tyMin + 1);
-  if (totalTiles > 42 || totalTiles <= 0) return false;
+  if (totalTiles > 72 || totalTiles <= 0) return false;
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;
@@ -380,7 +379,6 @@ function paintRoadsAndTownsOnMap(
   unitsPerPx: number,
   detailed: boolean,
   skipPixelRoadOverlay = false,
-  viewCenter?: { cx: number; cz: number },
 ) {
   const activeGeo = getActiveGeoTerrainOrigin();
   const kmScale = GEO_UNITS_PER_KM / 20;
@@ -640,111 +638,6 @@ function paintRoadsAndTownsOnMap(
           }
           ctx.stroke();
           ctx.setLineDash([]);
-        }
-      }
-    }
-
-    // 1.5. REAL-WORLD OPENSTREETMAP / OPENFREEMAP Z14 BUILDING FOOTPRINTS & REAL HEIGHTS!
-    // Streams authentic individual city blocks, residential compounds & skyscrapers (e.g. Shenzhen Ping An 600m,
-    // Shanghai Tower 632m, HK IFC 416m, Tokyo Marunouchi) directly underneath procedural roads & civic markers.
-    if (viewCenter && unitsPerPx < 3.6) {
-      const cw = ctx.canvas.width;
-      const ch = ctx.canvas.height;
-      const halfWx = cw * 0.5 * unitsPerPx;
-      const halfWz = ch * 0.5 * unitsPerPx;
-      const geoNW = worldToGeo(viewCenter.cx - halfWx, viewCenter.cz - halfWz, activeGeo);
-      const geoSE = worldToGeo(viewCenter.cx + halfWx, viewCenter.cz + halfWz, activeGeo);
-      if (geoNW && geoSE) {
-        const minLat = Math.min(geoNW.lat, geoSE.lat);
-        const maxLat = Math.max(geoNW.lat, geoSE.lat);
-        const minLng = Math.min(geoNW.lng, geoSE.lng);
-        const maxLng = Math.max(geoNW.lng, geoSE.lng);
-        const osmBuildings = queryRealBuildingsInBounds(minLat, maxLat, minLng, maxLng, true);
-
-        if (osmBuildings.length > 0) {
-          type ScreenPoly = { pts: [number, number][]; heightM: number; tier: 0 | 1 | 2 | 3 };
-          const buckets: [ScreenPoly[], ScreenPoly[], ScreenPoly[], ScreenPoly[]] = [[], [], [], []];
-          const tallShadows: ScreenPoly[] = [];
-          const drawShadow = detailed && unitsPerPx < 2.2;
-          const drawStroke = detailed && unitsPerPx < 2.4;
-
-          for (let bi = 0; bi < osmBuildings.length; bi++) {
-            const b = osmBuildings[bi];
-            const cW = geoToWorld(b.centerLat, b.centerLng, activeGeo);
-            if (!cW) continue;
-            const cS = toScreen(cW.x, cW.z);
-            if (cS.sx < -40 || cS.sx > cw + 40 || cS.sy < -40 || cS.sy > ch + 40) continue;
-
-            const pts: [number, number][] = [];
-            for (let i = 0; i < b.ring.length; i++) {
-              const w = geoToWorld(b.ring[i][0], b.ring[i][1], activeGeo);
-              if (!w) continue;
-              const s = toScreen(w.x, w.z);
-              pts.push([s.sx, s.sy]);
-            }
-            if (pts.length < 3) continue;
-
-            const tier: 0 | 1 | 2 | 3 =
-              b.heightM >= 160 ? 3 : b.heightM >= 55 ? 2 : b.heightM >= 20 ? 1 : 0;
-            const poly: ScreenPoly = { pts, heightM: b.heightM, tier };
-            buckets[tier].push(poly);
-            if (drawShadow && b.heightM >= 18) tallShadows.push(poly);
-          }
-
-          // Batched 2.5D height-proportional drop shadows (1 canvas draw call!)
-          if (tallShadows.length > 0) {
-            ctx.fillStyle = 'rgba(28, 34, 48, 0.24)';
-            ctx.beginPath();
-            for (let i = 0; i < tallShadows.length; i++) {
-              const p = tallShadows[i];
-              const off = Math.min(4.8, Math.max(1.1, p.heightM * 0.016));
-              ctx.moveTo(p.pts[0][0] + off, p.pts[0][1] + off);
-              for (let k = 1; k < p.pts.length; k++) {
-                ctx.lineTo(p.pts[k][0] + off, p.pts[k][1] + off);
-              }
-              ctx.closePath();
-            }
-            ctx.fill();
-          }
-
-          // Batched architectural roof fills by real OSM height tier (4 draw calls total!)
-          const tierColors = [
-            'rgba(206, 174, 144, 0.88)', // Low-rise neighborhood / courtyard blocks (<20m)
-            'rgba(196, 142, 114, 0.90)', // Mid-rise residential / commercial (20-55m)
-            'rgba(104, 166, 214, 0.92)', // High-rise office / apartment towers (55-160m)
-            'rgba(56, 182, 246, 0.96)',  // Iconic supertall landmarks (160m-632m!)
-          ] as const;
-
-          for (let t = 0; t < 4; t++) {
-            const list = buckets[t];
-            if (list.length === 0) continue;
-            ctx.fillStyle = tierColors[t];
-            ctx.beginPath();
-            for (let i = 0; i < list.length; i++) {
-              const pts = list[i].pts;
-              ctx.moveTo(pts[0][0], pts[0][1]);
-              for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
-              ctx.closePath();
-            }
-            ctx.fill();
-          }
-
-          // Batched crisp footprint outlines when zoomed to district/street level (1 draw call!)
-          if (drawStroke) {
-            ctx.strokeStyle = 'rgba(48, 42, 38, 0.48)';
-            ctx.lineWidth = unitsPerPx < 1.0 ? 0.85 : 0.55;
-            ctx.beginPath();
-            for (let t = 0; t < 4; t++) {
-              const list = buckets[t];
-              for (let i = 0; i < list.length; i++) {
-                const pts = list[i].pts;
-                ctx.moveTo(pts[0][0], pts[0][1]);
-                for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
-                ctx.closePath();
-              }
-            }
-            ctx.stroke();
-          }
         }
       }
     }
@@ -1447,6 +1340,21 @@ function getTopoRasterSurface(cols: number, rows: number): {
   };
 }
 
+/** Reusable scratch buffers for zero-GC topographic rasterization */
+let topoElevScratch = new Float32Array(0);
+let topoValidScratch = new Uint8Array(0);
+let topoLatScratch = new Float32Array(0);
+let topoLngScratch = new Float32Array(0);
+
+function ensureTopoScratch(len: number) {
+  if (topoElevScratch.length < len) {
+    topoElevScratch = new Float32Array(len);
+    topoValidScratch = new Uint8Array(len);
+    topoLatScratch = new Float32Array(len);
+    topoLngScratch = new Float32Array(len);
+  }
+}
+
 /** Sample a crisp 1:1 isotropic pixel-shaded topographic heightmap tile (ImageData Uint32 + viewport-culled hydrography!) */
 function paintTopographicMap(
   ctx: CanvasRenderingContext2D,
@@ -1483,10 +1391,19 @@ function paintTopographicMap(
   if (activeGeo) {
     const padCols = cols + 2;
     const padRows = rows + 2;
-    const elevGrid = new Float32Array(padCols * padRows);
-    const validGrid = new Uint8Array(padCols * padRows);
-    const latGrid = new Float32Array(padCols * padRows);
-    const lngGrid = new Float32Array(padCols * padRows);
+    ensureTopoScratch(padCols * padRows);
+    const elevGrid = topoElevScratch;
+    const validGrid = topoValidScratch;
+    const latGrid = topoLatScratch;
+    const lngGrid = topoLngScratch;
+
+    const kmPerDegLng = Math.max(12, 111.32 * Math.cos((activeGeo.originLat * Math.PI) / 180));
+    const invLatScale = 1 / (activeGeo.unitsPerKm * 111.32);
+    const invLngScale = 1 / (activeGeo.unitsPerKm * kmPerDegLng);
+    const originLat = activeGeo.originLat;
+    const originLng = activeGeo.originLng;
+    const stepWorld = stepPx * unitsPerPx;
+    const startWx = centerX + (-stepPx - halfW) * unitsPerPx;
 
     let vMinLat = 90;
     let vMaxLat = -90;
@@ -1496,25 +1413,29 @@ function paintTopographicMap(
     for (let gy = 0; gy < padRows; gy++) {
       const py = (gy - 1) * stepPx;
       const wz = centerZ + (py - halfH) * unitsPerPx;
+      const gLat = originLat - wz * invLatScale;
+      const latValid = gLat <= 85.05 && gLat >= -85.05;
       const rowOff = gy * padCols;
-      for (let gx = 0; gx < padCols; gx++) {
-        const px = (gx - 1) * stepPx;
-        const wx = centerX + (px - halfW) * unitsPerPx;
-        const idx = rowOff + gx;
-        const geo = worldToGeo(wx, wz, activeGeo);
-        if (!geo || geo.lat > 85.05 || geo.lat < -85.05) {
+      if (!latValid) {
+        for (let gx = 0; gx < padCols; gx++) {
+          const idx = rowOff + gx;
           validGrid[idx] = 0;
           elevGrid[idx] = -10;
-        } else {
-          validGrid[idx] = 1;
-          latGrid[idx] = geo.lat;
-          lngGrid[idx] = geo.lng;
-          if (geo.lat < vMinLat) vMinLat = geo.lat;
-          if (geo.lat > vMaxLat) vMaxLat = geo.lat;
-          if (geo.lng < vMinLng) vMinLng = geo.lng;
-          if (geo.lng > vMaxLng) vMaxLng = geo.lng;
-          elevGrid[idx] = sampleFilteredGeoElevationMeters(geo.lat, geo.lng, demRes);
         }
+        continue;
+      }
+      if (gLat < vMinLat) vMinLat = gLat;
+      if (gLat > vMaxLat) vMaxLat = gLat;
+      for (let gx = 0; gx < padCols; gx++) {
+        const wx = startWx + gx * stepWorld;
+        const gLng = originLng + wx * invLngScale;
+        const idx = rowOff + gx;
+        validGrid[idx] = 1;
+        latGrid[idx] = gLat;
+        lngGrid[idx] = gLng;
+        if (gLng < vMinLng) vMinLng = gLng;
+        if (gLng > vMaxLng) vMaxLng = gLng;
+        elevGrid[idx] = sampleFilteredGeoElevationMeters(gLat, gLng, demRes);
       }
     }
 
@@ -1659,12 +1580,7 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
   const [demTick, setDemTick] = useState(0);
 
   useEffect(() => {
-    const u1 = subscribeGeoDemLoaded(() => setDemTick((t) => t + 1));
-    const u2 = subscribeRealBuildingsLoaded(() => setDemTick((t) => t + 1));
-    return () => {
-      u1();
-      u2();
-    };
+    return subscribeGeoDemLoaded(() => setDemTick((t) => t + 1));
   }, []);
 
   useEffect(() => {
@@ -1688,7 +1604,7 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
     const cacheW = Math.round(W * cacheMult);
     const cacheH = Math.round(H * cacheMult);
     let cache = sharedMiniMapBgCache;
-    const dataVer = `${getGeoDemVersion()}_${getRealBuildingsVersion()}`;
+    const dataVer = `${getGeoDemVersion()}`;
     const needRebuild =
       !cache ||
       cache.biome !== biome ||
@@ -1710,7 +1626,7 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
           sy: ((wz - cz) / cacheSpan + 0.5) * cacheH,
         });
         paintTopographicMap(offCtx, cacheW, cacheH, cx, cz, cacheSpan, biome, 6);
-        paintRoadsAndTownsOnMap(offCtx, toCacheScreen, cacheSpan / Math.max(1, cacheW), false, false, { cx, cz });
+        paintRoadsAndTownsOnMap(offCtx, toCacheScreen, cacheSpan / Math.max(1, cacheW), false, false);
         cache = { canvas: offCanvas, cx, cz, span: cacheSpan, biome, dataVer };
         sharedMiniMapBgCache = cache;
       }
@@ -1865,8 +1781,10 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
     cx: number;
     cz: number;
     unitsPerPx: number;
-    w: number;
-    h: number;
+    cacheW: number;
+    cacheH: number;
+    viewW: number;
+    viewH: number;
     biome: BiomeId;
     dataVer: string;
     showLiveStreetTiles: boolean;
@@ -1912,10 +1830,8 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
 
   useEffect(() => {
     const unsub = subscribeGeoDemLoaded(() => setDemTick((t) => t + 1));
-    const unsubBldg = subscribeRealBuildingsLoaded(() => setDemTick((t) => t + 1));
     return () => {
       unsub();
-      unsubBldg();
       if (rafMoveRef.current !== null) window.cancelAnimationFrame(rafMoveRef.current);
       if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
       if (hudSyncTimerRef.current !== null) window.clearTimeout(hudSyncTimerRef.current);
@@ -2008,39 +1924,59 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
       setIconTick((t) => t + 1);
     };
 
-    const dataVer = `${getGeoDemVersion()}_${getRealBuildingsVersion()}`;
+    const dataVer = `${getGeoDemVersion()}`;
     let cache = bgCacheRef.current;
-    const canReuseTransformBlit =
-      Boolean(cache) &&
-      cache!.biome === biome &&
-      cache!.dataVer === dataVer &&
-      cache!.showLiveStreetTiles === showLiveStreetTiles &&
-      cache!.w === W &&
-      cache!.h === H &&
-      (interacting
-        ? // During active drag/wheel: reuse GPU-blitted static buffer up to ~1.7x zoom or ~38% pan drift (<0.3ms/frame!)
-          Math.abs(cx - cache!.cx) < W * unitsPerPx * 0.38 &&
-          Math.abs(cz - cache!.cz) < H * unitsPerPx * 0.38 &&
-          unitsPerPx / cache!.unitsPerPx > 0.55 &&
-          unitsPerPx / cache!.unitsPerPx < 1.85
-        : // When settled: exact match & crisp full-res required!
-          !cache!.coarse &&
-          Math.abs(cx - cache!.cx) < 1e-4 &&
-          Math.abs(cz - cache!.cz) < 1e-4 &&
-          Math.abs(unitsPerPx - cache!.unitsPerPx) < 1e-7);
+    let canReuseOverscanBlit = false;
+    if (
+      cache &&
+      cache.biome === biome &&
+      cache.dataVer === dataVer &&
+      cache.showLiveStreetTiles === showLiveStreetTiles &&
+      cache.viewW === W &&
+      cache.viewH === H
+    ) {
+      const scale = cache.unitsPerPx / unitsPerPx;
+      const drawW = cache.cacheW * scale;
+      const drawH = cache.cacheH * scale;
+      const drawX = (cache.cx - cx) / unitsPerPx + W * 0.5 - drawW * 0.5;
+      const drawY = (cache.cz - cz) / unitsPerPx + H * 0.5 - drawH * 0.5;
+      // STRICT INVARIANT: ONLY reuse overscan blit when 100% of the viewport [0..W, 0..H] is covered (ZERO unloaded blank edges EVER!)
+      const fullyCoversViewport =
+        drawX <= 0.5 &&
+        drawY <= 0.5 &&
+        drawX + drawW >= W - 0.5 &&
+        drawY + drawH >= H - 0.5;
 
-    if (!canReuseTransformBlit) {
+      if (interacting) {
+        canReuseOverscanBlit = fullyCoversViewport && scale >= 0.58 && scale <= 1.75;
+      } else {
+        canReuseOverscanBlit = !cache.coarse && fullyCoversViewport && Math.abs(scale - 1) < 1e-4;
+      }
+    }
+
+    if (!canReuseOverscanBlit) {
+      const overscan = showLiveStreetTiles ? 1.35 : 1.8;
+      const cacheW = Math.max(W, Math.round(W * overscan));
+      const cacheH = Math.max(H, Math.round(H * overscan));
       const offCanvas = cache?.canvas ?? document.createElement('canvas');
-      if (offCanvas.width !== W || offCanvas.height !== H) {
-        offCanvas.width = W;
-        offCanvas.height = H;
+      if (offCanvas.width !== cacheW || offCanvas.height !== cacheH) {
+        offCanvas.width = cacheW;
+        offCanvas.height = cacheH;
       }
       const offCtx = offCanvas.getContext('2d');
       if (offCtx) {
-        const stepPx = interacting ? 10 : 4;
-        paintTopographicMap(offCtx, W, H, cx, cz, spanMin, biome, stepPx);
+        const toCacheScreen = (wx: number, wz: number) => ({
+          sx: (wx - cx) / unitsPerPx + cacheW * 0.5,
+          sy: (wz - cz) / unitsPerPx + cacheH * 0.5,
+        });
+        const cacheSpanMin = unitsPerPx * Math.max(1, Math.min(cacheW, cacheH));
+        // Adaptive pixel step: settled keeps crisp stepPx=4 on handheld, active rebuild keeps ~24k cells (~2.5ms) with 40% preloaded margin on all 4 sides!
+        const stepPx = interacting
+          ? Math.max(4, Math.ceil(Math.sqrt((cacheW * cacheH) / 24000)))
+          : Math.max(4, Math.round(Math.sqrt((cacheW * cacheH) / 56000)));
+        paintTopographicMap(offCtx, cacheW, cacheH, cx, cz, cacheSpanMin, biome, stepPx);
         const hasRealMapTiles = showLiveStreetTiles
-          ? paintRealWorldMapTiles(offCtx, W, H, cx, cz, unitsPerPx, toScreen, onIconReady)
+          ? paintRealWorldMapTiles(offCtx, cacheW, cacheH, cx, cz, unitsPerPx, toCacheScreen, onIconReady)
           : false;
 
         if (!hasRealMapTiles) {
@@ -2051,47 +1987,47 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
 
           offCtx.strokeStyle = 'rgba(22, 20, 32, 0.14)';
           offCtx.lineWidth = 1;
-          const minWx = cx - (W / 2) * unitsPerPx;
-          const maxWx = cx + (W / 2) * unitsPerPx;
-          const minWz = cz - (H / 2) * unitsPerPx;
-          const maxWz = cz + (H / 2) * unitsPerPx;
+          const minWx = cx - (cacheW / 2) * unitsPerPx;
+          const maxWx = cx + (cacheW / 2) * unitsPerPx;
+          const minWz = cz - (cacheH / 2) * unitsPerPx;
+          const maxWz = cz + (cacheH / 2) * unitsPerPx;
           const startGx = Math.floor(minWx / gridWorldStep) * gridWorldStep;
           const startGz = Math.floor(minWz / gridWorldStep) * gridWorldStep;
-          const maxLinesX = Math.min(48, Math.ceil((maxWx - startGx) / gridWorldStep) + 1);
-          const maxLinesZ = Math.min(48, Math.ceil((maxWz - startGz) / gridWorldStep) + 1);
+          const maxLinesX = Math.min(72, Math.ceil((maxWx - startGx) / gridWorldStep) + 1);
+          const maxLinesZ = Math.min(72, Math.ceil((maxWz - startGz) / gridWorldStep) + 1);
 
           offCtx.beginPath();
           for (let i = 0; i < maxLinesX; i++) {
-            const sx = (startGx + i * gridWorldStep - cx) / unitsPerPx + W / 2;
+            const sx = (startGx + i * gridWorldStep - cx) / unitsPerPx + cacheW / 2;
             offCtx.moveTo(sx, 0);
-            offCtx.lineTo(sx, H);
+            offCtx.lineTo(sx, cacheH);
           }
           for (let i = 0; i < maxLinesZ; i++) {
-            const sy = (startGz + i * gridWorldStep - cz) / unitsPerPx + H / 2;
+            const sy = (startGz + i * gridWorldStep - cz) / unitsPerPx + cacheH / 2;
             offCtx.moveTo(0, sy);
-            offCtx.lineTo(W, sy);
+            offCtx.lineTo(cacheW, sy);
           }
           offCtx.stroke();
         }
 
-        // Skip heavy per-building strokes during active fast drag/zoom; render full crisp detail on settle!
-        paintRoadsAndTownsOnMap(offCtx, toScreen, unitsPerPx, !interacting, hasRealMapTiles, { cx, cz });
+        // Keep detailed=true so labels, route shields & roads NEVER pop out while dragging!
+        paintRoadsAndTownsOnMap(offCtx, toCacheScreen, unitsPerPx, true, hasRealMapTiles);
 
         if (geoOrigin && !hasRealMapTiles && unitsPerPx > 14) {
           const centerG = worldToGeo(cx, cz, geoOrigin);
           drawWorldMapAnomaliesGeo({
             ctx: offCtx,
-            stageW: W,
-            stageH: H,
+            stageW: cacheW,
+            stageH: cacheH,
             ts: performance.now(),
             centerLng: centerG?.lng ?? geoOrigin.originLng,
             unitsPerPx,
             screenToGeo: (sx, sy) =>
-              worldToGeo(cx + (sx - W * 0.5) * unitsPerPx, cz + (sy - H * 0.5) * unitsPerPx, geoOrigin),
+              worldToGeo(cx + (sx - cacheW * 0.5) * unitsPerPx, cz + (sy - cacheH * 0.5) * unitsPerPx, geoOrigin),
             geoToScreen: (lat, lng) => {
               const w = geoToWorld(lat, lng, geoOrigin);
               if (!w) return null;
-              const p = toScreen(w.x, w.z);
+              const p = toCacheScreen(w.x, w.z);
               return [p.sx, p.sy];
             },
           });
@@ -2102,8 +2038,10 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
           cx,
           cz,
           unitsPerPx,
-          w: W,
-          h: H,
+          cacheW,
+          cacheH,
+          viewW: W,
+          viewH: H,
           biome,
           dataVer,
           showLiveStreetTiles,
@@ -2113,13 +2051,11 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
       }
     }
 
-    // Blit cached static map layer via single GPU transform-drawImage (<0.3ms!)
+    // Blit preloaded 1.8x overscan static map layer via single GPU transform-drawImage (<0.3ms, 100% edge coverage!)
     if (cache) {
-      ctx.fillStyle = '#1864ab';
-      ctx.fillRect(0, 0, W, H);
       const scale = cache.unitsPerPx / unitsPerPx;
-      const drawW = cache.w * scale;
-      const drawH = cache.h * scale;
+      const drawW = cache.cacheW * scale;
+      const drawH = cache.cacheH * scale;
       const drawX = (cache.cx - cx) / unitsPerPx + W * 0.5 - drawW * 0.5;
       const drawY = (cache.cz - cz) / unitsPerPx + H * 0.5 - drawH * 0.5;
       ctx.imageSmoothingEnabled = false;
@@ -2556,6 +2492,10 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
               pinchRef.current = null;
             }
             dragRef.current.active = false;
+            if (settleTimerRef.current !== null) {
+              window.clearTimeout(settleTimerRef.current);
+              settleTimerRef.current = null;
+            }
             isInteractingRef.current = false;
             setIsInteracting(false);
             setZoom(zoomRef.current);
@@ -2567,6 +2507,10 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
             if (pointersRef.current.size < 2) pinchRef.current = null;
             if (pointersRef.current.size === 0) {
               dragRef.current.active = false;
+              if (settleTimerRef.current !== null) {
+                window.clearTimeout(settleTimerRef.current);
+                settleTimerRef.current = null;
+              }
               isInteractingRef.current = false;
               setIsInteracting(false);
               drawMapFrameRef.current?.();
@@ -2877,8 +2821,13 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
                           style={{ flex: 1, minWidth: 0 }}
                           onClick={() => {
                             sound.play('cursor');
-                            setPan({ x: item.x - snapshot.px, z: item.z - snapshot.pz });
-                            setZoom(Math.max(zoom, 1.35));
+                            const nextPan = { x: item.x - snapshot.px, z: item.z - snapshot.pz };
+                            const nextZoom = Math.max(zoomRef.current, 1.35);
+                            panRef.current = nextPan;
+                            zoomRef.current = nextZoom;
+                            isInteractingRef.current = false;
+                            setPan(nextPan);
+                            setZoom(nextZoom);
                             setDrawerOpen(false);
                           }}
                           title={`${item.subLabel}（点击在地图上预览位置）`}
@@ -2986,7 +2935,11 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
                             style={{ flex: 1, minWidth: 0 }}
                             onClick={() => {
                               sound.play('confirm');
-                              setPan({ x: gc.x - snapshot.px, z: gc.z - snapshot.pz });
+                              const nextPan = { x: gc.x - snapshot.px, z: gc.z - snapshot.pz };
+                              panRef.current = nextPan;
+                              zoomRef.current = 0.05;
+                              isInteractingRef.current = false;
+                              setPan(nextPan);
                               setZoom(0.05);
                               setDrawerOpen(false);
                             }}
