@@ -86,8 +86,9 @@ import {
 } from './data/metaProgression';
 import { sound, type SfxKind } from './utils/sound';
 import {
-  SAVE_SLOT_IDS,
+  formatSlotCode,
   getDefaultSlotLabel,
+  getSlotIndex,
   loadSlotSaveOrInitial,
   persistSlotSave,
   readSlotRecord,
@@ -125,11 +126,7 @@ export function App() {
   const [conflictReason, setConflictReason] = useState<'already_open' | 'taken_over' | 'external_conflict'>('already_open');
   const [conflictBusy, setConflictBusy] = useState(false);
   const [conflictError, setConflictError] = useState<string | null>(null);
-  const [slotLocks, setSlotLocks] = useState<SlotLockMap>(() => ({
-    slot_1: { slotId: 'slot_1', owner: 'free', lease: null },
-    slot_2: { slotId: 'slot_2', owner: 'free', lease: null },
-    slot_3: { slotId: 'slot_3', owner: 'free', lease: null },
-  }));
+  const [slotLocks, setSlotLocks] = useState<SlotLockMap>(() => ({}));
   const lockCtrlRef = useRef<SaveSlotLockController | null>(null);
 
   const [save, setSave] = useState<GameSave>(() => {
@@ -1646,8 +1643,7 @@ export function App() {
         setManagerOpen(false);
         setLcdMode('home');
       }
-      const slotIdx = SAVE_SLOT_IDS.indexOf(targetSlotId) + 1;
-      showSpeech(`已切换至卡带槽 0${slotIdx}！`);
+      showSpeech(`已切换至 ${formatSlotCode(targetSlotId)}！`);
       return { ok: true };
     },
     [showSpeech],
@@ -1679,8 +1675,8 @@ export function App() {
       }
 
       const now = Date.now();
-      const targetIdx = SAVE_SLOT_IDS.indexOf(targetSlotId) + 1;
-      const cloneLabel = `${sourceRec.label}·分身0${targetIdx}`.slice(0, 24);
+      const targetIdx = getSlotIndex(targetSlotId);
+      const cloneLabel = `${sourceRec.label}·分身${String(targetIdx).padStart(2, '0')}`.slice(0, 24);
       const saved = saveCurrentToSlot(
         targetSlotId,
         sourceRec.bundle.save,
@@ -1713,7 +1709,7 @@ export function App() {
       setConflictBusy(false);
       setConflictError(null);
       setWorldSessionKey((k) => k + 1);
-      showSpeech(`已复制并切换至卡带槽 0${targetIdx}，与原窗口完全独立！`);
+      showSpeech(`已复制并切换至 ${formatSlotCode(targetSlotId)}，与原窗口完全独立！`);
     },
     [handleSwitchSlot, showSpeech],
   );

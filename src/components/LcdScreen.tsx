@@ -1156,7 +1156,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
               title="查看全球宝可梦中心历期日报"
             >
               <span className="menu-news-badge">NEWS</span>
-              <PixelItemImg src="/sprites/items/poke-radar.png" size={18} />
+              <PixelItemImg src="/sprites/items/poke-newspaper.png" size={20} />
               <div className="menu-news-copy">
                 <strong>宝可梦中心新闻</strong>
                 <small>
@@ -1175,7 +1175,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   className="lcd-menu-tile"
                   onClick={() => navigateWithHistory('party')}
                 >
-                  <PixelItemImg src="/sprites/items/poke-ball.png" size={28} />
+                  <PixelItemImg src="/sprites/items/ball-box.png" size={28} />
                   <strong>精灵球盒</strong>
                   <small>
                     {save.pets.filter((p) => !isDevVirtualPetId(p.id)).length}/{MAX_PET_SLOTS} 只
@@ -1186,7 +1186,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   className="lcd-menu-tile"
                   onClick={() => navigateWithHistory('squad')}
                 >
-                  <PixelItemImg src="/sprites/items/ultra-ball.png" size={28} />
+                  <PixelItemImg src="/sprites/items/party-belt.png" size={28} />
                   <strong>队伍管理</strong>
                   <small>调整出战阵容</small>
                 </button>
@@ -1230,7 +1230,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   className="lcd-menu-tile"
                   onClick={() => navigateWithHistory('diary')}
                 >
-                  <PixelItemImg src="/sprites/items/vs-seeker.png" size={28} />
+                  <PixelItemImg src="/sprites/items/adventure-diary.png" size={28} />
                   <strong>冒险日记</strong>
                   <small>成长记录</small>
                 </button>
@@ -1239,7 +1239,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   className="lcd-menu-tile"
                   onClick={() => navigateWithHistory('saves')}
                 >
-                  <PixelItemImg src="/sprites/items/poke-radar.png" size={28} />
+                  <PixelItemImg src="/sprites/items/save-cartridge.png" size={28} />
                   <strong>存档管理</strong>
                   <small>多槽位 / 导入导出</small>
                 </button>
@@ -1248,7 +1248,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   className="lcd-menu-tile"
                   onClick={() => navigateWithHistory('settings')}
                 >
-                  <PixelItemImg src="/sprites/items/exp-share.png" size={28} />
+                  <PixelItemImg src="/sprites/items/settings-gear.png" size={28} />
                   <strong>系统设置</strong>
                   <small>音频 / 画面 / 存档</small>
                 </button>

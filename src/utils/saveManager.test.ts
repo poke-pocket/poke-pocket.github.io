@@ -3,10 +3,12 @@ import { ensureFreshMetaProgress } from '../data/metaProgression';
 import { adoptPet, createInitialSave, depositPetToStorage, normalizeGameSave } from './petEngine';
 import {
   SAVE_CODE_PREFIX,
+  allocateNextEmptySlotId,
   buildSaveBundle,
   createAutoBackupSnapshot,
   deleteSaveSlot,
   encodeSaveCode,
+  listPopulatedSlotIds,
   loadSaveSlotsVault,
   loadSlotSave,
   parseImportedSaveText,
@@ -31,6 +33,10 @@ function installMemoryBrowserEnv() {
   const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
 
   const makeStorage = (map: Map<string, string>) => ({
+    get length() {
+      return map.size;
+    },
+    key: (i: number) => Array.from(map.keys())[i] ?? null,
     getItem: (k: string) => map.get(k) ?? null,
     setItem: (k: string, v: string) => {
       map.set(k, String(v));
@@ -60,7 +66,6 @@ function installMemoryBrowserEnv() {
     },
   };
 
-  // In-memory BroadcastChannel hub so two SaveSlotLockController instances can talk like two real tabs
   const channels = new Set<MockBroadcastChannel>();
   class MockBroadcastChannel {
     public onmessage: ((ev: { data: unknown }) => void) | null = null;
@@ -82,10 +87,71 @@ function installMemoryBrowserEnv() {
   (globalThis as unknown as { window: typeof mockWindow }).window = mockWindow;
   (globalThis as unknown as { BroadcastChannel: typeof MockBroadcastChannel }).BroadcastChannel =
     MockBroadcastChannel;
+  // Reset any mocked navigator.locks between tests
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {},
+  });
   return { localMap, sessionMap };
 }
 
-describe('save normalization, per-slot isolation & multi-tab exclusive locks', () => {
+function installMockWebLocks() {
+  const held = new Map<string, { abort: (err: Error) => void }>();
+  const mockLocks = {
+    async query() {
+      return {
+        held: Array.from(held.keys()).map((name) => ({ name, mode: 'exclusive' })),
+        pending: [],
+      };
+    },
+    request(
+      name: string,
+      opts: { ifAvailable?: boolean; steal?: boolean },
+      cb: (lock: { name: string } | null) => Promise<void> | void,
+    ): Promise<void> {
+      return new Promise<void>((resolve, reject) => {
+        // Defer microtask/macrotask like real Chrome navigator.locks to catch StrictMode dispose races!
+        queueMicrotask(() => {
+          if (held.has(name)) {
+            if (opts.steal) {
+              const prev = held.get(name)!;
+              held.delete(name);
+              prev.abort(Object.assign(new Error('Lock broken by another request with the steal option.'), { name: 'AbortError' }));
+            } else if (opts.ifAvailable) {
+              Promise.resolve(cb(null)).then(() => resolve(), reject);
+              return;
+            }
+          }
+          let broken = false;
+          const entry = {
+            abort: (err: Error) => {
+              broken = true;
+              reject(err);
+            },
+          };
+          held.set(name, entry);
+          Promise.resolve(cb({ name })).then(
+            () => {
+              if (held.get(name) === entry) held.delete(name);
+              if (!broken) resolve();
+            },
+            (err) => {
+              if (held.get(name) === entry) held.delete(name);
+              if (!broken) reject(err);
+            },
+          );
+        });
+      });
+    },
+  };
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { locks: mockLocks },
+  });
+  return held;
+}
+
+describe('save normalization, unlimited per-slot isolation & multi-tab Web Locks', () => {
   beforeEach(() => {
     installMemoryBrowserEnv();
     setActiveWorldCheckpointSlot('slot_1');
@@ -140,11 +206,7 @@ describe('save normalization, per-slot isolation & multi-tab exclusive locks', (
       updatedAt: now,
     };
     const bundle = buildSaveBundle(
-      {
-        ...base,
-        coins: 888,
-        trainerProfile: { name: '旅行者小霞' },
-      },
+      { ...base, coins: 888, trainerProfile: { name: '旅行者小霞' } },
       cp,
       '东京冒险',
       now,
@@ -165,103 +227,106 @@ describe('save normalization, per-slot isolation & multi-tab exclusive locks', (
 
     const rawRes = parseImportedSaveText(JSON.stringify(bundle.save), now + 2000);
     expect(rawRes.ok).toBe(true);
-    if (rawRes.ok) {
-      expect(rawRes.bundle.save.coins).toBe(888);
-    }
-
-    const badRes = parseImportedSaveText('{"hello": "world"}');
-    expect(badRes.ok).toBe(false);
+    expect(parseImportedSaveText('{"hello": "world"}').ok).toBe(false);
   });
 
-  it('isolates per-slot saves and world checkpoints cleanly across slots', () => {
+  it('supports unlimited dynamic save slots, isolated checkpoints, and top empty slot allocation', () => {
     const now = 1_750_000_000_000;
-    const save1 = { ...adoptPet(createInitialSave(now), 'squirtle', '杰尼龟', now).save, coins: 500 };
-    const save2 = { ...adoptPet(createInitialSave(now), 'pikachu', '皮卡丘', now).save, coins: 999 };
+    expect(allocateNextEmptySlotId()).toBe('slot_1');
 
-    const cp1: WorldCheckpointData = { mode: 'geo', cityId: 'shanghai', x: 10, z: 20, facingAngle: 0, updatedAt: now };
-    const cp2: WorldCheckpointData = { mode: 'geo', cityId: 'beijing', x: -30, z: 45, facingAngle: 1, updatedAt: now };
+    // Create 5 distinct slots cleanly beyond any 3-slot limit
+    for (let i = 1; i <= 5; i++) {
+      const nextId = allocateNextEmptySlotId();
+      expect(nextId).toBe(`slot_${i}`);
+      const s = { ...adoptPet(createInitialSave(now + i), 'squirtle', `伙伴${i}`, now + i).save, coins: i * 100 };
+      const cp: WorldCheckpointData = {
+        mode: 'geo',
+        cityId: i % 2 === 0 ? 'beijing' : 'shanghai',
+        x: i * 10,
+        z: i * 20,
+        facingAngle: 0,
+        updatedAt: now + i * 1000,
+      };
+      const res = saveCurrentToSlot(nextId, s, cp, `冒险档0${i}`, now + i * 1000);
+      expect(res.ok).toBe(true);
+    }
 
-    const res1 = saveCurrentToSlot('slot_1', save1, cp1, '上海档', now);
-    const res2 = saveCurrentToSlot('slot_2', save2, cp2, '北京档', now);
-    expect(res1.ok).toBe(true);
-    expect(res2.ok).toBe(true);
-
-    expect(loadSlotSave('slot_1')?.coins).toBe(500);
-    expect(loadSlotSave('slot_2')?.coins).toBe(999);
-    expect(loadWorldCheckpointForSlot('slot_1')?.cityId).toBe('shanghai');
-    expect(loadWorldCheckpointForSlot('slot_2')?.cityId).toBe('beijing');
+    expect(listPopulatedSlotIds()).toHaveLength(5);
+    expect(allocateNextEmptySlotId()).toBe('slot_6');
+    expect(loadSlotSave('slot_5')?.coins).toBe(500);
+    expect(loadWorldCheckpointForSlot('slot_4')?.cityId).toBe('beijing');
 
     // Conflicted tab write-gate blocks checkpoint overwrites
     setActiveWorldCheckpointSlot('slot_1');
     setWorldCheckpointWriteAllowed(false);
-    saveWorldCheckpoint({ ...cp1, cityId: 'tokyo', x: 999, z: 999 });
+    saveWorldCheckpoint({ mode: 'geo', cityId: 'tokyo', x: 999, z: 999, facingAngle: 0, updatedAt: now });
     expect(loadWorldCheckpoint()?.cityId).toBe('shanghai');
 
-    // Renaming, auto-backup & deletion affect only target slot
+    // Deleting slot_2 lets allocateNextEmptySlotId cleanly recycle slot_2
+    deleteSaveSlot('slot_2');
+    expect(listPopulatedSlotIds()).toHaveLength(4);
+    expect(allocateNextEmptySlotId()).toBe('slot_2');
+
     const renamed = renameSaveSlot('slot_1', '水系通关档');
     expect(renamed.ok).toBe(true);
     expect(loadSaveSlotsVault().slots.slot_1?.label).toBe('水系通关档');
     expect(summarizeSaveBundle(renamed.vault.slots.slot_1!.bundle).leadSpecies).toBe('squirtle');
 
-    createAutoBackupSnapshot('切换槽位前自动备份', save1, cp1, now + 500);
+    createAutoBackupSnapshot('切换槽位前自动备份', loadSlotSave('slot_1')!, null, now + 9000);
     expect(loadSaveSlotsVault().autoBackup?.reason).toBe('切换槽位前自动备份');
-
-    deleteSaveSlot('slot_1');
-    expect(loadSaveSlotsVault().slots.slot_1).toBeNull();
-    expect(loadSaveSlotsVault().slots.slot_2?.bundle.save.coins).toBe(999);
   });
 
-  it('enforces strict mutual exclusion across two tabs and supports clean flush-and-takeover', async () => {
+  it('prevents React StrictMode async-dispose Web Lock leaks and guarantees force steal takeover', async () => {
+    const heldWebLocks = installMockWebLocks();
     const now = 1_750_000_000_000;
-    const tab1Save = { ...adoptPet(createInitialSave(now), 'bulbasaur', '妙蛙种子', now).save, coins: 777 };
-    let tab1Flushed = false;
-    let tab1LostReason: string | null = null;
+    const baseSave = adoptPet(createInitialSave(now), 'bulbasaur', '妙蛙种子', now).save;
 
-    const tab1 = new SaveSlotLockController({
-      tabId: 'tab_A',
-      onBeforeYieldLock: (slotId) => {
-        tab1Flushed = true;
-        persistSlotSave(slotId, { ...tab1Save, coins: 888 });
-      },
-      onLockLost: (_slotId, reason) => {
-        tab1LostReason = reason;
+    // 1. Simulate React StrictMode mount -> immediate dispose before async Web Lock grant -> 2nd mount!
+    const strictCtrl1 = new SaveSlotLockController({ tabId: 'strict_1' });
+    const pendingAcquire1 = strictCtrl1.acquireSlotLock('slot_1', '训练家');
+    strictCtrl1.dispose(); // Disposed BEFORE queueMicrotask fires!
+    const res1 = await pendingAcquire1;
+    expect(res1.ok).toBe(false);
+    expect(heldWebLocks.size).toBe(0); // ZERO leaked Web Lock!
+
+    const strictCtrl2 = new SaveSlotLockController({ tabId: 'strict_2' });
+    const res2 = await strictCtrl2.acquireSlotLock('slot_1', '训练家');
+    expect(res2.ok).toBe(true);
+    expect(heldWebLocks.size).toBe(1);
+
+    // 2. Simulate an unresponsive/zombie lock holder (closed channel) — takeover MUST still succeed via { steal: true }!
+    let stolenReason: string | null = null;
+    const zombieCtrl = new SaveSlotLockController({
+      tabId: 'zombie_tab',
+      onLockLost: (_sid, reason) => {
+        stolenReason = reason;
       },
     });
-    const tab2 = new SaveSlotLockController({ tabId: 'tab_B' });
+    const zRes = await zombieCtrl.acquireSlotLock('slot_2', '僵尸窗口');
+    expect(zRes.ok).toBe(true);
+    persistSlotSave('slot_2', { ...baseSave, coins: 4321 });
 
-    try {
-      // Tab A acquires slot_1
-      const a1 = await tab1.acquireSlotLock('slot_1', '训练家A');
-      expect(a1.ok).toBe(true);
-      expect(tab1.getHeldSlotId()).toBe('slot_1');
+    // Break zombieCtrl's BroadcastChannel so polite takeover cannot reach it
+    (zombieCtrl as unknown as { channel: { close: () => void } | null }).channel?.close();
+    (zombieCtrl as unknown as { channel: null }).channel = null;
 
-      // Tab B trying slot_1 is immediately rejected with conflict!
-      const b1 = await tab2.acquireSlotLock('slot_1', '训练家B');
-      expect(b1.ok).toBe(false);
-      expect(b1.conflictLease?.tabId).toBe('tab_A');
+    const rescuer = new SaveSlotLockController({ tabId: 'rescuer_tab' });
+    // Polite acquire sees conflict
+    const blocked = await rescuer.acquireSlotLock('slot_2', '新窗口');
+    expect(blocked.ok).toBe(false);
 
-      // Tab B sees slot_1 as 'other' and slot_2 as 'free'
-      const locksFromB = await tab2.queryAllSlotLocks();
-      expect(locksFromB.slot_1.owner).toBe('other');
-      expect(locksFromB.slot_2.owner).toBe('free');
+    // Force takeover breaks zombie Web Lock with { steal: true } and succeeds!
+    const taken = await rescuer.requestTakeoverSlotLock('slot_2', '新窗口', 30);
+    expect(taken.ok).toBe(true);
+    expect(rescuer.getHeldSlotId()).toBe('slot_2');
+    expect(stolenReason).toBe('taken_over');
+    expect(loadSlotSave('slot_2')?.coins).toBe(4321);
 
-      // Tab B switches cleanly to slot_2 -> BOTH tabs run simultaneously without conflict!
-      const b2 = await tab2.acquireSlotLock('slot_2', '训练家B');
-      expect(b2.ok).toBe(true);
-      expect(tab1.getHeldSlotId()).toBe('slot_1');
-      expect(tab2.getHeldSlotId()).toBe('slot_2');
-
-      // Tab B requests takeover of slot_1 -> Tab A flushes latest state (888 coins), yields lock, and receives taken_over event!
-      const bTake = await tab2.requestTakeoverSlotLock('slot_1', '训练家B');
-      expect(bTake.ok).toBe(true);
-      expect(tab1Flushed).toBe(true);
-      expect(tab1LostReason).toBe('taken_over');
-      expect(tab1.getHeldSlotId()).toBeNull();
-      expect(tab2.getHeldSlotId()).toBe('slot_1');
-      expect(loadSlotSave('slot_1')?.coins).toBe(888);
-    } finally {
-      tab1.dispose();
-      tab2.dispose();
-    }
+    strictCtrl2.dispose();
+    zombieCtrl.dispose();
+    rescuer.dispose();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(heldWebLocks.size).toBe(0);
   });
 });

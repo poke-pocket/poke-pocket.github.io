@@ -805,7 +805,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
           <div className="lcd-submenu">
             <div className="lcd-submenu-head">
               <span className="inline-icon-row">
-                <PixelItemImg src="/sprites/items/vs-seeker.png" size={15} />
+                <PixelItemImg src="/sprites/items/adventure-diary.png" size={16} />
                 <span>冒险日记</span>
               </span>
               <button

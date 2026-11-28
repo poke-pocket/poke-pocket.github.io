@@ -1,4 +1,4 @@
-import { SAVE_SLOT_IDS, type SaveSlotId } from './saveManager';
+import { isValidSlotId, listPopulatedSlotIds, type SaveSlotId } from './saveManager';
 
 export interface SlotLockLease {
   slotId: SaveSlotId;
@@ -39,6 +39,9 @@ const LAST_USED_SLOT_KEY = 'poke_pocket_last_used_slot_v1';
 export const LOCK_HEARTBEAT_MS = 2000;
 export const LOCK_STALE_TTL_MS = 7500;
 
+/** Global HMR cleanup handle so Vite module reloads never leave zombie Web Locks in this tab */
+const HMR_CLEANUP_KEY = '__POKE_POCKET_SAVE_LOCK_CLEANUP_V2__';
+
 function generateTabId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `tab_${crypto.randomUUID()}`;
@@ -54,12 +57,29 @@ function getWebLockName(slotId: SaveSlotId): string {
   return `${WEB_LOCK_PREFIX}${slotId}`;
 }
 
+function getAllLockLeaseSlotIds(): SaveSlotId[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  const ls = window.localStorage;
+  const keys =
+    typeof ls.length === 'number' && typeof ls.key === 'function'
+      ? Array.from({ length: ls.length }, (_, i) => ls.key(i)).filter((k): k is string => Boolean(k))
+      : Object.keys(ls);
+  const out: SaveSlotId[] = [];
+  for (const k of keys) {
+    if (k.startsWith(LOCK_LEASE_PREFIX)) {
+      const sid = k.slice(LOCK_LEASE_PREFIX.length);
+      if (isValidSlotId(sid)) out.push(sid);
+    }
+  }
+  return out;
+}
+
 export function getTabSessionSlotId(): SaveSlotId | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = window.sessionStorage?.getItem(TAB_SESSION_SLOT_KEY);
-    if (raw && SAVE_SLOT_IDS.includes(raw as SaveSlotId)) {
-      return raw as SaveSlotId;
+    if (raw && isValidSlotId(raw)) {
+      return raw;
     }
   } catch {
     // ignore
@@ -80,8 +100,8 @@ export function getLastUsedSlotId(): SaveSlotId {
   if (typeof window === 'undefined') return 'slot_1';
   try {
     const raw = window.localStorage?.getItem(LAST_USED_SLOT_KEY);
-    if (raw && SAVE_SLOT_IDS.includes(raw as SaveSlotId)) {
-      return raw as SaveSlotId;
+    if (raw && isValidSlotId(raw)) {
+      return raw;
     }
   } catch {
     // ignore
@@ -147,6 +167,7 @@ export class SaveSlotLockController {
   private heldSlotId: SaveSlotId | null = null;
   private heldTrainerName = '';
   private heldWebLockRelease: (() => void) | null = null;
+  private acquireSeq = 0;
   private heartbeatTimer: number | null = null;
   private channel: BroadcastChannel | null = null;
   private takeoverResolvers = new Map<SaveSlotId, Array<() => void>>();
@@ -171,6 +192,20 @@ export class SaveSlotLockController {
       window.addEventListener('storage', this.handleStorageEvent);
       window.addEventListener('pagehide', this.handlePageUnload);
       window.addEventListener('beforeunload', this.handlePageUnload);
+
+      // Register for clean HMR teardown in dev mode
+      if (!opts.tabId) {
+        const g = globalThis as Record<string, unknown>;
+        const prevCleanup = g[HMR_CLEANUP_KEY];
+        if (typeof prevCleanup === 'function') {
+          try {
+            (prevCleanup as () => void)();
+          } catch {
+            // ignore
+          }
+        }
+        g[HMR_CLEANUP_KEY] = () => this.dispose();
+      }
     }
   }
 
@@ -237,7 +272,6 @@ export class SaveSlotLockController {
       if (this.disposed || this.heldSlotId !== slotId) return;
       const current = readSlotLockLease(slotId);
       if (current && current.tabId !== this.tabId && isLeaseFresh(current)) {
-        // Another tab forcefully wrote its lease in fallback mode
         const lost = this.heldSlotId;
         this.releaseLock(true);
         if (lost) this.opts.onLockLost?.(lost, 'external_conflict');
@@ -252,23 +286,34 @@ export class SaveSlotLockController {
   };
 
   private handleStorageEvent = (e: StorageEvent): void => {
-    if (!e.key || !e.key.startsWith(LOCK_LEASE_PREFIX)) return;
-    const slotId = e.key.slice(LOCK_LEASE_PREFIX.length) as SaveSlotId;
-    if (!SAVE_SLOT_IDS.includes(slotId)) return;
+    if (!e.key) return;
+    if (e.key.startsWith(LOCK_LEASE_PREFIX)) {
+      const slotId = e.key.slice(LOCK_LEASE_PREFIX.length);
+      if (!isValidSlotId(slotId)) return;
 
-    // Detect external lease write on our currently held slot (fallback mode protection)
-    if (this.heldSlotId === slotId && e.newValue) {
-      try {
-        const nextLease = JSON.parse(e.newValue) as Partial<SlotLockLease>;
-        if (nextLease.tabId && nextLease.tabId !== this.tabId) {
-          this.releaseLock(true);
-          this.opts.onLockLost?.(slotId, 'external_conflict');
+      // Detect another window taking over / stealing our active slot lease
+      if (this.heldSlotId === slotId && e.newValue) {
+        try {
+          const nextLease = JSON.parse(e.newValue) as Partial<SlotLockLease>;
+          if (nextLease.tabId && nextLease.tabId !== this.tabId) {
+            this.releaseLock(false);
+            this.opts.onLockLost?.(slotId, 'taken_over');
+          }
+        } catch {
+          // ignore
         }
-      } catch {
-        // ignore
       }
+      void this.emitLockSnapshot();
+      return;
     }
-    void this.emitLockSnapshot();
+
+    // Refresh slot lists when another tab creates/renames/deletes a slot
+    if (
+      e.key.startsWith('pocket_paw_slot_save_v2:') ||
+      e.key.startsWith('pocket_paw_slot_meta_v2:')
+    ) {
+      void this.emitLockSnapshot();
+    }
   };
 
   private handleChannelMessage(msg: LockChannelMsg | null | undefined): void {
@@ -312,16 +357,19 @@ export class SaveSlotLockController {
     }
   }
 
-  public async emitLockSnapshot(): Promise<SlotLockMap> {
-    const map = await this.queryAllSlotLocks();
+  public async emitLockSnapshot(extraSlotIds: SaveSlotId[] = []): Promise<SlotLockMap> {
+    const map = await this.queryAllSlotLocks(extraSlotIds);
     if (!this.disposed) {
       this.opts.onLocksChanged?.(map);
     }
     return map;
   }
 
-  /** Queries exact live mutual-exclusion status for all 3 slots using Web Locks API + localStorage lease metadata */
-  public async queryAllSlotLocks(now = Date.now()): Promise<SlotLockMap> {
+  /** Queries exact live mutual-exclusion status across ALL populated and active slots dynamically */
+  public async queryAllSlotLocks(
+    extraSlotIds: SaveSlotId[] = [],
+    now = Date.now(),
+  ): Promise<SlotLockMap> {
     const webHeldSlots = new Set<SaveSlotId>();
     let usedWebLocksQuery = false;
 
@@ -335,8 +383,8 @@ export class SaveSlotLockController {
         usedWebLocksQuery = true;
         for (const item of snapshot.held ?? []) {
           if (item.name && item.name.startsWith(WEB_LOCK_PREFIX)) {
-            const sid = item.name.slice(WEB_LOCK_PREFIX.length) as SaveSlotId;
-            if (SAVE_SLOT_IDS.includes(sid)) {
+            const sid = item.name.slice(WEB_LOCK_PREFIX.length);
+            if (isValidSlotId(sid)) {
               webHeldSlots.add(sid);
             }
           }
@@ -346,8 +394,17 @@ export class SaveSlotLockController {
       }
     }
 
-    const result = {} as SlotLockMap;
-    for (const sid of SAVE_SLOT_IDS) {
+    const allKnown = new Set<SaveSlotId>([
+      'slot_1',
+      ...listPopulatedSlotIds(),
+      ...getAllLockLeaseSlotIds(),
+      ...webHeldSlots,
+      ...extraSlotIds,
+    ]);
+    if (this.heldSlotId) allKnown.add(this.heldSlotId);
+
+    const result: SlotLockMap = {};
+    for (const sid of allKnown) {
       const lease = readSlotLockLease(sid);
       if (this.heldSlotId === sid) {
         result[sid] = { slotId: sid, owner: 'mine', lease };
@@ -355,8 +412,7 @@ export class SaveSlotLockController {
         if (webHeldSlots.has(sid)) {
           result[sid] = { slotId: sid, owner: 'other', lease };
         } else {
-          // Clean up stale localStorage lease from a crashed tab if Web Lock is no longer held
-          if (lease && lease.tabId !== this.tabId && !isLeaseFresh(lease, now)) {
+          if (lease && lease.tabId !== this.tabId) {
             try {
               window.localStorage?.removeItem(getLockLeaseKey(sid));
             } catch {
@@ -376,11 +432,19 @@ export class SaveSlotLockController {
     return result;
   }
 
-  /** Attempts to acquire an exclusive lock on `slotId` without blocking; fails immediately if another window owns it */
+  /**
+   * Acquires an exclusive lock on `slotId`.
+   * - `steal = false` (default): uses `ifAvailable: true` so it fails immediately if another window holds it.
+   * - `steal = true`: uses W3C Web Locks `{ steal: true }` to forcibly break any live/zombie lock after polite flush.
+   */
   public async acquireSlotLock(
     slotId: SaveSlotId,
     trainerName?: string,
+    steal = false,
   ): Promise<AcquireSlotLockResult> {
+    if (this.disposed) {
+      return { ok: false, slotId };
+    }
     if (trainerName !== undefined) {
       this.heldTrainerName = trainerName;
     }
@@ -389,19 +453,23 @@ export class SaveSlotLockController {
       this.writeOwnLease(slotId);
       setTabSessionSlotId(slotId);
       setLastUsedSlotId(slotId);
-      void this.emitLockSnapshot();
+      void this.emitLockSnapshot([slotId]);
       return { ok: true, slotId };
     }
 
+    const mySeq = ++this.acquireSeq;
     const prevSlot = this.heldSlotId;
     const prevRelease = this.heldWebLockRelease;
 
-    // Try Web Locks API first (authoritative OS-managed lock immune to background-tab timer throttling!)
     if (
       typeof navigator !== 'undefined' &&
       navigator.locks &&
       typeof navigator.locks.request === 'function'
     ) {
+      const lockOpts: LockOptions = steal
+        ? { mode: 'exclusive', steal: true }
+        : { mode: 'exclusive', ifAvailable: true };
+
       const acquired = await new Promise<boolean>((resolveAcquire) => {
         let settled = false;
         const finish = (ok: boolean) => {
@@ -412,52 +480,62 @@ export class SaveSlotLockController {
         };
 
         navigator.locks
-          .request(
-            getWebLockName(slotId),
-            { mode: 'exclusive', ifAvailable: true },
-            (lock) => {
-              if (!lock) {
+          .request(getWebLockName(slotId), lockOpts, (lock) => {
+            // CRITICAL StrictMode / HMR leak guard: if disposed or superseded before grant, NEVER hold the lock!
+            if (!lock || this.disposed || mySeq !== this.acquireSeq) {
+              finish(false);
+              return;
+            }
+            return new Promise<void>((releaseWebLock) => {
+              if (this.disposed || mySeq !== this.acquireSeq) {
+                releaseWebLock();
                 finish(false);
                 return;
               }
-              return new Promise<void>((releaseWebLock) => {
-                // Release previous slot ONLY after we successfully hold the new slot lock
-                if (prevSlot && prevSlot !== slotId) {
-                  this.clearOwnLease(prevSlot);
-                  this.postMsg({ type: 'LOCK_RELEASED', slotId: prevSlot, tabId: this.tabId });
-                }
-                if (prevRelease) {
-                  prevRelease();
-                }
+              if (prevSlot && prevSlot !== slotId) {
+                this.clearOwnLease(prevSlot);
+                this.postMsg({ type: 'LOCK_RELEASED', slotId: prevSlot, tabId: this.tabId });
+              }
+              if (prevRelease) {
+                prevRelease();
+              }
 
-                this.heldSlotId = slotId;
-                this.heldWebLockRelease = releaseWebLock;
-                this.writeOwnLease(slotId);
-                this.startHeartbeat(slotId);
-                setTabSessionSlotId(slotId);
-                setLastUsedSlotId(slotId);
-                this.postMsg({ type: 'LOCK_ACQUIRED', slotId, tabId: this.tabId });
-                finish(true);
-              });
-            },
-          )
-          .catch(() => finish(false));
+              this.heldSlotId = slotId;
+              this.heldWebLockRelease = releaseWebLock;
+              this.writeOwnLease(slotId);
+              this.startHeartbeat(slotId);
+              setTabSessionSlotId(slotId);
+              setLastUsedSlotId(slotId);
+              this.postMsg({ type: 'LOCK_ACQUIRED', slotId, tabId: this.tabId });
+              finish(true);
+            });
+          })
+          .catch((err: unknown) => {
+            // If another window stole our Web Lock with { steal: true }, AbortError fires here!
+            const isAbort =
+              err instanceof Error && (err.name === 'AbortError' || /broken|stolen/i.test(err.message));
+            if (isAbort && !this.disposed && this.heldSlotId === slotId) {
+              this.releaseLock(false);
+              this.opts.onLockLost?.(slotId, 'taken_over');
+            }
+            finish(false);
+          });
       });
 
       if (!acquired) {
         const conflictLease = readSlotLockLease(slotId);
-        void this.emitLockSnapshot();
+        void this.emitLockSnapshot([slotId]);
         return { ok: false, slotId, conflictLease };
       }
 
-      void this.emitLockSnapshot();
+      void this.emitLockSnapshot([slotId]);
       return { ok: true, slotId };
     }
 
-    // Fallback (Vitest / non-Web-Locks environments): localStorage lease check + heartbeat
+    // Fallback (Vitest / environments without navigator.locks)
     const existing = readSlotLockLease(slotId);
-    if (existing && existing.tabId !== this.tabId && isLeaseFresh(existing)) {
-      void this.emitLockSnapshot();
+    if (!steal && existing && existing.tabId !== this.tabId && isLeaseFresh(existing)) {
+      void this.emitLockSnapshot([slotId]);
       return { ok: false, slotId, conflictLease: existing };
     }
 
@@ -471,21 +549,25 @@ export class SaveSlotLockController {
     setTabSessionSlotId(slotId);
     setLastUsedSlotId(slotId);
     this.postMsg({ type: 'LOCK_ACQUIRED', slotId, tabId: this.tabId });
-    void this.emitLockSnapshot();
+    void this.emitLockSnapshot([slotId]);
     return { ok: true, slotId };
   }
 
-  /** Politely asks the other open window holding `slotId` to flush & release its lock, then acquires it cleanly */
+  /**
+   * Takeover flow:
+   * 1. Try polite acquire first (instant if other tab already closed).
+   * 2. Send TAKEOVER_REQUEST over BroadcastChannel so a live other tab flushes its latest save and yields cleanly.
+   * 3. If still held (e.g. zombie / throttled / non-responding lock), use Web Locks `{ steal: true }` so takeover ALWAYS succeeds!
+   */
   public async requestTakeoverSlotLock(
     slotId: SaveSlotId,
     trainerName?: string,
-    timeoutMs = 1200,
+    politeTimeoutMs = 450,
   ): Promise<AcquireSlotLockResult> {
-    // First try direct acquire in case the other tab already closed
-    const direct = await this.acquireSlotLock(slotId, trainerName);
+    const direct = await this.acquireSlotLock(slotId, trainerName, false);
     if (direct.ok) return direct;
 
-    // Ask the current holder to flush and yield via BroadcastChannel
+    // Ask any live holder tab to flush latest progress & yield gracefully
     await new Promise<void>((resolve) => {
       let done = false;
       const finish = () => {
@@ -497,31 +579,19 @@ export class SaveSlotLockController {
       list.push(finish);
       this.takeoverResolvers.set(slotId, list);
       this.postMsg({ type: 'TAKEOVER_REQUEST', slotId, fromTabId: this.tabId });
-      window.setTimeout(finish, timeoutMs);
+      window.setTimeout(finish, politeTimeoutMs);
     });
 
-    // Retry acquire a couple of short intervals to let Web Lock release settle
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const res = await this.acquireSlotLock(slotId, trainerName);
-      if (res.ok) return res;
-      await new Promise((r) => window.setTimeout(r, 70));
-    }
+    const politeRetry = await this.acquireSlotLock(slotId, trainerName, false);
+    if (politeRetry.ok) return politeRetry;
 
-    // Fallback takeover when BroadcastChannel isn't supported (no Web Lock held or non-BC browser)
-    if (typeof navigator === 'undefined' || !navigator.locks) {
-      try {
-        window.localStorage?.removeItem(getLockLeaseKey(slotId));
-      } catch {
-        // ignore
-      }
-      return this.acquireSlotLock(slotId, trainerName);
-    }
-
-    return { ok: false, slotId, conflictLease: readSlotLockLease(slotId) };
+    // Guaranteed takeover via W3C Web Locks `{ steal: true }` (or lease overwrite in fallback mode)
+    return this.acquireSlotLock(slotId, trainerName, true);
   }
 
   public releaseLock(broadcast = true): void {
     const prevSlot = this.heldSlotId;
+    this.acquireSeq++;
     this.stopHeartbeat();
     this.heldSlotId = null;
 
@@ -553,4 +623,20 @@ export class SaveSlotLockController {
     }
     this.channel = null;
   }
+}
+
+const viteHot = (import.meta as unknown as { hot?: { dispose: (cb: () => void) => void } }).hot;
+if (viteHot) {
+  viteHot.dispose(() => {
+    const g = globalThis as Record<string, unknown>;
+    const cleanup = g[HMR_CLEANUP_KEY];
+    if (typeof cleanup === 'function') {
+      try {
+        (cleanup as () => void)();
+      } catch {
+        // ignore
+      }
+      g[HMR_CLEANUP_KEY] = null;
+    }
+  });
 }

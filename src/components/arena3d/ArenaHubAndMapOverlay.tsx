@@ -157,10 +157,10 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 type="button"
                 className="pkb-icon-btn is-icon-only"
                 onClick={() => onOpenPokemonManager('settings', false)}
-                title="系统设置（分轨音频 / 界面 / 画面性能 / 外观 / 按键）"
+                title="系统设置（分轨音频 / 界面 / 画面性能 / 外观 / 按键 / 存档）"
                 aria-label="系统设置"
               >
-                <PixelItemImg src="/sprites/items/exp-share.png" size={24} />
+                <PixelItemImg src="/sprites/items/settings-gear.png" size={24} />
               </button>
             </div>
           </header>
@@ -350,7 +350,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                   {
                     id: 'box',
                     label: tr(lang, 'dockBox'),
-                    icon: '/sprites/items/great-ball.png',
+                    icon: '/sprites/items/ball-box.png',
                     title: `精灵球盒 · 共 ${save.pets.length}/${MAX_PET_SLOTS} 只伙伴`,
                     badge: save.pets.length,
                     onClick: () => onOpenPokemonManager('party', false),
@@ -428,7 +428,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                   {
                     id: 'diary',
                     label: tr(lang, 'dockDiary'),
-                    icon: '/sprites/items/poke-radar.png',
+                    icon: '/sprites/items/adventure-diary.png',
                     title: '冒险日记 · 成长与战绩',
                     onClick: () => onOpenPokemonManager('diary', false),
                   },
@@ -467,7 +467,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                         onClick={() => onOpenPokemonManager('news', false)}
                         title="点击在掌机中查看《宝可梦中心日报》"
                       >
-                        <PixelItemImg src="/sprites/items/poke-radar.png" size={16} />
+                        <PixelItemImg src="/sprites/items/poke-newspaper.png" size={16} />
                         <span className="pkb-news-pill">
                           {lang === 'zh'
                             ? DEFAULT_ANNOUNCEMENTS[newsTickerIdx % DEFAULT_ANNOUNCEMENTS.length]?.tag ?? tr(lang, 'newsTag')
@@ -509,9 +509,9 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
               type="button"
               className="pkb-util-btn pkb-wide-footer-item"
               onClick={() => onOpenPokemonManager('saves', false)}
-              title="存档管理 · 多槽位卡带存档 / 导入导出 / 自动备份"
+              title="存档管理 · 无限卡带存档 / 导入导出 / 自动备份"
             >
-              <PixelItemImg src="/sprites/items/poke-radar.png" size={15} />
+              <PixelItemImg src="/sprites/items/save-cartridge.png" size={15} />
               <span>存档管理</span>
             </button>
             <button
@@ -685,7 +685,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     {
                       id: 'diary',
                       label: tr(lang, 'dockDiary'),
-                      icon: '/sprites/items/poke-radar.png',
+                      icon: '/sprites/items/adventure-diary.png',
                       onClick: () => {
                         setHubModal('none');
                         onOpenPokemonManager('diary', false);
@@ -720,7 +720,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                       onOpenPokemonManager('saves', false);
                     }}
                   >
-                    <PixelItemImg src="/sprites/items/poke-radar.png" size={15} />
+                    <PixelItemImg src="/sprites/items/save-cartridge.png" size={15} />
                     <span>存档管理</span>
                   </button>
                   <button

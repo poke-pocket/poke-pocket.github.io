@@ -10,9 +10,8 @@ import {
   type WorldCheckpointData,
 } from './worldCheckpoint';
 
-export type SaveSlotId = 'slot_1' | 'slot_2' | 'slot_3';
+export type SaveSlotId = string;
 
-export const SAVE_SLOT_IDS: SaveSlotId[] = ['slot_1', 'slot_2', 'slot_3'];
 export const SAVE_SLOTS_STORAGE_KEY = 'pocket_paw_save_slots_v1';
 export const SAVE_CODE_PREFIX = 'PKP1:';
 
@@ -46,6 +45,7 @@ export interface AutoBackupRecord {
 export interface SaveSlotsVault {
   version: 1;
   activeSlotId: SaveSlotId | null;
+  slotIds: SaveSlotId[];
   slots: Record<SaveSlotId, SaveSlotRecord | null>;
   autoBackup: AutoBackupRecord | null;
 }
@@ -80,6 +80,25 @@ interface SlotMetaEntry {
   savedAt: number;
 }
 
+export function isValidSlotId(id: string): boolean {
+  return /^slot_[1-9]\d*$/.test(id);
+}
+
+export function getSlotIndex(slotId: SaveSlotId): number {
+  const m = /^slot_([1-9]\d*)$/.exec(slotId);
+  return m ? Number.parseInt(m[1], 10) : 1;
+}
+
+export function formatSlotCode(slotId: SaveSlotId): string {
+  const num = getSlotIndex(slotId);
+  return `SLOT ${String(num).padStart(2, '0')}`;
+}
+
+export function getDefaultSlotLabel(slotId: SaveSlotId): string {
+  const num = getSlotIndex(slotId);
+  return `卡带存档 ${String(num).padStart(2, '0')}`;
+}
+
 function getSlotSaveKey(slotId: SaveSlotId): string {
   return `${SLOT_SAVE_PREFIX}${slotId}`;
 }
@@ -88,10 +107,19 @@ function getSlotMetaKey(slotId: SaveSlotId): string {
   return `${SLOT_META_PREFIX}${slotId}`;
 }
 
-export function getDefaultSlotLabel(slotId: SaveSlotId): string {
-  if (slotId === 'slot_1') return '卡带存档 01';
-  if (slotId === 'slot_2') return '卡带存档 02';
-  return '卡带存档 03';
+function getAllLocalStorageKeys(): string[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  const ls = window.localStorage;
+  if (typeof ls.length === 'number' && typeof ls.key === 'function') {
+    const keys: string[] = [];
+    for (let i = 0; i < ls.length; i++) {
+      const k = ls.key(i);
+      if (k) keys.push(k);
+    }
+    return keys;
+  }
+  // Fallback for simple mock localStorage objects
+  return Object.keys(ls);
 }
 
 function sanitizeCheckpoint(raw: unknown): WorldCheckpointData | null {
@@ -157,18 +185,17 @@ function looksLikeRawGameSave(obj: Record<string, unknown>): boolean {
 export function ensurePerSlotStorageMigrated(): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
   try {
-    const hasAnyV2Slot = SAVE_SLOT_IDS.some(
-      (sid) => window.localStorage.getItem(getSlotSaveKey(sid)) !== null,
-    );
+    const existingKeys = getAllLocalStorageKeys();
+    const hasAnyV2Slot = existingKeys.some((k) => k.startsWith(SLOT_SAVE_PREFIX));
 
     // 1. Migrate legacy v1 vault slots if present and v2 keys aren't populated yet
     const legacyVaultRaw = window.localStorage.getItem(SAVE_SLOTS_STORAGE_KEY);
     if (!hasAnyV2Slot && legacyVaultRaw) {
       const parsed = JSON.parse(legacyVaultRaw) as Partial<SaveSlotsVault>;
       if (parsed.slots && typeof parsed.slots === 'object') {
-        for (const sid of SAVE_SLOT_IDS) {
-          const rec = parsed.slots[sid];
+        for (const [sid, rec] of Object.entries(parsed.slots)) {
           if (
+            isValidSlotId(sid) &&
             rec &&
             rec.bundle &&
             rec.bundle.save &&
@@ -216,6 +243,36 @@ export function ensurePerSlotStorageMigrated(): void {
   } catch {
     // Ignore corrupt legacy data gracefully
   }
+}
+
+/** Returns all currently populated slot IDs, sorted by last saved time descending (newest first) */
+export function listPopulatedSlotIds(): SaveSlotId[] {
+  ensurePerSlotStorageMigrated();
+  const ids: SaveSlotId[] = [];
+  for (const k of getAllLocalStorageKeys()) {
+    if (k.startsWith(SLOT_SAVE_PREFIX)) {
+      const sid = k.slice(SLOT_SAVE_PREFIX.length);
+      if (isValidSlotId(sid)) ids.push(sid);
+    }
+  }
+  ids.sort((a, b) => {
+    const ma = readSlotMeta(a)?.savedAt ?? 0;
+    const mb = readSlotMeta(b)?.savedAt ?? 0;
+    if (mb !== ma) return mb - ma;
+    return getSlotIndex(a) - getSlotIndex(b);
+  });
+  return ids;
+}
+
+/** Allocates the next unused slot ID (unlimited expansion: slot_1, slot_2, slot_3, slot_4, ...) */
+export function allocateNextEmptySlotId(extraExcludedIds: SaveSlotId[] = []): SaveSlotId {
+  ensurePerSlotStorageMigrated();
+  const occupied = new Set<string>([...listPopulatedSlotIds(), ...extraExcludedIds]);
+  let idx = 1;
+  while (occupied.has(`slot_${idx}`)) {
+    idx++;
+  }
+  return `slot_${idx}`;
 }
 
 export function buildSaveBundle(
@@ -447,7 +504,7 @@ export function persistSlotSave(
     window.localStorage.setItem(getSlotMetaKey(slotId), JSON.stringify(nextMeta));
     return { ok: true };
   } catch {
-    return { ok: false, error: '浏览器本地存储空间不足，请先清理旧槽位后再试。' };
+    return { ok: false, error: '浏览器本地存储空间不足，请先清理旧存档后再试。' };
   }
 }
 
@@ -511,18 +568,20 @@ export function loadSaveSlotsVault(): SaveSlotsVault {
   let activeSlotId: SaveSlotId | null = null;
   if (typeof window !== 'undefined' && window.localStorage) {
     const rawActive = window.localStorage.getItem(ACTIVE_SLOT_META_KEY);
-    if (rawActive && SAVE_SLOT_IDS.includes(rawActive as SaveSlotId)) {
-      activeSlotId = rawActive as SaveSlotId;
+    if (rawActive && isValidSlotId(rawActive)) {
+      activeSlotId = rawActive;
     }
+  }
+  const slotIds = listPopulatedSlotIds();
+  const slots: Record<SaveSlotId, SaveSlotRecord | null> = {};
+  for (const sid of slotIds) {
+    slots[sid] = readSlotRecord(sid);
   }
   return {
     version: 1,
     activeSlotId,
-    slots: {
-      slot_1: readSlotRecord('slot_1'),
-      slot_2: readSlotRecord('slot_2'),
-      slot_3: readSlotRecord('slot_3'),
-    },
+    slotIds,
+    slots,
     autoBackup: loadAutoBackupRecord(),
   };
 }
@@ -651,6 +710,12 @@ export function formatSaveTimestamp(ms: number): string {
   const d = new Date(ms);
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function formatSaveTimestampFull(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 export function formatByteSize(bytes: number): string {
