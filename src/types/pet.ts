@@ -237,6 +237,7 @@ export type LcdMode =
   | 'capture_result'
   | 'map'
   | 'saves'
+  | 'save_conflict'
   | 'settings';
 
 export type NatureId =

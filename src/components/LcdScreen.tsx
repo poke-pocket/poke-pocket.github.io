@@ -163,6 +163,7 @@ interface LcdScreenProps {
   realSave?: GameSave;
   activeSlotId?: import('../utils/saveManager').SaveSlotId;
   slotLocks?: import('../utils/saveSlotLock').SlotLockMap;
+  saveConflictInfo?: import('./lcd/LcdSaveManagerView').SaveConflictInfo | null;
   onSwitchSlot?: (
     slotId: import('../utils/saveManager').SaveSlotId,
     forceTakeover?: boolean,
@@ -256,6 +257,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
   realSave,
   activeSlotId,
   slotLocks,
+  saveConflictInfo = null,
   onSwitchSlot,
   onApplySaveBundle,
   onResetSave,
@@ -540,6 +542,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
   };
 
   const handleGoBack = () => {
+    if (mode === 'save_conflict') return;
     const stack = navHistoryRef.current;
     while (stack.length > 0) {
       const prev = stack.pop();
@@ -571,7 +574,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
     }
   };
 
-  const lcdSubCtx = { STAT_BAR_ROWS, achCategory, activeSlotId, bagTab, batchFeedback, batchSelectedIds, confirmBatchDeposit, confirmBatchRelease, confirmBatchWithdraw, confirmReleaseId, confirmReset, connectedGamepadName, detailReturnMode, dexCardOpen, dexDetailTab, dexDiscovered, dexSpeciesMeta, dexTab, feedbackSent, feedbackText, gachaBoxMeta, gachaPhase, gachaReleased, gachaResult, gachaTenResult, handleStartGacha, handleStartGachaTen, isFullscreen, keysSubTab, marketTab, menuCursor, mode, newsPhotoIdx, onApplySaveBundle, onAssignPetRoom, onBuyAccessory, onBuyFood, onBuyPokeball, onCloseHandheldTo3D, onDepositPet, onDepositPetsBatch, onDevGrantCoins99999, onDevGrantItems99, onDevGrantPokeballs99, onDevGrantStardust99999, onEquipAccessory, onExitMode, onFeedSquad, onGoBack: handleGoBack, onHealParty, onHealPet, onNavigateMode: navigateWithHistory, onQuickCarePet, onReleasePet, onReleasePetsBatch, onReleaseStoredPet, onReleaseStoredPetsBatch, onResetSave, onSelectFood, onStartGame, onSwitchPet, onSwitchSlot, onToggleDexCard, onToggleFullscreen, onUpdateMeta, onUpdatePetConfig, onUpdateSettings, onWithdrawPet, onWithdrawPetsBatch, openedEntryMode, openedFromBattle, partyBatchMode, partyBoxTab, partyDetailIsStored, partyDetailPet, partyDetailTab, partyGradeFilter, partySearch, partySortBy, pet, petActionMenuOpen, realSave, rebindingAction, releasedTenIds, save, selectedDexSpecies, selectedNewsEditionId, selectedNewsId, setAchCategory, setBagTab, setBatchFeedback, setBatchSelectedIds, setConfirmBatchDeposit, setConfirmBatchRelease, setConfirmBatchWithdraw, setConfirmReleaseId, setConfirmReset, setDetailReturnMode, setDexDetailTab, setDexTab, setFeedbackSent, setFeedbackText, setGachaPhase, setGachaReleased, setKeysSubTab, setMarketTab, setNewsPhotoIdx, setPartyBatchMode, setPartyBoxTab, setPartyDetailTab, setPartyGradeFilter, setPartySearch, setPartySortBy, setPetActionMenuOpen, setRebindingAction, setReleasedTenIds, setSelectedDexSpecies, setSelectedNewsEditionId, setSelectedNewsId, setSelectedPartyPetId, setSettingsTab, setSquadPickerSlot, settingsTab, slotLocks, speciesMeta, squadPickerSlot, worldMapData };
+  const lcdSubCtx = { STAT_BAR_ROWS, achCategory, activeSlotId, bagTab, batchFeedback, batchSelectedIds, confirmBatchDeposit, confirmBatchRelease, confirmBatchWithdraw, confirmReleaseId, confirmReset, connectedGamepadName, detailReturnMode, dexCardOpen, dexDetailTab, dexDiscovered, dexSpeciesMeta, dexTab, feedbackSent, feedbackText, gachaBoxMeta, gachaPhase, gachaReleased, gachaResult, gachaTenResult, handleStartGacha, handleStartGachaTen, isFullscreen, keysSubTab, marketTab, menuCursor, mode, newsPhotoIdx, onApplySaveBundle, onAssignPetRoom, onBuyAccessory, onBuyFood, onBuyPokeball, onCloseHandheldTo3D, onDepositPet, onDepositPetsBatch, onDevGrantCoins99999, onDevGrantItems99, onDevGrantPokeballs99, onDevGrantStardust99999, onEquipAccessory, onExitMode, onFeedSquad, onGoBack: handleGoBack, onHealParty, onHealPet, onNavigateMode: navigateWithHistory, onQuickCarePet, onReleasePet, onReleasePetsBatch, onReleaseStoredPet, onReleaseStoredPetsBatch, onResetSave, onSelectFood, onStartGame, onSwitchPet, onSwitchSlot, onToggleDexCard, onToggleFullscreen, onUpdateMeta, onUpdatePetConfig, onUpdateSettings, onWithdrawPet, onWithdrawPetsBatch, openedEntryMode, openedFromBattle, partyBatchMode, partyBoxTab, partyDetailIsStored, partyDetailPet, partyDetailTab, partyGradeFilter, partySearch, partySortBy, pet, petActionMenuOpen, realSave, rebindingAction, releasedTenIds, save, saveConflictInfo, selectedDexSpecies, selectedNewsEditionId, selectedNewsId, setAchCategory, setBagTab, setBatchFeedback, setBatchSelectedIds, setConfirmBatchDeposit, setConfirmBatchRelease, setConfirmBatchWithdraw, setConfirmReleaseId, setConfirmReset, setDetailReturnMode, setDexDetailTab, setDexTab, setFeedbackSent, setFeedbackText, setGachaPhase, setGachaReleased, setKeysSubTab, setMarketTab, setNewsPhotoIdx, setPartyBatchMode, setPartyBoxTab, setPartyDetailTab, setPartyGradeFilter, setPartySearch, setPartySortBy, setPetActionMenuOpen, setRebindingAction, setReleasedTenIds, setSelectedDexSpecies, setSelectedNewsEditionId, setSelectedNewsId, setSelectedPartyPetId, setSettingsTab, setSquadPickerSlot, settingsTab, slotLocks, speciesMeta, squadPickerSlot, worldMapData };
   return (
     <div
       className={`lcd-viewport ${pet.isSleeping ? 'is-night' : ''}`}
@@ -596,14 +599,16 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
               <PixelIcon name="shrink" size={10} />
               <span>掌机外壳</span>
             </button>
-            <button
-              type="button"
-              className="lcd-mini-close is-resume inline-icon-row"
-              onClick={onCloseHandheldTo3D}
-            >
-              <PixelIcon name="play" size={10} />
-              <span>{openedFromBattle ? '继续战斗' : '返回 3D'}</span>
-            </button>
+            {mode !== 'save_conflict' && (
+              <button
+                type="button"
+                className="lcd-mini-close is-resume inline-icon-row"
+                onClick={onCloseHandheldTo3D}
+              >
+                <PixelIcon name="play" size={10} />
+                <span>{openedFromBattle ? '继续战斗' : '返回 3D'}</span>
+              </button>
+            )}
           </div>
         </div>
       )}

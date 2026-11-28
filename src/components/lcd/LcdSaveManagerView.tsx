@@ -857,6 +857,17 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
   );
 };
 
+export interface SaveConflictInfo {
+  conflictSlotId: SaveSlotId;
+  conflictReason: 'already_open' | 'taken_over' | 'external_conflict';
+  busy?: boolean;
+  errorText?: string | null;
+  onSwitchToSlot: (slotId: SaveSlotId) => void;
+  onCloneConflictToSlot: (targetSlotId: SaveSlotId) => void;
+  onTakeoverSlot: (slotId: SaveSlotId) => void;
+  onRefreshLocks: () => void;
+}
+
 export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
   const {
     activeSlotId,
@@ -867,8 +878,206 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
     onSwitchSlot,
     realSave,
     save,
+    saveConflictInfo,
     slotLocks,
   } = ctx;
+
+  const [conflictVault, setConflictVault] = useState<SaveSlotsVault>(() => loadSaveSlotsVault());
+
+  useEffect(() => {
+    if (mode === 'save_conflict') {
+      setConflictVault(loadSaveSlotsVault());
+    }
+  }, [mode, slotLocks, saveConflictInfo?.conflictSlotId]);
+
+  if (mode === 'save_conflict' && saveConflictInfo) {
+    const {
+      conflictSlotId,
+      conflictReason,
+      busy = false,
+      errorText = null,
+      onSwitchToSlot,
+      onCloneConflictToSlot,
+      onTakeoverSlot,
+      onRefreshLocks,
+    } = saveConflictInfo as SaveConflictInfo;
+
+    const conflictRec = conflictVault.slots[conflictSlotId];
+    const conflictLabel = conflictRec?.label || getDefaultSlotLabel(conflictSlotId);
+    const canCloneFromConflict = Boolean(
+      conflictRec &&
+        (conflictRec.bundle.save.pets.length > 0 ||
+          (conflictRec.bundle.save.storedPets?.length ?? 0) > 0),
+    );
+    const allOccupiedByOthers = SAVE_SLOT_IDS.every((sid) => slotLocks?.[sid]?.owner === 'other');
+
+    return (
+      <div className="lcd-submenu is-conflict-screen" role="dialog" aria-label="存档互斥冲突提示">
+        <div className="lcd-submenu-head is-conflict-head">
+          <span className="inline-icon-row lcd-conflict-title">
+            <PixelIcon name="lock" size={14} />
+            <span>
+              {conflictReason === 'taken_over'
+                ? '存档已被另一窗口接管'
+                : '检测到多窗口打开同一存档'}
+            </span>
+          </span>
+          <button
+            type="button"
+            className="savemgr-btn is-compact"
+            disabled={busy}
+            onClick={() => {
+              sound.play('cursor');
+              setConflictVault(loadSaveSlotsVault());
+              onRefreshLocks();
+            }}
+          >
+            刷新状态
+          </button>
+        </div>
+
+        <div className="settings-stack scroll-y">
+          <div className="lcd-conflict-banner">
+            {conflictReason === 'taken_over' ? (
+              <>
+                存档 <b>「{conflictLabel}」</b> 已在另一窗口接管运行，当前窗口已自动保存并暂停写入。请切换至其他空闲槽位，或在此窗口重新接管。
+              </>
+            ) : (
+              <>
+                另一窗口正在运行 <b>「{conflictLabel}」</b>。为避免多窗口同时写入冲突覆盖，同一存档仅允许单窗口独占，请选择其他空闲卡带槽位：
+              </>
+            )}
+          </div>
+
+          {errorText && (
+            <div className="savemgr-toast is-err" role="alert">
+              <PixelIcon name="bomb" size={12} />
+              <span>{errorText}</span>
+            </div>
+          )}
+
+          <div className="savemgr-slots-list">
+            {SAVE_SLOT_IDS.map((sid, idx) => {
+              const rec = conflictVault.slots[sid];
+              const isLockedOther = slotLocks?.[sid]?.owner === 'other';
+              const summary = rec ? summarizeSaveBundle(rec.bundle) : null;
+              const leadMeta =
+                summary?.leadSpecies && summary.leadSpecies in SPECIES_CATALOG
+                  ? SPECIES_CATALOG[summary.leadSpecies]
+                  : null;
+
+              return (
+                <div
+                  key={sid}
+                  className={`savemgr-slot-card ${isLockedOther ? 'is-locked-other' : rec ? 'is-linked' : 'is-empty is-conflict-empty'}`}
+                >
+                  <div className="savemgr-slot-head">
+                    <div className="savemgr-slot-title-wrap">
+                      <span className="savemgr-slot-num">SLOT 0{idx + 1}</span>
+                      <strong className="savemgr-slot-name">
+                        {rec ? rec.label : getDefaultSlotLabel(sid)}
+                      </strong>
+                      {isLockedOther ? (
+                        <span className="savemgr-tag is-locked-other">另一窗口运行中</span>
+                      ) : rec ? (
+                        <span className="savemgr-tag is-live">空闲可切换</span>
+                      ) : (
+                        <span className="savemgr-tag is-empty-slot">空槽位</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="savemgr-slot-body">
+                    <div className={`savemgr-avatar ${leadMeta ? '' : 'is-empty'}`}>
+                      {leadMeta && summary ? (
+                        <img
+                          src={leadMeta.stageSprites[summary.leadStage].static}
+                          alt={leadMeta.title}
+                          draggable={false}
+                        />
+                      ) : (
+                        <PixelItemImg src="/sprites/items/poke-ball.png" size={24} />
+                      )}
+                    </div>
+
+                    {summary ? (
+                      <div className="savemgr-live-meta">
+                        <small className="savemgr-subline">
+                          {summary.trainerName} · {summary.leadName}
+                          {summary.leadLevel > 0 ? ` Lv.${summary.leadLevel}` : ''} · {summary.cityName}
+                        </small>
+                        <div className="savemgr-kpis">
+                          <span>伙伴 {summary.totalPets}</span>
+                          <span>图鉴 {summary.pokedexCount}/{summary.pokedexTotal}</span>
+                          <span>金币 {summary.coins}</span>
+                          <span>星沙 {summary.stardust}</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="savemgr-live-meta">
+                        <small className="savemgr-subline">
+                          空卡带槽位 · 可开启独立新档或复制当前进度分支游玩
+                        </small>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="savemgr-slot-actions">
+                    {isLockedOther ? (
+                      <button
+                        type="button"
+                        className="savemgr-btn is-danger-ghost"
+                        disabled={busy}
+                        onClick={() => onTakeoverSlot(sid)}
+                      >
+                        {busy ? '正在接管...' : '在此窗口接管此存档'}
+                      </button>
+                    ) : rec ? (
+                      <button
+                        type="button"
+                        className="savemgr-btn is-primary"
+                        disabled={busy}
+                        onClick={() => onSwitchToSlot(sid)}
+                      >
+                        切换到此存档游玩
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="savemgr-btn is-primary"
+                          disabled={busy}
+                          onClick={() => onSwitchToSlot(sid)}
+                        >
+                          开启全新存档
+                        </button>
+                        {canCloneFromConflict && (
+                          <button
+                            type="button"
+                            className="savemgr-btn is-gold"
+                            disabled={busy}
+                            onClick={() => onCloneConflictToSlot(sid)}
+                          >
+                            复制「{conflictLabel}」到此槽并游玩
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="lcd-conflict-foot">
+            {allOccupiedByOthers
+              ? '3 个槽位均在其他窗口运行中；可点击「在此窗口接管此存档」，或关闭多余窗口后点「刷新状态」。'
+              : '提示：切换任意空闲槽位后两窗口完全独立、互不干扰；也可直接关闭本标签页回到原窗口。'}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (mode !== 'saves') return null;
 

@@ -125,6 +125,7 @@ interface HandheldConsoleProps {
   realSave?: GameSave;
   activeSlotId?: import('../utils/saveManager').SaveSlotId;
   slotLocks?: import('../utils/saveSlotLock').SlotLockMap;
+  saveConflictInfo?: import('./lcd/LcdSaveManagerView').SaveConflictInfo | null;
   onSwitchSlot?: (
     slotId: import('../utils/saveManager').SaveSlotId,
     forceTakeover?: boolean,
@@ -205,6 +206,7 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
   realSave,
   activeSlotId,
   slotLocks,
+  saveConflictInfo = null,
   onSwitchSlot,
   onApplySaveBundle,
   onResetSave,
@@ -504,6 +506,7 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
       realSave={realSave}
       activeSlotId={activeSlotId}
       slotLocks={slotLocks}
+      saveConflictInfo={saveConflictInfo}
       onSwitchSlot={onSwitchSlot}
       onApplySaveBundle={onApplySaveBundle}
       onResetSave={onResetSave}
@@ -573,7 +576,7 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
           if (isDexCardActive) {
             e.stopPropagation();
             closeDexCard(false);
-          } else if (onCloseHandheldTo3D) {
+          } else if (mode !== 'save_conflict' && onCloseHandheldTo3D) {
             onCloseHandheldTo3D();
           }
         }
@@ -586,7 +589,7 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
             if (isDexCardActive) {
               e.stopPropagation();
               closeDexCard(false);
-            } else if (onCloseHandheldTo3D) {
+            } else if (mode !== 'save_conflict' && onCloseHandheldTo3D) {
               onCloseHandheldTo3D();
             }
           }
@@ -599,7 +602,7 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
               if (isDexCardActive) {
                 e.stopPropagation();
                 closeDexCard(false);
-              } else if (onCloseHandheldTo3D) {
+              } else if (mode !== 'save_conflict' && onCloseHandheldTo3D) {
                 onCloseHandheldTo3D();
               }
             }

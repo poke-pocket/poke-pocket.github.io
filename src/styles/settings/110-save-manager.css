@@ -484,106 +484,42 @@
 }
 
 /* =========================================================================
-   MULTI-TAB EXCLUSIVE SAVE CONFLICT PROMPT MODAL
+   IN-HANDHELD LCD CARTRIDGE CONFLICT SWITCHER SCREEN
    ========================================================================= */
-.save-conflict-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 9500;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(10, 12, 22, 0.84);
-  overflow-y: auto;
+.lcd-submenu.is-conflict-screen .lcd-submenu-head.is-conflict-head {
+  border-bottom-color: #c92a2a;
 }
 
-.save-conflict-box {
-  width: min(560px, 95vw);
-  max-height: min(88vh, 720px);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
-  background: #fffdf5;
-  border: 3px solid #161420;
-  box-shadow:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.85),
-    6px 6px 0 #161420,
-    0 20px 44px rgba(0, 0, 0, 0.55);
-  color: #161420;
-}
-
-.save-conflict-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 8px;
-  border-bottom: 2px solid #161420;
-}
-
-.save-conflict-head strong {
+.lcd-conflict-title {
   font-family: var(--font-pixel);
-  font-size: 13px;
+  font-size: 11px;
+  font-weight: 900;
   color: #c92a2a;
 }
 
-.save-conflict-desc {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.5;
+.lcd-conflict-banner {
+  padding: 6px 8px;
+  font-size: 10px;
+  line-height: 1.45;
   font-weight: 700;
   color: #2b2838;
+  background: #fff5f5;
+  border: 2px solid #c92a2a;
+  box-shadow: 2px 2px 0 rgba(201, 42, 42, 0.25);
 }
 
-.save-conflict-slots {
-  display: flex;
+.savemgr-slot-card.is-empty.is-conflict-empty {
   flex-direction: column;
-  gap: 8px;
+  align-items: stretch;
+  gap: 7px;
 }
 
-.save-conflict-slot {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 9px 10px;
-  background: #ffffff;
-  border: 2px solid #161420;
-  box-shadow: 2px 2px 0 #161420;
-}
-
-.save-conflict-slot.is-locked {
-  background: linear-gradient(180deg, #fff5f5 0%, #ffe8e8 100%);
-  border-color: #c92a2a;
-}
-
-.save-conflict-slot.is-free {
-  background: linear-gradient(180deg, #ffffff 0%, #eefaf0 100%);
-}
-
-.save-conflict-slot.is-empty {
-  background: #f8f9fa;
-  border-style: dashed;
-  box-shadow: none;
-}
-
-.save-conflict-slot-top,
-.save-conflict-slot-mid,
-.save-conflict-slot-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.save-conflict-footer {
-  padding-top: 6px;
-  border-top: 1.5px dashed rgba(22, 20, 32, 0.25);
-  font-size: 10px;
+.lcd-conflict-foot {
+  padding-top: 4px;
+  border-top: 1.5px dashed rgba(22, 20, 32, 0.22);
+  font-size: 9.5px;
   font-weight: 700;
   color: #5c5a66;
-  line-height: 1.45;
+  line-height: 1.4;
 }
 

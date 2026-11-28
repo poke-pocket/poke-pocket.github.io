@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdoptionModal } from './components/AdoptionModal';
-import { SaveConflictModal } from './components/SaveConflictModal';
 import { HandheldConsole, type AppSettingsPatch } from './components/HandheldConsole';
 import { LandscapeFullscreenCover } from './components/LandscapeFullscreenCover';
 import { dismissInitialBootPokeballCurtain, setBootCurtainProgress, syncBootShutterThemeCache } from './components/PokeballShutterOverlay';
@@ -747,6 +746,7 @@ export function App() {
   );
 
   const handleClosePokemonManager = useCallback(() => {
+    if (slotLockStateRef.current === 'conflict') return;
     if (!managerOpen || managerClosing) return;
     sound.play('cancel');
     setManagerClosing(true);
@@ -1763,12 +1763,43 @@ export function App() {
   };
 
   const needsAdoption = save.pets.length === 0 || !realActivePet;
+  const isSaveConflict = slotLockState === 'conflict';
+  const consoleDisplayPet = useMemo<import('./types/pet').PetRecord | null>(() => {
+    if (activePet) return activePet;
+    if (!isSaveConflict) return null;
+    const now = Date.now();
+    return {
+      id: '__conflict_placeholder__',
+      name: '皮卡丘',
+      species: 'pikachu',
+      createdAt: now,
+      lastTickAt: now,
+      hunger: 100,
+      happiness: 100,
+      cleanliness: 100,
+      energy: 100,
+      health: 100,
+      xp: 0,
+      level: 5,
+      isSleeping: false,
+      isSick: false,
+      poopCount: 0,
+      accessory: 'none',
+      ballRoom: 'pokeball_room',
+      totalFeeds: 0,
+      totalBaths: 0,
+      totalPlays: 0,
+      totalPats: 0,
+      totalCleans: 0,
+    };
+  }, [activePet, isSaveConflict]);
+  const showHandheldOverlay = isSaveConflict || Boolean(activePet && managerOpen);
 
   return (
-    <div className={`app-shell ${!managerOpen || !effectiveSave.showShell ? 'is-fullscreen' : ''}`}>
+    <div className={`app-shell ${!showHandheldOverlay || !effectiveSave.showShell ? 'is-fullscreen' : ''}`}>
       {/* FULL-VIEWPORT 3D PIXEL-ART POKEMON SURVIVORS WORLD (Stays mounted while Handheld Console is pulled out!) */}
       {activePet && (
-        <div className={`world3d-root-layer ${managerOpen && !managerClosing ? 'is-behind-manager' : ''}`}>
+        <div className={`world3d-root-layer ${(showHandheldOverlay && !managerClosing) ? 'is-behind-manager' : ''}`}>
           <Survivors3DArena
             key={worldSessionKey}
             save={effectiveSave}
@@ -1818,12 +1849,12 @@ export function App() {
         </div>
       )}
 
-      {/* NATIVE HANDHELD CONSOLE POPUP OVERLAY (Bidirectional Pull-Up & Tuck-Down Animations!) */}
-      {activePet && managerOpen && (
+      {/* NATIVE HANDHELD CONSOLE POPUP OVERLAY (Also hosts in-console Cartridge Save Conflict Switcher!) */}
+      {consoleDisplayPet && showHandheldOverlay && (
         <div
-          className={`manager-overlay-wrap ${!save.showShell ? 'is-fullscreen-mode' : ''} ${managerClosing ? 'is-closing' : ''}`}
+          className={`manager-overlay-wrap ${!save.showShell ? 'is-fullscreen-mode' : ''} ${!isSaveConflict && managerClosing ? 'is-closing' : ''}`}
           onClick={(e) => {
-            if (e.target === e.currentTarget) {
+            if (e.target === e.currentTarget && !isSaveConflict) {
               handleClosePokemonManager();
             }
           }}
@@ -1831,7 +1862,7 @@ export function App() {
           <main
             className={`solo-console-stage ${!save.showShell ? 'is-fullscreen' : ''}`}
             onClick={(e) => {
-              if (e.target === e.currentTarget) {
+              if (e.target === e.currentTarget && !isSaveConflict) {
                 handleClosePokemonManager();
               }
             }}
@@ -1839,8 +1870,14 @@ export function App() {
             <HandheldConsole
               save={effectiveSave}
               realSave={save}
-              pet={activePet}
-              mode={lcdMode === 'survivors' || lcdMode === 'recalled' ? 'home' : lcdMode}
+              pet={consoleDisplayPet}
+              mode={
+                isSaveConflict
+                  ? 'save_conflict'
+                  : lcdMode === 'survivors' || lcdMode === 'recalled'
+                    ? 'home'
+                    : lcdMode
+              }
               battleIsTrainer={battleIsTrainer}
               actionAnim={actionAnim}
               patSeq={patSeq}
@@ -1853,31 +1890,41 @@ export function App() {
               analogVecRef={analogVecRef}
               tacticsBridge={tacticsBridge}
               onCloseHandheldTo3D={() => {
+                if (isSaveConflict) return;
                 handleClosePokemonManager();
                 const cb = captureAfterCloseRef.current;
                 captureAfterCloseRef.current = null;
                 if (cb) cb();
               }}
               openedFromBattle={managerFromBattle}
-              openedEntryMode={managerEntryMode}
+              openedEntryMode={isSaveConflict ? 'save_conflict' : managerEntryMode}
               focusedDetailPetId={focusedDetailPetId}
               captureReveal={captureReveal}
               worldMapData={worldMapData}
               isFullscreen={isFullscreen}
               onToggleFullscreen={handleHubToggleFullscreen}
               onNavigateMode={(next) => {
+                if (isSaveConflict) return;
                 sound.play('cursor');
                 setLcdMode(next);
               }}
               onHomeIconClick={handleHomeIconClick}
               onDpad={handleDpad}
-              onButtonA={handleButtonA}
-              onButtonB={handleButtonB}
+              onButtonA={() => {
+                if (isSaveConflict) return;
+                handleButtonA();
+              }}
+              onButtonB={() => {
+                if (isSaveConflict) return;
+                handleButtonB();
+              }}
               onSelectButton={() => {
+                if (isSaveConflict) return;
                 sound.play('cursor');
                 setLcdMode((m) => (m === 'party' ? 'home' : 'party'));
               }}
               onStartButton={() => {
+                if (isSaveConflict) return;
                 sound.play('cursor');
                 setLcdMode((m) => (m === 'menu' ? 'home' : 'menu'));
               }}
@@ -1937,10 +1984,33 @@ export function App() {
               }}
               activeSlotId={activeSlotId}
               slotLocks={slotLocks}
+              saveConflictInfo={
+                isSaveConflict
+                  ? {
+                      conflictSlotId: activeSlotId,
+                      conflictReason,
+                      busy: conflictBusy,
+                      errorText: conflictError,
+                      onSwitchToSlot: (sid) => {
+                        void handleSwitchSlot(sid, false);
+                      },
+                      onCloneConflictToSlot: (sid) => {
+                        void handleCloneConflictToSlot(sid);
+                      },
+                      onTakeoverSlot: (sid) => {
+                        void handleSwitchSlot(sid, true);
+                      },
+                      onRefreshLocks: () => {
+                        void lockCtrlRef.current?.emitLockSnapshot();
+                      },
+                    }
+                  : null
+              }
               onSwitchSlot={handleSwitchSlot}
               onApplySaveBundle={handleApplySaveBundle}
               onResetSave={handleResetSave}
               onExitMode={() => {
+                if (isSaveConflict) return;
                 sound.play('cancel');
                 setLcdMode('home');
               }}
@@ -1951,28 +2021,6 @@ export function App() {
 
       {needsAdoption && slotLockState === 'acquired' && (
         <AdoptionModal isFirstPet onAdopt={handleAdopt} />
-      )}
-
-      {slotLockState === 'conflict' && (
-        <SaveConflictModal
-          conflictSlotId={activeSlotId}
-          conflictReason={conflictReason}
-          slotLocks={slotLocks}
-          busy={conflictBusy}
-          errorText={conflictError}
-          onSwitchToSlot={(sid) => {
-            void handleSwitchSlot(sid, false);
-          }}
-          onCloneConflictToSlot={(sid) => {
-            void handleCloneConflictToSlot(sid);
-          }}
-          onTakeoverSlot={(sid) => {
-            void handleSwitchSlot(sid, true);
-          }}
-          onRefreshLocks={() => {
-            void lockCtrlRef.current?.emitLockSnapshot();
-          }}
-        />
       )}
 
       <LandscapeFullscreenCover
