@@ -1386,6 +1386,62 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   </div>
                 )}
 
+                {ownedBalls.length > 1 && (
+                  <button
+                    type="button"
+                    className={`moba-ball-switch-arc ${ballPickerOpen ? 'is-open' : ''}`}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      sound.play(ballPickerOpen ? 'cancel' : 'cursor');
+                      setBallPickerOpen((v) => !v);
+                    }}
+                    aria-label={ballPickerOpen ? '收起精灵球切换栏' : '展开精灵球切换栏'}
+                    aria-expanded={ballPickerOpen}
+                    title={ballPickerOpen ? '收起精灵球切换栏' : '切换持有的精灵球'}
+                  >
+                    <svg
+                      viewBox="0 0 28 82"
+                      width="28"
+                      height="82"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        className="moba-ball-arc-hit"
+                        d="M 22.83 8 A 47.5 47.5 0 0 0 22.83 74"
+                        stroke="transparent"
+                        strokeWidth="16"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        className="moba-ball-arc-outline"
+                        d="M 22.83 8 A 47.5 47.5 0 0 0 22.83 74"
+                        stroke="#12101a"
+                        strokeWidth="7"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        className="moba-ball-arc-stroke"
+                        d="M 22.83 8 A 47.5 47.5 0 0 0 22.83 74"
+                        stroke="#ffe066"
+                        strokeWidth="3.2"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        className="moba-ball-arc-highlight"
+                        d="M 18.09 13.75 A 47.5 47.5 0 0 0 10.54 31.12"
+                        stroke="#fffdf5"
+                        strokeWidth="1.2"
+                        strokeLinecap="round"
+                        opacity="0.85"
+                      />
+                    </svg>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   className={`moba-btn is-pixel-circle is-aux-jump is-ball ${hud.actionCds.ball > 0 ? 'is-cd' : ''} ${nearbyKoTarget ? 'is-pulse' : ''} ${ballPickerOpen ? 'is-picker-open' : ''}`}
@@ -1399,7 +1455,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     setBallPickerOpen((v) => !v);
                   }}
                   aria-label="投球"
-                  title={`${activeBallMeta.shortName}（${activeBallStat.desc}）· 点按投球，长按可切换持有的精灵球`}
+                  title={`${activeBallMeta.shortName}（${activeBallStat.desc}）· 点按投球，长按或点左侧弧线切换精灵球`}
                 >
                   <PixelGrid
                     grid={MOBA_CIRCLE_GRID}
@@ -1414,9 +1470,6 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     fillRatio={0.9}
                     className="moba-icon-fill"
                   />
-                  {ownedBalls.length > 1 && (
-                    <span className="moba-ball-switch-hint" aria-hidden="true">◀</span>
-                  )}
                   {hud.actionCds.ball > 0 ? (
                     <em className="moba-badge">{Math.ceil(hud.actionCds.ball)}s</em>
                   ) : (
