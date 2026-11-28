@@ -256,20 +256,35 @@ export function App() {
     lockCtrlRef.current = ctrl;
 
     const trainerName = saveRef.current.trainerProfile?.name?.trim() || '';
-    void ctrl.acquireSlotLock(initialSlotId, trainerName).then((res) => {
+    void ctrl.acquireSlotLock(initialSlotId, trainerName).then(async (res) => {
       if (cancelled) return;
       if (res.ok) {
         setActiveWorldCheckpointSlot(initialSlotId);
         setWorldCheckpointWriteAllowed(true);
         setSlotLockState('acquired');
-      } else {
-        setWorldCheckpointWriteAllowed(false);
-        setSlotLockState('conflict');
-        setConflictReason('already_open');
-        sound.setMuted(true);
-        dismissInitialBootPokeballCurtain();
+        void ctrl.emitLockSnapshot([initialSlotId]);
+        return;
       }
-      void ctrl.emitLockSnapshot();
+      // Verify live Web Lock status before declaring conflict: if the holder JUST released (e.g. closed/HMR), acquire immediately!
+      const snap = await ctrl.emitLockSnapshot([initialSlotId]);
+      if (cancelled) return;
+      if (snap[initialSlotId]?.owner === 'free') {
+        const retry = await ctrl.acquireSlotLock(initialSlotId, trainerName);
+        if (cancelled) return;
+        if (retry.ok) {
+          setActiveWorldCheckpointSlot(initialSlotId);
+          setWorldCheckpointWriteAllowed(true);
+          setSlotLockState('acquired');
+          void ctrl.emitLockSnapshot([initialSlotId]);
+          return;
+        }
+      }
+      setWorldCheckpointWriteAllowed(false);
+      setSlotLockState('conflict');
+      setConflictReason('already_open');
+      sound.setMuted(true);
+      dismissInitialBootPokeballCurtain();
+      void ctrl.emitLockSnapshot([initialSlotId]);
     });
 
     return () => {
@@ -2016,7 +2031,16 @@ export function App() {
                         void handleSwitchSlot(sid, true);
                       },
                       onRefreshLocks: () => {
-                        void lockCtrlRef.current?.emitLockSnapshot();
+                        const ctrl = lockCtrlRef.current;
+                        if (!ctrl) return;
+                        void ctrl.emitLockSnapshot([activeSlotId]).then((snap) => {
+                          if (
+                            conflictReason === 'already_open' &&
+                            snap[activeSlotId]?.owner === 'free'
+                          ) {
+                            void handleSwitchSlot(activeSlotId, false);
+                          }
+                        });
                       },
                     }
                   : null

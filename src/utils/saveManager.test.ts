@@ -341,6 +341,49 @@ describe('save normalization, unlimited per-slot isolation & multi-tab Web Locks
     expect(heldWebLocks.size).toBe(0);
   });
 
+  it('eliminates synchronous React StrictMode & Vite HMR self-conflict races while strictly detecting real 2-tab conflicts', async () => {
+    const heldWebLocks = installMockWebLocks();
+
+    // 1. Exact React <StrictMode> synchronous Mount #1 -> Unmount #1 -> Mount #2 (NO await between them!)
+    const strict1 = new SaveSlotLockController({ tabId: 'sm_1' });
+    const p1 = strict1.acquireSlotLock('slot_1', '训练家', false, []);
+    strict1.dispose();
+    const strict2 = new SaveSlotLockController({ tabId: 'sm_2' });
+    const p2 = strict2.acquireSlotLock('slot_1', '训练家', false, []);
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.ok).toBe(false);
+    expect(r2.ok).toBe(true); // Mount #2 MUST succeed with ZERO false conflict!
+    expect(strict2.getHeldSlotId()).toBe('slot_1');
+
+    // 2. Exact Vite HMR reload: strict2 ALREADY holds slot_1 -> synchronous dispose() -> immediate hmrCtrl acquire (NO await!)
+    strict2.dispose();
+    const hmrCtrl = new SaveSlotLockController({ tabId: 'hmr_3' });
+    const hmrRes = await hmrCtrl.acquireSlotLock('slot_1', '训练家', false, []);
+    expect(hmrRes.ok).toBe(true); // MUST await dying in-tab lock release and succeed with ZERO false conflict!
+    expect(hmrCtrl.getHeldSlotId()).toBe('slot_1');
+
+    // 3. Genuine 2-tab conflict: hmrCtrl stays alive on slot_1, another live tab tries slot_1 -> MUST detect conflict!
+    const otherTab = new SaveSlotLockController({ tabId: 'other_live_tab' });
+    const conflictRes = await otherTab.acquireSlotLock('slot_1', '另一窗口', false, [10, 10]);
+    expect(conflictRes.ok).toBe(false);
+    const snap = await otherTab.queryAllSlotLocks(['slot_1']);
+    expect(snap.slot_1?.owner).toBe('other'); // MUST accurately report 'other' (NOT 'free'!)
+
+    // 4. Separate slot on otherTab works simultaneously with ZERO conflict
+    const slot2Res = await otherTab.acquireSlotLock('slot_2', '另一窗口', false, []);
+    expect(slot2Res.ok).toBe(true);
+    const snapBoth = await otherTab.queryAllSlotLocks(['slot_1', 'slot_2']);
+    expect(snapBoth.slot_1?.owner).toBe('other');
+    expect(snapBoth.slot_2?.owner).toBe('mine');
+
+    hmrCtrl.dispose();
+    otherTab.dispose();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(heldWebLocks.size).toBe(0);
+  });
+
   it('supports isolated URL save parameters (?save=debug, ?save=2, ?preset=debug) without colliding with default slot_1', async () => {
     expect(normalizeUrlSlotParam('2')).toBe('slot_2');
     expect(normalizeUrlSlotParam('slot-3')).toBe('slot_3');
