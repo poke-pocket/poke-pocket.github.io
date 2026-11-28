@@ -26,7 +26,7 @@ import { PokeballShutterOverlay, dismissInitialBootPokeballCurtain, setBootCurta
 import { type LiveMapSnapshot, type ScenicMountainSpot } from './WorldMapHud';
 import type { SurvivorsResultPayload } from '../utils/petEngine';
 import { getRegionalBgmPlaylist, sound, type BgmPlayerState, type BgmTrackId } from '../utils/sound';
-import { clearTownLayoutCache, generateTownLayout, hashCitySeed } from '../utils/townStreetGen';
+import { clearTownLayoutCache, hashCitySeed } from '../utils/townStreetGen';
 import { buildInterTownRoadNetwork3D, buildProceduralTown3D, resolveTownWallCollisions, setGlobalNightLampGlow3D, type ProceduralTownInstance } from '../utils/townBuilder3D';
 import { createRenderedTerrainSampler, setRenderedTerrainSampler } from '../world3d/renderedTerrain3D';
 import { setRoadTerrainGrid } from '../world3d/roadKitSurface';
