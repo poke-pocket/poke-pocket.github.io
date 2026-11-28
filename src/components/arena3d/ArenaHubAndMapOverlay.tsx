@@ -503,8 +503,17 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
             </div>
           </div>
 
-          {/* Corner Footer (Desktop shows Guide/Feedback/PWA/Lang; Mobile folds Guide/Feedback into More!) */}
+          {/* Corner Footer (Desktop shows Saves/Guide/Feedback/PWA/Lang; Mobile folds Guide/Feedback into More!) */}
           <footer className="pkb-hub-footer">
+            <button
+              type="button"
+              className="pkb-util-btn pkb-wide-footer-item"
+              onClick={() => onOpenPokemonManager('saves', false)}
+              title="存档管理 · 多槽位卡带存档 / 导入导出 / 自动备份"
+            >
+              <PixelItemImg src="/sprites/items/poke-radar.png" size={15} />
+              <span>存档管理</span>
+            </button>
             <button
               type="button"
               className="pkb-util-btn pkb-wide-footer-item"
@@ -703,6 +712,17 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 </div>
 
                 <div className="pkb-more-footer">
+                  <button
+                    type="button"
+                    className="pkb-util-btn"
+                    onClick={() => {
+                      setHubModal('none');
+                      onOpenPokemonManager('saves', false);
+                    }}
+                  >
+                    <PixelItemImg src="/sprites/items/poke-radar.png" size={15} />
+                    <span>存档管理</span>
+                  </button>
                   <button
                     type="button"
                     className="pkb-util-btn"

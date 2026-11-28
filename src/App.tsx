@@ -55,6 +55,7 @@ import {
   healAllPets,
   healPet,
   loadSave,
+  normalizeGameSave,
   patPet,
   persistSave,
   pullGachaBox,
@@ -86,6 +87,8 @@ import {
   type MetaProgressState,
 } from './data/metaProgression';
 import { sound, type SfxKind } from './utils/sound';
+import type { SaveBundleV1 } from './utils/saveManager';
+import { clearWorldCheckpoint, saveWorldCheckpoint } from './utils/worldCheckpoint';
 
 function matchesKey(e: KeyboardEvent, bound: string): boolean {
   if (!bound) return false;
@@ -106,6 +109,7 @@ export function App() {
   });
 
   // Default landing experience is the Full-Viewport 3D Pixel World Hub!
+  const [worldSessionKey, setWorldSessionKey] = useState(0);
   const [lcdMode, setLcdMode] = useState<LcdMode>('survivors');
   const [managerOpen, setManagerOpen] = useState(false);
   const [managerClosing, setManagerClosing] = useState(false);
@@ -1436,6 +1440,7 @@ export function App() {
               lcdMode === 'pokedex' ||
               lcdMode === 'achievements' ||
               lcdMode === 'diary' ||
+              lcdMode === 'saves' ||
               lcdMode === 'settings'));
 
         if (isNestedSubpage) {
@@ -1486,9 +1491,44 @@ export function App() {
     handleClosePokemonManager,
   ]);
 
+  const handleApplySaveBundle = useCallback(
+    (bundle: SaveBundleV1, feedbackLabel?: string) => {
+      const now = Date.now();
+      const normalized = normalizeGameSave(bundle.save, now);
+      const tickedPets = normalized.pets.map((p) => tickPet(p, now).pet);
+      const nextSave: GameSave = {
+        ...normalized,
+        pets: tickedPets,
+        meta: ensureFreshMetaProgress(normalized.meta, now),
+      };
+      setDevActiveVirtualPetId(null);
+      if (bundle.worldCheckpoint) {
+        saveWorldCheckpoint(bundle.worldCheckpoint);
+      } else {
+        clearWorldCheckpoint();
+      }
+      persistSave(nextSave);
+      setSave(nextSave);
+      setWorldSessionKey((k) => k + 1);
+      if (nextSave.pets.length === 0) {
+        setManagerOpen(false);
+        setLcdMode('home');
+      }
+      if (feedbackLabel) {
+        showSpeech(feedbackLabel);
+      }
+    },
+    [showSpeech],
+  );
+
   const handleResetSave = () => {
+    setDevActiveVirtualPetId(null);
+    clearWorldCheckpoint();
     const fresh = createInitialSave();
+    persistSave(fresh);
     setSave(fresh);
+    setWorldSessionKey((k) => k + 1);
+    setManagerOpen(false);
     setLcdMode('home');
   };
 
@@ -1500,6 +1540,7 @@ export function App() {
       {activePet && (
         <div className={`world3d-root-layer ${managerOpen && !managerClosing ? 'is-behind-manager' : ''}`}>
           <Survivors3DArena
+            key={worldSessionKey}
             save={effectiveSave}
             pet={activePet}
             analogVecRef={analogVecRef}
@@ -1567,6 +1608,7 @@ export function App() {
           >
             <HandheldConsole
               save={effectiveSave}
+              realSave={save}
               pet={activePet}
               mode={lcdMode === 'survivors' || lcdMode === 'recalled' ? 'home' : lcdMode}
               battleIsTrainer={battleIsTrainer}
@@ -1663,6 +1705,7 @@ export function App() {
                 }
                 showSpeech(target ? `已将「${target.name}」设为当前领队伙伴！` : '切换了当前领队伙伴！');
               }}
+              onApplySaveBundle={handleApplySaveBundle}
               onResetSave={handleResetSave}
               onExitMode={() => {
                 sound.play('cancel');

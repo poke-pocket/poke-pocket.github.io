@@ -1,0 +1,457 @@
+/* Keep 7-8 Settings tabs horizontally scrollable on narrow LCDs without clipping 返回 */
+.lcd-subtabs.is-settings-tabs {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 1px;
+}
+
+.lcd-subtabs.is-settings-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.lcd-subtabs.is-settings-tabs .lcd-subtab {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* =========================================================================
+   HANDHELD CARTRIDGE SAVE MANAGER (MULTI-SLOT, IMPORT/EXPORT, AUTO-BACKUP)
+   ========================================================================= */
+.savemgr-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-bottom: 8px;
+}
+
+.savemgr-toast {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  font-size: 10px;
+  font-weight: 800;
+  border: 2px solid #161420;
+  box-shadow: 2px 2px 0 #161420;
+}
+
+.savemgr-toast.is-ok {
+  background: #d3f9d8;
+  color: #164e24;
+}
+
+.savemgr-toast.is-err {
+  background: #ffe3e3;
+  color: #8a1616;
+}
+
+/* Live Current Save Card */
+.savemgr-live-card,
+.savemgr-slot-card,
+.savemgr-backup-card,
+.savemgr-danger-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 9px;
+  background: #fffdf5;
+  border: 2px solid #161420;
+  box-shadow: 2px 2px 0 #161420;
+}
+
+.savemgr-live-card {
+  background: linear-gradient(180deg, #fffdf4 0%, #fff6d6 100%);
+}
+
+.savemgr-live-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.savemgr-live-id,
+.savemgr-slot-body,
+.savemgr-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.savemgr-avatar {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #edf2ff 0%, #dbe4ff 100%);
+  border: 2px solid #161420;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.savemgr-avatar.is-empty {
+  background: #f1f3f5;
+}
+
+.savemgr-avatar img {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.savemgr-live-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.savemgr-title-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.savemgr-title-line strong {
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #161420;
+}
+
+.savemgr-subline {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #495057;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.savemgr-kpis {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.savemgr-kpis span {
+  padding: 1px 5px;
+  font-size: 9px;
+  font-weight: 800;
+  color: #161420;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1.5px solid rgba(22, 20, 32, 0.45);
+}
+
+.savemgr-tag {
+  padding: 1px 5px;
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  border: 1.5px solid #161420;
+}
+
+.savemgr-tag.is-live {
+  background: #51cf66;
+  color: #161420;
+}
+
+.savemgr-tag.is-dev {
+  background: #ffe066;
+  color: #161420;
+}
+
+.savemgr-tag.is-valid {
+  background: #69db7c;
+  color: #161420;
+}
+
+.savemgr-tag.is-backup {
+  background: #74c0fc;
+  color: #161420;
+}
+
+.savemgr-toolbar,
+.savemgr-slot-actions,
+.savemgr-import-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+/* Pixel Tactile Action Buttons */
+.savemgr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 9px;
+  font-family: var(--font-pixel);
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #161420;
+  background: #f8f9fa;
+  border: 2px solid #161420;
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 255, 255, 0.8),
+    2px 2px 0 #161420;
+  cursor: pointer;
+  line-height: 1.2;
+  transition: transform 0.1s ease, filter 0.12s ease;
+}
+
+.savemgr-btn:hover {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+}
+
+.savemgr-btn:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 #161420;
+}
+
+.savemgr-btn.is-compact {
+  padding: 3px 7px;
+  font-size: 9px;
+}
+
+.savemgr-btn.is-gold {
+  background: linear-gradient(180deg, #fff3bf 0%, #ffd43b 100%);
+}
+
+.savemgr-btn.is-primary {
+  background: linear-gradient(180deg, #b2f2bb 0%, #51cf66 100%);
+}
+
+.savemgr-btn.is-active {
+  background: linear-gradient(180deg, #d0ebff 0%, #74c0fc 100%);
+}
+
+.savemgr-btn.is-danger {
+  color: #fffdf5;
+  background: linear-gradient(180deg, #ff6b6b 0%, #e03131 100%);
+}
+
+.savemgr-btn.is-danger-ghost {
+  color: #c92a2a;
+  background: #fff5f5;
+  border-color: #c92a2a;
+  box-shadow: 2px 2px 0 #c92a2a;
+}
+
+/* Inline Import Drawer */
+.savemgr-import-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+  padding-top: 7px;
+  border-top: 2px dashed rgba(22, 20, 32, 0.25);
+}
+
+.savemgr-import-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.savemgr-import-head strong {
+  font-size: 10px;
+  color: #161420;
+}
+
+.savemgr-import-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 7px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  color: #161420;
+  background: #ffffff;
+  border: 2px solid #161420;
+  resize: vertical;
+  outline: none;
+}
+
+.savemgr-import-input:focus {
+  border-color: #1971c2;
+  background: #f8fbff;
+}
+
+.savemgr-import-err {
+  padding: 4px 7px;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #a61e4d;
+  background: #fff0f6;
+  border: 1.5px solid #e03131;
+}
+
+.savemgr-import-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 7px;
+  background: #ebfbee;
+  border: 2px solid #2b8a3e;
+}
+
+/* Section Label & Cartridge Slots */
+.savemgr-section-label {
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #495057;
+  padding: 1px 2px 0;
+}
+
+.savemgr-slots-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.savemgr-slot-card.is-empty {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  background: #f8f9fa;
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.savemgr-slot-empty-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.savemgr-empty-hint {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #6c757d;
+}
+
+.savemgr-slot-card.is-linked {
+  background: linear-gradient(180deg, #ffffff 0%, #eefaf0 100%);
+}
+
+.savemgr-slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.savemgr-slot-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.savemgr-slot-num {
+  padding: 1px 5px;
+  font-family: var(--font-pixel);
+  font-size: 8.5px;
+  font-weight: 900;
+  color: #fffdf5;
+  background: #161420;
+}
+
+.savemgr-slot-name {
+  font-size: 11px;
+  font-weight: 900;
+  color: #161420;
+}
+
+.savemgr-inline-link {
+  padding: 0 3px;
+  font-size: 9px;
+  font-weight: 800;
+  color: #1971c2;
+  background: transparent;
+  border: none;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.savemgr-rename-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.savemgr-rename-input {
+  width: 112px;
+  padding: 2px 5px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #161420;
+  background: #ffffff;
+  border: 1.5px solid #161420;
+  outline: none;
+}
+
+.savemgr-slot-time {
+  font-family: var(--font-pixel);
+  font-size: 8.5px;
+  font-weight: 700;
+  color: #6c757d;
+}
+
+/* Auto-Backup Safety Card */
+.savemgr-backup-card {
+  background: linear-gradient(180deg, #f0f7ff 0%, #e7f5ff 100%);
+}
+
+.savemgr-backup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Danger Reset Card */
+.savemgr-danger-card {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #fff5f5;
+  border-color: #c92a2a;
+  box-shadow: 2px 2px 0 rgba(201, 42, 42, 0.35);
+}
+
+.savemgr-danger-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.savemgr-danger-info strong {
+  font-size: 10.5px;
+  color: #a61e4d;
+}
+
+.savemgr-danger-info small {
+  font-size: 9px;
+  line-height: 1.35;
+  color: #6c4b52;
+}

@@ -833,6 +833,16 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                 ))}
               </div>
               <div className="lcd-reset-row">
+                <button
+                  type="button"
+                  className="dex-card-btn"
+                  onClick={() => {
+                    sound.play('confirm');
+                    onNavigateMode('saves');
+                  }}
+                >
+                  存档管理
+                </button>
                 {!confirmReset ? (
                   <button
                     type="button"

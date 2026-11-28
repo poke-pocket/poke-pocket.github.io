@@ -122,6 +122,8 @@ interface HandheldConsoleProps {
   ) => boolean;
   onUpdateSettings: (patch: AppSettingsPatch) => void;
   onUpdateMeta?: (updater: (prev: import('../data/metaProgression').MetaProgressState) => import('../data/metaProgression').MetaProgressState, coinDelta?: number) => void;
+  realSave?: GameSave;
+  onApplySaveBundle?: (bundle: import('../utils/saveManager').SaveBundleV1, feedbackLabel?: string) => void;
   onResetSave: () => void;
   onExitMode: () => void;
   tacticsBridge?: LiveRunTacticsBridge | null;
@@ -194,6 +196,8 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
   onUpdatePetConfig,
   onUpdateSettings,
   onUpdateMeta,
+  realSave,
+  onApplySaveBundle,
   onResetSave,
   onExitMode,
   tacticsBridge,
@@ -488,6 +492,8 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
       onUpdatePetConfig={onUpdatePetConfig}
       onUpdateSettings={onUpdateSettings}
       onUpdateMeta={onUpdateMeta}
+      realSave={realSave}
+      onApplySaveBundle={onApplySaveBundle}
       onResetSave={onResetSave}
       onExitMode={onExitMode}
       tacticsBridge={tacticsBridge}

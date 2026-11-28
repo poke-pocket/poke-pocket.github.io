@@ -7,10 +7,11 @@ import { resetDevGrants, setDevGrants, useDevGrants, useDevMode } from '../../ut
 import { sound } from '../../utils/sound';
 import { getTemperatureBand, getWeatherIntensityOptions, hasWeatherIntensity, resolveGeoSeason, type WeatherKind } from '../../utils/weatherSystem';
 import { PixelIcon, PixelItemImg } from '../PixelSprite';
+import { SaveManagerPanel } from './LcdSaveManagerView';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
-  const { connectedGamepadName, isFullscreen, keysSubTab, mode, onDevGrantCoins99999, onDevGrantItems99, onDevGrantPokeballs99, onDevGrantStardust99999, onGoBack, onToggleFullscreen, onUpdateSettings, rebindingAction, save, setKeysSubTab, setRebindingAction, setSettingsTab, settingsTab } = ctx;
+  const { connectedGamepadName, isFullscreen, keysSubTab, mode, onApplySaveBundle, onDevGrantCoins99999, onDevGrantItems99, onDevGrantPokeballs99, onDevGrantStardust99999, onGoBack, onResetSave, onToggleFullscreen, onUpdateSettings, realSave, rebindingAction, save, setKeysSubTab, setRebindingAction, setSettingsTab, settingsTab } = ctx;
   const [devMode, setDevMode] = useDevMode();
   const [devGrants] = useDevGrants();
 
@@ -94,6 +95,17 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                   >
                     <PixelIcon name="house" size={11} />
                     <span>世界</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`lcd-subtab inline-icon-btn ${settingsTab === 'save' ? 'active' : ''}`}
+                    onClick={() => {
+                      setRebindingAction(null);
+                      setSettingsTab('save');
+                    }}
+                  >
+                    <PixelIcon name="book" size={11} />
+                    <span>存档</span>
                   </button>
                   {devMode && (
                     <button
@@ -756,6 +768,14 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                     </div>
                   </div>
                 </div>
+              )}
+
+              {settingsTab === 'save' && (
+                <SaveManagerPanel
+                  save={realSave ?? save}
+                  onApplySaveBundle={onApplySaveBundle}
+                  onResetSave={onResetSave}
+                />
               )}
 
               {settingsTab === 'debug' && devMode && (

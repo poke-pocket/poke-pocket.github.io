@@ -22,6 +22,7 @@ import { LcdBagAndMarketView } from './lcd/LcdBagAndMarketView';
 import { LcdSquadAndPartyView } from './lcd/LcdSquadAndPartyView';
 import { LcdPartyDetailView } from './lcd/LcdPartyDetailView';
 import { LcdPokedexAndRecordsView } from './lcd/LcdPokedexAndRecordsView';
+import { LcdSaveManagerView } from './lcd/LcdSaveManagerView';
 export type HomeIconActionId = 'clean' | 'light' | 'play' | 'recall';
 
 // Bottom Dock: 4 direct Pet Actions (Bag, Shop Coin, and Menu are all Level-1 top-right buttons!)
@@ -159,6 +160,8 @@ interface LcdScreenProps {
   ) => boolean;
   onUpdateSettings: (patch: AppSettingsPatch) => void;
   onUpdateMeta?: (updater: (prev: import('../data/metaProgression').MetaProgressState) => import('../data/metaProgression').MetaProgressState, coinDelta?: number) => void;
+  realSave?: GameSave;
+  onApplySaveBundle?: (bundle: import('../utils/saveManager').SaveBundleV1, feedbackLabel?: string) => void;
   onResetSave: () => void;
   onExitMode: () => void;
   tacticsBridge?: LiveRunTacticsBridge | null;
@@ -244,6 +247,8 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
   onUpdatePetConfig,
   onUpdateSettings,
   onUpdateMeta,
+  realSave,
+  onApplySaveBundle,
   onResetSave,
   onExitMode,
   tacticsBridge,
@@ -331,7 +336,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmReleaseId, setConfirmReleaseId] = useState<string | null>(null);
   const [petActionMenuOpen, setPetActionMenuOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'audio' | 'hud' | 'perf' | 'style' | 'keys' | 'world' | 'debug'>('audio');
+  const [settingsTab, setSettingsTab] = useState<'audio' | 'hud' | 'perf' | 'style' | 'keys' | 'world' | 'save' | 'debug'>('audio');
   const [keysSubTab, setKeysSubTab] = useState<'keyboard' | 'gamepad'>('keyboard');
   const [connectedGamepadName, setConnectedGamepadName] = useState<string | null>(() => {
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
@@ -557,7 +562,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
     }
   };
 
-  const lcdSubCtx = { STAT_BAR_ROWS, achCategory, bagTab, batchFeedback, batchSelectedIds, confirmBatchDeposit, confirmBatchRelease, confirmBatchWithdraw, confirmReleaseId, confirmReset, connectedGamepadName, detailReturnMode, dexCardOpen, dexDetailTab, dexDiscovered, dexSpeciesMeta, dexTab, feedbackSent, feedbackText, gachaBoxMeta, gachaPhase, gachaReleased, gachaResult, gachaTenResult, handleStartGacha, handleStartGachaTen, isFullscreen, keysSubTab, marketTab, menuCursor, mode, newsPhotoIdx, onAssignPetRoom, onBuyAccessory, onBuyFood, onBuyPokeball, onCloseHandheldTo3D, onDepositPet, onDepositPetsBatch, onDevGrantCoins99999, onDevGrantItems99, onDevGrantPokeballs99, onDevGrantStardust99999, onEquipAccessory, onExitMode, onFeedSquad, onGoBack: handleGoBack, onHealParty, onHealPet, onNavigateMode: navigateWithHistory, onQuickCarePet, onReleasePet, onReleasePetsBatch, onReleaseStoredPet, onReleaseStoredPetsBatch, onResetSave, onSelectFood, onStartGame, onSwitchPet, onToggleDexCard, onToggleFullscreen, onUpdateMeta, onUpdatePetConfig, onUpdateSettings, onWithdrawPet, onWithdrawPetsBatch, openedEntryMode, openedFromBattle, partyBatchMode, partyBoxTab, partyDetailIsStored, partyDetailPet, partyDetailTab, partyGradeFilter, partySearch, partySortBy, pet, petActionMenuOpen, rebindingAction, releasedTenIds, save, selectedDexSpecies, selectedNewsEditionId, selectedNewsId, setAchCategory, setBagTab, setBatchFeedback, setBatchSelectedIds, setConfirmBatchDeposit, setConfirmBatchRelease, setConfirmBatchWithdraw, setConfirmReleaseId, setConfirmReset, setDetailReturnMode, setDexDetailTab, setDexTab, setFeedbackSent, setFeedbackText, setGachaPhase, setGachaReleased, setKeysSubTab, setMarketTab, setNewsPhotoIdx, setPartyBatchMode, setPartyBoxTab, setPartyDetailTab, setPartyGradeFilter, setPartySearch, setPartySortBy, setPetActionMenuOpen, setRebindingAction, setReleasedTenIds, setSelectedDexSpecies, setSelectedNewsEditionId, setSelectedNewsId, setSelectedPartyPetId, setSettingsTab, setSquadPickerSlot, settingsTab, speciesMeta, squadPickerSlot, worldMapData };
+  const lcdSubCtx = { STAT_BAR_ROWS, achCategory, bagTab, batchFeedback, batchSelectedIds, confirmBatchDeposit, confirmBatchRelease, confirmBatchWithdraw, confirmReleaseId, confirmReset, connectedGamepadName, detailReturnMode, dexCardOpen, dexDetailTab, dexDiscovered, dexSpeciesMeta, dexTab, feedbackSent, feedbackText, gachaBoxMeta, gachaPhase, gachaReleased, gachaResult, gachaTenResult, handleStartGacha, handleStartGachaTen, isFullscreen, keysSubTab, marketTab, menuCursor, mode, newsPhotoIdx, onApplySaveBundle, onAssignPetRoom, onBuyAccessory, onBuyFood, onBuyPokeball, onCloseHandheldTo3D, onDepositPet, onDepositPetsBatch, onDevGrantCoins99999, onDevGrantItems99, onDevGrantPokeballs99, onDevGrantStardust99999, onEquipAccessory, onExitMode, onFeedSquad, onGoBack: handleGoBack, onHealParty, onHealPet, onNavigateMode: navigateWithHistory, onQuickCarePet, onReleasePet, onReleasePetsBatch, onReleaseStoredPet, onReleaseStoredPetsBatch, onResetSave, onSelectFood, onStartGame, onSwitchPet, onToggleDexCard, onToggleFullscreen, onUpdateMeta, onUpdatePetConfig, onUpdateSettings, onWithdrawPet, onWithdrawPetsBatch, openedEntryMode, openedFromBattle, partyBatchMode, partyBoxTab, partyDetailIsStored, partyDetailPet, partyDetailTab, partyGradeFilter, partySearch, partySortBy, pet, petActionMenuOpen, realSave, rebindingAction, releasedTenIds, save, selectedDexSpecies, selectedNewsEditionId, selectedNewsId, setAchCategory, setBagTab, setBatchFeedback, setBatchSelectedIds, setConfirmBatchDeposit, setConfirmBatchRelease, setConfirmBatchWithdraw, setConfirmReleaseId, setConfirmReset, setDetailReturnMode, setDexDetailTab, setDexTab, setFeedbackSent, setFeedbackText, setGachaPhase, setGachaReleased, setKeysSubTab, setMarketTab, setNewsPhotoIdx, setPartyBatchMode, setPartyBoxTab, setPartyDetailTab, setPartyGradeFilter, setPartySearch, setPartySortBy, setPetActionMenuOpen, setRebindingAction, setReleasedTenIds, setSelectedDexSpecies, setSelectedNewsEditionId, setSelectedNewsId, setSelectedPartyPetId, setSettingsTab, setSquadPickerSlot, settingsTab, speciesMeta, squadPickerSlot, worldMapData };
   return (
     <div
       className={`lcd-viewport ${pet.isSleeping ? 'is-night' : ''}`}
@@ -1196,7 +1201,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   <small>强化 / 主角 / 徽章</small>
                 </button>
               </div>
-              <div className="menu-row is-3">
+              <div className="menu-row is-4">
                 <button
                   type="button"
                   className="lcd-menu-tile"
@@ -1218,11 +1223,20 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                 <button
                   type="button"
                   className="lcd-menu-tile"
+                  onClick={() => navigateWithHistory('saves')}
+                >
+                  <PixelItemImg src="/sprites/items/poke-radar.png" size={28} />
+                  <strong>存档管理</strong>
+                  <small>多槽位 / 导入导出</small>
+                </button>
+                <button
+                  type="button"
+                  className="lcd-menu-tile"
                   onClick={() => navigateWithHistory('settings')}
                 >
                   <PixelItemImg src="/sprites/items/exp-share.png" size={28} />
                   <strong>系统设置</strong>
-                  <small>音频 / 画面 / 世界</small>
+                  <small>音频 / 画面 / 存档</small>
                 </button>
               </div>
             </div>
@@ -1255,6 +1269,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
 
         {/* SYSTEM SETTINGS (5 Full Pro Tabs: 音频 | 界面 | 画面 | 外观 | 按键) */}
         <LcdSettingsView ctx={lcdSubCtx} />
+        <LcdSaveManagerView ctx={lcdSubCtx} />
         {/* REAL MAIN HANDHELD CONSOLE CAPTURE REVEAL & NEW POKÉDEX REGISTRATION! */}
         {mode === 'capture_result' && captureReveal && (
           <div className="lcd-submenu">

@@ -17,11 +17,13 @@ import {
   getXpForNextLevel,
   pickRandomPetName,
 } from '../data/catalog';
+import type { MetaProgressState } from '../data/metaProgression';
 import type {
   AccessoryId,
   DiaryEntry,
   FoodId,
   GachaBoxId,
+  GamePrefs,
   GameSave,
   IvRank,
   KeyBindings,
@@ -33,6 +35,7 @@ import type {
   ShellThemeId,
   SpeciesId,
   TalentId,
+  TrainerProfile,
 } from '../types/pet';
 
 export const SAVE_STORAGE_KEY = 'pocket_paw_save_v1';
@@ -636,175 +639,230 @@ export function createInitialSave(now = Date.now()): GameSave {
   };
 }
 
+export function normalizeGameSave(rawInput: unknown, now = Date.now()): GameSave {
+  const base = createInitialSave(now);
+  if (!rawInput || typeof rawInput !== 'object' || Array.isArray(rawInput)) {
+    return base;
+  }
+  const parsed = rawInput as Record<string, unknown>;
+
+  const rawRoom = typeof parsed.activeRoom === 'string' ? parsed.activeRoom : '';
+  const activeRoom: RoomThemeId =
+    LEGACY_ROOM_MAP[rawRoom] ??
+    (ROOM_CATALOG.some((r) => r.id === rawRoom)
+      ? (rawRoom as RoomThemeId)
+      : 'pokeball_room');
+
+  const rawUnlockedRooms = Array.isArray(parsed.unlockedRooms)
+    ? (parsed.unlockedRooms as string[]).map(
+        (r) => LEGACY_ROOM_MAP[r] ?? (r as RoomThemeId),
+      )
+    : ['pokeball_room' as RoomThemeId];
+
+  const unlockedRooms = Array.from(
+    new Set(['pokeball_room' as RoomThemeId, ...rawUnlockedRooms]),
+  );
+
+  const migratePetEntry = (p: PetRecord): PetRecord => {
+    const spRaw = p.species as string;
+    const species =
+      LEGACY_SPECIES_MAP[spRaw] ??
+      (spRaw in SPECIES_CATALOG ? p.species : 'pikachu');
+    const ballRoom =
+      p.ballRoom && ROOM_CATALOG.some((r) => r.id === p.ballRoom)
+        ? p.ballRoom
+        : activeRoom;
+    return {
+      ...p,
+      species,
+      ballRoom,
+      nature: getPetNature(p),
+      talent: getPetTalent(p),
+      ivs: getPetIVs(p),
+    };
+  };
+
+  const rawPets = Array.isArray(parsed.pets) ? (parsed.pets as PetRecord[]) : [];
+  const migratedPets: PetRecord[] = rawPets
+    .filter((p) => p && typeof p === 'object' && typeof p.id === 'string')
+    .map(migratePetEntry);
+
+  const rawStoredPets = Array.isArray(parsed.storedPets)
+    ? (parsed.storedPets as PetRecord[])
+    : [];
+  const migratedStoredPets: PetRecord[] = rawStoredPets
+    .filter((p) => p && typeof p === 'object' && typeof p.id === 'string')
+    .map(migratePetEntry);
+
+  const allOwnedPets = [...migratedPets, ...migratedStoredPets];
+
+  const rawUnlockedAccessories = Array.isArray(parsed.unlockedAccessories)
+    ? Array.from(
+        new Set([
+          'none' as AccessoryId,
+          ...(parsed.unlockedAccessories as AccessoryId[]),
+        ]),
+      )
+    : (['none'] as AccessoryId[]);
+
+  const rawBallStock = (parsed.ballStock ?? {}) as Partial<Record<RoomThemeId, number>>;
+  const migratedBallStock = createInitialBallStock();
+  for (const rm of ROOM_CATALOG) {
+    if (rm.id === 'pokeball_room') {
+      migratedBallStock[rm.id] = 99;
+      continue;
+    }
+    const usedCount = allOwnedPets.filter((p) => p.ballRoom === rm.id).length;
+    const stored = typeof rawBallStock[rm.id] === 'number' ? rawBallStock[rm.id]! : 0;
+    const legacyMin = unlockedRooms.includes(rm.id) ? 1 : 0;
+    migratedBallStock[rm.id] = Math.max(stored, usedCount, legacyMin);
+  }
+
+  const rawAccStock = (parsed.accessoryStock ?? {}) as Partial<Record<AccessoryId, number>>;
+  const migratedAccessoryStock = createInitialAccessoryStock();
+  for (const acc of ACCESSORY_CATALOG) {
+    if (acc.id === 'none') {
+      migratedAccessoryStock.none = 99;
+      continue;
+    }
+    const equippedCount = allOwnedPets.filter((p) => p.accessory === acc.id).length;
+    const stored = typeof rawAccStock[acc.id] === 'number' ? rawAccStock[acc.id]! : 0;
+    const legacyMin = rawUnlockedAccessories.includes(acc.id) ? 1 : 0;
+    migratedAccessoryStock[acc.id] = Math.max(stored, equippedCount, legacyMin);
+  }
+
+  const rawShell = typeof parsed.shellTheme === 'string' ? parsed.shellTheme : '';
+  const shellTheme: ShellThemeId =
+    LEGACY_SHELL_MAP[rawShell] ??
+    (rawShell in
+    {
+      pikachu_yellow: 1,
+      pokeball_red: 1,
+      crystal_blue: 1,
+      gengar_purple: 1,
+    }
+      ? (rawShell as ShellThemeId)
+      : base.shellTheme);
+
+  const rawInv = (parsed.inventory ?? {}) as Record<string, number>;
+  const migratedInventory: Record<FoodId, number> = {
+    ...base.inventory,
+    oran_berry: 99,
+    pecha_berry: rawInv.pecha_berry ?? base.inventory.pecha_berry,
+    cheri_berry: rawInv.cheri_berry ?? base.inventory.cheri_berry,
+    chesto_berry: rawInv.chesto_berry ?? base.inventory.chesto_berry,
+    sitrus_berry: rawInv.sitrus_berry ?? rawInv.fish ?? base.inventory.sitrus_berry,
+    moomoo_milk: rawInv.moomoo_milk ?? rawInv.energy_jelly ?? base.inventory.moomoo_milk,
+    lum_berry: rawInv.lum_berry ?? base.inventory.lum_berry,
+    pokepuff: rawInv.pokepuff ?? rawInv.cake ?? base.inventory.pokepuff,
+    casteliacone: rawInv.casteliacone ?? base.inventory.casteliacone,
+    curry: rawInv.curry ?? rawInv.bento ?? base.inventory.curry,
+    rage_candy: rawInv.rage_candy ?? base.inventory.rage_candy,
+    rare_candy: rawInv.rare_candy ?? base.inventory.rare_candy,
+  };
+
+  const existingDiscovered = Array.isArray(parsed.discoveredSpecies)
+    ? (parsed.discoveredSpecies as SpeciesId[])
+    : [];
+  const discoveredSpecies = Array.from(
+    new Set([
+      ...existingDiscovered.filter((s) => s in SPECIES_CATALOG),
+      ...allOwnedPets.map((p) => p.species),
+    ]),
+  );
+
+  const rawPrefs =
+    parsed.prefs && typeof parsed.prefs === 'object' && !Array.isArray(parsed.prefs)
+      ? (parsed.prefs as Partial<GamePrefs>)
+      : undefined;
+  const rawTrainerProfile =
+    parsed.trainerProfile &&
+    typeof parsed.trainerProfile === 'object' &&
+    !Array.isArray(parsed.trainerProfile)
+      ? (parsed.trainerProfile as Partial<TrainerProfile>)
+      : undefined;
+  const rawMeta =
+    parsed.meta && typeof parsed.meta === 'object' && !Array.isArray(parsed.meta)
+      ? (parsed.meta as MetaProgressState)
+      : undefined;
+
+  const loaded: GameSave = {
+    ...base,
+    coins: typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) ? Math.max(0, Math.round(parsed.coins)) : base.coins,
+    stamina:
+      typeof parsed.stamina === 'number' && Number.isFinite(parsed.stamina)
+        ? Math.max(0, Math.min(MAX_TRAINER_STAMINA, Math.round(parsed.stamina)))
+        : base.stamina,
+    maxStamina: MAX_TRAINER_STAMINA,
+    lastStaminaAt:
+      typeof parsed.lastStaminaAt === 'number' && Number.isFinite(parsed.lastStaminaAt)
+        ? parsed.lastStaminaAt
+        : now,
+    activePetId:
+      typeof parsed.activePetId === 'string' && migratedPets.some((p) => p.id === parsed.activePetId)
+        ? parsed.activePetId
+        : migratedPets[0]?.id ?? null,
+    discoveredSpecies,
+    showShell: typeof parsed.showShell === 'boolean' ? parsed.showShell : true,
+    muted: typeof parsed.muted === 'boolean' ? parsed.muted : false,
+    sfxVolume:
+      typeof parsed.sfxVolume === 'number' && Number.isFinite(parsed.sfxVolume)
+        ? Math.max(0, Math.min(100, Math.round(parsed.sfxVolume)))
+        : base.sfxVolume,
+    bgmEnabled:
+      typeof parsed.bgmEnabled === 'boolean' ? parsed.bgmEnabled : base.bgmEnabled,
+    bgmVolume:
+      typeof parsed.bgmVolume === 'number' && Number.isFinite(parsed.bgmVolume)
+        ? Math.max(0, Math.min(100, Math.round(parsed.bgmVolume)))
+        : base.bgmVolume,
+    ...(typeof parsed.cryEnabled === 'boolean' ? { cryEnabled: parsed.cryEnabled } : {}),
+    ...(typeof parsed.cryVolume === 'number' && Number.isFinite(parsed.cryVolume)
+      ? { cryVolume: Math.max(0, Math.min(100, Math.round(parsed.cryVolume))) }
+      : {}),
+    ...(typeof parsed.combatSfxEnabled === 'boolean'
+      ? { combatSfxEnabled: parsed.combatSfxEnabled }
+      : {}),
+    ...(rawPrefs ? { prefs: rawPrefs } : {}),
+    ...(rawTrainerProfile ? { trainerProfile: rawTrainerProfile } : {}),
+    ...(rawMeta ? { meta: rawMeta } : {}),
+    keyBindings: {
+      ...DEFAULT_KEY_BINDINGS,
+      ...((parsed.keyBindings as Partial<KeyBindings>) ?? {}),
+    },
+    miniGameBestCatch:
+      typeof parsed.miniGameBestCatch === 'number' && Number.isFinite(parsed.miniGameBestCatch)
+        ? parsed.miniGameBestCatch
+        : 0,
+    miniGameWins:
+      typeof parsed.miniGameWins === 'number' && Number.isFinite(parsed.miniGameWins)
+        ? parsed.miniGameWins
+        : 0,
+    pets: migratedPets,
+    ...(migratedStoredPets.length > 0 ? { storedPets: migratedStoredPets } : {}),
+    shellTheme,
+    activeRoom,
+    inventory: migratedInventory,
+    unlockedAccessories: rawUnlockedAccessories,
+    accessoryStock: migratedAccessoryStock,
+    unlockedRooms,
+    ballStock: migratedBallStock,
+    diary: Array.isArray(parsed.diary)
+      ? (parsed.diary as DiaryEntry[]).slice(0, 40)
+      : [],
+    unlockedAchievements: Array.isArray(parsed.unlockedAchievements)
+      ? (parsed.unlockedAchievements as string[])
+      : [],
+  };
+  return tickStamina(loaded, now);
+}
+
 export function loadSave(): GameSave {
   if (typeof window === 'undefined') return createInitialSave();
   try {
     const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
     if (!raw) return createInitialSave();
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const base = createInitialSave();
-
-    const rawRoom = typeof parsed.activeRoom === 'string' ? parsed.activeRoom : '';
-    const activeRoom: RoomThemeId =
-      LEGACY_ROOM_MAP[rawRoom] ??
-      (ROOM_CATALOG.some((r) => r.id === rawRoom)
-        ? (rawRoom as RoomThemeId)
-        : 'pokeball_room');
-
-    const rawUnlockedRooms = Array.isArray(parsed.unlockedRooms)
-      ? (parsed.unlockedRooms as string[]).map(
-          (r) => LEGACY_ROOM_MAP[r] ?? (r as RoomThemeId),
-        )
-      : ['pokeball_room' as RoomThemeId];
-
-    const unlockedRooms = Array.from(
-      new Set(['pokeball_room' as RoomThemeId, ...rawUnlockedRooms]),
-    );
-
-    const rawPets = Array.isArray(parsed.pets) ? (parsed.pets as PetRecord[]) : [];
-    const migratedPets: PetRecord[] = rawPets.map((p) => {
-      const spRaw = p.species as string;
-      const species =
-        LEGACY_SPECIES_MAP[spRaw] ??
-        (spRaw in SPECIES_CATALOG ? p.species : 'pikachu');
-      const ballRoom =
-        p.ballRoom && ROOM_CATALOG.some((r) => r.id === p.ballRoom)
-          ? p.ballRoom
-          : activeRoom;
-      return {
-        ...p,
-        species,
-        ballRoom,
-        nature: getPetNature(p),
-        talent: getPetTalent(p),
-        ivs: getPetIVs(p),
-      };
-    });
-
-    const rawUnlockedAccessories = Array.isArray(parsed.unlockedAccessories)
-      ? Array.from(
-          new Set([
-            'none' as AccessoryId,
-            ...(parsed.unlockedAccessories as AccessoryId[]),
-          ]),
-        )
-      : (['none'] as AccessoryId[]);
-
-    const rawBallStock = (parsed.ballStock ?? {}) as Partial<Record<RoomThemeId, number>>;
-    const migratedBallStock = createInitialBallStock();
-    for (const rm of ROOM_CATALOG) {
-      if (rm.id === 'pokeball_room') {
-        migratedBallStock[rm.id] = 99;
-        continue;
-      }
-      const usedCount = migratedPets.filter((p) => p.ballRoom === rm.id).length;
-      const stored = typeof rawBallStock[rm.id] === 'number' ? rawBallStock[rm.id]! : 0;
-      const legacyMin = unlockedRooms.includes(rm.id) ? 1 : 0;
-      migratedBallStock[rm.id] = Math.max(stored, usedCount, legacyMin);
-    }
-
-    const rawAccStock = (parsed.accessoryStock ?? {}) as Partial<Record<AccessoryId, number>>;
-    const migratedAccessoryStock = createInitialAccessoryStock();
-    for (const acc of ACCESSORY_CATALOG) {
-      if (acc.id === 'none') {
-        migratedAccessoryStock.none = 99;
-        continue;
-      }
-      const equippedCount = migratedPets.filter((p) => p.accessory === acc.id).length;
-      const stored = typeof rawAccStock[acc.id] === 'number' ? rawAccStock[acc.id]! : 0;
-      const legacyMin = rawUnlockedAccessories.includes(acc.id) ? 1 : 0;
-      migratedAccessoryStock[acc.id] = Math.max(stored, equippedCount, legacyMin);
-    }
-
-    const rawShell = typeof parsed.shellTheme === 'string' ? parsed.shellTheme : '';
-    const shellTheme: ShellThemeId =
-      LEGACY_SHELL_MAP[rawShell] ??
-      (rawShell in
-      {
-        pikachu_yellow: 1,
-        pokeball_red: 1,
-        crystal_blue: 1,
-        gengar_purple: 1,
-      }
-        ? (rawShell as ShellThemeId)
-        : base.shellTheme);
-
-    const rawInv = (parsed.inventory ?? {}) as Record<string, number>;
-    const migratedInventory: Record<FoodId, number> = {
-      ...base.inventory,
-      oran_berry: 99,
-      pecha_berry: rawInv.pecha_berry ?? base.inventory.pecha_berry,
-      cheri_berry: rawInv.cheri_berry ?? base.inventory.cheri_berry,
-      chesto_berry: rawInv.chesto_berry ?? base.inventory.chesto_berry,
-      sitrus_berry: rawInv.sitrus_berry ?? rawInv.fish ?? base.inventory.sitrus_berry,
-      moomoo_milk: rawInv.moomoo_milk ?? rawInv.energy_jelly ?? base.inventory.moomoo_milk,
-      lum_berry: rawInv.lum_berry ?? base.inventory.lum_berry,
-      pokepuff: rawInv.pokepuff ?? rawInv.cake ?? base.inventory.pokepuff,
-      casteliacone: rawInv.casteliacone ?? base.inventory.casteliacone,
-      curry: rawInv.curry ?? rawInv.bento ?? base.inventory.curry,
-      rage_candy: rawInv.rage_candy ?? base.inventory.rage_candy,
-      rare_candy: rawInv.rare_candy ?? base.inventory.rare_candy,
-    };
-
-    const existingDiscovered = Array.isArray(parsed.discoveredSpecies)
-      ? (parsed.discoveredSpecies as SpeciesId[])
-      : [];
-    const discoveredSpecies = Array.from(
-      new Set([
-        ...existingDiscovered.filter((s) => s in SPECIES_CATALOG),
-        ...migratedPets.map((p) => p.species),
-      ]),
-    );
-
-    const loaded: GameSave = {
-      ...base,
-      coins: typeof parsed.coins === 'number' ? parsed.coins : base.coins,
-      stamina:
-        typeof parsed.stamina === 'number'
-          ? Math.max(0, Math.min(MAX_TRAINER_STAMINA, Math.round(parsed.stamina)))
-          : base.stamina,
-      maxStamina: MAX_TRAINER_STAMINA,
-      lastStaminaAt:
-        typeof parsed.lastStaminaAt === 'number' ? parsed.lastStaminaAt : Date.now(),
-      activePetId:
-        typeof parsed.activePetId === 'string' ? parsed.activePetId : null,
-      discoveredSpecies,
-      showShell: typeof parsed.showShell === 'boolean' ? parsed.showShell : true,
-      muted: typeof parsed.muted === 'boolean' ? parsed.muted : false,
-      sfxVolume:
-        typeof parsed.sfxVolume === 'number'
-          ? Math.max(0, Math.min(100, Math.round(parsed.sfxVolume)))
-          : base.sfxVolume,
-      bgmEnabled:
-        typeof parsed.bgmEnabled === 'boolean' ? parsed.bgmEnabled : base.bgmEnabled,
-      bgmVolume:
-        typeof parsed.bgmVolume === 'number'
-          ? Math.max(0, Math.min(100, Math.round(parsed.bgmVolume)))
-          : base.bgmVolume,
-      keyBindings: {
-        ...DEFAULT_KEY_BINDINGS,
-        ...((parsed.keyBindings as Partial<KeyBindings>) ?? {}),
-      },
-      miniGameBestCatch:
-        typeof parsed.miniGameBestCatch === 'number' ? parsed.miniGameBestCatch : 0,
-      miniGameWins:
-        typeof parsed.miniGameWins === 'number' ? parsed.miniGameWins : 0,
-      pets: migratedPets,
-      shellTheme,
-      activeRoom,
-      inventory: migratedInventory,
-      unlockedAccessories: rawUnlockedAccessories,
-      accessoryStock: migratedAccessoryStock,
-      unlockedRooms,
-      ballStock: migratedBallStock,
-      diary: Array.isArray(parsed.diary)
-        ? (parsed.diary as DiaryEntry[]).slice(0, 40)
-        : [],
-      unlockedAchievements: Array.isArray(parsed.unlockedAchievements)
-        ? (parsed.unlockedAchievements as string[])
-        : [],
-    };
-    return tickStamina(loaded, Date.now());
+    const parsed = JSON.parse(raw) as unknown;
+    return normalizeGameSave(parsed, Date.now());
   } catch {
     return createInitialSave();
   }
