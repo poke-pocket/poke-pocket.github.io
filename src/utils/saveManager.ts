@@ -2,14 +2,24 @@ import { POKEDEX_ORDER, SPECIES_CATALOG, getGrowthStage } from '../data/catalog'
 import { WORLD_CITIES } from '../data/worldTour';
 import { DEFAULT_TRAINER_PROFILE, type GameSave, type GrowthStage, type SpeciesId } from '../types/pet';
 import { isDevVirtualPetId } from './devMode';
-import { getActivePet, normalizeGameSave } from './petEngine';
-import type { WorldCheckpointData } from './worldCheckpoint';
+import { SAVE_STORAGE_KEY, createInitialSave, getActivePet, normalizeGameSave } from './petEngine';
+import {
+  clearWorldCheckpointForSlot,
+  loadWorldCheckpointForSlot,
+  saveWorldCheckpointForSlot,
+  type WorldCheckpointData,
+} from './worldCheckpoint';
 
 export type SaveSlotId = 'slot_1' | 'slot_2' | 'slot_3';
 
 export const SAVE_SLOT_IDS: SaveSlotId[] = ['slot_1', 'slot_2', 'slot_3'];
 export const SAVE_SLOTS_STORAGE_KEY = 'pocket_paw_save_slots_v1';
 export const SAVE_CODE_PREFIX = 'PKP1:';
+
+const SLOT_SAVE_PREFIX = 'pocket_paw_slot_save_v2:';
+const SLOT_META_PREFIX = 'pocket_paw_slot_meta_v2:';
+const AUTO_BACKUP_KEY = 'pocket_paw_auto_backup_v2';
+const ACTIVE_SLOT_META_KEY = 'pocket_paw_active_slot_v2';
 
 export interface SaveBundleV1 {
   format: 'poke-pocket-save';
@@ -65,20 +75,20 @@ export type ParseImportResult =
   | { ok: true; bundle: SaveBundleV1; summary: SaveBundleSummary }
   | { ok: false; error: string };
 
-function createEmptyVault(): SaveSlotsVault {
-  return {
-    version: 1,
-    activeSlotId: null,
-    slots: {
-      slot_1: null,
-      slot_2: null,
-      slot_3: null,
-    },
-    autoBackup: null,
-  };
+interface SlotMetaEntry {
+  label: string;
+  savedAt: number;
 }
 
-function getDefaultSlotLabel(slotId: SaveSlotId): string {
+function getSlotSaveKey(slotId: SaveSlotId): string {
+  return `${SLOT_SAVE_PREFIX}${slotId}`;
+}
+
+function getSlotMetaKey(slotId: SaveSlotId): string {
+  return `${SLOT_META_PREFIX}${slotId}`;
+}
+
+export function getDefaultSlotLabel(slotId: SaveSlotId): string {
   if (slotId === 'slot_1') return '卡带存档 01';
   if (slotId === 'slot_2') return '卡带存档 02';
   return '卡带存档 03';
@@ -129,6 +139,85 @@ function stripDevPets(save: GameSave): GameSave {
   };
 }
 
+function looksLikeRawGameSave(obj: Record<string, unknown>): boolean {
+  return (
+    Array.isArray(obj.pets) &&
+    (typeof obj.coins === 'number' ||
+      typeof obj.version === 'number' ||
+      Array.isArray(obj.discoveredSpecies) ||
+      typeof obj.inventory === 'object')
+  );
+}
+
+/**
+ * One-time automatic migration from legacy single-key save (`pocket_paw_save_v1`)
+ * and v1 vault (`pocket_paw_save_slots_v1`) into isolated per-slot keys so multiple tabs
+ * playing different slots NEVER touch the same localStorage key!
+ */
+export function ensurePerSlotStorageMigrated(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const hasAnyV2Slot = SAVE_SLOT_IDS.some(
+      (sid) => window.localStorage.getItem(getSlotSaveKey(sid)) !== null,
+    );
+
+    // 1. Migrate legacy v1 vault slots if present and v2 keys aren't populated yet
+    const legacyVaultRaw = window.localStorage.getItem(SAVE_SLOTS_STORAGE_KEY);
+    if (!hasAnyV2Slot && legacyVaultRaw) {
+      const parsed = JSON.parse(legacyVaultRaw) as Partial<SaveSlotsVault>;
+      if (parsed.slots && typeof parsed.slots === 'object') {
+        for (const sid of SAVE_SLOT_IDS) {
+          const rec = parsed.slots[sid];
+          if (
+            rec &&
+            rec.bundle &&
+            rec.bundle.save &&
+            looksLikeRawGameSave(rec.bundle.save as unknown as Record<string, unknown>)
+          ) {
+            const cleanSave = stripDevPets(normalizeGameSave(rec.bundle.save));
+            window.localStorage.setItem(getSlotSaveKey(sid), JSON.stringify(cleanSave));
+            window.localStorage.setItem(
+              getSlotMetaKey(sid),
+              JSON.stringify({
+                label: (rec.label || getDefaultSlotLabel(sid)).slice(0, 24),
+                savedAt: rec.savedAt || rec.bundle.exportedAt || Date.now(),
+              } satisfies SlotMetaEntry),
+            );
+            const cp = sanitizeCheckpoint(rec.bundle.worldCheckpoint);
+            if (cp) saveWorldCheckpointForSlot(sid, cp);
+          }
+        }
+      }
+      if (parsed.autoBackup && parsed.autoBackup.bundle && !window.localStorage.getItem(AUTO_BACKUP_KEY)) {
+        window.localStorage.setItem(AUTO_BACKUP_KEY, JSON.stringify(parsed.autoBackup));
+      }
+    }
+
+    // 2. If slot_1 still has no v2 key, seamlessly adopt legacy single-key `pocket_paw_save_v1`
+    if (window.localStorage.getItem(getSlotSaveKey('slot_1')) === null) {
+      const legacySingle = window.localStorage.getItem(SAVE_STORAGE_KEY);
+      if (legacySingle) {
+        const parsed = JSON.parse(legacySingle) as Record<string, unknown>;
+        if (looksLikeRawGameSave(parsed)) {
+          const cleanSave = stripDevPets(normalizeGameSave(parsed));
+          window.localStorage.setItem(getSlotSaveKey('slot_1'), JSON.stringify(cleanSave));
+          window.localStorage.setItem(
+            getSlotMetaKey('slot_1'),
+            JSON.stringify({
+              label: getDefaultSlotLabel('slot_1'),
+              savedAt: Date.now(),
+            } satisfies SlotMetaEntry),
+          );
+          const legacyCp = loadWorldCheckpointForSlot('slot_1');
+          if (legacyCp) saveWorldCheckpointForSlot('slot_1', legacyCp);
+        }
+      }
+    }
+  } catch {
+    // Ignore corrupt legacy data gracefully
+  }
+}
+
 export function buildSaveBundle(
   save: GameSave,
   worldCheckpoint: WorldCheckpointData | null,
@@ -136,7 +225,9 @@ export function buildSaveBundle(
   now = Date.now(),
 ): SaveBundleV1 {
   const cleanSave = stripDevPets(normalizeGameSave(JSON.parse(JSON.stringify(save)), now));
-  const cleanCp = worldCheckpoint ? sanitizeCheckpoint(JSON.parse(JSON.stringify(worldCheckpoint))) : null;
+  const cleanCp = worldCheckpoint
+    ? sanitizeCheckpoint(JSON.parse(JSON.stringify(worldCheckpoint)))
+    : null;
   return {
     format: 'poke-pocket-save',
     schemaVersion: 1,
@@ -209,7 +300,6 @@ function utf8ToBase64(str: string): string {
     }
     return btoa(binary);
   }
-  // Node / Vitest fallback
   return Buffer.from(str, 'utf8').toString('base64');
 }
 
@@ -229,16 +319,6 @@ function base64ToUtf8(b64: string): string {
 
 export function encodeSaveCode(bundle: SaveBundleV1): string {
   return `${SAVE_CODE_PREFIX}${utf8ToBase64(JSON.stringify(bundle))}`;
-}
-
-function looksLikeRawGameSave(obj: Record<string, unknown>): boolean {
-  return (
-    Array.isArray(obj.pets) &&
-    (typeof obj.coins === 'number' ||
-      typeof obj.version === 'number' ||
-      Array.isArray(obj.discoveredSpecies) ||
-      typeof obj.inventory === 'object')
-  );
 }
 
 export function parseImportedSaveText(rawInput: string, now = Date.now()): ParseImportResult {
@@ -307,72 +387,144 @@ export function parseImportedSaveText(rawInput: string, now = Date.now()): Parse
   return { ok: false, error: '未识别到 POKé POCKET 宝可梦存档数据，请检查文件内容。' };
 }
 
-export function loadSaveSlotsVault(): SaveSlotsVault {
-  if (typeof window === 'undefined') return createEmptyVault();
+function readSlotMeta(slotId: SaveSlotId): SlotMetaEntry | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
   try {
-    const raw = window.localStorage.getItem(SAVE_SLOTS_STORAGE_KEY);
-    if (!raw) return createEmptyVault();
-    const parsed = JSON.parse(raw) as Partial<SaveSlotsVault>;
-    const vault = createEmptyVault();
-    if (
-      parsed.activeSlotId &&
-      SAVE_SLOT_IDS.includes(parsed.activeSlotId)
-    ) {
-      vault.activeSlotId = parsed.activeSlotId;
-    }
-    if (parsed.slots && typeof parsed.slots === 'object') {
-      for (const id of SAVE_SLOT_IDS) {
-        const entry = parsed.slots[id];
-        if (entry && entry.bundle && entry.bundle.save && looksLikeRawGameSave(entry.bundle.save as unknown as Record<string, unknown>)) {
-          const normalized = normalizeGameSave(entry.bundle.save);
-          vault.slots[id] = {
-            slotId: id,
-            label: typeof entry.label === 'string' && entry.label.trim() ? entry.label.trim().slice(0, 24) : getDefaultSlotLabel(id),
-            savedAt: typeof entry.savedAt === 'number' ? entry.savedAt : entry.bundle.exportedAt ?? Date.now(),
-            bundle: {
-              format: 'poke-pocket-save',
-              schemaVersion: 1,
-              exportedAt: typeof entry.bundle.exportedAt === 'number' ? entry.bundle.exportedAt : Date.now(),
-              label: typeof entry.label === 'string' ? entry.label.trim().slice(0, 24) : undefined,
-              save: stripDevPets(normalized),
-              worldCheckpoint: sanitizeCheckpoint(entry.bundle.worldCheckpoint),
-            },
-          };
-        }
-      }
-    }
-    if (
-      parsed.autoBackup &&
-      parsed.autoBackup.bundle &&
-      parsed.autoBackup.bundle.save &&
-      looksLikeRawGameSave(parsed.autoBackup.bundle.save as unknown as Record<string, unknown>)
-    ) {
-      vault.autoBackup = {
-        reason: typeof parsed.autoBackup.reason === 'string' ? parsed.autoBackup.reason : '上次操作前自动备份',
-        savedAt: typeof parsed.autoBackup.savedAt === 'number' ? parsed.autoBackup.savedAt : Date.now(),
-        bundle: {
-          format: 'poke-pocket-save',
-          schemaVersion: 1,
-          exportedAt: parsed.autoBackup.bundle.exportedAt ?? Date.now(),
-          save: stripDevPets(normalizeGameSave(parsed.autoBackup.bundle.save)),
-          worldCheckpoint: sanitizeCheckpoint(parsed.autoBackup.bundle.worldCheckpoint),
-        },
-      };
-    }
-    return vault;
+    const raw = window.localStorage.getItem(getSlotMetaKey(slotId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SlotMetaEntry>;
+    return {
+      label:
+        typeof parsed.label === 'string' && parsed.label.trim()
+          ? parsed.label.trim().slice(0, 24)
+          : getDefaultSlotLabel(slotId),
+      savedAt:
+        typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt)
+          ? parsed.savedAt
+          : Date.now(),
+    };
   } catch {
-    return createEmptyVault();
+    return null;
   }
 }
 
-export function persistSaveSlotsVault(vault: SaveSlotsVault): { ok: boolean; error?: string } {
-  if (typeof window === 'undefined') return { ok: true };
+/** Loads a single slot's live GameSave (returns null if the slot is empty) */
+export function loadSlotSave(slotId: SaveSlotId, now = Date.now()): GameSave | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  ensurePerSlotStorageMigrated();
   try {
-    window.localStorage.setItem(SAVE_SLOTS_STORAGE_KEY, JSON.stringify(vault));
+    const raw = window.localStorage.getItem(getSlotSaveKey(slotId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || !looksLikeRawGameSave(parsed)) return null;
+    return stripDevPets(normalizeGameSave(parsed, now));
+  } catch {
+    return null;
+  }
+}
+
+/** Loads a slot's live GameSave, or returns a fresh initial save if empty */
+export function loadSlotSaveOrInitial(slotId: SaveSlotId, now = Date.now()): GameSave {
+  return loadSlotSave(slotId, now) ?? createInitialSave(now);
+}
+
+/** Persists live GameSave strictly into its own isolated slot key (zero cross-tab interference!) */
+export function persistSlotSave(
+  slotId: SaveSlotId,
+  save: GameSave,
+  customLabel?: string,
+  now = Date.now(),
+): { ok: boolean; error?: string } {
+  if (typeof window === 'undefined' || !window.localStorage) return { ok: true };
+  try {
+    const cleanSave = stripDevPets(save);
+    window.localStorage.setItem(getSlotSaveKey(slotId), JSON.stringify(cleanSave));
+    const existingMeta = readSlotMeta(slotId);
+    const nextMeta: SlotMetaEntry = {
+      label: (customLabel?.trim() || existingMeta?.label || getDefaultSlotLabel(slotId)).slice(0, 24),
+      savedAt: now,
+    };
+    window.localStorage.setItem(getSlotMetaKey(slotId), JSON.stringify(nextMeta));
     return { ok: true };
   } catch {
     return { ok: false, error: '浏览器本地存储空间不足，请先清理旧槽位后再试。' };
   }
+}
+
+/** Reads a single slot's complete SaveSlotRecord (save + checkpoint + label + timestamp) */
+export function readSlotRecord(slotId: SaveSlotId): SaveSlotRecord | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  ensurePerSlotStorageMigrated();
+  const save = loadSlotSave(slotId);
+  if (!save) return null;
+  const meta = readSlotMeta(slotId);
+  const label = meta?.label || getDefaultSlotLabel(slotId);
+  const savedAt = meta?.savedAt || Date.now();
+  const cp = loadWorldCheckpointForSlot(slotId);
+  return {
+    slotId,
+    label,
+    savedAt,
+    bundle: {
+      format: 'poke-pocket-save',
+      schemaVersion: 1,
+      exportedAt: savedAt,
+      label,
+      save,
+      worldCheckpoint: cp,
+    },
+  };
+}
+
+export function loadAutoBackupRecord(): AutoBackupRecord | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  ensurePerSlotStorageMigrated();
+  try {
+    const raw = window.localStorage.getItem(AUTO_BACKUP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AutoBackupRecord>;
+    if (
+      !parsed.bundle ||
+      !parsed.bundle.save ||
+      !looksLikeRawGameSave(parsed.bundle.save as unknown as Record<string, unknown>)
+    ) {
+      return null;
+    }
+    return {
+      reason: typeof parsed.reason === 'string' ? parsed.reason : '上次操作前自动备份',
+      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
+      bundle: {
+        format: 'poke-pocket-save',
+        schemaVersion: 1,
+        exportedAt: parsed.bundle.exportedAt ?? Date.now(),
+        save: stripDevPets(normalizeGameSave(parsed.bundle.save)),
+        worldCheckpoint: sanitizeCheckpoint(parsed.bundle.worldCheckpoint),
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function loadSaveSlotsVault(): SaveSlotsVault {
+  ensurePerSlotStorageMigrated();
+  let activeSlotId: SaveSlotId | null = null;
+  if (typeof window !== 'undefined' && window.localStorage) {
+    const rawActive = window.localStorage.getItem(ACTIVE_SLOT_META_KEY);
+    if (rawActive && SAVE_SLOT_IDS.includes(rawActive as SaveSlotId)) {
+      activeSlotId = rawActive as SaveSlotId;
+    }
+  }
+  return {
+    version: 1,
+    activeSlotId,
+    slots: {
+      slot_1: readSlotRecord('slot_1'),
+      slot_2: readSlotRecord('slot_2'),
+      slot_3: readSlotRecord('slot_3'),
+    },
+    autoBackup: loadAutoBackupRecord(),
+  };
 }
 
 export function saveCurrentToSlot(
@@ -382,52 +534,73 @@ export function saveCurrentToSlot(
   customLabel?: string,
   now = Date.now(),
 ): { ok: boolean; vault: SaveSlotsVault; error?: string } {
-  const vault = loadSaveSlotsVault();
-  const existingLabel = vault.slots[slotId]?.label;
-  const label = (customLabel?.trim() || existingLabel || getDefaultSlotLabel(slotId)).slice(0, 24);
+  const existingMeta = readSlotMeta(slotId);
+  const label = (customLabel?.trim() || existingMeta?.label || getDefaultSlotLabel(slotId)).slice(0, 24);
   const bundle = buildSaveBundle(save, worldCheckpoint, label, now);
-  vault.slots[slotId] = {
-    slotId,
-    label,
-    savedAt: now,
-    bundle,
-  };
-  vault.activeSlotId = slotId;
-  const res = persistSaveSlotsVault(vault);
-  return { ok: res.ok, vault, error: res.error };
+  const saveRes = persistSlotSave(slotId, bundle.save, label, now);
+  if (!saveRes.ok) {
+    return { ok: false, vault: loadSaveSlotsVault(), error: saveRes.error };
+  }
+  if (bundle.worldCheckpoint) {
+    saveWorldCheckpointForSlot(slotId, bundle.worldCheckpoint);
+  } else {
+    clearWorldCheckpointForSlot(slotId);
+  }
+  markActiveSaveSlot(slotId);
+  return { ok: true, vault: loadSaveSlotsVault() };
 }
 
 export function renameSaveSlot(
   slotId: SaveSlotId,
   nextLabel: string,
 ): { ok: boolean; vault: SaveSlotsVault; error?: string } {
-  const vault = loadSaveSlotsVault();
-  const target = vault.slots[slotId];
-  if (!target) {
-    return { ok: false, vault, error: '该槽位为空，无法重命名。' };
+  const existing = readSlotRecord(slotId);
+  if (!existing) {
+    return { ok: false, vault: loadSaveSlotsVault(), error: '该槽位为空，无法重命名。' };
   }
   const clean = nextLabel.trim().slice(0, 24) || getDefaultSlotLabel(slotId);
-  target.label = clean;
-  target.bundle.label = clean;
-  const res = persistSaveSlotsVault(vault);
-  return { ok: res.ok, vault, error: res.error };
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.setItem(
+        getSlotMetaKey(slotId),
+        JSON.stringify({ label: clean, savedAt: existing.savedAt } satisfies SlotMetaEntry),
+      );
+    } catch {
+      return { ok: false, vault: loadSaveSlotsVault(), error: '重命名保存失败。' };
+    }
+  }
+  return { ok: true, vault: loadSaveSlotsVault() };
 }
 
 export function deleteSaveSlot(slotId: SaveSlotId): { ok: boolean; vault: SaveSlotsVault } {
-  const vault = loadSaveSlotsVault();
-  vault.slots[slotId] = null;
-  if (vault.activeSlotId === slotId) {
-    vault.activeSlotId = null;
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.removeItem(getSlotSaveKey(slotId));
+      window.localStorage.removeItem(getSlotMetaKey(slotId));
+      clearWorldCheckpointForSlot(slotId);
+      if (window.localStorage.getItem(ACTIVE_SLOT_META_KEY) === slotId) {
+        window.localStorage.removeItem(ACTIVE_SLOT_META_KEY);
+      }
+    } catch {
+      return { ok: false, vault: loadSaveSlotsVault() };
+    }
   }
-  const res = persistSaveSlotsVault(vault);
-  return { ok: res.ok, vault };
+  return { ok: true, vault: loadSaveSlotsVault() };
 }
 
 export function markActiveSaveSlot(slotId: SaveSlotId | null): SaveSlotsVault {
-  const vault = loadSaveSlotsVault();
-  vault.activeSlotId = slotId;
-  persistSaveSlotsVault(vault);
-  return vault;
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      if (slotId) {
+        window.localStorage.setItem(ACTIVE_SLOT_META_KEY, slotId);
+      } else {
+        window.localStorage.removeItem(ACTIVE_SLOT_META_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return loadSaveSlotsVault();
 }
 
 export function createAutoBackupSnapshot(
@@ -436,17 +609,21 @@ export function createAutoBackupSnapshot(
   worldCheckpoint: WorldCheckpointData | null,
   now = Date.now(),
 ): SaveSlotsVault {
-  const vault = loadSaveSlotsVault();
-  // Skip creating an empty backup if there are no pets yet
   if (save.pets.length > 0 || (save.storedPets?.length ?? 0) > 0) {
-    vault.autoBackup = {
+    const rec: AutoBackupRecord = {
       reason,
       savedAt: now,
       bundle: buildSaveBundle(save, worldCheckpoint, reason, now),
     };
-    persistSaveSlotsVault(vault);
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.setItem(AUTO_BACKUP_KEY, JSON.stringify(rec));
+      } catch {
+        // ignore quota errors
+      }
+    }
   }
-  return vault;
+  return loadSaveSlotsVault();
 }
 
 export function downloadSaveBundleFile(bundle: SaveBundleV1, prefix = 'poke-pocket-save'): void {

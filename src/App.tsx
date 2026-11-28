@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdoptionModal } from './components/AdoptionModal';
+import { SaveConflictModal } from './components/SaveConflictModal';
 import { HandheldConsole, type AppSettingsPatch } from './components/HandheldConsole';
 import { LandscapeFullscreenCover } from './components/LandscapeFullscreenCover';
 import { dismissInitialBootPokeballCurtain, setBootCurtainProgress, syncBootShutterThemeCache } from './components/PokeballShutterOverlay';
@@ -54,10 +55,8 @@ import {
   getActivePet,
   healAllPets,
   healPet,
-  loadSave,
   normalizeGameSave,
   patPet,
-  persistSave,
   pullGachaBox,
   pullGachaTen,
   recordBattleOutcome,
@@ -87,8 +86,27 @@ import {
   type MetaProgressState,
 } from './data/metaProgression';
 import { sound, type SfxKind } from './utils/sound';
-import type { SaveBundleV1 } from './utils/saveManager';
-import { clearWorldCheckpoint, saveWorldCheckpoint } from './utils/worldCheckpoint';
+import {
+  SAVE_SLOT_IDS,
+  getDefaultSlotLabel,
+  loadSlotSaveOrInitial,
+  persistSlotSave,
+  readSlotRecord,
+  saveCurrentToSlot,
+  type SaveBundleV1,
+  type SaveSlotId,
+} from './utils/saveManager';
+import {
+  SaveSlotLockController,
+  resolveInitialPreferredSlotId,
+  type SlotLockMap,
+} from './utils/saveSlotLock';
+import {
+  clearWorldCheckpointForSlot,
+  saveWorldCheckpointForSlot,
+  setActiveWorldCheckpointSlot,
+  setWorldCheckpointWriteAllowed,
+} from './utils/worldCheckpoint';
 
 function matchesKey(e: KeyboardEvent, bound: string): boolean {
   if (!bound) return false;
@@ -97,8 +115,26 @@ function matchesKey(e: KeyboardEvent, bound: string): boolean {
 }
 
 export function App() {
+  const [initialSlotId] = useState<SaveSlotId>(() => {
+    const slot = resolveInitialPreferredSlotId();
+    setActiveWorldCheckpointSlot(slot);
+    setWorldCheckpointWriteAllowed(false);
+    return slot;
+  });
+  const [activeSlotId, setActiveSlotId] = useState<SaveSlotId>(initialSlotId);
+  const [slotLockState, setSlotLockState] = useState<'checking' | 'acquired' | 'conflict'>('checking');
+  const [conflictReason, setConflictReason] = useState<'already_open' | 'taken_over' | 'external_conflict'>('already_open');
+  const [conflictBusy, setConflictBusy] = useState(false);
+  const [conflictError, setConflictError] = useState<string | null>(null);
+  const [slotLocks, setSlotLocks] = useState<SlotLockMap>(() => ({
+    slot_1: { slotId: 'slot_1', owner: 'free', lease: null },
+    slot_2: { slotId: 'slot_2', owner: 'free', lease: null },
+    slot_3: { slotId: 'slot_3', owner: 'free', lease: null },
+  }));
+  const lockCtrlRef = useRef<SaveSlotLockController | null>(null);
+
   const [save, setSave] = useState<GameSave>(() => {
-    const loaded = loadSave();
+    const loaded = loadSlotSaveOrInitial(initialSlotId);
     const now = Date.now();
     const tickedPets = loaded.pets.map((p) => tickPet(p, now).pet);
     return {
@@ -107,6 +143,12 @@ export function App() {
       meta: ensureFreshMetaProgress(loaded.meta, now),
     };
   });
+  const saveRef = useRef<GameSave>(save);
+  saveRef.current = save;
+  const activeSlotIdRef = useRef<SaveSlotId>(activeSlotId);
+  activeSlotIdRef.current = activeSlotId;
+  const slotLockStateRef = useRef(slotLockState);
+  slotLockStateRef.current = slotLockState;
 
   // Default landing experience is the Full-Viewport 3D Pixel World Hub!
   const [worldSessionKey, setWorldSessionKey] = useState(0);
@@ -177,17 +219,73 @@ export function App() {
   const activePet = getActivePet(effectiveSave);
   const realActivePet = getActivePet(save);
 
+  // Exclusive Cross-Tab Cartridge Slot Lock Lifecycle
+  useEffect(() => {
+    let cancelled = false;
+    const ctrl = new SaveSlotLockController({
+      onLocksChanged: (map) => {
+        if (!cancelled) setSlotLocks(map);
+      },
+      onBeforeYieldLock: (lostSlot) => {
+        persistSlotSave(lostSlot, saveRef.current);
+        setWorldCheckpointWriteAllowed(false);
+      },
+      onLockLost: (_lostSlot, reason) => {
+        if (cancelled) return;
+        setWorldCheckpointWriteAllowed(false);
+        setSlotLockState('conflict');
+        setConflictReason(reason);
+        setConflictError(null);
+        sound.setMuted(true);
+        dismissInitialBootPokeballCurtain();
+      },
+    });
+    lockCtrlRef.current = ctrl;
+
+    const trainerName = saveRef.current.trainerProfile?.name?.trim() || '';
+    void ctrl.acquireSlotLock(initialSlotId, trainerName).then((res) => {
+      if (cancelled) return;
+      if (res.ok) {
+        setActiveWorldCheckpointSlot(initialSlotId);
+        setWorldCheckpointWriteAllowed(true);
+        setSlotLockState('acquired');
+      } else {
+        setWorldCheckpointWriteAllowed(false);
+        setSlotLockState('conflict');
+        setConflictReason('already_open');
+        sound.setMuted(true);
+        dismissInitialBootPokeballCurtain();
+      }
+      void ctrl.emitLockSnapshot();
+    });
+
+    return () => {
+      cancelled = true;
+      setWorldCheckpointWriteAllowed(false);
+      ctrl.dispose();
+      if (lockCtrlRef.current === ctrl) {
+        lockCtrlRef.current = null;
+      }
+    };
+  }, [initialSlotId]);
+
   useEffect(() => {
     sound.setMasterVolume(save.prefs?.masterVolume ?? 80);
     sound.setMuteOnBlur(save.prefs?.muteOnBlur ?? true);
     sound.setSfxVolume(save.sfxVolume);
-    sound.setBgm(save.bgmEnabled, save.bgmVolume);
-    sound.setAmbient(save.prefs?.ambientEnabled ?? true, save.prefs?.ambientVolume ?? 68);
-    sound.setMuted(save.muted);
+    sound.setBgm(slotLockState === 'conflict' ? false : save.bgmEnabled, save.bgmVolume);
+    sound.setAmbient(
+      slotLockState === 'conflict' ? false : (save.prefs?.ambientEnabled ?? true),
+      save.prefs?.ambientVolume ?? 68,
+    );
+    sound.setMuted(slotLockState === 'conflict' ? true : save.muted);
     sound.setCry(save.cryEnabled ?? true, save.cryVolume ?? 80);
     sound.setCombatSfx(save.combatSfxEnabled ?? true);
-    persistSave(save);
-  }, [save]);
+    if (slotLockState === 'acquired') {
+      persistSlotSave(activeSlotId, save);
+      lockCtrlRef.current?.updateTrainerName(save.trainerProfile?.name?.trim() || '');
+    }
+  }, [save, activeSlotId, slotLockState]);
 
   // Dynamic BGM switching for 2D Handheld modes (3D Open-World zones & interiors dynamically manage their own BGM!)
   useEffect(() => {
@@ -218,7 +316,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const initial = loadSave();
+    const initial = loadSlotSaveOrInitial(initialSlotId);
     const pet = getActivePet(initial);
     if (pet) {
       const gapMins = Math.floor((Date.now() - pet.lastTickAt) / 60_000);
@@ -226,9 +324,10 @@ export function App() {
         setSpeech(`欢迎回来训练家！等了你 ${gapMins} 分钟啦～`);
       }
     }
-  }, []);
+  }, [initialSlotId]);
 
   useEffect(() => {
+    if (slotLockState !== 'acquired') return;
     const timer = window.setInterval(() => {
       const now = Date.now();
       setSave((prev) => {
@@ -241,7 +340,7 @@ export function App() {
       });
     }, 5000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [slotLockState]);
 
   const showSpeech = useCallback((msg: string) => {
     setSpeech(msg);
@@ -1491,8 +1590,137 @@ export function App() {
     handleClosePokemonManager,
   ]);
 
+  const handleSwitchSlot = useCallback(
+    async (
+      targetSlotId: SaveSlotId,
+      forceTakeover = false,
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const ctrl = lockCtrlRef.current;
+      if (!ctrl) return { ok: false, error: '存档锁管理器尚未就绪' };
+      setConflictBusy(true);
+      setConflictError(null);
+
+      // Flush currently held slot cleanly before switching away
+      const prevSlot = activeSlotIdRef.current;
+      if (slotLockStateRef.current === 'acquired' && prevSlot !== targetSlotId) {
+        persistSlotSave(prevSlot, saveRef.current);
+      }
+      setWorldCheckpointWriteAllowed(false);
+
+      const previewRec = readSlotRecord(targetSlotId);
+      const nextTrainerName = previewRec?.bundle.save.trainerProfile?.name?.trim() || '';
+      const res = forceTakeover
+        ? await ctrl.requestTakeoverSlotLock(targetSlotId, nextTrainerName)
+        : await ctrl.acquireSlotLock(targetSlotId, nextTrainerName);
+
+      if (!res.ok) {
+        if (ctrl.getHeldSlotId() === prevSlot && slotLockStateRef.current === 'acquired') {
+          setWorldCheckpointWriteAllowed(true);
+        }
+        setConflictBusy(false);
+        const errText = `「${getDefaultSlotLabel(targetSlotId)}」正被另一个窗口独占运行中，请切换空闲槽位或点击接管。`;
+        setConflictError(errText);
+        return { ok: false, error: errText };
+      }
+
+      const now = Date.now();
+      setActiveWorldCheckpointSlot(targetSlotId);
+      setWorldCheckpointWriteAllowed(true);
+      setDevActiveVirtualPetId(null);
+
+      const loaded = loadSlotSaveOrInitial(targetSlotId, now);
+      const tickedPets = loaded.pets.map((p) => tickPet(p, now).pet);
+      const nextSave: GameSave = {
+        ...loaded,
+        pets: tickedPets,
+        meta: ensureFreshMetaProgress(loaded.meta, now),
+      };
+
+      setActiveSlotId(targetSlotId);
+      setSave(nextSave);
+      setSlotLockState('acquired');
+      setConflictBusy(false);
+      setConflictError(null);
+      setWorldSessionKey((k) => k + 1);
+      if (nextSave.pets.length === 0) {
+        setManagerOpen(false);
+        setLcdMode('home');
+      }
+      const slotIdx = SAVE_SLOT_IDS.indexOf(targetSlotId) + 1;
+      showSpeech(`已切换至卡带槽 0${slotIdx}！`);
+      return { ok: true };
+    },
+    [showSpeech],
+  );
+
+  const handleCloneConflictToSlot = useCallback(
+    async (targetSlotId: SaveSlotId) => {
+      const ctrl = lockCtrlRef.current;
+      if (!ctrl) return;
+      setConflictBusy(true);
+      setConflictError(null);
+
+      const sourceSlot = activeSlotIdRef.current;
+      const sourceRec = readSlotRecord(sourceSlot);
+      if (!sourceRec) {
+        setConflictBusy(false);
+        await handleSwitchSlot(targetSlotId, false);
+        return;
+      }
+
+      const res = await ctrl.acquireSlotLock(
+        targetSlotId,
+        sourceRec.bundle.save.trainerProfile?.name?.trim() || '',
+      );
+      if (!res.ok) {
+        setConflictBusy(false);
+        setConflictError('目标槽位刚刚已被其他窗口占用，请重新选择空闲槽位。');
+        return;
+      }
+
+      const now = Date.now();
+      const targetIdx = SAVE_SLOT_IDS.indexOf(targetSlotId) + 1;
+      const cloneLabel = `${sourceRec.label}·分身0${targetIdx}`.slice(0, 24);
+      const saved = saveCurrentToSlot(
+        targetSlotId,
+        sourceRec.bundle.save,
+        sourceRec.bundle.worldCheckpoint,
+        cloneLabel,
+        now,
+      );
+      if (!saved.ok) {
+        ctrl.releaseLock(true);
+        setConflictBusy(false);
+        setConflictError(saved.error ?? '复制存档失败');
+        return;
+      }
+
+      setActiveWorldCheckpointSlot(targetSlotId);
+      setWorldCheckpointWriteAllowed(true);
+      setDevActiveVirtualPetId(null);
+
+      const loaded = loadSlotSaveOrInitial(targetSlotId, now);
+      const tickedPets = loaded.pets.map((p) => tickPet(p, now).pet);
+      const nextSave: GameSave = {
+        ...loaded,
+        pets: tickedPets,
+        meta: ensureFreshMetaProgress(loaded.meta, now),
+      };
+
+      setActiveSlotId(targetSlotId);
+      setSave(nextSave);
+      setSlotLockState('acquired');
+      setConflictBusy(false);
+      setConflictError(null);
+      setWorldSessionKey((k) => k + 1);
+      showSpeech(`已复制并切换至卡带槽 0${targetIdx}，与原窗口完全独立！`);
+    },
+    [handleSwitchSlot, showSpeech],
+  );
+
   const handleApplySaveBundle = useCallback(
     (bundle: SaveBundleV1, feedbackLabel?: string) => {
+      const slotId = activeSlotIdRef.current;
       const now = Date.now();
       const normalized = normalizeGameSave(bundle.save, now);
       const tickedPets = normalized.pets.map((p) => tickPet(p, now).pet);
@@ -1502,12 +1730,13 @@ export function App() {
         meta: ensureFreshMetaProgress(normalized.meta, now),
       };
       setDevActiveVirtualPetId(null);
+      setActiveWorldCheckpointSlot(slotId);
       if (bundle.worldCheckpoint) {
-        saveWorldCheckpoint(bundle.worldCheckpoint);
+        saveWorldCheckpointForSlot(slotId, bundle.worldCheckpoint);
       } else {
-        clearWorldCheckpoint();
+        clearWorldCheckpointForSlot(slotId);
       }
-      persistSave(nextSave);
+      persistSlotSave(slotId, nextSave);
       setSave(nextSave);
       setWorldSessionKey((k) => k + 1);
       if (nextSave.pets.length === 0) {
@@ -1522,10 +1751,11 @@ export function App() {
   );
 
   const handleResetSave = () => {
+    const slotId = activeSlotIdRef.current;
     setDevActiveVirtualPetId(null);
-    clearWorldCheckpoint();
+    clearWorldCheckpointForSlot(slotId);
     const fresh = createInitialSave();
-    persistSave(fresh);
+    persistSlotSave(slotId, fresh);
     setSave(fresh);
     setWorldSessionKey((k) => k + 1);
     setManagerOpen(false);
@@ -1544,7 +1774,7 @@ export function App() {
             save={effectiveSave}
             pet={activePet}
             analogVecRef={analogVecRef}
-            externalPaused={managerOpen}
+            externalPaused={managerOpen || slotLockState !== 'acquired'}
             onFinish={handleFinishSurvivors}
             onHealParty={handleHealParty}
             onSpendCoinsInRun={handleSpendCoinsInRun}
@@ -1705,6 +1935,9 @@ export function App() {
                 }
                 showSpeech(target ? `已将「${target.name}」设为当前领队伙伴！` : '切换了当前领队伙伴！');
               }}
+              activeSlotId={activeSlotId}
+              slotLocks={slotLocks}
+              onSwitchSlot={handleSwitchSlot}
               onApplySaveBundle={handleApplySaveBundle}
               onResetSave={handleResetSave}
               onExitMode={() => {
@@ -1716,7 +1949,31 @@ export function App() {
         </div>
       )}
 
-      {needsAdoption && <AdoptionModal isFirstPet onAdopt={handleAdopt} />}
+      {needsAdoption && slotLockState === 'acquired' && (
+        <AdoptionModal isFirstPet onAdopt={handleAdopt} />
+      )}
+
+      {slotLockState === 'conflict' && (
+        <SaveConflictModal
+          conflictSlotId={activeSlotId}
+          conflictReason={conflictReason}
+          slotLocks={slotLocks}
+          busy={conflictBusy}
+          errorText={conflictError}
+          onSwitchToSlot={(sid) => {
+            void handleSwitchSlot(sid, false);
+          }}
+          onCloneConflictToSlot={(sid) => {
+            void handleCloneConflictToSlot(sid);
+          }}
+          onTakeoverSlot={(sid) => {
+            void handleSwitchSlot(sid, true);
+          }}
+          onRefreshLocks={() => {
+            void lockCtrlRef.current?.emitLockSnapshot();
+          }}
+        />
+      )}
 
       <LandscapeFullscreenCover
         visible={

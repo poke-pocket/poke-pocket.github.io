@@ -11,7 +11,7 @@ import { SaveManagerPanel } from './LcdSaveManagerView';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
-  const { connectedGamepadName, isFullscreen, keysSubTab, mode, onApplySaveBundle, onDevGrantCoins99999, onDevGrantItems99, onDevGrantPokeballs99, onDevGrantStardust99999, onGoBack, onResetSave, onToggleFullscreen, onUpdateSettings, realSave, rebindingAction, save, setKeysSubTab, setRebindingAction, setSettingsTab, settingsTab } = ctx;
+  const { activeSlotId, connectedGamepadName, isFullscreen, keysSubTab, mode, onApplySaveBundle, onDevGrantCoins99999, onDevGrantItems99, onDevGrantPokeballs99, onDevGrantStardust99999, onGoBack, onResetSave, onSwitchSlot, onToggleFullscreen, onUpdateSettings, realSave, rebindingAction, save, setKeysSubTab, setRebindingAction, setSettingsTab, settingsTab, slotLocks } = ctx;
   const [devMode, setDevMode] = useDevMode();
   const [devGrants] = useDevGrants();
 
@@ -773,6 +773,9 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
               {settingsTab === 'save' && (
                 <SaveManagerPanel
                   save={realSave ?? save}
+                  activeSlotId={activeSlotId}
+                  slotLocks={slotLocks}
+                  onSwitchSlot={onSwitchSlot}
                   onApplySaveBundle={onApplySaveBundle}
                   onResetSave={onResetSave}
                 />

@@ -8,16 +8,29 @@ import {
   deleteSaveSlot,
   encodeSaveCode,
   loadSaveSlotsVault,
+  loadSlotSave,
   parseImportedSaveText,
+  persistSlotSave,
   renameSaveSlot,
   saveCurrentToSlot,
   summarizeSaveBundle,
 } from './saveManager';
-import type { WorldCheckpointData } from './worldCheckpoint';
+import { SaveSlotLockController } from './saveSlotLock';
+import {
+  loadWorldCheckpoint,
+  loadWorldCheckpointForSlot,
+  saveWorldCheckpoint,
+  setActiveWorldCheckpointSlot,
+  setWorldCheckpointWriteAllowed,
+  type WorldCheckpointData,
+} from './worldCheckpoint';
 
-function installMemoryLocalStorage() {
-  const map = new Map<string, string>();
-  const storage = {
+function installMemoryBrowserEnv() {
+  const localMap = new Map<string, string>();
+  const sessionMap = new Map<string, string>();
+  const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
+
+  const makeStorage = (map: Map<string, string>) => ({
     getItem: (k: string) => map.get(k) ?? null,
     setItem: (k: string, v: string) => {
       map.set(k, String(v));
@@ -28,16 +41,55 @@ function installMemoryLocalStorage() {
     clear: () => {
       map.clear();
     },
+  });
+
+  const mockWindow = {
+    localStorage: makeStorage(localMap),
+    sessionStorage: makeStorage(sessionMap),
+    setInterval: globalThis.setInterval.bind(globalThis),
+    clearInterval: globalThis.clearInterval.bind(globalThis),
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    addEventListener: (ev: string, fn: (...args: unknown[]) => void) => {
+      const set = listeners.get(ev) ?? new Set();
+      set.add(fn);
+      listeners.set(ev, set);
+    },
+    removeEventListener: (ev: string, fn: (...args: unknown[]) => void) => {
+      listeners.get(ev)?.delete(fn);
+    },
   };
-  (globalThis as unknown as { window: { localStorage: typeof storage } }).window = {
-    localStorage: storage,
-  };
-  return map;
+
+  // In-memory BroadcastChannel hub so two SaveSlotLockController instances can talk like two real tabs
+  const channels = new Set<MockBroadcastChannel>();
+  class MockBroadcastChannel {
+    public onmessage: ((ev: { data: unknown }) => void) | null = null;
+    constructor(public readonly name: string) {
+      channels.add(this);
+    }
+    postMessage(data: unknown) {
+      for (const ch of channels) {
+        if (ch !== this && ch.name === this.name) {
+          ch.onmessage?.({ data });
+        }
+      }
+    }
+    close() {
+      channels.delete(this);
+    }
+  }
+
+  (globalThis as unknown as { window: typeof mockWindow }).window = mockWindow;
+  (globalThis as unknown as { BroadcastChannel: typeof MockBroadcastChannel }).BroadcastChannel =
+    MockBroadcastChannel;
+  return { localMap, sessionMap };
 }
 
-describe('save normalization & saveManager vault', () => {
+describe('save normalization, per-slot isolation & multi-tab exclusive locks', () => {
   beforeEach(() => {
-    installMemoryLocalStorage();
+    installMemoryBrowserEnv();
+    setActiveWorldCheckpointSlot('slot_1');
+    setWorldCheckpointWriteAllowed(true);
   });
 
   it('preserves storedPets, meta, prefs, trainerProfile, and audio extras in normalizeGameSave', () => {
@@ -101,7 +153,6 @@ describe('save normalization & saveManager vault', () => {
     const code = encodeSaveCode(bundle);
     expect(code.startsWith(SAVE_CODE_PREFIX)).toBe(true);
 
-    // Tolerates whitespace / line breaks from chat copy-paste
     const parsedCode = parseImportedSaveText(`  ${code.slice(0, 30)}\n${code.slice(30)}  `, now + 1000);
     expect(parsedCode.ok).toBe(true);
     if (parsedCode.ok) {
@@ -112,42 +163,105 @@ describe('save normalization & saveManager vault', () => {
       expect(parsedCode.summary.cityName).toBe('东京市');
     }
 
-    // Raw GameSave JSON also imports cleanly
     const rawRes = parseImportedSaveText(JSON.stringify(bundle.save), now + 2000);
     expect(rawRes.ok).toBe(true);
     if (rawRes.ok) {
       expect(rawRes.bundle.save.coins).toBe(888);
     }
 
-    // Invalid input produces clear Chinese error
     const badRes = parseImportedSaveText('{"hello": "world"}');
     expect(badRes.ok).toBe(false);
   });
 
-  it('manages 3 cartridge slots, renaming, deletion, and automatic safety backups', () => {
+  it('isolates per-slot saves and world checkpoints cleanly across slots', () => {
     const now = 1_750_000_000_000;
     const save1 = { ...adoptPet(createInitialSave(now), 'squirtle', '杰尼龟', now).save, coins: 500 };
-    const res1 = saveCurrentToSlot('slot_1', save1, null, '主力存档', now);
-    expect(res1.ok).toBe(true);
-    expect(res1.vault.activeSlotId).toBe('slot_1');
-    expect(res1.vault.slots.slot_1?.label).toBe('主力存档');
+    const save2 = { ...adoptPet(createInitialSave(now), 'pikachu', '皮卡丘', now).save, coins: 999 };
 
+    const cp1: WorldCheckpointData = { mode: 'geo', cityId: 'shanghai', x: 10, z: 20, facingAngle: 0, updatedAt: now };
+    const cp2: WorldCheckpointData = { mode: 'geo', cityId: 'beijing', x: -30, z: 45, facingAngle: 1, updatedAt: now };
+
+    const res1 = saveCurrentToSlot('slot_1', save1, cp1, '上海档', now);
+    const res2 = saveCurrentToSlot('slot_2', save2, cp2, '北京档', now);
+    expect(res1.ok).toBe(true);
+    expect(res2.ok).toBe(true);
+
+    expect(loadSlotSave('slot_1')?.coins).toBe(500);
+    expect(loadSlotSave('slot_2')?.coins).toBe(999);
+    expect(loadWorldCheckpointForSlot('slot_1')?.cityId).toBe('shanghai');
+    expect(loadWorldCheckpointForSlot('slot_2')?.cityId).toBe('beijing');
+
+    // Conflicted tab write-gate blocks checkpoint overwrites
+    setActiveWorldCheckpointSlot('slot_1');
+    setWorldCheckpointWriteAllowed(false);
+    saveWorldCheckpoint({ ...cp1, cityId: 'tokyo', x: 999, z: 999 });
+    expect(loadWorldCheckpoint()?.cityId).toBe('shanghai');
+
+    // Renaming, auto-backup & deletion affect only target slot
     const renamed = renameSaveSlot('slot_1', '水系通关档');
     expect(renamed.ok).toBe(true);
     expect(loadSaveSlotsVault().slots.slot_1?.label).toBe('水系通关档');
+    expect(summarizeSaveBundle(renamed.vault.slots.slot_1!.bundle).leadSpecies).toBe('squirtle');
 
-    const summary = summarizeSaveBundle(renamed.vault.slots.slot_1!.bundle);
-    expect(summary.leadSpecies).toBe('squirtle');
-    expect(summary.coins).toBe(500);
-
-    createAutoBackupSnapshot('切换槽位前自动备份', save1, null, now + 500);
-    const loadedVault = loadSaveSlotsVault();
-    expect(loadedVault.autoBackup?.reason).toBe('切换槽位前自动备份');
-    expect(loadedVault.autoBackup?.bundle.save.coins).toBe(500);
+    createAutoBackupSnapshot('切换槽位前自动备份', save1, cp1, now + 500);
+    expect(loadSaveSlotsVault().autoBackup?.reason).toBe('切换槽位前自动备份');
 
     deleteSaveSlot('slot_1');
-    const afterDel = loadSaveSlotsVault();
-    expect(afterDel.slots.slot_1).toBeNull();
-    expect(afterDel.activeSlotId).toBeNull();
+    expect(loadSaveSlotsVault().slots.slot_1).toBeNull();
+    expect(loadSaveSlotsVault().slots.slot_2?.bundle.save.coins).toBe(999);
+  });
+
+  it('enforces strict mutual exclusion across two tabs and supports clean flush-and-takeover', async () => {
+    const now = 1_750_000_000_000;
+    const tab1Save = { ...adoptPet(createInitialSave(now), 'bulbasaur', '妙蛙种子', now).save, coins: 777 };
+    let tab1Flushed = false;
+    let tab1LostReason: string | null = null;
+
+    const tab1 = new SaveSlotLockController({
+      tabId: 'tab_A',
+      onBeforeYieldLock: (slotId) => {
+        tab1Flushed = true;
+        persistSlotSave(slotId, { ...tab1Save, coins: 888 });
+      },
+      onLockLost: (_slotId, reason) => {
+        tab1LostReason = reason;
+      },
+    });
+    const tab2 = new SaveSlotLockController({ tabId: 'tab_B' });
+
+    try {
+      // Tab A acquires slot_1
+      const a1 = await tab1.acquireSlotLock('slot_1', '训练家A');
+      expect(a1.ok).toBe(true);
+      expect(tab1.getHeldSlotId()).toBe('slot_1');
+
+      // Tab B trying slot_1 is immediately rejected with conflict!
+      const b1 = await tab2.acquireSlotLock('slot_1', '训练家B');
+      expect(b1.ok).toBe(false);
+      expect(b1.conflictLease?.tabId).toBe('tab_A');
+
+      // Tab B sees slot_1 as 'other' and slot_2 as 'free'
+      const locksFromB = await tab2.queryAllSlotLocks();
+      expect(locksFromB.slot_1.owner).toBe('other');
+      expect(locksFromB.slot_2.owner).toBe('free');
+
+      // Tab B switches cleanly to slot_2 -> BOTH tabs run simultaneously without conflict!
+      const b2 = await tab2.acquireSlotLock('slot_2', '训练家B');
+      expect(b2.ok).toBe(true);
+      expect(tab1.getHeldSlotId()).toBe('slot_1');
+      expect(tab2.getHeldSlotId()).toBe('slot_2');
+
+      // Tab B requests takeover of slot_1 -> Tab A flushes latest state (888 coins), yields lock, and receives taken_over event!
+      const bTake = await tab2.requestTakeoverSlotLock('slot_1', '训练家B');
+      expect(bTake.ok).toBe(true);
+      expect(tab1Flushed).toBe(true);
+      expect(tab1LostReason).toBe('taken_over');
+      expect(tab1.getHeldSlotId()).toBeNull();
+      expect(tab2.getHeldSlotId()).toBe('slot_1');
+      expect(loadSlotSave('slot_1')?.coins).toBe(888);
+    } finally {
+      tab1.dispose();
+      tab2.dispose();
+    }
   });
 });

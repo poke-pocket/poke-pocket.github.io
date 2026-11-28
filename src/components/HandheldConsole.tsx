@@ -123,6 +123,12 @@ interface HandheldConsoleProps {
   onUpdateSettings: (patch: AppSettingsPatch) => void;
   onUpdateMeta?: (updater: (prev: import('../data/metaProgression').MetaProgressState) => import('../data/metaProgression').MetaProgressState, coinDelta?: number) => void;
   realSave?: GameSave;
+  activeSlotId?: import('../utils/saveManager').SaveSlotId;
+  slotLocks?: import('../utils/saveSlotLock').SlotLockMap;
+  onSwitchSlot?: (
+    slotId: import('../utils/saveManager').SaveSlotId,
+    forceTakeover?: boolean,
+  ) => Promise<{ ok: boolean; error?: string }>;
   onApplySaveBundle?: (bundle: import('../utils/saveManager').SaveBundleV1, feedbackLabel?: string) => void;
   onResetSave: () => void;
   onExitMode: () => void;
@@ -197,6 +203,9 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
   onUpdateSettings,
   onUpdateMeta,
   realSave,
+  activeSlotId,
+  slotLocks,
+  onSwitchSlot,
   onApplySaveBundle,
   onResetSave,
   onExitMode,
@@ -493,6 +502,9 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
       onUpdateSettings={onUpdateSettings}
       onUpdateMeta={onUpdateMeta}
       realSave={realSave}
+      activeSlotId={activeSlotId}
+      slotLocks={slotLocks}
+      onSwitchSlot={onSwitchSlot}
       onApplySaveBundle={onApplySaveBundle}
       onResetSave={onResetSave}
       onExitMode={onExitMode}
