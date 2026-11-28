@@ -5,7 +5,9 @@ import {
   REAL_INLAND_LAKES,
   REAL_WORLD_CORRIDORS,
   REAL_WORLD_RIVERS,
+  beginGeoMapViewportCull,
   classifyRealEarthPixelColor,
+  endGeoMapViewportCull,
   geoToWorld,
   getActiveGeoTerrainOrigin,
   getGeoDemVersion,
@@ -857,30 +859,68 @@ function paintRoadsAndTownsOnMap(
 
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        ctx.strokeStyle = '#64748b';
-        ctx.fillStyle = '#64748b';
-        for (const st of landStreets) {
+        const casingPad = detailed ? (unitsPerPx > 2 ? 0.9 : 1.5) : 0.7;
+        const casingBuckets = new Map<number, typeof landStreets>();
+        const minorFillBuckets = new Map<number, typeof landStreets>();
+        const arterialFillBuckets = new Map<number, typeof landStreets>();
+        for (let i = 0; i < landStreets.length; i++) {
+          const st = landStreets[i];
           const a = toScreen(st.x1, st.z1);
           const b = toScreen(st.x2, st.z2);
           if (!inSegView(a, b)) continue;
-          const w = roadScaleW(st.width, st.kind === 'arterial');
-          ctx.lineWidth = w + (detailed ? (unitsPerPx > 2 ? 0.9 : 1.5) : 0.7);
-          ctx.beginPath();
-          ctx.moveTo(a.sx, a.sy);
-          ctx.lineTo(b.sx, b.sy);
-          ctx.stroke();
+          const isArt = st.kind === 'arterial';
+          const w = roadScaleW(st.width, isArt);
+          const wKey = Math.round(w * 2) / 2;
+          const cKey = Math.round((w + casingPad) * 2) / 2;
+          const cArr = casingBuckets.get(cKey);
+          if (cArr) cArr.push(st);
+          else casingBuckets.set(cKey, [st]);
+          const fMap = isArt ? arterialFillBuckets : minorFillBuckets;
+          const fArr = fMap.get(wKey);
+          if (fArr) fArr.push(st);
+          else fMap.set(wKey, [st]);
         }
 
-        for (const st of [...landStreets.filter((s) => s.kind !== 'arterial'), ...landStreets.filter((s) => s.kind === 'arterial')]) {
-          const a = toScreen(st.x1, st.z1);
-          const b = toScreen(st.x2, st.z2);
-          if (!inSegView(a, b)) continue;
-          const w = roadScaleW(st.width, st.kind === 'arterial');
-          ctx.strokeStyle = st.kind === 'arterial' ? '#f6b93b' : '#ffffff';
-          ctx.lineWidth = w;
+        // Batched street casings (~3 draw calls instead of 400+)
+        ctx.strokeStyle = '#64748b';
+        for (const [lw, list] of casingBuckets) {
+          ctx.lineWidth = lw;
           ctx.beginPath();
-          ctx.moveTo(a.sx, a.sy);
-          ctx.lineTo(b.sx, b.sy);
+          for (let i = 0; i < list.length; i++) {
+            const st = list[i];
+            const a = toScreen(st.x1, st.z1);
+            const b = toScreen(st.x2, st.z2);
+            ctx.moveTo(a.sx, a.sy);
+            ctx.lineTo(b.sx, b.sy);
+          }
+          ctx.stroke();
+        }
+        // Batched white minor streets
+        ctx.strokeStyle = '#ffffff';
+        for (const [lw, list] of minorFillBuckets) {
+          ctx.lineWidth = lw;
+          ctx.beginPath();
+          for (let i = 0; i < list.length; i++) {
+            const st = list[i];
+            const a = toScreen(st.x1, st.z1);
+            const b = toScreen(st.x2, st.z2);
+            ctx.moveTo(a.sx, a.sy);
+            ctx.lineTo(b.sx, b.sy);
+          }
+          ctx.stroke();
+        }
+        // Batched golden arterial boulevards
+        ctx.strokeStyle = '#f6b93b';
+        for (const [lw, list] of arterialFillBuckets) {
+          ctx.lineWidth = lw;
+          ctx.beginPath();
+          for (let i = 0; i < list.length; i++) {
+            const st = list[i];
+            const a = toScreen(st.x1, st.z1);
+            const b = toScreen(st.x2, st.z2);
+            ctx.moveTo(a.sx, a.sy);
+            ctx.lineTo(b.sx, b.sy);
+          }
           ctx.stroke();
         }
 
@@ -1361,7 +1401,53 @@ function paintRoadsAndTownsOnMap(
   ctx.restore();
 }
 
-/** Sample a crisp 1:1 isotropic pixel-shaded topographic heightmap tile (zero aspect distortion!) */
+/** Cached hex color -> packed little-endian ABGR Uint32 for zero-allocation ImageData rasterization */
+const HEX_ABGR32_CACHE = new Map<string, number>();
+function hexToAbgr32(hex: string): number {
+  let cached = HEX_ABGR32_CACHE.get(hex);
+  if (cached !== undefined) return cached;
+  const h = hex.charCodeAt(0) === 35 ? hex.slice(1) : hex;
+  const r = Number.parseInt(h.slice(0, 2), 16) & 255;
+  const g = Number.parseInt(h.slice(2, 4), 16) & 255;
+  const b = Number.parseInt(h.slice(4, 6), 16) & 255;
+  cached = (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
+  HEX_ABGR32_CACHE.set(hex, cached);
+  return cached;
+}
+
+/** Reusable tiny offscreen canvas for fast ImageData -> GPU crisp nearest-neighbor blit */
+let sharedTopoRasterCanvas: HTMLCanvasElement | null = null;
+let sharedTopoRasterCtx: CanvasRenderingContext2D | null = null;
+let sharedTopoImageData: ImageData | null = null;
+
+function getTopoRasterSurface(cols: number, rows: number): {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  imgData: ImageData;
+  pixels32: Uint32Array;
+} | null {
+  if (typeof document === 'undefined') return null;
+  if (!sharedTopoRasterCanvas) {
+    sharedTopoRasterCanvas = document.createElement('canvas');
+    sharedTopoRasterCtx = sharedTopoRasterCanvas.getContext('2d');
+  }
+  if (!sharedTopoRasterCtx) return null;
+  if (sharedTopoRasterCanvas.width !== cols || sharedTopoRasterCanvas.height !== rows) {
+    sharedTopoRasterCanvas.width = cols;
+    sharedTopoRasterCanvas.height = rows;
+    sharedTopoImageData = sharedTopoRasterCtx.createImageData(cols, rows);
+  } else if (!sharedTopoImageData) {
+    sharedTopoImageData = sharedTopoRasterCtx.createImageData(cols, rows);
+  }
+  return {
+    canvas: sharedTopoRasterCanvas,
+    ctx: sharedTopoRasterCtx,
+    imgData: sharedTopoImageData,
+    pixels32: new Uint32Array(sharedTopoImageData.data.buffer),
+  };
+}
+
+/** Sample a crisp 1:1 isotropic pixel-shaded topographic heightmap tile (ImageData Uint32 + viewport-culled hydrography!) */
 function paintTopographicMap(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -1389,18 +1475,23 @@ function paintTopographicMap(
   const demRes: GeoDemResolution =
     eqUppDem > 95 ? 'global' : eqUppDem > 26 ? 'world' : eqUppDem > 14.5 ? 'macro' : 'detail';
 
-  // Pre-sample a padded denoised elevation grid ONCE per frame in geo mode:
-  // 1) 5x fewer DEM lookups per pixel (reads mE/mS/mW/mN straight from the grid!)
-  // 2) Eliminates scattered SRTM 0m radar-noise puddles AND their bright coastal foam halos inside cities!
+  const cols = Math.max(1, Math.ceil(w / stepPx));
+  const rows = Math.max(1, Math.ceil(h / stepPx));
+  const surface = getTopoRasterSurface(cols, rows);
+
+  // Pre-sample a padded denoised elevation grid ONCE per frame in geo mode + viewport-cull rivers/lakes/urban cores!
   if (activeGeo) {
-    const cols = Math.ceil(w / stepPx);
-    const rows = Math.ceil(h / stepPx);
     const padCols = cols + 2;
     const padRows = rows + 2;
     const elevGrid = new Float32Array(padCols * padRows);
     const validGrid = new Uint8Array(padCols * padRows);
     const latGrid = new Float32Array(padCols * padRows);
     const lngGrid = new Float32Array(padCols * padRows);
+
+    let vMinLat = 90;
+    let vMaxLat = -90;
+    let vMinLng = 180;
+    let vMaxLng = -180;
 
     for (let gy = 0; gy < padRows; gy++) {
       const py = (gy - 1) * stepPx;
@@ -1418,66 +1509,102 @@ function paintTopographicMap(
           validGrid[idx] = 1;
           latGrid[idx] = geo.lat;
           lngGrid[idx] = geo.lng;
+          if (geo.lat < vMinLat) vMinLat = geo.lat;
+          if (geo.lat > vMaxLat) vMaxLat = geo.lat;
+          if (geo.lng < vMinLng) vMinLng = geo.lng;
+          if (geo.lng > vMaxLng) vMaxLng = geo.lng;
           elevGrid[idx] = sampleFilteredGeoElevationMeters(geo.lat, geo.lng, demRes);
         }
       }
     }
 
-    for (let cy = 0; cy < rows; cy++) {
-      const py = cy * stepPx;
-      const wz = centerZ + (py - halfH) * unitsPerPx;
-      const gy = cy + 1;
-      const rowOff = gy * padCols;
-      for (let cx = 0; cx < cols; cx++) {
-        const px = cx * stepPx;
-        const wx = centerX + (px - halfW) * unitsPerPx;
-        const gx = cx + 1;
-        const idx = rowOff + gx;
-        const dither = (cx + cy) % 2 === 0;
+    const cellKm = (unitsPerPx * stepPx) / GEO_UNITS_PER_KM;
+    const extraRiverDeg = Math.min(1.45, (cellKm * 2.2) / 111.32);
+    const oceanA = hexToAbgr32('#0f3d6e');
+    const oceanB = hexToAbgr32('#13467d');
 
-        if (!validGrid[idx]) {
-          ctx.fillStyle = dither ? '#0f3d6e' : '#13467d';
-          ctx.fillRect(px, py, stepPx, stepPx);
-          continue;
+    beginGeoMapViewportCull(vMinLat, vMaxLat, vMinLng, vMaxLng, extraRiverDeg);
+    try {
+      const pixels32 = surface?.pixels32 ?? null;
+      for (let cy = 0; cy < rows; cy++) {
+        const py = cy * stepPx;
+        const wz = centerZ + (py - halfH) * unitsPerPx;
+        const gy = cy + 1;
+        const rowOff = gy * padCols;
+        const outRow = cy * cols;
+        for (let cx = 0; cx < cols; cx++) {
+          const px = cx * stepPx;
+          const wx = centerX + (px - halfW) * unitsPerPx;
+          const gx = cx + 1;
+          const idx = rowOff + gx;
+          const dither = ((cx + cy) & 1) === 0;
+
+          if (!validGrid[idx]) {
+            if (pixels32) {
+              pixels32[outRow + cx] = dither ? oceanA : oceanB;
+            } else {
+              ctx.fillStyle = dither ? '#0f3d6e' : '#13467d';
+              ctx.fillRect(px, py, stepPx, stepPx);
+            }
+            continue;
+          }
+
+          const m = elevGrid[idx];
+          const mE = validGrid[idx + 1] ? elevGrid[idx + 1] : m;
+          const mW = validGrid[idx - 1] ? elevGrid[idx - 1] : m;
+          const mS = validGrid[idx + padCols] ? elevGrid[idx + padCols] : m;
+          const mN = validGrid[idx - padCols] ? elevGrid[idx - padCols] : m;
+          const hillShadeM = (m - mE) * 0.7 + (m - mS) * 0.7;
+          const nearOcean =
+            m <= 0.6
+              ? mE > 0.6 || mS > 0.6 || mW > 0.6 || mN > 0.6
+              : mE <= 0.6 || mS <= 0.6 || mW <= 0.6 || mN <= 0.6;
+          const gLat = latGrid[idx];
+          const gLng = lngGrid[idx];
+          const hydroColor = sampleRealHydrographyPixelColor(
+            gLat,
+            gLng,
+            wx,
+            wz,
+            unitsPerPx,
+            stepPx,
+            m,
+            hillShadeM,
+            dither,
+          );
+          const colHex =
+            hydroColor ?? classifyRealEarthPixelColor(gLat, gLng, m, hillShadeM, nearOcean, dither);
+          if (pixels32) {
+            pixels32[outRow + cx] = hexToAbgr32(colHex);
+          } else {
+            ctx.fillStyle = colHex;
+            ctx.fillRect(px, py, stepPx, stepPx);
+          }
         }
-
-        const m = elevGrid[idx];
-        const mE = validGrid[idx + 1] ? elevGrid[idx + 1] : m;
-        const mW = validGrid[idx - 1] ? elevGrid[idx - 1] : m;
-        const mS = validGrid[idx + padCols] ? elevGrid[idx + padCols] : m;
-        const mN = validGrid[idx - padCols] ? elevGrid[idx - padCols] : m;
-        const hillShadeM = (m - mE) * 0.7 + (m - mS) * 0.7;
-        const nearOcean =
-          m <= 0.6
-            ? mE > 0.6 || mS > 0.6 || mW > 0.6 || mN > 0.6
-            : mE <= 0.6 || mS <= 0.6 || mW <= 0.6 || mN <= 0.6;
-        const gLat = latGrid[idx];
-        const gLng = lngGrid[idx];
-        const hydroColor = sampleRealHydrographyPixelColor(
-          gLat,
-          gLng,
-          wx,
-          wz,
-          unitsPerPx,
-          stepPx,
-          m,
-          hillShadeM,
-          dither,
-        );
-        ctx.fillStyle = hydroColor ?? classifyRealEarthPixelColor(gLat, gLng, m, hillShadeM, nearOcean, dither);
-        ctx.fillRect(px, py, stepPx, stepPx);
       }
+    } finally {
+      endGeoMapViewportCull();
+    }
+
+    if (surface) {
+      surface.ctx.putImageData(surface.imgData, 0, 0);
+      const prevSmooth = ctx.imageSmoothingEnabled;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(surface.canvas, 0, 0, cols * stepPx, rows * stepPx);
+      ctx.imageSmoothingEnabled = prevSmooth;
     }
     return;
   }
 
-  for (let py = 0; py < h; py += stepPx) {
+  const pixels32 = surface?.pixels32 ?? null;
+  for (let cy = 0; cy < rows; cy++) {
+    const py = cy * stepPx;
     const wz = centerZ + (py - halfH) * unitsPerPx;
-    const cellY = Math.floor(py / stepPx);
-    for (let px = 0; px < w; px += stepPx) {
+    const outRow = cy * cols;
+    for (let cx = 0; cx < cols; cx++) {
+      const px = cx * stepPx;
       const wx = centerX + (px - halfW) * unitsPerPx;
-      const cellX = Math.floor(px / stepPx);
-      const dither = (cellX + cellY) % 2 === 0;
+      const dither = ((cx + cy) & 1) === 0;
 
       const elev = getTerrainHeight3D(wx, wz);
       const ex = getTerrainHeight3D(wx + sampleStep, wz);
@@ -1491,9 +1618,20 @@ function paintTopographicMap(
       } else {
         col = dither ? pal.groundColors[1] : pal.groundColors[3];
       }
-      ctx.fillStyle = col;
-      ctx.fillRect(px, py, stepPx, stepPx);
+      if (pixels32) {
+        pixels32[outRow + cx] = hexToAbgr32(col);
+      } else {
+        ctx.fillStyle = col;
+        ctx.fillRect(px, py, stepPx, stepPx);
+      }
     }
+  }
+  if (surface) {
+    surface.ctx.putImageData(surface.imgData, 0, 0);
+    const prevSmooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(surface.canvas, 0, 0, cols * stepPx, rows * stepPx);
+    ctx.imageSmoothingEnabled = prevSmooth;
   }
 }
 
@@ -1717,11 +1855,24 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
   const [demTick, setDemTick] = useState(0);
 
   const zoomRef = useRef(zoom);
-  zoomRef.current = zoom;
   const panRef = useRef(pan);
-  panRef.current = pan;
+  const isInteractingRef = useRef(isInteracting);
   const rafMoveRef = useRef<number | null>(null);
   const settleTimerRef = useRef<number | null>(null);
+  const hudSyncTimerRef = useRef<number | null>(null);
+  const bgCacheRef = useRef<{
+    canvas: HTMLCanvasElement;
+    cx: number;
+    cz: number;
+    unitsPerPx: number;
+    w: number;
+    h: number;
+    biome: BiomeId;
+    dataVer: string;
+    showLiveStreetTiles: boolean;
+    coarse: boolean;
+  } | null>(null);
+  const drawMapFrameRef = useRef<(() => void) | null>(null);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchRef = useRef<{
     dist: number;
@@ -1731,18 +1882,32 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
   } | null>(null);
 
   const scheduleCameraSync = (coarse = true) => {
-    if (coarse && !isInteracting) setIsInteracting(true);
+    if (coarse) isInteractingRef.current = true;
     if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
     settleTimerRef.current = window.setTimeout(() => {
       settleTimerRef.current = null;
+      isInteractingRef.current = false;
       setIsInteracting(false);
-    }, 140);
-    if (rafMoveRef.current !== null) return;
-    rafMoveRef.current = window.requestAnimationFrame(() => {
-      rafMoveRef.current = null;
       setZoom(zoomRef.current);
       setPan({ ...panRef.current });
-    });
+      drawMapFrameRef.current?.();
+    }, 120);
+
+    // 60fps zero-React-re-render canvas blit during drag / pinch / wheel zoom!
+    if (rafMoveRef.current === null) {
+      rafMoveRef.current = window.requestAnimationFrame(() => {
+        rafMoveRef.current = null;
+        drawMapFrameRef.current?.();
+      });
+    }
+
+    // Lightly throttle React HUD zoom readout so React never blocks 60fps canvas gestures
+    if (hudSyncTimerRef.current === null) {
+      hudSyncTimerRef.current = window.setTimeout(() => {
+        hudSyncTimerRef.current = null;
+        setZoom(zoomRef.current);
+      }, 150);
+    }
   };
 
   useEffect(() => {
@@ -1753,6 +1918,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
       unsubBldg();
       if (rafMoveRef.current !== null) window.cancelAnimationFrame(rafMoveRef.current);
       if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
+      if (hudSyncTimerRef.current !== null) window.clearTimeout(hudSyncTimerRef.current);
     };
   }, []);
   const dragRef = useRef({
@@ -1780,7 +1946,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  // Native non-passive wheel listener for smooth, glitch-free free zoom!
+  // Native non-passive wheel listener: cursor-anchored 60fps zoom using GPU blit buffer (zero React storm!)
   useEffect(() => {
     const cv = canvasRef.current;
     if (!cv) return;
@@ -1791,93 +1957,173 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
       if (e.deltaMode === 1) pxDelta *= 32;
       else if (e.deltaMode === 2) pxDelta *= 360;
       const clampedDelta = Math.max(-140, Math.min(140, pxDelta));
-      const coeff = e.ctrlKey ? 0.0045 : 0.0014;
+      const coeff = e.ctrlKey ? 0.0048 : 0.0016;
       const factor = Math.exp(-clampedDelta * coeff);
-      setZoom((z) => Math.max(minZoom, Math.min(20, Number((z * factor).toFixed(7)))));
+      const oldZoom = zoomRef.current;
+      const nextZoom = Math.max(minZoom, Math.min(20, Number((oldZoom * factor).toFixed(7))));
+      if (Math.abs(nextZoom - oldZoom) < 1e-8) return;
+
+      const rect = cv.getBoundingClientRect();
+      const minDim = Math.max(1, Math.min(rect.width, rect.height));
+      const oldUpp = (150 / oldZoom) / minDim;
+      const newUpp = (150 / nextZoom) / minDim;
+      const offX = e.clientX - rect.left - rect.width * 0.5;
+      const offY = e.clientY - rect.top - rect.height * 0.5;
+      // Keep the world point directly under the mouse cursor fixed while zooming!
+      panRef.current = {
+        x: panRef.current.x + offX * (oldUpp - newUpp),
+        z: panRef.current.z + offY * (oldUpp - newUpp),
+      };
+      zoomRef.current = nextZoom;
+      scheduleCameraSync(true);
     };
     cv.addEventListener('wheel', onWheelNative, { passive: false });
     return () => cv.removeEventListener('wheel', onWheelNative);
-  }, []);
+  }, [minZoom]);
 
-  useEffect(() => {
+  // Direct canvas draw routine (invoked both by React state changes AND at 60fps inside rAF during pan/zoom!)
+  const drawMapFrame = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const W = canvas.width;
     const H = canvas.height;
-    const spanMin = 150 / zoom;
+    const curZoom = zoomRef.current;
+    const curPan = panRef.current;
+    const interacting = isInteractingRef.current;
+    const spanMin = 150 / curZoom;
     const minDim = Math.max(1, Math.min(W, H));
     const unitsPerPx = spanMin / minDim;
-    const cx = snapshot.px + pan.x;
-    const cz = snapshot.pz + pan.z;
+    const cx = snapshot.px + curPan.x;
+    const cz = snapshot.pz + curPan.z;
 
     const toScreen = (wx: number, wz: number) => ({
       sx: (wx - cx) / unitsPerPx + W / 2,
       sy: (wz - cz) / unitsPerPx + H / 2,
     });
 
-    const onIconReady = () => setIconTick((t) => t + 1);
+    const onIconReady = () => {
+      bgCacheRef.current = null;
+      setIconTick((t) => t + 1);
+    };
 
-    // Default: crisp Pixel-Art Real-Earth NASA Topography + Real Curved China/Japan Highways & Exact 1:1 Downtown Streets!
-    // Optional 1-click toggle: live ArcGIS Real Street Map tiles!
-    paintTopographicMap(ctx, W, H, cx, cz, spanMin, biome, isInteracting ? 7 : 4);
-    const hasRealMapTiles = showLiveStreetTiles
-      ? paintRealWorldMapTiles(ctx, W, H, cx, cz, unitsPerPx, toScreen, onIconReady)
-      : false;
+    const dataVer = `${getGeoDemVersion()}_${getRealBuildingsVersion()}`;
+    let cache = bgCacheRef.current;
+    const canReuseTransformBlit =
+      Boolean(cache) &&
+      cache!.biome === biome &&
+      cache!.dataVer === dataVer &&
+      cache!.showLiveStreetTiles === showLiveStreetTiles &&
+      cache!.w === W &&
+      cache!.h === H &&
+      (interacting
+        ? // During active drag/wheel: reuse GPU-blitted static buffer up to ~1.7x zoom or ~38% pan drift (<0.3ms/frame!)
+          Math.abs(cx - cache!.cx) < W * unitsPerPx * 0.38 &&
+          Math.abs(cz - cache!.cz) < H * unitsPerPx * 0.38 &&
+          unitsPerPx / cache!.unitsPerPx > 0.55 &&
+          unitsPerPx / cache!.unitsPerPx < 1.85
+        : // When settled: exact match & crisp full-res required!
+          !cache!.coarse &&
+          Math.abs(cx - cache!.cx) < 1e-4 &&
+          Math.abs(cz - cache!.cz) < 1e-4 &&
+          Math.abs(unitsPerPx - cache!.unitsPerPx) < 1e-7);
 
-    // Subtle adaptive world-grid lines ONLY in pixel map mode (keeps ~50-115px screen spacing at ANY zoom!)
-    if (!hasRealMapTiles) {
-      const targetWorldStep = Math.max(5, unitsPerPx * 64);
-      const mag = Math.pow(10, Math.floor(Math.log10(targetWorldStep)));
-      const norm = targetWorldStep / mag;
-      const gridWorldStep = (norm <= 1.5 ? 1 : norm <= 3.5 ? 2 : norm <= 7.5 ? 5 : 10) * mag;
-
-      ctx.strokeStyle = 'rgba(22, 20, 32, 0.14)';
-      ctx.lineWidth = 1;
-      const minWx = cx - (W / 2) * unitsPerPx;
-      const maxWx = cx + (W / 2) * unitsPerPx;
-      const minWz = cz - (H / 2) * unitsPerPx;
-      const maxWz = cz + (H / 2) * unitsPerPx;
-      const startGx = Math.floor(minWx / gridWorldStep) * gridWorldStep;
-      const startGz = Math.floor(minWz / gridWorldStep) * gridWorldStep;
-      const maxLinesX = Math.min(48, Math.ceil((maxWx - startGx) / gridWorldStep) + 1);
-      const maxLinesZ = Math.min(48, Math.ceil((maxWz - startGz) / gridWorldStep) + 1);
-
-      ctx.beginPath();
-      for (let i = 0; i < maxLinesX; i++) {
-        const sx = (startGx + i * gridWorldStep - cx) / unitsPerPx + W / 2;
-        ctx.moveTo(sx, 0);
-        ctx.lineTo(sx, H);
+    if (!canReuseTransformBlit) {
+      const offCanvas = cache?.canvas ?? document.createElement('canvas');
+      if (offCanvas.width !== W || offCanvas.height !== H) {
+        offCanvas.width = W;
+        offCanvas.height = H;
       }
-      for (let i = 0; i < maxLinesZ; i++) {
-        const sy = (startGz + i * gridWorldStep - cz) / unitsPerPx + H / 2;
-        ctx.moveTo(0, sy);
-        ctx.lineTo(W, sy);
+      const offCtx = offCanvas.getContext('2d');
+      if (offCtx) {
+        const stepPx = interacting ? 10 : 4;
+        paintTopographicMap(offCtx, W, H, cx, cz, spanMin, biome, stepPx);
+        const hasRealMapTiles = showLiveStreetTiles
+          ? paintRealWorldMapTiles(offCtx, W, H, cx, cz, unitsPerPx, toScreen, onIconReady)
+          : false;
+
+        if (!hasRealMapTiles) {
+          const targetWorldStep = Math.max(5, unitsPerPx * 64);
+          const mag = Math.pow(10, Math.floor(Math.log10(targetWorldStep)));
+          const norm = targetWorldStep / mag;
+          const gridWorldStep = (norm <= 1.5 ? 1 : norm <= 3.5 ? 2 : norm <= 7.5 ? 5 : 10) * mag;
+
+          offCtx.strokeStyle = 'rgba(22, 20, 32, 0.14)';
+          offCtx.lineWidth = 1;
+          const minWx = cx - (W / 2) * unitsPerPx;
+          const maxWx = cx + (W / 2) * unitsPerPx;
+          const minWz = cz - (H / 2) * unitsPerPx;
+          const maxWz = cz + (H / 2) * unitsPerPx;
+          const startGx = Math.floor(minWx / gridWorldStep) * gridWorldStep;
+          const startGz = Math.floor(minWz / gridWorldStep) * gridWorldStep;
+          const maxLinesX = Math.min(48, Math.ceil((maxWx - startGx) / gridWorldStep) + 1);
+          const maxLinesZ = Math.min(48, Math.ceil((maxWz - startGz) / gridWorldStep) + 1);
+
+          offCtx.beginPath();
+          for (let i = 0; i < maxLinesX; i++) {
+            const sx = (startGx + i * gridWorldStep - cx) / unitsPerPx + W / 2;
+            offCtx.moveTo(sx, 0);
+            offCtx.lineTo(sx, H);
+          }
+          for (let i = 0; i < maxLinesZ; i++) {
+            const sy = (startGz + i * gridWorldStep - cz) / unitsPerPx + H / 2;
+            offCtx.moveTo(0, sy);
+            offCtx.lineTo(W, sy);
+          }
+          offCtx.stroke();
+        }
+
+        // Skip heavy per-building strokes during active fast drag/zoom; render full crisp detail on settle!
+        paintRoadsAndTownsOnMap(offCtx, toScreen, unitsPerPx, !interacting, hasRealMapTiles, { cx, cz });
+
+        if (geoOrigin && !hasRealMapTiles && unitsPerPx > 14) {
+          const centerG = worldToGeo(cx, cz, geoOrigin);
+          drawWorldMapAnomaliesGeo({
+            ctx: offCtx,
+            stageW: W,
+            stageH: H,
+            ts: performance.now(),
+            centerLng: centerG?.lng ?? geoOrigin.originLng,
+            unitsPerPx,
+            screenToGeo: (sx, sy) =>
+              worldToGeo(cx + (sx - W * 0.5) * unitsPerPx, cz + (sy - H * 0.5) * unitsPerPx, geoOrigin),
+            geoToScreen: (lat, lng) => {
+              const w = geoToWorld(lat, lng, geoOrigin);
+              if (!w) return null;
+              const p = toScreen(w.x, w.z);
+              return [p.sx, p.sy];
+            },
+          });
+        }
+
+        cache = {
+          canvas: offCanvas,
+          cx,
+          cz,
+          unitsPerPx,
+          w: W,
+          h: H,
+          biome,
+          dataVer,
+          showLiveStreetTiles,
+          coarse: interacting,
+        };
+        bgCacheRef.current = cache;
       }
-      ctx.stroke();
     }
 
-    paintRoadsAndTownsOnMap(ctx, toScreen, unitsPerPx, true, hasRealMapTiles, { cx, cz });
-
-    // Global Weather Anomalies & Legendary Pokémon Event Zones on zoomed-out continental/world view!
-    if (geoOrigin && !hasRealMapTiles && unitsPerPx > 14) {
-      const centerG = worldToGeo(cx, cz, geoOrigin);
-      drawWorldMapAnomaliesGeo({
-        ctx,
-        stageW: W,
-        stageH: H,
-        ts: performance.now(),
-        centerLng: centerG?.lng ?? geoOrigin.originLng,
-        unitsPerPx,
-        screenToGeo: (sx, sy) => worldToGeo(cx + (sx - W * 0.5) * unitsPerPx, cz + (sy - H * 0.5) * unitsPerPx, geoOrigin),
-        geoToScreen: (lat, lng) => {
-          const w = geoToWorld(lat, lng, geoOrigin);
-          if (!w) return null;
-          const p = toScreen(w.x, w.z);
-          return [p.sx, p.sy];
-        },
-      });
+    // Blit cached static map layer via single GPU transform-drawImage (<0.3ms!)
+    if (cache) {
+      ctx.fillStyle = '#1864ab';
+      ctx.fillRect(0, 0, W, H);
+      const scale = cache.unitsPerPx / unitsPerPx;
+      const drawW = cache.w * scale;
+      const drawH = cache.h * scale;
+      const drawX = (cache.cx - cx) / unitsPerPx + W * 0.5 - drawW * 0.5;
+      const drawY = (cache.cz - cz) / unitsPerPx + H * 0.5 - drawH * 0.5;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(cache.canvas, drawX, drawY, drawW, drawH);
     }
 
     ctx.imageSmoothingEnabled = false;
@@ -2113,7 +2359,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
       );
       const ex = W / 2 + dxH * scaleEdge;
       const ey = H / 2 + dyH * scaleEdge;
-      const distM = Math.round(Math.hypot(pan.x, pan.z) * metersPerWorldUnit);
+      const distM = Math.round(Math.hypot(curPan.x, curPan.z) * metersPerWorldUnit);
 
       ctx.save();
       ctx.translate(ex, ey);
@@ -2154,6 +2400,11 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
       ctx.textBaseline = 'middle';
       ctx.fillText(heroOffTxt, ex, ey + 15);
     }
+  };
+  drawMapFrameRef.current = drawMapFrame;
+
+  useEffect(() => {
+    drawMapFrame();
   }, [biome, snapshot, pois, pins, highlightType, focusedPoiId, zoom, pan, canvasSize, demTick, isInteracting, showLiveStreetTiles]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -2162,9 +2413,9 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const minDim = Math.max(1, Math.min(rect.width, rect.height));
-    const unitsPerPx = (150 / zoom) / minDim;
-    const wx = snapshot.px + pan.x + (e.clientX - rect.left - rect.width / 2) * unitsPerPx;
-    const wz = snapshot.pz + pan.z + (e.clientY - rect.top - rect.height / 2) * unitsPerPx;
+    const unitsPerPx = (150 / zoomRef.current) / minDim;
+    const wx = snapshot.px + panRef.current.x + (e.clientX - rect.left - rect.width / 2) * unitsPerPx;
+    const wz = snapshot.pz + panRef.current.z + (e.clientY - rect.top - rect.height / 2) * unitsPerPx;
 
     const nearIdx = pins.findIndex((p) => Math.hypot(p.x - wx, p.z - wz) < unitsPerPx * 14);
     if (nearIdx >= 0) {
@@ -2187,7 +2438,10 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
     setFocusedPoiId(target.id);
     setPoiCycleIdx((prev) => ({ ...prev, [type]: nextIdx }));
     // Smoothly auto-pan directly onto the chosen POI!
-    setPan({ x: target.x - snapshot.px, z: target.z - snapshot.pz });
+    const nextPan = { x: target.x - snapshot.px, z: target.z - snapshot.pz };
+    panRef.current = nextPan;
+    isInteractingRef.current = false;
+    setPan(nextPan);
   };
 
   const poiTypes = (Object.keys(POI_META) as WorldPoi['type'][]).map((type) => ({
@@ -2302,16 +2556,20 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
               pinchRef.current = null;
             }
             dragRef.current.active = false;
+            isInteractingRef.current = false;
             setIsInteracting(false);
             setZoom(zoomRef.current);
             setPan({ ...panRef.current });
+            drawMapFrameRef.current?.();
           }}
           onPointerCancel={(e) => {
             pointersRef.current.delete(e.pointerId);
             if (pointersRef.current.size < 2) pinchRef.current = null;
             if (pointersRef.current.size === 0) {
               dragRef.current.active = false;
+              isInteractingRef.current = false;
               setIsInteracting(false);
+              drawMapFrameRef.current?.();
             }
           }}
           onClick={handleCanvasClick}
@@ -2492,7 +2750,10 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
             title="放大地图"
             onClick={() => {
               sound.play('cursor');
-              setZoom((z) => Math.min(20, Number((z * 1.45).toFixed(6))));
+              const nz = Math.min(20, Number((zoomRef.current * 1.45).toFixed(6)));
+              zoomRef.current = nz;
+              isInteractingRef.current = false;
+              setZoom(nz);
             }}
           >
             +
@@ -2502,7 +2763,10 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
             title="缩小地图"
             onClick={() => {
               sound.play('cursor');
-              setZoom((z) => Math.max(minZoom, Number((z / 1.45).toFixed(7))));
+              const nz = Math.max(minZoom, Number((zoomRef.current / 1.45).toFixed(7)));
+              zoomRef.current = nz;
+              isInteractingRef.current = false;
+              setZoom(nz);
             }}
           >
             −
@@ -2514,6 +2778,8 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
             onClick={() => {
               sound.play('confirm');
               setFocusedPoiId(null);
+              panRef.current = { x: 0, z: 0 };
+              isInteractingRef.current = false;
               setPan({ x: 0, z: 0 });
             }}
           >
@@ -2525,6 +2791,9 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
             onClick={() => {
               sound.play('cursor');
               setFocusedPoiId(null);
+              zoomRef.current = 1.0;
+              panRef.current = { x: 0, z: 0 };
+              isInteractingRef.current = false;
               setZoom(1.0);
               setPan({ x: 0, z: 0 });
             }}

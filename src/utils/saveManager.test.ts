@@ -6,18 +6,29 @@ import {
   allocateNextEmptySlotId,
   buildSaveBundle,
   createAutoBackupSnapshot,
+  createPresetDebugSave,
   deleteSaveSlot,
   encodeSaveCode,
+  formatSlotCode,
+  getUrlSavePresetParam,
+  isNamedSaveProfile,
   listPopulatedSlotIds,
   loadSaveSlotsVault,
   loadSlotSave,
+  normalizeUrlSlotParam,
   parseImportedSaveText,
   persistSlotSave,
   renameSaveSlot,
   saveCurrentToSlot,
   summarizeSaveBundle,
 } from './saveManager';
-import { SaveSlotLockController } from './saveSlotLock';
+import {
+  SaveSlotLockController,
+  getLastUsedSlotId,
+  getUrlSaveSlotId,
+  resolveInitialPreferredSlotId,
+  setLastUsedSlotId,
+} from './saveSlotLock';
 import {
   loadWorldCheckpoint,
   loadWorldCheckpointForSlot,
@@ -328,5 +339,41 @@ describe('save normalization, unlimited per-slot isolation & multi-tab Web Locks
     await Promise.resolve();
     await Promise.resolve();
     expect(heldWebLocks.size).toBe(0);
+  });
+
+  it('supports isolated URL save parameters (?save=debug, ?save=2, ?preset=debug) without colliding with default slot_1', async () => {
+    expect(normalizeUrlSlotParam('2')).toBe('slot_2');
+    expect(normalizeUrlSlotParam('slot-3')).toBe('slot_3');
+    expect(normalizeUrlSlotParam('debug')).toBe('debug');
+    expect(isNamedSaveProfile('debug')).toBe(true);
+    expect(formatSlotCode('debug')).toBe('URL · DEBUG');
+
+    expect(getUrlSaveSlotId('?save=debug&preset=debug')).toBe('debug');
+    expect(getUrlSavePresetParam('?save=debug&preset=debug')).toBe('debug');
+    expect(resolveInitialPreferredSlotId('?slot=qa_map')).toEqual({
+      slotId: 'qa_map',
+      fromUrlParam: true,
+    });
+
+    // Acquiring a named URL debug slot must NEVER overwrite the user's default lastUsedSlotId (`slot_1`)
+    setLastUsedSlotId('slot_1');
+    const userTab = new SaveSlotLockController({ tabId: 'user_tab' });
+    const debugTab = new SaveSlotLockController({ tabId: 'debug_tab' });
+
+    const uLock = await userTab.acquireSlotLock('slot_1', '用户主档');
+    const dLock = await debugTab.acquireSlotLock('debug', '调试档');
+    expect(uLock.ok).toBe(true);
+    expect(dLock.ok).toBe(true);
+    expect(getLastUsedSlotId()).toBe('slot_1');
+
+    const presetSave = createPresetDebugSave('debug');
+    expect(presetSave.pets.length).toBe(4);
+    expect(presetSave.coins).toBe(8888);
+    persistSlotSave('debug', presetSave);
+    expect(loadSlotSave('debug')?.coins).toBe(8888);
+    expect(loadSlotSave('slot_1')).toBeNull();
+
+    userTab.dispose();
+    debugTab.dispose();
   });
 });

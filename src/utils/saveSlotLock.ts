@@ -1,4 +1,10 @@
-import { isValidSlotId, listPopulatedSlotIds, type SaveSlotId } from './saveManager';
+import {
+  isNamedSaveProfile,
+  isValidSlotId,
+  listPopulatedSlotIds,
+  normalizeUrlSlotParam,
+  type SaveSlotId,
+} from './saveManager';
 
 export interface SlotLockLease {
   slotId: SaveSlotId;
@@ -118,8 +124,75 @@ export function setLastUsedSlotId(slotId: SaveSlotId): void {
   }
 }
 
-export function resolveInitialPreferredSlotId(): SaveSlotId {
-  return getTabSessionSlotId() ?? getLastUsedSlotId();
+/**
+ * Reads explicit save slot/profile from URL query params (`?save=...`, `?slot=...`, or `?profile=...`).
+ * Supports numeric slots (`?save=2`, `?save=slot_2`), named isolated debug profiles (`?save=debug`),
+ * or `?save=new` (auto-allocates a fresh slot and updates the URL).
+ */
+export function getUrlSaveSlotId(search?: string): SaveSlotId | null {
+  const qs =
+    search !== undefined
+      ? search
+      : typeof window !== 'undefined' && window.location
+        ? window.location.search
+        : '';
+  if (!qs) return null;
+  try {
+    const params = new URLSearchParams(qs);
+    const raw = params.get('save') ?? params.get('slot') ?? params.get('profile');
+    return normalizeUrlSlotParam(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function hasExplicitUrlSaveParam(search?: string): boolean {
+  const qs =
+    search !== undefined
+      ? search
+      : typeof window !== 'undefined' && window.location
+        ? window.location.search
+        : '';
+  if (!qs) return false;
+  try {
+    const params = new URLSearchParams(qs);
+    return params.has('save') || params.has('slot') || params.has('profile');
+  } catch {
+    return false;
+  }
+}
+
+export function syncUrlSaveSlotParam(slotId: SaveSlotId): void {
+  if (typeof window === 'undefined' || !window.location || !window.history?.replaceState) return;
+  try {
+    const url = new URL(window.location.href);
+    const hadExplicit =
+      url.searchParams.has('save') ||
+      url.searchParams.has('slot') ||
+      url.searchParams.has('profile');
+    if (!hadExplicit && !isNamedSaveProfile(slotId)) return;
+    url.searchParams.delete('slot');
+    url.searchParams.delete('profile');
+    url.searchParams.set('save', slotId);
+    window.history.replaceState(window.history.state, '', url.toString());
+  } catch {
+    // ignore history errors in sandboxed frames
+  }
+}
+
+export function resolveInitialPreferredSlotId(search?: string): {
+  slotId: SaveSlotId;
+  fromUrlParam: boolean;
+} {
+  const urlSlot = getUrlSaveSlotId(search);
+  if (urlSlot) {
+    return { slotId: urlSlot, fromUrlParam: true };
+  }
+  const sessionSlot = getTabSessionSlotId();
+  if (sessionSlot) {
+    return { slotId: sessionSlot, fromUrlParam: false };
+  }
+  return { slotId: getLastUsedSlotId(), fromUrlParam: false };
 }
 
 export function readSlotLockLease(slotId: SaveSlotId): SlotLockLease | null {
@@ -452,7 +525,9 @@ export class SaveSlotLockController {
     if (this.heldSlotId === slotId) {
       this.writeOwnLease(slotId);
       setTabSessionSlotId(slotId);
-      setLastUsedSlotId(slotId);
+      if (!hasExplicitUrlSaveParam() && !isNamedSaveProfile(slotId)) {
+        setLastUsedSlotId(slotId);
+      }
       void this.emitLockSnapshot([slotId]);
       return { ok: true, slotId };
     }
@@ -505,7 +580,9 @@ export class SaveSlotLockController {
               this.writeOwnLease(slotId);
               this.startHeartbeat(slotId);
               setTabSessionSlotId(slotId);
-              setLastUsedSlotId(slotId);
+              if (!hasExplicitUrlSaveParam() && !isNamedSaveProfile(slotId)) {
+                setLastUsedSlotId(slotId);
+              }
               this.postMsg({ type: 'LOCK_ACQUIRED', slotId, tabId: this.tabId });
               finish(true);
             });
@@ -547,7 +624,9 @@ export class SaveSlotLockController {
     this.writeOwnLease(slotId);
     this.startHeartbeat(slotId);
     setTabSessionSlotId(slotId);
-    setLastUsedSlotId(slotId);
+    if (!hasExplicitUrlSaveParam() && !isNamedSaveProfile(slotId)) {
+      setLastUsedSlotId(slotId);
+    }
     this.postMsg({ type: 'LOCK_ACQUIRED', slotId, tabId: this.tabId });
     void this.emitLockSnapshot([slotId]);
     return { ok: true, slotId };

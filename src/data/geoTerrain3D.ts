@@ -620,12 +620,65 @@ const REAL_URBAN_CORES: [number, number, number][] = [
 ];
 
 /** Returns 0..1 urban built-up density on dry land at real (lat, lng) for realistic metropolitan cluster rendering! */
+/** Optional per-frame viewport pre-filtered lists so 2D map rasterization skips 95%+ out-of-view cores, lakes & river segments! */
+let activeViewportUrbanCores: typeof REAL_URBAN_CORES | null = null;
+let activeViewportLakes: typeof REAL_INLAND_LAKES | null = null;
+let activeViewportHydroSegs: ReturnType<typeof getCompiledHydroSegs> | null = null;
+
+export function beginGeoMapViewportCull(
+  minLat: number,
+  maxLat: number,
+  minLng: number,
+  maxLng: number,
+  extraRiverDeg: number,
+): void {
+  const wrapsDateline = maxLng - minLng >= 350 || minLng < -180 || maxLng > 180;
+  const uPadLat = 0.72;
+  const uPadLng = 0.9;
+  const uList: typeof REAL_URBAN_CORES = [];
+  for (let i = 0; i < REAL_URBAN_CORES.length; i++) {
+    const core = REAL_URBAN_CORES[i];
+    if (core[0] < minLat - uPadLat || core[0] > maxLat + uPadLat) continue;
+    if (!wrapsDateline && (core[1] < minLng - uPadLng || core[1] > maxLng + uPadLng)) continue;
+    uList.push(core);
+  }
+  activeViewportUrbanCores = uList;
+
+  const lList: typeof REAL_INLAND_LAKES = [];
+  for (let i = 0; i < REAL_INLAND_LAKES.length; i++) {
+    const lk = REAL_INLAND_LAKES[i];
+    if (lk.lat + lk.ryDeg * 1.5 < minLat || lk.lat - lk.ryDeg * 1.5 > maxLat) continue;
+    if (!wrapsDateline && (lk.lng + lk.rxDeg * 1.5 < minLng || lk.lng - lk.rxDeg * 1.5 > maxLng)) continue;
+    lList.push(lk);
+  }
+  activeViewportLakes = lList;
+
+  const segs = getCompiledHydroSegs();
+  const sPad = extraRiverDeg + 0.08;
+  const sList: typeof segs = [];
+  for (let i = 0; i < segs.length; i++) {
+    const sg = segs[i];
+    if (sg.maxLat + sPad < minLat || sg.minLat - sPad > maxLat) continue;
+    if (!wrapsDateline && (sg.maxLng + sPad < minLng || sg.minLng - sPad > maxLng)) continue;
+    sList.push(sg);
+  }
+  activeViewportHydroSegs = sList;
+}
+
+export function endGeoMapViewportCull(): void {
+  activeViewportUrbanCores = null;
+  activeViewportLakes = null;
+  activeViewportHydroSegs = null;
+}
+
 export function sampleUrbanClusterDensity(lat: number, lng: number): number {
+  const cores = activeViewportUrbanCores ?? REAL_URBAN_CORES;
+  if (cores.length === 0) return 0;
   let maxD = 0;
   // Slight organic pixel-sprawl wobble so metropolitan footprints look organic (like real suburbs along roads!)
   const wobble = 1 + Math.sin(lat * 42 + lng * 31) * 0.14 + Math.cos(lat * 27 - lng * 48) * 0.12;
-  for (let i = 0; i < REAL_URBAN_CORES.length; i++) {
-    const [cLat, cLng, radKm] = REAL_URBAN_CORES[i];
+  for (let i = 0; i < cores.length; i++) {
+    const [cLat, cLng, radKm] = cores[i];
     const dLat = Math.abs(lat - cLat);
     if (dLat > 0.65) continue;
     const dLng = Math.abs(lng - cLng);
@@ -1793,28 +1846,34 @@ export function sampleRealHydrographyPixelColor(
   const nLng = ((((lng + 180) % 360) + 360) % 360) - 180;
 
   // 1. Famous Real Inland Lakes (West Lake, Taihu, Poyang, Dongting, Qinghai Lake, Namtso, Dianchi, Erhai, Biwa...)
-  const lakeRipple =
-    Math.sin(lat * 190 + nLng * 230) * 0.13 +
-    Math.cos(lat * 370 - nLng * 290) * 0.08 +
-    Math.sin(lat * 680 + nLng * 510) * 0.05;
-  for (let li = 0; li < REAL_INLAND_LAKES.length; li++) {
-    const lk = REAL_INLAND_LAKES[li];
-    if (Math.abs(lat - lk.lat) > lk.ryDeg * 1.45 || Math.abs(nLng - lk.lng) > lk.rxDeg * 1.45) continue;
-    const dx = nLng - lk.lng;
-    const dy = lat - lk.lat;
-    const c = Math.cos(lk.rotRad ?? 0);
-    const s = Math.sin(lk.rotRad ?? 0);
-    const rx = dx * c + dy * s;
-    const ry = -dx * s + dy * c;
-    const normR = Math.hypot(rx / lk.rxDeg, ry / lk.ryDeg) + lakeRipple;
-    if (normR < 0.72) {
-      return demMeters > 2200 ? (dither ? '#1c88b8' : '#2496c7') : dither ? '#1f7ae0' : '#2886eb';
-    }
-    if (normR < 0.98) {
-      return dither ? '#56aef2' : '#74c0fc';
-    }
-    if (normR < 1.14) {
-      return demMeters > 2200 ? '#d8c998' : dither ? '#e8d7a6' : '#6ec25a';
+  const lakes = activeViewportLakes ?? REAL_INLAND_LAKES;
+  if (lakes.length > 0) {
+    let lakeRipple = NaN;
+    for (let li = 0; li < lakes.length; li++) {
+      const lk = lakes[li];
+      if (Math.abs(lat - lk.lat) > lk.ryDeg * 1.45 || Math.abs(nLng - lk.lng) > lk.rxDeg * 1.45) continue;
+      if (Number.isNaN(lakeRipple)) {
+        lakeRipple =
+          Math.sin(lat * 190 + nLng * 230) * 0.13 +
+          Math.cos(lat * 370 - nLng * 290) * 0.08 +
+          Math.sin(lat * 680 + nLng * 510) * 0.05;
+      }
+      const dx = nLng - lk.lng;
+      const dy = lat - lk.lat;
+      const c = Math.cos(lk.rotRad ?? 0);
+      const s = Math.sin(lk.rotRad ?? 0);
+      const rx = dx * c + dy * s;
+      const ry = -dx * s + dy * c;
+      const normR = Math.hypot(rx / lk.rxDeg, ry / lk.ryDeg) + lakeRipple;
+      if (normR < 0.72) {
+        return demMeters > 2200 ? (dither ? '#1c88b8' : '#2496c7') : dither ? '#1f7ae0' : '#2886eb';
+      }
+      if (normR < 0.98) {
+        return dither ? '#56aef2' : '#74c0fc';
+      }
+      if (normR < 1.14) {
+        return demMeters > 2200 ? '#d8c998' : dither ? '#e8d7a6' : '#6ec25a';
+      }
     }
   }
 
@@ -1835,8 +1894,10 @@ export function sampleRealHydrographyPixelColor(
   }
 
   // 3. Real Continental & Regional River Valleys (Organic fractal meanders + pixel-grid adaptive channel width!)
+  const segs = activeViewportHydroSegs ?? getCompiledHydroSegs();
+  if (segs.length === 0) return null;
+
   const cellKm = (unitsPerPx * stepPx) / GEO_UNITS_PER_KM;
-  // Subtle multi-scale geological meander warp so river channels follow natural valley wiggles instead of ruler-straight segments
   const warpScale = Math.min(0.045, 0.006 + cellKm * 0.0018);
   const wLat =
     lat +
@@ -1848,7 +1909,6 @@ export function sampleRealHydrographyPixelColor(
     Math.sin(lat * 61.0 + nLng * 49.0) * (warpScale * 0.38);
 
   const cosLat = Math.max(0.25, Math.cos((lat * Math.PI) / 180));
-  const segs = getCompiledHydroSegs();
   const extraSearchDeg = Math.min(1.4, (cellKm * 2.1) / KM_PER_DEG_LAT);
 
   let bestRatio = 999;

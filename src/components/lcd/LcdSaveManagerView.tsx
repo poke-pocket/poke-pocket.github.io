@@ -5,6 +5,7 @@ import { useDevMode } from '../../utils/devMode';
 import {
   allocateNextEmptySlotId,
   buildSaveBundle,
+  buildSaveSlotUrl,
   createAutoBackupSnapshot,
   deleteSaveSlot,
   downloadSaveBundleFile,
@@ -14,6 +15,7 @@ import {
   formatSaveTimestampFull,
   formatSlotCode,
   getDefaultSlotLabel,
+  isNamedSaveProfile,
   loadSaveSlotsVault,
   parseImportedSaveText,
   renameSaveSlot,
@@ -198,6 +200,21 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
     flashStatus('ok', '已导出完整 .json 存档文件（含 3D 位置与图鉴）');
   };
 
+  const handleCopySlotDirectUrl = async (slotId: SaveSlotId) => {
+    const url = buildSaveSlotUrl(slotId);
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(url);
+        sound.play('confirm');
+        flashStatus('ok', `已复制「${formatSlotCode(slotId)}」直达链接，可粘贴到新窗口独立游玩`);
+        return;
+      }
+    } catch {
+      // fallback
+    }
+    flashStatus('ok', `直达链接：?save=${slotId}`);
+  };
+
   const handleCopySaveCode = async () => {
     const fresh = buildSaveBundle(save, loadWorldCheckpoint(), activeSlotLabel);
     const code = encodeSaveCode(fresh);
@@ -365,6 +382,9 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
           <div className="savemgr-title-line">
             <span className="savemgr-slot-num">{activeSlotCode}</span>
             <span className="savemgr-tag is-live">独占运行中</span>
+            {isNamedSaveProfile(activeSlotId) && (
+              <span className="savemgr-tag is-backup">URL 隔离档</span>
+            )}
             <strong>{liveSummary.trainerName}</strong>
             {devMode && <span className="savemgr-tag is-dev">仅存真实数据</span>}
           </div>
@@ -397,6 +417,15 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
           <button type="button" className="savemgr-btn" onClick={handleCopySaveCode}>
             <PixelIcon name="sparkle" size={11} />
             <span>复制存档码</span>
+          </button>
+          <button
+            type="button"
+            className="savemgr-btn"
+            onClick={() => handleCopySlotDirectUrl(activeSlotId)}
+            title={`复制直达此存档的链接（?save=${activeSlotId}）`}
+          >
+            <PixelIcon name="house" size={11} />
+            <span>复制直达链接</span>
           </button>
           <button
             type="button"
@@ -482,7 +511,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
 
       {/* 2. UNLIMITED CARTRIDGE SAVE SLOTS (ALWAYS 1 EMPTY SLOT PINNED AT TOP!) */}
       <div className="savemgr-section-label">
-        <span>卡带存档列表（共 {existingSlotIds.length} 个已有存档 · 无限扩展 · 多窗口互斥）</span>
+        <span>卡带存档列表（共 {existingSlotIds.length} 个 · 无限扩展 · 支持 URL `?save=slot_2` / `?save=debug`）</span>
       </div>
       <div className="savemgr-slots-list">
         {/* ALWAYS-ON-TOP EMPTY SLOT FOR UNLIMITED EXPANSION */}

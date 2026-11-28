@@ -1,8 +1,15 @@
 import { POKEDEX_ORDER, SPECIES_CATALOG, getGrowthStage } from '../data/catalog';
+import { ensureFreshMetaProgress } from '../data/metaProgression';
 import { WORLD_CITIES } from '../data/worldTour';
 import { DEFAULT_TRAINER_PROFILE, type GameSave, type GrowthStage, type SpeciesId } from '../types/pet';
 import { isDevVirtualPetId } from './devMode';
-import { SAVE_STORAGE_KEY, createInitialSave, getActivePet, normalizeGameSave } from './petEngine';
+import {
+  SAVE_STORAGE_KEY,
+  adoptPet,
+  createInitialSave,
+  getActivePet,
+  normalizeGameSave,
+} from './petEngine';
 import {
   clearWorldCheckpointForSlot,
   loadWorldCheckpointForSlot,
@@ -80,23 +87,170 @@ interface SlotMetaEntry {
   savedAt: number;
 }
 
+const NUMERIC_SLOT_RE = /^slot_([1-9]\d*)$/;
+const NAMED_SLOT_RE = /^[a-z][a-z0-9_-]{0,23}$/;
+const RESERVED_SLOT_NAMES = new Set(['new', 'auto', 'default', 'null', 'undefined']);
+
+export function isNumericSlotId(id: string): boolean {
+  return NUMERIC_SLOT_RE.test(id);
+}
+
+export function isNamedSaveProfile(id: string): boolean {
+  return !NUMERIC_SLOT_RE.test(id) && NAMED_SLOT_RE.test(id) && !RESERVED_SLOT_NAMES.has(id);
+}
+
 export function isValidSlotId(id: string): boolean {
-  return /^slot_[1-9]\d*$/.test(id);
+  return isNumericSlotId(id) || isNamedSaveProfile(id);
+}
+
+/**
+ * Normalizes a raw URL `?save=...` / `?slot=...` value into a canonical SaveSlotId.
+ * - `"1"`, `"2"`, `"slot_2"`, `"slot-2"` -> `"slot_1"`, `"slot_2"`
+ * - `"debug"`, `"qa_card"`, `"agent-1"` -> `"debug"`, `"qa_card"`, `"agent-1"`
+ * - `"new"` -> allocates next unused numeric slot (`slot_N`)
+ */
+export function normalizeUrlSlotParam(raw: string | null | undefined): SaveSlotId | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return null;
+  if (trimmed === 'new') {
+    return allocateNextEmptySlotId();
+  }
+  if (/^[1-9]\d*$/.test(trimmed)) {
+    return `slot_${Number.parseInt(trimmed, 10)}`;
+  }
+  const dashNumeric = /^slot[-_]([1-9]\d*)$/.exec(trimmed);
+  if (dashNumeric) {
+    return `slot_${Number.parseInt(dashNumeric[1], 10)}`;
+  }
+  const cleaned = trimmed.replace(/[^a-z0-9_-]/g, '').slice(0, 24);
+  if (isValidSlotId(cleaned)) {
+    return cleaned;
+  }
+  return null;
+}
+
+export function getUrlSavePresetParam(search?: string): 'debug' | 'starter' | null {
+  const qs =
+    search !== undefined
+      ? search
+      : typeof window !== 'undefined' && window.location
+        ? window.location.search
+        : '';
+  if (!qs) return null;
+  try {
+    const params = new URLSearchParams(qs);
+    const preset = (params.get('preset') || params.get('seed') || '').trim().toLowerCase();
+    if (preset === 'debug' || preset === 'rich') return 'debug';
+    if (preset === 'starter') return 'starter';
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+/** Creates a ready-to-test isolated debug save (used ONLY when `?save=<name>&preset=debug` opens an empty slot) */
+export function createPresetDebugSave(
+  preset: 'debug' | 'starter' = 'debug',
+  now = Date.now(),
+): GameSave {
+  let s = createInitialSave(now);
+  s = adoptPet(s, 'pikachu', '皮卡丘', now).save;
+  if (preset === 'starter') {
+    return {
+      ...s,
+      trainerProfile: {
+        name: '测试训练家',
+        title: '调试体验官',
+        bio: '通过 URL 参数启动的独立测试存档。',
+        badge: 'sparkle',
+      },
+      meta: ensureFreshMetaProgress(s.meta, now),
+    };
+  }
+
+  s = adoptPet(s, 'bulbasaur', '妙蛙种子', now + 10).save;
+  s = adoptPet(s, 'charmander', '小火龙', now + 20).save;
+  s = adoptPet(s, 'squirtle', '杰尼龟', now + 30).save;
+  const leveledPets = s.pets.map((p, idx) => ({
+    ...p,
+    level: idx === 0 ? 28 : idx === 1 ? 16 : 20,
+    xp: 220,
+    happiness: 95,
+    hunger: 92,
+    cleanliness: 95,
+    energy: 95,
+    health: 100,
+  }));
+  const meta = ensureFreshMetaProgress(s.meta, now);
+  return {
+    ...s,
+    coins: 8888,
+    pets: leveledPets,
+    activePetId: leveledPets[0]?.id ?? null,
+    discoveredSpecies: Array.from(
+      new Set<SpeciesId>([
+        ...s.discoveredSpecies,
+        'pikachu',
+        'bulbasaur',
+        'charmander',
+        'squirtle',
+        'eevee',
+        'gastly',
+        'dratini',
+        'mew',
+      ]),
+    ),
+    trainerProfile: {
+      name: '调试训练家',
+      title: '独立测试专员',
+      bio: '通过 URL 参数隔离运行的调试存档，不会干扰正式进度。',
+      badge: 'sparkle',
+    },
+    meta: {
+      ...meta,
+      stardust: 1200,
+    },
+  };
 }
 
 export function getSlotIndex(slotId: SaveSlotId): number {
-  const m = /^slot_([1-9]\d*)$/.exec(slotId);
-  return m ? Number.parseInt(m[1], 10) : 1;
+  const m = NUMERIC_SLOT_RE.exec(slotId);
+  return m ? Number.parseInt(m[1], 10) : 0;
 }
 
 export function formatSlotCode(slotId: SaveSlotId): string {
   const num = getSlotIndex(slotId);
-  return `SLOT ${String(num).padStart(2, '0')}`;
+  if (num > 0) {
+    return `SLOT ${String(num).padStart(2, '0')}`;
+  }
+  return `URL · ${slotId.toUpperCase()}`;
 }
 
 export function getDefaultSlotLabel(slotId: SaveSlotId): string {
   const num = getSlotIndex(slotId);
-  return `卡带存档 ${String(num).padStart(2, '0')}`;
+  if (num > 0) {
+    return `卡带存档 ${String(num).padStart(2, '0')}`;
+  }
+  const isDebugName = /(debug|dev|test|qa|agent)/i.test(slotId);
+  return isDebugName ? `调试存档 · ${slotId}` : `独立存档 · ${slotId}`;
+}
+
+export function buildSaveSlotUrl(slotId: SaveSlotId, preset?: 'debug' | 'starter'): string {
+  if (typeof window === 'undefined' || !window.location) {
+    return `?save=${encodeURIComponent(slotId)}${preset ? `&preset=${preset}` : ''}`;
+  }
+  const url = new URL(window.location.href);
+  url.searchParams.delete('slot');
+  url.searchParams.delete('profile');
+  url.searchParams.set('save', slotId);
+  if (preset) {
+    url.searchParams.set('preset', preset);
+  } else {
+    url.searchParams.delete('preset');
+    url.searchParams.delete('seed');
+  }
+  return url.toString();
 }
 
 function getSlotSaveKey(slotId: SaveSlotId): string {

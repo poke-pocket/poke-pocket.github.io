@@ -176,12 +176,41 @@ const PLAYABLE_CITY_NAMES = new Set(WORLD_CITIES.map((c) => c.name));
 const REFERENCE_CITIES = PROVINCIAL_AND_WORLD_CAPITALS.filter(
   (cap) => !PLAYABLE_CITY_NAMES.has(cap.name),
 );
+const HIGHWAY_CORRIDORS = REAL_WORLD_CORRIDORS.filter((cor) => cor.kind === 'highway' && cor.points.length >= 2);
+const RAIL_CORRIDORS = REAL_WORLD_CORRIDORS.filter((cor) => cor.kind === 'rail' && cor.points.length >= 2);
+const FERRY_CORRIDORS = REAL_WORLD_CORRIDORS.filter((cor) => cor.kind === 'ferry' && cor.points.length >= 2);
 
 type MapHoverTarget =
   | { kind: 'city'; id: string }
   | { kind: 'home' }
   | { kind: 'zone'; id: string }
   | null;
+
+// Time-sliced tile pixelizer queue: prevents main-thread frame spikes when 10+ Esri tiles resolve on the same tick!
+const PENDING_PIXELIZE_QUEUE: { key: string; img: HTMLImageElement; z: number }[] = [];
+let pixelizeScheduled = false;
+let worldMapTileVersion = 0;
+
+function flushPixelizeQueue() {
+  pixelizeScheduled = false;
+  const budget = 2; // Max 2 tiles pixelized per animation frame (~1.2ms total)
+  for (let i = 0; i < budget && PENDING_PIXELIZE_QUEUE.length > 0; i++) {
+    const job = PENDING_PIXELIZE_QUEUE.shift()!;
+    if (TILE_CACHE.size >= MAX_TILE_CACHE) {
+      const oldest = TILE_CACHE.keys().next().value;
+      if (oldest) TILE_CACHE.delete(oldest);
+    }
+    TILE_CACHE.set(job.key, {
+      pixelImg: pixelizeTileImage(job.img, job.z),
+      rawImg: job.img,
+    });
+    worldMapTileVersion++;
+  }
+  if (PENDING_PIXELIZE_QUEUE.length > 0 && typeof requestAnimationFrame === 'function') {
+    pixelizeScheduled = true;
+    requestAnimationFrame(flushPixelizeQueue);
+  }
+}
 
 function requestTile(layer: TileLayerKind, z: number, x: number, y: number) {
   const key = `${layer}/${z}/${x}/${y}`;
@@ -191,14 +220,11 @@ function requestTile(layer: TileLayerKind, z: number, x: number, y: number) {
   img.crossOrigin = 'anonymous';
   img.onload = () => {
     TILE_INFLIGHT.delete(key);
-    if (TILE_CACHE.size >= MAX_TILE_CACHE) {
-      const oldest = TILE_CACHE.keys().next().value;
-      if (oldest) TILE_CACHE.delete(oldest);
+    PENDING_PIXELIZE_QUEUE.push({ key, img, z });
+    if (!pixelizeScheduled && typeof requestAnimationFrame === 'function') {
+      pixelizeScheduled = true;
+      requestAnimationFrame(flushPixelizeQueue);
     }
-    TILE_CACHE.set(key, {
-      pixelImg: pixelizeTileImage(img, z),
-      rawImg: img,
-    });
   };
   img.onerror = () => {
     TILE_INFLIGHT.delete(key);
@@ -341,7 +367,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
     hudSyncTimerRef.current = window.setTimeout(() => {
       hudSyncTimerRef.current = null;
       setCamState({ ...camRef.current });
-    }, 80);
+    }, 180);
   };
   useEffect(
     () => () => {
@@ -633,7 +659,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
       const c = camRef.current;
       const hov = hoveredTargetRef.current;
       const hovSig = hov ? `${hov.kind}_${hov.kind === 'home' ? 'h' : hov.id}` : '';
-      const drawSig = `${c.mx.toFixed(5)}_${c.my.toFixed(5)}_${c.zoom.toFixed(4)}_${hovSig}_${stageSize.w}_${stageSize.h}`;
+      const drawSig = `${c.mx.toFixed(5)}_${c.my.toFixed(5)}_${c.zoom.toFixed(4)}_${hovSig}_${stageSize.w}_${stageSize.h}_${worldMapTileVersion}`;
       // Instant 60fps during pan/zoom/hover/flight; calm 12fps when completely idle (cuts background GPU/CPU by 5x!)
       const isAnimating = Boolean(flightAnim) || drawSig !== lastDrawSig;
       if (!isAnimating && ts - lastDrawTs < 82) {
@@ -764,48 +790,38 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
           ctx.strokeStyle = `rgba(186, 230, 253, ${(0.76 * roadAlpha).toFixed(2)})`;
           ctx.lineWidth = Math.max(1.1, Math.min(1.8, hwyW * 0.65));
           ctx.setLineDash([5, 5]);
-          for (const cor of REAL_WORLD_CORRIDORS) {
-            if (cor.kind !== 'ferry' || cor.points.length < 2) continue;
-            ctx.beginPath();
+          ctx.beginPath();
+          for (const cor of FERRY_CORRIDORS) {
             cor.points.forEach(([lat, lng], i) => {
               const [px, py] = mercToScreen(lngToMercX(lng), latToMercY(lat), c);
               if (i === 0) ctx.moveTo(px, py);
               else ctx.lineTo(px, py);
             });
-            ctx.stroke();
           }
+          ctx.stroke();
           ctx.setLineDash([]);
         }
 
-        // 3.5B Inter-City Highways (dark slate casing + golden arterial fill + green route shields)
-        const highwayCorridors = REAL_WORLD_CORRIDORS.filter((cor) => cor.kind === 'highway' && cor.points.length >= 2);
+        // 3.5B Inter-City Highways (batched casing + golden arterial fill)
         ctx.strokeStyle = `rgba(42, 52, 70, ${(0.86 * roadAlpha).toFixed(2)})`;
         ctx.lineWidth = hwyW + 1.4;
-        for (const cor of highwayCorridors) {
-          ctx.beginPath();
+        ctx.beginPath();
+        for (const cor of HIGHWAY_CORRIDORS) {
           cor.points.forEach(([lat, lng], i) => {
             const [px, py] = mercToScreen(lngToMercX(lng), latToMercY(lat), c);
             if (i === 0) ctx.moveTo(px, py);
             else ctx.lineTo(px, py);
           });
-          ctx.stroke();
         }
+        ctx.stroke();
         ctx.strokeStyle = `rgba(246, 185, 59, ${(0.92 * roadAlpha).toFixed(2)})`;
         ctx.lineWidth = hwyW;
-        for (const cor of highwayCorridors) {
-          ctx.beginPath();
-          cor.points.forEach(([lat, lng], i) => {
-            const [px, py] = mercToScreen(lngToMercX(lng), latToMercY(lat), c);
-            if (i === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          });
-          ctx.stroke();
-        }
+        ctx.stroke();
 
         // Green Highway Route Shields (G2 / G4 / G60/G15 / G50...)
         if (c.zoom >= 4.7) {
           ctx.font = 'bold 8px "PingFang SC", monospace';
-          for (const cor of highwayCorridors) {
+          for (const cor of HIGHWAY_CORRIDORS) {
             const midPt = cor.points[Math.floor(cor.points.length * 0.5)];
             const [mx, my] = mercToScreen(lngToMercX(midPt[1]), latToMercY(midPt[0]), c);
             const code = cor.label.split(' ')[0] || cor.label;
@@ -824,33 +840,24 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
           }
         }
 
-        // 3.5C High-Speed Rail / Shinkansen Tracks (black track + crisp dashed white sleepers)
+        // 3.5C High-Speed Rail / Shinkansen Tracks (batched black track + crisp dashed white sleepers)
         if (c.zoom >= 4.2) {
           const railAlpha = Math.min(1, (c.zoom - 4.0) / 1.2);
-          const railCorridors = REAL_WORLD_CORRIDORS.filter((cor) => cor.kind === 'rail' && cor.points.length >= 2);
           ctx.strokeStyle = `rgba(30, 36, 48, ${(0.88 * railAlpha).toFixed(2)})`;
           ctx.lineWidth = Math.max(1.5, Math.min(2.4, hwyW * 0.85));
-          for (const cor of railCorridors) {
-            ctx.beginPath();
+          ctx.beginPath();
+          for (const cor of RAIL_CORRIDORS) {
             cor.points.forEach(([lat, lng], i) => {
               const [px, py] = mercToScreen(lngToMercX(lng), latToMercY(lat), c);
               if (i === 0) ctx.moveTo(px, py);
               else ctx.lineTo(px, py);
             });
-            ctx.stroke();
           }
+          ctx.stroke();
           ctx.strokeStyle = `rgba(248, 249, 250, ${(0.9 * railAlpha).toFixed(2)})`;
           ctx.lineWidth = Math.max(0.8, Math.min(1.2, hwyW * 0.45));
           ctx.setLineDash([4, 4]);
-          for (const cor of railCorridors) {
-            ctx.beginPath();
-            cor.points.forEach(([lat, lng], i) => {
-              const [px, py] = mercToScreen(lngToMercX(lng), latToMercY(lat), c);
-              if (i === 0) ctx.moveTo(px, py);
-              else ctx.lineTo(px, py);
-            });
-            ctx.stroke();
-          }
+          ctx.stroke();
           ctx.setLineDash([]);
         }
 

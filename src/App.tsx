@@ -86,9 +86,12 @@ import {
 } from './data/metaProgression';
 import { sound, type SfxKind } from './utils/sound';
 import {
+  createPresetDebugSave,
   formatSlotCode,
   getDefaultSlotLabel,
   getSlotIndex,
+  getUrlSavePresetParam,
+  loadSlotSave,
   loadSlotSaveOrInitial,
   persistSlotSave,
   readSlotRecord,
@@ -99,6 +102,7 @@ import {
 import {
   SaveSlotLockController,
   resolveInitialPreferredSlotId,
+  syncUrlSaveSlotParam,
   type SlotLockMap,
 } from './utils/saveSlotLock';
 import {
@@ -115,12 +119,16 @@ function matchesKey(e: KeyboardEvent, bound: string): boolean {
 }
 
 export function App() {
-  const [initialSlotId] = useState<SaveSlotId>(() => {
-    const slot = resolveInitialPreferredSlotId();
-    setActiveWorldCheckpointSlot(slot);
+  const [initialSlotResolution] = useState(() => {
+    const resolved = resolveInitialPreferredSlotId();
+    if (resolved.fromUrlParam) {
+      syncUrlSaveSlotParam(resolved.slotId);
+    }
+    setActiveWorldCheckpointSlot(resolved.slotId);
     setWorldCheckpointWriteAllowed(false);
-    return slot;
+    return resolved;
   });
+  const initialSlotId = initialSlotResolution.slotId;
   const [activeSlotId, setActiveSlotId] = useState<SaveSlotId>(initialSlotId);
   const [slotLockState, setSlotLockState] = useState<'checking' | 'acquired' | 'conflict'>('checking');
   const [conflictReason, setConflictReason] = useState<'already_open' | 'taken_over' | 'external_conflict'>('already_open');
@@ -130,8 +138,17 @@ export function App() {
   const lockCtrlRef = useRef<SaveSlotLockController | null>(null);
 
   const [save, setSave] = useState<GameSave>(() => {
-    const loaded = loadSlotSaveOrInitial(initialSlotId);
     const now = Date.now();
+    const existing = loadSlotSave(initialSlotId, now);
+    let loaded: GameSave;
+    if (existing) {
+      loaded = existing;
+    } else if (initialSlotResolution.fromUrlParam) {
+      const preset = getUrlSavePresetParam();
+      loaded = preset ? createPresetDebugSave(preset, now) : createInitialSave(now);
+    } else {
+      loaded = createInitialSave(now);
+    }
     const tickedPets = loaded.pets.map((p) => tickPet(p, now).pet);
     return {
       ...loaded,
@@ -1634,6 +1651,7 @@ export function App() {
       };
 
       setActiveSlotId(targetSlotId);
+      syncUrlSaveSlotParam(targetSlotId);
       setSave(nextSave);
       setSlotLockState('acquired');
       setConflictBusy(false);
@@ -1704,6 +1722,7 @@ export function App() {
       };
 
       setActiveSlotId(targetSlotId);
+      syncUrlSaveSlotParam(targetSlotId);
       setSave(nextSave);
       setSlotLockState('acquired');
       setConflictBusy(false);
