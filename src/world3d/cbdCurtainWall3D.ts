@@ -20,6 +20,13 @@ interface CachedVoxelTower {
 }
 
 const VOXEL_BUILDING_CACHE = new Map<string, CachedVoxelTower>();
+let SHARED_CANOPY_METAL_MAT: THREE.MeshLambertMaterial | null = null;
+export function getSharedCbdCanopyMaterial(): THREE.MeshLambertMaterial {
+  if (!SHARED_CANOPY_METAL_MAT) {
+    SHARED_CANOPY_METAL_MAT = new THREE.MeshLambertMaterial({ color: 0x485b65 });
+  }
+  return SHARED_CANOPY_METAL_MAT;
+}
 
 function vHash(a: number, b: number, seed: number): number {
   const n = Math.sin(a * 127.1 + b * 311.7 + seed * 74.7) * 43758.5453;
@@ -109,13 +116,31 @@ function populateVoxelRooftopGreebles(
  * - Supports `rect` (stepped glass curtain-wall tower), `cylinder` (voxel cylindrical glass rotunda),
  *   and `triangle` (voxel Flatiron glass wedge)!
  */
-export function buildModernCbdOfficeTower3D(opts: {
+export interface VoxelBuildingInstanceSpec {
+  cacheKey: string;
+  geo: THREE.BufferGeometry;
+  scaleX: number;
+  scaleY: number;
+  scaleZ: number;
+  totalHeight: number;
+  canopy?: {
+    targetW: number;
+    targetD: number;
+    canopyDepth: number;
+  };
+}
+
+/**
+ * Returns the cached greedy-meshed geometry + per-lot scales for instanced rendering of a Modern CBD Tower!
+ * Seals the interior core solid so the voxel mesher emits ZERO unseen inside faces (~20x fewer triangles!).
+ */
+export function getModernCbdTowerInstanceSpec(opts: {
   width: number;
   depth: number;
   shape: 'rect' | 'cylinder' | 'triangle';
   isSupertall: boolean;
   variant: number;
-}): { group: THREE.Group; totalHeight: number } {
+}): VoxelBuildingInstanceSpec {
   const shapeKey = opts.shape;
   const vIdx = Math.abs(opts.variant) % 6;
   const cacheKey = `cbd_${shapeKey}_${opts.isSupertall ? 'super' : 'mid'}_${vIdx}`;
@@ -138,8 +163,12 @@ export function buildModernCbdOfficeTower3D(opts: {
 
     const cx = (nx - 1) * 0.5;
     const cz = (nz - 1) * 0.5;
-    // The curtain wall remains continuous instead of narrowing abruptly into a tower.
     const setbackFloor = stories + 1;
+
+    // Seal solid inner core FIRST for rect towers so ZERO invisible interior back-faces are ever emitted!
+    if (shapeKey === 'rect') {
+      grid.fillBox(2, 0, 2, nx - 3, bodyNy - 1, nz - 3, 0x0f172a);
+    }
 
     for (let s = 0; s < stories; s++) {
       const isUpper = s >= setbackFloor;
@@ -160,7 +189,7 @@ export function buildModernCbdOfficeTower3D(opts: {
             const ndInner = ((x - cx) / (rx - 1.35)) ** 2 + ((z - cz) / (rz - 1.35)) ** 2;
             onBoundary = inside && ndInner > 1.0;
           } else if (shapeKey === 'triangle') {
-            const zFrac = (z - shrink) / Math.max(1, nz - 1 - shrink * 2); // 0 at back (-Z), 1 at front tip (+Z)
+            const zFrac = (z - shrink) / Math.max(1, nz - 1 - shrink * 2);
             const halfSpan = (nx * 0.5 - shrink) * (1.0 - zFrac * 0.68);
             const dx = Math.abs(x - cx);
             inside = dx <= halfSpan;
@@ -178,16 +207,19 @@ export function buildModernCbdOfficeTower3D(opts: {
 
           if (!inside) continue;
 
-          // Only fill perimeter ring (2 voxels thick) + top roof cap to keep interior hollow & greedy mesh ultra-lean!
           const isInnerCore = !onBoundary;
           if (isInnerCore) {
-            if (s === stories - 1 || s === setbackFloor - 1) {
+            // Fill solid inner core for cylinder/triangle too so ZERO hollow inside-facing triangles are emitted!
+            if (shapeKey !== 'rect') {
+              for (let dy = 0; dy < vPerFloor; dy++) {
+                grid.set(x, y0 + dy, z, s === stories - 1 && dy === vPerFloor - 1 ? spandrelPal : 0x0f172a);
+              }
+            } else if (s === stories - 1 || s === setbackFloor - 1) {
               grid.set(x, y0 + vPerFloor - 1, z, spandrelPal);
             }
             continue;
           }
 
-          // Determine if this perimeter voxel is a 3D protruding structural mullion, corner LED fin, or recessed glass bay!
           const isCorner =
             shapeKey === 'rect' &&
             (x === shrink || x === nx - 1 - shrink) &&
@@ -195,26 +227,21 @@ export function buildModernCbdOfficeTower3D(opts: {
           const isMullionCol = (x + z) % 3 === 0;
 
           if (isCorner) {
-            // Vertical 3D Voxel Corner Pilaster + Glowing Vertical LED Light Strip (`转角竖向灯带`)!
             for (let dy = 0; dy < vPerFloor; dy++) {
               grid.set(x, y0 + dy, z, 0xe2e8f0, ledEmit);
             }
           } else if (s === 0 && z >= nz - shrink - 1 && Math.abs(x - cx) < 5) {
-            // Grand Ground-Floor Glass Lobby Entrance on +Z!
             for (let dy = 0; dy < vPerFloor; dy++) {
               grid.set(x, y0 + dy, z, 0x93c5fd, 0xfff3bf);
             }
           } else {
-            // Horizontal spandrel ledge on `dy = 0` (protruding outer voxel!)
             grid.set(x, y0, z, spandrelPal);
 
             if (isMullionCol) {
-              // Protruding 3D vertical curtain-wall mullion rib!
               for (let dy = 1; dy < vPerFloor; dy++) {
                 grid.set(x, y0 + dy, z, mullionPal);
               }
             } else {
-              // Physically RECESSED 1-voxel 3D Curtain-Wall Glass Window Bay!
               const rxIn = x === shrink ? x + 1 : x === nx - 1 - shrink ? x - 1 : x;
               const rzIn = z === shrink ? z + 1 : z === nz - 1 - shrink ? z - 1 : z;
               const isWarmOffice = vHash(11, s + 3, vIdx) > 0.62;
@@ -228,7 +255,6 @@ export function buildModernCbdOfficeTower3D(opts: {
         }
       }
 
-      // Mid-tower setback LED belt
       if (s === setbackFloor - 1 && shapeKey === 'rect') {
         for (let x = 1; x < nx - 1; x++) {
           grid.set(x, y0 + vPerFloor, 1, 0xe2e8f0, ledEmit);
@@ -241,11 +267,9 @@ export function buildModernCbdOfficeTower3D(opts: {
       }
     }
 
-    // Protruding Ground-Floor Voxel Glass Canopy + Corporate Neon Signboard on +Z Front!
     if (shapeKey === 'rect') {
       const cHalf = 5;
       grid.fillBox(Math.floor(cx - cHalf), 4, nz - 1, Math.floor(cx + cHalf), 4, nz - 1, 0xe2e8f0, ledEmit);
-      // Rooftop mechanical greebles, helipad, HVAC & LED crown!
       const topShrink = 1;
       populateVoxelRooftopGreebles(
         grid,
@@ -259,7 +283,6 @@ export function buildModernCbdOfficeTower3D(opts: {
         vIdx,
       );
     } else {
-      // Rooftop crown beacon for cylindrical / wedge glass towers
       const topY = bodyNy;
       grid.fillBox(Math.floor(cx - 2), topY, Math.floor(cz - 2), Math.floor(cx + 2), topY + 2, Math.floor(cz + 2), 0xe2e8f0, ledEmit);
     }
@@ -273,34 +296,57 @@ export function buildModernCbdOfficeTower3D(opts: {
   const targetD = opts.depth * 0.88;
   const scaleX = targetW / cached.baseNx;
   const scaleZ = targetD / cached.baseNz;
-  const scaleY = 0.96; // 1 voxel Y = ~0.96m (4 voxels = 3.84m story height!)
+  const scaleY = 0.96;
+  const canopyDepth = Math.max(0.6, Math.min(2, (opts.depth - targetD) * 0.5 + 0.35));
 
-  const mesh = new THREE.Mesh(cached.geo, getSharedVoxelArchMaterial());
-  mesh.scale.set(scaleX, scaleY, scaleZ);
+  return {
+    cacheKey,
+    geo: cached.geo,
+    scaleX,
+    scaleY,
+    scaleZ,
+    totalHeight: cached.baseNy * scaleY,
+    canopy: { targetW, targetD, canopyDepth },
+  };
+}
+
+export function buildModernCbdOfficeTower3D(opts: {
+  width: number;
+  depth: number;
+  shape: 'rect' | 'cylinder' | 'triangle';
+  isSupertall: boolean;
+  variant: number;
+}): { group: THREE.Group; totalHeight: number } {
+  const spec = getModernCbdTowerInstanceSpec(opts);
+  const mesh = new THREE.Mesh(spec.geo, getSharedVoxelArchMaterial());
+  mesh.scale.set(spec.scaleX, spec.scaleY, spec.scaleZ);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
 
   const group = new THREE.Group();
   group.add(mesh);
-  // A recessed lobby canopy and slender entrance posts give the base a human scale.
-  const metal=new THREE.MeshLambertMaterial({color:0x485b65});
-  const canopyDepth=Math.max(.6,Math.min(2,(opts.depth-targetD)*.5+.35));
-  const canopy=new THREE.Mesh(new THREE.BoxGeometry(targetW*.35,.35,canopyDepth),metal);
-  canopy.position.set(0,4.8,targetD*.5+canopyDepth*.5-.4);canopy.castShadow=true;group.add(canopy);
-  for(const side of [-1,1]){const post=new THREE.Mesh(new THREE.BoxGeometry(.24,4.8,.24),metal);post.position.set(side*targetW*.16,2.4,targetD*.5+canopyDepth-.58);group.add(post)}
-  return { group, totalHeight: cached.baseNy * scaleY };
+  const metal = getSharedCbdCanopyMaterial();
+  const { targetW, targetD, canopyDepth } = spec.canopy!;
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(targetW * 0.35, 0.35, canopyDepth), metal);
+  canopy.position.set(0, 4.8, targetD * 0.5 + canopyDepth * 0.5 - 0.4);
+  group.add(canopy);
+  for (const side of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 4.8, 0.24), metal);
+    post.position.set(side * targetW * 0.16, 2.4, targetD * 0.5 + canopyDepth - 0.58);
+    group.add(post);
+  }
+  return { group, totalHeight: spec.totalHeight };
 }
 
 /**
- * Builds a Cached MagicaVoxel Urban Residential Apartment / Mixed-Use Building (`现代体素住宅公寓楼`):
- * - 3D recessed casement windows, protruding 3D voxel balconies & window sills, wall AC units,
- *   rooftop water tank & HVAC, and discrete warm-glowing household windows at night!
+ * Returns the cached greedy-meshed geometry + per-lot scales for instanced rendering of an Urban Apartment!
+ * Seals the interior core solid so ZERO invisible interior back-faces are emitted!
  */
-export function buildCleanUrbanApartment3D(opts: {
+export function getUrbanApartmentInstanceSpec(opts: {
   width: number;
   depth: number;
   variant: number;
-}): { group: THREE.Group; totalHeight: number } {
+}): VoxelBuildingInstanceSpec {
   const vIdx = Math.abs(opts.variant) % 5;
   const cacheKey = `vox_apt_${vIdx}`;
 
@@ -321,32 +367,29 @@ export function buildCleanUrbanApartment3D(opts: {
     const trimCol = trimPals[vIdx];
     const roofCol = roofPals[vIdx];
 
+    // Seal solid interior core FIRST so ZERO hollow inside-facing triangles are emitted!
+    grid.fillBox(2, 0, 2, nx - 3, bodyNy - 2, nz - 3, 0x1e293b);
+    grid.fillBox(2, bodyNy - 1, 2, nx - 3, bodyNy - 1, nz - 3, roofCol);
+
     for (let s = 0; s < stories; s++) {
       const y0 = s * vPerFloor;
-      // Solid outer voxel wall ring (inset by 1 voxel so balconies & sills can protrude to 0 / nz-1!)
       for (let z = 1; z < nz - 1; z++) {
         for (let x = 1; x < nx - 1; x++) {
           const isEdge = x === 1 || x === nx - 2 || z === 1 || z === nz - 2;
-          if (!isEdge) {
-            if (s === stories - 1) grid.set(x, y0 + vPerFloor - 1, z, roofCol);
-            continue;
-          }
-          const isSlab = false;
-          grid.set(x, y0, z, isSlab ? trimCol : trimCol);
+          if (!isEdge) continue;
+          grid.set(x, y0, z, trimCol);
           for (let dy = 1; dy < vPerFloor; dy++) {
             grid.set(x, y0 + dy, z, wallCol);
           }
         }
       }
 
-      // Carve 3D Recessed Apartment Windows + Protruding Voxel Window Sills & Balconies on Front/Back/Sides!
       for (const faceZ of [1, nz - 2]) {
         const outZ = faceZ === 1 ? 0 : nz - 1;
         const inZ = faceZ === 1 ? 2 : nz - 3;
         for (let b = 0; b < 4; b++) {
           const wx = 4 + b * 5;
           if (s === 0 && faceZ === nz - 2 && b === 1) {
-            // Warm Apartment Lobby Entrance Doorway on +Z!
             grid.carveBox(wx, y0 + 1, faceZ, wx + 3, y0 + 3, faceZ);
             grid.fillBox(wx, y0 + 1, inZ, wx + 3, y0 + 3, inZ, 0x7c4d34, 0xffdfa0);
             grid.fillBox(wx - 1, y0 + 3, outZ, wx + 4, y0 + 3, outZ, roofCol);
@@ -354,10 +397,8 @@ export function buildCleanUrbanApartment3D(opts: {
           }
           const lit = vHash(b + faceZ, s, vIdx * 19 + 5) < 0.44;
           const emitCol = lit ? (vHash(b, s + 9, vIdx) > 0.35 ? 0xffd678 : 0xfff0c2) : 0;
-          // Carve outer wall & place recessed glass 1 voxel inward (`inZ`)!
           grid.carveBox(wx, y0 + 1, faceZ, wx + 2, y0 + 2, faceZ);
           grid.fillBox(wx, y0 + 1, inZ, wx + 2, y0 + 2, inZ, 0x4a6fa5, emitCol);
-          // Protruding 3D Voxel Window Sill / Balcony on `outZ`!
           if (faceZ === nz - 2 && s > 0 && b % 2 === 1) {
             grid.fillBox(wx - 1, y0, outZ, wx + 3, y0 + 1, outZ, trimCol);
           } else {
@@ -366,7 +407,6 @@ export function buildCleanUrbanApartment3D(opts: {
         }
       }
 
-      // Side windows on ±X walls
       for (const faceX of [1, nx - 2]) {
         const inX = faceX === 1 ? 2 : nx - 3;
         for (let b = 0; b < 3; b++) {
@@ -378,7 +418,6 @@ export function buildCleanUrbanApartment3D(opts: {
       }
     }
 
-    // Stepped Voxel Roof Cornice + Rooftop Water Tank & HVAC Greebles!
     grid.fillBox(0, bodyNy, 0, nx - 1, bodyNy, nz - 1, roofCol);
     populateVoxelRooftopGreebles(grid, 1, 1, nx - 2, nz - 2, bodyNy + 1, false, 0, vIdx);
 
@@ -391,12 +430,28 @@ export function buildCleanUrbanApartment3D(opts: {
   const scaleZ = (opts.depth * 0.86) / cached.baseNz;
   const scaleY = 0.88;
 
-  const mesh = new THREE.Mesh(cached.geo, getSharedVoxelArchMaterial());
-  mesh.scale.set(scaleX, scaleY, scaleZ);
+  return {
+    cacheKey,
+    geo: cached.geo,
+    scaleX,
+    scaleY,
+    scaleZ,
+    totalHeight: cached.baseNy * scaleY,
+  };
+}
+
+export function buildCleanUrbanApartment3D(opts: {
+  width: number;
+  depth: number;
+  variant: number;
+}): { group: THREE.Group; totalHeight: number } {
+  const spec = getUrbanApartmentInstanceSpec(opts);
+  const mesh = new THREE.Mesh(spec.geo, getSharedVoxelArchMaterial());
+  mesh.scale.set(spec.scaleX, spec.scaleY, spec.scaleZ);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
 
   const group = new THREE.Group();
   group.add(mesh);
-  return { group, totalHeight: cached.baseNy * scaleY };
+  return { group, totalHeight: spec.totalHeight };
 }

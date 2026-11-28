@@ -6,6 +6,7 @@ import {
   type WalkInBuildingKind,
 } from '../world3d/interiors/interiorFurnishings3D';
 import { registerNightReactiveHook } from '../world3d/townAssetLoader';
+import { mergeStaticMeshesInGroup3D } from '../world3d/mergeStaticMeshes3D';
 import type { ProximityAutoDoor3D, TownCollider, TownInteractPoint } from '../world3d/townTypes';
 import { VoxelGrid3D, getSharedIndoorLitVoxelMaterial, getSharedVoxelArchMaterial } from '../world3d/voxelMesher3D';
 import { addVoxelBox, createVoxelPokeball3D } from '../world3d/voxelProps3D';
@@ -496,6 +497,8 @@ export function buildUnifiedWalkInBuilding3D(opts: {
 
     const leftSlide = buildDoorLeaf();
     const rightSlide = buildDoorLeaf();
+    leftSlide.userData.skipStaticMerge = true;
+    rightSlide.userData.skipStaticMerge = true;
     leftSlide.position.set(-doorW * 0.25, floor1Y, fz + 0.06);
     rightSlide.position.set(doorW * 0.25, floor1Y, fz + 0.06);
     shellGroup.add(leftSlide, rightSlide);
@@ -542,6 +545,7 @@ export function buildUnifiedWalkInBuilding3D(opts: {
     rearPivot.position.set(backDoorCenterX - rw * 0.5, floor1Y, bz);
     addVoxelBox(rearPivot, rw, rh, 0.16, new THREE.MeshLambertMaterial({ color: 0x5c677d }), rw * 0.5, 0, 0);
     addVoxelBox(rearPivot, 0.14, 0.44, 0.28, new THREE.MeshLambertMaterial({ color: 0xfcc419 }), rw - 0.32, 1.15, 0, false);
+    rearPivot.userData.skipStaticMerge = true;
     shellGroup.add(rearPivot);
 
     const bWorld = localToWorldXZ(backDoorCenterX, bz);
@@ -670,6 +674,7 @@ export function buildUnifiedWalkInBuilding3D(opts: {
   }
   if (kind === 'pokemon_center') {
     const beacon = createVoxelPokeball3D(3.4);
+    beacon.userData.skipStaticMerge = true;
     beacon.position.set(0, roofY + 2.25, 0);
     shellGroup.add(beacon);
     onRegisterSpinner?.(beacon);
@@ -861,6 +866,7 @@ export function buildUnifiedWalkInBuilding3D(opts: {
       const rw = doorWidth - 0.22;
       const rh = dH - 0.10;
       const rPivot = new THREE.Group();
+      rPivot.userData.skipStaticMerge = true;
       rPivot.position.set(doorCenter - rw * 0.5, baseY, fixedCoord);
       addVoxelBox(rPivot, rw, rh, 0.15, new THREE.MeshLambertMaterial({ color: 0x8d5b4c }), rw * 0.5, 0, 0);
       addVoxelBox(rPivot, 0.16, 0.16, 0.30, new THREE.MeshLambertMaterial({ color: 0xfcc419 }), rw - 0.32, 1.25, 0, false);
@@ -920,6 +926,7 @@ export function buildUnifiedWalkInBuilding3D(opts: {
       const rw = doorWidth - 0.22;
       const rh = dH - 0.10;
       const rPivot = new THREE.Group();
+      rPivot.userData.skipStaticMerge = true;
       rPivot.position.set(fixedCoord, baseY, doorCenter - rw * 0.5);
       addVoxelBox(rPivot, 0.15, rh, rw, new THREE.MeshLambertMaterial({ color: 0x8d5b4c }), 0, 0, rw * 0.5);
       addVoxelBox(rPivot, 0.30, 0.16, 0.16, new THREE.MeshLambertMaterial({ color: 0xfcc419 }), 0, 1.25, rw - 0.32, false);
@@ -1010,6 +1017,9 @@ export function buildUnifiedWalkInBuilding3D(opts: {
     addInteriorWallWithDoor,
     addSolidPartition,
   });
+
+  // Merge all static wall, roof, awning, stair & furniture boxes by material (~180 meshes -> ~10 batched draw calls!)
+  mergeStaticMeshesInGroup3D(shellGroup);
 
   return {
     shellGroup,

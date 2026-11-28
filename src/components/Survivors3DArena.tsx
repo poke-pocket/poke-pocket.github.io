@@ -27,7 +27,7 @@ import { type LiveMapSnapshot, type ScenicMountainSpot } from './WorldMapHud';
 import type { SurvivorsResultPayload } from '../utils/petEngine';
 import { getRegionalBgmPlaylist, sound, type BgmPlayerState, type BgmTrackId } from '../utils/sound';
 import { clearTownLayoutCache, hashCitySeed } from '../utils/townStreetGen';
-import { buildInterTownRoadNetwork3D, buildProceduralTown3D, resolveTownWallCollisions, setGlobalNightLampGlow3D, type ProceduralTownInstance } from '../utils/townBuilder3D';
+import { buildInterTownRoadNetwork3D, buildProceduralTown3D, clearNightReactiveHooks, resolveTownWallCollisions, setGlobalNightLampGlow3D, type ProceduralTownInstance } from '../utils/townBuilder3D';
 import { createRenderedTerrainSampler, setRenderedTerrainSampler } from '../world3d/renderedTerrain3D';
 import { setRoadTerrainGrid } from '../world3d/roadKitSurface';
 import { createWeatherFloraMaterial3D, syncGlobalFloraWeather3D } from '../world3d/weatherFloraMaterial3D';
@@ -1899,18 +1899,21 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     });
     const initW = Math.max(1, container.clientWidth || window.innerWidth);
     const initH = Math.max(1, container.clientHeight || window.innerHeight);
+    // Pixel-art (NearestFilter, antialias: false) looks razor-sharp at <=1.5x DPR while slashing Retina GPU fill-rate by ~44%!
     const maxDpr = prefsRef.current.powerSaver
       ? 1.0
       : prefsRef.current.graphicsQuality === 'low'
         ? 1.0
         : prefsRef.current.graphicsQuality === 'medium'
-          ? 1.35
-          : 2.0;
+          ? 1.2
+          : 1.5;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     renderer.setSize(initW, initH, false);
     const enableShadows = !prefsRef.current.powerSaver;
     renderer.shadowMap.enabled = enableShadows;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = enableShadows;
 
     const scene = new THREE.Scene();
     sceneRef.current = scene;
@@ -1940,7 +1943,12 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const sun = new THREE.DirectionalLight(pal.sunHex, 1.24);
     sun.position.set(34, 50, 28);
     if (enableShadows) {
-      const smSize = prefsRef.current.graphicsQuality === 'low' ? 1024 : 1536;
+      const smSize =
+        prefsRef.current.graphicsQuality === 'low'
+          ? 768
+          : prefsRef.current.graphicsQuality === 'medium'
+            ? 1024
+            : 1280;
       sun.castShadow = true;
       sun.shadow.mapSize.set(smSize, smSize);
       sun.shadow.camera.near = 6;
@@ -3360,6 +3368,23 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       }
     };
 
+    let lastShadowRefreshMs = 0;
+    let lastShadowFocusX = Number.NaN;
+    let lastShadowFocusZ = Number.NaN;
+    const maybeRefreshShadowMap = (nowMs: number, fx: number, fz: number, minIntervalMs: number) => {
+      if (!enableShadows) return;
+      const movedSq =
+        Number.isFinite(lastShadowFocusX)
+          ? (fx - lastShadowFocusX) ** 2 + (fz - lastShadowFocusZ) ** 2
+          : Infinity;
+      if (movedSq > 1.5 || nowMs - lastShadowRefreshMs >= minIntervalMs) {
+        renderer.shadowMap.needsUpdate = true;
+        lastShadowRefreshMs = nowMs;
+        lastShadowFocusX = fx;
+        lastShadowFocusZ = fz;
+      }
+    };
+
     const animate = (now: number) => {
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
@@ -3384,8 +3409,19 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         const nearestZone: SafeZone3D = { id: 'none', x: 0, z: 0, radius: 0 };
         const nearestDist = 999;
 
+        // Respect FPS Cap & Power Saver Mode on BOTH Hub Diorama AND Playing modes!
+        const activeFpsCap = prefsRef.current.powerSaver ? 30 : prefsRef.current.fpsLimit;
+        if (activeFpsCap > 0 && now - lastRenderTs < 1000 / activeFpsCap - 1) {
+          rafId = window.requestAnimationFrame(animate);
+          return;
+        }
+        const renderGap = Math.max(1, now - lastRenderTs);
+        lastRenderTs = now;
+        fpsSmooth = fpsSmooth * 0.88 + (1000 / renderGap) * 0.12;
+
         // Scenic Elevated Panoramic 3D Diorama Overlook during Hub & Map Select (Living Hero, Camera-Facing Squad, Meadow & Flying Wild Pokémon!)
         if (phase !== 'playing') {
+          maybeRefreshShadowMap(now, sim.px, sim.pz, 650);
           weatherVisuals3D.update({
             dt,
             kind: liveWeatherRef.current.kind,
@@ -3409,16 +3445,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         }
         heroEmoteSprite.visible = false;
         petEmoteSprite.visible = false;
-
-        // Respect FPS Cap & Power Saver Mode
-        const activeFpsCap = prefsRef.current.powerSaver ? 30 : prefsRef.current.fpsLimit;
-        if (activeFpsCap > 0 && now - lastRenderTs < 1000 / activeFpsCap - 1) {
-          rafId = window.requestAnimationFrame(animate);
-          return;
-        }
-        const renderGap = Math.max(1, now - lastRenderTs);
-        lastRenderTs = now;
-        fpsSmooth = fpsSmooth * 0.88 + (1000 / renderGap) * 0.12;
+        maybeRefreshShadowMap(now, sim.px, sim.pz, 90);
         syncTerrainGeoUniforms3D(
           terrainMat,
           adventureStyleRef.current !== 'vampire_rogue',
@@ -3915,6 +3942,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     rafId = window.requestAnimationFrame(animate);
     return () => {
       unsubGeoDem();
+      clearNightReactiveHooks();
       weatherVisuals3D.dispose();
       geoHighwayStreamer?.dispose();
       setWalkableBuildingFloorZones3D([]);

@@ -17,7 +17,7 @@ export function getSharedVoxelArchMaterial(): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({
     vertexColors: true,
   });
-  mat.customProgramCacheKey = () => 'pk_magicavoxel_ao_night_v2';
+  mat.customProgramCacheKey = () => 'pk_magicavoxel_ao_night_v3';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNightGlow = TOWN_NIGHT_UNIFORM;
     shader.vertexShader = shader.vertexShader
@@ -25,19 +25,36 @@ export function getSharedVoxelArchMaterial(): THREE.MeshLambertMaterial {
         '#include <common>',
         `#include <common>
 attribute vec3 aNightEmit;
-varying vec3 vNightEmit;`,
+varying vec3 vNightEmit;
+varying vec3 vVoxWorldPos;`,
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-vNightEmit = aNightEmit;`,
+vNightEmit = aNightEmit;
+vec4 voxWp = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  voxWp = instanceMatrix * voxWp;
+#endif
+voxWp = modelMatrix * voxWp;
+vVoxWorldPos = voxWp.xyz;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
 uniform float uNightGlow;
-varying vec3 vNightEmit;`,
+varying vec3 vNightEmit;
+varying vec3 vVoxWorldPos;
+float voxGrainHash(vec3 p) {
+  return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+}`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+float vGrain = (floor(voxGrainHash(floor(vVoxWorldPos * 1.15)) * 4.0) * 0.014 - 0.021);
+diffuseColor.rgb = clamp(diffuseColor.rgb + vGrain, 0.0, 1.0);`,
       )
       .replace(
         '#include <fog_fragment>',
@@ -261,9 +278,8 @@ export class VoxelGrid3D {
                 }
               }
               const mIdx = i + j * du;
-              // Add subtle per-voxel micro-variation ONLY when non-emissive so flat walls still show crisp voxel grain!
-              const vHash = ((p[0] * 73856093) ^ (p[1] * 19349663) ^ (p[2] * 83492791)) & 3;
-              maskCol[mIdx] = c | (vHash << 24);
+              // Keep maskCol uniform per color so 2D greedy merging collapses flat walls/mullions/roofs (micro-grain runs on GPU!)
+              maskCol[mIdx] = c;
               maskEmit[mIdx] = em;
               maskAoKey[mIdx] = aoPacked;
             }
@@ -308,12 +324,11 @@ export class VoxelGrid3D {
               }
 
               const rgb = cKey & 0xffffff;
-              const micro = ((cKey >>> 24) & 3) * 0.016 - 0.024;
               // Slight directional face shade so voxel steps pop crisply even under ambient sky light
               const dirShade = d === 1 ? (backFace ? 0.82 : 1.05) : d === 0 ? 0.94 : 0.98;
-              const baseR = (((rgb >> 16) & 255) / 255) * dirShade + micro;
-              const baseG = (((rgb >> 8) & 255) / 255) * dirShade + micro;
-              const baseB = ((rgb & 255) / 255) * dirShade + micro;
+              const baseR = (((rgb >> 16) & 255) / 255) * dirShade;
+              const baseG = (((rgb >> 8) & 255) / 255) * dirShade;
+              const baseB = ((rgb & 255) / 255) * dirShade;
 
               const emR = ((em >> 16) & 255) / 255;
               const emG = ((em >> 8) & 255) / 255;

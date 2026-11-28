@@ -136,15 +136,31 @@ export function buildNetworkChunk(opts:Options,cx:number,cz:number,streets:TownS
  };
  for(let z=HALO;z<size-HALO;z++)for(let x=HALO;x<size-HALO;){
   const kind=masks[z*size+x] as Surface;if(!kind){x++;continue}
-  const x0=(ox+x)*NETWORK_GRID,z0=(oz+z)*NETWORK_GRID,x1=x0+NETWORK_GRID,z1=z0+NETWORK_GRID;
+  let runEnd=x+1;
+  // Merge horizontal runs of identical flat non-tactile surfaces to slash road triangle counts ~6x!
+  if(kind!==4&&kind!==5){
+   const z0r=(oz+z)*NETWORK_GRID,z1r=z0r+NETWORK_GRID;
+   const x0r=(ox+x)*NETWORK_GRID;
+   const yRef0=roadSurfaceVertexY(x0r,z0r,opts.ground,opts.water);
+   const yRef1=roadSurfaceVertexY(x0r,z1r,opts.ground,opts.water);
+   while(runEnd<size-HALO&&masks[z*size+runEnd]===kind){
+    const xNext=(ox+runEnd+1)*NETWORK_GRID;
+    if(Math.abs(roadSurfaceVertexY(xNext,z0r,opts.ground,opts.water)-yRef0)>1e-5||Math.abs(roadSurfaceVertexY(xNext,z1r,opts.ground,opts.water)-yRef1)>1e-5)break;
+    runEnd++;
+   }
+  }
+  const x0=(ox+x)*NETWORK_GRID,z0=(oz+z)*NETWORK_GRID,x1=(ox+runEnd)*NETWORK_GRID,z1=z0+NETWORK_GRID;
   add(kind,x0,z0,x1,z1);
   // Exposed outside edges have a shallow slab; physics follows the top face.
   const side=(ax:number,az:number,bx:number,bz:number)=>{const v=sideVerts,id=sideInds,n=v.length/3,ay=roadSurfaceVertexY(ax,az,opts.ground,opts.water)-opts.baseY,by=roadSurfaceVertexY(bx,bz,opts.ground,opts.water)-opts.baseY;v.push(ax-opts.centerX,ay,az-opts.centerZ,bx-opts.centerX,by,bz-opts.centerZ,bx-opts.centerX,by-.12,bz-opts.centerZ,ax-opts.centerX,ay-.12,az-opts.centerZ);id.push(n,n+1,n+2,n,n+2,n+3)};
   if(!masks[z*size+x-1])side(x0,z0,x0,z1);
-  if(!masks[z*size+x+1])side(x1,z1,x1,z0);
-  if(!masks[(z-1)*size+x])side(x1,z0,x0,z0);
-  if(!masks[(z+1)*size+x])side(x0,z1,x1,z1);
-  x++;
+  if(!masks[z*size+runEnd])side(x1,z1,x1,z0);
+  for(let rx=x;rx<runEnd;rx++){
+   const rx0=(ox+rx)*NETWORK_GRID,rx1=rx0+NETWORK_GRID;
+   if(!masks[(z-1)*size+rx])side(rx1,z0,rx0,z0);
+   if(!masks[(z+1)*size+rx])side(rx0,z1,rx1,z1);
+  }
+  x=runEnd;
  }
  for(let kind=1;kind<=6;kind++)if(verts[kind].length){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(verts[kind],3));if(surfaceUV[kind].length)geo.setAttribute('uv',new THREE.Float32BufferAttribute(surfaceUV[kind],2));geo.setIndex(inds[kind]);geo.computeVertexNormals();const mesh=new THREE.Mesh(geo,materialFor(kind as Surface));mesh.name=`RoadKit_network_surface_${kind}`;mesh.receiveShadow=true;root.add(mesh)}
  if(sideVerts.length){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(sideVerts,3));geo.setIndex(sideInds);geo.computeVertexNormals();const mesh=new THREE.Mesh(geo,curbMat);mesh.name='RoadKit_network_sides';root.add(mesh)}

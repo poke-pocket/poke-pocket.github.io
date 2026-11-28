@@ -1,19 +1,28 @@
 import * as THREE from 'three';
 
+const VILLA_MATS = {
+  wallA: new THREE.MeshLambertMaterial({ color: 0xe3dbca }),
+  wallB: new THREE.MeshLambertMaterial({ color: 0xdce4e0 }),
+  roofA: new THREE.MeshLambertMaterial({ color: 0x704c41 }),
+  roofB: new THREE.MeshLambertMaterial({ color: 0x455761 }),
+  frame: new THREE.MeshLambertMaterial({ color: 0x333c42 }),
+  glass: new THREE.MeshLambertMaterial({ color: 0x8db7be, transparent: true, opacity: 0.65, depthWrite: false }),
+  wood: new THREE.MeshLambertMaterial({ color: 0x80624d }),
+};
+const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+
 /** A detached suburban house. Dimensions are local to the lot; the game supplies collision. */
 export function buildVilla3D(width:number, depth:number, variant:number): {group:THREE.Group;totalHeight:number} {
   const group=new THREE.Group();
   const w=width*.84,d=depth*.82,h=10.8;
-  const wall=new THREE.MeshLambertMaterial({color:variant%2?0xe3dbca:0xdce4e0});
-  const roof=new THREE.MeshLambertMaterial({color:variant%2?0x704c41:0x455761});
-  const frame=new THREE.MeshLambertMaterial({color:0x333c42});
-  const glass=new THREE.MeshLambertMaterial({color:0x8db7be,transparent:true,opacity:.65,depthWrite:false});
-  const wood=new THREE.MeshLambertMaterial({color:0x80624d});
-  const box=(x:number,y:number,z:number,bw:number,bh:number,bd:number,mat:THREE.Material)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(bw,bh,bd),mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;group.add(m);return m};
-  box(0,h*.5,0,w,h,d,wall);
+  const wall=variant%2?VILLA_MATS.wallA:VILLA_MATS.wallB;
+  const roof=variant%2?VILLA_MATS.roofA:VILLA_MATS.roofB;
+  const { frame, glass, wood } = VILLA_MATS;
+  const box=(x:number,y:number,z:number,bw:number,bh:number,bd:number,mat:THREE.Material,castShadow=false)=>{const m=new THREE.Mesh(UNIT_BOX,mat);m.scale.set(bw,bh,bd);m.position.set(x,y,z);m.castShadow=castShadow;m.receiveShadow=castShadow;group.add(m);return m};
+  box(0,h*.5,0,w,h,d,wall,true);
   // Two pitched roof planes and a projecting porch distinguish the silhouette.
   const rise=3.1, slope=Math.hypot(d*.5,rise),angle=Math.atan2(rise,d*.5);
-  for(const side of [-1,1]){const slab=box(0,h+rise*.5,side*d*.25,w+1.5,.5,slope+.6,roof);slab.rotation.x=side*angle}
+  for(const side of [-1,1]){const slab=box(0,h+rise*.5,side*d*.25,w+1.5,.5,slope+.6,roof,true);slab.rotation.x=side*angle}
   box(-w*.22,5.5,d*.5+1,w*.38,.38,2.8,roof);
   for(const x of [-w*.37,-w*.07])box(x,2.7,d*.5+2,.25,5.4,.25,wood);
   box(-w*.22,2.55,d*.5+.08,2.4,5.1,.18,wood);

@@ -99,14 +99,66 @@ export const BUILDING_ENTRANCE_POOL_MAT = new THREE.MeshBasicMaterial({
   depthWrite: false,
 });
 
+let SHARED_INSTANCED_LAMP_HALO_MAT: THREE.ShaderMaterial | null = null;
+/** Single-draw-call spherical GPU billboard material for all city + bridge streetlight halos! */
+export function getSharedInstancedLampHaloMaterial(): THREE.ShaderMaterial {
+  if (SHARED_INSTANCED_LAMP_HALO_MAT) return SHARED_INSTANCED_LAMP_HALO_MAT;
+  SHARED_INSTANCED_LAMP_HALO_MAT = new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: getRadialGlowTex() },
+      uNightGlow: TOWN_NIGHT_UNIFORM,
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        #ifdef USE_INSTANCING
+          vec3 centerW = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float sc = length(vec3(instanceMatrix[0][0], instanceMatrix[0][1], instanceMatrix[0][2]));
+        #else
+          vec3 centerW = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float sc = 1.0;
+        #endif
+        vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+        vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+        vec3 wp = centerW + (camRight * position.x + camUp * position.y) * sc;
+        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      uniform float uNightGlow;
+      varying vec2 vUv;
+      void main() {
+        if (uNightGlow < 0.01) discard;
+        vec4 texel = texture2D(uMap, vUv);
+        float alpha = texel.a * uNightGlow * 0.85;
+        if (alpha < 0.01) discard;
+        gl_FragColor = vec4(texel.rgb * vec3(1.0, 0.875, 0.502), alpha);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  return SHARED_INSTANCED_LAMP_HALO_MAT;
+}
+
 interface NightReactiveHook {
   update: (glow: number) => void;
 }
 const NIGHT_REACTIVE_HOOKS: NightReactiveHook[] = [];
+let lastAppliedNightGlow = -1;
 
 export function registerNightReactiveHook(update: (glow: number) => void): void {
   NIGHT_REACTIVE_HOOKS.push({ update });
   update(TOWN_NIGHT_UNIFORM.value);
+}
+
+export function clearNightReactiveHooks(): void {
+  NIGHT_REACTIVE_HOOKS.length = 0;
+  lastAppliedNightGlow = -1;
 }
 
 /** Synchronize all city streetlamps, building entrance light pools, CBD curtain-wall window grids, and rooftop LED strips! */
@@ -121,7 +173,12 @@ export function setGlobalNightLampGlow3D(glow: number): void {
     STREET_LAMP_POOL_MAT.needsUpdate = true;
     BUILDING_ENTRANCE_POOL_MAT.map = rTex;
     BUILDING_ENTRANCE_POOL_MAT.needsUpdate = true;
+    lastAppliedNightGlow = -1;
   }
+  if (Math.abs(g - lastAppliedNightGlow) < 0.002) {
+    return;
+  }
+  lastAppliedNightGlow = g;
   STREET_LAMP_BULB_MAT.color.setHex(g > 0.2 ? 0xffe066 : 0xd8eeff);
   STREET_LAMP_HALO_MAT.opacity = g * 0.85;
   STREET_LAMP_POOL_MAT.opacity = g * 0.52;

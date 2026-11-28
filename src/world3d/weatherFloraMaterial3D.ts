@@ -17,7 +17,14 @@ export const GLOBAL_FLORA_WEATHER_UNIFORMS = {
   uTime: { value: 0.0 },
   uLightTint: { value: new THREE.Color(1, 1, 1) },
   uFogColor: { value: new THREE.Color(0xb7dff8) },
+  uBillboardYaw: { value: 0.0 },
+  uBillboardTiltX: { value: -0.1 },
 };
+
+export function syncGlobalBillboardOrientation3D(yaw: number, tiltX: number): void {
+  GLOBAL_FLORA_WEATHER_UNIFORMS.uBillboardYaw.value = yaw;
+  GLOBAL_FLORA_WEATHER_UNIFORMS.uBillboardTiltX.value = tiltX;
+}
 
 const floraMatCache = new WeakMap<THREE.Texture, Map<string, THREE.ShaderMaterial>>();
 
@@ -78,16 +85,34 @@ export function createWeatherFloraMaterial3D(
       uTime: GLOBAL_FLORA_WEATHER_UNIFORMS.uTime,
       uLightTint: GLOBAL_FLORA_WEATHER_UNIFORMS.uLightTint,
       uFogColor: GLOBAL_FLORA_WEATHER_UNIFORMS.uFogColor,
+      uBillboardYaw: GLOBAL_FLORA_WEATHER_UNIFORMS.uBillboardYaw,
+      uBillboardTiltX: GLOBAL_FLORA_WEATHER_UNIFORMS.uBillboardTiltX,
     },
     vertexShader: /* glsl */ `
+      uniform float uBillboardYaw;
+      uniform float uBillboardTiltX;
       varying vec2 vUv;
       varying float vFogDepth;
       varying float vWorldHash;
       void main() {
         vUv = uv;
-        vec4 wp = modelMatrix * vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          vec3 originW = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float sx = length(vec3(instanceMatrix[0][0], instanceMatrix[0][1], instanceMatrix[0][2]));
+          float sy = length(vec3(instanceMatrix[1][0], instanceMatrix[1][1], instanceMatrix[1][2]));
+          vec3 p = vec3(position.x * sx, position.y * sy, 0.0);
+          float ct = cos(uBillboardTiltX);
+          float st = sin(uBillboardTiltX);
+          vec3 pTilt = vec3(p.x, p.y * ct, p.y * st);
+          float cy = cos(uBillboardYaw);
+          float syaw = sin(uBillboardYaw);
+          vec3 pRot = vec3(pTilt.x * cy + pTilt.z * syaw, pTilt.y, -pTilt.x * syaw + pTilt.z * cy);
+          vec4 wp = vec4(originW + pRot, 1.0);
+        #else
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vec3 originW = vec3(modelMatrix[3][0], modelMatrix[3][1], modelMatrix[3][2]);
+        #endif
         // Stable per-plant seed from mesh world origin so each tree's snowflake pattern is unique
-        vec3 originW = vec3(modelMatrix[3][0], modelMatrix[3][1], modelMatrix[3][2]);
         vWorldHash = fract(sin(dot(originW.xz, vec2(12.9898, 78.233))) * 43758.5453);
         vec4 mv = viewMatrix * wp;
         vFogDepth = -mv.z;

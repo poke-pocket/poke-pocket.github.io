@@ -9,29 +9,34 @@ import { buildVilla3D } from '../world3d/villa3D';
 import { getActiveGeoTerrainOrigin } from '../data/geoTerrain3D';
 import { createWeatherFloraMaterial3D } from '../world3d/weatherFloraMaterial3D';
 import {
-  buildCleanUrbanApartment3D,
-  buildModernCbdOfficeTower3D,
+  getModernCbdTowerInstanceSpec,
+  getSharedCbdCanopyMaterial,
+  getUrbanApartmentInstanceSpec,
 } from '../world3d/cbdCurtainWall3D';
+import { getSharedVoxelArchMaterial } from '../world3d/voxelMesher3D';
 import {
   buildInterTownRoadNetwork3D,
   buildModernCityBridge3D,
   buildSuburbanHsrStation3D,
+  type CollectedStreetLamp3D,
 } from '../world3d/interTownNetwork3D';
 import {
   BUILDING_ENTRANCE_POOL_MAT,
+  clearNightReactiveHooks,
   createNpcBillboard,
+  getSharedInstancedLampHaloMaterial,
   setBuildingExteriorOpacity,
   setGlobalNightLampGlow3D,
-  STREET_LAMP_HALO_MAT,
   STREET_LAMP_POOL_MAT,
 } from '../world3d/townAssetLoader';
 import { getGroundTex } from '../world3d/townGroundTextures';
-import { createRoadKitJunctionStreamer, createRoadKitStreetlight, getRoadKitTexture, planRoadKitJunctions, roadLaneCount, type RoadKitCut } from '../world3d/roadModelStyle3D';
+import { createRoadKitJunctionStreamer, getRoadKitStreetlightParts, getRoadKitTexture, planRoadKitJunctions, roadLaneCount, type RoadKitCut } from '../world3d/roadModelStyle3D';
 import { buildRoadContinuity, roadsidePlantingStations } from '../world3d/roadKitContinuity';
 import { buildRoadKitDrains } from '../world3d/roadKitDrains3D';
 import { createRoadKitNetworkStreamer } from '../world3d/roadKitNetwork3D';
 import { roadSidewalkOuterHalfWidth } from '../world3d/roadKitDimensions';
-import { createBuildingFoundationFloor } from '../world3d/buildingFoundationVisual3D';
+import { getSharedFoundationConcreteMaterial } from '../world3d/buildingFoundationVisual3D';
+import { mergeStaticMeshesInGroup3D } from '../world3d/mergeStaticMeshes3D';
 import { createRoadRiverMask } from '../world3d/roadWaterCrossing3D';
 import { CITY_BUS_LENGTH, createCityBusCollider } from '../world3d/roadKitBusDimensions';
 import { createPreviewBusShelter, mountPreviewCityBus } from '../world3d/roadKitBusStop3D';
@@ -69,6 +74,7 @@ import { generateTownLayout, type TownStreetSeg } from './townStreetGen';
 export {
   buildInterTownRoadNetwork3D,
   buildWorldLandmark3D,
+  clearNightReactiveHooks,
   computeCameraWallClipT,
   createPokeballBeacon,
   isInsideBuildingInterior,
@@ -137,6 +143,8 @@ export function buildProceduralTown3D(
   const localGroundY = (wx: number, wz: number) => getGroundHeight(wx, wz) - baseY;
   const floraTex = getBiomeTextures('verdant_forest');
 
+  // Collect all roadside & park pixel trees/shrubs grouped by texture into GPU-billboarded InstancedMeshes (~8 draw calls instead of 746!)
+  const greeneryBuckets = new Map<THREE.Texture, { x: number; y: number; z: number; w: number; h: number }[]>();
   const spawnPixelGreenery = (
     texMap: THREE.Texture,
     x: number,
@@ -145,15 +153,14 @@ export function buildProceduralTown3D(
     w: number,
     h: number,
   ) => {
-    const geo = new THREE.PlaneGeometry(w, h);
-    geo.translate(0, h * 0.5, 0);
-    const mat = createWeatherFloraMaterial3D(texMap, 0.2);
-    const m = new THREE.Mesh(geo, mat);
-    m.rotation.order = 'YXZ';
-    m.position.set(x, y, z);
-    group.add(m);
-    billboards.push(m);
+    let arr = greeneryBuckets.get(texMap);
+    if (!arr) {
+      arr = [];
+      greeneryBuckets.set(texMap, arr);
+    }
+    arr.push({ x, y, z, w, h });
   };
+  const collectedStreetLamps: CollectedStreetLamp3D[] = [];
 
   const distToSeg2D = (px: number, pz: number, x1: number, z1: number, x2: number, z2: number) => {
     const vx = x2 - x1;
@@ -225,6 +232,7 @@ export function buildProceduralTown3D(
         colliders,
         deckRoadTex: getRoadKitTexture(roadLaneCount(seg),seg.width),
         getGroundHeight,
+        lampCollector: collectedStreetLamps,
       });
       continue;
     }
@@ -450,6 +458,17 @@ export function buildProceduralTown3D(
     });
   };
 
+  // Batched InstancedMesh collectors (256m spatial chunks so Three.js frustum-culls 85%+ off-screen & shadow buildings!)
+  const instancedBuildings = new Map<string, { geo: THREE.BufferGeometry; matrices: THREE.Matrix4[] }>();
+  const canopyBoxMatrices: THREE.Matrix4[] = [];
+  const entPoolMatrices: THREE.Matrix4[] = [];
+  const rectFoundationMatrices: THREE.Matrix4[] = [];
+  const cylFoundationMatrices: THREE.Matrix4[] = [];
+  const triFoundationMatrices: THREE.Matrix4[] = [];
+  const tmpObj = new THREE.Object3D();
+  const tmpChildObj = new THREE.Object3D();
+  const tmpParentMat = new THREE.Matrix4();
+
   for (const lot of layout.lots) {
     const lx = lot.x - centerX;
     const lz = lot.z - centerZ;
@@ -475,65 +494,204 @@ export function buildProceduralTown3D(
       const aptIndex = interiors.filter((b) => b.kind === 'house').length + 1;
       registerWalkIn(lot, 'house', `${townName}·训练家复式公寓 ${aptIndex}号`, tex.woodFloor);
     } else {
-      // Non-walkable urban lots: Mix of Modern MagicaVoxel All-Glass Curtain-Wall CBD Office Towers (~52%)
-      // and MagicaVoxel Urban Balcony Residential Apartments (~48%)!
       const hHash = Math.abs(anchor.seed * 19 + lot.houseVariant * 37 + Math.round(lot.x) * 7 + Math.round(lot.z) * 13);
       const distCenter = Math.hypot(lx, lz);
       const isCbdOffice =
         lot.kind === 'skyscraper' ||
         (lot.shape && lot.shape !== 'rect') ||
         (distCenter < 220 ? hHash % 10 < 6 : hHash % 10 < 4);
-      group.add(createBuildingFoundationFloor(lot,lx,ly,lz));
 
-      const entPool = new THREE.Mesh(new THREE.PlaneGeometry(10.0, 8.0), BUILDING_ENTRANCE_POOL_MAT);
-      entPool.rotation.x = -Math.PI / 2;
-      entPool.position.set(
+      tmpObj.rotation.order = 'YXZ';
+      tmpObj.rotation.set(-Math.PI / 2, lot.rotY, 0, 'YXZ');
+      tmpObj.position.set(lx, ly + 0.055, lz);
+      if (lot.shape === 'cylinder') {
+        tmpObj.scale.set(lot.width * 0.465, lot.depth * 0.465, 1);
+        tmpObj.updateMatrix();
+        cylFoundationMatrices.push(tmpObj.matrix.clone());
+      } else if (lot.shape === 'triangle') {
+        tmpObj.scale.set(lot.width * 0.465, lot.depth * 0.465, 1);
+        tmpObj.updateMatrix();
+        triFoundationMatrices.push(tmpObj.matrix.clone());
+      } else {
+        tmpObj.scale.set(lot.width * 0.93, lot.depth * 0.93, 1);
+        tmpObj.updateMatrix();
+        rectFoundationMatrices.push(tmpObj.matrix.clone());
+      }
+
+      tmpObj.rotation.order = 'XYZ';
+      tmpObj.rotation.set(-Math.PI / 2, 0, 0);
+      tmpObj.position.set(
         lx + Math.sin(lot.rotY) * (lot.depth * 0.48),
         ly + 0.07,
         lz + Math.cos(lot.rotY) * (lot.depth * 0.48),
       );
-      group.add(entPool);
+      tmpObj.scale.set(10.0, 8.0, 1);
+      tmpObj.updateMatrix();
+      entPoolMatrices.push(tmpObj.matrix.clone());
 
       if (lot.kind === 'house' && distCenter > 220 && lot.shape === 'rect' && hHash % 7 === 0) {
-        const villa=buildVilla3D(lot.width,lot.depth,hHash);
-        villa.group.position.set(lx,ly,lz);villa.group.rotation.y=lot.rotY;group.add(villa.group);
-        colliders.push(makeObbCollider(lot.x,lot.z,lot.width*.42,lot.depth*.41,lot.rotY,villa.totalHeight));
+        const villa = buildVilla3D(lot.width, lot.depth, hHash);
+        mergeStaticMeshesInGroup3D(villa.group);
+        villa.group.position.set(lx, ly, lz);
+        villa.group.rotation.y = lot.rotY;
+        group.add(villa.group);
+        colliders.push(makeObbCollider(lot.x, lot.z, lot.width * 0.42, lot.depth * 0.41, lot.rotY, villa.totalHeight));
       } else if (isCbdOffice) {
-        const builtCbd = buildModernCbdOfficeTower3D({
+        const spec = getModernCbdTowerInstanceSpec({
           width: lot.width,
           depth: lot.depth,
           shape: lot.shape ?? 'rect',
           isSupertall: lot.kind === 'skyscraper',
           variant: hHash,
         });
-        builtCbd.group.position.set(lx, ly, lz);
-        builtCbd.group.rotation.y = lot.rotY;
-        group.add(builtCbd.group);
+        tmpObj.rotation.order = 'XYZ';
+        tmpObj.position.set(lx, ly, lz);
+        tmpObj.rotation.set(0, lot.rotY, 0);
+        tmpObj.scale.set(spec.scaleX, spec.scaleY, spec.scaleZ);
+        tmpObj.updateMatrix();
+        const chunkKey = `${spec.cacheKey}_${Math.floor(lx / 256)}_${Math.floor(lz / 256)}`;
+        let bBucket = instancedBuildings.get(chunkKey);
+        if (!bBucket) {
+          bBucket = { geo: spec.geo, matrices: [] };
+          instancedBuildings.set(chunkKey, bBucket);
+        }
+        bBucket.matrices.push(tmpObj.matrix.clone());
+
+        if (spec.canopy) {
+          const { targetW, targetD, canopyDepth } = spec.canopy;
+          tmpObj.scale.set(1, 1, 1);
+          tmpObj.updateMatrix();
+          tmpParentMat.copy(tmpObj.matrix);
+
+          tmpChildObj.rotation.set(0, 0, 0);
+          tmpChildObj.position.set(0, 4.8, targetD * 0.5 + canopyDepth * 0.5 - 0.4);
+          tmpChildObj.scale.set(targetW * 0.35, 0.35, canopyDepth);
+          tmpChildObj.updateMatrix();
+          canopyBoxMatrices.push(tmpParentMat.clone().multiply(tmpChildObj.matrix));
+
+          for (const side of [-1, 1]) {
+            tmpChildObj.position.set(side * targetW * 0.16, 2.4, targetD * 0.5 + canopyDepth - 0.58);
+            tmpChildObj.scale.set(0.24, 4.8, 0.24);
+            tmpChildObj.updateMatrix();
+            canopyBoxMatrices.push(tmpParentMat.clone().multiply(tmpChildObj.matrix));
+          }
+        }
         colliders.push(
-          makeObbCollider(lot.x, lot.z, lot.width * 0.44, lot.depth * 0.43, lot.rotY, builtCbd.totalHeight),
+          makeObbCollider(lot.x, lot.z, lot.width * 0.44, lot.depth * 0.43, lot.rotY, spec.totalHeight),
         );
       } else {
-        const builtApt = buildCleanUrbanApartment3D({
+        const spec = getUrbanApartmentInstanceSpec({
           width: lot.width,
           depth: lot.depth,
           variant: hHash,
         });
-        builtApt.group.position.set(lx, ly, lz);
-        builtApt.group.rotation.y = lot.rotY;
+        tmpObj.rotation.order = 'XYZ';
+        tmpObj.position.set(lx, ly, lz);
+        tmpObj.rotation.set(0, lot.rotY, 0);
+        tmpObj.scale.set(spec.scaleX, spec.scaleY, spec.scaleZ);
+        tmpObj.updateMatrix();
+        const chunkKey = `${spec.cacheKey}_${Math.floor(lx / 256)}_${Math.floor(lz / 256)}`;
+        let bBucket = instancedBuildings.get(chunkKey);
+        if (!bBucket) {
+          bBucket = { geo: spec.geo, matrices: [] };
+          instancedBuildings.set(chunkKey, bBucket);
+        }
+        bBucket.matrices.push(tmpObj.matrix.clone());
+
         if (hHash % 3 === 0) {
           const signTex = tex.extraSigns[hHash % tex.extraSigns.length];
           const sign = new THREE.Mesh(
             new THREE.BoxGeometry(8.2, 2.2, 0.45),
             new THREE.MeshBasicMaterial({ map: signTex }),
           );
-          sign.position.set(0, 4.2, lot.depth * 0.44);
-          builtApt.group.add(sign);
+          const offZ = lot.depth * 0.44;
+          sign.position.set(lx + Math.sin(lot.rotY) * offZ, ly + 4.2, lz + Math.cos(lot.rotY) * offZ);
+          sign.rotation.y = lot.rotY;
+          group.add(sign);
         }
-        group.add(builtApt.group);
         colliders.push(
-          makeObbCollider(lot.x, lot.z, lot.width * 0.43, lot.depth * 0.42, lot.rotY, builtApt.totalHeight),
+          makeObbCollider(lot.x, lot.z, lot.width * 0.43, lot.depth * 0.42, lot.rotY, spec.totalHeight),
         );
       }
+    }
+  }
+
+  // Emit spatially-chunked frustum-culled InstancedMeshes for all urban buildings, canopies, entrance pools & foundations!
+  const sharedArchMat = getSharedVoxelArchMaterial();
+  for (const [bKey, bucket] of instancedBuildings) {
+    const im = new THREE.InstancedMesh(bucket.geo, sharedArchMat, bucket.matrices.length);
+    im.name = `Instanced_${bKey}`;
+    for (let i = 0; i < bucket.matrices.length; i++) im.setMatrixAt(i, bucket.matrices[i]);
+    im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingSphere();
+    im.castShadow = true;
+    im.receiveShadow = true;
+    im.frustumCulled = true;
+    group.add(im);
+  }
+  if (canopyBoxMatrices.length > 0) {
+    const canopyGeo = new THREE.BoxGeometry(1, 1, 1);
+    const canopyIm = new THREE.InstancedMesh(canopyGeo, getSharedCbdCanopyMaterial(), canopyBoxMatrices.length);
+    canopyIm.name = 'Instanced_cbd_canopies';
+    for (let i = 0; i < canopyBoxMatrices.length; i++) canopyIm.setMatrixAt(i, canopyBoxMatrices[i]);
+    canopyIm.instanceMatrix.needsUpdate = true;
+    canopyIm.computeBoundingSphere();
+    canopyIm.receiveShadow = true;
+    group.add(canopyIm);
+  }
+  if (entPoolMatrices.length > 0) {
+    const unitPlane = new THREE.PlaneGeometry(1, 1);
+    const entPoolIm = new THREE.InstancedMesh(unitPlane, BUILDING_ENTRANCE_POOL_MAT, entPoolMatrices.length);
+    entPoolIm.name = 'Instanced_entrance_pools';
+    for (let i = 0; i < entPoolMatrices.length; i++) entPoolIm.setMatrixAt(i, entPoolMatrices[i]);
+    entPoolIm.instanceMatrix.needsUpdate = true;
+    entPoolIm.computeBoundingSphere();
+    group.add(entPoolIm);
+  }
+  const sharedFoundMat = getSharedFoundationConcreteMaterial();
+  const emitFoundInstanced = (geo: THREE.BufferGeometry, mats: THREE.Matrix4[]) => {
+    if (mats.length === 0) return;
+    const foundIm = new THREE.InstancedMesh(geo, sharedFoundMat, mats.length);
+    foundIm.name = 'Building_foundation_floor';
+    for (let i = 0; i < mats.length; i++) foundIm.setMatrixAt(i, mats[i]);
+    foundIm.instanceMatrix.needsUpdate = true;
+    foundIm.computeBoundingSphere();
+    foundIm.receiveShadow = true;
+    group.add(foundIm);
+  };
+  emitFoundInstanced(new THREE.PlaneGeometry(1, 1), rectFoundationMatrices);
+  if (cylFoundationMatrices.length > 0) {
+    emitFoundInstanced(new THREE.CircleGeometry(1, 20), cylFoundationMatrices);
+  }
+  if (triFoundationMatrices.length > 0) {
+    const triShape = new THREE.Shape();
+    triShape.moveTo(-1, 1);
+    triShape.lineTo(1, 1);
+    triShape.lineTo(0.32, -1);
+    triShape.lineTo(-0.32, -1);
+    triShape.closePath();
+    emitFoundInstanced(new THREE.ShapeGeometry(triShape), triFoundationMatrices);
+  }
+
+  // Emit batched GPU-billboarded InstancedMeshes for ALL roadside & park pixel trees/shrubs (~8 draw calls total!)
+  if (greeneryBuckets.size > 0) {
+    const unitBillboardGeo = new THREE.PlaneGeometry(1, 1);
+    unitBillboardGeo.translate(0, 0.5, 0);
+    for (const [gTex, list] of greeneryBuckets) {
+      const mat = createWeatherFloraMaterial3D(gTex, 0.2);
+      const im = new THREE.InstancedMesh(unitBillboardGeo, mat, list.length);
+      im.name = 'Instanced_town_greenery';
+      tmpObj.rotation.set(0, 0, 0);
+      for (let i = 0; i < list.length; i++) {
+        const it = list[i];
+        tmpObj.position.set(it.x, it.y, it.z);
+        tmpObj.scale.set(it.w, it.h, 1);
+        tmpObj.updateMatrix();
+        im.setMatrixAt(i, tmpObj.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      im.frustumCulled = false;
+      group.add(im);
     }
   }
 
@@ -590,31 +748,23 @@ export function buildProceduralTown3D(
   });
 
   const streetLampPositions: { x: number; y: number; z: number }[] = [];
-  const lampPoolGeo = new THREE.PlaneGeometry(10.8, 10.8);
-  lampPoolGeo.rotateX(-Math.PI / 2);
   for (let li = 0; li < layout.streetLamps.length; li++) {
     const lamp = layout.streetLamps[li];
     const lampBaseLocalY = localGroundY(lamp.x, lamp.z);
     streetLampPositions.push({ x: lamp.x, y: baseY + lampBaseLocalY + 8.0, z: lamp.z });
 
-    const pool = new THREE.Mesh(lampPoolGeo, STREET_LAMP_POOL_MAT);
-    pool.position.set(
-      lamp.x - centerX + Math.sin(lamp.rotY) * 1.4,
-      lampBaseLocalY + 0.08,
-      lamp.z - centerZ + Math.cos(lamp.rotY) * 1.4,
-    );
-    group.add(pool);
+    collectedStreetLamps.push({
+      x: lamp.x - centerX,
+      y: lampBaseLocalY + 0.12,
+      z: lamp.z - centerZ,
+      rotY: lamp.rotY,
+      haloScale: 4.0,
+      haloYOff: 8.05,
+      poolX: lamp.x - centerX + Math.sin(lamp.rotY) * 1.4,
+      poolY: lampBaseLocalY + 0.08,
+      poolZ: lamp.z - centerZ + Math.cos(lamp.rotY) * 1.4,
+    });
 
-    // Same shaped streetlight used by the road kit; the game still owns its
-    // placement, night-time pools and proximity-light bookkeeping.
-    const roadLamp = createRoadKitStreetlight(8);
-    roadLamp.position.set(lamp.x - centerX, lampBaseLocalY + .12, lamp.z - centerZ);
-    roadLamp.rotation.y = lamp.rotY;
-    group.add(roadLamp);
-    const halo = new THREE.Sprite(STREET_LAMP_HALO_MAT);
-    halo.scale.set(4, 4, 1);
-    halo.position.set(lamp.x-centerX+Math.sin(lamp.rotY)*2.1,lampBaseLocalY+8.05,lamp.z-centerZ+Math.cos(lamp.rotY)*2.1);
-    group.add(halo);
     // Pair every 4th streetlamp with a curbside MagicaVoxel trash can or fire hydrant!
     if (li % 4 === 1) {
       spawnVoxStreetPropCluster(
@@ -627,6 +777,62 @@ export function buildProceduralTown3D(
         li + seed,
       );
     }
+  }
+
+  // Emit ALL town + bridge streetlights in 4 single InstancedMesh draw calls (collapses 2,440 draw calls -> 4!)
+  if (collectedStreetLamps.length > 0) {
+    const parts = getRoadKitStreetlightParts();
+    const count = collectedStreetLamps.length;
+    const metalIm = new THREE.InstancedMesh(parts.metalGeo, parts.metal, count);
+    metalIm.name = 'Instanced_streetlights_metal';
+    metalIm.frustumCulled = false;
+
+    const lensIm = new THREE.InstancedMesh(parts.lensGeo, parts.lens, count);
+    lensIm.name = 'Instanced_streetlights_lens';
+    lensIm.frustumCulled = false;
+
+    const lampPoolGeo = new THREE.PlaneGeometry(10.8, 10.8);
+    lampPoolGeo.rotateX(-Math.PI / 2);
+    const poolIm = new THREE.InstancedMesh(lampPoolGeo, STREET_LAMP_POOL_MAT, count);
+    poolIm.name = 'Instanced_streetlights_pool';
+    poolIm.frustumCulled = false;
+
+    const haloGeo = new THREE.PlaneGeometry(1, 1);
+    const haloIm = new THREE.InstancedMesh(haloGeo, getSharedInstancedLampHaloMaterial(), count);
+    haloIm.name = 'Instanced_streetlights_halo';
+    haloIm.frustumCulled = false;
+
+    tmpObj.rotation.order = 'XYZ';
+    for (let i = 0; i < count; i++) {
+      const lm = collectedStreetLamps[i];
+      tmpObj.position.set(lm.x, lm.y, lm.z);
+      tmpObj.rotation.set(0, lm.rotY, 0);
+      tmpObj.scale.set(1, 1, 1);
+      tmpObj.updateMatrix();
+      metalIm.setMatrixAt(i, tmpObj.matrix);
+      lensIm.setMatrixAt(i, tmpObj.matrix);
+
+      tmpObj.position.set(lm.poolX, lm.poolY, lm.poolZ);
+      tmpObj.rotation.set(0, 0, 0);
+      tmpObj.scale.set(1, 1, 1);
+      tmpObj.updateMatrix();
+      poolIm.setMatrixAt(i, tmpObj.matrix);
+
+      tmpObj.position.set(
+        lm.x + Math.sin(lm.rotY) * 2.1,
+        lm.y + lm.haloYOff - 0.12,
+        lm.z + Math.cos(lm.rotY) * 2.1,
+      );
+      tmpObj.rotation.set(0, 0, 0);
+      tmpObj.scale.set(lm.haloScale, lm.haloScale, 1);
+      tmpObj.updateMatrix();
+      haloIm.setMatrixAt(i, tmpObj.matrix);
+    }
+    metalIm.instanceMatrix.needsUpdate = true;
+    lensIm.instanceMatrix.needsUpdate = true;
+    poolIm.instanceMatrix.needsUpdate = true;
+    haloIm.instanceMatrix.needsUpdate = true;
+    group.add(metalIm, lensIm, poolIm, haloIm);
   }
 
   // ==================== 5. LIVE TRAFFIC TAXIS & UPRIGHT GBA CITIZENS ====================

@@ -21,6 +21,7 @@ import { BILLBOARD_PITCH_TILT, UPRIGHT_QUAD_GEO, createLushTreeSprite3D } from '
 import {
   GLOBAL_FLORA_WEATHER_UNIFORMS,
   createWeatherFloraMaterial3D,
+  syncGlobalBillboardOrientation3D,
 } from '../../world3d/weatherFloraMaterial3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -58,6 +59,7 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
     lastBbYaw = yaw;
     lastBbPitch = pitch;
     const tiltX = -pitch * BILLBOARD_PITCH_TILT;
+    syncGlobalBillboardOrientation3D(yaw, tiltX);
     const windMult = GLOBAL_FLORA_WEATHER_UNIFORMS.uWindSway.value;
     const windLean = Math.max(0, windMult - 1.2) * 0.036;
     const windFreqScale = 1 + Math.max(0, windMult - 1.0) * 0.42;

@@ -27,6 +27,18 @@ import { mountVoxModel } from './voxLoader3D';
  * - Replaces ugly 16m black pylon/cable cages completely!
  * - Clean stone/concrete river piers + sculpted low architectural parapets (`1.05u` tall) + warm avenue streetlights.
  */
+export interface CollectedStreetLamp3D {
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  haloScale: number;
+  haloYOff: number;
+  poolX: number;
+  poolY: number;
+  poolZ: number;
+}
+
 export function buildModernCityBridge3D(opts: {
   seg: TownStreetSeg;
   centerX: number;
@@ -36,8 +48,9 @@ export function buildModernCityBridge3D(opts: {
   colliders: TownCollider[];
   deckRoadTex: THREE.CanvasTexture;
   getGroundHeight: (x: number, z: number) => number;
+  lampCollector?: CollectedStreetLamp3D[];
 }): void {
-  const { seg, centerX, centerZ, baseY, group, colliders, deckRoadTex, getGroundHeight } = opts;
+  const { seg, centerX, centerZ, baseY, group, colliders, deckRoadTex, getGroundHeight, lampCollector } = opts;
   const bLen = Math.hypot(seg.x2 - seg.x1, seg.z2 - seg.z1);
   const bMidX = (seg.x1 + seg.x2) * 0.5 - centerX;
   const bMidZ = (seg.z1 + seg.z2) * 0.5 - centerZ;
@@ -173,21 +186,36 @@ export function buildModernCityBridge3D(opts: {
       const lampWorldX=wx+bNx*side*curbOffset,lampWorldZ=wz+bNz*side*curbOffset;
       const lampX=lampWorldX-centerX,lampZ=lampWorldZ-centerZ;
       const lampY=computeCityBridgeSurfaceWorldY3D(seg,baseY,t,lampWorldX,lampWorldZ,getGroundHeight)-baseY+.05;
-      const light=createRoadKitStreetlight(8);
       const yaw=Math.atan2(-bNx*side,-bNz*side);
-      light.position.set(lampX,lampY,lampZ);
-      light.rotation.y=yaw;
-      group.add(light);
-      const halo = new THREE.Sprite(STREET_LAMP_HALO_MAT);
-      halo.name='RoadKit_bridge_lamp_halo';
-      halo.scale.set(3.2, 3.2, 1);
-      halo.position.set(lampX+Math.sin(yaw)*2.1,lampY+7.94,lampZ+Math.cos(yaw)*2.1);
-      group.add(halo);
-      const pool=new THREE.Mesh(lampPoolGeo,STREET_LAMP_POOL_MAT);
-      pool.name='RoadKit_bridge_lamp_pool';
       const poolX=lampWorldX+Math.sin(yaw)*1.4,poolZ=lampWorldZ+Math.cos(yaw)*1.4;
-      pool.position.set(poolX-centerX,computeCityBridgeSurfaceWorldY3D(seg,baseY,t,poolX,poolZ,getGroundHeight)-baseY+.06,poolZ-centerZ);
-      group.add(pool);
+      const poolY=computeCityBridgeSurfaceWorldY3D(seg,baseY,t,poolX,poolZ,getGroundHeight)-baseY+.06;
+      if (lampCollector) {
+        lampCollector.push({
+          x: lampX,
+          y: lampY,
+          z: lampZ,
+          rotY: yaw,
+          haloScale: 3.2,
+          haloYOff: 7.94,
+          poolX: poolX - centerX,
+          poolY,
+          poolZ: poolZ - centerZ,
+        });
+      } else {
+        const light=createRoadKitStreetlight(8);
+        light.position.set(lampX,lampY,lampZ);
+        light.rotation.y=yaw;
+        group.add(light);
+        const halo = new THREE.Sprite(STREET_LAMP_HALO_MAT);
+        halo.name='RoadKit_bridge_lamp_halo';
+        halo.scale.set(3.2, 3.2, 1);
+        halo.position.set(lampX+Math.sin(yaw)*2.1,lampY+7.94,lampZ+Math.cos(yaw)*2.1);
+        group.add(halo);
+        const pool=new THREE.Mesh(lampPoolGeo,STREET_LAMP_POOL_MAT);
+        pool.name='RoadKit_bridge_lamp_pool';
+        pool.position.set(poolX-centerX,poolY,poolZ-centerZ);
+        group.add(pool);
+      }
     }
   }
 }

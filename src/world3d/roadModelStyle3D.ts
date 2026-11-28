@@ -252,18 +252,86 @@ export function createRoadKitJunctionStreamer(opts:{streets:TownStreetSeg[];junc
  return {group,update,refreshTerrain};
 }
 
-// Shared parts keep draw calls and memory reasonable when the city is streamed.
-let lampParts: { pole:THREE.BufferGeometry; arm:THREE.BufferGeometry; head:THREE.BufferGeometry; base:THREE.BufferGeometry; metal:THREE.Material; lens:THREE.Material } | undefined;
-export function createRoadKitStreetlight(height = 8): THREE.Group {
-  if (!lampParts) {
-    const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0,7.75,0),new THREE.Vector3(0,7.95,.55),new THREE.Vector3(0,8.05,1.4),new THREE.Vector3(0,8.08,2.1)]);
-    lampParts = { pole:new THREE.CylinderGeometry(.105,.18,7.75,8), arm:new THREE.TubeGeometry(curve,8,.075,6,false), head:new THREE.BoxGeometry(.55,.19,.92), base:new THREE.BoxGeometry(.56,.2,.56), metal:new THREE.MeshLambertMaterial({color:0x6f8586}), lens:new THREE.MeshStandardMaterial({color:0xf5e7bb,emissive:0xaa8945,emissiveIntensity:.3}) };
+function mergeStaticGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  let totalVerts = 0;
+  let totalIdx = 0;
+  for (const g of parts) {
+    totalVerts += g.attributes.position.count;
+    totalIdx += g.index ? g.index.count : g.attributes.position.count;
   }
-  const group=new THREE.Group();group.name='RoadKit_streetlight';group.scale.setScalar(height/8);
-  const pole=new THREE.Mesh(lampParts.pole,lampParts.metal);pole.position.y=3.975;
-  const arm=new THREE.Mesh(lampParts.arm,lampParts.metal);
-  const head=new THREE.Mesh(lampParts.head,lampParts.metal);head.position.set(0,8.04,2.1);
-  const base=new THREE.Mesh(lampParts.base,lampParts.metal);base.position.y=.1;
-  const lens=new THREE.Mesh(lampParts.head,lampParts.lens);lens.scale.set(.72,.2,.75);lens.position.set(0,7.94,2.1);
-  group.add(base,pole,arm,head,lens);return group;
+  const pos = new Float32Array(totalVerts * 3);
+  const norm = new Float32Array(totalVerts * 3);
+  const idx = new Uint32Array(totalIdx);
+  let vOff = 0;
+  let iOff = 0;
+  for (const g of parts) {
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const pAttr = g.attributes.position;
+    const nAttr = g.attributes.normal;
+    pos.set(pAttr.array as Float32Array, vOff * 3);
+    norm.set(nAttr.array as Float32Array, vOff * 3);
+    if (g.index) {
+      const src = g.index.array;
+      for (let i = 0; i < src.length; i++) idx[iOff + i] = src[i] + vOff;
+      iOff += src.length;
+    } else {
+      for (let i = 0; i < pAttr.count; i++) idx[iOff + i] = vOff + i;
+      iOff += pAttr.count;
+    }
+    vOff += pAttr.count;
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+  merged.setIndex(new THREE.BufferAttribute(idx, 1));
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+// Shared merged geometry parts keep streetlight draw calls tiny (1 instanced metal + 1 instanced lens for the whole city!).
+let lampParts: { metalGeo: THREE.BufferGeometry; lensGeo: THREE.BufferGeometry; metal: THREE.Material; lens: THREE.Material } | undefined;
+export function getRoadKitStreetlightParts() {
+  if (!lampParts) {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 7.75, 0),
+      new THREE.Vector3(0, 7.95, 0.55),
+      new THREE.Vector3(0, 8.05, 1.4),
+      new THREE.Vector3(0, 8.08, 2.1),
+    ]);
+    const pole = new THREE.CylinderGeometry(0.105, 0.18, 7.75, 6);
+    pole.translate(0, 3.975, 0);
+    const arm = new THREE.TubeGeometry(curve, 6, 0.075, 5, false);
+    const head = new THREE.BoxGeometry(0.55, 0.19, 0.92);
+    head.translate(0, 8.04, 2.1);
+    const base = new THREE.BoxGeometry(0.56, 0.2, 0.56);
+    base.translate(0, 0.1, 0);
+    const metalGeo = mergeStaticGeometries([base, pole, arm, head]);
+    base.dispose();
+    pole.dispose();
+    arm.dispose();
+    head.dispose();
+
+    const lensGeo = new THREE.BoxGeometry(0.55 * 0.72, 0.19 * 0.2, 0.92 * 0.75);
+    lensGeo.translate(0, 7.94, 2.1);
+
+    lampParts = {
+      metalGeo,
+      lensGeo,
+      metal: new THREE.MeshLambertMaterial({ color: 0x6f8586 }),
+      lens: new THREE.MeshBasicMaterial({ color: 0xfff0b3 }),
+    };
+  }
+  return lampParts;
+}
+
+export function createRoadKitStreetlight(height = 8): THREE.Group {
+  const parts = getRoadKitStreetlightParts();
+  const group = new THREE.Group();
+  group.name = 'RoadKit_streetlight';
+  group.scale.setScalar(height / 8);
+  group.add(
+    new THREE.Mesh(parts.metalGeo, parts.metal),
+    new THREE.Mesh(parts.lensGeo, parts.lens),
+  );
+  return group;
 }
