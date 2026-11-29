@@ -7,6 +7,7 @@ import { WATER_LEVEL_3D, getTerrainHeight3D, getWalkableSurfaceHeight3D } from '
 import { worldToGeo } from '../../data/geoTerrain3D';
 import { pickPmdDirIndex, samplePmd8DirFrame } from '../../data/pmdSprites3D';
 import { BILLBOARD_PITCH_TILT } from './arenaTypesAndProps';
+import { updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
@@ -170,7 +171,16 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
           }
           w.mesh.position.set(wxLocal, wy, wzLocal);
           w.mesh.rotation.set(tiltX * 0.22, prevYaw, 0, 'YXZ');
-          w.shadow.position.set(wxLocal, wy + 0.04, wzLocal);
+          updateDynamicSpriteShadow3D(w.shadow, w.mesh, {
+            worldX: town.centerX + wxLocal,
+            worldY: town.group.position.y + wy,
+            worldZ: town.centerZ + wzLocal,
+            localX: wxLocal,
+            localY: wy,
+            localZ: wzLocal,
+            width: 2.45 * 0.86,
+            height: 2.45,
+          });
         }
       }
     }
@@ -184,7 +194,6 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
       : 0;
   playerSprite.position.set(ax, heroY0 + heroHop - 0.04, az);
   playerSprite.rotation.set(tiltX * 0.35, prevYaw, 0, 'YXZ');
-  playerShadow.position.set(ax, heroY0 + 0.06, az);
   const heroFrame =
     heroHop > 0.08
       ? heroFrames.down_1
@@ -199,6 +208,12 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
     playerSpriteMat.map = heroFrame;
     playerSpriteMat.needsUpdate = true;
   }
+  updateDynamicSpriteShadow3D(playerShadow, playerSprite, {
+    worldX: ax,
+    worldY: heroY0,
+    worldZ: az,
+    airHeight: heroHop,
+  });
   const showHeroEmote = heroCycle > 1.0 && heroCycle < 2.9;
   heroEmoteSprite.visible = showHeroEmote;
   if (showHeroEmote) {
@@ -260,7 +275,12 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
       }
     }
     if (f.shadow) {
-      f.shadow.position.set(fx, gy + 0.06, fz);
+      updateDynamicSpriteShadow3D(f.shadow, f.sprite, {
+        worldX: fx,
+        worldY: gy,
+        worldZ: fz,
+        airHeight: Math.max(0, hop),
+      });
     }
     if (idx === emoteFollowerIdx && petEmotePhase > 1.2 && petEmotePhase < 3.1) {
       petEmotePlaced = true;
@@ -293,7 +313,6 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
       ps.shadow.visible = true;
       ps.sprite.position.set(wx, flyY, wz);
       ps.sprite.rotation.set(tiltX, prevYaw, bankZ);
-      ps.shadow.position.set(wx, Math.max(WATER_LEVEL_3D, gy) + 0.08, wz);
       if (ps.pmdSheet?.ready) {
         const dirIdx = pickPmdDirIndex(relFwd, relRight);
         (ps.sprite.material as THREE.MeshBasicMaterial).map = samplePmd8DirFrame(
@@ -307,6 +326,13 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
           t * 1.3 + ps.phase,
         );
       }
+      const flyGroundY = Math.max(WATER_LEVEL_3D, gy);
+      updateDynamicSpriteShadow3D(ps.shadow, ps.sprite, {
+        worldX: wx,
+        worldY: flyGroundY,
+        worldZ: wz,
+        airHeight: Math.max(0, flyY - flyGroundY),
+      });
       continue;
     }
 
@@ -323,7 +349,6 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
       const hop = Math.abs(Math.sin(t * 6.2 + ps.phase)) * 0.14;
       ps.sprite.position.set(wx, gy + hop - 0.04, wz);
       ps.sprite.rotation.set(tiltX * 0.45, prevYaw, 0, 'YXZ');
-      ps.shadow.position.set(wx, gy + 0.06, wz);
       if (ps.pmdSheet?.ready) {
         const relFwd = dx * cfX + dz * cfZ;
         const relRight = dx * crX + dz * crZ;
@@ -336,6 +361,12 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
       } else if (ps.animSheet) {
         (ps.sprite.material as THREE.MeshBasicMaterial).map = sampleAnimatedFrame(ps.animSheet, t + ps.phase);
       }
+      updateDynamicSpriteShadow3D(ps.shadow, ps.sprite, {
+        worldX: wx,
+        worldY: gy,
+        worldZ: wz,
+        airHeight: hop,
+      });
       continue;
     }
 
@@ -361,7 +392,6 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
       ps.shadow.visible = true;
       ps.sprite.position.set(wx, y, wz);
       ps.sprite.rotation.set(tiltX, prevYaw, tiltArc);
-      ps.shadow.position.set(wx, WATER_LEVEL_3D + 0.05, wz);
       if (ps.pmdSheet?.ready) {
         const relFwd = dx * cfX + dz * cfZ;
         const relRight = dx * crX + dz * crZ;
@@ -372,6 +402,12 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
           t * 2.2 + ps.phase,
         );
       }
+      updateDynamicSpriteShadow3D(ps.shadow, ps.sprite, {
+        worldX: wx,
+        worldY: WATER_LEVEL_3D,
+        worldZ: wz,
+        airHeight: Math.max(0, y - WATER_LEVEL_3D),
+      });
       continue;
     }
 
@@ -385,7 +421,6 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
       const bob = Math.sin(t * 2.5 + ps.phase) * 0.1;
       ps.sprite.position.set(wx, WATER_LEVEL_3D + 0.02 + bob, wz);
       ps.sprite.rotation.set(tiltX, prevYaw, 0);
-      ps.shadow.position.set(wx, WATER_LEVEL_3D + 0.03, wz);
       if (ps.pmdSheet?.ready) {
         const relFwd = (vx / vLen) * cfX + (vz / vLen) * cfZ;
         const relRight = (vx / vLen) * crX + (vz / vLen) * crZ;
@@ -396,6 +431,12 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
           t * 1.1 + ps.phase,
         );
       }
+      updateDynamicSpriteShadow3D(ps.shadow, ps.sprite, {
+        worldX: wx,
+        worldY: WATER_LEVEL_3D,
+        worldZ: wz,
+        airHeight: Math.max(0, bob),
+      });
       continue;
     }
 
@@ -423,7 +464,6 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
       ps.sprite.scale.set(ps.scale, ps.scale * emerge, 1);
       ps.sprite.position.set(wx, gy - 0.06, wz);
       ps.sprite.rotation.set(tiltX, prevYaw, 0);
-      ps.shadow.position.set(wx, gy + 0.05, wz);
       if (ps.pmdSheet?.ready) {
         const peekAng = Math.sin(t * 2.0 + ps.phase) * 1.3;
         const dirIdx = pickPmdDirIndex(-Math.cos(peekAng), Math.sin(peekAng));
@@ -433,6 +473,11 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
           t * 0.9 + ps.phase,
         );
       }
+      updateDynamicSpriteShadow3D(ps.shadow, ps.sprite, {
+        worldX: wx,
+        worldY: gy,
+        worldZ: wz,
+      });
       continue;
     }
 
@@ -446,7 +491,6 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
     const gy = getWalkableSurfaceHeight3D(wx, wz);
     ps.sprite.position.set(wx, gy + hop - 0.04, wz);
     ps.sprite.rotation.set(tiltX, prevYaw, 0);
-    ps.shadow.position.set(wx, gy + 0.06, wz);
     if (ps.pmdSheet?.ready) {
       const relFwd = (vx / vLen) * cfX + (vz / vLen) * cfZ;
       const relRight = (vx / vLen) * crX + (vz / vLen) * crZ;
@@ -459,6 +503,12 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
     } else if (ps.animSheet) {
       (ps.sprite.material as THREE.MeshBasicMaterial).map = sampleAnimatedFrame(ps.animSheet, t + ps.phase);
     }
+    updateDynamicSpriteShadow3D(ps.shadow, ps.sprite, {
+      worldX: wx,
+      worldY: gy,
+      worldZ: wz,
+      airHeight: hop,
+    });
   }
 
   // Wide elevated diorama overlook camera centered on player's live saved location `(ax, lookY, lookZ)`!

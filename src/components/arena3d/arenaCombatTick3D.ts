@@ -12,10 +12,11 @@ import { sound } from '../../utils/sound';
 import { resolveTownWallCollisions } from '../../utils/townBuilder3D';
 import { getWeatherCombatBonus } from '../../utils/weatherSystem';
 import { findLockedAnomalyZoneAtLatLng, getAnomalyHazardProfile } from '../../utils/worldMapAnomalies';
+import { disposeDynamicSpriteShadowMesh, updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
-  const { activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnPixelParticles, spawnSkillProjectile3D, spawnSpriteBurst, tacticsRef, vfxAtlas } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnPixelParticles, spawnSkillProjectile3D, spawnSpriteBurst, tacticsRef, vfxAtlas } = rawCtx as ArenaSharedCtx;
           // 2. Mode-Specific Spawning:
           //    - 'vampire_rogue' (随机冒险模式): Classic Vampire-Survivors monster waves, ring surges, XP gem rain & fast Bosses!
           //    - 'care_world' (默认开始冒险 · 养成实景模式): Peaceful cities + calm, sparse natural wild encounters outside town!
@@ -277,7 +278,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     for (let ei = sim.enemies.length - 1; ei >= 0; ei--) {
                       const en = sim.enemies[ei];
                       if (en.sprite) scene.remove(en.sprite);
-                      if (en.shadow) scene.remove(en.shadow);
+                      if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
                       if (en.auraRing) scene.remove(en.auraRing);
                       sim.enemies.splice(ei, 1);
                     }
@@ -699,7 +700,15 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 );
               }
             }
-            if (f.shadow) f.shadow.position.set(f.x, f.y + 0.06, f.z);
+            if (f.shadow) {
+              updateDynamicSpriteShadow3D(f.shadow, f.sprite, {
+                worldX: f.x,
+                worldY: f.y,
+                worldZ: f.z,
+                airHeight: Math.max(0, (f.sprite?.position.y ?? f.y) - f.y),
+                indoor: Boolean(activeInteriorNow),
+              });
+            }
 
             const hasLeaf = f.skills.includes('razor_leaf');
             if (hasLeaf) {
@@ -929,7 +938,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 en.koTimer = (en.koTimer ?? 18) - dt;
                 if (en.koTimer <= 0) {
                   if (en.sprite) scene.remove(en.sprite);
-                  if (en.shadow) scene.remove(en.shadow);
+                  if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
                   if (en.auraRing) scene.remove(en.auraRing);
                   sim.enemies.splice(i, 1);
                   continue;
@@ -1126,7 +1135,14 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 en.sprite.scale.set(flipX ? -sc : sc, sc, 1);
               }
             }
-            if (en.shadow) en.shadow.position.set(en.x, en.y + 0.06, en.z);
+            if (en.shadow) {
+              updateDynamicSpriteShadow3D(en.shadow, en.sprite, {
+                worldX: en.x,
+                worldY: en.y,
+                worldZ: en.z,
+                airHeight: Math.max(0, (en.sprite?.position.y ?? en.y) - en.y),
+              });
+            }
             if (en.auraRing) {
               const pulse = 0.94 + Math.sin(en.animTime * (en.isShiny ? 7 : 4)) * 0.1;
               en.auraRing.scale.setScalar(pulse);
@@ -1389,7 +1405,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   }
                   showBanner(`叮咚！成功收服了 ${tagTxt}${spName} (Lv.${catchLv})！已加入精灵球盒！`, 3800);
                   if (en.sprite) scene.remove(en.sprite);
-                  if (en.shadow) scene.remove(en.shadow);
+                  if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
                   if (en.auraRing) scene.remove(en.auraRing);
                   const eIdx = sim.enemies.indexOf(en);
                   if (eIdx !== -1) sim.enemies.splice(eIdx, 1);

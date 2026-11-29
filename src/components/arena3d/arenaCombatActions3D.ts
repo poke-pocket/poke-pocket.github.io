@@ -10,6 +10,7 @@ import { sound } from '../../utils/sound';
 import { getSolarEcologicalSpeciesPool } from '../TimeEcologyModal';
 import { getWeatherCombatBonus } from '../../utils/weatherSystem';
 import { BILLBOARD_PITCH_TILT, SHARED_ENTITY_SHADOW_MAT, UNIT_SHADOW_GEO, rollMonsterQuality, MONSTER_QUALITY_META, type ActiveFollower, type MonsterQuality, type Enemy3D, type Loot3D } from './arenaTypesAndProps';
+import { disposeDynamicSpriteShadowMesh, updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
@@ -443,7 +444,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           showBanner(`✨ ${tagPrefix}${spTitle} 倒地昏迷！走近它即可投掷精灵球收服！`, 3600);
         } else {
           if (en.sprite) scene.remove(en.sprite);
-          if (en.shadow) scene.remove(en.shadow);
+          if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
           if (en.auraRing) scene.remove(en.auraRing);
         }
       }
@@ -814,7 +815,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const gy = getTerrainHeight3D(x, z);
       sprite.position.set(x, gy - 0.04, z);
       sprite.rotation.set(-camOrbitRef.current.pitch * BILLBOARD_PITCH_TILT, camOrbitRef.current.yaw, 0);
-      shadow.position.set(x, gy + 0.06, z);
+      updateDynamicSpriteShadow3D(shadow, sprite, { worldX: x, worldY: gy, worldZ: z });
       scene.add(sprite, shadow);
 
       let auraRing: THREE.Mesh | undefined;
@@ -1027,7 +1028,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         if (idx !== -1) {
           const en = sim.enemies[idx];
           if (en.sprite) scene.remove(en.sprite);
-          if (en.shadow) scene.remove(en.shadow);
+          if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
           if (en.auraRing) scene.remove(en.auraRing);
           sim.enemies.splice(idx, 1);
           setNearbyKoTarget(null);

@@ -259,7 +259,6 @@ export function setupHubWildlifeDiorama3D(rawCtx: Record<string, any>) {
         if (!isNaturalGround(bwx, bwz)) return;
         const url = `/sprites/pokemon/${bs.dex}.png`;
         const { sprite, shadow, animSheet, pmdSheet } = createSpriteEntity(url, bs.sc);
-        shadow.scale.setScalar(bs.sc * 0.42);
         scene.add(sprite, shadow);
         previewSprites.push({
           sprite,
@@ -288,7 +287,6 @@ export function setupHubWildlifeDiorama3D(rawCtx: Record<string, any>) {
         if (!spot) return;
         const url = `/sprites/pokemon/${aq.dex}.png`;
         const { sprite, shadow, animSheet, pmdSheet } = createSpriteEntity(url, aq.sc);
-        shadow.scale.setScalar(aq.sc * 0.35);
         scene.add(sprite, shadow);
         previewSprites.push({
           sprite,
@@ -309,7 +307,6 @@ export function setupHubWildlifeDiorama3D(rawCtx: Record<string, any>) {
     habitat.flybys.forEach((fl, fi) => {
       const asset = SPECIES_CATALOG[fl.sp].stageSprites[fl.stg];
       const { sprite, shadow, animSheet, pmdSheet } = createSpriteEntity(asset.static, fl.sc, asset.animated);
-      shadow.scale.setScalar(fl.sc * 0.28);
       scene.add(sprite, shadow);
       previewSprites.push({
         sprite,

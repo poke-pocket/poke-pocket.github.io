@@ -47,6 +47,7 @@ import { buildRoadContinuity } from '../world3d/roadKitContinuity';
 import { buildRoadKitDrains } from '../world3d/roadKitDrains3D';
 import { createRoadKitNetworkStreamer } from '../world3d/roadKitNetwork3D';
 import { getSharedFoundationConcreteMaterial } from '../world3d/buildingFoundationVisual3D';
+import { createDynamicSpriteShadowMesh } from '../world3d/dynamicSpriteShadow3D';
 import { mergeStaticMeshesInGroup3D } from '../world3d/mergeStaticMeshes3D';
 import { createRoadRiverMask } from '../world3d/roadWaterCrossing3D';
 import { CITY_BUS_LENGTH, createCityBusCollider } from '../world3d/roadKitBusDimensions';
@@ -737,13 +738,13 @@ export function buildProceduralTown3D(
     const coneIm = new THREE.InstancedMesh(coneGeo, getSharedInstancedLampConeMaterial(), count);
     coneIm.name = 'Instanced_streetlights_cone';
     coneIm.frustumCulled = false;
-    coneIm.renderOrder = 7;
+    coneIm.renderOrder = 8;
 
     const haloGeo = new THREE.PlaneGeometry(1, 1);
     const haloIm = new THREE.InstancedMesh(haloGeo, getSharedInstancedLampHaloMaterial(), count);
     haloIm.name = 'Instanced_streetlights_halo';
     haloIm.frustumCulled = false;
-    haloIm.renderOrder = 8;
+    haloIm.renderOrder = 9;
 
     const poolUp = new THREE.Vector3(0, 1, 0);
     const poolSlopeNorm = new THREE.Vector3();
@@ -998,10 +999,6 @@ export function buildProceduralTown3D(
       canBattle: true,
     };
   };
-  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x10141c, transparent: true, opacity: 0.34, depthWrite: false });
-  const shadowGeo = new THREE.CircleGeometry(0.85, 12);
-  shadowGeo.rotateX(-Math.PI / 2);
-
   const pkCx = layout.plazaX - centerX;
   const pkCz = layout.plazaZ - centerZ;
   for (let wi = 0; wi < 6; wi++) {
@@ -1016,8 +1013,8 @@ export function buildProceduralTown3D(
     const pz = pkCz + Math.sin(initAng) * orbitR;
     const py = localGroundY(centerX + px, centerZ + pz) + 0.16;
     const citizenMesh = createNpcBillboard(spriteUrl, px, py, pz, 2.45);
-    const cShadow = new THREE.Mesh(shadowGeo, shadowMat);
-    cShadow.position.set(px, py + 0.04, pz);
+    const cShadow = createDynamicSpriteShadowMesh(citizenMesh.material as THREE.MeshBasicMaterial);
+    cShadow.position.set(px, py + 0.055, pz);
     group.add(citizenMesh, cShadow);
     walkers.push({
       id: prof.id,
@@ -1087,8 +1084,8 @@ export function buildProceduralTown3D(
     const pz = lz1 + (lz2 - lz1) * t0;
     const py = localGroundY(centerX + px, centerZ + pz) + 0.16;
     const citizenMesh = createNpcBillboard(spriteUrl, px, py, pz, 2.45);
-    const cShadow = new THREE.Mesh(shadowGeo, shadowMat);
-    cShadow.position.set(px, py + 0.04, pz);
+    const cShadow = createDynamicSpriteShadowMesh(citizenMesh.material as THREE.MeshBasicMaterial);
+    cShadow.position.set(px, py + 0.055, pz);
     group.add(citizenMesh, cShadow);
     const segSpan = Math.max(16, Math.hypot(lx2 - lx1, lz2 - lz1));
     walkers.push({

@@ -33,7 +33,8 @@ import { setRoadTerrainGrid } from '../world3d/roadKitSurface';
 import { urbanGroundWeight } from '../world3d/urbanGround3D';
 import { createWeatherFloraMaterial3D, syncGlobalFloraWeather3D } from '../world3d/weatherFloraMaterial3D';
 import { buildFallbackWeather, buildWeatherInfo, fetchLiveWeatherAt, getWeatherAtmosphereProfile, resolveGeoSeason, type GeoSeasonInfo, type LiveWeatherInfo, type WeatherIntensity, type WeatherKind } from '../utils/weatherSystem';
-import { BILLBOARD_PITCH_TILT, MAX_CAM_PITCH, MAX_FOLLOWERS, SHARED_ENTITY_SHADOW_MAT, UNIT_SHADOW_GEO, UPRIGHT_QUAD_GEO, createSafeZone3DMesh, type ActiveCapture3D, type ActiveFollower, type ArenaScreenPhase, type Enemy3D, type FloatingTag2D, type FollowerReportRow, type LevelChoice, type Loot3D, type MonsterQuality, type Projectile3D, type RunResultSummary, type Survivors3DArenaProps, type Vfx3D } from './arena3d/arenaTypesAndProps';
+import { BILLBOARD_PITCH_TILT, MAX_CAM_PITCH, MAX_FOLLOWERS, UPRIGHT_QUAD_GEO, createSafeZone3DMesh, type ActiveCapture3D, type ActiveFollower, type ArenaScreenPhase, type Enemy3D, type FloatingTag2D, type FollowerReportRow, type LevelChoice, type Loot3D, type MonsterQuality, type Projectile3D, type RunResultSummary, type Survivors3DArenaProps, type Vfx3D } from './arena3d/arenaTypesAndProps';
+import { createDynamicSpriteShadowMesh, disposeDynamicSpriteShadowMesh, syncGlobalShadowActiveLamps3D, syncGlobalSpriteShadowEnvironment3D } from '../world3d/dynamicSpriteShadow3D';
 import { setupHubWildlifeDiorama3D } from './arena3d/arenaWildlifeDiorama3D';
 import { createArenaCombatActions3D } from './arena3d/arenaCombatActions3D';
 import { ArenaHubAndMapOverlay } from './arena3d/ArenaHubAndMapOverlay';
@@ -1370,9 +1371,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const sprite = new THREE.Mesh(UPRIGHT_QUAD_GEO, mat);
     sprite.rotation.order = 'YXZ';
     sprite.scale.set(scale, scale, 1);
-    const shadow = new THREE.Mesh(UNIT_SHADOW_GEO, SHARED_ENTITY_SHADOW_MAT);
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.scale.setScalar(scale * 0.36);
+    const shadow = createDynamicSpriteShadowMesh(mat);
     return { sprite, shadow, animSheet, backAnimSheet, pmdSheet };
   };
 
@@ -1397,7 +1396,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const scene = sceneRef.current;
     if (!scene) return;
     if (f.sprite) scene.remove(f.sprite);
-    if (f.shadow) scene.remove(f.shadow);
+    if (f.shadow) {
+      scene.remove(f.shadow);
+      disposeDynamicSpriteShadowMesh(f.shadow);
+    }
     if (f.leafMeshes) f.leafMeshes.forEach((m) => scene.remove(m));
 
     const stageAsset = SPECIES_CATALOG[f.species].stageSprites[f.stage];
@@ -1427,7 +1429,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const scene = sceneRef.current;
     if (!scene) return;
     if (f.sprite) scene.remove(f.sprite);
-    if (f.shadow) scene.remove(f.shadow);
+    if (f.shadow) {
+      scene.remove(f.shadow);
+      disposeDynamicSpriteShadowMesh(f.shadow);
+    }
     if (f.leafMeshes) f.leafMeshes.forEach((m) => scene.remove(m));
   };
 
@@ -2445,9 +2450,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     playerSprite.scale.set(2.55, 2.85, 1);
     playerSprite.position.set(0, -0.04, 0);
     scene.add(playerSprite);
-    const playerShadow = new THREE.Mesh(UNIT_SHADOW_GEO, SHARED_ENTITY_SHADOW_MAT);
-    playerShadow.scale.setScalar(0.66);
-    playerShadow.rotation.x = -Math.PI / 2;
+    const playerShadow = createDynamicSpriteShadowMesh(playerSpriteMat);
     scene.add(playerShadow);
 
     // Initialize Active Simulation State (Integrating Lab Upgrades + Active Hero + Pet Enhance/Pinned Skills!)
@@ -2855,7 +2858,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         const en = curSim.enemies[ei];
         if (!en.isBoss) {
           if (en.sprite) scene.remove(en.sprite);
-          if (en.shadow) scene.remove(en.shadow);
+          if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
           if (en.auraRing) scene.remove(en.auraRing);
           curSim.enemies.splice(ei, 1);
         }
@@ -2936,7 +2939,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         const en = curSim.enemies[ei];
         if (!en.isBoss) {
           if (en.sprite) scene.remove(en.sprite);
-          if (en.shadow) scene.remove(en.shadow);
+          if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
           if (en.auraRing) scene.remove(en.auraRing);
           curSim.enemies.splice(ei, 1);
         }
@@ -3483,10 +3486,13 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         sun.target.position.x !== sSnapX ||
         sun.target.position.y !== sSnapY ||
         sun.target.position.z !== sSnapZ;
+      const sunDirX = Math.sin(az) * Math.cos(elevClamped);
+      const sunDirY = Math.sin(elevClamped);
+      const sunDirZ = Math.cos(az) * Math.cos(elevClamped);
       sun.position.set(
-        sSnapX + Math.sin(az) * Math.cos(elevClamped) * sDist,
-        sSnapY + Math.sin(elevClamped) * sDist,
-        sSnapZ + Math.cos(az) * Math.cos(elevClamped) * sDist,
+        sSnapX + sunDirX * sDist,
+        sSnapY + sunDirY * sDist,
+        sSnapZ + sunDirZ * sDist,
       );
       sun.target.position.set(sSnapX, sSnapY, sSnapZ);
       sun.target.updateMatrixWorld();
@@ -3494,13 +3500,24 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         renderer.shadowMap.needsUpdate = true;
       }
 
-      // Synchronize city-wide night building windows, ground pools, volumetric cones & 4 nearest real 3D PointLights!
+      // Sync global light vector & weather softness for all character/Pokémon/NPC silhouette shadows!
+      syncGlobalSpriteShadowEnvironment3D({
+        sunDirX,
+        sunDirY,
+        sunDirZ,
+        daylightFactor: solar.daylightFactor,
+        overcastSoftness: Math.max(atm.cloudDarkness, atm.overcastTintStrength),
+        lampGlow: solar.lampGlow,
+      });
+
+      // Synchronize city-wide night building windows, ground pools, volumetric cones, dynamic PointLights & streetlight shadows!
       setGlobalNightLampGlow3D(solar.lampGlow);
       if (nearbyLampLights.length > 0) {
         const gGlow = solar.lampGlow;
         if (gGlow < 0.02) {
           if (lastLampPoolGlow >= 0.02) {
             for (let i = 0; i < nearbyLampLights.length; i++) nearbyLampLights[i].intensity = 0;
+            syncGlobalShadowActiveLamps3D([]);
             lastLampPoolGlow = 0;
           }
         } else {
@@ -3511,20 +3528,21 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             lastLampPoolSyncX = focusX;
             lastLampPoolSyncZ = focusZ;
             lastLampPoolGlow = gGlow;
-            const maxDistSq = 72 * 72;
+            const maxDistSq = 92 * 92;
+            const maxShadowCandidates = Math.max(16, nearbyLampLights.length);
             const best: { x: number; y: number; z: number; dSq: number }[] = [];
             for (let ti = 0; ti < proceduralTowns.length; ti++) {
               const t = proceduralTowns[ti];
               const lamps = t.streetLampPositions;
               if (!lamps || lamps.length === 0) continue;
-              if (Math.hypot(focusX - t.centerX, focusZ - t.centerZ) > (t.safeRadius ?? 420) + 120) continue;
+              if (Math.hypot(focusX - t.centerX, focusZ - t.centerZ) > Math.max(1080, (t.safeRadius ?? 420) + 120)) continue;
               for (let li = 0; li < lamps.length; li++) {
                 const lp = lamps[li];
                 const dx = lp.x - focusX;
                 const dz = lp.z - focusZ;
                 const dSq = dx * dx + dz * dz;
                 if (dSq > maxDistSq) continue;
-                if (best.length < nearbyLampLights.length) {
+                if (best.length < maxShadowCandidates) {
                   best.push({ x: lp.x, y: lp.y, z: lp.z, dSq });
                   best.sort((a, b) => a.dSq - b.dSq);
                 } else if (dSq < best[best.length - 1].dSq) {
@@ -3533,10 +3551,11 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
                 }
               }
             }
+            syncGlobalShadowActiveLamps3D(best);
             for (let i = 0; i < nearbyLampLights.length; i++) {
               const pl = nearbyLampLights[i];
               const hit = best[i];
-              if (hit) {
+              if (hit && hit.dSq <= 72 * 72) {
                 const dist = Math.sqrt(hit.dSq);
                 const fade = dist < 44 ? 1 : Math.max(0, 1 - (dist - 44) / 28);
                 pl.position.set(hit.x, hit.y, hit.z);
@@ -4074,7 +4093,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               });
             }
           }
-          stepArenaCombatSimulation3D({ activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnPixelParticles, spawnSkillProjectile3D, spawnSpriteBurst, tacticsRef, vfxAtlas });
+          stepArenaCombatSimulation3D({ activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnPixelParticles, spawnSkillProjectile3D, spawnSpriteBurst, tacticsRef, vfxAtlas });
           // Unified Physical 3D Camera Rig (Spring-Arm Wall Zoom-In + Under-Viaduct Ducking + 1F/2F Room Zoom — ZERO Wall Piercing!)
           const occludeTown =
             activeTownNow ??

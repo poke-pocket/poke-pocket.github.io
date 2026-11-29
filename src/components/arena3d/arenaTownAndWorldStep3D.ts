@@ -12,6 +12,7 @@ import { sound } from '../../utils/sound';
 import { saveWorldCheckpoint } from '../../utils/worldCheckpoint';
 import { buildInteractActionsForTarget, pushWorldSpeechBubble, type LiveWorldBubble } from './ArenaTownSocialAndBusOverlay';
 import { entranceFacingRelative } from './arenaNpcFacing3D';
+import { updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
 
 const NPC_CHAT_GIFTED = new Set<string>();
 const NPC_CHAT_TURN_MAP = new Map<string, number>();
@@ -268,7 +269,16 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
         }
         w.mesh.position.set(wxLocal, wy, wzLocal);
         w.mesh.rotation.set(bbTiltX * 0.22, camYawNow, 0, 'YXZ');
-        w.shadow.position.set(wxLocal, wy + 0.04, wzLocal);
+        updateDynamicSpriteShadow3D(w.shadow, w.mesh, {
+          worldX: w.worldX,
+          worldY: wyWorld,
+          worldZ: w.worldZ,
+          localX: wxLocal,
+          localY: wy,
+          localZ: wzLocal,
+          width: 2.45 * 0.86,
+          height: 2.45,
+        });
       }
     }
 
@@ -1036,7 +1046,13 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
   playerSprite.position.set(sim.px, sim.py + walkBob + 0.02, sim.pz);
   playerSprite.rotation.set(bbTiltX * 0.35, camYawNow, walkTiltZ, 'YXZ');
   if (playerShadow) {
-    playerShadow.position.set(sim.px, groundY + 0.04, sim.pz);
+    updateDynamicSpriteShadow3D(playerShadow, playerSprite, {
+      worldX: sim.px,
+      worldY: groundY,
+      worldZ: sim.pz,
+      airHeight: Math.max(0, sim.py - groundY + walkBob),
+      indoor: Boolean(activeInteriorNow),
+    });
   }
 
   if (mLen > 0.12 && !isAirborne) {

@@ -2,6 +2,7 @@ import type { LiveMapSnapshot } from '../WorldMapHud';
 import { DEFAULT_WORLD_TOUR_STATE } from '../../data/worldTour';
 import { SAFE_ZONE_3D_RADIUS, SURVIVOR_SKILLS } from '../../data/survivorsTactics';
 import type { ArenaSharedCtx } from './arenaTypesAndProps';
+import { disposeDynamicSpriteShadowMesh } from '../../world3d/dynamicSpriteShadow3D';
 import type { PetSkinId } from '../../types/pet';
 import * as THREE from 'three';
 import { BIOME_PALETTES, getSeamlessBiomeAt3D, type BiomeId } from '../../data/worldTextures3D';
@@ -597,7 +598,7 @@ export function stepArenaCaptureCinema3D(rawCtx: Record<string, any>): void {
                 sim.capturedBoss = { species: en.species, name: spName, level: catchLv };
               }
               if (en.sprite) scene.remove(en.sprite);
-              if (en.shadow) scene.remove(en.shadow);
+              if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
               if (en.auraRing) scene.remove(en.auraRing);
               const eIdx = sim.enemies.indexOf(en);
               if (eIdx !== -1) sim.enemies.splice(eIdx, 1);
