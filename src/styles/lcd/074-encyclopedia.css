@@ -710,6 +710,10 @@
     linear-gradient(180deg, #b6e3ff 0%, #dcf4ff 48%, #a3df7c 48%, #77c655 100%);
 }
 
+.skill-preview-arena.is-heavy-shake {
+  animation: prevArenaShake 0.34s steps(4) 0.34s forwards;
+}
+
 .skill-prev-pad {
   position: absolute;
   bottom: 9px;
@@ -800,16 +804,47 @@
 .skill-prev-beam-ring {
   position: absolute;
   top: -6px;
+  left: 0;
   width: 6px;
   height: 24px;
   background: #ffffff;
   border: 1.5px solid var(--sk-color);
+  opacity: 0;
 }
 
-.skill-prev-beam-ring.r1 { left: 22%; }
-.skill-prev-beam-ring.r2 { left: 62%; }
+.skill-prev-beam-ring.r1 { animation: prevBeamRingSurge 0.42s linear 0.14s forwards; }
+.skill-prev-beam-ring.r2 { animation: prevBeamRingSurge 0.42s linear 0.28s forwards; }
+.skill-prev-beam-ring.r3 { animation: prevBeamRingSurge 0.42s linear 0.42s forwards; }
 
-/* Sky Strike Drop */
+/* Dash Impact Diagonal Slash Arc */
+.skill-prev-slash {
+  position: absolute;
+  right: 36px;
+  bottom: 16px;
+  width: 56px;
+  height: 10px;
+  z-index: 6;
+  background: linear-gradient(90deg, transparent 0%, var(--sk-color) 25%, #ffffff 55%, var(--sk-color) 85%, transparent 100%);
+  border-top: 1.5px solid #161420;
+  border-bottom: 1.5px solid #161420;
+  transform: rotate(-34deg) scaleX(0.15);
+  opacity: 0;
+  animation: prevSlashSwipe 0.34s ease-out 0.28s forwards;
+}
+
+/* Sky Strike Pillar, Drop & Touchdown Shock Ring */
+.skill-prev-sky-pillar {
+  position: absolute;
+  right: 52px;
+  top: 0;
+  bottom: 12px;
+  width: 26px;
+  z-index: 4;
+  background: linear-gradient(90deg, transparent 0%, var(--sk-color) 28%, #ffffff 50%, var(--sk-color) 72%, transparent 100%);
+  opacity: 0;
+  animation: prevSkyPillar 0.44s ease-out 0.3s forwards;
+}
+
 .skill-prev-sky-drop {
   position: absolute;
   right: 52px;
@@ -818,6 +853,76 @@
   opacity: 0;
   animation: prevSkyDrop 0.44s steps(6) 0.14s forwards;
 }
+
+.skill-prev-sky-ring {
+  position: absolute;
+  right: 34px;
+  bottom: 10px;
+  width: 62px;
+  height: 16px;
+  border-radius: 50%;
+  border: 3px solid var(--sk-color);
+  box-shadow: 0 0 0 1.5px #ffffff;
+  z-index: 5;
+  opacity: 0;
+  animation: prevSkyRing 0.44s ease-out 0.38s forwards;
+}
+
+/* Status Control Creeping Waves & Target Ailment Ring */
+.skill-prev-status-wave {
+  position: absolute;
+  left: 72px;
+  bottom: 28px;
+  width: 14px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2.5px solid var(--sk-color);
+  box-shadow: 0 0 0 1px #ffffff;
+  z-index: 5;
+  opacity: 0;
+}
+
+.skill-prev-status-wave.w1 { animation: prevStatusWave 0.44s linear 0.1s forwards; }
+.skill-prev-status-wave.w2 { animation: prevStatusWave 0.44s linear 0.22s forwards; }
+
+.skill-prev-status-ring {
+  position: absolute;
+  right: 36px;
+  bottom: 12px;
+  width: 58px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2.5px dashed var(--sk-color);
+  z-index: 5;
+  opacity: 0;
+  animation: prevStatusRing 0.56s ease-out 0.34s forwards;
+}
+
+/* Orbiting Energy Blades for Swords Dance / Dragon Dance Buffs */
+.skill-prev-orbit-blades {
+  position: absolute;
+  left: 34px;
+  bottom: 18px;
+  width: 62px;
+  height: 46px;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.skill-prev-blade {
+  position: absolute;
+  bottom: 4px;
+  width: 6px;
+  height: 18px;
+  background: linear-gradient(180deg, #ffffff 0%, var(--sk-color) 65%, #161420 100%);
+  border: 1px solid #161420;
+  clip-path: polygon(50% 0%, 100% 35%, 75% 100%, 25% 100%, 0% 35%);
+  opacity: 0;
+}
+
+.skill-prev-blade.b1 { left: 6px; animation: prevBladeRise 0.72s ease-out 0.1s forwards; }
+.skill-prev-blade.b2 { left: 28px; animation: prevBladeRise 0.72s ease-out 0.18s forwards; }
+.skill-prev-blade.b3 { left: 48px; animation: prevBladeRise 0.72s ease-out 0.26s forwards; }
 
 /* Parabolic Lob Bomb */
 .skill-prev-lob {
@@ -1085,6 +1190,60 @@
   25% { opacity: 1; transform: translateY(0); }
   80% { opacity: 1; transform: translateY(-4px); }
   100% { opacity: 0; transform: translateY(-10px); }
+}
+
+@keyframes prevArenaShake {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-3px, 2px); }
+  50% { transform: translate(3px, -2px); }
+  75% { transform: translate(-2px, 1px); }
+  100% { transform: translate(0, 0); }
+}
+
+@keyframes prevBeamRingSurge {
+  0% { opacity: 0; left: 2%; transform: scaleY(0.7); }
+  15% { opacity: 1; transform: scaleY(1.15); }
+  85% { opacity: 1; transform: scaleY(1.0); }
+  100% { opacity: 0; left: 96%; transform: scaleY(0.6); }
+}
+
+@keyframes prevSlashSwipe {
+  0% { opacity: 0; transform: rotate(-34deg) translate(-16px, -8px) scaleX(0.18); }
+  30% { opacity: 1; transform: rotate(-34deg) translate(0, 0) scaleX(1.22); }
+  70% { opacity: 0.95; transform: rotate(-34deg) translate(8px, 4px) scaleX(1.05); }
+  100% { opacity: 0; transform: rotate(-34deg) translate(16px, 8px) scaleX(0.4); }
+}
+
+@keyframes prevSkyPillar {
+  0% { opacity: 0; transform: scaleX(0.35); }
+  25% { opacity: 0.92; transform: scaleX(1.18); }
+  70% { opacity: 0.72; transform: scaleX(0.85); }
+  100% { opacity: 0; transform: scaleX(0.2); }
+}
+
+@keyframes prevSkyRing {
+  0% { opacity: 0.95; transform: scale(0.35); }
+  65% { opacity: 0.85; transform: scale(1.35); }
+  100% { opacity: 0; transform: scale(1.75); }
+}
+
+@keyframes prevStatusWave {
+  0% { opacity: 0.9; transform: translate(0, 0) scale(0.75); }
+  50% { opacity: 1; transform: translate(115px, -8px) scale(1.15); }
+  100% { opacity: 0; transform: translate(220px, 4px) scale(1.35); }
+}
+
+@keyframes prevStatusRing {
+  0% { opacity: 0; transform: scale(0.5) rotate(0deg); }
+  35% { opacity: 0.95; transform: scale(1.1) rotate(90deg); }
+  100% { opacity: 0; transform: scale(1.45) rotate(220deg); }
+}
+
+@keyframes prevBladeRise {
+  0% { opacity: 0; transform: translate(0, 8px) scale(0.7); }
+  25% { opacity: 1; transform: translate(8px, -6px) scale(1.15); }
+  65% { opacity: 0.95; transform: translate(-8px, -22px) scale(1.05); }
+  100% { opacity: 0; transform: translate(4px, -36px) scale(0.75); }
 }
 
 .dex-section-bar {

@@ -50,6 +50,60 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
     const vfxAtlas = getSkillVfxAtlas();
     const decalPlaneGeo = new THREE.PlaneGeometry(2, 2);
 
+    // Pooled Dynamic 3D Elemental Impact PointLights (ZERO runtime shader recompiles — lights added once!)
+    const VFX_LIGHT_COUNT = prefsRef.current.powerSaver ? 2 : 3;
+    const vfxLightPool = Array.from({ length: VFX_LIGHT_COUNT }, () => {
+      const light = new THREE.PointLight(0xffffff, 0, 16, 1.6);
+      light.castShadow = false;
+      light.position.set(0, -100, 0);
+      scene.add(light);
+      return { light, life: 0, maxLife: 0.3, peakIntensity: 0 };
+    });
+
+    const spawnVfxLight3D = (
+      x: number,
+      y: number,
+      z: number,
+      hex: number,
+      peakIntensity = 2.6,
+      distance = 15,
+      maxLife = 0.34,
+    ) => {
+      if (prefsRef.current.vfxOpacity <= 5) return;
+      let slot = vfxLightPool[0];
+      for (let i = 1; i < vfxLightPool.length; i++) {
+        if (vfxLightPool[i].life < slot.life) slot = vfxLightPool[i];
+      }
+      slot.light.color.setHex(hex);
+      slot.light.distance = distance;
+      slot.light.position.set(x, y + 1.45, z);
+      slot.life = maxLife;
+      slot.maxLife = maxLife;
+      slot.peakIntensity = peakIntensity;
+      const alphaMul = prefsRef.current.vfxOpacity / 100;
+      const flashMul = prefsRef.current.reduceFlashes ? 0.42 : 1.0;
+      slot.light.intensity = peakIntensity * alphaMul * flashMul;
+    };
+
+    const tickVfxLights3D = (dt: number) => {
+      const alphaMul = prefsRef.current.vfxOpacity / 100;
+      const flashMul = prefsRef.current.reduceFlashes ? 0.42 : 1.0;
+      for (let i = 0; i < vfxLightPool.length; i++) {
+        const slot = vfxLightPool[i];
+        if (slot.life <= 0) {
+          if (slot.light.intensity !== 0) slot.light.intensity = 0;
+          continue;
+        }
+        slot.life = Math.max(0, slot.life - dt);
+        if (slot.life <= 0) {
+          slot.light.intensity = 0;
+        } else {
+          const r = slot.life / slot.maxLife;
+          slot.light.intensity = slot.peakIntensity * r * r * alphaMul * flashMul;
+        }
+      }
+    };
+
     const spawnPixelParticles = (
       x: number,
       y: number,
@@ -205,6 +259,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       });
       spawnGroundDecalWave(x, y, z, vfxAtlas.electricRingDecal, 2.7, 0.34);
       spawnGlowFlash(x, y, z, hex, 2.8, 0.28);
+      spawnVfxLight3D(x, y, z, hex, 3.4, 16, 0.32);
       spawnPixelParticles(x, y, z, vfxAtlas.electricSpark, 6, 5.4, 0.85, 4.2, 12);
     };
 
@@ -301,7 +356,21 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         colorHex: hex,
         mesh: group,
       });
-      // Sizzling sparks along the volumetric beam axis
+      // Sizzling sparks + dynamic elemental illumination + terminus flare along the volumetric beam axis
+      spawnVfxLight3D(
+        x0 + dir.x * len * 0.45,
+        y0 + dir.y * len * 0.45,
+        z0 + dir.z * len * 0.45,
+        hex,
+        2.9,
+        17,
+        maxLife,
+      );
+      const endX = x0 + dir.x * len;
+      const endZ = z0 + dir.z * len;
+      const endY = getTerrainHeight3D(endX, endZ);
+      spawnGlowFlash(endX, endY, endZ, hex, Math.max(2.4, radius * 6.5), maxLife * 0.9);
+      spawnPixelParticles(endX, endY + 0.8, endZ, vfxAtlas.starGlint, 3, 4.4, 0.68, 2.8, 7.5);
       for (let s = 1; s <= 3; s++) {
         const u = s * 0.28;
         spawnPixelParticles(
@@ -408,13 +477,15 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       hex: number,
       frames: THREE.CanvasTexture[] = vfxAtlas.fireball,
       scale = 2.6,
-      maxLife = 0.28,
+      maxLife = 0.26,
     ) => {
       const sim = simRef.current;
       if (!sim || sim.vfxs.length > 180) return;
       const sx = tx - 4.4 + (Math.random() - 0.5) * 1.6;
       const sy = ty + 10.5;
       const sz = tz - 3.2 + (Math.random() - 0.5) * 1.6;
+      const fallDir = new THREE.Vector3(tx - sx, ty + 0.65 - sy, tz - sz).normalize();
+      const group = new THREE.Group();
       const sp = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: frames[0],
@@ -425,8 +496,39 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }),
       );
       sp.scale.set(scale, scale, 1);
-      sp.position.set(sx, sy, sz);
-      scene.add(sp);
+      // Glowing atmospheric re-entry plasma streak trailing behind the plummeting meteor!
+      const tailLen = scale * 2.15;
+      const tailOuter = new THREE.Mesh(
+        sharedBeamCylGeo,
+        new THREE.MeshBasicMaterial({
+          color: hex,
+          transparent: true,
+          opacity: 0.72,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      tailOuter.scale.set(scale * 0.24, tailLen, scale * 0.24);
+      tailOuter.position.set(-fallDir.x * tailLen * 0.48, -fallDir.y * tailLen * 0.48, -fallDir.z * tailLen * 0.48);
+      tailOuter.quaternion.setFromUnitVectors(BEAM_UP_VEC, fallDir);
+      const tailCore = new THREE.Mesh(
+        sharedBeamCylGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      tailCore.scale.set(scale * 0.1, tailLen * 0.82, scale * 0.1);
+      tailCore.position.set(-fallDir.x * tailLen * 0.4, -fallDir.y * tailLen * 0.4, -fallDir.z * tailLen * 0.4);
+      tailCore.quaternion.copy(tailOuter.quaternion);
+      group.add(sp, tailOuter, tailCore);
+      group.position.set(sx, sy, sz);
+      scene.add(group);
+      // Ground landing lock glow warming up beneath the meteor before touchdown!
+      spawnGlowFlash(tx, ty, tz, hex, scale * 1.05, maxLife + 0.06);
       sim.vfxs.push({
         kind: 'sky_meteor',
         life: maxLife,
@@ -440,7 +542,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         targetZ: tz,
         colorHex: hex,
         frames,
-        mesh: sp,
+        mesh: group,
       });
     };
 
@@ -658,6 +760,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         colorHex: hex,
         mesh: group,
       });
+      if (maxRadius >= 4.2) {
+        spawnVfxLight3D(x, y, z, hex, 2.5, Math.min(20, maxRadius * 2.8), maxLife * 0.85);
+      }
     };
 
     /** 3-tier spiraling 3D vortex / cyclone for Blizzard, Water Pulse, Tailwind, Dragon Dance & Nova skills! */
@@ -1086,6 +1191,65 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         colorHex: hex,
         mesh: group,
       });
+    };
+
+    /** Iconic Pokémon orbiting ascending 3D energy blades (Swords Dance / Dragon Dance / Calm Mind / Boost)! */
+    const spawnOrbitBlades3D = (
+      x: number,
+      y: number,
+      z: number,
+      hex: number,
+      count = 4,
+      radius = 1.55,
+      maxLife = 0.68,
+    ) => {
+      const sim = simRef.current;
+      if (!sim || sim.vfxs.length > 180) return;
+      const group = new THREE.Group();
+      for (let k = 0; k < count; k++) {
+        const ang = (k * Math.PI * 2) / count;
+        const bladeHolder = new THREE.Group();
+        bladeHolder.position.set(Math.cos(ang) * radius, 0.95, Math.sin(ang) * radius);
+        bladeHolder.rotation.y = -ang;
+        bladeHolder.rotation.z = 0.14;
+        const topCone = new THREE.Mesh(
+          sharedPillarConeGeo,
+          new THREE.MeshBasicMaterial({
+            color: hex,
+            transparent: true,
+            opacity: 0.92,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        topCone.scale.set(0.24, 1.15, 0.12);
+        const botCone = new THREE.Mesh(
+          sharedPillarConeGeo,
+          new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.96,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        botCone.scale.set(0.18, 0.65, 0.1);
+        botCone.rotation.x = Math.PI;
+        bladeHolder.add(topCone, botCone);
+        group.add(bladeHolder);
+      }
+      group.position.set(x, y + 0.15, z);
+      scene.add(group);
+      sim.vfxs.push({
+        kind: 'orbit_blades_3d',
+        life: maxLife,
+        maxLife,
+        maxRadius: radius,
+        startY: y + 0.15,
+        colorHex: hex,
+        mesh: group,
+      });
+      spawnVfxLight3D(x, y, z, hex, 2.4, 13, maxLife * 0.75);
     };
 
     /** Applies smooth kinetic knockback velocity & recoil jolt to a non-Boss enemy! */
@@ -1783,6 +1947,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         f.castAnim = 0.3;
         sim.atkBuffTimer = Math.max(sim.atkBuffTimer ?? 0, 5.8);
         spawnAuraColumn3D(f.x, f.y, f.z, 0xff6b6b, 1.5, 4.8, 0.6);
+        spawnOrbitBlades3D(f.x, f.y, f.z, 0xff6b6b, 5, 1.65, 0.72);
         spawnVortex3D(f.x, f.y, f.z, 0xff6b6b, 2.15, 3.2, 0.56, -1);
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.fireBlastDecal, 4.4, 0.42);
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 5.0, 0.46);
@@ -1803,6 +1968,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         sim.calmMindTimer = Math.max(sim.calmMindTimer ?? 0, 6.0);
         f.shieldTimer = Math.max(f.shieldTimer ?? 0, 3.6);
         spawnAuraColumn3D(sim.px, sim.py, sim.pz, 0xda77f2, 1.65, 5.0, 0.64);
+        spawnOrbitBlades3D(f.x, f.y, f.z, 0xda77f2, 4, 1.5, 0.68);
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 5.8, 0.5);
         spawnGlowFlash(sim.px, sim.py, sim.pz, 0xda77f2, 4.4, 0.4);
         spawnPixelParticles(f.x, f.y + 0.8, f.z, vfxAtlas.starGlint, 8, 4.0, 0.68, 3.8, 5.0);
@@ -2010,6 +2176,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         sim.tailwindTimer = Math.max(sim.tailwindTimer ?? 0, 4.8);
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.arcaneRingDecal, 5.4, 0.48);
         spawnAuraColumn3D(f.x, f.y, f.z, 0x7950f2, 1.6, 5.2, 0.64);
+        spawnOrbitBlades3D(f.x, f.y, f.z, 0x9775fa, 5, 1.7, 0.72);
         spawnVortex3D(f.x, f.y, f.z, 0x9775fa, 2.55, 4.0, 0.64, 1);
         spawnGlowFlash(f.x, f.y, f.z, 0x7950f2, 4.5, 0.38);
         spawnPixelParticles(f.x, f.y + 0.7, f.z, vfxAtlas.starGlint, 10, 5.4, 0.78, 4.4, 6.5);
@@ -2179,6 +2346,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           f.castAnim = 0.28;
           sim.atkBuffTimer = Math.max(sim.atkBuffTimer ?? 0, 5.4);
           spawnAuraColumn3D(f.x, f.y, f.z, m.hex, 1.45, 4.6, 0.56);
+          spawnOrbitBlades3D(f.x, f.y, f.z, m.hex, 4, 1.55, 0.66);
           spawnVortex3D(f.x, f.y, f.z, m.hex, 2.0, 3.0, 0.52, -1);
           spawnGroundDecalWave(f.x, f.y, f.z, tv.decal, 4.8, 0.44);
           spawnGlowFlash(f.x, f.y, f.z, m.hex, 3.8, 0.36);
@@ -2315,6 +2483,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, tv.decal, 6.4, 0.5);
         spawnAuraColumn3D(sim.px, sim.py, sim.pz, m.hex, 1.65, 4.8, 0.6);
+        spawnOrbitBlades3D(f.x, f.y, f.z, m.hex, 4, 1.45, 0.62);
         spawnGlowFlash(sim.px, sim.py, sim.pz, m.hex, 4.8, 0.4);
         if (prefsRef.current.showDamageNumbers) {
           sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.55, wz: sim.pz, text: `✨${m.name} 全队增幅`, color: m.color, life: 0.78 });
@@ -2350,25 +2519,53 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           const strikeCount = Math.min(targets.length, 1 + Math.floor(f.level / 2) + (charged ? 1 : 0));
           for (let i = 0; i < strikeCount; i++) {
             const t = targets[i];
-            if (meta.pokemonType === 'electric' || meta.pokemonType === 'flying' || meta.pokemonType === 'stellar') {
-              spawnLightningBolt3D(t.x, t.y, t.z, meta.hex);
-              if (i > 0) {
-                const prev = targets[i - 1];
-                spawnChainArc3D(prev.x, prev.y + 1.1, prev.z, t.x, t.y + 1.1, t.z, meta.hex, 0.24);
+            const prev = i > 0 ? targets[i - 1] : undefined;
+            const runSkyBeat = () => {
+              if (t.hp <= 0) return;
+              if (meta.pokemonType === 'electric' || meta.pokemonType === 'flying' || meta.pokemonType === 'stellar') {
+                spawnLightningBolt3D(t.x, t.y, t.z, meta.hex);
+                if (prev) {
+                  spawnChainArc3D(prev.x, prev.y + 1.1, prev.z, t.x, t.y + 1.1, t.z, meta.hex, 0.24);
+                }
+                damageEnemy3D(t, dmg, meta.color, f.id);
+                applyEnemyAilment3D(t, meta.ailment, meta.ailmentChance ?? 25, t.x, t.z);
+                if (i > 0) sound.play(tv.sfx);
+              } else if (meta.pokemonType === 'rock' || meta.pokemonType === 'ground' || meta.pokemonType === 'ice') {
+                spawnGroundPillar3D(t.x, t.y, t.z, meta.hex, 0.66, 3.2, 0.48);
+                spawnGroundDecalWave(t.x, t.y, t.z, tv.decal, 3.0, 0.38);
+                spawnVfxLight3D(t.x, t.y, t.z, meta.hex, 2.2, 13, 0.3);
+                spawnPixelParticles(t.x, t.y + 0.6, t.z, tv.particle, 6, 4.8, 0.74, 4.2, 11);
+                damageEnemy3D(t, dmg, meta.color, f.id);
+                applyEnemyAilment3D(t, meta.ailment, meta.ailmentChance ?? 25, t.x, t.z);
+                if (i > 0) sound.play(tv.sfx);
+              } else {
+                // Launch plummeting meteor first, then sync blast, shockwave, lighting & damage to touchdown!
+                const tx = t.x;
+                const ty = t.y;
+                const tz = t.z;
+                spawnSkyMeteor3D(tx, ty, tz, meta.hex, tv.frames, charged ? 3.0 : 2.4, 0.25);
+                scheduleCombatBeat(0.24, () => {
+                  spawnSpriteBurst(tx, ty + 1.3, tz, vfxAtlas.explosionBurst, charged ? 3.0 : 2.3, 0.34, 0.45);
+                  spawnShockwaveTorus3D(tx, ty, tz, meta.hex, charged ? 3.6 : 2.9, 0.34);
+                  spawnGroundDecalWave(tx, ty, tz, tv.decal, 3.1, 0.4);
+                  spawnGlowFlash(tx, ty, tz, meta.hex, 2.8, 0.3);
+                  spawnVfxLight3D(tx, ty, tz, meta.hex, 3.0, 16, 0.34);
+                  spawnPixelParticles(tx, ty + 0.6, tz, tv.particle, 6, 4.8, 0.74, 3.8, 10);
+                  if (t.hp > 0) {
+                    damageEnemy3D(t, dmg, meta.color, f.id);
+                    applyEnemyAilment3D(t, meta.ailment, meta.ailmentChance ?? 25, tx, tz);
+                  }
+                  for (const en of sim.enemies) {
+                    if (en !== t && en.hp > 0 && Math.hypot(en.x - tx, en.z - tz) < 2.6) {
+                      damageEnemy3D(en, Math.round(dmg * 0.55), meta.color, f.id);
+                    }
+                  }
+                  sound.play(tv.sfx);
+                });
               }
-            } else if (meta.pokemonType === 'rock' || meta.pokemonType === 'ground' || meta.pokemonType === 'ice') {
-              spawnGroundPillar3D(t.x, t.y, t.z, meta.hex, 0.66, 3.2, 0.48);
-              spawnGroundDecalWave(t.x, t.y, t.z, tv.decal, 3.0, 0.38);
-              spawnPixelParticles(t.x, t.y + 0.6, t.z, tv.particle, 6, 4.8, 0.74, 4.2, 11);
-            } else {
-              spawnSkyMeteor3D(t.x, t.y, t.z, meta.hex, tv.frames, charged ? 3.0 : 2.4, 0.28);
-              spawnSpriteBurst(t.x, t.y + 1.3, t.z, vfxAtlas.explosionBurst, charged ? 3.0 : 2.3, 0.34, 0.45);
-              spawnGroundDecalWave(t.x, t.y, t.z, tv.decal, 3.1, 0.4);
-              spawnGlowFlash(t.x, t.y, t.z, meta.hex, 2.8, 0.3);
-              spawnPixelParticles(t.x, t.y + 0.6, t.z, tv.particle, 6, 4.8, 0.74, 3.8, 10);
-            }
-            damageEnemy3D(t, dmg, meta.color, f.id);
-            applyEnemyAilment3D(t, meta.ailment, meta.ailmentChance ?? 25, t.x, t.z);
+            };
+            if (i === 0) runSkyBeat();
+            else scheduleCombatBeat(i * 0.09, runSkyBeat);
           }
           sound.play(tv.sfx);
           return;
@@ -2650,23 +2847,26 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             const tx = t.x;
             const ty = t.y;
             const tz = t.z;
-            spawnSkyMeteor3D(tx, ty, tz, 0xff6b2b, vfxAtlas.fireball, 2.9, 0.26);
-            spawnAuraColumn3D(tx, ty, tz, 0xff5924, 1.45, 5.2, 0.54);
-            spawnShockwaveTorus3D(tx, ty, tz, 0xff922b, 3.5, 0.4);
-            spawnSpriteBurst(tx, ty + 1.3, tz, vfxAtlas.explosionBurst, 3.2, 0.36, 0.45);
-            spawnGroundDecalWave(tx, ty, tz, vfxAtlas.fireBlastDecal, 3.6, 0.46);
-            spawnHazardPool3D(tx, ty, tz, vfxAtlas.fireBlastDecal, 0xff5924, 3.1, 2.6, vfxAtlas.emberPuff);
-            spawnGlowFlash(tx, ty, tz, 0xff922b, 3.8, 0.42);
-            spawnPixelParticles(tx, ty + 0.6, tz, vfxAtlas.emberPuff, 11, 5.8, 0.84, 5.0, 9.0);
-            for (const en of sim.enemies) {
-              if (en.hp > 0 && Math.hypot(en.x - tx, en.z - tz) < 3.4) {
-                damageEnemy3D(en, en === t ? dmg : Math.round(dmg * 0.62), meta.color, f.id);
+            spawnSkyMeteor3D(tx, ty, tz, 0xff6b2b, vfxAtlas.fireball, 2.9, 0.25);
+            scheduleCombatBeat(0.24, () => {
+              spawnAuraColumn3D(tx, ty, tz, 0xff5924, 1.45, 5.2, 0.54);
+              spawnShockwaveTorus3D(tx, ty, tz, 0xff922b, 3.5, 0.4);
+              spawnSpriteBurst(tx, ty + 1.3, tz, vfxAtlas.explosionBurst, 3.2, 0.36, 0.45);
+              spawnGroundDecalWave(tx, ty, tz, vfxAtlas.fireBlastDecal, 3.6, 0.46);
+              spawnHazardPool3D(tx, ty, tz, vfxAtlas.fireBlastDecal, 0xff5924, 3.1, 2.6, vfxAtlas.emberPuff);
+              spawnGlowFlash(tx, ty, tz, 0xff922b, 3.8, 0.42);
+              spawnVfxLight3D(tx, ty, tz, 0xff6b2b, 3.4, 18, 0.38);
+              spawnPixelParticles(tx, ty + 0.6, tz, vfxAtlas.emberPuff, 11, 5.8, 0.84, 5.0, 9.0);
+              for (const en of sim.enemies) {
+                if (en.hp > 0 && Math.hypot(en.x - tx, en.z - tz) < 3.4) {
+                  damageEnemy3D(en, en === t ? dmg : Math.round(dmg * 0.62), meta.color, f.id);
+                }
               }
-            }
-            if (i > 0) sound.play('fireball');
+              sound.play('fireball');
+            });
           };
           if (i === 0) runFlame();
-          else scheduleCombatBeat(i * 0.095, runFlame);
+          else scheduleCombatBeat(i * 0.1, runFlame);
         }
         sound.play('fireball');
       } else if (skillId === 'dark_ruin' || skillId === 'psychic_nova') {
@@ -2801,20 +3001,23 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             const tx = t.x;
             const ty = t.y;
             const tz = t.z;
-            spawnSkyMeteor3D(tx, ty, tz, 0x748ffc, vfxAtlas.fireball, 3.0, 0.28);
-            spawnShockwaveTorus3D(tx, ty, tz, 0x748ffc, 3.8, 0.38);
-            spawnSpriteBurst(tx, ty + 1.4, tz, vfxAtlas.explosionBurst, 3.4, 0.38, 0.45);
-            spawnGroundDecalWave(tx, ty, tz, vfxAtlas.fireBlastDecal, 3.8, 0.46);
-            spawnHazardPool3D(tx, ty, tz, vfxAtlas.fireBlastDecal, 0x748ffc, 3.2, 2.4, vfxAtlas.emberPuff);
-            spawnGlowFlash(tx, ty, tz, 0x748ffc, 3.8, 0.38);
-            spawnPixelParticles(tx, ty + 1.2, tz, vfxAtlas.emberPuff, 10, 6.2, 0.9, 5.2, 11.5);
-            for (const en of sim.enemies) {
-              if (en.hp > 0 && Math.hypot(en.x - tx, en.z - tz) < 3.6) {
-                damageEnemy3D(en, en === t ? dmg : Math.round(dmg * 0.68), meta.color, f.id);
+            spawnSkyMeteor3D(tx, ty, tz, 0x748ffc, vfxAtlas.fireball, 3.0, 0.25);
+            scheduleCombatBeat(0.24, () => {
+              spawnShockwaveTorus3D(tx, ty, tz, 0x748ffc, 3.8, 0.38);
+              spawnSpriteBurst(tx, ty + 1.4, tz, vfxAtlas.explosionBurst, 3.4, 0.38, 0.45);
+              spawnGroundDecalWave(tx, ty, tz, vfxAtlas.fireBlastDecal, 3.8, 0.46);
+              spawnHazardPool3D(tx, ty, tz, vfxAtlas.fireBlastDecal, 0x748ffc, 3.2, 2.4, vfxAtlas.emberPuff);
+              spawnGlowFlash(tx, ty, tz, 0x748ffc, 3.8, 0.38);
+              spawnVfxLight3D(tx, ty, tz, 0x748ffc, 3.5, 19, 0.4);
+              spawnPixelParticles(tx, ty + 1.2, tz, vfxAtlas.emberPuff, 10, 6.2, 0.9, 5.2, 11.5);
+              for (const en of sim.enemies) {
+                if (en.hp > 0 && Math.hypot(en.x - tx, en.z - tz) < 3.6) {
+                  damageEnemy3D(en, en === t ? dmg : Math.round(dmg * 0.68), meta.color, f.id);
+                }
               }
-            }
-            if (prefsRef.current.screenShake) shakeRef.current = Math.max(shakeRef.current, 0.18);
-            if (i > 0) sound.play('fireball');
+              if (prefsRef.current.screenShake) shakeRef.current = Math.max(shakeRef.current, 0.18);
+              sound.play('fireball');
+            });
           };
           if (i === 0) runMeteor();
           else scheduleCombatBeat(i * 0.11, runMeteor);
@@ -3548,8 +3751,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         sound.play('levelup');
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.electricRingDecal, 5.6, 0.52);
         spawnAuraColumn3D(sim.px, sim.py, sim.pz, 0xffd43b, 1.85, 5.4, 0.62);
+        spawnOrbitBlades3D(sim.px, sim.py, sim.pz, 0xffd43b, 6, 2.1, 0.75);
         spawnVortex3D(sim.px, sim.py, sim.pz, 0xffd43b, 2.8, 4.2, 0.62, 1);
         spawnShockwaveTorus3D(sim.px, sim.py, sim.pz, 0xffd43b, 5.4, 0.46);
+        spawnVfxLight3D(sim.px, sim.py, sim.pz, 0xffd43b, 3.6, 20, 0.52);
         spawnGlowFlash(sim.px, sim.py, sim.pz, 0xffd43b, 4.6, 0.46);
         spawnPixelParticles(sim.px, sim.py + 0.8, sim.pz, vfxAtlas.starGlint, 12, 5.4, 0.88, 5.0, 6.0);
         showBanner('力量强化激活！6秒内全队攻击 +35%、技能充能加速！', 2600);
@@ -3566,8 +3771,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         sound.play('levelup');
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 6.8, 0.56);
         spawnAuraColumn3D(sim.px, sim.py, sim.pz, 0xda77f2, 2.2, 6.2, 0.72);
+        spawnOrbitBlades3D(sim.px, sim.py, sim.pz, 0xff6b9d, 6, 2.4, 0.8);
         spawnVortex3D(sim.px, sim.py, sim.pz, 0xff6b9d, 3.6, 5.0, 0.72, -1);
         spawnShockwaveTorus3D(sim.px, sim.py, sim.pz, 0xda77f2, 7.2, 0.52);
+        spawnVfxLight3D(sim.px, sim.py, sim.pz, 0xda77f2, 4.0, 22, 0.58);
         spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.starGlint, 16, 6.4, 0.9, 5.2, 8.0);
         for (const f of sim.followers) {
           if (f.fainted) continue;
@@ -3582,5 +3789,5 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
     };
 
-  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D };
+  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D };
 }

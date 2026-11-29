@@ -87,8 +87,11 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
   const isLob = beh === 'splash_bomb';
   const isDash = beh === 'dash_strike';
   const isDrain = beh === 'drain_siphon';
+  const isStatus = beh === 'status_control';
   const isNova = beh === 'nova_ring' || beh === 'orbit_guard' || beh === 'debuff_wave';
   const isMulti = beh === 'multi_hit_burst' || beh === 'fan_cone';
+  const isOrbitBuff = beh === 'team_atk_buff' || beh === 'ally_boost';
+  const isHeavyImpact = !isSelfSupport && !isStatus && (sk.rawPower >= 95 || isBeam || isSky);
 
   const vfxKind: 'damage' | 'buff_atk' | 'buff_def' | 'heal' =
     beh === 'team_heal'
@@ -148,7 +151,10 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
       </div>
 
       {/* Animated Mini GBA Battlefield Stage (re-mounts cleanly on playSeq!) */}
-      <div key={`${skillId}_${playSeq}`} className="skill-preview-arena">
+      <div
+        key={`${skillId}_${playSeq}`}
+        className={`skill-preview-arena${isHeavyImpact ? ' is-heavy-shake' : ''}`}
+      >
         {/* Soft Pixel Ground Pads */}
         <div className="skill-prev-pad is-left" />
         <div className="skill-prev-pad is-right" />
@@ -185,11 +191,20 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
 
         {/* Behavior-Specific Pixel VFX Choreography */}
         {isSelfSupport && (
-          <div
-            className={`skill-prev-self-aura ${
-              beh === 'team_def_screen' || beh === 'taunt_guard' ? 'is-dome' : 'is-column'
-            }`}
-          />
+          <>
+            <div
+              className={`skill-prev-self-aura ${
+                beh === 'team_def_screen' || beh === 'taunt_guard' ? 'is-dome' : 'is-column'
+              }`}
+            />
+            {isOrbitBuff && (
+              <div className="skill-prev-orbit-blades">
+                <span className="skill-prev-blade b1" />
+                <span className="skill-prev-blade b2" />
+                <span className="skill-prev-blade b3" />
+              </div>
+            )}
+          </>
         )}
 
         {isBeam && (
@@ -197,19 +212,34 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
             <div className="skill-prev-beam-core" />
             <div className="skill-prev-beam-ring r1" />
             <div className="skill-prev-beam-ring r2" />
+            <div className="skill-prev-beam-ring r3" />
           </div>
         )}
 
+        {isDash && <div className="skill-prev-slash" />}
+
         {isSky && (
-          <div className="skill-prev-sky-drop">
-            <PixelItemImg src={sk.sprite} size={28} />
-          </div>
+          <>
+            <div className="skill-prev-sky-pillar" />
+            <div className="skill-prev-sky-drop">
+              <PixelItemImg src={sk.sprite} size={28} />
+            </div>
+            <div className="skill-prev-sky-ring" />
+          </>
         )}
 
         {isLob && (
           <div className="skill-prev-lob">
             <PixelItemImg src={sk.sprite} size={22} />
           </div>
+        )}
+
+        {isStatus && (
+          <>
+            <div className="skill-prev-status-wave w1" />
+            <div className="skill-prev-status-wave w2" />
+            <div className="skill-prev-status-ring" />
+          </>
         )}
 
         {isNova && (
@@ -233,7 +263,7 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
           </>
         )}
 
-        {!isSelfSupport && !isBeam && !isSky && !isLob && !isDash && !isNova && !isMulti && (
+        {!isSelfSupport && !isBeam && !isSky && !isLob && !isDash && !isNova && !isMulti && !isStatus && (
           <div className="skill-prev-homing">
             <PixelItemImg src={sk.sprite} size={22} />
           </div>

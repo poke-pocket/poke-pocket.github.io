@@ -291,7 +291,8 @@ export interface Vfx3D {
     | 'crit_star_3d'
     | 'telegraph_ring_3d'
     | 'support_link_3d'
-    | 'ko_pop_3d';
+    | 'ko_pop_3d'
+    | 'orbit_blades_3d';
   life: number;
   maxLife: number;
   maxRadius?: number;
