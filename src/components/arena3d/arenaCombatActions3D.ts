@@ -225,6 +225,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
     const sharedSlashCoreGeo = new THREE.RingGeometry(0.95, 1.38, 14, 1, -0.85, 1.7);
     const sharedShockwaveTorusGeo = new THREE.TorusGeometry(1, 0.085, 8, 28);
     const sharedVortexRingGeo = new THREE.RingGeometry(0.68, 1.0, 18, 1, 0, Math.PI * 1.48);
+    const sharedMuzzleRingGeo = new THREE.RingGeometry(0.62, 1.0, 20);
     const BEAM_UP_VEC = new THREE.Vector3(0, 1, 0);
 
     const spawnBeam3D = (
@@ -739,6 +740,150 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           vz: (Math.random() - 0.5) * 2.2,
           colorHex: hex,
           mesh: sp,
+        });
+      }
+    };
+
+    /** Lingering 3D elemental aftermath ground pool (Toxic Sludge / Frost Sheet / Scorched Crater / Spore Field)! */
+    const spawnHazardPool3D = (
+      x: number,
+      y: number,
+      z: number,
+      decalTex: THREE.CanvasTexture,
+      hex: number,
+      radius = 3.2,
+      maxLife = 2.4,
+      particleTex?: THREE.CanvasTexture,
+    ) => {
+      const sim = simRef.current;
+      if (!sim || sim.vfxs.length > 180) return;
+      const mesh = new THREE.Mesh(
+        decalPlaneGeo,
+        new THREE.MeshBasicMaterial({
+          map: decalTex,
+          color: hex,
+          transparent: true,
+          opacity: 0.56,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.rotation.z = Math.random() * Math.PI * 2;
+      mesh.position.set(x, y + 0.11, z);
+      mesh.scale.setScalar(radius * 1.4);
+      scene.add(mesh);
+      sim.vfxs.push({
+        kind: 'hazard_pool_3d',
+        life: maxLife,
+        maxLife,
+        maxRadius: radius,
+        colorHex: hex,
+        particleTex,
+        tickAccum: 0.15,
+        mesh,
+      });
+    };
+
+    /** Oriented 3D anime muzzle energy focus ring popping in front of the caster on heavy beams & orbs! */
+    const spawnCastHalo3D = (
+      x: number,
+      y: number,
+      z: number,
+      dirX: number,
+      dirZ: number,
+      hex: number,
+      radius = 1.15,
+      maxLife = 0.28,
+    ) => {
+      const sim = simRef.current;
+      if (!sim || sim.vfxs.length > 180) return;
+      const len = Math.hypot(dirX, dirZ) || 1;
+      const nx = dirX / len;
+      const nz = dirZ / len;
+      const group = new THREE.Group();
+      const outer = new THREE.Mesh(
+        sharedMuzzleRingGeo,
+        new THREE.MeshBasicMaterial({
+          color: hex,
+          transparent: true,
+          opacity: 0.88,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      const inner = new THREE.Mesh(
+        sharedMuzzleRingGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.94,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      inner.scale.setScalar(0.68);
+      group.add(outer, inner);
+      group.position.set(x + nx * 0.85, y + 1.02, z + nz * 0.85);
+      group.lookAt(x + nx * 5, y + 1.02, z + nz * 5);
+      group.scale.setScalar(radius * 0.45);
+      scene.add(group);
+      sim.vfxs.push({
+        kind: 'cast_halo_3d',
+        life: maxLife,
+        maxLife,
+        maxRadius: radius,
+        colorHex: hex,
+        mesh: group,
+      });
+    };
+
+    /** 3 fading element-tinted pixel ghost clones trailing along a high-speed dash/rush strike! */
+    const spawnAfterimageTrail3D = (
+      f: ActiveFollower,
+      tx: number,
+      tz: number,
+      hex: number,
+      steps = 3,
+    ) => {
+      const sim = simRef.current;
+      if (!sim || !f.sprite || sim.vfxs.length > 180) return;
+      const srcMat = f.sprite.material as THREE.MeshBasicMaterial;
+      if (!srcMat?.map) return;
+      const dx = tx - f.x;
+      const dz = tz - f.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      const reach = Math.min(3.2, dist * 0.65);
+      const fScale = getPokemonWorldScale3D(f.species, f.stage, 1.0);
+      for (let k = 0; k < steps; k++) {
+        const frac = (k + 1) / (steps + 1);
+        const gx = f.x + (dx / dist) * reach * frac;
+        const gz = f.z + (dz / dist) * reach * frac;
+        const gy = getTerrainHeight3D(gx, gz);
+        const ghost = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: srcMat.map,
+            color: hex,
+            transparent: true,
+            opacity: 0.56 - k * 0.1,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        ghost.position.set(gx, gy + fScale * 0.48, gz);
+        ghost.scale.set(fScale * 0.94, fScale * 0.94, 1);
+        scene.add(ghost);
+        const life = 0.22 + k * 0.06;
+        sim.vfxs.push({
+          kind: 'afterimage_3d',
+          life,
+          maxLife: life,
+          baseScale: fScale * 0.94,
+          colorHex: hex,
+          mesh: ghost,
         });
       }
     };
@@ -1537,6 +1682,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         f.casts += 1;
         f.castAnim = 0.28;
         spawnGroundDecalWave(center.x, center.y, center.z, vfxAtlas.healCircleDecal, 6.4, 0.52);
+        spawnHazardPool3D(center.x, center.y, center.z, vfxAtlas.healCircleDecal, 0xc0eb75, 4.4, 2.6, vfxAtlas.sleepZzz);
         spawnGlowFlash(center.x, center.y, center.z, 0xc0eb75, 4.8, 0.42);
         spawnPixelParticles(center.x, center.y + 0.8, center.z, vfxAtlas.sleepZzz, 8, 2.8, 0.82, 3.6, 2.5);
         spawnPixelParticles(center.x, center.y + 0.8, center.z, vfxAtlas.leafPetal, 6, 4.2, 0.68, 2.8, 5.0);
@@ -2007,6 +2153,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         if (beh === 'dash_strike') {
           const t = targets[0];
           const distT = Math.hypot(t.x - f.x, t.z - f.z);
+          spawnAfterimageTrail3D(f, t.x, t.z, meta.hex, 3);
           if (distT < 4.8) {
             const slashYaw = Math.atan2(t.x - f.x, t.z - f.z);
             spawnSlashArc3D(t.x, t.y, t.z, slashYaw, meta.hex, 1.95, 0.28, 1, 0.22);
@@ -2082,6 +2229,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           const sc = (isBeam ? 2.2 : isBomb ? 1.8 : 1.48) * (charged ? 1.24 : 1.0);
           if (isBeam) {
             const beamLen = Math.max(8, Math.min(20, d3 + 4.5));
+            spawnCastHalo3D(f.x, f.y, f.z, dx, dz, meta.hex, charged ? 1.4 : 1.12, 0.3);
             spawnBeam3D(
               f.x,
               f.y + 1.05,
@@ -2174,6 +2322,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       } else if (skillId === 'earthquake') {
         const rad = (6.0 + f.level * 0.9) * (tac.castMode === 'charged' ? 1.25 : 1.0);
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.fireBlastDecal, rad, 0.52);
+        spawnHazardPool3D(f.x, f.y, f.z, vfxAtlas.fireBlastDecal, 0xb07d3b, rad * 0.78, 2.3, vfxAtlas.koPuff);
         spawnShockwaveTorus3D(f.x, f.y, f.z, meta.hex, rad, 0.48);
         spawnShockwaveTorus3D(f.x, f.y + 0.25, f.z, 0xf59f00, rad * 0.68, 0.36);
         const pillarCount = 5;
@@ -2205,6 +2354,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           spawnShockwaveTorus3D(t.x, t.y, t.z, 0xff922b, 3.5, 0.4);
           spawnSpriteBurst(t.x, t.y + 1.3, t.z, vfxAtlas.explosionBurst, 3.2, 0.36, 0.45);
           spawnGroundDecalWave(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 3.6, 0.46);
+          spawnHazardPool3D(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 0xff5924, 3.1, 2.6, vfxAtlas.emberPuff);
           spawnGlowFlash(t.x, t.y, t.z, 0xff922b, 3.8, 0.42);
           spawnPixelParticles(t.x, t.y + 0.6, t.z, vfxAtlas.emberPuff, 11, 5.8, 0.84, 5.0, 9.0);
           for (const en of sim.enemies) {
@@ -2282,6 +2432,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       } else if (skillId === 'blizzard') {
         const rad = (6.2 + f.level * 0.85) * (tac.castMode === 'charged' ? 1.25 : 1.0);
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.iceFrostDecal, rad, 0.54);
+        spawnHazardPool3D(f.x, f.y, f.z, vfxAtlas.iceFrostDecal, 0x99e9f2, rad * 0.82, 2.8, vfxAtlas.iceShard);
         spawnVortex3D(f.x, f.y, f.z, 0x99e9f2, rad * 0.72, 3.8, 0.62, 1);
         spawnShockwaveTorus3D(f.x, f.y, f.z, 0x74c0fc, rad, 0.44);
         spawnGlowFlash(f.x, f.y, f.z, 0x99e9f2, rad * 0.72, 0.42);
@@ -2345,6 +2496,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           spawnShockwaveTorus3D(t.x, t.y, t.z, 0x748ffc, 3.8, 0.38);
           spawnSpriteBurst(t.x, t.y + 1.4, t.z, vfxAtlas.explosionBurst, 3.4, 0.38, 0.45);
           spawnGroundDecalWave(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 3.8, 0.46);
+          spawnHazardPool3D(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 0x748ffc, 3.2, 2.4, vfxAtlas.emberPuff);
           spawnGlowFlash(t.x, t.y, t.z, 0x748ffc, 3.8, 0.38);
           spawnPixelParticles(t.x, t.y + 1.2, t.z, vfxAtlas.emberPuff, 10, 6.2, 0.9, 5.2, 11.5);
           for (const en of sim.enemies) {
@@ -2376,6 +2528,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         sound.play('hit');
       } else if (skillId === 'volt_tackle') {
         const count = Math.min(targets.length, 2 + Math.min(4, f.level));
+        if (targets[0]) spawnAfterimageTrail3D(f, targets[0].x, targets[0].z, 0xffe066, 3);
         for (let i = 0; i < count; i++) {
           const t = targets[i];
           spawnLightningBolt3D(t.x, t.y, t.z, 0xffec99);
@@ -2400,6 +2553,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const t = targets[0];
         const hitDmg = Math.round(dmg * 0.42);
         const ccYaw = Math.atan2(t.x - f.x, t.z - f.z);
+        spawnAfterimageTrail3D(f, t.x, t.z, 0xff6b6b, 3);
         spawnSlashArc3D(t.x, t.y, t.z, ccYaw, 0xff6b6b, 2.2, 0.32, 1, 0.24);
         spawnSlashArc3D(t.x, t.y + 0.25, t.z, ccYaw, 0xffa94d, 2.0, -0.32, -1, 0.26);
         for (let h = 0; h < 3; h++) {
@@ -2530,6 +2684,16 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           const d3 = Math.hypot(dx, dy, dz) || 1;
           if (isVolumetricBeamSkill) {
             const beamLen = Math.max(9, Math.min(22, d3 + 5.0));
+            spawnCastHalo3D(
+              f.x,
+              f.y,
+              f.z,
+              dx,
+              dz,
+              meta.hex,
+              skillId === 'hyper_beam' || skillId === 'solar_beam' ? 1.5 : 1.15,
+              0.32,
+            );
             spawnBeam3D(
               f.x,
               f.y + 1.05,
@@ -2541,6 +2705,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
               skillId === 'hyper_beam' || skillId === 'solar_beam' ? 0.48 : 0.34,
               skillId === 'hyper_beam' ? 0.42 : 0.34,
             );
+          } else if (skillId === 'aura_sphere' || skillId === 'dragon_pulse') {
+            spawnCastHalo3D(f.x, f.y, f.z, dx, dz, meta.hex, 1.05, 0.26);
+          } else if (skillId === 'brave_bird' && i === 0) {
+            spawnAfterimageTrail3D(f, t.x, t.z, 0x66d9e8, 3);
           }
           const isSludgeLob = skillId === 'sludge_bomb';
           const isHomingHandcrafted =
@@ -3073,5 +3241,5 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
     };
 
-  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D };
+  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D };
 }

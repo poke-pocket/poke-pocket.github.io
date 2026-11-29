@@ -665,6 +665,428 @@
   gap: 5px;
 }
 
+/* ===== Live Interactive Skill Animation Preview Stage inside SkillDetailModal ===== */
+.skill-preview-stage {
+  background: #fffdf4;
+  border: 2px solid #161420;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.skill-preview-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 7px;
+  background: #1c1f2e;
+  border-bottom: 1.5px solid #161420;
+}
+
+.skill-preview-label {
+  font-size: 9px;
+  font-weight: 800;
+  color: #ffe066;
+}
+
+.skill-preview-replay {
+  padding: 1px 6px;
+  font-size: 9px;
+  font-weight: 800;
+  background: #ffe066;
+  color: #161420;
+  border: 1.5px solid #161420;
+  cursor: pointer;
+}
+
+.skill-preview-replay:hover {
+  background: #ffffff;
+}
+
+.skill-preview-arena {
+  position: relative;
+  height: 82px;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, #b6e3ff 0%, #dcf4ff 48%, #a3df7c 48%, #77c655 100%);
+}
+
+.skill-prev-pad {
+  position: absolute;
+  bottom: 9px;
+  width: 62px;
+  height: 15px;
+  border-radius: 50%;
+  background: rgba(22, 20, 32, 0.22);
+  border: 1.5px solid rgba(22, 20, 32, 0.25);
+}
+
+.skill-prev-pad.is-left {
+  left: 34px;
+}
+
+.skill-prev-pad.is-right {
+  right: 36px;
+}
+
+.skill-prev-actor {
+  position: absolute;
+  bottom: 12px;
+  z-index: 3;
+}
+
+.skill-prev-actor.is-caster {
+  left: 42px;
+}
+
+.skill-prev-actor.is-target {
+  right: 44px;
+}
+
+.skill-prev-actor.anim-cast {
+  animation: prevCastLunge 0.72s ease-out forwards;
+}
+
+.skill-prev-actor.anim-dash {
+  animation: prevDashRush 0.85s ease-in-out forwards;
+}
+
+.skill-prev-actor.anim-buff {
+  animation: prevBuffHop 0.82s ease-out forwards;
+}
+
+.skill-prev-actor.anim-hit {
+  animation: prevTargetHit 0.55s ease-out 0.36s forwards;
+}
+
+.skill-prev-afterimage {
+  position: absolute;
+  bottom: 12px;
+  left: 42px;
+  z-index: 2;
+  opacity: 0;
+  filter: drop-shadow(0 0 4px var(--sk-color)) saturate(1.8);
+}
+
+.skill-prev-afterimage.is-a1 {
+  animation: prevAfterimage1 0.65s ease-out 0.08s forwards;
+}
+
+.skill-prev-afterimage.is-a2 {
+  animation: prevAfterimage2 0.65s ease-out 0.14s forwards;
+}
+
+/* Volumetric Beam Preview */
+.skill-prev-beam {
+  position: absolute;
+  left: 78px;
+  right: 68px;
+  top: 38px;
+  height: 14px;
+  z-index: 4;
+  background: var(--sk-color);
+  border-top: 2px solid #161420;
+  border-bottom: 2px solid #161420;
+  transform-origin: left center;
+  opacity: 0;
+  animation: prevBeamFire 0.72s ease-out 0.12s forwards;
+}
+
+.skill-prev-beam-core {
+  position: absolute;
+  inset: 3px 0;
+  background: #ffffff;
+}
+
+.skill-prev-beam-ring {
+  position: absolute;
+  top: -6px;
+  width: 6px;
+  height: 24px;
+  background: #ffffff;
+  border: 1.5px solid var(--sk-color);
+}
+
+.skill-prev-beam-ring.r1 { left: 22%; }
+.skill-prev-beam-ring.r2 { left: 62%; }
+
+/* Sky Strike Drop */
+.skill-prev-sky-drop {
+  position: absolute;
+  right: 52px;
+  top: -28px;
+  z-index: 5;
+  opacity: 0;
+  animation: prevSkyDrop 0.44s steps(6) 0.14s forwards;
+}
+
+/* Parabolic Lob Bomb */
+.skill-prev-lob {
+  position: absolute;
+  left: 68px;
+  bottom: 34px;
+  z-index: 5;
+  opacity: 0;
+  animation: prevLobArc 0.48s linear 0.1s forwards;
+}
+
+/* Nova Shockwaves */
+.skill-prev-nova {
+  position: absolute;
+  left: 64px;
+  bottom: 18px;
+  width: 22px;
+  height: 12px;
+  border-radius: 50%;
+  border: 3px solid var(--sk-color);
+  box-shadow: 0 0 0 1.5px #161420;
+  z-index: 4;
+  opacity: 0;
+}
+
+.skill-prev-nova.n1 {
+  animation: prevNovaExpand 0.68s ease-out 0.14s forwards;
+}
+
+.skill-prev-nova.n2 {
+  border-color: #ffffff;
+  animation: prevNovaExpand 0.62s ease-out 0.24s forwards;
+}
+
+/* Multi-Hit / Fan Volley */
+.skill-prev-shot {
+  position: absolute;
+  left: 68px;
+  bottom: 32px;
+  z-index: 5;
+  opacity: 0;
+}
+
+.skill-prev-shot.s1 { animation: prevFlyShot 0.34s linear 0.08s forwards; }
+.skill-prev-shot.s2 { animation: prevFlyShotHigh 0.34s linear 0.16s forwards; }
+.skill-prev-shot.s3 { animation: prevFlyShotLow 0.34s linear 0.24s forwards; }
+
+/* Homing Curve Orb */
+.skill-prev-homing {
+  position: absolute;
+  left: 68px;
+  bottom: 32px;
+  z-index: 5;
+  opacity: 0;
+  animation: prevHomingCurve 0.42s ease-in-out 0.1s forwards;
+}
+
+/* Curved Return Drain Orbs */
+.skill-prev-drain-orb {
+  position: absolute;
+  right: 58px;
+  bottom: 30px;
+  width: 9px;
+  height: 9px;
+  background: #69db7c;
+  border: 1.5px solid #161420;
+  box-shadow: 0 0 4px #69db7c;
+  z-index: 6;
+  opacity: 0;
+}
+
+.skill-prev-drain-orb.d1 { animation: prevDrainBack 0.56s ease-in-out 0.44s forwards; }
+.skill-prev-drain-orb.d2 { animation: prevDrainBack 0.56s ease-in-out 0.52s forwards; }
+.skill-prev-drain-orb.d3 { animation: prevDrainBack 0.56s ease-in-out 0.6s forwards; }
+
+/* Self Buff Aura Column / Shield Dome */
+.skill-prev-self-aura {
+  position: absolute;
+  left: 34px;
+  bottom: 10px;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.skill-prev-self-aura.is-column {
+  width: 60px;
+  height: 66px;
+  background: linear-gradient(180deg, transparent 0%, var(--sk-color) 100%);
+  border-left: 2px solid #ffffff;
+  border-right: 2px solid #ffffff;
+  animation: prevAuraColumn 0.85s ease-out 0.12s forwards;
+}
+
+.skill-prev-self-aura.is-dome {
+  width: 64px;
+  height: 54px;
+  border-radius: 50% 50% 6px 6px;
+  background: color-mix(in srgb, var(--sk-color) 32%, transparent);
+  border: 2.5px solid var(--sk-color);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.7);
+  animation: prevDomeShield 0.9s ease-out 0.12s forwards;
+}
+
+/* Embedded 18-Type Impact Burst positioning inside Mini Preview */
+.skill-prev-vfx-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.skill-prev-vfx-wrap .skill-vfx-travel {
+  display: none;
+}
+
+.skill-prev-vfx-wrap.on-right .skill-vfx-layer.on-enemy {
+  top: 12px;
+  right: 34px;
+  width: 58px;
+  height: 58px;
+  opacity: 0;
+  animation-delay: 0.34s;
+}
+
+.skill-prev-vfx-wrap.on-left .skill-vfx-layer.on-player {
+  bottom: 10px;
+  left: 36px;
+  width: 58px;
+  height: 58px;
+  opacity: 0;
+  animation-delay: 0.2s;
+}
+
+.skill-prev-pop {
+  position: absolute;
+  top: 6px;
+  z-index: 8;
+  padding: 1.5px 5px;
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  font-weight: 800;
+  background: #1c1f2e;
+  color: #ffe066;
+  border: 1.5px solid #ffffff;
+  opacity: 0;
+  animation: prevPopUp 0.78s ease-out 0.42s forwards;
+}
+
+.skill-prev-pop.on-right { right: 26px; }
+.skill-prev-pop.on-left { left: 28px; color: #8ce99a; }
+
+@keyframes prevCastLunge {
+  0% { transform: translate(0, 0) scale(1, 1); }
+  25% { transform: translate(-4px, 0) scale(1.1, 0.9); }
+  45% { transform: translate(16px, -6px) scale(0.95, 1.08); }
+  100% { transform: translate(0, 0) scale(1, 1); }
+}
+
+@keyframes prevDashRush {
+  0% { transform: translate(0, 0); }
+  35% { transform: translate(178px, -4px) scale(1.14, 0.9); }
+  55% { transform: translate(162px, 0) scale(0.92, 1.08); }
+  100% { transform: translate(0, 0); }
+}
+
+@keyframes prevAfterimage1 {
+  0% { opacity: 0; transform: translateX(0); }
+  35% { opacity: 0.6; transform: translateX(65px); }
+  100% { opacity: 0; transform: translateX(85px); }
+}
+
+@keyframes prevAfterimage2 {
+  0% { opacity: 0; transform: translateX(0); }
+  35% { opacity: 0.52; transform: translateX(125px); }
+  100% { opacity: 0; transform: translateX(145px); }
+}
+
+@keyframes prevBuffHop {
+  0% { transform: translateY(0) scale(1, 1); }
+  30% { transform: translateY(-10px) scale(0.94, 1.12); }
+  65% { transform: translateY(-2px) scale(1.08, 0.94); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+
+@keyframes prevTargetHit {
+  0% { transform: translate(0, 0) scale(1, 1); filter: none; }
+  22% { transform: translate(10px, -3px) scale(1.15, 0.86) rotate(8deg); filter: brightness(1.6) saturate(1.8); }
+  55% { transform: translate(6px, 0) scale(0.96, 1.04) rotate(3deg); filter: none; }
+  100% { transform: translate(0, 0) scale(1, 1); filter: none; }
+}
+
+@keyframes prevBeamFire {
+  0% { opacity: 0; transform: scaleX(0.05) scaleY(0.5); }
+  22% { opacity: 1; transform: scaleX(1) scaleY(1.18); }
+  75% { opacity: 0.95; transform: scaleX(1) scaleY(0.9); }
+  100% { opacity: 0; transform: scaleX(1) scaleY(0.2); }
+}
+
+@keyframes prevSkyDrop {
+  0% { opacity: 0; transform: translateY(0) scale(0.8); }
+  25% { opacity: 1; transform: translateY(28px) scale(1.05); }
+  85% { opacity: 1; transform: translateY(62px) scale(1.25); }
+  100% { opacity: 0; transform: translateY(68px) scale(1.4); }
+}
+
+@keyframes prevLobArc {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0deg); }
+  25% { opacity: 1; transform: translate(64px, -28px) rotate(90deg); }
+  50% { opacity: 1; transform: translate(128px, -36px) rotate(180deg); }
+  75% { opacity: 1; transform: translate(188px, -18px) rotate(270deg); }
+  100% { opacity: 0; transform: translate(236px, 6px) rotate(360deg); }
+}
+
+@keyframes prevNovaExpand {
+  0% { opacity: 0.95; transform: scale(0.5); }
+  70% { opacity: 0.85; transform: scale(11.5, 4.2); }
+  100% { opacity: 0; transform: scale(15, 5.2); }
+}
+
+@keyframes prevFlyShot {
+  0% { opacity: 1; transform: translate(0, 0); }
+  100% { opacity: 0; transform: translate(238px, 2px); }
+}
+
+@keyframes prevFlyShotHigh {
+  0% { opacity: 1; transform: translate(0, -6px); }
+  100% { opacity: 0; transform: translate(238px, -10px); }
+}
+
+@keyframes prevFlyShotLow {
+  0% { opacity: 1; transform: translate(0, 6px); }
+  100% { opacity: 0; transform: translate(238px, 10px); }
+}
+
+@keyframes prevHomingCurve {
+  0% { opacity: 1; transform: translate(0, 0) scale(0.9); }
+  40% { opacity: 1; transform: translate(105px, -18px) scale(1.1); }
+  80% { opacity: 1; transform: translate(205px, 6px) scale(1.08); }
+  100% { opacity: 0; transform: translate(240px, 0) scale(0.8); }
+}
+
+@keyframes prevDrainBack {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.6); }
+  25% { opacity: 1; transform: translate(-75px, -24px) scale(1.15); }
+  75% { opacity: 1; transform: translate(-185px, -12px) scale(1.0); }
+  100% { opacity: 0; transform: translate(-236px, 4px) scale(0.5); }
+}
+
+@keyframes prevAuraColumn {
+  0% { opacity: 0; transform: scaleY(0.15); transform-origin: bottom center; }
+  30% { opacity: 0.85; transform: scaleY(1.05); transform-origin: bottom center; }
+  100% { opacity: 0; transform: scaleY(1.18) scaleX(1.2); transform-origin: bottom center; }
+}
+
+@keyframes prevDomeShield {
+  0% { opacity: 0; transform: scale(0.4); }
+  30% { opacity: 0.95; transform: scale(1.05); }
+  75% { opacity: 0.85; transform: scale(1.0); }
+  100% { opacity: 0; transform: scale(1.12); }
+}
+
+@keyframes prevPopUp {
+  0% { opacity: 0; transform: translateY(8px); }
+  25% { opacity: 1; transform: translateY(0); }
+  80% { opacity: 1; transform: translateY(-4px); }
+  100% { opacity: 0; transform: translateY(-10px); }
+}
+
 .dex-section-bar {
   padding: 2px 6px;
   font-size: 10px;

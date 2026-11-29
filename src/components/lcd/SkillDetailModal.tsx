@@ -14,6 +14,7 @@ import {
 import type { PokemonElement, SpeciesId } from '../../types/pet';
 import { sound } from '../../utils/sound';
 import { PixelGrid, PixelItemImg, PixelPetSprite } from '../PixelSprite';
+import { SkillAnimPreviewStage } from './SkillAnimPreviewStage';
 
 export interface SkillDetailPetContext {
   name: string;
@@ -281,6 +282,9 @@ export const SkillDetailModal: React.FC<SkillDetailModalProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Live Interactive Pixel-Art Skill Animation Preview Stage */}
+          <SkillAnimPreviewStage skillId={skillId} casterSpecies={petContext?.species} />
 
           {/* Core 4-Metric Combat Grid */}
           <div className="skill-detail-metrics">

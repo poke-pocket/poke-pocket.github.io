@@ -17,7 +17,7 @@ import { isDevCheatActive } from '../../utils/devMode';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnLightningBolt3D, spawnPixelParticles, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSpriteBurst, spawnVortex3D, tacticsRef, vfxAtlas } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnLightningBolt3D, spawnPixelParticles, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSpriteBurst, spawnVortex3D, tacticsRef, vfxAtlas } = rawCtx as ArenaSharedCtx;
           // Unified Trainer damage helper (fair 0.62s i-frames + Focus Sash / Story Respawn / Defeat!)
           const damageTrainer3D = (rawDmg: number, shakeAmp = 0.24): boolean => {
             if (sim.invuln > 0 || endedRef.current) return false;
@@ -1022,6 +1022,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               f.tauntRing.position.set(f.x, f.y + 0.08, f.z);
               (f.tauntRing.material as THREE.MeshBasicMaterial).opacity = f.tauntCd > 4.1 ? 0.82 : 0.44;
             }
+            // Live protective shield sparkles while follower has active shieldTimer (Iron Defense / Protect / Aqua Ring / Reflect!)
+            if ((f.shieldTimer ?? 0) > 0 && Math.random() < dt * 2.4) {
+              spawnPixelParticles(f.x, f.y + 0.72, f.z, vfxAtlas.starGlint, 1, 1.35, 0.44, 1.8, 2.2);
+            }
 
             const hasLeaf = f.skills.includes('razor_leaf');
             if (hasLeaf) {
@@ -1050,6 +1054,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 blade.position.set(bx, getTerrainHeight3D(bx, bz) + 0.95, bz);
                 (blade.material as THREE.SpriteMaterial).map = leafFrame;
                 (blade.material as THREE.SpriteMaterial).rotation = -a;
+                if (b === 0 && Math.random() < dt * 3.8) {
+                  spawnPixelParticles(bx, blade.position.y - 0.15, bz, vfxAtlas.leafPetal, 1, 0.9, 0.42, 0.8, 2.4);
+                }
                 for (const en of sim.enemies) {
                   if (en.hp > 0 && en.hitFlash <= 0 && Math.hypot(en.x - bx, en.z - bz) < en.radius + 0.78) {
                     damageEnemy3D(
@@ -1210,6 +1217,22 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                         ? vfxAtlas.iceFrostDecal
                         : vfxAtlas.fireBlastDecal;
                 spawnGroundDecalWave(p.x, gyP, p.z, lobDecal, p.splashRadius, 0.36);
+                spawnHazardPool3D?.(
+                  p.x,
+                  gyP,
+                  p.z,
+                  lobDecal,
+                  p.colorHex,
+                  p.splashRadius * 0.92,
+                  2.4,
+                  ptLob === 'poison' || ptLob === 'ghost' || ptLob === 'dark'
+                    ? vfxAtlas.shadowWisp
+                    : ptLob === 'ice'
+                      ? vfxAtlas.iceShard
+                      : ptLob === 'water'
+                        ? vfxAtlas.waterDrop
+                        : vfxAtlas.emberPuff,
+                );
                 spawnSpriteBurst(p.x, gyP + 0.9, p.z, vfxAtlas.explosionBurst, 2.2, 0.28, 0.4);
                 spawnGlowFlash(p.x, gyP, p.z, p.colorHex, p.splashRadius * 0.85, 0.26);
                 for (const en of sim.enemies) {
@@ -2339,6 +2362,48 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 if (v.life <= dt * 1.2 && liveOwner) {
                   spawnPixelParticles(liveOwner.x, liveOwner.y + 0.7, liveOwner.z, vfxAtlas.healPlus, 1, 1.4, 0.46, 2.6, 3.8);
                 }
+              } else if (v.kind === 'hazard_pool_3d') {
+                // Pulsing lingering elemental aftermath pool + periodic rising ambient motes!
+                const pulse = 0.94 + Math.sin(prog * 14) * 0.06;
+                const scPool = (v.maxRadius ?? 3.2) * 1.4 * pulse;
+                v.mesh.scale.setScalar(scPool);
+                const fadeIn = Math.min(1, prog * 8);
+                const fadeOut = Math.min(1, ratio * 2.8);
+                ((v.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity =
+                  0.46 * fadeIn * fadeOut * vfxAlphaPref;
+                if (v.particleTex) {
+                  v.tickAccum = (v.tickAccum ?? 0.28) - dt;
+                  if (v.tickAccum <= 0) {
+                    v.tickAccum = 0.34;
+                    const rr = (v.maxRadius ?? 3.0) * 0.62 * Math.sqrt(Math.random());
+                    const aa = Math.random() * Math.PI * 2;
+                    spawnPixelParticles(
+                      v.mesh.position.x + Math.cos(aa) * rr,
+                      v.mesh.position.y + 0.15,
+                      v.mesh.position.z + Math.sin(aa) * rr,
+                      v.particleTex,
+                      1,
+                      0.7,
+                      0.52,
+                      2.0,
+                      2.2,
+                    );
+                  }
+                }
+              } else if (v.kind === 'cast_halo_3d') {
+                // Snappy muzzle focus halo expanding & flashing in front of heavy beams/orbs!
+                const ease = 1 - Math.pow(1 - prog, 2.5);
+                v.mesh.scale.setScalar((v.maxRadius ?? 1.15) * (0.45 + ease * 0.95));
+                v.mesh.children.forEach((child, ci) => {
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  mat.opacity = (ci === 0 ? 0.85 : 0.95) * Math.pow(ratio, 1.2) * vfxAlphaPref * flashSafetyMul;
+                });
+              } else if (v.kind === 'afterimage_3d') {
+                // Fading element-tinted pixel speed ghost trail!
+                const sp = v.mesh as THREE.Sprite;
+                const s = (v.baseScale ?? 1.6) * (0.94 + prog * 0.14);
+                sp.scale.set(s, s, 1);
+                (sp.material as THREE.SpriteMaterial).opacity = 0.56 * Math.pow(ratio, 1.35) * vfxAlphaPref;
               } else if (v.kind === 'lightning') {
                 const sp = v.mesh as THREE.Sprite;
                 if (v.frames && v.frames.length > 0) {

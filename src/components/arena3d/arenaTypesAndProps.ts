@@ -282,7 +282,10 @@ export interface Vfx3D {
     | 'chain_arc_3d'
     | 'vortex_3d'
     | 'shockwave_3d'
-    | 'drain_orb';
+    | 'drain_orb'
+    | 'hazard_pool_3d'
+    | 'cast_halo_3d'
+    | 'afterimage_3d';
   life: number;
   maxLife: number;
   maxRadius?: number;
@@ -290,6 +293,8 @@ export interface Vfx3D {
   spinSign?: number;
   followOwnerId?: string;
   arcHeight?: number;
+  particleTex?: THREE.CanvasTexture;
+  tickAccum?: number;
   vx?: number;
   vy?: number;
   vz?: number;
