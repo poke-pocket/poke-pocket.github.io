@@ -30,6 +30,7 @@ import { clearTownLayoutCache, hashCitySeed } from '../utils/townStreetGen';
 import { buildInterTownRoadNetwork3D, buildProceduralTown3D, clearNightReactiveHooks, resolveTownWallCollisions, setGlobalNightLampGlow3D, type ProceduralTownInstance } from '../utils/townBuilder3D';
 import { createRenderedTerrainSampler, setRenderedTerrainSampler } from '../world3d/renderedTerrain3D';
 import { setRoadTerrainGrid } from '../world3d/roadKitSurface';
+import { urbanGroundWeight } from '../world3d/urbanGround3D';
 import { createWeatherFloraMaterial3D, syncGlobalFloraWeather3D } from '../world3d/weatherFloraMaterial3D';
 import { buildFallbackWeather, buildWeatherInfo, fetchLiveWeatherAt, getWeatherAtmosphereProfile, resolveGeoSeason, type GeoSeasonInfo, type LiveWeatherInfo, type WeatherIntensity, type WeatherKind } from '../utils/weatherSystem';
 import { BILLBOARD_PITCH_TILT, MAX_CAM_PITCH, MAX_FOLLOWERS, SHARED_ENTITY_SHADOW_MAT, UNIT_SHADOW_GEO, UPRIGHT_QUAD_GEO, createSafeZone3DMesh, type ActiveCapture3D, type ActiveFollower, type ArenaScreenPhase, type Enemy3D, type FloatingTag2D, type FollowerReportRow, type LevelChoice, type Loot3D, type MonsterQuality, type Projectile3D, type RunResultSummary, type Survivors3DArenaProps, type Vfx3D } from './arena3d/arenaTypesAndProps';
@@ -1888,15 +1889,30 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const container = containerRef.current;
     if (!canvas || !container) return;
 
+    let disposed = false;
     const pal = BIOME_PALETTES[selectedBiome];
     const tex = getBiomeTextures(selectedBiome);
 
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: false,
-      alpha: false,
-      powerPreference: 'high-performance',
-    });
+    // Reuse a single WebGLRenderer per live <canvas> across phase switches & Vite HMR Fast Refresh
+    // so GLSL shader programs & WebGL2 contexts NEVER pile up across hot-reloads; if the canvas
+    // actually detaches from DOM on unmount, we immediately dispose + forceContextLoss!
+    const gWin = globalThis as unknown as {
+      __POKE_POCKET_CANVAS_RENDERERS__?: WeakMap<HTMLCanvasElement, THREE.WebGLRenderer>;
+    };
+    if (!gWin.__POKE_POCKET_CANVAS_RENDERERS__) {
+      gWin.__POKE_POCKET_CANVAS_RENDERERS__ = new WeakMap<HTMLCanvasElement, THREE.WebGLRenderer>();
+    }
+    const rendererRegistry = gWin.__POKE_POCKET_CANVAS_RENDERERS__;
+    let renderer = rendererRegistry.get(canvas);
+    if (!renderer || renderer.getContext().isContextLost()) {
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: false,
+        alpha: false,
+        powerPreference: 'high-performance',
+      });
+      rendererRegistry.set(canvas, renderer);
+    }
     const initW = Math.max(1, container.clientWidth || window.innerWidth);
     const initH = Math.max(1, container.clientHeight || window.innerHeight);
     // Pixel-art (NearestFilter, antialias: false) looks razor-sharp at <=1.5x DPR while slashing Retina GPU fill-rate by ~44%!
@@ -1924,7 +1940,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     camera.position.set(0, 4.8, 10.5);
 
     const onResize = () => {
-      if (!container) return;
+      if (disposed || !container) return;
       const w = container.clientWidth;
       const h = container.clientHeight;
       if(w<=0||h<=0)return;
@@ -2130,7 +2146,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const activeTownIdRef = { current: null as string | null };
     const persistState = { lastAt: 0 };
     const isInsideAnyTownPlaza = (wx: number, wz: number, pad = 2.5) =>
-      proceduralTowns.some((t) => Math.hypot(wx - t.centerX, wz - t.centerZ) < t.safeRadius + pad);
+      proceduralTowns.some((t) => Math.hypot(wx - t.centerX, wz - t.centerZ) < t.safeRadius + pad) ||
+      urbanGroundWeight([...getUrbanRegions3D()], wx, wz) > 0.2;
 
     // 2B-Nav. 3D Golden Breadcrumb Trail & Destination Beacon for 1-Click A* Auto-Pathfinding!
     const autoNavTrailGroup = new THREE.Group();
@@ -2516,8 +2533,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       anchorZ: startPz,
       createSpriteEntity,
       phase,
+      proceduralTowns,
       regionMeta,
       scene,
+      selectedBiome,
     });
     playerSprite.position.set(startPx, startPy - 0.04, startPz);
     playerShadow.position.set(startPx, startPy + 0.06, startPz);
@@ -2603,6 +2622,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     };
     syncFollowersView();
     updateWorldAround(startPx, startPz);
+    syncUrbanAt(startPx, startPz, true);
+    for (const town of proceduralTowns) {
+      town.updateRoadKit?.(startPx, startPz, 16, 32);
+    }
     const unregisterRenderedTerrain=setRenderedTerrainSampler(createRenderedTerrainSampler(terrainPosAttr,terrainMesh));
     geoHighwayStreamer?.updateAround(startPx, startPz, true);
 
@@ -2613,6 +2636,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       : true;
     let rebuiltCoastClippedTown = hadLocalDemAtBuild;
     const unsubGeoDem = subscribeGeoDemLoaded(() => {
+      if (disposed) return;
       const needsCoastRebuild=Boolean(
         !rebuiltCoastClippedTown &&
         activeGeoNow &&
@@ -2666,6 +2690,11 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             }
             if (escaped) break;
           }
+        }
+        const warmX = curSimNow?.px ?? 0;
+        const warmZ = curSimNow?.pz ?? 0;
+        for (const town of proceduralTowns) {
+          town.updateRoadKit?.(warmX, warmZ, 24);
         }
       } else {
         for (const town of proceduralTowns) {
@@ -2741,6 +2770,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       chunkState.x = 999999;
       chunkState.z = 999999;
       updateWorldAround(destX, destZ);
+      syncUrbanAt(destX, destZ, true);
+      for (const town of proceduralTowns) {
+        town.updateRoadKit?.(destX, destZ, 20);
+      }
       geoHighwayStreamer?.updateAround(destX, destZ, true);
       const gy = Math.max(WATER_LEVEL_3D + 0.18, getWalkableSurfaceHeight3D(destX, destZ));
       curSim.px = destX;
@@ -2860,6 +2893,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       chunkState.x = 999999;
       chunkState.z = 999999;
       updateWorldAround(destX, destZ);
+      syncUrbanAt(destX, destZ, true);
+      for (const town of proceduralTowns) {
+        town.updateRoadKit?.(destX, destZ, 20);
+      }
       geoHighwayStreamer?.updateAround(destX, destZ, true);
 
       curSim.px = destX;
@@ -2990,6 +3027,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       chunkState.x = 999999;
       chunkState.z = 999999;
       updateWorldAround(destX, destZ);
+      syncUrbanAt(destX, destZ, true);
+      for (const town of proceduralTowns) {
+        town.updateRoadKit?.(destX, destZ, 20);
+      }
       geoHighwayStreamer?.updateAround(destX, destZ, true);
       const gy = Math.max(WATER_LEVEL_3D + 0.16, getWalkableSurfaceHeight3D(destX, destZ));
       curSim.px = destX;
@@ -3386,6 +3427,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     };
 
     const animate = (now: number) => {
+      if (disposed) return;
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
       const sim = simRef.current;
@@ -3438,7 +3480,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             scene,
             onLightningStrike: (isNear) => sound.triggerStormThunder(isNear),
           });
-          renderHubDioramaFrame3D({ applyLiveSolarAtmosphere, camera, dt, emoteKinds, externalPausedRef, geoHighwayStreamer, heroEmoteSprite, heroFrames, horizonBackdrop, metaRef, now, petEmoteSprite, phase, playerShadow, playerSprite, playerSpriteMat, previewSprites, renderer, scene, sim, syncFloraBillboards, updateWorldAround, waterMat, worldMapOpenRef });
+          renderHubDioramaFrame3D({ applyLiveSolarAtmosphere, camera, dt, emoteKinds, externalPausedRef, geoHighwayStreamer, heroEmoteSprite, heroFrames, horizonBackdrop, metaRef, now, petEmoteSprite, phase, playerShadow, playerSprite, playerSpriteMat, previewSprites, proceduralTowns, renderer, scene, sim, syncFloraBillboards, syncUrbanAt, updateWorldAround, waterMat, worldMapOpenRef });
           mark3DFramePainted();
           rafId = window.requestAnimationFrame(animate);
           return;
@@ -3941,6 +3983,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
     rafId = window.requestAnimationFrame(animate);
     return () => {
+      disposed = true;
+      window.cancelAnimationFrame(rafId);
       unsubGeoDem();
       clearNightReactiveHooks();
       weatherVisuals3D.dispose();
@@ -3950,8 +3994,53 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       unregisterRoadTerrainGrid();
       window.removeEventListener('resize', onResize);
       canvasResizeObserver?.disconnect();
-      window.cancelAnimationFrame(rafId);
-      renderer.dispose();
+
+      // Explicitly release ALL per-mount GPU VBOs, InstancedMesh instanceMatrix buffers,
+      // RoadKit chunk geometries, merged building batches & shadow map FBOs so repeated
+      // phase transitions or Vite HMR hot-reloads NEVER leak VRAM or degrade FPS!
+      for (const town of proceduralTowns) {
+        town.disposeRoadKit?.();
+      }
+      sun.shadow.dispose();
+      terrainGeo.dispose();
+      midTerrainGeo.dispose();
+      farTerrainGeo.dispose();
+      terrainMat.dispose();
+      waterPlaneGeo.dispose();
+      farWaterGeo.dispose();
+      waterMat.dispose();
+      lilyGeo.dispose();
+      autoNavLineGeo.dispose();
+      autoNavLineMat.dispose();
+      surfRingMesh.geometry.dispose();
+      (surfRingMesh.material as THREE.Material).dispose();
+      scene.traverse((obj) => {
+        if (obj instanceof THREE.InstancedMesh) {
+          obj.dispose();
+        }
+        if (obj instanceof THREE.Mesh && obj.geometry?.userData?.ownedByScene) {
+          obj.geometry.dispose();
+        }
+      });
+      horizonBackdrop.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry?.dispose();
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+          else obj.material?.dispose();
+        }
+      });
+      scene.clear();
+      renderer.renderLists.dispose();
+
+      // If React unmounted the DOM <canvas> (e.g. full Vite HMR remount or route exit),
+      // immediately destroy the WebGLRenderer & force WebGL2 context loss so zero GPU contexts accumulate!
+      queueMicrotask(() => {
+        if (!canvas.isConnected && rendererRegistry.get(canvas) === renderer) {
+          renderer.dispose();
+          renderer.forceContextLoss();
+          rendererRegistry.delete(canvas);
+        }
+      });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, selectedBiome, gameMode, difficultyId, runNonce]);

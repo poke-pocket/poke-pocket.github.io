@@ -793,7 +793,13 @@ const TERRAIN_CACHE_VAL = new Float32Array(1 << 17);
 export function clearTerrainHeightCache3D(): void {
   TERRAIN_CACHE_KX.fill(0x7fffffff);
 }
-subscribeGeoDemLoaded(clearTerrainHeightCache3D);
+const unsubTerrainDemCache = subscribeGeoDemLoaded(clearTerrainHeightCache3D);
+const tacticsViteHot = (import.meta as unknown as { hot?: { dispose: (cb: () => void) => void } }).hot;
+if (tacticsViteHot) {
+  tacticsViteHot.dispose(() => {
+    unsubTerrainDemCache();
+  });
+}
 
 /** Existing terrain and road grading, before any building foundation work. */
 export function getTerrainBeforeFoundation3D(wx:number,wz:number):number {

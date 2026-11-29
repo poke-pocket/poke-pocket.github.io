@@ -1,6 +1,6 @@
 import type { ArenaSharedCtx } from './arenaTypesAndProps';
 import { DEFAULT_WORLD_TOUR_STATE, WORLD_CITIES } from '../../data/worldTour';
-import { getPixelEmoteTexture, sampleAnimatedFrame } from '../../data/worldTextures3D';
+import { getPixelEmoteTexture, sampleAnimatedFrame, sampleHumanWalkFrame } from '../../data/worldTextures3D';
 import * as THREE from 'three';
 import { getPokemonWorldScale3D } from '../../data/catalog';
 import { WATER_LEVEL_3D, getTerrainHeight3D, getWalkableSurfaceHeight3D } from '../../data/survivorsTactics';
@@ -28,10 +28,12 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
     playerSprite,
     playerSpriteMat,
     previewSprites,
+    proceduralTowns,
     renderer,
     scene,
     sim,
     syncFloraBillboards,
+    syncUrbanAt,
     updateWorldAround,
     waterMat,
     worldMapOpenRef,
@@ -46,6 +48,7 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
   const ax = sim.px;
   const az = sim.pz;
   updateWorldAround?.(ax, az);
+  syncUrbanAt?.(ax, az);
   geoHighwayStreamer?.updateAround?.(ax, az);
 
   const tourNow = metaRef.current.worldTour ?? DEFAULT_WORLD_TOUR_STATE;
@@ -85,6 +88,93 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
   const prevPitch = Math.atan2(Math.max(0.1, camY - lookY), pCamLen);
   const tiltX = -prevPitch * BILLBOARD_PITCH_TILT;
   syncFloraBillboards(prevYaw, prevPitch, t);
+
+  // Stream nearby road chunks (time-budgeted <= 4ms/frame) & animate live city traffic, strolling citizens, fountains & rooftop signs on the Hub screen!
+  if (Array.isArray(proceduralTowns)) {
+    for (const town of proceduralTowns) {
+      town.updateRoadKit?.(ax, az, 4, 4.0);
+      if (Math.hypot(ax - town.centerX, az - town.centerZ) > (town.safeRadius ?? 340) + 320) {
+        continue;
+      }
+      if (town.trainGroup && town.trainBaseX !== undefined) {
+        town.trainGroup.position.x = town.trainBaseX + Math.sin(t * 0.28) * 6.5;
+      }
+      if (town.animatedParts) {
+        for (const sp of town.animatedParts.spinners) {
+          sp.rotation.y = t * 1.1;
+        }
+        for (const ft of town.animatedParts.fountains) {
+          ft.scale.y = 0.85 + Math.sin(t * 5.2) * 0.22;
+        }
+        for (const bb of town.animatedParts.billboards) {
+          bb.rotation.set(tiltX, prevYaw, 0, 'YXZ');
+        }
+        for (const v of town.animatedParts.vehicles) {
+          v.coord += v.dir * v.speed * dt;
+          if (v.dir > 0 && v.coord > v.maxCoord) v.coord = v.minCoord;
+          else if (v.dir < 0 && v.coord < v.minCoord) v.coord = v.maxCoord;
+          if (v.axis === 'z') {
+            v.group.position.x = v.laneOffset;
+            v.group.position.z = v.coord;
+          } else {
+            v.group.position.x = v.coord;
+            v.group.position.z = v.laneOffset;
+          }
+          const wy = getWalkableSurfaceHeight3D(town.centerX + v.group.position.x, town.centerZ + v.group.position.z);
+          v.group.position.y = wy - town.group.position.y + 0.02;
+        }
+        for (const w of town.animatedParts.walkers) {
+          w.angle += w.speed * dt;
+          w.phase += dt * 6.4;
+          let wxLocal: number;
+          let wzLocal: number;
+          let wDirX: number;
+          let wDirZ: number;
+          if (
+            w.mode === 'sidewalk_patrol' &&
+            w.x1 !== undefined &&
+            w.z1 !== undefined &&
+            w.x2 !== undefined &&
+            w.z2 !== undefined
+          ) {
+            const u = 0.5 + 0.5 * Math.sin(w.angle);
+            wxLocal = w.x1 + (w.x2 - w.x1) * u;
+            wzLocal = w.z1 + (w.z2 - w.z1) * u;
+            const dirSign = Math.cos(w.angle) * w.speed >= 0 ? 1 : -1;
+            const segDx = w.x2 - w.x1;
+            const segDz = w.z2 - w.z1;
+            const segLen = Math.hypot(segDx, segDz) || 1;
+            wDirX = (segDx / segLen) * dirSign;
+            wDirZ = (segDz / segLen) * dirSign;
+          } else {
+            wxLocal = w.cx + Math.cos(w.angle) * w.radius;
+            wzLocal = w.cz + Math.sin(w.angle) * w.radius;
+            const sgn = w.speed >= 0 ? 1 : -1;
+            wDirX = -Math.sin(w.angle) * sgn;
+            wDirZ = Math.cos(w.angle) * sgn;
+          }
+          w.worldX = town.centerX + wxLocal;
+          w.worldZ = town.centerZ + wzLocal;
+          const wyWorld = getWalkableSurfaceHeight3D(w.worldX, w.worldZ, town.group.position.y + w.mesh.position.y) + 0.06;
+          const wy = wyWorld - town.group.position.y;
+          const wRelFwd = wDirX * cfX + wDirZ * cfZ;
+          const wRelRight = wDirX * crX + wDirZ * crZ;
+          if (w.walkFrames) {
+            (w.mesh.material as THREE.MeshBasicMaterial).map = sampleHumanWalkFrame(
+              w.walkFrames,
+              wRelFwd,
+              wRelRight,
+              w.phase,
+              Math.abs(w.speed) > 0.005,
+            );
+          }
+          w.mesh.position.set(wxLocal, wy, wzLocal);
+          w.mesh.rotation.set(tiltX * 0.22, prevYaw, 0, 'YXZ');
+          w.shadow.position.set(wxLocal, wy + 0.04, wzLocal);
+        }
+      }
+    }
+  }
 
   // Living Protagonist at their real saved location `(ax, heroY0, az)`
   const heroCycle = t % 6.2;

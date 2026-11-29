@@ -178,7 +178,7 @@ export interface ProceduralTownInstance {
   upperFloorZones: WalkableStairAndFloorZone3D[];
   streetLampPositions?: { x: number; y: number; z: number }[];
   viaductSpans?: ViaductOverheadSpan[];
-  updateRoadKit?: (worldX:number,worldZ:number)=>void;
+  updateRoadKit?: (worldX:number,worldZ:number,maxChunks?:number,budgetMs?:number)=>void;
   refreshRoadKit?: (baseY:number,worldX:number,worldZ:number)=>void;
   disposeRoadKit?: ()=>void;
   trainGroup?: THREE.Group;

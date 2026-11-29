@@ -171,6 +171,7 @@ export function mergeStaticMeshesInGroup3D(
     }
 
     const mergedGeo = new THREE.BufferGeometry();
+    mergedGeo.userData.ownedByScene = true;
     mergedGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
     mergedGeo.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
     if (uvArr) mergedGeo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));

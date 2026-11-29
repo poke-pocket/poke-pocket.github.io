@@ -78,6 +78,12 @@ const yellowMat=new THREE.MeshLambertMaterial({color:0xe6d193,side:THREE.DoubleS
 applyRoadKitPaintWear(whiteMat,roadKitStyle.lineWear);applyRoadKitPaintWear(yellowMat,roadKitStyle.lineWear);
 const materialFor=(kind:Surface)=>kind===1?roadMat:kind===2?getRoadKitPavingMaterial():kind===3?curbMat:kind===4||kind===5?getRoadKitTactileMaterial():alleyMat;
 
+interface PreSeg {
+ seg:TownStreetSeg;x1:number;z1:number;dx:number;dz:number;len:number;invLen:number;ux:number;uz:number;
+ w0:number;w1:number;isAlley:boolean;cutStart:boolean;cutEnd:boolean;cutOverlap:number;
+ minX:number;maxX:number;minZ:number;maxZ:number;
+}
+
 export function buildNetworkChunk(opts:Options,cx:number,cz:number,streets:TownStreetSeg[]):THREE.Group {
  const root=new THREE.Group();root.name=`RoadKit_network_${cx}_${cz}`;
  if(!streets.length)return root;
@@ -85,13 +91,98 @@ export function buildNetworkChunk(opts:Options,cx:number,cz:number,streets:TownS
  const size=CELLS+HALO*2, masks=new Uint8Array(size*size), expanded=new Uint8Array(size*size);
  const ox=cx*CELLS-HALO,oz=cz*CELLS-HALO;
  const plans=opts.plans.filter(p=>Math.abs(p.node.x-(cx+.5)*CHUNK)<p.radius+CHUNK && Math.abs(p.node.z-(cz+.5)*CHUNK)<p.radius+CHUNK);
- const near=(x:number,z:number)=>plans.some(p=>Math.hypot(p.node.x-x,p.node.z-z)<p.radius+2);
- const cutSegments=streets.filter(s=>bridgeCuts.has(s));
- const beyondBridgeEnd=(x:number,z:number)=>cutSegments.some(s=>{const p=roadNetworkHit(x,z,s);if(!p)return false;const cut=bridgeCuts.get(s)!,overlap=NETWORK_GRID*.5/p.length;return ((cut.start&&p.rawT < -overlap)||(cut.end&&p.rawT > 1+overlap))&&p.distance<=roadSidewalkOuterHalfWidth(p.width)});
- for(let z=0;z<size;z++)for(let x=0;x<size;x++){
-  const wx=(ox+x+.5)*NETWORK_GRID,wz=(oz+z+.5)*NETWORK_GRID;
-  masks[z*size+x]=opts.isWater?.(wx,wz)?0:classifyNetworkPoint(wx,wz,streets,near(wx,wz),bridgeCuts);
+ const planCount=plans.length;
+ const planX=new Float64Array(planCount),planZ=new Float64Array(planCount),planR2=new Float64Array(planCount);
+ for(let i=0;i<planCount;i++){planX[i]=plans[i].node.x;planZ[i]=plans[i].node.z;const r=plans[i].radius+2;planR2[i]=r*r}
+ const near=(x:number,z:number)=>{for(let i=0;i<planCount;i++){const dx=planX[i]-x,dz=planZ[i]-z;if(dx*dx+dz*dz<planR2[i])return true}return false};
+
+ // Precompute per-chunk street geometry once so the 80x80 cell raster loop allocates ZERO objects!
+ const preSegs:PreSeg[]=[];
+ const cutPreSegs:PreSeg[]=[];
+ for(const seg of streets){
+  if(seg.isBridge||seg.kind==='rail')continue;
+  const dx=seg.x2-seg.x1,dz=seg.z2-seg.z1,len=Math.hypot(dx,dz);
+  if(len<.01)continue;
+  const invLen=1/len,w0=seg.widthStart??seg.width,w1=seg.widthEnd??seg.width;
+  const isAlley=seg.kind==='alley';
+  const maxHalf=isAlley?Math.max(w0,w1)*.5:roadSidewalkOuterHalfWidth(Math.max(w0,w1));
+  const cut=bridgeCuts.get(seg);
+  const ps:PreSeg={
+   seg,x1:seg.x1,z1:seg.z1,dx,dz,len,invLen,ux:dx*invLen,uz:dz*invLen,
+   w0,w1,isAlley,cutStart:Boolean(cut?.start),cutEnd:Boolean(cut?.end),cutOverlap:NETWORK_GRID*.5*invLen,
+   minX:Math.min(seg.x1,seg.x2)-maxHalf,maxX:Math.max(seg.x1,seg.x2)+maxHalf,
+   minZ:Math.min(seg.z1,seg.z2)-maxHalf,maxZ:Math.max(seg.z1,seg.z2)+maxHalf,
+  };
+  preSegs.push(ps);
+  if(ps.cutStart||ps.cutEnd)cutPreSegs.push(ps);
  }
+ if(!preSegs.length)return root;
+
+ const beyondBridgeEnd=(x:number,z:number)=>{
+  for(let i=0;i<cutPreSegs.length;i++){
+   const s=cutPreSegs[i];
+   const rawT=((x-s.x1)*s.ux+(z-s.z1)*s.uz)*s.invLen;
+   if(!((s.cutStart&&rawT<-s.cutOverlap)||(s.cutEnd&&rawT>1+s.cutOverlap)))continue;
+   const t=rawT<0?0:rawT>1?1:rawT;
+   const rx=x-s.x1-t*s.dx,rz=z-s.z1-t*s.dz;
+   const w=s.w0+(s.w1-s.w0)*t;
+   const half=roadSidewalkOuterHalfWidth(w);
+   if(rx*rx+rz*rz<=half*half)return true;
+  }
+  return false;
+ };
+
+ const isWaterFn=opts.isWater;
+ let hasAnyWalk=false;
+ let hasAnyMask=false;
+ for(let z=0;z<size;z++){
+  const wz=(oz+z+.5)*NETWORK_GRID;
+  const rowOff=z*size;
+  for(let x=0;x<size;x++){
+   const wx=(ox+x+.5)*NETWORK_GRID;
+   if(isWaterFn?.(wx,wz))continue;
+   let bestRoadRatio=Infinity,bestRoadAlley=false;
+   let bestWalkRatio=Infinity,bestWalkDist=0,bestWalkW=0,bestWalkSeg:PreSeg|null=null;
+   for(let si=0;si<preSegs.length;si++){
+    const s=preSegs[si];
+    if(wx<s.minX||wx>s.maxX||wz<s.minZ||wz>s.maxZ)continue;
+    const rawT=((wx-s.x1)*s.ux+(wz-s.z1)*s.uz)*s.invLen;
+    if((s.cutStart&&rawT<-s.cutOverlap)||(s.cutEnd&&rawT>1+s.cutOverlap))continue;
+    const t=rawT<0?0:rawT>1?1:rawT;
+    const rx=wx-s.x1-t*s.dx,rz=wz-s.z1-t*s.dz;
+    const distSq=rx*rx+rz*rz;
+    const w=s.w0+(s.w1-s.w0)*t;
+    const half=s.isAlley?w*.5:roadSidewalkOuterHalfWidth(w);
+    if(distSq>half*half)continue;
+    const travel=s.isAlley?half:w*.34375;
+    const dist=Math.sqrt(distSq);
+    if(dist<=travel){
+     const ratio=dist/(travel||1);
+     if(ratio<bestRoadRatio){bestRoadRatio=ratio;bestRoadAlley=s.isAlley}
+    }else if(!s.isAlley){
+     const ratio=dist/(half||1);
+     if(ratio<bestWalkRatio){bestWalkRatio=ratio;bestWalkDist=dist;bestWalkW=w;bestWalkSeg=s}
+    }
+   }
+   let m:Surface=0;
+   if(bestRoadRatio<Infinity){
+    m=bestRoadAlley?6:1;
+   }else if(bestWalkSeg){
+    const travel=bestWalkW*.34375,half=roadSidewalkOuterHalfWidth(bestWalkW);
+    if(bestWalkDist-travel<.30)m=3;
+    else{
+     const tactile=travel+(half-travel)*.64;
+     if(Math.abs(bestWalkDist-tactile)<.33&&!near(wx,wz)){
+      const along=(wx-bestWalkSeg.x1)*bestWalkSeg.ux+(wz-bestWalkSeg.z1)*bestWalkSeg.uz;
+      m=Math.floor(along/.65)%2===0?4:5;
+     }else m=2;
+    }
+    hasAnyWalk=true;
+   }
+   if(m){masks[rowOff+x]=m;hasAnyMask=true}
+  }
+ }
+ if(!hasAnyMask)return root;
  // The preview adds a small quarter-circle fillet between perpendicular
  // junction arms before smoothing the pedestrian mask.
  const cornerRadius=1.3;
@@ -105,62 +196,110 @@ export function buildNetworkChunk(opts:Options,cx:number,cz:number,streets:TownS
    for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){
     const dx=(ox+x+.5)*NETWORK_GRID-plan.node.x,dz=(oz+z+.5)*NETWORK_GRID-plan.node.z;
     const u=dx*a.ux+dz*a.uz-b.width*.34375,v=dx*b.ux+dz*b.uz-a.width*.34375;
-   if(u>=0&&v>=0&&u<=cornerRadius&&v<=cornerRadius&&Math.hypot(cornerRadius-u,cornerRadius-v)>=cornerRadius&&!opts.isWater?.((ox+x+.5)*NETWORK_GRID,(oz+z+.5)*NETWORK_GRID))masks[z*size+x]=1;
+    if(u>=0&&v>=0&&u<=cornerRadius&&v<=cornerRadius&&Math.hypot(cornerRadius-u,cornerRadius-v)>=cornerRadius&&!isWaterFn?.((ox+x+.5)*NETWORK_GRID,(oz+z+.5)*NETWORK_GRID))masks[z*size+x]=1;
    }
   }
  }
  // Morphological closing of the sidewalk mask, matching the preview's rounded
  // corner rule. The final subtraction gives the carriageway priority.
- for(let z=4;z<size-4;z++)for(let x=4;x<size-4;x++){
-  for(const [dx,dz] of DISK){const t=masks[(z+dz)*size+x+dx];if(t>=2&&t<=5){expanded[z*size+x]=1;break}}
+ if(hasAnyWalk){
+  for(let z=4;z<size-4;z++){
+   const rowOff=z*size;
+   for(let x=4;x<size-4;x++){
+    const cur=masks[rowOff+x];
+    if(cur>=2&&cur<=5){expanded[rowOff+x]=1;continue}
+    for(let k=0;k<DISK.length;k++){
+     const d=DISK[k];
+     const t=masks[(z+d[1])*size+x+d[0]];
+     if(t>=2&&t<=5){expanded[rowOff+x]=1;break}
+    }
+   }
+  }
+  for(let z=HALO;z<size-HALO;z++){
+   const rowOff=z*size;
+   const wz=(oz+z+.5)*NETWORK_GRID;
+   for(let x=HALO;x<size-HALO;x++){
+    const idx=rowOff+x;
+    if(masks[idx]!==0||!expanded[idx])continue;
+    let allExp=true;
+    for(let k=0;k<DISK.length;k++){
+     const d=DISK[k];
+     if(expanded[(z+d[1])*size+x+d[0]]!==1){allExp=false;break}
+    }
+    if(!allExp)continue;
+    const wx=(ox+x+.5)*NETWORK_GRID;
+    if(!isWaterFn?.(wx,wz)&&!beyondBridgeEnd(wx,wz))masks[idx]=2;
+   }
+  }
  }
- for(let z=HALO;z<size-HALO;z++)for(let x=HALO;x<size-HALO;x++){
-  const idx=z*size+x;if(masks[idx]!==0)continue;
-  const wx=(ox+x+.5)*NETWORK_GRID,wz=(oz+z+.5)*NETWORK_GRID;
-  if(!opts.isWater?.(wx,wz)&&!beyondBridgeEnd(wx,wz)&&DISK.every(([dx,dz])=>expanded[(z+dz)*size+x+dx]===1))masks[idx]=2;
- }
+ // Cache grid vertex heights lazily so each (gx, gz) corner is evaluated at most once per chunk!
+ const vStride=CELLS+1;
+ const vHeightCache=new Float64Array(vStride*vStride);
+ vHeightCache.fill(Number.NaN);
+ const gridVertexY=(lx:number,lz:number)=>{
+  const idx=lz*vStride+lx;
+  let y=vHeightCache[idx];
+  if(y!==y){
+   y=roadSurfaceVertexY((ox+HALO+lx)*NETWORK_GRID,(oz+HALO+lz)*NETWORK_GRID,opts.ground,opts.water);
+   vHeightCache[idx]=y;
+  }
+  return y;
+ };
  // Emit horizontal runs instead of one mesh per voxel. Shared world-grid
  // positions make chunk borders continuous even on sloped terrain.
  const verts:number[][]=Array.from({length:7},()=>[]), inds:number[][]=Array.from({length:7},()=>[]);
  const surfaceUV:number[][]=Array.from({length:7},()=>[]);
  const sideVerts:number[]=[],sideInds:number[]=[];
- const add=(kind:Surface,x0:number,z0:number,x1:number,z1:number)=>{
+ const add=(kind:Surface,lx0:number,lz0:number,lx1:number,lz1:number)=>{
   const v=verts[kind],id=inds[kind],n=v.length/3;
+  const x0=(ox+HALO+lx0)*NETWORK_GRID,z0=(oz+HALO+lz0)*NETWORK_GRID,x1=(ox+HALO+lx1)*NETWORK_GRID,z1=(oz+HALO+lz1)*NETWORK_GRID;
   let tactileHit:Hit|undefined;
   if(kind===4||kind===5)for(const seg of streets){if(seg.isBridge||seg.kind==='rail'||seg.kind==='alley')continue;const p=roadNetworkHit((x0+x1)/2,(z0+z1)/2,seg);if(p&&p.distance>p.width*.34375&&p.distance<=roadSidewalkOuterHalfWidth(p.width)&&(!tactileHit||p.distance/roadSidewalkOuterHalfWidth(p.width)<tactileHit.distance/roadSidewalkOuterHalfWidth(tactileHit.width)))tactileHit=p}
-  for(const [x,z] of [[x0,z0],[x1,z0],[x1,z1],[x0,z1]]){
-   v.push(x-opts.centerX,roadSurfaceVertexY(x,z,opts.ground,opts.water)-opts.baseY,z-opts.centerZ);
+  const corners:readonly [number,number,number,number][]=[[x0,z0,lx0,lz0],[x1,z0,lx1,lz0],[x1,z1,lx1,lz1],[x0,z1,lx0,lz1]];
+  for(let ci=0;ci<4;ci++){
+   const [x,z,gx,gz]=corners[ci];
+   v.push(x-opts.centerX,gridVertexY(gx,gz)-opts.baseY,z-opts.centerZ);
    if(kind===4||kind===5){const h=tactileHit;if(h){const side=h.signed<0?-1:1,center=h.width*.34375+(roadSidewalkOuterHalfWidth(h.width)-h.width*.34375)*.64;const along=x*h.ux+z*h.uz,across=(x-h.seg.x1)*(-h.uz)+(z-h.seg.z1)*h.ux-side*center;surfaceUV[kind].push(along/.325,across/.65+.5)}else surfaceUV[kind].push(x/.325,z/.65)}
   }
   id.push(n,n+2,n+1,n,n+3,n+2);
  };
- for(let z=HALO;z<size-HALO;z++)for(let x=HALO;x<size-HALO;){
-  const kind=masks[z*size+x] as Surface;if(!kind){x++;continue}
-  let runEnd=x+1;
-  // Merge horizontal runs of identical flat non-tactile surfaces to slash road triangle counts ~6x!
-  if(kind!==4&&kind!==5){
-   const z0r=(oz+z)*NETWORK_GRID,z1r=z0r+NETWORK_GRID;
-   const x0r=(ox+x)*NETWORK_GRID;
-   const yRef0=roadSurfaceVertexY(x0r,z0r,opts.ground,opts.water);
-   const yRef1=roadSurfaceVertexY(x0r,z1r,opts.ground,opts.water);
-   while(runEnd<size-HALO&&masks[z*size+runEnd]===kind){
-    const xNext=(ox+runEnd+1)*NETWORK_GRID;
-    if(Math.abs(roadSurfaceVertexY(xNext,z0r,opts.ground,opts.water)-yRef0)>1e-5||Math.abs(roadSurfaceVertexY(xNext,z1r,opts.ground,opts.water)-yRef1)>1e-5)break;
-    runEnd++;
+ const side=(alx:number,alz:number,blx:number,blz:number)=>{
+  const v=sideVerts,id=sideInds,n=v.length/3;
+  const ax=(ox+HALO+alx)*NETWORK_GRID,az=(oz+HALO+alz)*NETWORK_GRID,bx=(ox+HALO+blx)*NETWORK_GRID,bz=(oz+HALO+blz)*NETWORK_GRID;
+  const ay=gridVertexY(alx,alz)-opts.baseY,by=gridVertexY(blx,blz)-opts.baseY;
+  v.push(ax-opts.centerX,ay,az-opts.centerZ,bx-opts.centerX,by,bz-opts.centerZ,bx-opts.centerX,by-.12,bz-opts.centerZ,ax-opts.centerX,ay-.12,az-opts.centerZ);
+  id.push(n,n+1,n+2,n,n+2,n+3);
+ };
+ for(let z=HALO;z<size-HALO;z++){
+  const lz0=z-HALO,lz1=lz0+1;
+  for(let x=HALO;x<size-HALO;){
+   const kind=masks[z*size+x] as Surface;if(!kind){x++;continue}
+   const lx0=x-HALO;
+   let runEnd=x+1;
+   // Merge horizontal runs of identical flat non-tactile surfaces to slash road triangle counts ~6x!
+   if(kind!==4&&kind!==5){
+    const yRef0=gridVertexY(lx0,lz0);
+    const yRef1=gridVertexY(lx0,lz1);
+    if(Math.abs(gridVertexY(lx0+1,lz0)-yRef0)<=1e-5&&Math.abs(gridVertexY(lx0+1,lz1)-yRef1)<=1e-5){
+     while(runEnd<size-HALO&&masks[z*size+runEnd]===kind){
+      const lxNext=runEnd-HALO+1;
+      if(Math.abs(gridVertexY(lxNext,lz0)-yRef0)>1e-5||Math.abs(gridVertexY(lxNext,lz1)-yRef1)>1e-5)break;
+      runEnd++;
+     }
+    }
    }
+   const lx1=runEnd-HALO;
+   add(kind,lx0,lz0,lx1,lz1);
+   // Exposed outside edges have a shallow slab; physics follows the top face.
+   if(!masks[z*size+x-1])side(lx0,lz0,lx0,lz1);
+   if(!masks[z*size+runEnd])side(lx1,lz1,lx1,lz0);
+   for(let rx=x;rx<runEnd;rx++){
+    const rlx0=rx-HALO,rlx1=rlx0+1;
+    if(!masks[(z-1)*size+rx])side(rlx1,lz0,rlx0,lz0);
+    if(!masks[(z+1)*size+rx])side(rlx0,lz1,rlx1,lz1);
+   }
+   x=runEnd;
   }
-  const x0=(ox+x)*NETWORK_GRID,z0=(oz+z)*NETWORK_GRID,x1=(ox+runEnd)*NETWORK_GRID,z1=z0+NETWORK_GRID;
-  add(kind,x0,z0,x1,z1);
-  // Exposed outside edges have a shallow slab; physics follows the top face.
-  const side=(ax:number,az:number,bx:number,bz:number)=>{const v=sideVerts,id=sideInds,n=v.length/3,ay=roadSurfaceVertexY(ax,az,opts.ground,opts.water)-opts.baseY,by=roadSurfaceVertexY(bx,bz,opts.ground,opts.water)-opts.baseY;v.push(ax-opts.centerX,ay,az-opts.centerZ,bx-opts.centerX,by,bz-opts.centerZ,bx-opts.centerX,by-.12,bz-opts.centerZ,ax-opts.centerX,ay-.12,az-opts.centerZ);id.push(n,n+1,n+2,n,n+2,n+3)};
-  if(!masks[z*size+x-1])side(x0,z0,x0,z1);
-  if(!masks[z*size+runEnd])side(x1,z1,x1,z0);
-  for(let rx=x;rx<runEnd;rx++){
-   const rx0=(ox+rx)*NETWORK_GRID,rx1=rx0+NETWORK_GRID;
-   if(!masks[(z-1)*size+rx])side(rx1,z0,rx0,z0);
-   if(!masks[(z+1)*size+rx])side(rx0,z1,rx1,z1);
-  }
-  x=runEnd;
  }
  for(let kind=1;kind<=6;kind++)if(verts[kind].length){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(verts[kind],3));if(surfaceUV[kind].length)geo.setAttribute('uv',new THREE.Float32BufferAttribute(surfaceUV[kind],2));geo.setIndex(inds[kind]);geo.computeVertexNormals();const mesh=new THREE.Mesh(geo,materialFor(kind as Surface));mesh.name=`RoadKit_network_surface_${kind}`;mesh.receiveShadow=true;root.add(mesh)}
  if(sideVerts.length){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(sideVerts,3));geo.setIndex(sideInds);geo.computeVertexNormals();const mesh=new THREE.Mesh(geo,curbMat);mesh.name='RoadKit_network_sides';root.add(mesh)}
@@ -202,13 +341,22 @@ export function createRoadKitNetworkStreamer(opts:Options){
  }
  const active=new Map<string,THREE.Group>(),radius=opts.radius??180;
  const release=(chunk:THREE.Group)=>{group.remove(chunk);chunk.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose()})};
- const update=(x:number,z:number)=>{
+ const update=(x:number,z:number,maxChunks=2,budgetMs=0)=>{
   for(const [key,chunk] of active){const [cx,cz]=key.split(',').map(Number);if(Math.hypot((cx+.5)*size-x,(cz+.5)*size-z)>radius+size*2){release(chunk);active.delete(key)}}
   const wanted:{key:string;cx:number;cz:number;d:number}[]=[];
   for(let cx=Math.floor((x-radius-size)/size);cx<=Math.floor((x+radius+size)/size);cx++)for(let cz=Math.floor((z-radius-size)/size);cz<=Math.floor((z+radius+size)/size);cz++){const key=`${cx},${cz}`,d=Math.hypot((cx+.5)*size-x,(cz+.5)*size-z);if(d<=radius+size&&bins.has(key)&&!active.has(key))wanted.push({key,cx,cz,d})}
+  if(!wanted.length)return;
   wanted.sort((a,b)=>a.d-b.d);
-  // Work is bounded per frame; nearest pavement appears first.
-  for(const item of wanted.slice(0,2)){const chunk=buildNetworkChunk(opts,item.cx,item.cz,bins.get(item.key)!);active.set(item.key,chunk);group.add(chunk)}
+  // Work is bounded per frame by both chunk count & CPU time budget so streaming never causes frame hitches!
+  const limit=Math.max(1,Math.floor(maxChunks));
+  const tStart=budgetMs>0&&typeof performance!=='undefined'?performance.now():0;
+  for(let i=0;i<wanted.length&&i<limit;i++){
+   if(i>0&&budgetMs>0&&typeof performance!=='undefined'&&performance.now()-tStart>=budgetMs)break;
+   const item=wanted[i];
+   const chunk=buildNetworkChunk(opts,item.cx,item.cz,bins.get(item.key)!);
+   active.set(item.key,chunk);
+   group.add(chunk);
+  }
  };
  const refreshTerrain=(baseY:number)=>{opts.baseY=baseY;for(const chunk of active.values())release(chunk);active.clear()};
  return {group,update,refreshTerrain};

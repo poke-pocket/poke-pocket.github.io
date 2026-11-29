@@ -151,4 +151,12 @@ describe('unified preview-style network',()=>{
   const a=(first.getObjectByName('RoadKit_deck_pavement') as THREE.Mesh).geometry.getAttribute('position'),b=(second.getObjectByName('RoadKit_deck_pavement') as THREE.Mesh).geometry.getAttribute('position');
   for(let i=0;i<2;i++){expect(a.getX(i+2)).toBeCloseTo(b.getX(i));expect(a.getY(i+2)).toBeCloseTo(b.getY(i));expect(a.getZ(i+2)).toBeCloseTo(b.getZ(i))}
  });
+ it('warms up multiple nearby road chunks around an off-center player spawn on first update',()=>{
+  const gridStreets=[street(-100,12,100,12,20),street(-22,-100,-22,100,20)];
+  const stream=createRoadKitNetworkStreamer({...options,streets:gridStreets,radius:60});
+  stream.update(-22,12,16);
+  expect(stream.group.children.length).toBeGreaterThanOrEqual(8);
+  const playerChunk=`RoadKit_network_${Math.floor(-22/(64*NETWORK_GRID))}_${Math.floor(12/(64*NETWORK_GRID))}`;
+  expect(stream.group.getObjectByName(playerChunk)).toBeTruthy();
+ });
 });

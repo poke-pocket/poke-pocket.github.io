@@ -1214,12 +1214,12 @@ export function buildProceduralTown3D(
     upperFloorZones,
     streetLampPositions,
     viaductSpans,
-    updateRoadKit: (x,z)=>{networkStreamer.update(x,z);junctionStreamer.update(x,z)},
+    updateRoadKit: (x,z,maxChunks=3,budgetMs=4.5)=>{networkStreamer.update(x,z,maxChunks,budgetMs);junctionStreamer.update(x,z)},
     refreshRoadKit: (localBaseY,x,z)=>{
       networkStreamer.refreshTerrain(localBaseY);junctionStreamer.refreshTerrain(localBaseY);
       releaseDrains();
       drainGroup=makeDrains(localBaseY);group.add(drainGroup);
-      networkStreamer.update(x,z);junctionStreamer.update(x,z);
+      networkStreamer.update(x,z,16,30);junctionStreamer.update(x,z);
     },
     disposeRoadKit: ()=>{networkStreamer.refreshTerrain(group.position.y);junctionStreamer.refreshTerrain(group.position.y);releaseDrains();group.traverse(o=>{if(o instanceof THREE.Mesh&&o.name==='Building_foundation_floor')o.geometry.dispose()})},
     trainGroup,

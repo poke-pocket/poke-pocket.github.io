@@ -646,17 +646,19 @@ class RetroSoundEngine {
       }
     }
     if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', () => {
-        this.pageHidden = document.hidden;
-        if (this.pageHidden && this.muteOnBlur && this.activeCry) {
-          this.activeCry.pause();
-        }
-        this.syncBgmBusGain();
-        this.weatherAmbience.setAudioConfig({ pageHidden: this.pageHidden });
-      });
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
     }
     this.bindGestureUnlockListeners();
   }
+
+  private readonly onVisibilityChange = () => {
+    this.pageHidden = document.hidden;
+    if (this.pageHidden && this.muteOnBlur && this.activeCry) {
+      this.activeCry.pause();
+    }
+    this.syncBgmBusGain();
+    this.weatherAmbience.setAudioConfig({ pageHidden: this.pageHidden });
+  };
 
   private bindGestureUnlockListeners() {
     if (typeof window === 'undefined' || this.unlockListenersBound) return;
@@ -1737,8 +1739,11 @@ class RetroSoundEngine {
         break;
     }
   }
-  /** Cleanly tears down timers & AudioContext during Vite HMR so two BGM engines NEVER play simultaneously! */
+  /** Cleanly tears down timers, listeners & AudioContext during Vite HMR so two BGM engines NEVER play simultaneously! */
   disposeForHmr() {
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    }
     this.stopBgmLoop();
     this.stopActiveCry();
     this.weatherAmbience.stop();
