@@ -306,6 +306,12 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 guardianDmg,
                 { isBoss: true },
               );
+              const bossGy = getTerrainHeight3D(bx, bz);
+              spawnGroundDecalWave(bx, bossGy, bz, vfxAtlas.arcaneRingDecal, 6.8, 0.65);
+              spawnShockwaveTorus3D?.(bx, bossGy, bz, 0xe03131, 7.2, 0.56);
+              spawnVortex3D?.(bx, bossGy, bz, 0xff5924, 3.8, 5.4, 0.78, 1);
+              spawnVfxLight3D?.(bx, bossGy, bz, 0xe03131, 4.0, 22, 0.6);
+              spawnPixelParticles(bx, bossGy + 1.0, bz, vfxAtlas.starGlint, 14, 6.4, 0.96, 5.2, 7.0);
               const trInfo = ENEMY_TRAINER_ROSTER[tier % ENEMY_TRAINER_ROSTER.length];
               if (trInfo) {
                 spawnEnemy3D(
@@ -1180,6 +1186,16 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 p.vz = (p.vz / newSpd) * curSpd;
               }
             }
+            if (p.spiralRate && !p.fromEnemy && !p.gravity) {
+              // Graceful 3D galaxy-spiral tangential curve for orbital/cyclone & shadow_star projectiles!
+              const angStep = p.spiralRate * dt;
+              const cs = Math.cos(angStep);
+              const sn = Math.sin(angStep);
+              const nvx = p.vx * cs - p.vz * sn;
+              const nvz = p.vx * sn + p.vz * cs;
+              p.vx = nvx;
+              p.vz = nvz;
+            }
             if (p.gravity) {
               p.vy -= p.gravity * dt;
             }
@@ -1431,6 +1447,27 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                             ? vfxAtlas.groundCraterDecal
                             : vfxAtlas.waterWaveDecal;
                     spawnGroundDecalWave(en.x, en.y, en.z, splashDecal, p.splashRadius, 0.34);
+                    spawnShockwaveTorus3D?.(en.x, en.y, en.z, p.colorHex, Math.max(2.6, p.splashRadius * 1.15), 0.36);
+                    spawnVfxLight3D?.(en.x, en.y, en.z, p.colorHex, 2.7, 15, 0.32);
+                    if (p.gravity || p.skillId === 'sludge_bomb') {
+                      const ptS = pSkillMeta?.pokemonType;
+                      spawnHazardPool3D?.(
+                        en.x,
+                        en.y,
+                        en.z,
+                        splashDecal,
+                        p.colorHex,
+                        p.splashRadius * 0.9,
+                        2.3,
+                        ptS === 'poison' || ptS === 'ghost' || ptS === 'dark'
+                          ? vfxAtlas.shadowWisp
+                          : ptS === 'ice'
+                            ? vfxAtlas.iceShard
+                            : ptS === 'water'
+                              ? vfxAtlas.waterDrop
+                              : vfxAtlas.emberPuff,
+                      );
+                    }
                     for (const other of sim.enemies) {
                       if (other !== en && other.hp > 0 && Math.hypot(other.x - en.x, other.z - en.z) < p.splashRadius) {
                         damageEnemy3D(other, splashDmg, skColor, p.ownerId);
@@ -2626,6 +2663,37 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   }
                   mat.opacity = (ci === 1 ? 0.98 : 0.78) * vfxAlphaPref * flashSafetyMul;
                 });
+              } else if (v.kind === 'field_zone_3d') {
+                // Wide 3D Elemental Terrain / Weather / Room Field Ring + gently rising ambient motes!
+                const fadeIn = Math.min(1, prog * 5.0);
+                const fadeOut = Math.min(1, ratio * 3.0);
+                const pulse = 0.96 + Math.sin(prog * 12) * 0.04;
+                v.mesh.scale.set(pulse, 1, pulse);
+                const innerRing = v.mesh.children[1];
+                if (innerRing) innerRing.rotation.z += dt * 1.65;
+                v.mesh.children.forEach((child, ci) => {
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  mat.opacity = (ci === 0 ? 0.56 : 0.36) * fadeIn * fadeOut * vfxAlphaPref;
+                });
+                if (v.particleTex) {
+                  v.tickAccum = (v.tickAccum ?? 0.2) - dt;
+                  if (v.tickAccum <= 0) {
+                    v.tickAccum = 0.24;
+                    const rr = (v.maxRadius ?? 8.0) * 0.85 * Math.sqrt(Math.random());
+                    const aa = Math.random() * Math.PI * 2;
+                    spawnPixelParticles(
+                      v.mesh.position.x + Math.cos(aa) * rr,
+                      v.mesh.position.y + 0.2,
+                      v.mesh.position.z + Math.sin(aa) * rr,
+                      v.particleTex,
+                      1,
+                      0.9,
+                      0.56,
+                      2.6,
+                      1.8,
+                    );
+                  }
+                }
               } else if (v.kind === 'lightning') {
                 const sp = v.mesh as THREE.Sprite;
                 if (v.frames && v.frames.length > 0) {

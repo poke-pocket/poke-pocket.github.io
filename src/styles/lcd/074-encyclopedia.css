@@ -816,6 +816,65 @@
 .skill-prev-beam-ring.r2 { animation: prevBeamRingSurge 0.42s linear 0.28s forwards; }
 .skill-prev-beam-ring.r3 { animation: prevBeamRingSurge 0.42s linear 0.42s forwards; }
 
+/* Ultimate Beam Muzzle Charge-Sphere Pre-Flash */
+.skill-prev-charge-orb {
+  position: absolute;
+  left: 72px;
+  top: 33px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 32%, var(--sk-color) 76%, transparent 100%);
+  border: 1.5px solid #ffffff;
+  z-index: 6;
+  opacity: 0;
+  animation: prevChargeOrb 0.22s ease-in 0.02s forwards;
+}
+
+/* Frozen Cyan Ice Crystal Cage Spikes on Ice Moves */
+.skill-prev-ice-cage {
+  position: absolute;
+  right: 40px;
+  bottom: 12px;
+  width: 50px;
+  height: 44px;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.skill-prev-ice-cage .ice-spike {
+  position: absolute;
+  bottom: 0;
+  width: 12px;
+  height: 30px;
+  background: linear-gradient(180deg, #ffffff 0%, #99e9f2 45%, #22b8cf 100%);
+  border: 1.5px solid #0b3c5d;
+  clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
+  opacity: 0;
+  transform-origin: bottom center;
+}
+
+.skill-prev-ice-cage .ice-spike.i1 { left: 2px; animation: prevIceSpikePop 0.62s ease-out 0.36s forwards; }
+.skill-prev-ice-cage .ice-spike.i2 { left: 18px; height: 38px; animation: prevIceSpikePop 0.66s ease-out 0.34s forwards; }
+.skill-prev-ice-cage .ice-spike.i3 { left: 34px; animation: prevIceSpikePop 0.62s ease-out 0.38s forwards; }
+
+/* Classic GBA Bottom-Left Move Caption Strip */
+.skill-prev-caption {
+  position: absolute;
+  left: 4px;
+  bottom: 3px;
+  z-index: 9;
+  padding: 1px 5px;
+  font-family: var(--font-pixel);
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #fffdf4;
+  background: rgba(22, 20, 32, 0.84);
+  border: 1px solid rgba(255, 224, 102, 0.78);
+  pointer-events: none;
+  animation: prevCaptionSlide 0.28s ease-out forwards;
+}
+
 /* Dash Impact Diagonal Slash Arc */
 .skill-prev-slash {
   position: absolute;
@@ -1244,6 +1303,24 @@
   25% { opacity: 1; transform: translate(8px, -6px) scale(1.15); }
   65% { opacity: 0.95; transform: translate(-8px, -22px) scale(1.05); }
   100% { opacity: 0; transform: translate(4px, -36px) scale(0.75); }
+}
+
+@keyframes prevChargeOrb {
+  0% { opacity: 0; transform: scale(0.25); }
+  60% { opacity: 1; transform: scale(1.25); }
+  100% { opacity: 0; transform: scale(0.15); }
+}
+
+@keyframes prevIceSpikePop {
+  0% { opacity: 0; transform: scaleY(0.1); }
+  22% { opacity: 0.88; transform: scaleY(1.12); }
+  75% { opacity: 0.82; transform: scaleY(1.0); }
+  100% { opacity: 0; transform: scaleY(0.65) translateY(-6px); }
+}
+
+@keyframes prevCaptionSlide {
+  0% { opacity: 0; transform: translateX(-8px); }
+  100% { opacity: 1; transform: translateX(0); }
 }
 
 .dex-section-bar {

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { SPECIES_CATALOG } from '../../data/catalog';
 import {
   SURVIVOR_SKILLS,
   type PokemonType18,
@@ -83,6 +84,28 @@ const TARGET_DUMMY_BY_TYPE: Record<PokemonType18, SpeciesId> = {
   stellar: 'mewtwo',
 };
 
+const STAGE_ATMOSPHERE_BY_TYPE: Record<PokemonType18, string> = {
+  fire: 'linear-gradient(180deg, #ff922b 0%, #ffd8a8 48%, #a64b2a 48%, #7a2e16 100%)',
+  water: 'linear-gradient(180deg, #74c0fc 0%, #d0ebff 48%, #339af0 48%, #1971c2 100%)',
+  grass: 'linear-gradient(180deg, #b6e3ff 0%, #dcf4ff 48%, #8ce99a 48%, #40c057 100%)',
+  electric: 'linear-gradient(180deg, #364fc7 0%, #748ffc 48%, #5c6b73 48%, #343a40 100%)',
+  ice: 'linear-gradient(180deg, #a5f3fc 0%, #ecfeff 48%, #99e9f2 48%, #66d9e8 100%)',
+  fighting: 'linear-gradient(180deg, #ffa8a8 0%, #ffe3e3 48%, #d9a066 48%, #a66e38 100%)',
+  poison: 'linear-gradient(180deg, #5f3dc4 0%, #b197fc 48%, #4a2559 48%, #2e1538 100%)',
+  ground: 'linear-gradient(180deg, #ffd8a8 0%, #fff4e6 48%, #d99b52 48%, #a86c28 100%)',
+  flying: 'linear-gradient(180deg, #4dabf7 0%, #e7f5ff 52%, #a3df7c 52%, #69db7c 100%)',
+  psychic: 'linear-gradient(180deg, #7048e8 0%, #eebefa 48%, #4c2a6b 48%, #2b1742 100%)',
+  bug: 'linear-gradient(180deg, #d8f5a2 0%, #f4fce3 48%, #82c91e 48%, #5c940d 100%)',
+  rock: 'linear-gradient(180deg, #ced4da 0%, #f1f3f5 48%, #b08968 48%, #7f5539 100%)',
+  ghost: 'linear-gradient(180deg, #1b1136 0%, #4c2882 48%, #2c1e4a 48%, #160e29 100%)',
+  dragon: 'linear-gradient(180deg, #1c2d6e 0%, #5c7cfa 48%, #2b3a67 48%, #17203d 100%)',
+  dark: 'linear-gradient(180deg, #161420 0%, #343a40 48%, #252232 48%, #14121c 100%)',
+  steel: 'linear-gradient(180deg, #adb5bd 0%, #f8f9fa 48%, #868e96 48%, #495057 100%)',
+  fairy: 'linear-gradient(180deg, #fcc2d7 0%, #fff0f6 48%, #d0bfff 48%, #9775fa 100%)',
+  normal: 'linear-gradient(180deg, #b6e3ff 0%, #dcf4ff 48%, #a3df7c 48%, #77c655 100%)',
+  stellar: 'linear-gradient(180deg, #182c61 0%, #3bc9db 48%, #2c3e50 48%, #16202a 100%)',
+};
+
 export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
   skillId,
   casterSpecies,
@@ -116,7 +139,11 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
   const isNova = beh === 'nova_ring' || beh === 'orbit_guard' || beh === 'debuff_wave';
   const isMulti = beh === 'multi_hit_burst' || beh === 'fan_cone';
   const isOrbitBuff = beh === 'team_atk_buff' || beh === 'ally_boost';
+  const isUltBeam = isBeam && sk.rawPower >= 110;
+  const isIceFreeze = sk.pokemonType === 'ice' && !isSelfSupport;
   const isHeavyImpact = !isSelfSupport && !isStatus && (sk.rawPower >= 95 || isBeam || isSky);
+  const casterName = SPECIES_CATALOG[casterSp]?.defaultName ?? '伙伴';
+  const stageBg = STAGE_ATMOSPHERE_BY_TYPE[sk.pokemonType] ?? STAGE_ATMOSPHERE_BY_TYPE.normal;
 
   const vfxKind: 'damage' | 'buff_atk' | 'buff_def' | 'heal' =
     beh === 'team_heal'
@@ -179,6 +206,7 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
       <div
         key={`${skillId}_${playSeq}`}
         className={`skill-preview-arena${isHeavyImpact ? ' is-heavy-shake' : ''}`}
+        style={{ background: stageBg }}
       >
         {/* Soft Pixel Ground Pads */}
         <div className="skill-prev-pad is-left" />
@@ -232,12 +260,22 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
           </>
         )}
 
+        {isUltBeam && <div className="skill-prev-charge-orb" />}
+
         {isBeam && (
           <div className="skill-prev-beam">
             <div className="skill-prev-beam-core" />
             <div className="skill-prev-beam-ring r1" />
             <div className="skill-prev-beam-ring r2" />
             <div className="skill-prev-beam-ring r3" />
+          </div>
+        )}
+
+        {isIceFreeze && (
+          <div className="skill-prev-ice-cage">
+            <span className="ice-spike i1" />
+            <span className="ice-spike i2" />
+            <span className="ice-spike i3" />
           </div>
         )}
 
@@ -320,6 +358,11 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
         {/* Floating Damage / Effect Tag */}
         <div className={`skill-prev-pop ${isSelfSupport ? 'on-left' : 'on-right'}`}>
           {badgeText}
+        </div>
+
+        {/* Authentic GBA Mini Battle Caption Ticker */}
+        <div className="skill-prev-caption">
+          ▶ {casterName} 使出了「{sk.name}」！
         </div>
       </div>
     </div>

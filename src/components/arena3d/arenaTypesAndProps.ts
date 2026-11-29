@@ -120,6 +120,7 @@ export interface ActiveFollower {
   wanderTimer: number;
   castAnim: number;
   castHex?: number;
+  lastCalloutAt?: number;
   castLungeX?: number;
   castLungeZ?: number;
   animTime: number;
@@ -236,6 +237,7 @@ export interface Projectile3D {
   gravity?: number;
   homing?: boolean;
   homingTurnRate?: number;
+  spiralRate?: number;
   dmg: number;
   radius: number;
   pierce: number;
@@ -296,7 +298,8 @@ export interface Vfx3D {
     | 'orbit_blades_3d'
     | 'ice_cage_3d'
     | 'status_ring_3d'
-    | 'charge_sphere_3d';
+    | 'charge_sphere_3d'
+    | 'field_zone_3d';
   life: number;
   maxLife: number;
   maxRadius?: number;
