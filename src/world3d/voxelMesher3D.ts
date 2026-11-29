@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TOWN_NIGHT_UNIFORM } from './townAssetLoader';
+import { VEHICLE_INTERIOR_LIGHT_UNIFORM, VOXEL_CABIN_EMIT_FLAG } from './vehicleInteriorLights3D';
 
 /**
  * High-Speed MagicaVoxel 3D Grid + Face-Culled Greedy Mesher with Baked Voxel Ambient Occlusion (`体素网格构建器`):
@@ -17,9 +18,10 @@ export function getSharedVoxelArchMaterial(): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({
     vertexColors: true,
   });
-  mat.customProgramCacheKey = () => 'pk_magicavoxel_ao_night_v4';
+  mat.customProgramCacheKey = () => 'pk_magicavoxel_ao_night_v5_cabin';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNightGlow = TOWN_NIGHT_UNIFORM;
+    shader.uniforms.uVehicleInteriorGlow = VEHICLE_INTERIOR_LIGHT_UNIFORM;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -45,6 +47,7 @@ vVoxWorldPos = voxWp.xyz;`,
         '#include <common>',
         `#include <common>
 uniform float uNightGlow;
+uniform float uVehicleInteriorGlow;
 varying vec3 vNightEmit;
 varying vec3 vVoxWorldPos;
 float voxGrainHash(vec3 p) {
@@ -59,8 +62,11 @@ diffuseColor.rgb = clamp(diffuseColor.rgb + vGrain, 0.0, 1.0);`,
       )
       .replace(
         '#include <fog_fragment>',
-        `if (uNightGlow > 0.01 && (vNightEmit.r + vNightEmit.g + vNightEmit.b) > 0.02) {
+        `float emSum = vNightEmit.r + vNightEmit.g + vNightEmit.b;
+if (emSum > 0.02 && uNightGlow > 0.01) {
   gl_FragColor.rgb = mix(gl_FragColor.rgb, vNightEmit, clamp(uNightGlow * 0.96, 0.0, 1.0));
+} else if (emSum < -0.02 && uVehicleInteriorGlow > 0.01) {
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, -vNightEmit, clamp(uVehicleInteriorGlow * 0.88, 0.0, 1.0));
 }
 #include <fog_fragment>`,
       );
@@ -331,9 +337,10 @@ export class VoxelGrid3D {
               const baseG = (((rgb >> 8) & 255) / 255) * dirShade;
               const baseB = ((rgb & 255) / 255) * dirShade;
 
-              const emR = ((em >> 16) & 255) / 255;
-              const emG = ((em >> 8) & 255) / 255;
-              const emB = (em & 255) / 255;
+              const emSign = (em & VOXEL_CABIN_EMIT_FLAG) !== 0 ? -1 : 1;
+              const emR = (((em >> 16) & 255) / 255) * emSign;
+              const emG = (((em >> 8) & 255) / 255) * emSign;
+              const emB = ((em & 255) / 255) * emSign;
 
               // Unpack 4 corner AO multipliers: c00 (u0,v0), c10 (u1,v0), c01 (u0,v1), c11 (u1,v1)
               const ao00 = 1.0 - ((ao >> 6) & 3) * 0.095;

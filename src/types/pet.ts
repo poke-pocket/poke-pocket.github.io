@@ -344,6 +344,7 @@ export type BossHpDisplayMode = 'hp' | 'pct';
 export type GraphicsQualityMode = 'high' | 'medium' | 'low';
 export type EnemyDisplayMode = 'all' | 'near' | 'very_near' | 'shadow_only';
 export type CameraFollowMode = 'hd2d' | 'chase' | 'free' | 'overhead';
+export type VehicleInteriorLightMode = 'auto' | 'on' | 'off';
 
 export type AppLanguage = 'zh' | 'en' | 'ja';
 
@@ -388,6 +389,7 @@ export interface GamePrefs {
   worldTempC?: number; // -25..45 °C when worldTempMode === 'manual'
   worldSeasonMode?: 'auto' | 'spring' | 'summer' | 'autumn' | 'winter';
   worldTimeMode?: 'auto' | 'day' | 'dusk' | 'night';
+  vehicleInteriorLights?: VehicleInteriorLightMode;
   townPeaceMode?: boolean;
   cameraFollowMode?: CameraFollowMode;
 }
@@ -428,6 +430,7 @@ export const DEFAULT_GAME_PREFS: GamePrefs = {
   worldTempC: 22,
   worldSeasonMode: 'auto',
   worldTimeMode: 'auto',
+  vehicleInteriorLights: 'auto',
   townPeaceMode: true,
   cameraFollowMode: 'hd2d',
 };

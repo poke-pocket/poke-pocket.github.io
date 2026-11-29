@@ -35,6 +35,7 @@ import { createWeatherFloraMaterial3D, syncGlobalFloraWeather3D } from '../world
 import { buildFallbackWeather, buildWeatherInfo, fetchLiveWeatherAt, getWeatherAtmosphereProfile, resolveGeoSeason, type GeoSeasonInfo, type LiveWeatherInfo, type WeatherIntensity, type WeatherKind } from '../utils/weatherSystem';
 import { BILLBOARD_PITCH_TILT, MAX_CAM_PITCH, MAX_FOLLOWERS, UPRIGHT_QUAD_GEO, createSafeZone3DMesh, type ActiveCapture3D, type ActiveFollower, type ArenaScreenPhase, type Enemy3D, type FloatingTag2D, type FollowerReportRow, type LevelChoice, type Loot3D, type MonsterQuality, type Projectile3D, type RunResultSummary, type Survivors3DArenaProps, type Vfx3D } from './arena3d/arenaTypesAndProps';
 import { createDynamicSpriteShadowMesh, disposeDynamicSpriteShadowMesh, syncGlobalShadowActiveLamps3D, syncGlobalSpriteShadowEnvironment3D } from '../world3d/dynamicSpriteShadow3D';
+import { setGlobalVehicleInteriorLight3D, setVehicleInteriorLightMode3D } from '../world3d/vehicleInteriorLights3D';
 import { setupHubWildlifeDiorama3D } from './arena3d/arenaWildlifeDiorama3D';
 import { createArenaCombatActions3D } from './arena3d/arenaCombatActions3D';
 import { ArenaHubAndMapOverlay } from './arena3d/ArenaHubAndMapOverlay';
@@ -613,6 +614,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
   const prefs: GamePrefs = { ...DEFAULT_GAME_PREFS, ...(save.prefs ?? {}) };
   const prefsRef = useRef<GamePrefs>(prefs);
   prefsRef.current = prefs;
+  useEffect(() => {
+    setVehicleInteriorLightMode3D(prefs.vehicleInteriorLights ?? 'auto');
+  }, [prefs.vehicleInteriorLights]);
   const shakeRef = useRef(0);
   const comboRef = useRef({ count: 0, timer: 0 });
 
@@ -3510,8 +3514,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         lampGlow: solar.lampGlow,
       });
 
-      // Synchronize city-wide night building windows, ground pools, volumetric cones, dynamic PointLights & streetlight shadows!
+      // Synchronize city-wide night building windows, ground pools, volumetric cones, vehicle cabin lights, dynamic PointLights & streetlight shadows!
       setGlobalNightLampGlow3D(solar.lampGlow);
+      setGlobalVehicleInteriorLight3D(prefsRef.current.vehicleInteriorLights ?? 'auto', solar.lampGlow);
       if (nearbyLampLights.length > 0) {
         const gGlow = solar.lampGlow;
         if (gGlow < 0.02) {

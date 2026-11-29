@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VoxelGrid3D, getSharedVoxelArchMaterial } from './voxelMesher3D';
+import { VOXEL_CABIN_EMIT_FLAG } from './vehicleInteriorLights3D';
 
 /**
  * Native MagicaVoxel `.vox` Binary Parser & Greedy-Meshed Loader (`原生 MagicaVoxel .vox 加载器`):
@@ -41,7 +42,12 @@ export interface ParsedVoxData {
 const PARSED_VOX_CACHE = new Map<string, Promise<ParsedVoxData | null>>();
 const BUILT_VOX_GEO_CACHE = new Map<string, THREE.BufferGeometry>();
 
-function detectAutoNightEmit(rgb: number, mode: 'none' | 'lamp' | 'vehicle' | 'traffic'): number {
+export function detectAutoNightEmit(
+  rgb: number,
+  mode: 'none' | 'lamp' | 'vehicle' | 'traffic',
+  yFrac = 0.5,
+  isTrain = false,
+): number {
   if (mode === 'none') return 0;
   const r = (rgb >> 16) & 255;
   const g = (rgb >> 8) & 255;
@@ -56,9 +62,20 @@ function detectAutoNightEmit(rgb: number, mode: 'none' | 'lamp' | 'vehicle' | 't
     if (r >= 210 && g <= 80) return 0xff4d4f;
     if (r >= 195 && g >= 185 && b <= 160) return 0xffd43b;
   } else if (mode === 'vehicle') {
-    // Bright headlights / roof taxi sign / red taillights
+    // Bright headlights / roof taxi sign / red taillights (automatic night safety lights)
     if (r >= 240 && g >= 200 && b <= 60) return 0xffe066;
     if (r >= 220 && g <= 55 && b <= 55) return 0xff4d4f;
+    // Configurable interior cabin lights shining through upper cabin windows (strictly excluding tires & roof caps!)
+    if (isTrain) {
+      if (yFrac >= 0.48 && yFrac <= 0.84 && b >= 220 && g >= 180 && r >= 120 && r <= 185) {
+        return VOXEL_CABIN_EMIT_FLAG | 0xfff0c4;
+      }
+    } else if (yFrac >= 0.50 && yFrac <= 0.905) {
+      // Dark cabin window glass (`#202020`) on taxis, sedans, SUVs, food trucks & buses
+      if (r <= 44 && g <= 44 && b <= 44) {
+        return VOXEL_CABIN_EMIT_FLAG | 0xffdc88;
+      }
+    }
   }
   return 0;
 }
@@ -234,13 +251,15 @@ export async function mountVoxModel(
   let geo = BUILT_VOX_GEO_CACHE.get(cacheKey);
   if (!geo) {
     const grid = new VoxelGrid3D(parsed.nx, parsed.ny, parsed.nz);
+    const maxYIdx = Math.max(1, parsed.ny - 1);
+    const isTrain = url.includes('veh_train');
     for (let i = 0; i < parsed.voxels.length; i++) {
       const v = parsed.voxels[i];
       let rgb = v.rgb;
       if (opts.tintHex !== undefined && v.rgb === parsed.dominantBodyRgb) {
         rgb = blendTintRgb(v.rgb, opts.tintHex, 0.82);
       }
-      const emit = detectAutoNightEmit(v.rgb, emitMode);
+      const emit = detectAutoNightEmit(v.rgb, emitMode, v.y / maxYIdx, isTrain);
       grid.set(v.x, v.y, v.z, rgb, emit);
     }
     geo = grid.toGreedyGeometry(vs);

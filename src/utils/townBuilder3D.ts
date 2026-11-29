@@ -48,6 +48,7 @@ import { buildRoadKitDrains } from '../world3d/roadKitDrains3D';
 import { createRoadKitNetworkStreamer } from '../world3d/roadKitNetwork3D';
 import { getSharedFoundationConcreteMaterial } from '../world3d/buildingFoundationVisual3D';
 import { createDynamicSpriteShadowMesh } from '../world3d/dynamicSpriteShadow3D';
+import { attachVehicleCabinGroundSpill3D } from '../world3d/vehicleInteriorLights3D';
 import { mergeStaticMeshesInGroup3D } from '../world3d/mergeStaticMeshes3D';
 import { createRoadRiverMask } from '../world3d/roadWaterCrossing3D';
 import { CITY_BUS_LENGTH, createCityBusCollider } from '../world3d/roadKitBusDimensions';
@@ -874,15 +875,17 @@ export function buildProceduralTown3D(
     carGrp.position.set(wx - centerX, baseCarY, wz - centerZ);
     carGrp.rotation.y = cc.axis === 'z' ? (cc.dir > 0 ? 0 : Math.PI) : cc.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
     const vUrl = voxVehicleUrls[idx % voxVehicleUrls.length];
+    const targetSpan = vUrl.includes('lunch') ? 5.2 : 4.6;
     void mountVoxModel(carGrp, vUrl, {
       x: 0,
       y: 0,
       z: 0,
       rotY: 0,
-      targetSpan: vUrl.includes('lunch') ? 5.2 : 4.6,
+      targetSpan,
       tintHex: vUrl.includes('car1') ? carColors[(idx + styleIdx) % carColors.length] : undefined,
       emitMode: 'vehicle',
     });
+    attachVehicleCabinGroundSpill3D(carGrp, targetSpan);
     group.add(carGrp);
     vehicles.push({
       group: carGrp,

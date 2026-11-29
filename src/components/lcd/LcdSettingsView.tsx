@@ -646,6 +646,36 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                     </div>
 
                     <div className="settings-card">
+                      <div className="settings-card-head is-stacked">
+                        <div>
+                          <strong>车辆内部灯光</strong>
+                          <small className="audio-track-hint">控制公交车、出租车、轿车与高铁车厢内的照明灯光</small>
+                        </div>
+                        <div className="inline-icon-row">
+                          {(
+                            [
+                              ['auto', '自动（夜间亮）'],
+                              ['on', '开启'],
+                              ['off', '关闭'],
+                            ] as const
+                          ).map(([modeId, lbl]) => (
+                            <button
+                              key={modeId}
+                              type="button"
+                              className={`lcd-subtab ${(prefs.vehicleInteriorLights ?? 'auto') === modeId ? 'active' : ''}`}
+                              onClick={() => {
+                                sound.play('cursor');
+                                setPref({ vehicleInteriorLights: modeId });
+                              }}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="settings-card">
                       <div className="settings-card-head">
                         <div>
                           <strong>减少闪光</strong>
@@ -762,6 +792,36 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                           >
                             <PixelIcon name={iconName} size={11} />
                             <span>{lbl}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="settings-card">
+                    <div className="settings-card-head is-stacked">
+                      <div>
+                        <strong>车辆内部灯光</strong>
+                        <small>配置城市公交车、巡游车辆及高铁车厢内的灯光开关</small>
+                      </div>
+                      <div className="inline-icon-row">
+                        {(
+                          [
+                            ['auto', '自动（夜间亮）'],
+                            ['on', '开启'],
+                            ['off', '关闭'],
+                          ] as const
+                        ).map(([modeId, lbl]) => (
+                          <button
+                            key={modeId}
+                            type="button"
+                            className={`lcd-subtab ${(prefs.vehicleInteriorLights ?? 'auto') === modeId ? 'active' : ''}`}
+                            onClick={() => {
+                              sound.play('cursor');
+                              setPref({ vehicleInteriorLights: modeId });
+                            }}
+                          >
+                            {lbl}
                           </button>
                         ))}
                       </div>
