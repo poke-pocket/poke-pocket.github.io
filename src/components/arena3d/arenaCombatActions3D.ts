@@ -888,6 +888,188 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
     };
 
+    /** Frame-synchronized delayed combat choreography queue (safe across pauses & run resets!). */
+    const scheduleCombatBeat = (delaySec: number, run: () => void) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      const q = (sim.delayedEvents ??= []);
+      if (q.length > 140) return;
+      q.push({ delay: Math.max(0, delaySec), run });
+    };
+
+    /** Blends a CSS hex color (#rrggbb) halfway toward bright white for crisp elemental hit flashes! */
+    const blendHitFlashHex = (cssColor: string): number => {
+      const m = /^#?([0-9a-f]{6})$/i.exec(cssColor.trim());
+      if (!m) return 0xffb3b3;
+      const n = parseInt(m[1], 16);
+      const r = Math.min(255, Math.round(((n >> 16) & 255) * 0.55 + 255 * 0.45));
+      const g = Math.min(255, Math.round(((n >> 8) & 255) * 0.55 + 255 * 0.45));
+      const b = Math.min(255, Math.round((n & 255) * 0.55 + 255 * 0.45));
+      return (r << 16) | (g << 8) | b;
+    };
+
+    /** Twin crossed 3D razor starburst blades popping on critical hits & heavy finishers! */
+    const spawnCritStar3D = (x: number, y: number, z: number, hex = 0xffe066, scale = 1.9, maxLife = 0.24) => {
+      const sim = simRef.current;
+      if (!sim || sim.vfxs.length > 180) return;
+      const group = new THREE.Group();
+      for (let k = 0; k < 2; k++) {
+        const outer = new THREE.Mesh(
+          sharedBeamCylGeo,
+          new THREE.MeshBasicMaterial({
+            color: hex,
+            transparent: true,
+            opacity: 0.9,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        outer.scale.set(0.11, scale, 0.11);
+        outer.rotation.z = k === 0 ? Math.PI * 0.25 : -Math.PI * 0.25;
+        const core = new THREE.Mesh(
+          sharedBeamCylGeo,
+          new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.98,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        core.scale.set(0.05, scale * 0.85, 0.05);
+        core.rotation.z = outer.rotation.z;
+        group.add(outer, core);
+      }
+      group.position.set(x, y + 1.05, z);
+      group.rotation.y = camOrbitRef.current.yaw;
+      scene.add(group);
+      sim.vfxs.push({
+        kind: 'crit_star_3d',
+        life: maxLife,
+        maxLife,
+        baseScale: 1,
+        colorHex: hex,
+        mesh: group,
+      });
+    };
+
+    /** Converging 3D danger telegraph target reticle counting down smoothly to enemy strike impact! */
+    const spawnTelegraphRing3D = (x: number, y: number, z: number, radius = 1.85, maxLife = 0.72, hex = 0xff5924) => {
+      const sim = simRef.current;
+      if (!sim || sim.vfxs.length > 180) return;
+      const group = new THREE.Group();
+      const outer = new THREE.Mesh(
+        sharedMuzzleRingGeo,
+        new THREE.MeshBasicMaterial({
+          color: hex,
+          transparent: true,
+          opacity: 0.82,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      outer.rotation.x = -Math.PI / 2;
+      outer.scale.setScalar(radius);
+      const inner = new THREE.Mesh(
+        sharedMuzzleRingGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xffe066,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      inner.rotation.x = -Math.PI / 2;
+      inner.scale.setScalar(radius * 0.2);
+      inner.position.y = 0.03;
+      group.add(outer, inner);
+      group.position.set(x, y + 0.14, z);
+      scene.add(group);
+      sim.vfxs.push({
+        kind: 'telegraph_ring_3d',
+        life: maxLife,
+        maxLife,
+        maxRadius: radius,
+        colorHex: hex,
+        mesh: group,
+      });
+    };
+
+    /** Graceful 3-segment lifted 3D energy tether arc linking a healer/supporter to an empowered ally! */
+    const spawnSupportLink3D = (
+      x0: number,
+      y0: number,
+      z0: number,
+      x1: number,
+      y1: number,
+      z1: number,
+      hex = 0x69db7c,
+      maxLife = 0.42,
+    ) => {
+      const sim = simRef.current;
+      if (!sim || sim.vfxs.length > 180) return;
+      const dist = Math.hypot(x1 - x0, z1 - z0);
+      if (dist < 0.35 || dist > 26) return;
+      const segs = 4;
+      const pts: THREE.Vector3[] = [];
+      for (let s = 0; s <= segs; s++) {
+        const u = s / segs;
+        pts.push(
+          new THREE.Vector3(
+            x0 + (x1 - x0) * u,
+            y0 + (y1 - y0) * u + Math.sin(u * Math.PI) * Math.min(2.2, 0.75 + dist * 0.14),
+            z0 + (z1 - z0) * u,
+          ),
+        );
+      }
+      const group = new THREE.Group();
+      for (let s = 0; s < segs; s++) {
+        const a = pts[s];
+        const b = pts[s + 1];
+        const diff = b.clone().sub(a);
+        const len = Math.max(0.15, diff.length());
+        const dir = diff.normalize();
+        const outer = new THREE.Mesh(
+          sharedBeamCylGeo,
+          new THREE.MeshBasicMaterial({
+            color: hex,
+            transparent: true,
+            opacity: 0.72,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        outer.scale.set(0.11, len, 0.11);
+        outer.position.copy(a).addScaledVector(dir, len * 0.5);
+        outer.quaternion.setFromUnitVectors(BEAM_UP_VEC, dir);
+        const core = new THREE.Mesh(
+          sharedBeamCylGeo,
+          new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.9,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        core.scale.set(0.045, len, 0.045);
+        core.position.copy(outer.position);
+        core.quaternion.copy(outer.quaternion);
+        group.add(outer, core);
+      }
+      scene.add(group);
+      sim.vfxs.push({
+        kind: 'support_link_3d',
+        life: maxLife,
+        maxLife,
+        colorHex: hex,
+        mesh: group,
+      });
+    };
+
     /** Applies smooth kinetic knockback velocity & recoil jolt to a non-Boss enemy! */
     const applyEnemyKnockback = (en: Enemy3D, dirX: number, dirZ: number, strength: number) => {
       if (en.isBoss || strength <= 0) return;
@@ -970,6 +1152,33 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       glow.scale.setScalar(opts.scale * 0.72);
       glow.position.set(opts.x, getTerrainHeight3D(opts.x, opts.z) + 0.14, opts.z);
 
+      // Sleek velocity-aligned 3D glowing comet tail streaking behind flying player projectiles!
+      let tail: THREE.Mesh | undefined;
+      if (!opts.fromEnemy) {
+        const spdLen = Math.hypot(opts.vx, opts.vy ?? 0, opts.vz) || 1;
+        const tailLen = Math.max(0.85, Math.min(2.6, opts.scale * 0.95));
+        const tailRad = Math.max(0.08, Math.min(0.28, opts.scale * 0.11));
+        tail = new THREE.Mesh(
+          sharedBeamCylGeo,
+          new THREE.MeshBasicMaterial({
+            color: opts.colorHex,
+            transparent: true,
+            opacity: 0.52,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        const velDir = new THREE.Vector3(opts.vx / spdLen, (opts.vy ?? 0) / spdLen, opts.vz / spdLen);
+        tail.scale.set(tailRad, tailLen, tailRad);
+        tail.position.set(
+          opts.x - velDir.x * tailLen * 0.52,
+          opts.y - velDir.y * tailLen * 0.52,
+          opts.z - velDir.z * tailLen * 0.52,
+        );
+        tail.quaternion.setFromUnitVectors(BEAM_UP_VEC, velDir);
+        scene.add(tail);
+      }
+
       scene.add(sprite, glow);
       sim.projectiles.push({
         x: opts.x,
@@ -1002,6 +1211,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         frames: opts.frames,
         sprite,
         glow,
+        tail,
       });
     };
 
@@ -1029,6 +1239,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         srcFollower.damageDealt += actualDmg;
       }
       en.hitFlash = 0.14;
+      en.hitFlashHex = blendHitFlashHex(color);
+      if (actualDmg >= en.maxHp * 0.28 || color === '#ffe066') {
+        spawnCritStar3D(en.x, en.y, en.z, en.hitFlashHex, en.isBoss ? 2.5 : 1.75, 0.22);
+      }
       sound.play('impact');
       if (prefsRef.current.showDamageNumbers) {
         sim.dmgPops.push({
@@ -1336,8 +1550,12 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           if (fAmt > 0) {
             fl.hp = Math.min(fl.maxHp, fl.hp + fAmt);
             squadHealedTotal += fAmt;
+            spawnSupportLink3D(f.x, f.y + 0.9, f.z, fl.x, fl.y + 0.9, fl.z, 0x63e6be, 0.44);
             spawnPixelParticles(fl.x, fl.y + 0.5, fl.z, vfxAtlas.healPlus, 3, 1.8, 0.55, 3.6, 3.8);
           }
+        }
+        if (actualHeal > 0) {
+          spawnSupportLink3D(f.x, f.y + 0.9, f.z, sim.px, sim.py + 1.0, sim.pz, 0x69db7c, 0.44);
         }
         for (const fl of faintedFollowers) {
           fl.reviveTimer = Math.max(0.5, fl.reviveTimer - 2.5);
@@ -1427,6 +1645,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             spawnPixelParticles(pr.x, pr.y, pr.z, vfxAtlas.starGlint, 3, 2.6, 0.55, 2.2, 6.0);
             scene.remove(pr.sprite);
             scene.remove(pr.glow);
+            if (pr.tail) { scene.remove(pr.tail); (pr.tail.material as THREE.Material).dispose(); }
             sim.projectiles.splice(pi, 1);
             clearedShots += 1;
           }
@@ -1600,8 +1819,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         for (const fl of injuredFollowers) {
           const fHeal = Math.max(6, Math.round(fl.maxHp * 0.14 * sunBonus));
           fl.hp = Math.min(fl.maxHp, fl.hp + fHeal);
+          spawnSupportLink3D(f.x, f.y + 0.9, f.z, fl.x, fl.y + 0.9, fl.z, 0x8ce99a, 0.44);
           spawnPixelParticles(fl.x, fl.y + 0.5, fl.z, vfxAtlas.healPlus, 3, 2.0, 0.58, 3.6, 3.6);
         }
+        if (healAmt > 0) spawnSupportLink3D(f.x, f.y + 0.9, f.z, sim.px, sim.py + 1.0, sim.pz, 0x8ce99a, 0.44);
         sim.regenTimer = Math.max(sim.regenTimer ?? 0, 5.0);
         spawnAuraColumn3D(sim.px, sim.py, sim.pz, 0x8ce99a, 1.75, 5.4, 0.65);
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.healCircleDecal, 5.8, 0.5);
@@ -1721,6 +1942,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             fl.reviveTimer = Math.max(0.5, fl.reviveTimer - 3.5);
           } else {
             fl.cds = fl.cds.map((cd) => cd * 0.5);
+            spawnSupportLink3D(f.x, f.y + 0.9, f.z, fl.x, fl.y + 0.9, fl.z, 0xf06595, 0.46);
             spawnPixelParticles(fl.x, fl.y + 0.7, fl.z, vfxAtlas.starGlint, 5, 3.6, 0.65, 3.8, 5.0);
           }
         }
@@ -1893,6 +2115,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           if (pHeal > 0) sim.hp = Math.min(sim.maxHp, sim.hp + pHeal);
           for (const fl of injuredFollowers) {
             fl.hp = Math.min(fl.maxHp, fl.hp + Math.max(6, Math.round(fl.maxHp * pct)));
+            spawnSupportLink3D(f.x, f.y + 0.9, f.z, fl.x, fl.y + 0.9, fl.z, m.hex, 0.44);
             spawnPixelParticles(fl.x, fl.y + 0.5, fl.z, vfxAtlas.healPlus, 3, 1.8, 0.55, 3.4, 3.8);
           }
           sim.regenTimer = Math.max(sim.regenTimer ?? 0, 4.5);
@@ -1951,6 +2174,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             if (pr.fromEnemy && Math.hypot(pr.x - sim.px, pr.z - sim.pz) < 5.5) {
               scene.remove(pr.sprite);
               scene.remove(pr.glow);
+              if (pr.tail) { scene.remove(pr.tail); (pr.tail.material as THREE.Material).dispose(); }
               sim.projectiles.splice(pi, 1);
             }
           }
@@ -2041,6 +2265,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         for (const fl of sim.followers) {
           if (fl.id !== f.id && !fl.fainted) {
             fl.cds = fl.cds.map((cd) => cd * 0.62);
+            spawnSupportLink3D(f.x, f.y + 0.9, f.z, fl.x, fl.y + 0.9, fl.z, m.hex, 0.44);
             spawnPixelParticles(fl.x, fl.y + 0.6, fl.z, vfxAtlas.starGlint, 3, 2.8, 0.55, 3.2, 5.0);
           }
         }
@@ -2196,19 +2421,32 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           const t0 = targets[0];
           const baseAng = Math.atan2(t0.z - f.z, t0.x - f.x);
           const shots = beh === 'multi_hit_burst' ? Math.min(5, Math.max(2, meta.hitCount ?? 3)) : charged ? 5 : 3;
-          const spread = beh === 'multi_hit_burst' ? 0.12 : 0.22;
+          const spread = beh === 'multi_hit_burst' ? 0.1 : 0.22;
           const perShotDmg = Math.max(4, Math.round(dmg / (shots * 0.52)));
           for (let k = 0; k < shots; k++) {
             const a = baseAng + (k - (shots - 1) / 2) * spread;
-            spawnSkillProjectile3D({
-              x: f.x, y: f.y + 1.02, z: f.z,
-              vx: Math.cos(a) * 18.2, vz: Math.sin(a) * 18.2,
-              dmg: perShotDmg, radius: 0.5, pierce: 2, life: 1.25,
-              colorHex: meta.hex, scale: 1.32, frames: tv.frames,
-              ownerId: f.id, skillId,
-              ailment: meta.ailment, ailmentChance: meta.ailmentChance,
-              lifestealPct: meta.drainPct,
-            });
+            const fireOne = () => {
+              if (f.fainted) return;
+              const liveAng =
+                beh === 'multi_hit_burst' && t0.hp > 0
+                  ? Math.atan2(t0.z - f.z, t0.x - f.x) + (k - (shots - 1) / 2) * 0.06
+                  : a;
+              spawnSkillProjectile3D({
+                x: f.x, y: f.y + 1.02, z: f.z,
+                vx: Math.cos(liveAng) * 18.4, vz: Math.sin(liveAng) * 18.4,
+                dmg: perShotDmg, radius: 0.5, pierce: 2, life: 1.25,
+                colorHex: meta.hex, scale: 1.32, frames: tv.frames,
+                ownerId: f.id, skillId,
+                ailment: meta.ailment, ailmentChance: meta.ailmentChance,
+                lifestealPct: meta.drainPct,
+              });
+              if (k > 0) f.castAnim = Math.max(f.castAnim, 0.12);
+            };
+            if (beh === 'multi_hit_burst' && k > 0) {
+              scheduleCombatBeat(k * 0.072, fireOne);
+            } else {
+              fireOne();
+            }
           }
           spawnGlowFlash(f.x, f.y, f.z, meta.hex, 1.8, 0.22);
           sound.play(tv.sfx);
@@ -2270,12 +2508,18 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const count = Math.min(targets.length, f.level + (tac.castMode === 'charged' ? 2 : 1));
         for (let i = 0; i < count; i++) {
           const t = targets[i];
-          spawnLightningBolt3D(t.x, t.y, t.z, meta.hex);
-          if (i > 0) {
-            const prev = targets[i - 1];
-            spawnChainArc3D(prev.x, prev.y + 1.1, prev.z, t.x, t.y + 1.1, t.z, meta.hex, 0.25);
-          }
-          damageEnemy3D(t, dmg, meta.color, f.id);
+          const prev = i > 0 ? targets[i - 1] : undefined;
+          const runBolt = () => {
+            if (t.hp <= 0) return;
+            spawnLightningBolt3D(t.x, t.y, t.z, meta.hex);
+            if (prev) {
+              spawnChainArc3D(prev.x, prev.y + 1.1, prev.z, t.x, t.y + 1.1, t.z, meta.hex, 0.26);
+            }
+            damageEnemy3D(t, dmg, meta.color, f.id);
+            if (i > 0) sound.play('thunder');
+          };
+          if (i === 0) runBolt();
+          else scheduleCombatBeat(i * 0.075, runBolt);
         }
         sound.play('thunder');
       } else if (skillId === 'water_pulse') {
@@ -2349,19 +2593,27 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const count = Math.min(targets.length, 1 + Math.floor((f.level + 1) / 2));
         for (let i = 0; i < count; i++) {
           const t = targets[i];
-          spawnSkyMeteor3D(t.x, t.y, t.z, 0xff6b2b, vfxAtlas.fireball, 2.9, 0.26);
-          spawnAuraColumn3D(t.x, t.y, t.z, 0xff5924, 1.45, 5.2, 0.54);
-          spawnShockwaveTorus3D(t.x, t.y, t.z, 0xff922b, 3.5, 0.4);
-          spawnSpriteBurst(t.x, t.y + 1.3, t.z, vfxAtlas.explosionBurst, 3.2, 0.36, 0.45);
-          spawnGroundDecalWave(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 3.6, 0.46);
-          spawnHazardPool3D(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 0xff5924, 3.1, 2.6, vfxAtlas.emberPuff);
-          spawnGlowFlash(t.x, t.y, t.z, 0xff922b, 3.8, 0.42);
-          spawnPixelParticles(t.x, t.y + 0.6, t.z, vfxAtlas.emberPuff, 11, 5.8, 0.84, 5.0, 9.0);
-          for (const en of sim.enemies) {
-            if (en.hp > 0 && Math.hypot(en.x - t.x, en.z - t.z) < 3.4) {
-              damageEnemy3D(en, en === t ? dmg : Math.round(dmg * 0.62), meta.color, f.id);
+          const runFlame = () => {
+            const tx = t.x;
+            const ty = t.y;
+            const tz = t.z;
+            spawnSkyMeteor3D(tx, ty, tz, 0xff6b2b, vfxAtlas.fireball, 2.9, 0.26);
+            spawnAuraColumn3D(tx, ty, tz, 0xff5924, 1.45, 5.2, 0.54);
+            spawnShockwaveTorus3D(tx, ty, tz, 0xff922b, 3.5, 0.4);
+            spawnSpriteBurst(tx, ty + 1.3, tz, vfxAtlas.explosionBurst, 3.2, 0.36, 0.45);
+            spawnGroundDecalWave(tx, ty, tz, vfxAtlas.fireBlastDecal, 3.6, 0.46);
+            spawnHazardPool3D(tx, ty, tz, vfxAtlas.fireBlastDecal, 0xff5924, 3.1, 2.6, vfxAtlas.emberPuff);
+            spawnGlowFlash(tx, ty, tz, 0xff922b, 3.8, 0.42);
+            spawnPixelParticles(tx, ty + 0.6, tz, vfxAtlas.emberPuff, 11, 5.8, 0.84, 5.0, 9.0);
+            for (const en of sim.enemies) {
+              if (en.hp > 0 && Math.hypot(en.x - tx, en.z - tz) < 3.4) {
+                damageEnemy3D(en, en === t ? dmg : Math.round(dmg * 0.62), meta.color, f.id);
+              }
             }
-          }
+            if (i > 0) sound.play('fireball');
+          };
+          if (i === 0) runFlame();
+          else scheduleCombatBeat(i * 0.095, runFlame);
         }
         sound.play('fireball');
       } else if (skillId === 'dark_ruin' || skillId === 'psychic_nova') {
@@ -2492,38 +2744,52 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const count = Math.min(targets.length, 2 + Math.min(3, Math.floor((f.level + 1) / 2)));
         for (let i = 0; i < count; i++) {
           const t = targets[i];
-          spawnSkyMeteor3D(t.x, t.y, t.z, 0x748ffc, vfxAtlas.fireball, 3.0, 0.28);
-          spawnShockwaveTorus3D(t.x, t.y, t.z, 0x748ffc, 3.8, 0.38);
-          spawnSpriteBurst(t.x, t.y + 1.4, t.z, vfxAtlas.explosionBurst, 3.4, 0.38, 0.45);
-          spawnGroundDecalWave(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 3.8, 0.46);
-          spawnHazardPool3D(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 0x748ffc, 3.2, 2.4, vfxAtlas.emberPuff);
-          spawnGlowFlash(t.x, t.y, t.z, 0x748ffc, 3.8, 0.38);
-          spawnPixelParticles(t.x, t.y + 1.2, t.z, vfxAtlas.emberPuff, 10, 6.2, 0.9, 5.2, 11.5);
-          for (const en of sim.enemies) {
-            if (en.hp > 0 && Math.hypot(en.x - t.x, en.z - t.z) < 3.6) {
-              damageEnemy3D(en, en === t ? dmg : Math.round(dmg * 0.68), meta.color, f.id);
+          const runMeteor = () => {
+            const tx = t.x;
+            const ty = t.y;
+            const tz = t.z;
+            spawnSkyMeteor3D(tx, ty, tz, 0x748ffc, vfxAtlas.fireball, 3.0, 0.28);
+            spawnShockwaveTorus3D(tx, ty, tz, 0x748ffc, 3.8, 0.38);
+            spawnSpriteBurst(tx, ty + 1.4, tz, vfxAtlas.explosionBurst, 3.4, 0.38, 0.45);
+            spawnGroundDecalWave(tx, ty, tz, vfxAtlas.fireBlastDecal, 3.8, 0.46);
+            spawnHazardPool3D(tx, ty, tz, vfxAtlas.fireBlastDecal, 0x748ffc, 3.2, 2.4, vfxAtlas.emberPuff);
+            spawnGlowFlash(tx, ty, tz, 0x748ffc, 3.8, 0.38);
+            spawnPixelParticles(tx, ty + 1.2, tz, vfxAtlas.emberPuff, 10, 6.2, 0.9, 5.2, 11.5);
+            for (const en of sim.enemies) {
+              if (en.hp > 0 && Math.hypot(en.x - tx, en.z - tz) < 3.6) {
+                damageEnemy3D(en, en === t ? dmg : Math.round(dmg * 0.68), meta.color, f.id);
+              }
             }
-          }
+            if (prefsRef.current.screenShake) shakeRef.current = Math.max(shakeRef.current, 0.18);
+            if (i > 0) sound.play('fireball');
+          };
+          if (i === 0) runMeteor();
+          else scheduleCombatBeat(i * 0.11, runMeteor);
         }
-        if (prefsRef.current.screenShake) shakeRef.current = Math.max(shakeRef.current, 0.22);
         sound.play('fireball');
       } else if (skillId === 'stone_edge') {
         const count = Math.min(targets.length, 2 + Math.floor(f.level / 2));
         for (let i = 0; i < count; i++) {
           const t = targets[i];
-          const isCrit = Math.random() < 0.45;
-          const hitDmg = isCrit ? Math.round(dmg * 1.55) : dmg;
-          spawnGroundPillar3D(t.x, t.y, t.z, isCrit ? 0xffd43b : 0xb07d3b, isCrit ? 0.78 : 0.62, isCrit ? 3.8 : 3.0, 0.5);
-          spawnSpriteBurst(t.x, t.y + 1.1, t.z, vfxAtlas.slashSpark, isCrit ? 2.6 : 2.0, 0.28);
-          spawnGroundDecalWave(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 2.4, 0.32);
-          spawnPixelParticles(t.x, t.y + 0.5, t.z, vfxAtlas.koPuff, 7, 5.0, 0.78, 4.6, 13.0);
-          damageEnemy3D(t, hitDmg, isCrit ? '#ffe066' : meta.color, f.id);
-          if (isCrit && prefsRef.current.showDamageNumbers) {
-            sim.dmgPops.push({ id: sim.nextId++, wx: t.x, wy: t.y + 2.4, wz: t.z, text: '💥要害!', color: '#ffe066', life: 0.55 });
-          }
-          if (!t.isBoss) {
-            applyEnemyKnockback(t, t.x - f.x, t.z - f.z, 2.1);
-          }
+          const runPillar = () => {
+            if (t.hp <= 0) return;
+            const isCrit = Math.random() < 0.45;
+            const hitDmg = isCrit ? Math.round(dmg * 1.55) : dmg;
+            spawnGroundPillar3D(t.x, t.y, t.z, isCrit ? 0xffd43b : 0xb07d3b, isCrit ? 0.78 : 0.62, isCrit ? 3.8 : 3.0, 0.5);
+            spawnSpriteBurst(t.x, t.y + 1.1, t.z, vfxAtlas.slashSpark, isCrit ? 2.6 : 2.0, 0.28);
+            spawnGroundDecalWave(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 2.4, 0.32);
+            spawnPixelParticles(t.x, t.y + 0.5, t.z, vfxAtlas.koPuff, 7, 5.0, 0.78, 4.6, 13.0);
+            damageEnemy3D(t, hitDmg, isCrit ? '#ffe066' : meta.color, f.id);
+            if (isCrit && prefsRef.current.showDamageNumbers) {
+              sim.dmgPops.push({ id: sim.nextId++, wx: t.x, wy: t.y + 2.4, wz: t.z, text: '💥要害!', color: '#ffe066', life: 0.55 });
+            }
+            if (!t.isBoss) {
+              applyEnemyKnockback(t, t.x - f.x, t.z - f.z, 2.1);
+            }
+            if (i > 0) sound.play('hit');
+          };
+          if (i === 0) runPillar();
+          else scheduleCombatBeat(i * 0.085, runPillar);
         }
         sound.play('hit');
       } else if (skillId === 'volt_tackle') {
@@ -2531,14 +2797,19 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         if (targets[0]) spawnAfterimageTrail3D(f, targets[0].x, targets[0].z, 0xffe066, 3);
         for (let i = 0; i < count; i++) {
           const t = targets[i];
-          spawnLightningBolt3D(t.x, t.y, t.z, 0xffec99);
-          if (i === 0) {
-            spawnChainArc3D(f.x, f.y + 1.0, f.z, t.x, t.y + 1.1, t.z, 0xffd43b, 0.26);
-          } else {
-            const prev = targets[i - 1];
-            spawnChainArc3D(prev.x, prev.y + 1.1, prev.z, t.x, t.y + 1.1, t.z, 0xffe066, 0.24);
-          }
-          damageEnemy3D(t, dmg, meta.color, f.id);
+          const prev = i > 0 ? targets[i - 1] : undefined;
+          const runChain = () => {
+            if (t.hp <= 0) return;
+            spawnLightningBolt3D(t.x, t.y, t.z, 0xffec99);
+            if (!prev) {
+              spawnChainArc3D(f.x, f.y + 1.0, f.z, t.x, t.y + 1.1, t.z, 0xffd43b, 0.26);
+            } else {
+              spawnChainArc3D(prev.x, prev.y + 1.1, prev.z, t.x, t.y + 1.1, t.z, 0xffe066, 0.24);
+            }
+            damageEnemy3D(t, dmg, meta.color, f.id);
+          };
+          if (i === 0) runChain();
+          else scheduleCombatBeat(i * 0.07, runChain);
         }
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.electricRingDecal, 4.6, 0.38);
         spawnGlowFlash(f.x, f.y, f.z, 0xfab005, 3.6, 0.32);
@@ -2554,22 +2825,35 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const hitDmg = Math.round(dmg * 0.42);
         const ccYaw = Math.atan2(t.x - f.x, t.z - f.z);
         spawnAfterimageTrail3D(f, t.x, t.z, 0xff6b6b, 3);
-        spawnSlashArc3D(t.x, t.y, t.z, ccYaw, 0xff6b6b, 2.2, 0.32, 1, 0.24);
-        spawnSlashArc3D(t.x, t.y + 0.25, t.z, ccYaw, 0xffa94d, 2.0, -0.32, -1, 0.26);
         for (let h = 0; h < 3; h++) {
-          const ox = (Math.random() - 0.5) * 1.1;
-          const oz = (Math.random() - 0.5) * 1.1;
-          spawnSpriteBurst(
-            t.x + ox,
-            t.y + 0.95 + h * 0.28,
-            t.z + oz,
-            h === 1 ? vfxAtlas.fightingFist : vfxAtlas.slashSpark,
-            h === 1 ? 2.2 : 1.9,
-            0.26,
-          );
-          if (t.hp > 0) damageEnemy3D(t, hitDmg, meta.color, f.id);
+          const runComboBeat = () => {
+            if (t.hp <= 0) return;
+            const ox = (Math.random() - 0.5) * 0.9;
+            const oz = (Math.random() - 0.5) * 0.9;
+            if (h === 0) {
+              spawnSlashArc3D(t.x, t.y, t.z, ccYaw, 0xff6b6b, 2.2, 0.32, 1, 0.24);
+            } else if (h === 1) {
+              spawnSlashArc3D(t.x, t.y + 0.25, t.z, ccYaw, 0xffa94d, 2.0, -0.32, -1, 0.24);
+            } else {
+              spawnSlashArc3D(t.x, t.y + 0.15, t.z, ccYaw, 0xffe066, 2.45, 0.08, 1, 0.26);
+              spawnCritStar3D(t.x, t.y, t.z, 0xffa94d, 2.2, 0.24);
+              spawnGroundDecalWave(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 3.2, 0.34);
+              if (!t.isBoss) applyEnemyKnockback(t, t.x - f.x, t.z - f.z, 3.0);
+            }
+            spawnSpriteBurst(
+              t.x + ox,
+              t.y + 0.95 + h * 0.24,
+              t.z + oz,
+              h === 1 ? vfxAtlas.fightingFist : vfxAtlas.slashSpark,
+              h === 2 ? 2.4 : 2.0,
+              0.25,
+            );
+            damageEnemy3D(t, hitDmg, h === 2 ? '#ffe066' : meta.color, f.id);
+            if (h > 0) sound.play('hit');
+          };
+          if (h === 0) runComboBeat();
+          else scheduleCombatBeat(h * 0.085, runComboBeat);
         }
-        spawnGroundDecalWave(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 3.2, 0.34);
         for (const en of sim.enemies) {
           const d = Math.hypot(en.x - t.x, en.z - t.z);
           if (en !== t && en.hp > 0 && d < 3.2) {
@@ -2578,9 +2862,6 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
               applyEnemyKnockback(en, en.x - f.x, en.z - f.z, 2.5);
             }
           }
-        }
-        if (!t.isBoss) {
-          applyEnemyKnockback(t, t.x - f.x, t.z - f.z, 3.0);
         }
         sound.play('hit');
       } else if (skillId === 'flamethrower') {
@@ -3241,5 +3522,5 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
     };
 
-  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D };
+  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D };
 }

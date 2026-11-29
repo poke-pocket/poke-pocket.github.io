@@ -15,9 +15,24 @@ import { findLockedAnomalyZoneAtLatLng, getAnomalyHazardProfile } from '../../ut
 import { disposeDynamicSpriteShadowMesh, updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
 import { isDevCheatActive } from '../../utils/devMode';
 
+const TAIL_UP_VEC = new THREE.Vector3(0, 1, 0);
+const TAIL_DIR_VEC = new THREE.Vector3();
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnLightningBolt3D, spawnPixelParticles, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSpriteBurst, spawnVortex3D, tacticsRef, vfxAtlas } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnLightningBolt3D, spawnPixelParticles, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSpriteBurst, spawnTelegraphRing3D, spawnVortex3D, tacticsRef, vfxAtlas } = rawCtx as ArenaSharedCtx;
+
+          // 0. Frame-synchronized Rhythmic Combat Beat Queue (staggered meteors, multi-hit volleys, combo finishers!)
+          if (sim.delayedEvents && sim.delayedEvents.length > 0) {
+            for (let di = sim.delayedEvents.length - 1; di >= 0; di--) {
+              const ev = sim.delayedEvents[di];
+              ev.delay -= dt;
+              if (ev.delay <= 0) {
+                sim.delayedEvents.splice(di, 1);
+                ev.run();
+              }
+            }
+          }
           // Unified Trainer damage helper (fair 0.62s i-frames + Focus Sash / Story Respawn / Defeat!)
           const damageTrainer3D = (rawDmg: number, shakeAmp = 0.24): boolean => {
             if (sim.invuln > 0 || endedRef.current) return false;
@@ -1158,6 +1173,18 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             p.glow.visible = !hidePlayer;
             (p.sprite.material as THREE.SpriteMaterial).opacity = baseNear * projAlpha;
             p.glow.position.set(p.x, gyP + 0.14, p.z);
+            if (p.tail) {
+              p.tail.visible = !hidePlayer;
+              const spd3 = Math.hypot(p.vx, p.vy, p.vz) || 1;
+              const tLen = p.tail.scale.y;
+              const vdx = p.vx / spd3;
+              const vdy = p.vy / spd3;
+              const vdz = p.vz / spd3;
+              p.tail.position.set(p.x - vdx * tLen * 0.52, py - vdy * tLen * 0.52, p.z - vdz * tLen * 0.52);
+              TAIL_DIR_VEC.set(vdx, vdy, vdz);
+              p.tail.quaternion.setFromUnitVectors(TAIL_UP_VEC, TAIL_DIR_VEC);
+              (p.tail.material as THREE.MeshBasicMaterial).opacity = 0.52 * baseNear * projAlpha;
+            }
             if (p.frames.length > 1) {
               const fIdx = Math.floor(p.animTime * 11) % p.frames.length;
               (p.sprite.material as THREE.SpriteMaterial).map = p.frames[fIdx];
@@ -1203,6 +1230,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               scene.remove(p.glow);
               (p.sprite.material as THREE.Material).dispose();
               (p.glow.material as THREE.Material).dispose();
+              if (p.tail) {
+                scene.remove(p.tail);
+                (p.tail.material as THREE.Material).dispose();
+              }
               sim.projectiles.splice(i, 1);
             };
             if (p.life <= 0 || hitGroundLob) {
@@ -1481,12 +1512,12 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             const burnDmgMult = (en.burnTimer ?? 0) > 0 ? 0.6 : 1.0;
             const skillDmg = Math.max(3, Math.round(en.dmg * 0.88 * burnDmgMult));
 
-            // Electric wild Pokémon call down a telegraphed Thunderbolt (ground warning ring -> 0.72s later lightning strike!)
+            // Electric wild Pokémon call down a telegraphed Thunderbolt (converging danger reticle -> 0.72s later lightning strike!)
             if (el === 'electric') {
               if (!en.skillTelegraph) {
                 const gyT = getTerrainHeight3D(tx, tz);
                 en.skillTelegraph = { x: tx, z: tz, timer: 0.72, dmg: Math.round(en.dmg * 0.95), radius: 1.75 };
-                spawnGroundDecalWave(tx, gyT, tz, vfxAtlas.electricRingDecal, 1.85, 0.72);
+                spawnTelegraphRing3D?.(tx, gyT, tz, 1.85, 0.72, 0xff5924);
                 spawnGlowFlash(en.x, en.y, en.z, 0xffe066, 1.6, 0.25);
               }
               return;
@@ -1632,7 +1663,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               const baseTint = en.regionalSkin ? getSkinDef(en.regionalSkin).tintHex3D : 0xffffff;
               const statusTint =
                 en.hitFlash > 0
-                  ? 0xff9999
+                  ? (en.hitFlashHex ?? 0xff9999)
                   : (en.sleepTimer ?? 0) > 0
                     ? 0xc5b3ff
                     : (en.paralyzeTimer ?? 0) > 0
@@ -2404,6 +2435,38 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 const s = (v.baseScale ?? 1.6) * (0.94 + prog * 0.14);
                 sp.scale.set(s, s, 1);
                 (sp.material as THREE.SpriteMaterial).opacity = 0.56 * Math.pow(ratio, 1.35) * vfxAlphaPref;
+              } else if (v.kind === 'crit_star_3d') {
+                // Snappy twin-blade 3D anime critical hit starburst X-flash!
+                const scStar = 0.65 + Math.sin(Math.min(1, prog * 1.4) * Math.PI) * 0.85;
+                v.mesh.scale.setScalar(scStar);
+                v.mesh.rotation.y = camYawNow;
+                v.mesh.children.forEach((child, ci) => {
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  mat.opacity = (ci % 2 === 0 ? 0.9 : 0.98) * Math.pow(ratio, 1.1) * vfxAlphaPref * flashSafetyMul;
+                });
+              } else if (v.kind === 'telegraph_ring_3d') {
+                // Converging danger reticle: outer ring pulses warning, inner ring fills toward outer edge!
+                const maxR = v.maxRadius ?? 1.85;
+                const outer = v.mesh.children[0] as THREE.Mesh | undefined;
+                const inner = v.mesh.children[1] as THREE.Mesh | undefined;
+                if (outer) {
+                  const pulse = 1 + Math.sin(prog * 22) * 0.04;
+                  outer.scale.setScalar(maxR * pulse);
+                  (outer.material as THREE.MeshBasicMaterial).opacity = (0.72 + prog * 0.25) * vfxAlphaPref;
+                }
+                if (inner) {
+                  inner.scale.setScalar(maxR * (0.18 + prog * 0.82));
+                  const iMat = inner.material as THREE.MeshBasicMaterial;
+                  iMat.color.setHex(prog > 0.72 ? 0xff3b3b : 0xffe066);
+                  iMat.opacity = (0.55 + prog * 0.42) * vfxAlphaPref;
+                }
+              } else if (v.kind === 'support_link_3d') {
+                // Shimmering glowing healer/support tether arc!
+                const env = Math.sin(Math.min(1, prog) * Math.PI);
+                v.mesh.children.forEach((child, ci) => {
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  mat.opacity = (ci % 2 === 0 ? 0.72 : 0.92) * env * vfxAlphaPref;
+                });
               } else if (v.kind === 'lightning') {
                 const sp = v.mesh as THREE.Sprite;
                 if (v.frames && v.frames.length > 0) {

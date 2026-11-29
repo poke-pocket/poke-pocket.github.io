@@ -178,6 +178,7 @@ export interface Enemy3D {
   forcedTargetId?: string;
   forcedTargetTimer?: number;
   hitFlash: number;
+  hitFlashHex?: number;
   hitRecoilTilt?: number;
   kbVx?: number;
   kbVz?: number;
@@ -255,6 +256,7 @@ export interface Projectile3D {
   frames: THREE.CanvasTexture[];
   sprite: THREE.Sprite;
   glow: THREE.Mesh;
+  tail?: THREE.Mesh;
 }
 
 export interface Loot3D {
@@ -285,7 +287,10 @@ export interface Vfx3D {
     | 'drain_orb'
     | 'hazard_pool_3d'
     | 'cast_halo_3d'
-    | 'afterimage_3d';
+    | 'afterimage_3d'
+    | 'crit_star_3d'
+    | 'telegraph_ring_3d'
+    | 'support_link_3d';
   life: number;
   maxLife: number;
   maxRadius?: number;
@@ -500,6 +505,7 @@ export interface ArenaSimState3D {
   projectiles: Projectile3D[];
   loots: Loot3D[];
   vfxs: Vfx3D[];
+  delayedEvents?: { delay: number; run: () => void }[];
   activeCaptures: ActiveCapture3D[];
   dmgPops: { id: number; wx: number; wy: number; wz: number; text: string; color: string; life: number }[];
   timers: Record<string, number>;
