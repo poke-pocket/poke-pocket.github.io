@@ -295,7 +295,8 @@ export interface Vfx3D {
     | 'ko_pop_3d'
     | 'orbit_blades_3d'
     | 'ice_cage_3d'
-    | 'status_ring_3d';
+    | 'status_ring_3d'
+    | 'charge_sphere_3d';
   life: number;
   maxLife: number;
   maxRadius?: number;

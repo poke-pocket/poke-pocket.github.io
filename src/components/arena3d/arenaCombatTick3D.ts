@@ -1107,6 +1107,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             if (inTownPeaceZone && !hasStreetDuel) {
               // Complete ceasefire inside peaceful towns unless in a friendly street duel!
             } else if (tac.castMode === 'salvo') {
+              if (!triggerSalvo && sim.salvoTimer > 0 && sim.salvoTimer <= 0.36 && engageTarget && Math.random() < dt * 9.0) {
+                spawnPixelParticles(f.x, f.y + 0.78, f.z, vfxAtlas.starGlint, 1, 1.8, 0.48, 2.2, 2.0);
+              }
               if (triggerSalvo) {
                 const fired = new Set<SurvivorSkillId>();
                 for (let sIdx = 0; sIdx < activeSlotCount; sIdx++) {
@@ -1121,6 +1124,15 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               for (let sIdx = 0; sIdx < activeSlotCount; sIdx++) {
                 const sid = f.skills[sIdx];
                 f.cds[sIdx] = (f.cds[sIdx] ?? 0.5) - dt;
+                if (
+                  tac.castMode === 'charged' &&
+                  engageTarget &&
+                  f.cds[sIdx] > 0 &&
+                  f.cds[sIdx] <= 0.34 &&
+                  Math.random() < dt * 8.5
+                ) {
+                  spawnPixelParticles(f.x, f.y + 0.8, f.z, vfxAtlas.electricSpark, 1, 1.5, 0.46, 2.0, 2.2);
+                }
                 if (f.cds[sIdx] <= 0) {
                   const slotPace = 1 + sIdx * 0.14;
                   const wModCd = getWeatherCombatBonus(
@@ -1200,7 +1212,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               p.tail.position.set(p.x - vdx * tLen * 0.52, py - vdy * tLen * 0.52, p.z - vdz * tLen * 0.52);
               TAIL_DIR_VEC.set(vdx, vdy, vdz);
               p.tail.quaternion.setFromUnitVectors(TAIL_UP_VEC, TAIL_DIR_VEC);
-              (p.tail.material as THREE.MeshBasicMaterial).opacity = 0.52 * baseNear * projAlpha;
+              (p.tail.material as THREE.MeshBasicMaterial).opacity = (p.fromEnemy ? 0.44 : 0.52) * baseNear * projAlpha;
             }
             if (p.frames.length > 1) {
               const fIdx = Math.floor(p.animTime * 11) % p.frames.length;
@@ -2593,6 +2605,26 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   child.rotation.z += dt * (ci === 0 ? 5.6 : -6.8);
                   const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
                   mat.opacity = (ci === 0 ? 0.85 : 0.72) * Math.sin(Math.min(1, prog * 1.05) * Math.PI) * vfxAlphaPref;
+                });
+              } else if (v.kind === 'charge_sphere_3d') {
+                // Iconic anime muzzle charge-sphere swelling rapidly then imploding sharply right into the beam blast!
+                const liveOwner = v.followOwnerId
+                  ? sim.followers.find((fl: ActiveFollower) => fl.id === v.followOwnerId && !fl.fainted)
+                  : undefined;
+                if (liveOwner) {
+                  v.mesh.position.set(liveOwner.x + (v.vx ?? 0), liveOwner.y + 1.05, liveOwner.z + (v.vz ?? 0));
+                }
+                const maxR = v.maxRadius ?? 0.72;
+                const env = prog < 0.72 ? 0.35 + (prog / 0.72) * 0.85 : Math.max(0.1, 1.2 * (1 - (prog - 0.72) / 0.28));
+                v.mesh.scale.setScalar(maxR * env);
+                v.mesh.rotation.z += dt * 16;
+                v.mesh.children.forEach((child, ci) => {
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  if (ci === 2) {
+                    const ringShrink = Math.max(0.45, 1.75 - prog * 1.25);
+                    child.scale.setScalar(ringShrink);
+                  }
+                  mat.opacity = (ci === 1 ? 0.98 : 0.78) * vfxAlphaPref * flashSafetyMul;
                 });
               } else if (v.kind === 'lightning') {
                 const sp = v.mesh as THREE.Sprite;

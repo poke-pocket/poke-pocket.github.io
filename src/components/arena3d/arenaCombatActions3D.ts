@@ -287,6 +287,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
     const sharedShockwaveTorusGeo = new THREE.TorusGeometry(1, 0.085, 8, 28);
     const sharedVortexRingGeo = new THREE.RingGeometry(0.68, 1.0, 18, 1, 0, Math.PI * 1.48);
     const sharedMuzzleRingGeo = new THREE.RingGeometry(0.62, 1.0, 20);
+    const sharedChargeSphereGeo = new THREE.SphereGeometry(1, 12, 10);
     const BEAM_UP_VEC = new THREE.Vector3(0, 1, 0);
 
     const spawnBeam3D = (
@@ -1332,6 +1333,77 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       });
     };
 
+    /** Iconic anime converging 3D energy charge-sphere gathering in front of muzzle before Hyper Beam / Solar Beam / Ultimate Beams! */
+    const spawnChargeSphere3D = (
+      f: ActiveFollower,
+      dirX: number,
+      dirZ: number,
+      hex: number,
+      radius = 0.72,
+      maxLife = 0.16,
+    ) => {
+      const sim = simRef.current;
+      if (!sim || sim.vfxs.length > 180) return;
+      const len = Math.hypot(dirX, dirZ) || 1;
+      const nx = dirX / len;
+      const nz = dirZ / len;
+      const group = new THREE.Group();
+      const outer = new THREE.Mesh(
+        sharedChargeSphereGeo,
+        new THREE.MeshBasicMaterial({
+          color: hex,
+          transparent: true,
+          opacity: 0.72,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      const core = new THREE.Mesh(
+        sharedChargeSphereGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.96,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      core.scale.setScalar(0.55);
+      const ring = new THREE.Mesh(
+        sharedMuzzleRingGeo,
+        new THREE.MeshBasicMaterial({
+          color: hex,
+          transparent: true,
+          opacity: 0.85,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      ring.scale.setScalar(1.65);
+      group.add(outer, core, ring);
+      const mx = f.x + nx * 0.95;
+      const my = f.y + 1.05;
+      const mz = f.z + nz * 0.95;
+      group.position.set(mx, my, mz);
+      group.lookAt(mx + nx * 4, my, mz + nz * 4);
+      group.scale.setScalar(radius * 0.35);
+      scene.add(group);
+      sim.vfxs.push({
+        kind: 'charge_sphere_3d',
+        life: maxLife,
+        maxLife,
+        maxRadius: radius,
+        followOwnerId: f.id,
+        vx: nx * 0.95,
+        vz: nz * 0.95,
+        colorHex: hex,
+        mesh: group,
+      });
+      spawnVfxLight3D(mx, f.y, mz, hex, 2.2, 11, maxLife + 0.05);
+      spawnPixelParticles(mx, my, mz, vfxAtlas.starGlint, 4, 2.6, 0.56, 1.4, 3.0);
+    };
+
     /** Applies smooth kinetic knockback velocity & recoil jolt to a non-Boss enemy! */
     const applyEnemyKnockback = (en: Enemy3D, dirX: number, dirZ: number, strength: number) => {
       if (en.isBoss || strength <= 0) return;
@@ -1410,32 +1482,33 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       glow.scale.setScalar(opts.scale * 0.72);
       glow.position.set(opts.x, getTerrainHeight3D(opts.x, opts.z) + 0.14, opts.z);
 
-      // Sleek velocity-aligned 3D glowing comet tail streaking behind flying player projectiles!
-      let tail: THREE.Mesh | undefined;
-      if (!opts.fromEnemy) {
-        const spdLen = Math.hypot(opts.vx, opts.vy ?? 0, opts.vz) || 1;
-        const tailLen = Math.max(0.85, Math.min(2.6, opts.scale * 0.95));
-        const tailRad = Math.max(0.08, Math.min(0.28, opts.scale * 0.11));
-        tail = new THREE.Mesh(
-          sharedBeamCylGeo,
-          new THREE.MeshBasicMaterial({
-            color: opts.colorHex,
-            transparent: true,
-            opacity: 0.52,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          }),
-        );
-        const velDir = new THREE.Vector3(opts.vx / spdLen, (opts.vy ?? 0) / spdLen, opts.vz / spdLen);
-        tail.scale.set(tailRad, tailLen, tailRad);
-        tail.position.set(
-          opts.x - velDir.x * tailLen * 0.52,
-          opts.y - velDir.y * tailLen * 0.52,
-          opts.z - velDir.z * tailLen * 0.52,
-        );
-        tail.quaternion.setFromUnitVectors(BEAM_UP_VEC, velDir);
-        scene.add(tail);
-      }
+      // Sleek velocity-aligned 3D glowing comet tail streaking behind flying player & enemy/Boss projectiles!
+      const spdLen = Math.hypot(opts.vx, opts.vy ?? 0, opts.vz) || 1;
+      const tailLen = opts.fromEnemy
+        ? Math.max(0.75, Math.min(1.65, opts.scale * 0.85))
+        : Math.max(0.85, Math.min(2.6, opts.scale * 0.95));
+      const tailRad = opts.fromEnemy
+        ? Math.max(0.06, Math.min(0.16, opts.scale * 0.08))
+        : Math.max(0.08, Math.min(0.28, opts.scale * 0.11));
+      const tail = new THREE.Mesh(
+        sharedBeamCylGeo,
+        new THREE.MeshBasicMaterial({
+          color: opts.colorHex,
+          transparent: true,
+          opacity: opts.fromEnemy ? 0.44 : 0.52,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      const velDir = new THREE.Vector3(opts.vx / spdLen, (opts.vy ?? 0) / spdLen, opts.vz / spdLen);
+      tail.scale.set(tailRad, tailLen, tailRad);
+      tail.position.set(
+        opts.x - velDir.x * tailLen * 0.52,
+        opts.y - velDir.y * tailLen * 0.52,
+        opts.z - velDir.z * tailLen * 0.52,
+      );
+      tail.quaternion.setFromUnitVectors(BEAM_UP_VEC, velDir);
+      scene.add(tail);
 
       scene.add(sprite, glow);
       sim.projectiles.push({
@@ -1943,8 +2016,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           .sort((a, b) => a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp))[0];
         if (lowestAlly) {
           lowestAlly.hp = Math.min(lowestAlly.maxHp, lowestAlly.hp + Math.max(6, Math.round(lowestAlly.maxHp * 0.1)));
+          spawnSupportLink3D(f.x, f.y + 0.9, f.z, lowestAlly.x, lowestAlly.y + 0.9, lowestAlly.z, 0x20c997, 0.44);
           spawnPixelParticles(lowestAlly.x, lowestAlly.y + 0.6, lowestAlly.z, vfxAtlas.healPlus, 4, 2.0, 0.6, 3.6, 4.0);
         }
+        spawnSupportLink3D(f.x, f.y + 0.9, f.z, sim.px, sim.py + 1.0, sim.pz, 0x20c997, 0.44);
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 6.0, 0.52);
         spawnShieldDome3D(sim.px, sim.py, sim.pz, 0x20c997, 3.1, 0.78);
         spawnGlowFlash(sim.px, sim.py, sim.pz, 0x20c997, 4.8, 0.42);
@@ -2145,6 +2220,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         for (const fl of sim.followers) {
           if (!fl.fainted) {
             fl.shieldTimer = Math.max(fl.shieldTimer ?? 0, 3.2);
+            if (fl.id !== f.id) {
+              spawnSupportLink3D(f.x, f.y + 0.9, f.z, fl.x, fl.y + 0.9, fl.z, 0x74c0fc, 0.44);
+            }
             spawnPixelParticles(fl.x, fl.y + 0.5, fl.z, vfxAtlas.waterDrop, 3, 2.6, 0.56, 3.0, 7.0);
           }
         }
@@ -2172,7 +2250,12 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         f.castAnim = 0.28;
         sim.screenTimer = Math.max(sim.screenTimer ?? 0, 6.5);
         for (const fl of sim.followers) {
-          if (!fl.fainted) fl.shieldTimer = Math.max(fl.shieldTimer ?? 0, 4.5);
+          if (!fl.fainted) {
+            fl.shieldTimer = Math.max(fl.shieldTimer ?? 0, 4.5);
+            if (fl.id !== f.id) {
+              spawnSupportLink3D(f.x, f.y + 0.9, f.z, fl.x, fl.y + 0.9, fl.z, 0x748ffc, 0.44);
+            }
+          }
         }
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 6.4, 0.52);
         spawnShieldDome3D(sim.px, sim.py, sim.pz, 0x748ffc, 3.2, 0.82);
@@ -2472,7 +2555,12 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           f.castAnim = 0.28;
           sim.screenTimer = Math.max(sim.screenTimer ?? 0, 5.8);
           for (const fl of sim.followers) {
-            if (!fl.fainted) fl.shieldTimer = Math.max(fl.shieldTimer ?? 0, 4.2);
+            if (!fl.fainted) {
+              fl.shieldTimer = Math.max(fl.shieldTimer ?? 0, 4.2);
+              if (fl.id !== f.id) {
+                spawnSupportLink3D(f.x, f.y + 0.9, f.z, fl.x, fl.y + 0.9, fl.z, m.hex, 0.42);
+              }
+            }
           }
           for (let pi = sim.projectiles.length - 1; pi >= 0; pi--) {
             const pr = sim.projectiles[pi];
@@ -2790,6 +2878,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         // piercing_beam / drain_siphon / splash_bomb / homing_orb
         const isBeam = beh === 'piercing_beam';
+        const isUltBeam = isBeam && meta.rawPower >= 110;
         const isBomb = beh === 'splash_bomb';
         const isDrain = beh === 'drain_siphon';
         const count = Math.min(targets.length, isBeam || isBomb ? 1 + Math.floor(f.level / 4) : 1 + Math.floor(f.level / 2));
@@ -2798,45 +2887,61 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           const dx = t.x - f.x;
           const dy = t.y - f.y;
           const dz = t.z - f.z;
-          const d3 = Math.hypot(dx, dy, dz) || 1;
           const spd = isBeam ? 23.0 : isBomb ? 15.0 : 19.2;
           const sc = (isBeam ? 2.2 : isBomb ? 1.8 : 1.48) * (charged ? 1.24 : 1.0);
-          if (isBeam) {
-            const beamLen = Math.max(8, Math.min(20, d3 + 4.5));
-            spawnCastHalo3D(f.x, f.y, f.z, dx, dz, meta.hex, charged ? 1.4 : 1.12, 0.3);
-            spawnBeam3D(
-              f.x,
-              f.y + 1.05,
-              f.z,
-              f.x + (dx / d3) * beamLen,
-              f.y + 1.05 + (dy / d3) * beamLen,
-              f.z + (dz / d3) * beamLen,
-              meta.hex,
-              charged ? 0.44 : 0.32,
-              0.36,
-            );
+          const launchShot = () => {
+            if (f.fainted) return;
+            const ldx = t.hp > 0 ? t.x - f.x : dx;
+            const ldy = t.hp > 0 ? t.y - f.y : dy;
+            const ldz = t.hp > 0 ? t.z - f.z : dz;
+            const ld3 = Math.hypot(ldx, ldy, ldz) || 1;
+            if (isBeam) {
+              const beamLen = Math.max(8, Math.min(20, ld3 + 4.5));
+              spawnCastHalo3D(f.x, f.y, f.z, ldx, ldz, meta.hex, charged || isUltBeam ? 1.45 : 1.12, 0.3);
+              spawnBeam3D(
+                f.x,
+                f.y + 1.05,
+                f.z,
+                f.x + (ldx / ld3) * beamLen,
+                f.y + 1.05 + (ldy / ld3) * beamLen,
+                f.z + (ldz / ld3) * beamLen,
+                meta.hex,
+                charged || isUltBeam ? 0.45 : 0.32,
+                isUltBeam ? 0.4 : 0.36,
+              );
+              if (isUltBeam) {
+                triggerFovPunch(-2.1);
+                sound.play('beam');
+              }
+            }
+            const lobGravity = isBomb ? 15.0 : undefined;
+            const lobVy = isBomb ? Math.min(8.2, 4.0 + Math.hypot(ldx, ldz) * 0.28) : (ldy / ld3) * spd;
+            const isHomingOrb = !isBeam && !isBomb;
+            spawnSkillProjectile3D({
+              x: f.x, y: f.y + 1.05, z: f.z,
+              vx: (ldx / ld3) * spd, vy: lobVy, vz: (ldz / ld3) * spd,
+              gravity: lobGravity,
+              homing: isHomingOrb,
+              homingTurnRate: isDrain ? 4.4 : 3.6,
+              dmg, radius: sc * 0.42,
+              pierce: isBeam ? 6 : isDrain ? 3 : 2,
+              life: 1.45, colorHex: meta.hex, scale: sc, frames: tv.frames,
+              ownerId: f.id, skillId,
+              splashRadius: isBomb ? 2.6 : undefined,
+              lifestealPct: isDrain ? (meta.drainPct ?? 0.28) : meta.drainPct,
+              knockback: isBeam ? 2.2 : isBomb ? 1.8 : undefined,
+              ailment: meta.ailment, ailmentChance: meta.ailmentChance,
+            });
+          };
+          if (isUltBeam) {
+            spawnChargeSphere3D(f, dx, dz, meta.hex, charged ? 0.85 : 0.68, 0.15);
+            scheduleCombatBeat(0.14, launchShot);
+          } else {
+            launchShot();
           }
-          const lobGravity = isBomb ? 15.0 : undefined;
-          const lobVy = isBomb ? Math.min(8.2, 4.0 + Math.hypot(dx, dz) * 0.28) : (dy / d3) * spd;
-          const isHomingOrb = !isBeam && !isBomb;
-          spawnSkillProjectile3D({
-            x: f.x, y: f.y + 1.05, z: f.z,
-            vx: (dx / d3) * spd, vy: lobVy, vz: (dz / d3) * spd,
-            gravity: lobGravity,
-            homing: isHomingOrb,
-            homingTurnRate: isDrain ? 4.4 : 3.6,
-            dmg, radius: sc * 0.42,
-            pierce: isBeam ? 6 : isDrain ? 3 : 2,
-            life: 1.45, colorHex: meta.hex, scale: sc, frames: tv.frames,
-            ownerId: f.id, skillId,
-            splashRadius: isBomb ? 2.6 : undefined,
-            lifestealPct: isDrain ? (meta.drainPct ?? 0.28) : meta.drainPct,
-            knockback: isBeam ? 2.2 : isBomb ? 1.8 : undefined,
-            ailment: meta.ailment, ailmentChance: meta.ailmentChance,
-          });
         }
         spawnGlowFlash(f.x, f.y, f.z, meta.hex, 1.7, 0.22);
-        sound.play(isBeam ? 'beam' : tv.sfx);
+        if (!isUltBeam) sound.play(isBeam ? 'beam' : tv.sfx);
         return;
       }
 
@@ -2862,6 +2967,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const rad = (5.4 + f.level * 0.85) * (tac.castMode === 'charged' ? 1.25 : 1.0);
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.waterWaveDecal, rad, 0.46);
         spawnShockwaveTorus3D(f.x, f.y, f.z, 0x4dabf7, rad, 0.44);
+        scheduleCombatBeat(0.095, () => {
+          spawnShockwaveTorus3D(f.x, f.y + 0.25, f.z, 0xa5d8ff, rad * 0.88, 0.38);
+          spawnGroundDecalWave(f.x, f.y + 0.06, f.z, vfxAtlas.waterWaveDecal, rad * 0.86, 0.36);
+        });
         spawnVortex3D(f.x, f.y, f.z, 0x339af0, rad * 0.68, 3.2, 0.54, -1);
         spawnGlowFlash(f.x, f.y, f.z, 0x339af0, rad * 0.68, 0.38);
         spawnPixelParticles(f.x, f.y, f.z, vfxAtlas.waterDrop, 10, 6.2, 0.82, 4.8, 12.5);
@@ -3115,6 +3224,18 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.arcaneRingDecal, rad, 0.48);
         spawnShockwaveTorus3D(f.x, f.y, f.z, 0xf06595, rad, 0.46);
         spawnAuraColumn3D(f.x, f.y, f.z, 0xffdeeb, 1.5, 4.4, 0.46);
+        // 3 radiant prism fairy starbursts sparkling around caster + staggered second fairy wave!
+        for (let k = 0; k < 3; k++) {
+          const ga = (k * Math.PI * 2) / 3 + sim.elapsed;
+          const gx = f.x + Math.cos(ga) * 2.1;
+          const gz = f.z + Math.sin(ga) * 2.1;
+          scheduleCombatBeat(k * 0.055, () => {
+            spawnCritStar3D(gx, getTerrainHeight3D(gx, gz) + 0.5, gz, k % 2 === 0 ? 0xff85c0 : 0xffe066, 2.2, 0.28);
+          });
+        }
+        scheduleCombatBeat(0.1, () => {
+          spawnShockwaveTorus3D(f.x, f.y + 0.22, f.z, 0xffdeeb, rad * 0.92, 0.4);
+        });
         spawnGlowFlash(f.x, f.y, f.z, 0xf06595, rad * 0.75, 0.38);
         spawnPixelParticles(f.x, f.y + 0.7, f.z, vfxAtlas.heartSpark, 12, 7.2, 0.86, 4.2, 6.5);
         for (const en of sim.enemies) {
@@ -3129,14 +3250,23 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         for (const fl of sim.followers) {
           if (!fl.fainted && fl.hp < fl.maxHp && Math.hypot(fl.x - f.x, fl.z - f.z) < 7.5) {
             fl.hp = Math.min(fl.maxHp, fl.hp + Math.max(3, Math.round(fl.maxHp * 0.045)));
+            if (fl.id !== f.id) {
+              spawnSupportLink3D(f.x, f.y + 0.9, f.z, fl.x, fl.y + 0.9, fl.z, 0xff85c0, 0.4);
+            }
           }
         }
         sound.play('fairy');
       } else if (skillId === 'bug_buzz') {
         const rad = (5.8 + f.level * 0.8) * (tac.castMode === 'charged' ? 1.25 : 1.0);
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.healCircleDecal, rad, 0.46);
-        spawnShockwaveTorus3D(f.x, f.y, f.z, 0x94d82d, rad, 0.44);
-        spawnShockwaveTorus3D(f.x, f.y + 0.38, f.z, 0xd8f5a2, rad * 0.74, 0.34);
+        spawnShockwaveTorus3D(f.x, f.y, f.z, 0x94d82d, rad, 0.42);
+        // 3-beat concentric lime acoustic sonic ripple!
+        scheduleCombatBeat(0.075, () => {
+          spawnShockwaveTorus3D(f.x, f.y + 0.25, f.z, 0xd8f5a2, rad * 0.88, 0.36);
+        });
+        scheduleCombatBeat(0.15, () => {
+          spawnShockwaveTorus3D(f.x, f.y + 0.48, f.z, 0x94d82d, rad * 0.76, 0.34);
+        });
         spawnGlowFlash(f.x, f.y, f.z, 0x94d82d, rad * 0.65, 0.36);
         spawnPixelParticles(f.x, f.y + 0.5, f.z, vfxAtlas.leafPetal, 10, 6.4, 0.74, 3.6, 8.0);
         for (const en of sim.enemies) {
@@ -3385,40 +3515,12 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
                   : f.level >= 3
                     ? 2
                     : 1;
+        const isChargedUltimateBeam = skillId === 'hyper_beam' || skillId === 'solar_beam';
         for (let i = 0; i < count; i++) {
           const t = targets[i];
           const dx = t.x - f.x;
           const dy = t.y - f.y;
           const dz = t.z - f.z;
-          const d3 = Math.hypot(dx, dy, dz) || 1;
-          if (isVolumetricBeamSkill) {
-            const beamLen = Math.max(9, Math.min(22, d3 + 5.0));
-            spawnCastHalo3D(
-              f.x,
-              f.y,
-              f.z,
-              dx,
-              dz,
-              meta.hex,
-              skillId === 'hyper_beam' || skillId === 'solar_beam' ? 1.5 : 1.15,
-              0.32,
-            );
-            spawnBeam3D(
-              f.x,
-              f.y + 1.05,
-              f.z,
-              f.x + (dx / d3) * beamLen,
-              f.y + 1.05 + (dy / d3) * beamLen,
-              f.z + (dz / d3) * beamLen,
-              meta.hex,
-              skillId === 'hyper_beam' || skillId === 'solar_beam' ? 0.48 : 0.34,
-              skillId === 'hyper_beam' ? 0.42 : 0.34,
-            );
-          } else if (skillId === 'aura_sphere' || skillId === 'dragon_pulse') {
-            spawnCastHalo3D(f.x, f.y, f.z, dx, dz, meta.hex, 1.05, 0.26);
-          } else if (skillId === 'brave_bird' && i === 0) {
-            spawnAfterimageTrail3D(f, t.x, t.z, 0x66d9e8, 3);
-          }
           const isSludgeLob = skillId === 'sludge_bomb';
           const isHomingHandcrafted =
             skillId === 'fireball' || skillId === 'aura_sphere' || skillId === 'giga_drain' || skillId === 'swift_volley';
@@ -3428,6 +3530,39 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             const liveDy = t.hp > 0 ? t.y - f.y : dy;
             const liveDz = t.hp > 0 ? t.z - f.z : dz;
             const liveD3 = Math.hypot(liveDx, liveDy, liveDz) || 1;
+            if (isVolumetricBeamSkill) {
+              const beamLen = Math.max(9, Math.min(22, liveD3 + 5.0));
+              spawnCastHalo3D(
+                f.x,
+                f.y,
+                f.z,
+                liveDx,
+                liveDz,
+                meta.hex,
+                isChargedUltimateBeam ? 1.55 : 1.15,
+                0.32,
+              );
+              spawnBeam3D(
+                f.x,
+                f.y + 1.05,
+                f.z,
+                f.x + (liveDx / liveD3) * beamLen,
+                f.y + 1.05 + (liveDy / liveD3) * beamLen,
+                f.z + (liveDz / liveD3) * beamLen,
+                meta.hex,
+                isChargedUltimateBeam ? 0.5 : 0.34,
+                skillId === 'hyper_beam' ? 0.42 : 0.36,
+              );
+              if (isChargedUltimateBeam) {
+                if (prefsRef.current.screenShake) shakeRef.current = Math.max(shakeRef.current, 0.2);
+                triggerFovPunch(skillId === 'hyper_beam' ? -2.6 : -2.0);
+                sound.play('beam');
+              }
+            } else if (skillId === 'aura_sphere' || skillId === 'dragon_pulse') {
+              spawnCastHalo3D(f.x, f.y, f.z, liveDx, liveDz, meta.hex, 1.05, 0.26);
+            } else if (skillId === 'brave_bird' && i === 0) {
+              spawnAfterimageTrail3D(f, t.x, t.z, 0x66d9e8, 3);
+            }
             spawnSkillProjectile3D({
               x: f.x,
               y: f.y + 1.05,
@@ -3473,7 +3608,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
               spawnPixelParticles(f.x, f.y + 0.9, f.z, vfxAtlas.starGlint, 2, 3.2, 0.54, 2.2, 5.5);
             }
           };
-          if (skillId === 'swift_volley' && i > 0) {
+          if (isChargedUltimateBeam) {
+            spawnChargeSphere3D(f, dx, dz, meta.hex, skillId === 'hyper_beam' ? 0.85 : 0.72, 0.15);
+            scheduleCombatBeat(0.14, fireProj);
+          } else if (skillId === 'swift_volley' && i > 0) {
             scheduleCombatBeat(i * 0.055, fireProj);
           } else {
             fireProj();
@@ -3481,26 +3619,25 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         if (skillId === 'hydro_pump') {
           spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.waterWaveDecal, 3.2, 0.32);
-        } else if (skillId === 'hyper_beam' && prefsRef.current.screenShake) {
-          shakeRef.current = Math.max(shakeRef.current, 0.2);
-          triggerFovPunch(-2.5);
         }
         spawnGlowFlash(f.x, f.y, f.z, meta.hex, 1.6, 0.22);
-        sound.play(
-          skillId === 'ice_beam'
-            ? 'ice'
-            : skillId === 'hydro_pump'
-              ? 'water'
-              : skillId === 'hyper_beam' || skillId === 'solar_beam' || skillId === 'flash_cannon' || skillId === 'dragon_pulse'
-                ? 'beam'
-                : skillId === 'brave_bird'
-                  ? 'slash'
-                  : skillId === 'sludge_bomb'
-                    ? 'psychic'
-                    : skillId === 'giga_drain'
-                      ? 'happy'
-                      : 'fireball',
-        );
+        if (!isChargedUltimateBeam) {
+          sound.play(
+            skillId === 'ice_beam'
+              ? 'ice'
+              : skillId === 'hydro_pump'
+                ? 'water'
+                : skillId === 'flash_cannon' || skillId === 'dragon_pulse'
+                  ? 'beam'
+                  : skillId === 'brave_bird'
+                    ? 'slash'
+                    : skillId === 'sludge_bomb'
+                      ? 'psychic'
+                      : skillId === 'giga_drain'
+                        ? 'happy'
+                        : 'fireball',
+          );
+        }
       }
     };
 

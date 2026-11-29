@@ -69,6 +69,12 @@ export const BattleSkillVfx: React.FC<{ vfx: ActiveSkillVfx }> = ({ vfx }) => {
           <rect x="14" y="34" width="2" height="2" fill="#b2f2bb" className="vfx-blink" />
           <rect x="28" y="32" width="2" height="2" fill="#ffe066" className="vfx-blink" />
           <rect x="22" y="36" width="3" height="3" fill="#ffffff" className="vfx-blink" />
+          {/* Grounded expanding pixel heal aura ring */}
+          <g className="vfx-aura-ring">
+            <rect x="8" y="39" width="32" height="2" fill="#40c057" />
+            <rect x="4" y="41" width="40" height="3" fill="#8ce99a" />
+            <rect x="10" y="44" width="28" height="2" fill="#d8f5a2" />
+          </g>
         </svg>
       </div>
     );
@@ -89,8 +95,11 @@ export const BattleSkillVfx: React.FC<{ vfx: ActiveSkillVfx }> = ({ vfx }) => {
               <rect x={x + 2} y="26" width="2" height="2" fill="#ffffff" />
             </g>
           ))}
-          <rect x="6" y="36" width="36" height="2" fill={main} opacity={0.7} />
-          <rect x="10" y="34" width="28" height="2" fill={hi} opacity={0.8} />
+          <g className="vfx-aura-ring">
+            <rect x="6" y="38" width="36" height="2" fill={main} opacity={0.85} />
+            <rect x="4" y="40" width="40" height="3" fill={hi} opacity={0.9} />
+            <rect x="10" y="43" width="28" height="2" fill="#ffffff" opacity={0.75} />
+          </g>
         </svg>
       </div>
     );
@@ -505,13 +514,26 @@ export const BattleSkillVfx: React.FC<{ vfx: ActiveSkillVfx }> = ({ vfx }) => {
         </svg>
       </div>
 
-      {/* Super-effective / Crit elemental impact flash overlay */}
+      {/* Super-effective / Crit elemental impact flash + crisp 8-ray pixel starburst! */}
       {isSuperOrCrit && (
-        <div
-          className="skill-vfx-flash"
-          style={{ backgroundColor: palette.flash }}
-          aria-hidden="true"
-        />
+        <>
+          <div
+            className="skill-vfx-flash"
+            style={{ backgroundColor: palette.flash }}
+            aria-hidden="true"
+          />
+          <div className={`skill-vfx-layer ${sideClass} skill-vfx-crit-star`} aria-hidden="true">
+            <svg viewBox="0 0 48 48" shapeRendering="crispEdges" className="skill-vfx-svg">
+              <rect x="22" y="1" width="4" height="46" fill="#ffe066" />
+              <rect x="1" y="22" width="46" height="4" fill="#ffe066" />
+              <rect x="7" y="7" width="34" height="4" fill="#ffffff" transform="rotate(45 24 24)" />
+              <rect x="7" y="7" width="34" height="4" fill="#ffffff" transform="rotate(-45 24 24)" />
+              <rect x="23" y="4" width="2" height="40" fill="#ffffff" />
+              <rect x="4" y="23" width="40" height="2" fill="#ffffff" />
+              <rect x="19" y="19" width="10" height="10" fill="#ffffff" />
+            </svg>
+          </div>
+        </>
       )}
 
       {/* Target impact animation */}
