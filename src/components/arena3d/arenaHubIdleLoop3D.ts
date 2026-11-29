@@ -8,6 +8,7 @@ import { worldToGeo } from '../../data/geoTerrain3D';
 import { pickPmdDirIndex, samplePmd8DirFrame } from '../../data/pmdSprites3D';
 import { BILLBOARD_PITCH_TILT } from './arenaTypesAndProps';
 import { updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
+import { syncVehicleDrivers3D } from '../../world3d/vehicleDrivers3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
@@ -214,6 +215,7 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
     worldZ: az,
     airHeight: heroHop,
   });
+  syncVehicleDrivers3D(prevYaw, tiltX, cfX, cfZ, crX, crZ, t);
   const showHeroEmote = heroCycle > 1.0 && heroCycle < 2.9;
   heroEmoteSprite.visible = showHeroEmote;
   if (showHeroEmote) {

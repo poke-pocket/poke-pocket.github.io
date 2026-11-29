@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CITY_BUS_SCALE } from './roadKitBusDimensions';
 import { mergeStaticMeshesInGroup3D } from './mergeStaticMeshes3D';
 import { mountCityBusInteriorLights3D, patchCityBusAssetInteriorMaterials3D } from './vehicleInteriorLights3D';
+import { mountCityBusDriver3D } from './vehicleDrivers3D';
 
 // Shared lightweight Lambert materials for bus shelters (replaces 5 PBR MeshStandardMaterials × 7 shelters = 35 PBR mats!)
 const BUS_SHELTER_MATS = {
@@ -28,6 +29,7 @@ export async function mountPreviewCityBus(parent:THREE.Object3D,x:number,y:numbe
     const holder=new THREE.Group();holder.name='Preview_city_bus';holder.position.set(x,y,z);holder.rotation.y=rotY;holder.add(scaled);
     holder.traverse(o=>{if(o instanceof THREE.Mesh){o.castShadow=true;o.receiveShadow=true}});
     mountCityBusInteriorLights3D(holder, scaled);
+    mountCityBusDriver3D(scaled);
     parent.add(holder);
   } catch(error) { console.error('Could not load preview city bus',error); }
 }

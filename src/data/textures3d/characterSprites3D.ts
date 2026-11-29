@@ -952,10 +952,17 @@ export function getNpcWalkSpriteFrames(spriteUrlOrKey: string): Record<string, T
   let key = 'youngster';
   if (lower.includes('blue')) return getHeroSpriteFrames('blue');
   if (lower.includes('red')) return getHeroSpriteFrames('red');
-  for (const cand of Object.keys(GBA_PEOPLE_SHEET_MAP)) {
-    if (lower.includes(cand)) {
-      key = cand;
-      break;
+  const fileStem = lower.split('/').pop()?.replace(/\.[a-z0-9]+$/, '') ?? lower;
+  if (GBA_PEOPLE_SHEET_MAP[fileStem]) {
+    key = fileStem;
+  } else {
+    // Longest-key-first fallback so 'policeman' / 'gentleman' / 'woman_1' never collide with 'man'
+    const sortedCands = Object.keys(GBA_PEOPLE_SHEET_MAP).sort((a, b) => b.length - a.length);
+    for (const cand of sortedCands) {
+      if (lower.includes(cand)) {
+        key = cand;
+        break;
+      }
     }
   }
   if (lower.includes('surge')) key = 'ltsurge';

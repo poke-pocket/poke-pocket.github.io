@@ -31,6 +31,20 @@ export const BUS_CABIN_STRIP_MAT = new THREE.MeshBasicMaterial({
   color: COLOR_STRIP_OFF.clone(),
 });
 
+/**
+ * Shared translucent voxel window glass material for hollowed `.vox` vehicles (taxis, sedans, SUVs, food trucks, trains)
+ * so seated 3D drivers are clearly visible inside while the glass glows warmly whenever interior lights are ON!
+ */
+export const VEHICLE_VOX_WINDOW_GLASS_MAT = new THREE.MeshLambertMaterial({
+  color: 0xffffff,
+  vertexColors: true,
+  emissive: COLOR_BUS_GLASS_EMIT.clone(),
+  emissiveIntensity: 0,
+  transparent: true,
+  opacity: 0.46,
+  depthWrite: false,
+});
+
 function createWarmSpillTexture(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
@@ -103,6 +117,10 @@ function applySharedVehicleMaterials(g: number): void {
   BUS_CABIN_SPILL_MAT.visible = g > 0.01;
   VEHICLE_CABIN_SPILL_MAT.opacity = g * 0.16;
   VEHICLE_CABIN_SPILL_MAT.visible = g > 0.01;
+
+  VEHICLE_VOX_WINDOW_GLASS_MAT.emissive.copy(COLOR_BUS_GLASS_EMIT);
+  VEHICLE_VOX_WINDOW_GLASS_MAT.emissiveIntensity = g * 0.42;
+  VEHICLE_VOX_WINDOW_GLASS_MAT.opacity = 0.46 - g * 0.12;
 
   BUS_GLASS_MATS.forEach((glassMat) => {
     glassMat.emissive.copy(COLOR_BUS_GLASS_EMIT);

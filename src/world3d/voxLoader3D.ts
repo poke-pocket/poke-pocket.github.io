@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { VoxelGrid3D, getSharedVoxelArchMaterial } from './voxelMesher3D';
-import { VOXEL_CABIN_EMIT_FLAG } from './vehicleInteriorLights3D';
+import { VEHICLE_VOX_WINDOW_GLASS_MAT, VOXEL_CABIN_EMIT_FLAG } from './vehicleInteriorLights3D';
+import {
+  mountVoxVehicleDriver3D,
+  resolveDriverRoleForVoxUrl,
+  type VehicleDriverRole,
+  type VoxCabinBounds,
+} from './vehicleDrivers3D';
 
 /**
  * Native MagicaVoxel `.vox` Binary Parser & Greedy-Meshed Loader (`原生 MagicaVoxel .vox 加载器`):
@@ -39,8 +45,14 @@ export interface ParsedVoxData {
   dominantBodyRgb: number;
 }
 
+interface BuiltVoxCacheEntry {
+  bodyGeo: THREE.BufferGeometry;
+  glassGeo?: THREE.BufferGeometry;
+  cabinBounds?: VoxCabinBounds;
+}
+
 const PARSED_VOX_CACHE = new Map<string, Promise<ParsedVoxData | null>>();
-const BUILT_VOX_GEO_CACHE = new Map<string, THREE.BufferGeometry>();
+const BUILT_VOX_GEO_CACHE = new Map<string, BuiltVoxCacheEntry>();
 
 export function detectAutoNightEmit(
   rgb: number,
@@ -229,6 +241,8 @@ export interface MountVoxOptions {
   tintHex?: number;
   /** Optional automatic night-emissive detection mode */
   emitMode?: 'none' | 'lamp' | 'vehicle' | 'traffic';
+  /** Optional explicit vehicle driver role override (auto-inferred from filename when emitMode === 'vehicle') */
+  driverRole?: VehicleDriverRole;
   onMounted?: (mesh: THREE.Mesh, size: { w: number; h: number; d: number }) => void;
 }
 
@@ -248,29 +262,119 @@ export async function mountVoxModel(
       : (opts.targetSpan ?? 2.0) / Math.max(1, Math.max(parsed.nx, parsed.nz)));
 
   const cacheKey = `${url}|vs=${vs.toFixed(4)}|tint=${opts.tintHex ?? -1}|em=${emitMode}`;
-  let geo = BUILT_VOX_GEO_CACHE.get(cacheKey);
-  if (!geo) {
+  let built = BUILT_VOX_GEO_CACHE.get(cacheKey);
+  if (!built) {
     const grid = new VoxelGrid3D(parsed.nx, parsed.ny, parsed.nz);
     const maxYIdx = Math.max(1, parsed.ny - 1);
     const isTrain = url.includes('veh_train');
-    for (let i = 0; i < parsed.voxels.length; i++) {
-      const v = parsed.voxels[i];
-      let rgb = v.rgb;
-      if (opts.tintHex !== undefined && v.rgb === parsed.dominantBodyRgb) {
-        rgb = blendTintRgb(v.rgb, opts.tintHex, 0.82);
+
+    if (emitMode === 'vehicle') {
+      // Hollow out solid cabin window filler voxels and split the outer glass shell into a translucent mesh
+      // so the seated 3D voxel driver is clearly visible behind the windshield & side windows!
+      const totalCells = parsed.nx * parsed.ny * parsed.nz;
+      const occ = new Uint8Array(totalCells);
+      const winList: { x: number; y: number; z: number; rgb: number; emit: number }[] = [];
+      let winMinX = parsed.nx;
+      let winMaxX = -1;
+      let winMinY = parsed.ny;
+      let winMaxY = -1;
+      let winMinZ = parsed.nz;
+      let winMaxZ = -1;
+
+      for (let i = 0; i < parsed.voxels.length; i++) {
+        const v = parsed.voxels[i];
+        const cellIdx = grid.idx(v.x, v.y, v.z);
+        occ[cellIdx] = 1;
+        const emit = detectAutoNightEmit(v.rgb, emitMode, v.y / maxYIdx, isTrain);
+        if ((emit & VOXEL_CABIN_EMIT_FLAG) !== 0) {
+          winList.push({ x: v.x, y: v.y, z: v.z, rgb: v.rgb, emit });
+          if (v.x < winMinX) winMinX = v.x;
+          if (v.x > winMaxX) winMaxX = v.x;
+          if (v.y < winMinY) winMinY = v.y;
+          if (v.y > winMaxY) winMaxY = v.y;
+          if (v.z < winMinZ) winMinZ = v.z;
+          if (v.z > winMaxZ) winMaxZ = v.z;
+        } else {
+          let rgb = v.rgb;
+          if (opts.tintHex !== undefined && v.rgb === parsed.dominantBodyRgb) {
+            rgb = blendTintRgb(v.rgb, opts.tintHex, 0.82);
+          }
+          grid.set(v.x, v.y, v.z, rgb, emit);
+        }
       }
-      const emit = detectAutoNightEmit(v.rgb, emitMode, v.y / maxYIdx, isTrain);
-      grid.set(v.x, v.y, v.z, rgb, emit);
+
+      let glassGeo: THREE.BufferGeometry | undefined;
+      let cabinBounds: VoxCabinBounds | undefined;
+      if (winList.length > 0 && winMaxX >= winMinX && winMaxY >= winMinY && winMaxZ >= winMinZ) {
+        const glassGrid = new VoxelGrid3D(parsed.nx, parsed.ny, parsed.nz);
+        const isEmptyOrOut = (x: number, y: number, z: number) => {
+          if (x < 0 || x >= parsed.nx || y < 0 || y >= parsed.ny || z < 0 || z >= parsed.nz) return true;
+          return occ[grid.idx(x, y, z)] === 0;
+        };
+        for (let i = 0; i < winList.length; i++) {
+          const wv = winList[i];
+          const onOuterShell =
+            isEmptyOrOut(wv.x - 1, wv.y, wv.z) ||
+            isEmptyOrOut(wv.x + 1, wv.y, wv.z) ||
+            isEmptyOrOut(wv.x, wv.y, wv.z - 1) ||
+            isEmptyOrOut(wv.x, wv.y, wv.z + 1);
+          if (onOuterShell) {
+            glassGrid.set(wv.x, wv.y, wv.z, isTrain ? 0x8cc8f8 : 0x263547, 0);
+          }
+        }
+        glassGeo = glassGrid.toGreedyGeometry(vs);
+        cabinBounds = {
+          nx: parsed.nx,
+          ny: parsed.ny,
+          nz: parsed.nz,
+          winMinX,
+          winMaxX,
+          winMinY,
+          winMaxY,
+          winMinZ,
+          winMaxZ,
+          voxelSize: vs,
+        };
+      }
+      built = {
+        bodyGeo: grid.toGreedyGeometry(vs),
+        glassGeo,
+        cabinBounds,
+      };
+    } else {
+      for (let i = 0; i < parsed.voxels.length; i++) {
+        const v = parsed.voxels[i];
+        let rgb = v.rgb;
+        if (opts.tintHex !== undefined && v.rgb === parsed.dominantBodyRgb) {
+          rgb = blendTintRgb(v.rgb, opts.tintHex, 0.82);
+        }
+        const emit = detectAutoNightEmit(v.rgb, emitMode, v.y / maxYIdx, isTrain);
+        grid.set(v.x, v.y, v.z, rgb, emit);
+      }
+      built = { bodyGeo: grid.toGreedyGeometry(vs) };
     }
-    geo = grid.toGreedyGeometry(vs);
-    BUILT_VOX_GEO_CACHE.set(cacheKey, geo);
+    BUILT_VOX_GEO_CACHE.set(cacheKey, built);
   }
 
-  const mesh = new THREE.Mesh(geo, getSharedVoxelArchMaterial());
+  const mesh = new THREE.Mesh(built.bodyGeo, getSharedVoxelArchMaterial());
   mesh.position.set(opts.x ?? 0, opts.y ?? 0, opts.z ?? 0);
   mesh.rotation.y = opts.rotY ?? 0;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
+
+  if (built.cabinBounds) {
+    const role = opts.driverRole ?? resolveDriverRoleForVoxUrl(url);
+    mountVoxVehicleDriver3D(mesh, role, built.cabinBounds);
+  }
+  if (built.glassGeo) {
+    const glassMesh = new THREE.Mesh(built.glassGeo, VEHICLE_VOX_WINDOW_GLASS_MAT);
+    glassMesh.name = 'Vehicle_cabin_glass';
+    glassMesh.castShadow = false;
+    glassMesh.receiveShadow = false;
+    glassMesh.renderOrder = 3;
+    mesh.add(glassMesh);
+  }
+
   parent.add(mesh);
   opts.onMounted?.(mesh, {
     w: parsed.nx * vs,

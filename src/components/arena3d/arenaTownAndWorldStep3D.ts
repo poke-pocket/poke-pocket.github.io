@@ -13,6 +13,7 @@ import { saveWorldCheckpoint } from '../../utils/worldCheckpoint';
 import { buildInteractActionsForTarget, pushWorldSpeechBubble, type LiveWorldBubble } from './ArenaTownSocialAndBusOverlay';
 import { entranceFacingRelative } from './arenaNpcFacing3D';
 import { updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
+import { syncVehicleDrivers3D } from '../../world3d/vehicleDrivers3D';
 
 const NPC_CHAT_GIFTED = new Set<string>();
 const NPC_CHAT_TURN_MAP = new Map<string, number>();
@@ -1054,6 +1055,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
       indoor: Boolean(activeInteriorNow),
     });
   }
+  syncVehicleDrivers3D(camYawNow, bbTiltX, camFwdX, camFwdZ, camRightX, camRightZ, sim.elapsed);
 
   if (mLen > 0.12 && !isAirborne) {
     const prevStepIdx = Math.floor((sim.walkDist - mLen) * 0.42);

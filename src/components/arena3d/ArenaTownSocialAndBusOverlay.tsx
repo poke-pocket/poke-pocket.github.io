@@ -3,6 +3,7 @@ import { WORLD_CITIES } from '../../data/worldTour';
 import { sound } from '../../utils/sound';
 import { getHeldHotelKeycard, type TownInteractPoint } from '../../world3d/townTypes';
 import { PixelItemImg } from '../PixelSprite';
+import { VEHICLE_DRIVER_CONFIGS } from '../../world3d/vehicleDrivers3D';
 import type { ArenaSharedCtx } from './arenaTypesAndProps';
 
 export type PixelEmoteKind = 'heart' | 'music' | 'exclaim' | 'question' | 'sparkle' | 'happy';
@@ -256,8 +257,9 @@ export function buildInteractActionsForTarget(
       };
     }
     if (tp.kind === 'transit_station') {
+      const hsrDriver = VEHICLE_DRIVER_CONFIGS.hsr_train;
       return {
-        speakerName: `${tp.townName} · 城郊虹桥高铁站`,
+        speakerName: `${tp.townName} · 城郊虹桥高铁站（${hsrDriver.displayName}）`,
         actions: [{ id: 'hsr_map', label: '乘高铁 / 航班跨城远行', icon: '/sprites/items/town-map.png' }],
       };
     }
@@ -784,7 +786,7 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
                           🚏 {townName} · {curStopItem ? curStopItem.label.replace(/^🚏\s*/, '') : '市内公交与陆路客运站'}
                         </strong>
                         <div style={{ fontSize: 11.5, color: '#adb5bd' }}>
-                          站站均设实体候车亭，下车后可随时返程或换乘 · 跨省高铁与航班请乘至「高铁站公交站」换乘
+                          当班司机：{VEHICLE_DRIVER_CONFIGS.city_bus.displayName}（{VEHICLE_DRIVER_CONFIGS.city_bus.roleTitle}）·「{VEHICLE_DRIVER_CONFIGS.city_bus.greeting}」
                         </div>
                       </div>
                     </div>
