@@ -38,24 +38,17 @@ export const GLOBAL_SHADOW_LIGHT_STATE: GlobalShadowLightState3D = {
 const SHARED_SHADOW_COLOR_UNIFORM = { value: new THREE.Color(0x0c1424) };
 
 /**
- * Shared 2-triangle ground shadow quad anchored right behind the character's feet:
- * - X spans [-0.5, +0.5] (scaled by sprite width)
- * - Z spans [-0.14, +0.86] so sprite feet (v ≈ 0.14) sit directly at local (0, 0, 0)
- *   and the head (v = 1) projects cleanly along +Z when rotated by atan2(dirX, dirZ).
+ * Shared 2-triangle centered ground quad ([-1, +1] in XZ) supporting SINGLE-DRAW-CALL DUAL SILHOUETTE SHADOWS!
+ * Scaled dynamically by `boundR` so up to 2 independent shadows (e.g. two streetlights, or streetlight + moonlight)
+ * project in arbitrary directions with physically blended umbra overlap and ZERO extra meshes or draw calls.
  */
 export const GROUND_SILHOUETTE_SHADOW_GEO: THREE.BufferGeometry = (() => {
   const geo = new THREE.BufferGeometry();
   const positions = new Float32Array([
-    -0.5, 0, -0.14,
-     0.5, 0, -0.14,
-    -0.5, 0,  0.86,
-     0.5, 0,  0.86,
-  ]);
-  const uvs = new Float32Array([
-    0, 0,
-    1, 0,
-    0, 1,
-    1, 1,
+    -1, 0, -1,
+     1, 0, -1,
+    -1, 0,  1,
+     1, 0,  1,
   ]);
   const normals = new Float32Array([
     0, 1, 0,
@@ -64,7 +57,6 @@ export const GROUND_SILHOUETTE_SHADOW_GEO: THREE.BufferGeometry = (() => {
     0, 1, 0,
   ]);
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   geo.setIndex([0, 2, 1, 1, 2, 3]);
   geo.computeBoundingSphere();
@@ -72,9 +64,11 @@ export const GROUND_SILHOUETTE_SHADOW_GEO: THREE.BufferGeometry = (() => {
 })();
 
 const SPRITE_SHADOW_VERT = /* glsl */ `
-  varying vec2 vUv;
+  uniform float uBoundR;
+  varying vec2 vGroundOffset;
   void main() {
-    vUv = uv;
+    // World-meter XZ offset from the character's feet (0, 0)
+    vGroundOffset = position.xz * uBoundR;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
@@ -82,40 +76,84 @@ const SPRITE_SHADOW_VERT = /* glsl */ `
 const SPRITE_SHADOW_FRAG = /* glsl */ `
   uniform sampler2D uMap;
   uniform vec3 uShadowColor;
-  uniform float uOpacity;
-  uniform float uContactStrength;
-  uniform float uFlipX;
   uniform float uHasMap;
-  varying vec2 vUv;
+  uniform float uWidth;
+  uniform float uContactStrength;
+
+  // Primary projected shadow (dominant light: sun / nearest streetlight / moon)
+  uniform vec2 uDir1;
+  uniform float uLen1;
+  uniform float uOff1;
+  uniform float uOp1;
+  uniform float uFlip1;
+
+  // Secondary projected shadow (second streetlight or moonlight/dusk sun when multi-lit!)
+  uniform vec2 uDir2;
+  uniform float uLen2;
+  uniform float uOff2;
+  uniform float uOp2;
+  uniform float uFlip2;
+
+  varying vec2 vGroundOffset;
+
+  float sampleSilhouette(vec2 dir, float len, float airOff, float op, float flipX) {
+    if (uHasMap < 0.5 || op < 0.008 || len < 0.05) return 0.0;
+    vec2 q = vGroundOffset - dir * airOff;
+    // Right-handed Three.js basis matching rotation.y = atan2(dir.x, dir.y)
+    vec2 right = vec2(dir.y, -dir.x);
+    float across = dot(q, right);
+    float along = dot(q, dir);
+    float u = across / uWidth + 0.5;
+    float v = along / len + 0.14;
+    if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) return 0.0;
+    vec2 uv = vec2(flipX < 0.0 ? 1.0 - u : u, v);
+    float spriteAlpha = texture2D(uMap, clamp(uv, 0.001, 0.999)).a;
+    float silMask = smoothstep(0.16, 0.34, spriteAlpha);
+    // Gentle penumbra fade from crisp feet (v=0) toward the head tip (v=1)
+    float penumbra = mix(1.0, 0.54, pow(v, 1.15));
+    return silMask * op * penumbra;
+  }
 
   void main() {
-    float castAlpha = 0.0;
-    if (uHasMap > 0.5) {
-      vec2 sampleUv = vec2(uFlipX < 0.0 ? 1.0 - vUv.x : vUv.x, vUv.y);
-      float spriteAlpha = texture2D(uMap, sampleUv).a;
-      float silMask = smoothstep(0.16, 0.34, spriteAlpha);
-      // Soft penumbra fade from crisp feet (v=0) toward the head tip (v=1)
-      float penumbra = mix(1.0, 0.54, pow(vUv.y, 1.15));
-      castAlpha = silMask * uOpacity * penumbra;
+    float a1 = sampleSilhouette(uDir1, uLen1, uOff1, uOp1, uFlip1);
+    float a2 = 0.0;
+    if (uOp2 > 0.008) {
+      a2 = sampleSilhouette(uDir2, uLen2, uOff2, uOp2, uFlip2);
     }
 
-    // Subtle grounded contact AO right under boots/paws (bridges sprite bottom padding & anchors weight at noon/overcast)
-    vec2 footDelta = vec2((vUv.x - 0.5) / 0.25, (vUv.y - 0.14) / 0.12);
-    float contactAlpha = exp(-dot(footDelta, footDelta) * 2.2) * uContactStrength;
+    // Physical optical transmittance combination: overlapping shadows naturally darken into a true umbra!
+    float castAlpha = 1.0 - (1.0 - a1) * (1.0 - a2);
+
+    // Subtle grounded contact AO right beneath the character's shoes/paws in true world meters
+    float contactAlpha = 0.0;
+    if (uContactStrength > 0.005) {
+      vec2 footDelta = vGroundOffset / max(0.25, uWidth * 0.32);
+      contactAlpha = exp(-dot(footDelta, footDelta) * 2.15) * uContactStrength;
+    }
 
     float finalAlpha = max(castAlpha, contactAlpha);
     if (finalAlpha < 0.015) discard;
-    gl_FragColor = vec4(uShadowColor, finalAlpha);
+    gl_FragColor = vec4(uShadowColor, min(0.68, finalAlpha));
   }
 `;
 
 export interface SpriteShadowUniforms {
   uMap: { value: THREE.Texture | null };
   uShadowColor: { value: THREE.Color };
-  uOpacity: { value: number };
-  uContactStrength: { value: number };
-  uFlipX: { value: number };
   uHasMap: { value: number };
+  uBoundR: { value: number };
+  uWidth: { value: number };
+  uContactStrength: { value: number };
+  uDir1: { value: THREE.Vector2 };
+  uLen1: { value: number };
+  uOff1: { value: number };
+  uOp1: { value: number };
+  uFlip1: { value: number };
+  uDir2: { value: THREE.Vector2 };
+  uLen2: { value: number };
+  uOff2: { value: number };
+  uOp2: { value: number };
+  uFlip2: { value: number };
 }
 
 /**
@@ -165,7 +203,7 @@ export function syncGlobalShadowActiveLamps3D(
 }
 
 /**
- * Creates a GPU-shared silhouette shadow mesh for any upright pixel-art character, Pokémon, or NPC.
+ * Creates a GPU-shared dual-light silhouette shadow mesh for any upright pixel-art character, Pokémon, or NPC.
  * All instances share ONE compiled GLSL shader program and ONE 2-triangle geometry!
  */
 export function createDynamicSpriteShadowMesh(
@@ -176,10 +214,20 @@ export function createDynamicSpriteShadowMesh(
     uniforms: {
       uMap: { value: initialMap },
       uShadowColor: SHARED_SHADOW_COLOR_UNIFORM,
-      uOpacity: { value: 0.42 },
-      uContactStrength: { value: 0.22 },
-      uFlipX: { value: 1.0 },
       uHasMap: { value: initialMap ? 1.0 : 0.0 },
+      uBoundR: { value: 2.8 },
+      uWidth: { value: 2.0 },
+      uContactStrength: { value: 0.2 },
+      uDir1: { value: new THREE.Vector2(0, 1) },
+      uLen1: { value: 2.0 },
+      uOff1: { value: 0 },
+      uOp1: { value: 0.42 },
+      uFlip1: { value: 1.0 },
+      uDir2: { value: new THREE.Vector2(0, -1) },
+      uLen2: { value: 0 },
+      uOff2: { value: 0 },
+      uOp2: { value: 0 },
+      uFlip2: { value: 1.0 },
     },
     vertexShader: SPRITE_SHADOW_VERT,
     fragmentShader: SPRITE_SHADOW_FRAG,
@@ -190,42 +238,94 @@ export function createDynamicSpriteShadowMesh(
     polygonOffsetFactor: -14,
     polygonOffsetUnits: -14,
   });
-  mat.customProgramCacheKey = () => 'pk_hd2d_sprite_silhouette_shadow_v1';
+  mat.customProgramCacheKey = () => 'pk_hd2d_sprite_dual_silhouette_shadow_v2';
   const mesh = new THREE.Mesh(GROUND_SILHOUETTE_SHADOW_GEO, mat);
+  mesh.scale.set(2.8, 1, 2.8);
   mesh.frustumCulled = false;
   // Render right after additive streetlight ground pools (renderOrder=6) and before volumetric cones (renderOrder=8)
-  // so character silhouettes realistically darken the warm lit pavement underneath 3-story streetlights!
+  // so multi-light character silhouettes realistically carve dark shadows across the warm lit pavement!
   mesh.renderOrder = 7;
   mesh.userData.isDynamicSpriteShadow = true;
   return mesh;
 }
 
-export interface SolvedShadowProjection3D {
+export interface SingleShadowRay3D {
   /** Normalized horizontal direction along which the shadow stretches (away from light) */
   dirX: number;
   dirZ: number;
   /** Length multiplier relative to sprite height */
   lengthScale: number;
-  /** Cast silhouette opacity */
+  /** Cast silhouette opacity (0 when inactive) */
   opacity: number;
-  /** Subtle foot contact AO opacity */
-  contactStrength: number;
-  /** Horizontal offset when character is airborne (jumps / flying) */
+  /** Horizontal offset per meter of airborne altitude */
   airOffsetScale: number;
 }
 
-const SCRATCH_SOLVE: SolvedShadowProjection3D = {
+export interface SolvedDualShadowProjection3D {
+  /** Primary (strongest light source) shadow */
+  primary: SingleShadowRay3D;
+  /** Secondary (2nd streetlight or moonlight/dusk light) shadow — opacity 0 when single-source */
+  secondary: SingleShadowRay3D;
+  /** Subtle foot contact AO opacity */
+  contactStrength: number;
+  // Legacy convenience aliases matching primary shadow for callers/tests
+  dirX: number;
+  dirZ: number;
+  lengthScale: number;
+  opacity: number;
+  airOffsetScale: number;
+}
+
+const SCRATCH_SOLVE: SolvedDualShadowProjection3D = {
+  primary: { dirX: -0.6, dirZ: -0.8, lengthScale: 1.0, opacity: 0.42, airOffsetScale: 0.45 },
+  secondary: { dirX: 0.6, dirZ: 0.8, lengthScale: 0, opacity: 0, airOffsetScale: 0 },
+  contactStrength: 0.2,
   dirX: -0.6,
   dirZ: -0.8,
   lengthScale: 1.0,
   opacity: 0.42,
-  contactStrength: 0.22,
   airOffsetScale: 0.45,
 };
 
+function writeRayFromLight(
+  lx: number,
+  ly: number,
+  lz: number,
+  weight: number,
+  totalIllum: number,
+  airFade: number,
+  out: SingleShadowRay3D,
+): void {
+  if (weight <= 0.02 || totalIllum <= 0.001) {
+    out.dirX = 0;
+    out.dirZ = 1;
+    out.lengthScale = 0;
+    out.opacity = 0;
+    out.airOffsetScale = 0;
+    return;
+  }
+  const hMag = Math.hypot(lx, lz);
+  if (hMag > 0.015) {
+    out.dirX = -lx / hMag;
+    out.dirZ = -lz / hMag;
+  } else {
+    out.dirX = 0;
+    out.dirZ = 1;
+  }
+  const tanRatio = hMag / Math.max(0.26, ly);
+  out.lengthScale = Math.max(0.36, Math.min(1.88, 0.34 + tanRatio * 0.78));
+  // Physical shadow contrast = share of total illumination blocked when this light is occluded!
+  // Smooth nonlinear tone curve keeps dual shadows clearly readable without turning pitch black.
+  const share = Math.min(1, weight / totalIllum);
+  const rawOp = Math.min(0.49, 0.05 + Math.pow(share, 0.78) * 0.46) * Math.min(1, weight / 0.14);
+  out.opacity = rawOp * airFade;
+  out.airOffsetScale = Math.min(1.25, tanRatio * 0.62);
+}
+
 /**
- * Solves the physically driven shadow direction, stretch length, and softness at world position (wx, wy, wz)
- * using the live sun/moon vector, weather overcast diffusion, and irradiance-weighted nearby 3-story streetlights.
+ * Solves the top 2 physically dominant light sources at world position (wx, wy, wz)
+ * (e.g., two nearby 3-story streetlights, streetlight + moonlight, dusk sun + streetlight, or daytime sun alone)
+ * using optical illuminance share so dual shadows appear naturally and transition with ZERO snapping!
  */
 export function solveDynamicShadowProjectionAt3D(
   wx: number,
@@ -233,38 +333,51 @@ export function solveDynamicShadowProjectionAt3D(
   wz: number,
   airHeight = 0,
   indoor = false,
-  out: SolvedShadowProjection3D = SCRATCH_SOLVE,
-): SolvedShadowProjection3D {
+  out: SolvedDualShadowProjection3D = SCRATCH_SOLVE,
+): SolvedDualShadowProjection3D {
   const st = GLOBAL_SHADOW_LIGHT_STATE;
   const ah = Math.max(0, airHeight);
   const airFade = 1 / (1 + ah * 0.14);
   const contactAirFade = Math.max(0, 1 - ah * 1.45);
 
   if (indoor) {
-    // Soft overhead interior ceiling lighting
-    out.dirX = 0.22;
-    out.dirZ = 0.975;
-    out.lengthScale = 0.46;
-    out.opacity = 0.28 * airFade;
+    out.primary.dirX = 0.22;
+    out.primary.dirZ = 0.975;
+    out.primary.lengthScale = 0.46;
+    out.primary.opacity = 0.28 * airFade;
+    out.primary.airOffsetScale = 0.18;
+    out.secondary.dirX = 0;
+    out.secondary.dirZ = 1;
+    out.secondary.lengthScale = 0;
+    out.secondary.opacity = 0;
+    out.secondary.airOffsetScale = 0;
     out.contactStrength = 0.24 * contactAirFade;
-    out.airOffsetScale = 0.18;
+    out.dirX = out.primary.dirX;
+    out.dirZ = out.primary.dirZ;
+    out.lengthScale = out.primary.lengthScale;
+    out.opacity = out.primary.opacity;
+    out.airOffsetScale = out.primary.airOffsetScale;
     return out;
   }
 
-  let lightX = st.sunDirX;
-  let lightY = st.sunDirY;
-  let lightZ = st.sunDirZ;
-  let directionalStrength = 1.0 - st.overcastSoftness * 0.62;
+  // Track the top 2 strongest distinct directional light contributors without heap allocations
+  let w1 = 0, x1 = 0, y1 = 1, z1 = 0;
+  let w2 = 0, x2 = 0, y2 = 1, z2 = 0;
+  let totalIllum = 0.34 + st.overcastSoftness * 1.15;
 
-  if (st.lampGlow > 0.04) {
-    // At dusk/night: irradiance-weighted blend of ambient sun/moon + nearby 3-story streetlights.
-    // Between two symmetric lamps, opposite horizontal components cancel smoothly -> ZERO 180-degree snap flips!
-    const skyWeight = (0.20 + st.daylightFactor * 1.15) * (1.0 - st.overcastSoftness * 0.55);
-    let sumX = st.sunDirX * skyWeight;
-    let sumY = st.sunDirY * skyWeight;
-    let sumZ = st.sunDirZ * skyWeight;
-    let lampInfluence = 0;
+  // 1. Sky directional light (Sun during day/dusk, Moonlight during clear/partly cloudy night)
+  const skyClear = 1.0 - st.overcastSoftness * 0.68;
+  const wSky = (0.38 + st.daylightFactor * 2.05) * skyClear;
+  if (wSky > 0.02) {
+    totalIllum += wSky;
+    w1 = wSky;
+    x1 = st.sunDirX;
+    y1 = st.sunDirY;
+    z1 = st.sunDirZ;
+  }
 
+  // 2. Active nearby 3-story streetlights (smooth quadratic falloff hitting 0 at 31m -> zero pop!)
+  if (st.lampGlow > 0.04 && st.activeLampCount > 0) {
     const lampCount = st.activeLampCount;
     const lamps = st.activeLamps;
     for (let i = 0; i < lampCount; i++) {
@@ -276,48 +389,36 @@ export function solveDynamicShadowProjectionAt3D(
       const dy = Math.max(2.2, lm.y - wy);
       const hDist = Math.sqrt(hDistSq);
       const t = 1 - hDist / 31;
-      const w = st.lampGlow * 2.6 * t * t;
+      const w = st.lampGlow * 2.55 * t * t;
+      if (w <= 0.02) continue;
+
       const invD = 1 / Math.sqrt(hDistSq + dy * dy);
-      sumX += dx * invD * w;
-      sumY += dy * invD * w;
-      sumZ += dz * invD * w;
-      lampInfluence += w;
+      const lx = dx * invD;
+      const ly = dy * invD;
+      const lz = dz * invD;
+      totalIllum += w;
+
+      if (w > w1) {
+        w2 = w1; x2 = x1; y2 = y1; z2 = z1;
+        w1 = w;  x1 = lx; y1 = ly; z1 = lz;
+      } else if (w > w2) {
+        w2 = w;  x2 = lx; y2 = ly; z2 = lz;
+      }
     }
-
-    const sumLen = Math.hypot(sumX, sumY, sumZ) || 1;
-    lightX = sumX / sumLen;
-    lightY = Math.max(0.24, sumY / sumLen);
-    lightZ = sumZ / sumLen;
-
-    // Nighttime directional clarity rises strongly near lit streetlights and softens out in moonlit countryside
-    const moonBase = 0.56 * (1.0 - st.overcastSoftness * 0.55);
-    const lampBoost = Math.min(1.0, lampInfluence * 0.72);
-    directionalStrength = Math.max(
-      st.daylightFactor * directionalStrength,
-      Math.min(1.0, moonBase + lampBoost * 0.58),
-    );
   }
 
-  // Shadow stretches strictly AWAY from the resolved light vector (-lightX, -lightZ)
-  const hMag = Math.hypot(lightX, lightZ);
-  if (hMag > 0.015) {
-    out.dirX = -lightX / hMag;
-    out.dirZ = -lightZ / hMag;
-  } else {
-    // Directly under an overhead light / zenith sun: keep a tiny stable lean so rotation never NaNs
-    out.dirX = 0;
-    out.dirZ = 1;
-  }
+  writeRayFromLight(x1, y1, z1, w1, totalIllum, airFade, out.primary);
+  writeRayFromLight(x2, y2, z2, w2, totalIllum, airFade, out.secondary);
 
-  // Geometric projection length = cot(elevation) = hMag / lightY, gracefully clamped for HD-2D readability
-  const tanRatio = hMag / Math.max(0.26, lightY);
-  out.lengthScale = Math.max(0.36, Math.min(1.85, 0.34 + tanRatio * 0.78));
+  // Subtle grounded contact AO right beneath feet (brighter on overcast days, fades out when jumping/flying)
+  const dominantShare = Math.min(1, (w1 + w2) / Math.max(0.1, totalIllum));
+  out.contactStrength = (0.14 + (1 - dominantShare) * 0.14) * contactAirFade;
 
-  // Crisp shadow under clear sun or bright streetlight; soft diffused shadow on rainy/overcast days or deep dark night
-  const baseOpacity = 0.18 + directionalStrength * 0.31;
-  out.opacity = baseOpacity * airFade;
-  out.contactStrength = (0.16 + (1 - directionalStrength) * 0.11) * contactAirFade;
-  out.airOffsetScale = Math.min(1.25, tanRatio * 0.62);
+  out.dirX = out.primary.dirX;
+  out.dirZ = out.primary.dirZ;
+  out.lengthScale = out.primary.lengthScale;
+  out.opacity = out.primary.opacity;
+  out.airOffsetScale = out.primary.airOffsetScale;
   return out;
 }
 
@@ -340,8 +441,8 @@ export interface UpdateSpriteShadowOpts {
 }
 
 /**
- * Syncs a dynamic silhouette shadow mesh with its character sprite's live animation frame,
- * horizontal facing flip, air altitude, and the dominant light source at its world position.
+ * Syncs a single-draw-call dual-light silhouette shadow mesh with its character sprite's live animation frame,
+ * horizontal facing flip, air altitude, and the top 2 dominant light sources at its world position.
  */
 export function updateDynamicSpriteShadow3D(
   shadow: THREE.Mesh | null | undefined,
@@ -352,8 +453,8 @@ export function updateDynamicSpriteShadow3D(
   const mat = shadow.material as THREE.ShaderMaterial;
   const uniforms = mat?.uniforms as unknown as SpriteShadowUniforms | undefined;
   const spriteMat = sprite.material as THREE.MeshBasicMaterial | undefined;
-  const w = opts.width ?? Math.abs(sprite.scale.x);
-  const h = opts.height ?? Math.abs(sprite.scale.y);
+  const w = Math.max(0.25, (opts.width ?? Math.abs(sprite.scale.x)) * 0.94);
+  const h = Math.max(0.25, opts.height ?? Math.abs(sprite.scale.y));
   const airH = Math.max(0, opts.airHeight ?? 0);
 
   const proj = solveDynamicShadowProjectionAt3D(
@@ -364,32 +465,52 @@ export function updateDynamicSpriteShadow3D(
     Boolean(opts.indoor),
   );
 
+  const p1 = proj.primary;
+  const p2 = proj.secondary;
+  const len1 = h * p1.lengthScale;
+  const off1 = airH * p1.airOffsetScale;
+  const len2 = p2.opacity > 0.008 ? h * p2.lengthScale : 0;
+  const off2 = p2.opacity > 0.008 ? airH * p2.airOffsetScale : 0;
+
+  // Tight world-space bounding square enclosing both projected silhouettes + foot contact AO
+  const reach1 = len1 * 0.9 + off1;
+  const reach2 = len2 * 0.9 + off2;
+  const boundR = Math.max(w * 0.72, Math.max(reach1, reach2) + w * 0.56);
+
   const lx = opts.localX ?? opts.worldX;
   const ly = opts.localY ?? opts.worldY;
   const lz = opts.localZ ?? opts.worldZ;
-  const airShift = airH * proj.airOffsetScale;
 
-  const shadowYaw = Math.atan2(proj.dirX, proj.dirZ);
-  shadow.position.set(
-    lx + proj.dirX * airShift,
-    ly + 0.055,
-    lz + proj.dirZ * airShift,
-  );
-  shadow.rotation.set(0, shadowYaw, 0);
-  shadow.scale.set(Math.max(0.25, w * 0.94), 1, Math.max(0.25, h * proj.lengthScale));
+  shadow.position.set(lx, ly + 0.055, lz);
+  shadow.rotation.set(0, 0, 0);
+  shadow.scale.set(boundR, 1, boundR);
 
   if (uniforms && uniforms.uMap) {
     const tex = spriteMat?.map ?? null;
     if (uniforms.uMap.value !== tex) {
       uniforms.uMap.value = tex;
     }
-    uniforms.uHasMap.value = tex ? 1.0 : 0.0;
-    // Keep left/right silhouette limbs aligned with the upright billboard from any camera yaw & light angle!
     const baseFlip = sprite.scale.x < 0 ? -1.0 : 1.0;
-    const alignMirror = Math.cos(shadowYaw - sprite.rotation.y) < 0 ? -1.0 : 1.0;
-    uniforms.uFlipX.value = baseFlip * alignMirror;
-    uniforms.uOpacity.value = proj.opacity;
+    const spriteYaw = sprite.rotation.y;
+    const yaw1 = Math.atan2(p1.dirX, p1.dirZ);
+    const yaw2 = Math.atan2(p2.dirX, p2.dirZ);
+
+    uniforms.uHasMap.value = tex ? 1.0 : 0.0;
+    uniforms.uBoundR.value = boundR;
+    uniforms.uWidth.value = w;
     uniforms.uContactStrength.value = proj.contactStrength;
+
+    uniforms.uDir1.value.set(p1.dirX, p1.dirZ);
+    uniforms.uLen1.value = len1;
+    uniforms.uOff1.value = off1;
+    uniforms.uOp1.value = p1.opacity;
+    uniforms.uFlip1.value = baseFlip * (Math.cos(yaw1 - spriteYaw) < 0 ? -1.0 : 1.0);
+
+    uniforms.uDir2.value.set(p2.dirX, p2.dirZ);
+    uniforms.uLen2.value = len2;
+    uniforms.uOff2.value = off2;
+    uniforms.uOp2.value = p2.opacity;
+    uniforms.uFlip2.value = baseFlip * (Math.cos(yaw2 - spriteYaw) < 0 ? -1.0 : 1.0);
   }
 }
 
