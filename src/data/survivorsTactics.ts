@@ -1,5 +1,6 @@
 import type { PokemonElement, SpeciesId } from '../types/pet';
 import { EXPANSION_BIOME_POOLS } from './catalog/speciesExpansion';
+import { NATIONAL_DEX_BIOME_POOLS } from './catalog/speciesNationalDex';
 import { getActiveGeoTerrainOrigin, sampleGeoTerrainHeight3D, subscribeGeoDemLoaded } from './geoTerrain3D';
 import {
   HIGHWAY_ROAD_WIDTH_3D,
@@ -1172,7 +1173,7 @@ export const MAP_REGIONS: MapRegionMeta[] = [
     desc: '一片生机盎然的茂密阶梯峡谷森林，盘踞着守护森林圣地的野生宝可梦。',
     headerColor: '#37a84f',
     targetSec: 120,
-    wildPool: ['bulbasaur', 'caterpie', 'weedle', 'oddish', 'pidgey', 'clefairy', 'scyther', 'meowth', 'eevee', 'jigglypuff', 'pikachu', 'rattata', 'spearow', 'nidoranf', 'paras', 'venonat', 'bellsprout', 'farfetchd', 'exeggcute', 'lickitung', 'tangela', 'pinsir', ...EXPANSION_BIOME_POOLS.verdant_forest],
+    wildPool: ['bulbasaur', 'caterpie', 'weedle', 'oddish', 'pidgey', 'clefairy', 'scyther', 'meowth', 'eevee', 'jigglypuff', 'pikachu', 'rattata', 'spearow', 'nidoranf', 'paras', 'venonat', 'bellsprout', 'farfetchd', 'exeggcute', 'lickitung', 'tangela', 'pinsir', ...EXPANSION_BIOME_POOLS.verdant_forest, ...NATIONAL_DEX_BIOME_POOLS.verdant_forest],
     guardians: ['bulbasaur', 'oddish', 'scyther'],
     bossSpecies: 'munchlax',
     bossName: '森林守护者·卡比兽',
@@ -1191,7 +1192,7 @@ export const MAP_REGIONS: MapRegionMeta[] = [
     desc: '层叠红岩台地与炙热沙丘，馆主小刚与强韧的沙暴宝可梦在此布阵。',
     headerColor: '#d97724',
     targetSec: 150,
-    wildPool: ['geodude', 'sandshrew', 'diglett', 'onix', 'cubone', 'rhyhorn', 'ponyta', 'machop', 'growlithe', 'vulpix', 'charmander', 'ekans', 'mankey', 'doduo', 'hitmonlee', 'hitmonchan', 'kangaskhan', 'tauros', ...EXPANSION_BIOME_POOLS.rocky_desert],
+    wildPool: ['geodude', 'sandshrew', 'diglett', 'onix', 'cubone', 'rhyhorn', 'ponyta', 'machop', 'growlithe', 'vulpix', 'charmander', 'ekans', 'mankey', 'doduo', 'hitmonlee', 'hitmonchan', 'kangaskhan', 'tauros', ...EXPANSION_BIOME_POOLS.rocky_desert, ...NATIONAL_DEX_BIOME_POOLS.rocky_desert],
     guardians: ['onix', 'rhyhorn', 'aerodactyl'],
     bossSpecies: 'charmander',
     bossName: '沙丘守护者·喷火龙',
@@ -1210,7 +1211,7 @@ export const MAP_REGIONS: MapRegionMeta[] = [
     desc: '浪潮拍打的海崖与雷暴草坡，水系与电系精英在此轮番突袭。',
     headerColor: '#228be6',
     targetSec: 180,
-    wildPool: ['magikarp', 'poliwag', 'slowpoke', 'shellder', 'horsea', 'staryu', 'lapras', 'magnemite', 'electabuzz', 'psyduck', 'squirtle', 'pidgey', 'pikachu', 'tentacool', 'krabby', 'voltorb', 'goldeen', 'vaporeon', 'jolteon', 'omanyte', 'kabuto', ...EXPANSION_BIOME_POOLS.storm_coast],
+    wildPool: ['magikarp', 'poliwag', 'slowpoke', 'shellder', 'horsea', 'staryu', 'lapras', 'magnemite', 'electabuzz', 'psyduck', 'squirtle', 'pidgey', 'pikachu', 'tentacool', 'krabby', 'voltorb', 'goldeen', 'vaporeon', 'jolteon', 'omanyte', 'kabuto', ...EXPANSION_BIOME_POOLS.storm_coast, ...NATIONAL_DEX_BIOME_POOLS.storm_coast],
     guardians: ['staryu', 'electabuzz', 'zapdos'],
     bossSpecies: 'squirtle',
     bossName: '海崖守护者·水箭龟',
@@ -1229,7 +1230,7 @@ export const MAP_REGIONS: MapRegionMeta[] = [
     desc: '高耸冰岩阶梯与皑皑雪原，传说冰鸟、龙系与超能强者守护着冰封圣地。',
     headerColor: '#1098ad',
     targetSec: 210,
-    wildPool: ['lapras', 'shellder', 'slowpoke', 'abra', 'clefairy', 'chansey', 'porygon', 'aerodactyl', 'dratini', 'gastly', 'vulpix', 'zubat', 'seel', 'drowzee', 'mrmime', 'jynx', 'ditto', ...EXPANSION_BIOME_POOLS.sky_glacier],
+    wildPool: ['lapras', 'shellder', 'slowpoke', 'abra', 'clefairy', 'chansey', 'porygon', 'aerodactyl', 'dratini', 'gastly', 'vulpix', 'zubat', 'seel', 'drowzee', 'mrmime', 'jynx', 'ditto', ...EXPANSION_BIOME_POOLS.sky_glacier, ...NATIONAL_DEX_BIOME_POOLS.sky_glacier],
     guardians: ['lapras', 'aerodactyl', 'articuno'],
     bossSpecies: 'dratini',
     bossName: '冰川守护者·快龙',
@@ -1248,7 +1249,7 @@ export const MAP_REGIONS: MapRegionMeta[] = [
     desc: '黑曜石熔岩裂谷与赤红天空，传说火焰鸟、超梦与关都顶尖强者的终极试炼场。',
     headerColor: '#c92a2a',
     targetSec: 240,
-    wildPool: ['vulpix', 'growlithe', 'ponyta', 'magmar', 'nidoran', 'rhyhorn', 'electabuzz', 'porygon', 'abra', 'machop', 'gastly', 'charmander', 'magikarp', 'dratini', 'grimer', 'koffing', 'flareon', ...EXPANSION_BIOME_POOLS.cinnabar_isle],
+    wildPool: ['vulpix', 'growlithe', 'ponyta', 'magmar', 'nidoran', 'rhyhorn', 'electabuzz', 'porygon', 'abra', 'machop', 'gastly', 'charmander', 'magikarp', 'dratini', 'grimer', 'koffing', 'flareon', ...EXPANSION_BIOME_POOLS.cinnabar_isle, ...NATIONAL_DEX_BIOME_POOLS.cinnabar_isle],
     guardians: ['magmar', 'moltres', 'mewtwo'],
     bossSpecies: 'mewtwo',
     bossName: '火山终极首领·超梦',

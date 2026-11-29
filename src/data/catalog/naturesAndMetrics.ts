@@ -7,6 +7,7 @@ import type {
   TalentId,
 } from '../../types/pet';
 import { EXPANSION_RANDOM_NAMES, EXPANSION_STAGE_METRICS } from './speciesExpansion';
+import { NATIONAL_DEX_METRICS, NATIONAL_DEX_RANDOM_NAMES } from './speciesNationalDex';
 
 export interface NatureMeta {
   id: NatureId;
@@ -311,6 +312,7 @@ export const SPECIES_RANDOM_NAMES = {
   tinglu: ['古鼎鹿', '青铜鼎', '镇岳鹿', '九鼎灵', '山河鼎', '玄鼎'],
   chiyu: ['古玉鱼', '赤玉锦鲤', '火玉鱼', '勾玉灵', '焚玉鲤', '朱玉'],
   ...EXPANSION_RANDOM_NAMES,
+  ...NATIONAL_DEX_RANDOM_NAMES,
 } as Record<SpeciesId, string[]>;
 
 export function pickRandomPetName(species: SpeciesId, exclude: string[] = []): string {
@@ -807,6 +809,7 @@ export const POKEMON_STAGE_METRICS = {
     adult: { heightM: 0.4, weightKg: 4.9 },
   },
   ...EXPANSION_STAGE_METRICS,
+  ...NATIONAL_DEX_METRICS,
 } as Record<SpeciesId, Record<GrowthStage, PokemonPhysicalMetrics>>;
 
 export function getPokemonPhysicalMetrics(

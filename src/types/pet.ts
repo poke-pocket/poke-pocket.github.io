@@ -1,4 +1,5 @@
 import type { PixelIconName } from '../data/pixelIcons';
+import type { NationalDexSpeciesId } from './nationalDexSpecies';
 
 export type SpeciesId =
   | 'pikachu'
@@ -179,7 +180,8 @@ export type SpeciesId =
   | 'fuecoco'
   | 'quaxly'
   | 'charcadet'
-  | 'tinkatink';
+  | 'tinkatink'
+  | NationalDexSpeciesId;
 
 export type PokemonElement =
   | 'electric'

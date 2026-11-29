@@ -11,6 +11,11 @@ import {
   EXPANSION_GACHA_MASTER,
   EXPANSION_GACHA_NORMAL,
 } from './speciesExpansion';
+import {
+  NATIONAL_DEX_GACHA_GREAT,
+  NATIONAL_DEX_GACHA_MASTER,
+  NATIONAL_DEX_GACHA_NORMAL,
+} from './speciesNationalDex';
 
 export interface GachaBoxMeta {
   id: GachaBoxId;
@@ -85,6 +90,7 @@ export const GACHA_BOXES: GachaBoxMeta[] = [
       { species: 'tepig', weight: 6 },
       { species: 'mienfoo', weight: 6 },
       ...EXPANSION_GACHA_NORMAL,
+      ...NATIONAL_DEX_GACHA_NORMAL,
     ],
   },
   {
@@ -144,6 +150,7 @@ export const GACHA_BOXES: GachaBoxMeta[] = [
       { species: 'drampa', weight: 10 },
       { species: 'kubfu', weight: 4 },
       ...EXPANSION_GACHA_GREAT,
+      ...NATIONAL_DEX_GACHA_GREAT,
     ],
   },
   {
@@ -199,6 +206,7 @@ export const GACHA_BOXES: GachaBoxMeta[] = [
       { species: 'omanyte', weight: 8 },
       { species: 'kabuto', weight: 8 },
       ...EXPANSION_GACHA_MASTER,
+      ...NATIONAL_DEX_GACHA_MASTER,
     ],
   },
 ];

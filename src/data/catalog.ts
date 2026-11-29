@@ -2,19 +2,30 @@ import type { GrowthStage, SpeciesId } from '../types/pet';
 import { SPECIES_CATALOG_PART1, type SpeciesMeta } from './catalog/speciesKanto';
 import { SPECIES_CATALOG_PART2, POKEDEX_ORDER as BASE_POKEDEX_ORDER } from './catalog/speciesRegional';
 import { EXPANSION_SPECIES_CATALOG, EXPANSION_POKEDEX_IDS } from './catalog/speciesExpansion';
+import {
+  NATIONAL_DEX_CATALOG,
+  NATIONAL_DEX_POKEDEX_IDS,
+  getDexGenerationByNo,
+} from './catalog/speciesNationalDex';
 
 export * from './catalog/naturesAndMetrics';
 export type { SpeciesMeta };
+export { getDexGenerationByNo };
 export const SPECIES_CATALOG = {
   ...SPECIES_CATALOG_PART1,
   ...SPECIES_CATALOG_PART2,
   ...EXPANSION_SPECIES_CATALOG,
+  ...NATIONAL_DEX_CATALOG,
 } as Record<SpeciesId, SpeciesMeta>;
 
 // Keep Kanto core order intact first, then sort Gen 2–9 entries by canonical National Pokédex number
 const KANTO_PREFIX_COUNT = 81; // #001 Bulbasaur .. #151 Mew (including Munchlax next to Snorlax)
 const kantoOrder = BASE_POKEDEX_ORDER.slice(0, KANTO_PREFIX_COUNT);
-const regionalOrder = [...BASE_POKEDEX_ORDER.slice(KANTO_PREFIX_COUNT), ...EXPANSION_POKEDEX_IDS].sort(
+const regionalOrder = [
+  ...BASE_POKEDEX_ORDER.slice(KANTO_PREFIX_COUNT),
+  ...EXPANSION_POKEDEX_IDS,
+  ...NATIONAL_DEX_POKEDEX_IDS,
+].sort(
   (a, b) => {
     const na = Number.parseInt(SPECIES_CATALOG[a].dexNo.replace('#', ''), 10) || 9999;
     const nb = Number.parseInt(SPECIES_CATALOG[b].dexNo.replace('#', ''), 10) || 9999;

@@ -1,6 +1,7 @@
 import type { PetRecord, PokemonElement, SpeciesId } from '../types/pet';
 import { SPECIES_CATALOG, getGrowthStage } from './catalog';
 import { EXPANSION_BATTLE_MOVES, EXPANSION_WILD_POOL } from './catalog/speciesExpansion';
+import { NATIONAL_DEX_MOVES, NATIONAL_DEX_WILD_POOL } from './catalog/speciesNationalDex';
 import { getPetIVs, getPetNature, getPetTalent } from '../utils/petEngine';
 
 export interface BattleMove {
@@ -660,6 +661,7 @@ const SPECIES_MOVES = {
     { id: 'ruination_cy', name: '大灾难·焚玉熔海', element: 'fire', power: 102, maxPp: 4, kind: 'damage', description: '化身耀眼火玉锦鲤引爆炽热熔岩海' },
   ],
   ...EXPANSION_BATTLE_MOVES,
+  ...NATIONAL_DEX_MOVES,
 } as Record<SpeciesId, BattleMove[]>;
 
 export function getSpeciesMoves(species: SpeciesId): BattleMove[] {
@@ -823,6 +825,7 @@ const WILD_POOL: SpeciesId[] = [
   'drampa',
   'kubfu',
   ...EXPANSION_WILD_POOL,
+  ...NATIONAL_DEX_WILD_POOL,
 ];
 
 export function generateWildOpponent(

@@ -1,16 +1,68 @@
 import type { LcdSharedCtx } from './lcdViewTypes';
-import React from 'react';
-import { ACCESSORY_CATALOG, ACHIEVEMENTS, FOOD_CATALOG, POKEDEX_ORDER, ROOM_CATALOG, SPECIES_CATALOG, getGrowthStage, getIvRank, getPokemonCryId } from '../../data/catalog';
+import React, { useMemo, useState } from 'react';
+import { ACCESSORY_CATALOG, ACHIEVEMENTS, FOOD_CATALOG, POKEDEX_ORDER, ROOM_CATALOG, SPECIES_CATALOG, getDexGenerationByNo, getGrowthStage, getIvRank, getPokemonCryId } from '../../data/catalog';
 import { ensureFreshMetaProgress } from '../../data/metaProgression';
 import { resolveBadgeIconName } from '../../data/pixelIcons';
 import { ALL_SURVIVOR_SKILL_IDS, DIFFICULTIES, MAP_REGIONS, SURVIVOR_SKILLS } from '../../data/survivorsTactics';
+import type { SpeciesId } from '../../types/pet';
 import { getAccessoryAvailability, getBallAvailability, getPetIVs } from '../../utils/petEngine';
 import { sound } from '../../utils/sound';
 import { PixelIcon, PixelItemImg, PixelPetIcon, PixelPetPortrait, PixelPetSprite } from '../PixelSprite';
 
+const DEX_GEN_TABS: { gen: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9; label: string }[] = [
+  { gen: 0, label: '全部' },
+  { gen: 1, label: '关都' },
+  { gen: 2, label: '城都' },
+  { gen: 3, label: '丰缘' },
+  { gen: 4, label: '神奥' },
+  { gen: 5, label: '合众' },
+  { gen: 6, label: '卡洛斯' },
+  { gen: 7, label: '阿罗拉' },
+  { gen: 8, label: '伽勒尔' },
+  { gen: 9, label: '帕底亚' },
+];
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
   const { achCategory, confirmReset, dexCardOpen, dexCardStage, dexDetailTab, dexDiscovered, dexSpeciesMeta, dexTab, menuCursor, mode, onExitMode, onGoBack, onNavigateMode, onResetSave, onStartGame, onToggleDexCard, pet, save, selectedDexSpecies, setAchCategory, setConfirmReleaseId, setConfirmReset, setDetailReturnMode, setDexDetailTab, setDexTab, setPartyDetailTab, setPetActionMenuOpen, setSelectedDexSpecies, setSelectedPartyPetId } = ctx;
+  const [dexGenFilter, setDexGenFilter] = useState<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>(0);
+  const [dexSearch, setDexSearch] = useState('');
+
+  const discoveredSet = useMemo(() => new Set(save.discoveredSpecies), [save.discoveredSpecies]);
+  const ownedCountBySpecies = useMemo(() => {
+    const map = new Map<SpeciesId, number>();
+    for (const p of save.pets) {
+      map.set(p.species, (map.get(p.species) ?? 0) + 1);
+    }
+    return map;
+  }, [save.pets]);
+
+  const filteredDexSpecies = useMemo(() => {
+    const q = dexSearch.trim().toLowerCase();
+    return POKEDEX_ORDER.filter((sp) => {
+      const m = SPECIES_CATALOG[sp];
+      if (dexGenFilter !== 0 && getDexGenerationByNo(m.dexNo) !== dexGenFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const unlocked = discoveredSet.has(sp);
+      if (
+        m.dexNo.toLowerCase().includes(q) ||
+        m.stageDexNos.teen.toLowerCase().includes(q) ||
+        m.stageDexNos.adult.toLowerCase().includes(q)
+      ) {
+        return true;
+      }
+      if (!unlocked) return false;
+      return (
+        m.title.toLowerCase().includes(q) ||
+        m.stageNames.teen.toLowerCase().includes(q) ||
+        m.stageNames.adult.toLowerCase().includes(q) ||
+        m.english.toLowerCase().includes(q) ||
+        m.typeLabel.toLowerCase().includes(q)
+      );
+    });
+  }, [dexGenFilter, dexSearch, discoveredSet]);
   return (
     <>
         {/* POKEDEX+ MULTI-CATEGORY COLLECTION ENCYCLOPEDIA (总览 | 宝可梦 | 招式 | 道具 | 历程) */}
@@ -218,36 +270,83 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                 </div>
               )}
 
-              {/* TAB 2: POKEMON */}
+              {/* TAB 2: POKEMON (Full National Dex 1..1025 with Generation Filter + Instant Search!) */}
               {dexTab === 'pokemon' && (
-                <div className="lcd-grid-4 dex-compact-grid scroll-y">
-                  {POKEDEX_ORDER.map((sp) => {
-                    const spMeta = SPECIES_CATALOG[sp];
-                    const unlocked = save.discoveredSpecies.includes(sp);
-                    const ownedCnt = save.pets.filter((x) => x.species === sp).length;
-                    return (
-                      <button
-                        key={sp}
-                        type="button"
-                        className={`lcd-dex-tile ${unlocked ? 'unlocked' : 'locked'}`}
-                        onClick={() => {
-                          setSelectedDexSpecies(sp);
-                          setDexDetailTab('evo');
-                          if (unlocked) {
-                            sound.playCry(getPokemonCryId(sp, 5));
-                          }
-                          onNavigateMode('pokedex_detail');
-                        }}
-                      >
-                        <span className="dex-tile-no">{spMeta.dexNo}</span>
-                        {ownedCnt > 0 && <em className="dex-owned-pin">×{ownedCnt}</em>}
-                        <div className={`dex-sprite-hero ${unlocked ? '' : 'silhouette-wrap'}`}>
-                          <PixelPetSprite species={sp} stage="baby" size={56} pose="idle0" useStatic />
-                        </div>
-                        <span className="tile-corner-name">{unlocked ? spMeta.title : '???'}</span>
-                      </button>
-                    );
-                  })}
+                <div className="dex-pokemon-panel">
+                  <div className="dex-filter-bar">
+                    <div className="dex-gen-pills" role="tablist" aria-label="世代筛选">
+                      {DEX_GEN_TABS.map((t) => (
+                        <button
+                          key={t.gen}
+                          type="button"
+                          role="tab"
+                          aria-selected={dexGenFilter === t.gen}
+                          className={`dex-gen-pill ${dexGenFilter === t.gen ? 'is-active' : ''}`}
+                          onClick={() => setDexGenFilter(t.gen)}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="dex-search-row">
+                      <input
+                        type="text"
+                        className="dex-search-input"
+                        value={dexSearch}
+                        onChange={(e) => setDexSearch(e.target.value)}
+                        placeholder="搜宝可梦名 / 属性 / 编号 (如 384 / 阿尔宙斯)"
+                        aria-label="搜索宝可梦图鉴"
+                      />
+                      {dexSearch && (
+                        <button
+                          type="button"
+                          className="dex-search-clear"
+                          onClick={() => setDexSearch('')}
+                          aria-label="清除搜索"
+                        >
+                          ×
+                        </button>
+                      )}
+                      <span className="dex-count-chip">
+                        {filteredDexSpecies.length}/{POKEDEX_ORDER.length}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="lcd-grid-4 dex-compact-grid scroll-y">
+                    {filteredDexSpecies.length === 0 ? (
+                      <div className="dex-owned-empty" style={{ gridColumn: '1 / -1' }}>
+                        <span>未找到匹配的宝可梦，试试切换世代或更换关键词</span>
+                      </div>
+                    ) : (
+                      filteredDexSpecies.map((sp) => {
+                        const spMeta = SPECIES_CATALOG[sp];
+                        const unlocked = discoveredSet.has(sp);
+                        const ownedCnt = ownedCountBySpecies.get(sp) ?? 0;
+                        return (
+                          <button
+                            key={sp}
+                            type="button"
+                            className={`lcd-dex-tile ${unlocked ? 'unlocked' : 'locked'}`}
+                            onClick={() => {
+                              setSelectedDexSpecies(sp);
+                              setDexDetailTab('evo');
+                              if (unlocked) {
+                                sound.playCry(getPokemonCryId(sp, 5));
+                              }
+                              onNavigateMode('pokedex_detail');
+                            }}
+                          >
+                            <span className="dex-tile-no">{spMeta.dexNo}</span>
+                            {ownedCnt > 0 && <em className="dex-owned-pin">×{ownedCnt}</em>}
+                            <div className={`dex-sprite-hero ${unlocked ? '' : 'silhouette-wrap'}`}>
+                              <PixelPetSprite species={sp} stage="baby" size={56} pose="idle0" useStatic />
+                            </div>
+                            <span className="tile-corner-name">{unlocked ? spMeta.title : '???'}</span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               )}
 

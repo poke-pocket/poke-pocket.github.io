@@ -1,4 +1,107 @@
-/* Enlarged Pokédex Grid Cards */
+/* Enlarged Pokédex Grid Cards + Compact National Dex Filter Bar */
+.dex-pokemon-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 5px;
+}
+
+.dex-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.dex-gen-pills {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 1px;
+}
+
+.dex-gen-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.dex-gen-pill {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  font-weight: 800;
+  color: #161420;
+  background: #fffdf5;
+  border: 1.5px solid #161420;
+  cursor: pointer;
+  line-height: 1.25;
+}
+
+.dex-gen-pill:hover {
+  background: #fff3bf;
+}
+
+.dex-gen-pill.is-active {
+  background: #ffd43b;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.dex-search-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dex-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 1px 6px;
+  font-family: var(--font-pixel);
+  font-size: 9.5px;
+  color: #161420;
+  background: #ffffff;
+  border: 1.5px solid #161420;
+  outline: none;
+}
+
+.dex-search-input:focus {
+  background: #fffdf2;
+  border-color: #d98200;
+}
+
+.dex-search-clear {
+  flex-shrink: 0;
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 900;
+  color: #161420;
+  background: #ffe3e3;
+  border: 1.5px solid #161420;
+  cursor: pointer;
+}
+
+.dex-count-chip {
+  flex-shrink: 0;
+  padding: 2px 5px;
+  font-family: var(--font-pixel);
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #161420;
+  background: #e9ecef;
+  border: 1.5px solid #161420;
+}
+
+.dex-compact-grid {
+  flex: 1;
+  min-height: 0;
+}
+
 .dex-compact-grid .lcd-dex-tile {
   position: relative;
   padding: 14px 3px 5px;
