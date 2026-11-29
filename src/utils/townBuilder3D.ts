@@ -32,10 +32,9 @@ import {
 } from '../world3d/townAssetLoader';
 import { getGroundTex } from '../world3d/townGroundTextures';
 import { createRoadKitJunctionStreamer, getRoadKitStreetlightParts, getRoadKitTexture, planRoadKitJunctions, roadLaneCount, type RoadKitCut } from '../world3d/roadModelStyle3D';
-import { buildRoadContinuity, roadsidePlantingStations } from '../world3d/roadKitContinuity';
+import { buildRoadContinuity } from '../world3d/roadKitContinuity';
 import { buildRoadKitDrains } from '../world3d/roadKitDrains3D';
 import { createRoadKitNetworkStreamer } from '../world3d/roadKitNetwork3D';
-import { roadSidewalkOuterHalfWidth } from '../world3d/roadKitDimensions';
 import { getSharedFoundationConcreteMaterial } from '../world3d/buildingFoundationVisual3D';
 import { mergeStaticMeshesInGroup3D } from '../world3d/mergeStaticMeshes3D';
 import { createRoadRiverMask } from '../world3d/roadWaterCrossing3D';
@@ -172,51 +171,7 @@ export function buildProceduralTown3D(
     return Math.hypot(px - (x1 + t * vx), pz - (z1 + t * vz));
   };
 
-  const TB_STREET_CELL = 64;
-  const tbStreetBuckets = new Map<string, TownStreetSeg[]>();
-  for (const st of layout.streets) {
-    const pad = st.width * 0.5 + 4.0;
-    const gx0 = Math.floor((Math.min(st.x1, st.x2) - pad) / TB_STREET_CELL);
-    const gx1 = Math.floor((Math.max(st.x1, st.x2) + pad) / TB_STREET_CELL);
-    const gz0 = Math.floor((Math.min(st.z1, st.z2) - pad) / TB_STREET_CELL);
-    const gz1 = Math.floor((Math.max(st.z1, st.z2) + pad) / TB_STREET_CELL);
-    for (let gz = gz0; gz <= gz1; gz++) {
-      for (let gx = gx0; gx <= gx1; gx++) {
-        const k = `${gx},${gz}`;
-        let arr = tbStreetBuckets.get(k);
-        if (!arr) {
-          arr = [];
-          tbStreetBuckets.set(k, arr);
-        }
-        arr.push(st);
-      }
-    }
-  }
-
-  const isBlockedForGreenery = (wx: number, wz: number, skipSeg: TownStreetSeg) => {
-    if (getGroundHeight(wx, wz) < WATER_LEVEL_3D + 0.35) return true;
-    if (
-      layout.busStops.some(
-        (bs) => Math.hypot(wx - bs.shelterX, wz - bs.shelterZ) < 9.5 || Math.hypot(wx - bs.busX, wz - bs.busZ) < 9.5,
-      )
-    ) {
-      return true;
-    }
-    if (layout.lots.some((l) => l.walkable && Math.hypot(wx - l.doorX, wz - l.doorZ) < 7.5)) return true;
-    const nearStreets = tbStreetBuckets.get(`${Math.floor(wx / TB_STREET_CELL)},${Math.floor(wz / TB_STREET_CELL)}`);
-    if (nearStreets) {
-      for (let i = 0; i < nearStreets.length; i++) {
-        const other = nearStreets[i];
-        if (other === skipSeg) continue;
-        if (distToSeg2D(wx, wz, other.x1, other.z1, other.x2, other.z2) < roadSidewalkOuterHalfWidth(other.width) + 1.6) {
-          return true;
-        }
-      }
-    }
-    return false;
-  };
-
-  // ==================== 1. STREETS, SLEEK MODERN BRIDGES & BOULEVARD GREENERY ====================
+  // ==================== 1. STREETS & SLEEK MODERN BRIDGES (Non-park street greenery disabled pending redesign) ====================
   const roadJoins=buildRoadContinuity(layout.streets);
   const roadJunctions=planRoadKitJunctions({streets:layout.streets,junctions:layout.junctions,centerX,centerZ,water:WATER_LEVEL_3D,ground:getGroundHeight});
   const junctionCuts=new Map<TownStreetSeg,RoadKitCut[]>();
@@ -235,67 +190,6 @@ export function buildProceduralTown3D(
         getGroundHeight,
         lampCollector: collectedStreetLamps,
       });
-      continue;
-    }
-
-    const segMidDist = Math.hypot((seg.x1 + seg.x2) * 0.5 - centerX, (seg.z1 + seg.z2) * 0.5 - centerZ);
-    if (segMidDist > 4200) continue;
-
-    if (segMidDist > 680) continue;
-
-    const segLen = Math.hypot(seg.x2 - seg.x1, seg.z2 - seg.z1);
-    const dirX = (seg.x2 - seg.x1) / Math.max(0.01, segLen);
-    const dirZ = (seg.z2 - seg.z1) / Math.max(0.01, segLen);
-    const nx = -dirZ;
-    const nz = dirX;
-    const isNearAnyJunction = (wx: number, wz: number, rad = 20) =>
-      layout.junctions.some((jn) => Math.hypot(jn.x - wx, jn.z - wz) < rad);
-    const pickDetailedShrubTex = (idx: number) =>
-      idx % 4 === 3
-        ? floraTex.flowers[idx % floraTex.flowers.length] ?? floraTex.flower
-        : floraTex.bushes[idx % floraTex.bushes.length] ?? floraTex.bush;
-
-    if (seg.kind === 'arterial') {
-      // Keep asphalt lanes & center median 100% unobstructed — plant street trees ONLY along outer sidewalks at spacious 19m intervals!
-      const vergeOff = roadSidewalkOuterHalfWidth(seg.width) + 1.15;
-      for (const station of roadsidePlantingStations(segLen,19,roadJoins.get(seg))) {
-        const si=station.slot;
-        const sx = seg.x1 + dirX * station.distance;
-        const sz = seg.z1 + dirZ * station.distance;
-        for (const side of [-1, 1]) {
-          const tx = sx + nx * side * vergeOff;
-          const tz = sz + nz * side * vergeOff;
-          if (isNearAnyJunction(tx, tz, 20) || isBlockedForGreenery(tx, tz, seg)) continue;
-          const ty = localGroundY(tx, tz) + 0.16;
-          if ((si + (side > 0 ? 1 : 0)) % 2 === 0) {
-            const treeTex = floraTex.treeSprites[(si + styleIdx + (side > 0 ? 1 : 0)) % floraTex.treeSprites.length] ?? floraTex.treeSprite;
-            spawnPixelGreenery(treeTex, tx - centerX, ty, tz - centerZ, 4.6, 5.6);
-          } else {
-            spawnPixelGreenery(pickDetailedShrubTex(si + (side > 0 ? 2 : 0) + segIdx), tx - centerX, ty, tz - centerZ, 1.85, 1.65);
-          }
-        }
-      }
-    }
-
-    if (seg.kind === 'street') {
-      const vergeOff = roadSidewalkOuterHalfWidth(seg.width) + 0.95;
-      for (const station of roadsidePlantingStations(segLen,21,roadJoins.get(seg))) {
-        const ti=station.slot;
-        const sx = seg.x1 + dirX * station.distance;
-        const sz = seg.z1 + dirZ * station.distance;
-        for (const side of [-1, 1]) {
-          const tx = sx + nx * side * vergeOff;
-          const tz = sz + nz * side * vergeOff;
-          if (isNearAnyJunction(tx, tz, 17) || isBlockedForGreenery(tx, tz, seg)) continue;
-          const ty = localGroundY(tx, tz) + 0.16;
-          if (ti % 2 === 0) {
-            const treeTex = floraTex.treeSprites[(ti + styleIdx) % floraTex.treeSprites.length] ?? floraTex.treeSprite;
-            spawnPixelGreenery(treeTex, tx - centerX, ty, tz - centerZ, 4.2, 5.1);
-          } else {
-            spawnPixelGreenery(pickDetailedShrubTex(ti + (side > 0 ? 3 : 0) + segIdx), tx - centerX, ty, tz - centerZ, 1.7, 1.5);
-          }
-        }
-      }
     }
   }
 

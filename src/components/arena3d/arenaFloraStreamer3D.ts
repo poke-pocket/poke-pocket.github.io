@@ -334,8 +334,8 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
         const h = Math.abs(Math.imul(gx, 73856093) ^ Math.imul(gz, 19349663)) % 100;
         const h2 = Math.abs(Math.imul(gx + 37, 2654435761) ^ Math.imul(gz - 19, 2246822519)) % 100;
 
-        // Inside downtown safe radius or spawn point: keep wild flora completely out
-        if (Math.hypot(wx, wz) < 6.0 || isInsideAnyTownPlaza(wx, wz, 3.0)) {
+        // Inside downtown or urban city zones (non-park areas): keep ALL wild trees, bushes, grass & flowers out!
+        if (Math.hypot(wx, wz) < 6.0 || isInsideAnyTownPlaza(wx, wz, 3.0) || isUrbanWildTreeExcluded3D(wx, wz)) {
           if (!existing) placedFloraCells.set(key, { gx, gz, tier: wantTier, objs: [], bbs: [], nodeIds: [] });
           else existing.tier = wantTier;
           continue;
@@ -797,7 +797,7 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
 
   const refreshUrbanFlora=()=>{
     for(const [key,entry] of placedFloraCells){
-      if(!entry.objs.some(obj=>obj.userData.isWildGroveTree&&isUrbanWildTreeExcluded3D(obj.position.x,obj.position.z)))continue;
+      if(!entry.objs.some(obj=>isUrbanWildTreeExcluded3D(obj.position.x,obj.position.z)))continue;
       for(const obj of entry.objs)floraGroup.remove(obj);
       for(const bb of entry.bbs)floraBillboards.delete(bb);
       for(const id of entry.nodeIds)worldInteractNodes.delete(id);
