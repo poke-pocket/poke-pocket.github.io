@@ -212,8 +212,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const [sashUsed, setSashUsed] = useState(false);
   const [bonusCoins, setBonusCoins] = useState(0);
 
-  const [playerMotion, setPlayerMotion] = useState<'idle' | 'lunge' | 'hit'>('idle');
-  const [enemyMotion, setEnemyMotion] = useState<'idle' | 'lunge' | 'hit' | 'ball'>('idle');
+  const [playerMotion, setPlayerMotion] = useState<'idle' | 'lunge' | 'hit' | 'enter' | 'faint'>('idle');
+  const [enemyMotion, setEnemyMotion] = useState<'idle' | 'lunge' | 'hit' | 'ball' | 'enter' | 'faint'>('idle');
+  const [ballThrowArc, setBallThrowArc] = useState(false);
+  const [absorbFlash, setAbsorbFlash] = useState(false);
   const [activeVfx, setActiveVfx] = useState<ActiveSkillVfx | null>(null);
   const [floatingDmg, setFloatingDmg] = useState<FloatingDmg | null>(null);
   const [screenShake, setScreenShake] = useState(false);
@@ -393,8 +395,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       );
 
       schedule(() => {
-        setPlayerMotion('idle');
         if (nextHp <= 0) {
+          setPlayerMotion('faint');
+          sound.play('ko');
           finishBattle(
             'lose',
             0,
@@ -402,6 +405,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           );
           return;
         }
+        setPlayerMotion('idle');
         if (fighter.accessory === 'leftovers' && nextHp < fighterStats.maxHp) {
           const regen = Math.max(2, Math.round(fighterStats.maxHp * 0.08));
           const healed = Math.min(fighterStats.maxHp, nextHp + regen);
@@ -509,6 +513,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         const vamp = Math.max(2, Math.round(dmg * 0.18));
         nextPlayerHp = Math.min(fighterStats.maxHp, curPlayerHp + vamp);
         setHpMap((prev) => ({ ...prev, [fighter.id]: nextPlayerHp }));
+        schedule(() => triggerDmgPopup('player', `+${nextPlayerHp - curPlayerHp} HP`, 'heal'), 360);
       }
 
       const notes = [
@@ -520,8 +525,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       setLog(`造成了 ${dmg} 点伤害！${notes}`);
 
       schedule(() => {
-        setEnemyMotion('idle');
         if (nextEnemyHp <= 0) {
+          setEnemyMotion('faint');
+          sound.play('ko');
           finishBattle(
             'win',
             nextPlayerHp,
@@ -529,6 +535,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           );
           return;
         }
+        setEnemyMotion('idle');
         runEnemyTurn(nextPlayerHp, updatedEnemy);
       }, 700);
     }, 380);
@@ -558,15 +565,24 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     }
     setMenu('root');
     setPhase('animating');
-    setEnemyMotion('ball');
-    sound.play('hatch');
-    setLog(`投出了精灵球！精灵球正在剧烈摇晃…`);
+    setBallThrowArc(true);
+    sound.play('pokeball');
+    setLog(`投出了精灵球！`);
 
     const hpRatio = enemy.hp / enemy.maxHp;
     const rarityPenalty =
       enemyMeta.rarity === 'SSR' ? 0.25 : enemyMeta.rarity === 'SR' ? 0.12 : 0;
     const catchChance = Math.max(0.18, Math.min(0.92, 0.85 - hpRatio * 0.58 - rarityPenalty));
     const caught = isDevCheatActive('alwaysCatch') || Math.random() < catchChance;
+
+    schedule(() => {
+      setBallThrowArc(false);
+      setAbsorbFlash(true);
+      setEnemyMotion('ball');
+      sound.play('hatch');
+      setLog(`收进精灵球了！精灵球正在剧烈摇晃…`);
+      schedule(() => setAbsorbFlash(false), 320);
+    }, 300);
 
     schedule(() => {
       if (caught) {
@@ -577,12 +593,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           `咔哒！成功收服了野生 ${enemyStageName}！`,
         );
       } else {
-        setEnemyMotion('idle');
+        setEnemyMotion('enter');
         sound.play('cancel');
         setLog(`啊！野生 ${enemyStageName} 挣脱了精灵球！`);
+        schedule(() => setEnemyMotion('idle'), 380);
         schedule(() => runEnemyTurn(curPlayerHp, enemy), 750);
       }
-    }, 1150);
+    }, 1360);
   };
 
   const handleSwitchFighter = (nextPet: PetRecord) => {
@@ -592,6 +609,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     setMenu('root');
     setPhase('animating');
     setFighterId(nextPet.id);
+    setPlayerMotion('enter');
     setAtkBuff(1.0);
     setDefBuff(1.0);
     setSashUsed(false);
@@ -605,6 +623,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     sound.play('confirm');
     sound.playCry(getPokemonCryId(nextPet.species, nextPet.level));
     setLog(`回来吧 ${fighter.name}！就决定是你了，${nextPet.name}！`);
+    schedule(() => setPlayerMotion('idle'), 420);
     schedule(() => runEnemyTurn(nextHp, enemy), 800);
   };
 
@@ -687,6 +706,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             size={96}
           />
         </div>
+
+        {/* Parabolic Thrown Poké Ball Arc & Crimson Digitize Absorb Burst */}
+        {ballThrowArc && (
+          <div className="battle-pokeball-arc" aria-hidden="true">
+            <PixelItemImg src="/sprites/items/poke-ball.png" size={26} />
+          </div>
+        )}
+        {absorbFlash && <div className="battle-absorb-flash" aria-hidden="true" />}
 
         {/* Elemental Pixel Skill VFX Overlay */}
         {activeVfx && <BattleSkillVfx key={activeVfx.seq} vfx={activeVfx} />}

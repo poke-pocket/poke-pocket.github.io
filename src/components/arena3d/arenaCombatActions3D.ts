@@ -2033,6 +2033,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.healCircleDecal, rad, 0.5);
         spawnAuraColumn3D(sim.px, sim.py, sim.pz, 0x63e6be, 1.55, 4.5, 0.56);
         spawnGlowFlash(sim.px, sim.py, sim.pz, 0x69db7c, rad * 0.62, 0.38);
+        spawnVfxLight3D(sim.px, sim.py, sim.pz, 0x63e6be, 2.5, 14, 0.42);
         if (actualHeal > 0 || squadHealedTotal > 0) {
           spawnSpriteBurst(sim.px, sim.py + 2.75, sim.pz, vfxAtlas.healBell, 0.72, 0.42, 0.85);
           spawnPixelParticles(sim.px, sim.py + 0.5, sim.pz, vfxAtlas.healPlus, 5, 2.2, 0.65, 4.4, 3.8);
@@ -2053,8 +2054,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           const d = Math.hypot(en.x - sim.px, en.z - sim.pz);
           damageEnemy3D(en, dmg, meta.color, f.id);
           if (!en.isBoss && d > 0.1) {
-            en.x += ((en.x - sim.px) / d) * 2.4;
-            en.z += ((en.z - sim.pz) / d) * 2.4;
+            applyEnemyKnockback(en, en.x - sim.px, en.z - sim.pz, 2.4);
           }
         }
         return;
@@ -2073,6 +2073,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnShieldDome3D(f.x, f.y, f.z, 0x4dabf7, 2.1, 0.68);
         spawnGroundDecalWave(f.x, f.y + 0.08, f.z, vfxAtlas.arcaneRingDecal, 3.8, 0.42);
         spawnGlowFlash(f.x, f.y, f.z, 0x4dabf7, 3.6, 0.36);
+        spawnVfxLight3D(f.x, f.y, f.z, 0x4dabf7, 2.4, 13, 0.36);
         spawnPixelParticles(f.x, f.y + 0.7, f.z, vfxAtlas.electricSpark, 8, 4.0, 0.68, 3.2, 8.0);
         if (prefsRef.current.showDamageNumbers) {
           sim.dmgPops.push({ id: sim.nextId++, wx: f.x, wy: f.y + 2.3, wz: f.z, text: `🛡️铁壁 +${selfHeal}`, color: '#74c0fc', life: 0.7 });
@@ -2084,8 +2085,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           if (d < 4.8) {
             damageEnemy3D(en, dmg, meta.color, f.id);
             if (!en.isBoss && d > 0.1) {
-              en.x += ((en.x - f.x) / d) * 2.2;
-              en.z += ((en.z - f.z) / d) * 2.2;
+              applyEnemyKnockback(en, en.x - f.x, en.z - f.z, 2.2);
             }
           }
         }
@@ -2113,6 +2113,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             spawnPixelParticles(pr.x, pr.y, pr.z, vfxAtlas.starGlint, 3, 2.6, 0.55, 2.2, 6.0);
             scene.remove(pr.sprite);
             scene.remove(pr.glow);
+            (pr.sprite.material as THREE.Material).dispose();
+            (pr.glow.material as THREE.Material).dispose();
             if (pr.tail) { scene.remove(pr.tail); (pr.tail.material as THREE.Material).dispose(); }
             sim.projectiles.splice(pi, 1);
             clearedShots += 1;
@@ -2129,7 +2131,11 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnSupportLink3D(f.x, f.y + 0.9, f.z, sim.px, sim.py + 1.0, sim.pz, 0x20c997, 0.44);
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 6.0, 0.52);
         spawnShieldDome3D(sim.px, sim.py, sim.pz, 0x20c997, 3.1, 0.78);
+        if (clearedShots > 0) {
+          spawnShockwaveTorus3D(sim.px, sim.py + 0.3, sim.pz, 0x20c997, 5.2, 0.38);
+        }
         spawnGlowFlash(sim.px, sim.py, sim.pz, 0x20c997, 4.8, 0.42);
+        spawnVfxLight3D(sim.px, sim.py, sim.pz, 0x20c997, 2.8, 15, 0.42);
         if (prefsRef.current.showDamageNumbers) {
           sim.dmgPops.push({
             id: sim.nextId++,
@@ -2147,8 +2153,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           if (d < 4.8) {
             damageEnemy3D(en, dmg, meta.color, f.id);
             if (!en.isBoss && d > 0.1) {
-              en.x += ((en.x - sim.px) / d) * 2.8;
-              en.z += ((en.z - sim.pz) / d) * 2.8;
+              applyEnemyKnockback(en, en.x - sim.px, en.z - sim.pz, 2.8);
             }
           }
         }
@@ -2166,6 +2171,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         f.castAnim = 0.26;
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.electricRingDecal, 8.2, 0.44);
         spawnGlowFlash(f.x, f.y, f.z, 0xffe066, 4.8, 0.34);
+        spawnVfxLight3D(f.x, f.y, f.z, 0xffe066, 2.8, 15, 0.34);
         sound.play('thunder');
         for (const en of nearbyEnemies) {
           en.paralyzeTimer = Math.max(en.paralyzeTimer ?? 0, en.isBoss ? 2.1 : 3.6);
@@ -2191,6 +2197,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnVortex3D(sim.px, sim.py, sim.pz, 0x66d9e8, 2.5, 3.8, 0.64, 1);
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.waterWaveDecal, 6.2, 0.48);
         spawnGlowFlash(sim.px, sim.py, sim.pz, 0x66d9e8, 4.4, 0.36);
+        spawnVfxLight3D(sim.px, sim.py, sim.pz, 0x66d9e8, 2.5, 15, 0.38);
         spawnPixelParticles(sim.px, sim.py + 0.6, sim.pz, vfxAtlas.starGlint, 10, 6.0, 0.72, 4.2, 6.0);
         for (const fl of sim.followers) {
           if (!fl.fainted) {
@@ -2216,6 +2223,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.fireBlastDecal, 4.4, 0.42);
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 5.0, 0.46);
         spawnGlowFlash(f.x, f.y, f.z, 0xff6b6b, 3.8, 0.36);
+        spawnVfxLight3D(f.x, f.y, f.z, 0xff6b6b, 2.6, 14, 0.38);
         spawnPixelParticles(f.x, f.y + 0.7, f.z, vfxAtlas.emberPuff, 9, 5.2, 0.74, 4.5, 7.5);
         if (prefsRef.current.showDamageNumbers) {
           sim.dmgPops.push({ id: sim.nextId++, wx: f.x, wy: f.y + 2.4, wz: f.z, text: '⚔️剑舞 攻击+35%!', color: '#ff8787', life: 0.8 });
@@ -2342,14 +2350,14 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.waterWaveDecal, 5.6, 0.5);
         spawnShieldDome3D(sim.px, sim.py, sim.pz, 0x74c0fc, 2.5, 0.68);
         spawnGlowFlash(sim.px, sim.py, sim.pz, 0x74c0fc, 4.4, 0.4);
+        spawnVfxLight3D(sim.px, sim.py, sim.pz, 0x74c0fc, 2.5, 14, 0.38);
         if (prefsRef.current.showDamageNumbers) {
           sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.5, wz: sim.pz, text: '💧水流环 护盾+再生', color: '#74c0fc', life: 0.78 });
         }
         for (const en of nearbyEnemies) {
           const d = Math.hypot(en.x - sim.px, en.z - sim.pz);
           if (!en.isBoss && d > 0.1) {
-            en.x += ((en.x - sim.px) / d) * 2.2;
-            en.z += ((en.z - sim.pz) / d) * 2.2;
+            applyEnemyKnockback(en, en.x - sim.px, en.z - sim.pz, 2.2);
           }
         }
         sound.play('water');
@@ -2373,6 +2381,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 6.4, 0.52);
         spawnShieldDome3D(sim.px, sim.py, sim.pz, 0x748ffc, 3.2, 0.82);
         spawnGlowFlash(sim.px, sim.py, sim.pz, 0x748ffc, 5.2, 0.44);
+        spawnVfxLight3D(sim.px, sim.py, sim.pz, 0x748ffc, 2.8, 16, 0.44);
         spawnPixelParticles(sim.px, sim.py + 0.8, sim.pz, vfxAtlas.starGlint, 10, 4.6, 0.72, 3.8, 5.5);
         if (prefsRef.current.showDamageNumbers) {
           sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.55, wz: sim.pz, text: '🔷反射壁 全队-35%伤!', color: '#91a7ff', life: 0.82 });
@@ -2392,6 +2401,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnGroundDecalWave(center.x, center.y, center.z, vfxAtlas.healCircleDecal, 6.4, 0.52);
         spawnHazardPool3D(center.x, center.y, center.z, vfxAtlas.healCircleDecal, 0xc0eb75, 4.4, 2.6, vfxAtlas.sleepZzz);
         spawnGlowFlash(center.x, center.y, center.z, 0xc0eb75, 4.8, 0.42);
+        spawnVfxLight3D(center.x, center.y, center.z, 0xc0eb75, 2.4, 14, 0.38);
         spawnPixelParticles(center.x, center.y + 0.8, center.z, vfxAtlas.sleepZzz, 8, 2.8, 0.82, 3.6, 2.5);
         spawnPixelParticles(center.x, center.y + 0.8, center.z, vfxAtlas.leafPetal, 6, 4.2, 0.68, 2.8, 5.0);
         for (const en of cluster) {
@@ -2457,6 +2467,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnOrbitBlades3D(f.x, f.y, f.z, 0x9775fa, 5, 1.7, 0.72);
         spawnVortex3D(f.x, f.y, f.z, 0x9775fa, 2.55, 4.0, 0.64, 1);
         spawnGlowFlash(f.x, f.y, f.z, 0x7950f2, 4.5, 0.38);
+        spawnVfxLight3D(f.x, f.y, f.z, 0x7950f2, 2.8, 15, 0.42);
         spawnPixelParticles(f.x, f.y + 0.7, f.z, vfxAtlas.starGlint, 10, 5.4, 0.78, 4.4, 6.5);
         for (const en of sim.enemies) {
           const d = Math.hypot(en.x - f.x, en.z - f.z);
@@ -2595,10 +2606,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           }
         } else if (ail === 'flinch' || ail === 'confuse') {
           en.slowTimer = Math.max(en.slowTimer ?? 0, 2.0);
+          spawnStatusRing3D(en, 0xffd43b, 0.56);
           if (!en.isBoss) {
-            const d = Math.hypot(en.x - srcX, en.z - srcZ) || 1;
-            en.x += ((en.x - srcX) / d) * 2.2;
-            en.z += ((en.z - srcZ) / d) * 2.2;
+            applyEnemyKnockback(en, en.x - srcX, en.z - srcZ, 2.2);
           }
         }
       };

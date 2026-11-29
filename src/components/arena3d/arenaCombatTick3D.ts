@@ -1059,12 +1059,18 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               f.tauntRing.position.set(f.x, f.y + 0.08, f.z);
               (f.tauntRing.material as THREE.MeshBasicMaterial).opacity = f.tauntCd > 4.1 ? 0.82 : 0.44;
             }
-            // Live protective shield & Mega/Boost surge sparkles while empowered!
-            if ((f.shieldTimer ?? 0) > 0 && Math.random() < dt * 2.4) {
+            // Live protective shield, Mega/Attack surge, Tailwind speed & Regen buff sparkles while empowered!
+            if (((f.shieldTimer ?? 0) > 0 || (sim.screenTimer ?? 0) > 0) && Math.random() < dt * 2.2) {
               spawnPixelParticles(f.x, f.y + 0.72, f.z, vfxAtlas.starGlint, 1, 1.35, 0.44, 1.8, 2.2);
             }
-            if (sim.boostTimer > 0 && Math.random() < dt * 3.0) {
+            if ((sim.boostTimer > 0 || (sim.atkBuffTimer ?? 0) > 0) && Math.random() < dt * 2.8) {
               spawnPixelParticles(f.x, f.y + 0.55, f.z, vfxAtlas.emberPuff, 1, 1.6, 0.48, 3.0, 2.0);
+            }
+            if ((sim.tailwindTimer ?? 0) > 0 && spdNow > 1.2 && Math.random() < dt * 3.2) {
+              spawnPixelParticles(f.x, f.y + 0.42, f.z, vfxAtlas.starGlint, 1, 1.8, 0.42, 1.1, 2.6);
+            }
+            if ((sim.regenTimer ?? 0) > 0 && Math.random() < dt * 1.35) {
+              spawnPixelParticles(f.x, f.y + 0.55, f.z, vfxAtlas.healPlus, 1, 0.9, 0.48, 2.8, 2.4);
             }
 
             const hasLeaf = f.skills.includes('razor_leaf');
@@ -1308,7 +1314,21 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                           : ptLob === 'ice'
                             ? vfxAtlas.iceFrostDecal
                             : vfxAtlas.fireBlastDecal;
-                spawnGroundDecalWave(p.x, gyP, p.z, lobDecal, p.splashRadius, 0.36);
+                const lobPart =
+                  ptLob === 'poison' || ptLob === 'ghost' || ptLob === 'dark'
+                    ? vfxAtlas.shadowWisp
+                    : ptLob === 'ice'
+                      ? vfxAtlas.iceShard
+                      : ptLob === 'water'
+                        ? vfxAtlas.waterDrop
+                        : ptLob === 'grass' || ptLob === 'bug'
+                          ? vfxAtlas.leafPetal
+                          : ptLob === 'rock' || ptLob === 'ground'
+                            ? vfxAtlas.koPuff
+                            : vfxAtlas.emberPuff;
+                spawnGroundDecalWave(p.x, gyP, p.z, lobDecal, p.splashRadius, 0.38);
+                spawnShockwaveTorus3D?.(p.x, gyP, p.z, p.colorHex, Math.max(2.6, p.splashRadius * 1.15), 0.36);
+                spawnVfxLight3D?.(p.x, gyP, p.z, p.colorHex, 2.7, 15, 0.32);
                 spawnHazardPool3D?.(
                   p.x,
                   gyP,
@@ -1317,24 +1337,49 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   p.colorHex,
                   p.splashRadius * 0.92,
                   2.4,
-                  ptLob === 'poison' || ptLob === 'ghost' || ptLob === 'dark'
-                    ? vfxAtlas.shadowWisp
-                    : ptLob === 'ice'
-                      ? vfxAtlas.iceShard
-                      : ptLob === 'water'
-                        ? vfxAtlas.waterDrop
-                        : vfxAtlas.emberPuff,
+                  lobPart,
                 );
-                spawnSpriteBurst(p.x, gyP + 0.9, p.z, vfxAtlas.explosionBurst, 2.2, 0.28, 0.4);
-                spawnGlowFlash(p.x, gyP, p.z, p.colorHex, p.splashRadius * 0.85, 0.26);
+                spawnSpriteBurst(p.x, gyP + 0.9, p.z, vfxAtlas.explosionBurst, 2.35, 0.3, 0.42);
+                spawnGlowFlash(p.x, gyP, p.z, p.colorHex, p.splashRadius * 0.88, 0.28);
+                spawnPixelParticles(p.x, gyP + 0.45, p.z, lobPart, 6, 5.2, 0.72, 3.8, 10.5);
                 for (const en of sim.enemies) {
-                  if (en.hp > 0 && Math.hypot(en.x - p.x, en.z - p.z) < p.splashRadius) {
+                  const dLob = Math.hypot(en.x - p.x, en.z - p.z);
+                  if (en.hp > 0 && dLob < p.splashRadius) {
                     damageEnemy3D(en, Math.max(4, Math.round(p.dmg * 0.78)), pSkillMeta?.color ?? '#ffe066', p.ownerId);
+                    if (!en.isBoss && dLob > 0.08) {
+                      const nx = (en.x - p.x) / dLob;
+                      const nz = (en.z - p.z) / dLob;
+                      en.kbVx = Math.max(-18, Math.min(18, (en.kbVx ?? 0) + nx * 9.5));
+                      en.kbVz = Math.max(-18, Math.min(18, (en.kbVz ?? 0) + nz * 9.5));
+                      en.hitRecoilTilt = (nx >= 0 ? -1 : 1) * 0.2;
+                    }
                     if (p.poisonsEnemy) {
+                      const wasClear = (en.poisonTimer ?? 0) <= 0;
                       en.poisonTimer = Math.max(en.poisonTimer ?? 0, 3.8);
                       en.poisonTick = en.poisonTick ?? 0.6;
+                      if (wasClear) spawnStatusRing3D?.(en, 0xae3ec9, 0.7);
                     }
                     if (p.slowsEnemy) en.slowTimer = Math.max(en.slowTimer ?? 0, 2.2);
+                    if (p.ailment && Math.random() * 100 <= (p.ailmentChance ?? 25)) {
+                      if (p.ailment === 'poison') {
+                        en.poisonTimer = Math.max(en.poisonTimer ?? 0, 4.0);
+                        en.poisonTick = en.poisonTick ?? 0.65;
+                        spawnStatusRing3D?.(en, 0xae3ec9, 0.7);
+                      } else if (p.ailment === 'burn') {
+                        en.burnTimer = Math.max(en.burnTimer ?? 0, 4.2);
+                        en.burnTick = en.burnTick ?? 0.7;
+                        spawnStatusRing3D?.(en, 0xff6b2b, 0.7);
+                      } else if (p.ailment === 'freeze') {
+                        en.slowTimer = Math.max(en.slowTimer ?? 0, 2.8);
+                        spawnIceCage3D?.(en, 1.45);
+                      } else if (p.ailment === 'paralyze') {
+                        en.paralyzeTimer = Math.max(en.paralyzeTimer ?? 0, en.isBoss ? 1.6 : 3.0);
+                        spawnStatusRing3D?.(en, 0xffd43b, 0.7);
+                      } else if (p.ailment === 'weaken') {
+                        en.vulnerableTimer = Math.max(en.vulnerableTimer ?? 0, 4.8);
+                        spawnStatusRing3D?.(en, 0xffa94d, 0.7);
+                      }
+                    }
                   }
                 }
               }
@@ -1801,8 +1846,13 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             if (en.hitFlash > 0) {
               en.hitFlash -= dt;
             }
-            // Live continuous 3D status particles on afflicted enemies (Sleep Zzz / Paralyze sparks / Frost shards!)
-            if ((en.sleepTimer ?? 0) > 0 || (en.paralyzeTimer ?? 0) > 0 || (en.slowTimer ?? 0) > 0) {
+            // Live continuous 3D status particles on afflicted enemies (Sleep Zzz / Paralyze sparks / Frost shards / Armor Break glints!)
+            if (
+              (en.sleepTimer ?? 0) > 0 ||
+              (en.paralyzeTimer ?? 0) > 0 ||
+              (en.slowTimer ?? 0) > 0 ||
+              (en.vulnerableTimer ?? 0) > 0
+            ) {
               en.statusVfxTick = (en.statusVfxTick ?? 0.45) - dt;
               if (en.statusVfxTick <= 0) {
                 en.statusVfxTick = 0.55;
@@ -1812,6 +1862,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   spawnPixelParticles(en.x, en.y + 0.7, en.z, vfxAtlas.electricSpark, 1, 2.2, 0.56, 2.0, 6.0);
                 } else if ((en.slowTimer ?? 0) > 0) {
                   spawnPixelParticles(en.x, en.y + 0.75, en.z, vfxAtlas.iceShard, 1, 1.4, 0.52, 1.4, 5.5);
+                } else if ((en.vulnerableTimer ?? 0) > 0) {
+                  spawnPixelParticles(en.x, en.y + en.worldScale * 0.55, en.z, vfxAtlas.starGlint, 1, 1.6, 0.5, 2.2, 4.5);
                 }
               }
             }
