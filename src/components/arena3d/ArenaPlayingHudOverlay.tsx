@@ -90,6 +90,77 @@ const MOBA_CIRCLE_PALETTES: Record<
   boost: { K: '#12101a', H: '#fff4e6', F: '#ffc078', S: '#fd7e14' },
 };
 
+/**
+ * 7x24 stepped pixel-art curved switcher arc matching MOBA_CIRCLE_GRID's exact 24-row pixel pitch
+ * (1 grid unit = 82/24 px), hugging the left edge of the Poké Ball medallion with a uniform 2-pixel gap.
+ */
+const MOBA_BALL_ARC_GRID: string[] = [
+  '.......',
+  '.....K.',
+  '....KHK',
+  '...KHK.',
+  '..KHK..',
+  '..KHK..',
+  '.KFK...',
+  '.KFK...',
+  'KFK....',
+  'KFK....',
+  'KFK....',
+  'KFK....',
+  'KFK....',
+  'KFK....',
+  'KFK....',
+  'KFK....',
+  '.KFK...',
+  '.KFK...',
+  '..KSK..',
+  '..KSK..',
+  '...KSK.',
+  '....KSK',
+  '.....K.',
+  '.......',
+];
+
+const MOBA_BALL_ARC_PATHS = (() => {
+  const byKey: Record<'K' | 'H' | 'F' | 'S', string[]> = { K: [], H: [], F: [], S: [] };
+  const hitSegs: string[] = [];
+  for (let y = 0; y < MOBA_BALL_ARC_GRID.length; y++) {
+    const row = MOBA_BALL_ARC_GRID[y];
+    let firstCol = -1;
+    let lastCol = -1;
+    let x = 0;
+    while (x < row.length) {
+      const ch = row[x];
+      if (ch === '.') {
+        x++;
+        continue;
+      }
+      let end = x + 1;
+      while (end < row.length && row[end] === ch) end++;
+      if (firstCol === -1) firstCol = x;
+      lastCol = end - 1;
+      if (ch === 'K' || ch === 'H' || ch === 'F' || ch === 'S') {
+        byKey[ch].push(`M${x} ${y}h${end - x}v1h-${end - x}z`);
+      }
+      x = end;
+    }
+    if (firstCol !== -1) {
+      // Generous ~20px hit band extending 2 grid px outward left and 1 grid px inward,
+      // stopping 1 full grid px clear of the Poké Ball medallion's outer outline.
+      const hitX = firstCol - 2;
+      const hitW = lastCol - firstCol + 4;
+      hitSegs.push(`M${hitX} ${y}h${hitW}v1h-${hitW}z`);
+    }
+  }
+  return {
+    hit: hitSegs.join(''),
+    K: byKey.K.join(''),
+    H: byKey.H.join(''),
+    F: byKey.F.join(''),
+    S: byKey.S.join(''),
+  };
+})();
+
 const TRAINER_EMBLEM_GRID: string[] = [
   '.KKKKKKKKKK.',
   'KHHHHHHHHHHK',
@@ -1403,40 +1474,34 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     title={ballPickerOpen ? '收起精灵球切换栏' : '切换持有的精灵球'}
                   >
                     <svg
-                      viewBox="0 0 28 82"
-                      width="28"
-                      height="82"
-                      fill="none"
+                      viewBox="0 0 7 24"
+                      shapeRendering="crispEdges"
                       aria-hidden="true"
                     >
                       <path
                         className="moba-ball-arc-hit"
-                        d="M 22.83 8 A 47.5 47.5 0 0 0 22.83 74"
-                        stroke="transparent"
-                        strokeWidth="16"
-                        strokeLinecap="round"
+                        d={MOBA_BALL_ARC_PATHS.hit}
+                        fill="transparent"
                       />
                       <path
-                        className="moba-ball-arc-outline"
-                        d="M 22.83 8 A 47.5 47.5 0 0 0 22.83 74"
-                        stroke="#12101a"
-                        strokeWidth="7"
-                        strokeLinecap="round"
+                        className="moba-ball-arc-k"
+                        d={MOBA_BALL_ARC_PATHS.K}
+                        fill="#12101a"
                       />
                       <path
-                        className="moba-ball-arc-stroke"
-                        d="M 22.83 8 A 47.5 47.5 0 0 0 22.83 74"
-                        stroke="#ffe066"
-                        strokeWidth="3.2"
-                        strokeLinecap="round"
+                        className="moba-ball-arc-h"
+                        d={MOBA_BALL_ARC_PATHS.H}
+                        fill="#fff9db"
                       />
                       <path
-                        className="moba-ball-arc-highlight"
-                        d="M 18.09 13.75 A 47.5 47.5 0 0 0 10.54 31.12"
-                        stroke="#fffdf5"
-                        strokeWidth="1.2"
-                        strokeLinecap="round"
-                        opacity="0.85"
+                        className="moba-ball-arc-f"
+                        d={MOBA_BALL_ARC_PATHS.F}
+                        fill="#ffe066"
+                      />
+                      <path
+                        className="moba-ball-arc-s"
+                        d={MOBA_BALL_ARC_PATHS.S}
+                        fill="#f0b429"
                       />
                     </svg>
                   </button>
