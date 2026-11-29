@@ -22,9 +22,41 @@ import {
 import type { GameSave, PetRecord } from '../types/pet';
 import { MAX_PET_SLOTS, type BattleResultPayload } from '../utils/petEngine';
 import { isDevCheatActive } from '../utils/devMode';
-import { sound } from '../utils/sound';
+import { sound, type SfxKind } from '../utils/sound';
 import { BattleSkillVfx, type ActiveSkillVfx } from './BattleSkillVfx';
 import { PixelItemImg, PixelPetSprite } from './PixelSprite';
+
+function pickMoveSfx(type18: PokemonType18): SfxKind {
+  switch (type18) {
+    case 'electric':
+      return 'thunder';
+    case 'fire':
+      return 'fireball';
+    case 'water':
+      return 'water';
+    case 'ice':
+      return 'ice';
+    case 'grass':
+    case 'flying':
+    case 'steel':
+      return 'slash';
+    case 'psychic':
+    case 'ghost':
+    case 'dark':
+    case 'poison':
+      return 'psychic';
+    case 'fairy':
+      return 'fairy';
+    case 'ground':
+    case 'rock':
+      return 'quake';
+    case 'dragon':
+    case 'stellar':
+      return 'beam';
+    default:
+      return 'hit';
+  }
+}
 
 interface BattleArenaProps {
   save: GameSave;
@@ -323,17 +355,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       const petLocked = isDevCheatActive('petInvincible');
       const dmg = petLocked ? 0 : Math.max(3, Math.round(raw));
 
+      const enemyMoveType = inferMovePokemonType18(chosen);
       triggerVfx(
         chosen.element,
         'damage',
         'player',
         chosen.bonusCoins,
-        inferMovePokemonType18(chosen),
+        enemyMoveType,
         !petLocked && typeMult > 1,
       );
       setPlayerMotion('hit');
       if (!petLocked && typeMult > 1) triggerShake();
-      sound.play(petLocked ? 'confirm' : 'error');
+      sound.play(petLocked ? 'confirm' : pickMoveSfx(enemyMoveType));
 
       let nextHp = petLocked ? currentPlayerHp : Math.max(0, currentPlayerHp - dmg);
       let endured = false;
@@ -452,17 +485,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       const nextEnemyHp = Math.max(0, enemy.hp - dmg);
       const updatedEnemy = { ...enemy, hp: nextEnemyHp };
       setEnemy(updatedEnemy);
+      const playerMoveType = inferMovePokemonType18(move);
       triggerVfx(
         move.element,
         'damage',
         'enemy',
         move.bonusCoins,
-        inferMovePokemonType18(move),
+        playerMoveType,
         typeMult > 1 || isCrit,
       );
       setEnemyMotion('hit');
       if (typeMult > 1 || isCrit) triggerShake();
-      sound.play(typeMult > 1 || isCrit ? 'coin' : 'eat');
+      sound.play(isCrit ? 'crit' : pickMoveSfx(playerMoveType));
 
       triggerDmgPopup(
         'enemy',

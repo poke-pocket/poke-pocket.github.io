@@ -580,6 +580,15 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 const baseTint = skinDef && skinDef.id !== 'classic' && !skinDef.usesOfficialShiny ? skinDef.tintHex3D : 0xffffff;
                 (f.sprite.material as THREE.MeshBasicMaterial).color.setHex(baseTint);
               }
+            } else if (f.sprite && f.castHex) {
+              if (f.castAnim > 0.08) {
+                (f.sprite.material as THREE.MeshBasicMaterial).color.setHex(f.castHex);
+              } else {
+                const skinDef = f.skin ? getSkinDef(f.skin) : undefined;
+                const baseTint = skinDef && skinDef.id !== 'classic' && !skinDef.usesOfficialShiny ? skinDef.tintHex3D : 0xffffff;
+                (f.sprite.material as THREE.MeshBasicMaterial).color.setHex(baseTint);
+                f.castHex = undefined;
+              }
             }
 
             // Fainted Pokémon recover inside their Pokéball and rejoin automatically after 16s (2.5x faster in Safe Zone / Town)!
@@ -1253,13 +1262,17 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               if (hitGroundLob && !p.fromEnemy && p.splashRadius && p.splashRadius > 0) {
                 const ptLob = pSkillMeta?.pokemonType;
                 const lobDecal =
-                  ptLob === 'poison' || ptLob === 'ghost' || ptLob === 'dark'
-                    ? vfxAtlas.arcaneRingDecal
-                    : ptLob === 'water'
-                      ? vfxAtlas.waterWaveDecal
-                      : ptLob === 'ice'
-                        ? vfxAtlas.iceFrostDecal
-                        : vfxAtlas.fireBlastDecal;
+                  ptLob === 'poison'
+                    ? vfxAtlas.poisonPoolDecal
+                    : ptLob === 'ghost' || ptLob === 'dark'
+                      ? vfxAtlas.arcaneRingDecal
+                      : ptLob === 'rock' || ptLob === 'ground'
+                        ? vfxAtlas.groundCraterDecal
+                        : ptLob === 'water'
+                          ? vfxAtlas.waterWaveDecal
+                          : ptLob === 'ice'
+                            ? vfxAtlas.iceFrostDecal
+                            : vfxAtlas.fireBlastDecal;
                 spawnGroundDecalWave(p.x, gyP, p.z, lobDecal, p.splashRadius, 0.36);
                 spawnHazardPool3D?.(
                   p.x,
@@ -1400,9 +1413,11 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     const splashDecal =
                       p.skillId === 'flamethrower' || p.skillId === 'hyper_beam'
                         ? vfxAtlas.fireBlastDecal
-                        : p.skillId === 'sludge_bomb'
-                          ? vfxAtlas.arcaneRingDecal
-                          : vfxAtlas.waterWaveDecal;
+                        : p.skillId === 'sludge_bomb' || pSkillMeta?.pokemonType === 'poison'
+                          ? vfxAtlas.poisonPoolDecal
+                          : pSkillMeta?.pokemonType === 'ground' || pSkillMeta?.pokemonType === 'rock'
+                            ? vfxAtlas.groundCraterDecal
+                            : vfxAtlas.waterWaveDecal;
                     spawnGroundDecalWave(en.x, en.y, en.z, splashDecal, p.splashRadius, 0.34);
                     for (const other of sim.enemies) {
                       if (other !== en && other.hp > 0 && Math.hypot(other.x - en.x, other.z - en.z) < p.splashRadius) {
@@ -1458,7 +1473,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     spawnGlowFlash(en.x, en.y, en.z, p.colorHex, 2.0, 0.22);
                     spawnPixelParticles(en.x, en.y + 0.5, en.z, vfxAtlas.leafPetal, 5, 4.4, 0.68, 3.2, 8);
                   } else if (hitType === 'poison' || hitType === 'ghost' || hitType === 'dark') {
-                    spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.arcaneRingDecal, 2.3, 0.3);
+                    spawnGroundDecalWave(en.x, en.y, en.z, hitType === 'poison' ? vfxAtlas.poisonPoolDecal : vfxAtlas.arcaneRingDecal, 2.3, 0.3);
                     spawnGlowFlash(en.x, en.y, en.z, p.colorHex, 2.2, 0.24);
                     spawnPixelParticles(en.x, en.y + 0.5, en.z, vfxAtlas.shadowWisp, 5, 4.2, 0.74, 2.8, 7);
                   } else if (hitType === 'fairy' || hitType === 'psychic') {
@@ -1466,6 +1481,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     spawnPixelParticles(en.x, en.y + 0.6, en.z, vfxAtlas.heartSpark, 5, 4.2, 0.7, 3.4, 6);
                   } else if (hitType === 'fighting' || hitType === 'rock' || hitType === 'ground') {
                     spawnSpriteBurst(en.x, en.y + 1.0, en.z, hitType === 'fighting' ? vfxAtlas.fightingFist : vfxAtlas.slashSpark, 2.0, 0.24, 0.3);
+                    if (hitType === 'rock' || hitType === 'ground') {
+                      spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.groundCraterDecal, 2.1, 0.28);
+                    }
                     spawnPixelParticles(en.x, en.y + 0.4, en.z, vfxAtlas.koPuff, 5, 4.4, 0.68, 3.4, 11);
                   } else {
                     spawnPixelParticles(en.x, en.y, en.z, vfxAtlas.starGlint, 4, 4.2, 0.68, 3.0, 9);
@@ -2561,6 +2579,21 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 if (v.life <= dt * 1.2) {
                   spawnPixelParticles(v.mesh.position.x, v.mesh.position.y + 0.85, v.mesh.position.z, vfxAtlas.iceShard, 5, 4.6, 0.68, 3.2, 10.0);
                 }
+              } else if (v.kind === 'status_ring_3d') {
+                // Counter-rotating tightening 3D rune rings wrapping afflicted/debuffed enemies!
+                const liveEn = v.followEnemyId !== undefined
+                  ? sim.enemies.find((e: Enemy3D) => e.id === v.followEnemyId && e.hp > 0 && !e.knockedOut)
+                  : undefined;
+                if (liveEn) {
+                  v.mesh.position.set(liveEn.x, liveEn.y + liveEn.worldScale * 0.46, liveEn.z);
+                }
+                const tightScale = 1.38 - prog * 0.56;
+                v.mesh.scale.setScalar(Math.max(0.75, tightScale));
+                v.mesh.children.forEach((child, ci) => {
+                  child.rotation.z += dt * (ci === 0 ? 5.6 : -6.8);
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  mat.opacity = (ci === 0 ? 0.85 : 0.72) * Math.sin(Math.min(1, prog * 1.05) * Math.PI) * vfxAlphaPref;
+                });
               } else if (v.kind === 'lightning') {
                 const sp = v.mesh as THREE.Sprite;
                 if (v.frames && v.frames.length > 0) {

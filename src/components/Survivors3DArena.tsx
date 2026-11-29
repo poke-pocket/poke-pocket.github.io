@@ -619,6 +619,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     setVehicleInteriorLightMode3D(prefs.vehicleInteriorLights ?? 'auto');
   }, [prefs.vehicleInteriorLights]);
   const shakeRef = useRef(0);
+  const fovPunchRef = useRef(0);
   const comboRef = useRef({ count: 0, timer: 0 });
 
   // HUD & Modals
@@ -2995,7 +2996,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     }, { localOnly: true });
     syncSafeZones3D(0, 0);
 
-    const { vfxAtlas, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D } = createArenaCombatActions3D({ activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef });
+    const { vfxAtlas, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D } = createArenaCombatActions3D({ activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef });
 
     startStreetDuelRef.current = ({ npcName, npcSprite, species, x, z }) => {
       const curSim = simRef.current;
@@ -3851,6 +3852,21 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             if (comboRef.current.timer <= 0) comboRef.current.count = 0;
           }
           if (shakeRef.current > 0) shakeRef.current = Math.max(0, shakeRef.current - dt * 1.9);
+          if (Math.abs(fovPunchRef.current) > 0.015) {
+            fovPunchRef.current *= Math.exp(-dt * 11.5);
+            const effPunch = prefsRef.current.screenShake
+              ? fovPunchRef.current * (prefsRef.current.shakeIntensity / 100)
+              : 0;
+            const targetFov = 64 + effPunch;
+            if (Math.abs(camera.fov - targetFov) > 0.02) {
+              camera.fov = targetFov;
+              camera.updateProjectionMatrix();
+            }
+          } else if (camera.fov !== 64) {
+            fovPunchRef.current = 0;
+            camera.fov = 64;
+            camera.updateProjectionMatrix();
+          }
 
           // 1. 360° Movement (Handheld/Virtual Analog Pad + Keyboard Diagonals + Canvas Drag)
           let mx = 0;

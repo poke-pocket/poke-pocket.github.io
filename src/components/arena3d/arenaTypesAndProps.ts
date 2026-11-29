@@ -119,6 +119,7 @@ export interface ActiveFollower {
   wanderZ: number;
   wanderTimer: number;
   castAnim: number;
+  castHex?: number;
   castLungeX?: number;
   castLungeZ?: number;
   animTime: number;
@@ -293,7 +294,8 @@ export interface Vfx3D {
     | 'support_link_3d'
     | 'ko_pop_3d'
     | 'orbit_blades_3d'
-    | 'ice_cage_3d';
+    | 'ice_cage_3d'
+    | 'status_ring_3d';
   life: number;
   maxLife: number;
   maxRadius?: number;

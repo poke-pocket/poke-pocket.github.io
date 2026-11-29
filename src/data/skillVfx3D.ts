@@ -140,6 +140,8 @@ export interface SkillVfxAtlas {
   healCircleDecal: THREE.CanvasTexture;
   arcaneRingDecal: THREE.CanvasTexture;
   iceFrostDecal: THREE.CanvasTexture;
+  groundCraterDecal: THREE.CanvasTexture;
+  poisonPoolDecal: THREE.CanvasTexture;
   softGlow: THREE.CanvasTexture;
 
   // Impact & particle pixel sprites (24x24 / 32x32)
@@ -712,6 +714,57 @@ export function getSkillVfxAtlas(): SkillVfxAtlas {
 
   const iceFrostDecal = makePixelWaveDecal('#0b7285', '#22b8cf', '#c5f6fa', '#ffffff', 6);
 
+  // Jagged tectonic earth crater fissure decal (64x64) for Earthquake, Stone Edge & Ground/Rock moves!
+  const groundCraterDecal = (() => {
+    const { canvas, ctx } = makePixelCanvas(64, 64);
+    pxRing(ctx, 32, 32, 30, 24, '#5c3d1e');
+    pxRing(ctx, 32, 32, 25, 20, '#b07d3b');
+    pxRing(ctx, 32, 32, 19, 16, '#e6ccb2');
+    // Jagged radial tectonic fissures
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4 + (i % 2) * 0.16;
+      for (let r = 6; r < 29; r++) {
+        const jag = Math.sin(r * 0.55 + i) * 2.2;
+        const px = Math.round(32 + Math.cos(a) * r - Math.sin(a) * jag);
+        const py = Math.round(32 + Math.sin(a) * r + Math.cos(a) * jag);
+        ctx.fillStyle = r < 14 ? '#3d2511' : '#7f4f24';
+        ctx.fillRect(px, py, 2, 2);
+        if (r % 5 === 0) {
+          ctx.fillStyle = '#ffe8cc';
+          ctx.fillRect(px + 1, py - 1, 2, 2);
+        }
+      }
+    }
+    pxCircle(ctx, 32, 32, 7, '#3d2511');
+    pxRing(ctx, 32, 32, 8.5, 6.5, '#d9822b');
+    return toPixelTexture(canvas);
+  })();
+
+  // Bubbling toxic violet-lime sludge pool decal (64x64) for Sludge Bomb, Toxic & Poison moves!
+  const poisonPoolDecal = (() => {
+    const { canvas, ctx } = makePixelCanvas(64, 64);
+    pxRing(ctx, 32, 32, 30, 23, '#4a1263');
+    pxRing(ctx, 32, 32, 24, 17, '#862e9c');
+    pxRing(ctx, 32, 32, 18, 13, '#ae3ec9');
+    // Toxic neon chartreuse acid bubbles scattered in the sludge
+    const bubbles: [number, number, number][] = [
+      [18, 22, 3.8],
+      [44, 19, 4.2],
+      [22, 44, 4.0],
+      [46, 40, 3.4],
+      [32, 14, 3.0],
+      [33, 49, 3.2],
+      [32, 32, 4.6],
+    ];
+    for (const [bx, by, br] of bubbles) {
+      pxCircle(ctx, bx, by, br, '#94d82d');
+      pxCircle(ctx, bx - 0.8, by - 0.8, br * 0.55, '#d8f5a2');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(Math.round(bx - 1), Math.round(by - 1), 1, 1);
+    }
+    return toPixelTexture(canvas);
+  })();
+
   const iceShard = makeMicroSprite('#0b3c5d', (ctx) => {
     ctx.fillStyle = '#66d9e8';
     ctx.fillRect(7, 2, 2, 12);
@@ -775,6 +828,8 @@ export function getSkillVfxAtlas(): SkillVfxAtlas {
     healCircleDecal,
     arcaneRingDecal,
     iceFrostDecal,
+    groundCraterDecal,
+    poisonPoolDecal,
     softGlow,
     explosionBurst,
     slashSpark,

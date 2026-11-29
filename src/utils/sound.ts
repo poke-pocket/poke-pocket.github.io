@@ -37,7 +37,14 @@ export type SfxKind =
   | 'impact'
   | 'ko'
   | 'pokeball'
-  | 'jump';
+  | 'jump'
+  | 'beam'
+  | 'ice'
+  | 'slash'
+  | 'psychic'
+  | 'fairy'
+  | 'quake'
+  | 'crit';
 
 export const BGM_TRACK_LABELS: Record<BgmTrackId, string> = {
   hub: '晨曦序曲 · 掌上世界',
@@ -1635,7 +1642,20 @@ class RetroSoundEngine {
     if (this.muted || this.sfxVolume <= 0) return;
     if (
       !this.combatSfxEnabled &&
-      (kind === 'thunder' || kind === 'fireball' || kind === 'water' || kind === 'hit' || kind === 'impact' || kind === 'ko' || kind === 'jump')
+      (kind === 'thunder' ||
+        kind === 'fireball' ||
+        kind === 'water' ||
+        kind === 'hit' ||
+        kind === 'impact' ||
+        kind === 'ko' ||
+        kind === 'jump' ||
+        kind === 'beam' ||
+        kind === 'ice' ||
+        kind === 'slash' ||
+        kind === 'psychic' ||
+        kind === 'fairy' ||
+        kind === 'quake' ||
+        kind === 'crit')
     ) {
       return;
     }
@@ -1722,6 +1742,50 @@ class RetroSoundEngine {
       case 'jump':
         this.tone(280, 0.11, 0, 'square', 0.055, false, 640);
         break;
+      case 'beam':
+        // Deep plasma beam roar + shimmering high harmonic core
+        this.noise(0.16, 0, 0.065, 950);
+        this.tone(540, 0.18, 0, 'sawtooth', 0.058, false, 140);
+        this.tone(1120, 0.16, 0.02, 'triangle', 0.05, false, 480);
+        break;
+      case 'ice':
+        // Crystalline frost chime + sharp ice crackle
+        this.tone(1320, 0.06, 0, 'triangle', 0.06, false, 1760);
+        this.tone(1760, 0.08, 0.045, 'triangle', 0.055, false, 1046);
+        this.noise(0.065, 0.02, 0.04, 3400);
+        break;
+      case 'slash':
+        // Razor-fast metallic anime blade whip
+        this.noise(0.07, 0, 0.06, 2800);
+        this.tone(980, 0.065, 0, 'sawtooth', 0.048, false, 310);
+        this.tone(1480, 0.045, 0.02, 'square', 0.036, false, 640);
+        break;
+      case 'psychic':
+        // Classic eerie warbling PSI dual sweep
+        this.tone(620, 0.08, 0, 'triangle', 0.062, false, 960);
+        this.tone(960, 0.08, 0.065, 'triangle', 0.058, false, 520);
+        this.tone(520, 0.09, 0.13, 'sine', 0.052, false, 840);
+        break;
+      case 'fairy':
+        // Sparkling celesta / bell arpeggio chime
+        this.tone(880, 0.06, 0, 'triangle', 0.055);
+        this.tone(1108.73, 0.065, 0.045, 'triangle', 0.055);
+        this.tone(1318.51, 0.11, 0.09, 'triangle', 0.06);
+        break;
+      case 'quake':
+        // Heavy seismic bass rumble + crumbling gravel
+        this.noise(0.18, 0, 0.085, 280);
+        this.tone(135, 0.18, 0, 'sawtooth', 0.072, false, 55);
+        this.tone(92, 0.14, 0.06, 'square', 0.05, false, 48);
+        break;
+      case 'crit': {
+        const nowTs = performance.now();
+        if (nowTs - this.lastImpactTs < 110) return;
+        this.lastImpactTs = nowTs;
+        this.tone(1046.5, 0.045, 0, 'square', 0.055);
+        this.tone(1567.98, 0.09, 0.04, 'triangle', 0.065);
+        break;
+      }
       case 'hatch':
         this.tone(392, 0.08, 0, 'square', 0.06);
         this.tone(493.88, 0.08, 0.09, 'square', 0.06);

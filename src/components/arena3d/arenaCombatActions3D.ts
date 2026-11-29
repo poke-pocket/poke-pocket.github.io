@@ -15,7 +15,13 @@ import { isDevCheatActive } from '../../utils/devMode';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
-  const { activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx;
+  const { activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx;
+    const triggerFovPunch = (deltaDeg: number) => {
+      if (!fovPunchRef || !prefsRef.current.screenShake) return;
+      if (Math.abs(deltaDeg) > Math.abs(fovPunchRef.current)) {
+        fovPunchRef.current = deltaDeg;
+      }
+    };
     const spawnLoot3D = (x: number, z: number, kind: Loot3D['kind'], value: number) => {
       const sim = simRef.current;
       if (!sim) return;
@@ -1290,6 +1296,42 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       });
     };
 
+    /** Twin counter-tilted glowing 3D rune rings tightening around a debuffed or status-afflicted enemy! */
+    const spawnStatusRing3D = (en: Enemy3D, hex: number, maxLife = 0.7) => {
+      const sim = simRef.current;
+      if (!sim || en.hp <= 0 || sim.vfxs.length > 180) return;
+      if (sim.vfxs.some((v) => v.kind === 'status_ring_3d' && v.followEnemyId === en.id)) return;
+      const group = new THREE.Group();
+      const rad = Math.max(0.75, en.worldScale * 0.56);
+      for (let k = 0; k < 2; k++) {
+        const ring = new THREE.Mesh(
+          sharedMuzzleRingGeo,
+          new THREE.MeshBasicMaterial({
+            color: k === 0 ? hex : 0xffffff,
+            transparent: true,
+            opacity: k === 0 ? 0.85 : 0.72,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          }),
+        );
+        ring.rotation.x = Math.PI * (k === 0 ? 0.36 : -0.36);
+        ring.rotation.y = k * 1.1;
+        ring.scale.setScalar(rad * (k === 0 ? 1.0 : 0.82));
+        group.add(ring);
+      }
+      group.position.set(en.x, en.y + en.worldScale * 0.45, en.z);
+      scene.add(group);
+      sim.vfxs.push({
+        kind: 'status_ring_3d',
+        life: maxLife,
+        maxLife,
+        followEnemyId: en.id,
+        colorHex: hex,
+        mesh: group,
+      });
+    };
+
     /** Applies smooth kinetic knockback velocity & recoil jolt to a non-Boss enemy! */
     const applyEnemyKnockback = (en: Enemy3D, dirX: number, dirZ: number, strength: number) => {
       if (en.isBoss || strength <= 0) return;
@@ -1458,8 +1500,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       en.hitFlashHex = blendHitFlashHex(color);
       if (actualDmg >= en.maxHp * 0.28 || color === '#ffe066') {
         spawnCritStar3D(en.x, en.y, en.z, en.hitFlashHex, en.isBoss ? 2.5 : 1.75, 0.22);
+        sound.play('crit');
+      } else {
+        sound.play('impact');
       }
-      sound.play('impact');
       if (prefsRef.current.showDamageNumbers) {
         sim.dmgPops.push({
           id: sim.nextId++,
@@ -1478,6 +1522,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         comboRef.current.timer = 4.2;
         if (en.isBoss && prefsRef.current.screenShake) {
           shakeRef.current = Math.max(shakeRef.current, 0.55);
+          triggerFovPunch(-3.4);
         }
         if (srcFollower) srcFollower.kills += 1;
         if (en.isTrainer) sim.trainersDefeated += 1;
@@ -1734,6 +1779,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       if (!sim) return;
       const meta = SURVIVOR_SKILLS[skillId];
       if (!meta) return;
+      f.castHex = blendHitFlashHex(meta.color);
       const tac = tacticsRef.current;
       const modeMult =
         (tac.castMode === 'charged' ? 1.32 : salvoBonus && tac.castMode === 'salvo' ? 1.2 : 1.0) *
@@ -1943,6 +1989,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           en.paralyzeTimer = Math.max(en.paralyzeTimer ?? 0, en.isBoss ? 2.1 : 3.6);
           en.shootCd = Math.max(en.shootCd, 0) + (en.isBoss ? 0.6 : 1.4);
           spawnChainArc3D(f.x, f.y + 1.0, f.z, en.x, en.y + 1.0, en.z, 0xffe066, 0.26);
+          spawnStatusRing3D(en, 0xffe066, 0.68);
           spawnPixelParticles(en.x, en.y + 0.8, en.z, vfxAtlas.electricSpark, 4, 3.8, 0.68, 2.8, 9.0);
           if (prefsRef.current.showDamageNumbers) {
             sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.0, wz: en.z, text: '⚡麻痹!', color: '#ffe066', life: 0.65 });
@@ -2009,7 +2056,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         if (prefsRef.current.showDamageNumbers) {
           sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.5, wz: sim.pz, text: '🔮冥想 威力/减伤↑', color: '#da77f2', life: 0.8 });
         }
-        sound.play('happy');
+        sound.play('psychic');
         return;
       }
 
@@ -2157,6 +2204,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           } else {
             en.sleepTimer = Math.max(en.sleepTimer ?? 0, 3.2);
           }
+          spawnStatusRing3D(en, 0xc0eb75, 0.72);
           if (prefsRef.current.showDamageNumbers) {
             sim.dmgPops.push({
               id: sim.nextId++,
@@ -2265,40 +2313,40 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           return { frames: vfxAtlas.waterWave, decal: vfxAtlas.waterWaveDecal, particle: vfxAtlas.waterDrop, sfx: 'water' as const };
         }
         if (pt === 'ice') {
-          return { frames: vfxAtlas.iceCrystal, decal: vfxAtlas.iceFrostDecal, particle: vfxAtlas.iceShard, sfx: 'water' as const };
+          return { frames: vfxAtlas.iceCrystal, decal: vfxAtlas.iceFrostDecal, particle: vfxAtlas.iceShard, sfx: 'ice' as const };
         }
         if (pt === 'grass') {
-          return { frames: vfxAtlas.razorLeaf, decal: vfxAtlas.healCircleDecal, particle: vfxAtlas.leafPetal, sfx: 'happy' as const };
+          return { frames: vfxAtlas.razorLeaf, decal: vfxAtlas.healCircleDecal, particle: vfxAtlas.leafPetal, sfx: 'slash' as const };
         }
         if (pt === 'bug') {
           return { frames: vfxAtlas.bugPulse, decal: vfxAtlas.healCircleDecal, particle: vfxAtlas.leafPetal, sfx: 'thunder' as const };
         }
         if (pt === 'flying') {
-          return { frames: vfxAtlas.windCrescent, decal: vfxAtlas.waterWaveDecal, particle: vfxAtlas.starGlint, sfx: 'water' as const };
+          return { frames: vfxAtlas.windCrescent, decal: vfxAtlas.waterWaveDecal, particle: vfxAtlas.starGlint, sfx: 'slash' as const };
         }
         if (pt === 'steel') {
-          return { frames: vfxAtlas.steelGear, decal: vfxAtlas.arcaneRingDecal, particle: vfxAtlas.electricSpark, sfx: 'hit' as const };
+          return { frames: vfxAtlas.steelGear, decal: vfxAtlas.arcaneRingDecal, particle: vfxAtlas.electricSpark, sfx: 'slash' as const };
         }
         if (pt === 'poison') {
-          return { frames: vfxAtlas.poisonGlob, decal: vfxAtlas.arcaneRingDecal, particle: vfxAtlas.shadowWisp, sfx: 'fireball' as const };
+          return { frames: vfxAtlas.poisonGlob, decal: vfxAtlas.poisonPoolDecal, particle: vfxAtlas.shadowWisp, sfx: 'psychic' as const };
         }
         if (pt === 'ghost' || pt === 'dark') {
-          return { frames: vfxAtlas.shadowStar, decal: vfxAtlas.arcaneRingDecal, particle: vfxAtlas.shadowWisp, sfx: 'fireball' as const };
+          return { frames: vfxAtlas.shadowStar, decal: vfxAtlas.arcaneRingDecal, particle: vfxAtlas.shadowWisp, sfx: 'psychic' as const };
         }
         if (pt === 'rock' || pt === 'ground') {
-          return { frames: vfxAtlas.rockBoulder, decal: vfxAtlas.fireBlastDecal, particle: vfxAtlas.koPuff, sfx: 'hit' as const };
+          return { frames: vfxAtlas.rockBoulder, decal: vfxAtlas.groundCraterDecal, particle: vfxAtlas.koPuff, sfx: 'quake' as const };
         }
         if (pt === 'fighting') {
           return { frames: vfxAtlas.fightingFist, decal: vfxAtlas.fireBlastDecal, particle: vfxAtlas.emberPuff, sfx: 'hit' as const };
         }
         if (pt === 'psychic') {
-          return { frames: vfxAtlas.psychicRing, decal: vfxAtlas.arcaneRingDecal, particle: vfxAtlas.heartSpark, sfx: 'happy' as const };
+          return { frames: vfxAtlas.psychicRing, decal: vfxAtlas.arcaneRingDecal, particle: vfxAtlas.heartSpark, sfx: 'psychic' as const };
         }
         if (pt === 'fairy') {
-          return { frames: vfxAtlas.fairyHeart, decal: vfxAtlas.arcaneRingDecal, particle: vfxAtlas.heartSpark, sfx: 'happy' as const };
+          return { frames: vfxAtlas.fairyHeart, decal: vfxAtlas.arcaneRingDecal, particle: vfxAtlas.heartSpark, sfx: 'fairy' as const };
         }
         if (pt === 'dragon' || pt === 'stellar') {
-          return { frames: vfxAtlas.dragonPulse, decal: vfxAtlas.arcaneRingDecal, particle: vfxAtlas.electricSpark, sfx: 'fireball' as const };
+          return { frames: vfxAtlas.dragonPulse, decal: vfxAtlas.arcaneRingDecal, particle: vfxAtlas.electricSpark, sfx: 'beam' as const };
         }
         return { frames: vfxAtlas.swiftStar, decal: vfxAtlas.waterWaveDecal, particle: vfxAtlas.starGlint, sfx: 'hit' as const };
       };
@@ -2342,6 +2390,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         } else if (ail === 'weaken') {
           en.vulnerableTimer = Math.max(en.vulnerableTimer ?? 0, 5.2);
           en.slowTimer = Math.max(en.slowTimer ?? 0, 2.4);
+          spawnStatusRing3D(en, 0xffa94d, 0.72);
           if (prefsRef.current.showDamageNumbers) {
             sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.0, wz: en.z, text: '🔻破防+28%', color: '#ffa94d', life: 0.64 });
           }
@@ -2478,6 +2527,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           spawnGlowFlash(f.x, f.y, f.z, m.hex, 4.2, 0.36);
           for (const en of cluster) {
             applyEnemyAilment3D(en, m.ailment ?? 'weaken', 100, f.x, f.z);
+            spawnStatusRing3D(en, m.hex, 0.7);
             spawnPixelParticles(
               en.x,
               en.y + 0.8,
@@ -2504,6 +2554,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           for (const en of affected) {
             en.vulnerableTimer = Math.max(en.vulnerableTimer ?? 0, 5.5);
             en.slowTimer = Math.max(en.slowTimer ?? 0, 2.8);
+            spawnStatusRing3D(en, m.hex, 0.72);
             if (m.ailment) applyEnemyAilment3D(en, m.ailment, 65, f.x, f.z);
           }
           if (prefsRef.current.showDamageNumbers) {
@@ -2785,7 +2836,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           });
         }
         spawnGlowFlash(f.x, f.y, f.z, meta.hex, 1.7, 0.22);
-        sound.play(tv.sfx);
+        sound.play(isBeam ? 'beam' : tv.sfx);
         return;
       }
 
@@ -2859,8 +2910,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         sound.play('water');
       } else if (skillId === 'earthquake') {
         const rad = (6.0 + f.level * 0.9) * (tac.castMode === 'charged' ? 1.25 : 1.0);
-        spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.fireBlastDecal, rad, 0.52);
-        spawnHazardPool3D(f.x, f.y, f.z, vfxAtlas.fireBlastDecal, 0xb07d3b, rad * 0.78, 2.3, vfxAtlas.koPuff);
+        spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.groundCraterDecal, rad, 0.54);
+        spawnHazardPool3D(f.x, f.y, f.z, vfxAtlas.groundCraterDecal, 0xb07d3b, rad * 0.82, 2.5, vfxAtlas.koPuff);
         spawnShockwaveTorus3D(f.x, f.y, f.z, meta.hex, rad, 0.48);
         spawnShockwaveTorus3D(f.x, f.y + 0.25, f.z, 0xf59f00, rad * 0.68, 0.36);
         const pillarCount = 5;
@@ -2872,7 +2923,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         spawnGlowFlash(f.x, f.y, f.z, meta.hex, rad * 0.65, 0.4);
         spawnPixelParticles(f.x, f.y + 0.35, f.z, vfxAtlas.koPuff, 14, 7.2, 0.86, 5.4, 14.0);
-        if (prefsRef.current.screenShake) shakeRef.current = Math.max(shakeRef.current, 0.16);
+        if (prefsRef.current.screenShake) {
+          shakeRef.current = Math.max(shakeRef.current, 0.16);
+          triggerFovPunch(2.2);
+        }
         for (const en of sim.enemies) {
           const d = Math.hypot(en.x - f.x, en.z - f.z);
           if (d < rad && en.hp > 0) {
@@ -2882,7 +2936,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             }
           }
         }
-        sound.play('hit');
+        sound.play('quake');
       } else if (skillId === 'sacred_fire') {
         const count = Math.min(targets.length, 1 + Math.floor((f.level + 1) / 2));
         for (let i = 0; i < count; i++) {
@@ -2952,7 +3006,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           });
         }
         spawnGlowFlash(f.x, f.y, f.z, meta.hex, 2.4, 0.26);
-        sound.play('thunder');
+        sound.play('slash');
       } else if (skillId === 'psychic_nova') {
         const t = targets[0];
         const baseAng = Math.atan2(t.z - f.z, t.x - f.x);
@@ -2989,7 +3043,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         emitPsiWave(0);
         scheduleCombatBeat(0.085, () => emitPsiWave(1));
         spawnGlowFlash(f.x, f.y, f.z, meta.hex, 2.2, 0.26);
-        sound.play('thunder');
+        sound.play('psychic');
       } else if (skillId === 'moonblast') {
         const t = targets[0];
         const dx = t.x - f.x;
@@ -3031,7 +3085,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         spawnGlowFlash(f.x, f.y, f.z, meta.hex, 2.2, 0.28);
         spawnPixelParticles(f.x, f.y + 0.8, f.z, vfxAtlas.heartSpark, 6, 3.4, 0.68, 3.6, 5.0);
-        sound.play('happy');
+        sound.play('fairy');
       } else if (skillId === 'blizzard') {
         const rad = (6.2 + f.level * 0.85) * (tac.castMode === 'charged' ? 1.25 : 1.0);
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.iceFrostDecal, rad, 0.54);
@@ -3055,7 +3109,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             }
           }
         }
-        sound.play('water');
+        sound.play('ice');
       } else if (skillId === 'dazzling_gleam') {
         const rad = (6.5 + f.level * 0.75) * (tac.castMode === 'charged' ? 1.25 : 1.0);
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.arcaneRingDecal, rad, 0.48);
@@ -3077,7 +3131,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             fl.hp = Math.min(fl.maxHp, fl.hp + Math.max(3, Math.round(fl.maxHp * 0.045)));
           }
         }
-        sound.play('happy');
+        sound.play('fairy');
       } else if (skillId === 'bug_buzz') {
         const rad = (5.8 + f.level * 0.8) * (tac.castMode === 'charged' ? 1.25 : 1.0);
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.healCircleDecal, rad, 0.46);
@@ -3118,7 +3172,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
                   damageEnemy3D(en, en === t ? dmg : Math.round(dmg * 0.68), meta.color, f.id);
                 }
               }
-              if (prefsRef.current.screenShake) shakeRef.current = Math.max(shakeRef.current, 0.18);
+              if (prefsRef.current.screenShake) {
+                shakeRef.current = Math.max(shakeRef.current, 0.18);
+                triggerFovPunch(2.0);
+              }
               sound.play('fireball');
             });
           };
@@ -3136,7 +3193,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             const hitDmg = isCrit ? Math.round(dmg * 1.55) : dmg;
             spawnGroundPillar3D(t.x, t.y, t.z, isCrit ? 0xffd43b : 0xb07d3b, isCrit ? 0.78 : 0.62, isCrit ? 3.8 : 3.0, 0.5);
             spawnSpriteBurst(t.x, t.y + 1.1, t.z, vfxAtlas.slashSpark, isCrit ? 2.6 : 2.0, 0.28);
-            spawnGroundDecalWave(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 2.4, 0.32);
+            spawnGroundDecalWave(t.x, t.y, t.z, vfxAtlas.groundCraterDecal, 2.6, 0.36);
             spawnPixelParticles(t.x, t.y + 0.5, t.z, vfxAtlas.koPuff, 7, 5.0, 0.78, 4.6, 13.0);
             damageEnemy3D(t, hitDmg, isCrit ? '#ffe066' : meta.color, f.id);
             if (isCrit && prefsRef.current.showDamageNumbers) {
@@ -3145,12 +3202,12 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             if (!t.isBoss) {
               applyEnemyKnockback(t, t.x - f.x, t.z - f.z, 2.1);
             }
-            if (i > 0) sound.play('hit');
+            if (i > 0) sound.play('quake');
           };
           if (i === 0) runPillar();
           else scheduleCombatBeat(i * 0.085, runPillar);
         }
-        sound.play('hit');
+        sound.play('quake');
       } else if (skillId === 'volt_tackle') {
         const count = Math.min(targets.length, 2 + Math.min(4, f.level));
         if (targets[0]) spawnAfterimageTrail3D(f, targets[0].x, targets[0].z, 0xffe066, 3);
@@ -3196,6 +3253,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             } else {
               spawnSlashArc3D(t.x, t.y + 0.15, t.z, ccYaw, 0xffe066, 2.45, 0.08, 1, 0.26);
               spawnCritStar3D(t.x, t.y, t.z, 0xffa94d, 2.2, 0.24);
+              triggerFovPunch(-2.0);
               spawnGroundDecalWave(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 3.2, 0.34);
               if (!t.isBoss) applyEnemyKnockback(t, t.x - f.x, t.z - f.z, 3.0);
             }
@@ -3208,7 +3266,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
               0.25,
             );
             damageEnemy3D(t, hitDmg, h === 2 ? '#ffe066' : meta.color, f.id);
-            if (h > 0) sound.play('hit');
+            if (h > 0) sound.play('slash');
           };
           if (h === 0) runComboBeat();
           else scheduleCombatBeat(h * 0.085, runComboBeat);
@@ -3222,7 +3280,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             }
           }
         }
-        sound.play('hit');
+        sound.play('slash');
       } else if (skillId === 'flamethrower') {
         const t = targets[0];
         const baseAng = Math.atan2(t.z - f.z, t.x - f.x);
@@ -3425,9 +3483,24 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.waterWaveDecal, 3.2, 0.32);
         } else if (skillId === 'hyper_beam' && prefsRef.current.screenShake) {
           shakeRef.current = Math.max(shakeRef.current, 0.2);
+          triggerFovPunch(-2.5);
         }
         spawnGlowFlash(f.x, f.y, f.z, meta.hex, 1.6, 0.22);
-        sound.play(skillId === 'ice_beam' || skillId === 'hydro_pump' ? 'water' : skillId === 'giga_drain' ? 'happy' : 'fireball');
+        sound.play(
+          skillId === 'ice_beam'
+            ? 'ice'
+            : skillId === 'hydro_pump'
+              ? 'water'
+              : skillId === 'hyper_beam' || skillId === 'solar_beam' || skillId === 'flash_cannon' || skillId === 'dragon_pulse'
+                ? 'beam'
+                : skillId === 'brave_bird'
+                  ? 'slash'
+                  : skillId === 'sludge_bomb'
+                    ? 'psychic'
+                    : skillId === 'giga_drain'
+                      ? 'happy'
+                      : 'fireball',
+        );
       }
     };
 
@@ -3891,6 +3964,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         sim.actionCds.salvo = 22;
         sim.boostTimer = Math.max(sim.boostTimer, 5.0); // Triggers 5s Mega / Gigantamax Surge!
         sound.play('levelup');
+        triggerFovPunch(-3.2);
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 6.8, 0.56);
         spawnAuraColumn3D(sim.px, sim.py, sim.pz, 0xda77f2, 2.2, 6.2, 0.72);
         spawnOrbitBlades3D(sim.px, sim.py, sim.pz, 0xff6b9d, 6, 2.4, 0.8);

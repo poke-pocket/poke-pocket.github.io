@@ -5,9 +5,34 @@ import {
   type SurvivorSkillId,
 } from '../../data/survivorsTactics';
 import type { SpeciesId } from '../../types/pet';
-import { sound } from '../../utils/sound';
+import { sound, type SfxKind } from '../../utils/sound';
 import { BattleSkillVfx } from '../BattleSkillVfx';
 import { PixelItemImg, PixelPetSprite } from '../PixelSprite';
+
+function pickPreviewSfx(pt: PokemonType18, beh: string): SfxKind {
+  if (beh === 'team_heal') return 'happy';
+  if (beh === 'piercing_beam') return 'beam';
+  if (beh === 'team_atk_buff' || beh === 'team_speed_buff' || beh === 'team_def_screen' || beh === 'taunt_guard') return 'confirm';
+  switch (pt) {
+    case 'electric': return 'thunder';
+    case 'fire': return 'fireball';
+    case 'water': return 'water';
+    case 'ice': return 'ice';
+    case 'grass':
+    case 'flying':
+    case 'steel': return 'slash';
+    case 'psychic':
+    case 'ghost':
+    case 'dark':
+    case 'poison': return 'psychic';
+    case 'fairy': return 'fairy';
+    case 'ground':
+    case 'rock': return 'quake';
+    case 'dragon':
+    case 'stellar': return 'beam';
+    default: return 'hit';
+  }
+}
 
 interface SkillAnimPreviewStageProps {
   skillId: SurvivorSkillId;
@@ -142,7 +167,7 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
           type="button"
           className="skill-preview-replay"
           onClick={() => {
-            sound.play('cursor');
+            sound.play(pickPreviewSfx(sk.pokemonType, sk.behavior));
             setPlaySeq((n) => n + 1);
           }}
         >
