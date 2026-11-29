@@ -221,6 +221,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       g.translate(0, 0.5, 0);
       return g;
     })();
+    const sharedSlashOuterGeo = new THREE.RingGeometry(0.58, 1.48, 14, 1, -1.05, 2.1);
+    const sharedSlashCoreGeo = new THREE.RingGeometry(0.95, 1.38, 14, 1, -0.85, 1.7);
     const BEAM_UP_VEC = new THREE.Vector3(0, 1, 0);
 
     const spawnBeam3D = (
@@ -459,6 +461,135 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       });
     };
 
+    /** Sweeping 3D anime crescent blade/claw slash ribbon oriented toward the target! */
+    const spawnSlashArc3D = (
+      x: number,
+      y: number,
+      z: number,
+      aimYaw: number,
+      hex: number,
+      radius = 1.85,
+      tilt = 0.24,
+      spinSign = 1,
+      maxLife = 0.24,
+    ) => {
+      const sim = simRef.current;
+      if (!sim || sim.vfxs.length > 180) return;
+      const group = new THREE.Group();
+      const outer = new THREE.Mesh(
+        sharedSlashOuterGeo,
+        new THREE.MeshBasicMaterial({
+          color: hex,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      const core = new THREE.Mesh(
+        sharedSlashCoreGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.96,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      outer.rotation.x = -Math.PI / 2;
+      core.rotation.x = -Math.PI / 2;
+      core.position.y = 0.02;
+      group.add(outer, core);
+      group.position.set(x, y + 0.95, z);
+      group.rotation.order = 'YXZ';
+      group.rotation.y = aimYaw - spinSign * 0.9;
+      group.rotation.z = tilt;
+      group.scale.setScalar(radius * 0.72);
+      scene.add(group);
+      sim.vfxs.push({
+        kind: 'slash_arc_3d',
+        life: maxLife,
+        maxLife,
+        maxRadius: radius,
+        spinSign,
+        colorHex: hex,
+        mesh: group,
+      });
+    };
+
+    /** Jagged 3D multi-segment chain lightning bolt leaping between two world points! */
+    const spawnChainArc3D = (
+      x0: number,
+      y0: number,
+      z0: number,
+      x1: number,
+      y1: number,
+      z1: number,
+      hex = 0xffe066,
+      maxLife = 0.24,
+    ) => {
+      const sim = simRef.current;
+      if (!sim || sim.vfxs.length > 180) return;
+      const segs = 4;
+      const pts: THREE.Vector3[] = [];
+      for (let s = 0; s <= segs; s++) {
+        const u = s / segs;
+        const jitter = s === 0 || s === segs ? 0 : 0.75;
+        pts.push(
+          new THREE.Vector3(
+            x0 + (x1 - x0) * u + (Math.random() - 0.5) * jitter,
+            y0 + (y1 - y0) * u + Math.sin(u * Math.PI) * 0.65 + (Math.random() - 0.5) * jitter * 0.5,
+            z0 + (z1 - z0) * u + (Math.random() - 0.5) * jitter,
+          ),
+        );
+      }
+      const group = new THREE.Group();
+      for (let s = 0; s < segs; s++) {
+        const a = pts[s];
+        const b = pts[s + 1];
+        const diff = b.clone().sub(a);
+        const len = Math.max(0.2, diff.length());
+        const dir = diff.normalize();
+        const outer = new THREE.Mesh(
+          sharedBeamCylGeo,
+          new THREE.MeshBasicMaterial({
+            color: hex,
+            transparent: true,
+            opacity: 0.85,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        outer.scale.set(0.16, len, 0.16);
+        outer.position.copy(a).addScaledVector(dir, len * 0.5);
+        outer.quaternion.setFromUnitVectors(BEAM_UP_VEC, dir);
+        const core = new THREE.Mesh(
+          sharedBeamCylGeo,
+          new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.98,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        core.scale.set(0.065, len, 0.065);
+        core.position.copy(outer.position);
+        core.quaternion.copy(outer.quaternion);
+        group.add(outer, core);
+      }
+      scene.add(group);
+      sim.vfxs.push({
+        kind: 'chain_arc_3d',
+        life: maxLife,
+        maxLife,
+        colorHex: hex,
+        mesh: group,
+      });
+    };
+
     const spawnSkillProjectile3D = (opts: {
       x: number;
       y: number;
@@ -466,6 +597,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       vx: number;
       vy?: number;
       vz: number;
+      gravity?: number;
       dmg: number;
       radius: number;
       pierce: number;
@@ -535,6 +667,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         vx: opts.vx,
         vy: opts.vy ?? 0,
         vz: opts.vz,
+        gravity: opts.gravity,
         dmg: opts.dmg,
         radius: opts.radius,
         pierce: opts.pierce,
@@ -1035,6 +1168,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         for (const en of nearbyEnemies) {
           en.paralyzeTimer = Math.max(en.paralyzeTimer ?? 0, en.isBoss ? 2.1 : 3.6);
           en.shootCd = Math.max(en.shootCd, 0) + (en.isBoss ? 0.6 : 1.4);
+          spawnChainArc3D(f.x, f.y + 1.0, f.z, en.x, en.y + 1.0, en.z, 0xffe066, 0.26);
           spawnPixelParticles(en.x, en.y + 0.8, en.z, vfxAtlas.electricSpark, 4, 3.8, 0.68, 2.8, 9.0);
           if (prefsRef.current.showDamageNumbers) {
             sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.0, wz: en.z, text: '⚡麻痹!', color: '#ffe066', life: 0.65 });
@@ -1628,6 +1762,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             const t = targets[i];
             if (meta.pokemonType === 'electric' || meta.pokemonType === 'flying' || meta.pokemonType === 'stellar') {
               spawnLightningBolt3D(t.x, t.y, t.z, meta.hex);
+              if (i > 0) {
+                const prev = targets[i - 1];
+                spawnChainArc3D(prev.x, prev.y + 1.1, prev.z, t.x, t.y + 1.1, t.z, meta.hex, 0.24);
+              }
             } else if (meta.pokemonType === 'rock' || meta.pokemonType === 'ground' || meta.pokemonType === 'ice') {
               spawnGroundPillar3D(t.x, t.y, t.z, meta.hex, 0.66, 3.2, 0.48);
               spawnGroundDecalWave(t.x, t.y, t.z, tv.decal, 3.0, 0.38);
@@ -1663,6 +1801,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             }
           }
           if (beh === 'orbit_guard') {
+            spawnSlashArc3D(f.x, f.y, f.z, Math.atan2(targets[0].x - f.x, targets[0].z - f.z), meta.hex, 2.45, 0.16, 1, 0.28);
+            spawnSlashArc3D(f.x, f.y + 0.18, f.z, Math.atan2(targets[0].x - f.x, targets[0].z - f.z) + Math.PI, meta.hex, 2.2, -0.16, -1, 0.28);
             for (let k = 0; k < 4; k++) {
               const a = (k * Math.PI) / 2 + sim.elapsed * 2.5;
               spawnSkillProjectile3D({
@@ -1683,6 +1823,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           const t = targets[0];
           const distT = Math.hypot(t.x - f.x, t.z - f.z);
           if (distT < 4.8) {
+            const slashYaw = Math.atan2(t.x - f.x, t.z - f.z);
+            spawnSlashArc3D(t.x, t.y, t.z, slashYaw, meta.hex, 1.95, 0.28, 1, 0.22);
             spawnSpriteBurst(
               t.x,
               t.y + 1.0,
@@ -1768,9 +1910,12 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
               0.36,
             );
           }
+          const lobGravity = isBomb ? 15.0 : undefined;
+          const lobVy = isBomb ? Math.min(8.2, 4.0 + Math.hypot(dx, dz) * 0.28) : (dy / d3) * spd;
           spawnSkillProjectile3D({
             x: f.x, y: f.y + 1.05, z: f.z,
-            vx: (dx / d3) * spd, vy: (dy / d3) * spd, vz: (dz / d3) * spd,
+            vx: (dx / d3) * spd, vy: lobVy, vz: (dz / d3) * spd,
+            gravity: lobGravity,
             dmg, radius: sc * 0.42,
             pierce: isBeam ? 6 : isDrain ? 3 : 2,
             life: 1.45, colorHex: meta.hex, scale: sc, frames: tv.frames,
@@ -1791,6 +1936,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         for (let i = 0; i < count; i++) {
           const t = targets[i];
           spawnLightningBolt3D(t.x, t.y, t.z, meta.hex);
+          if (i > 0) {
+            const prev = targets[i - 1];
+            spawnChainArc3D(prev.x, prev.y + 1.1, prev.z, t.x, t.y + 1.1, t.z, meta.hex, 0.25);
+          }
           damageEnemy3D(t, dmg, meta.color, f.id);
         }
         sound.play('thunder');
@@ -2029,6 +2178,12 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         for (let i = 0; i < count; i++) {
           const t = targets[i];
           spawnLightningBolt3D(t.x, t.y, t.z, 0xffec99);
+          if (i === 0) {
+            spawnChainArc3D(f.x, f.y + 1.0, f.z, t.x, t.y + 1.1, t.z, 0xffd43b, 0.26);
+          } else {
+            const prev = targets[i - 1];
+            spawnChainArc3D(prev.x, prev.y + 1.1, prev.z, t.x, t.y + 1.1, t.z, 0xffe066, 0.24);
+          }
           damageEnemy3D(t, dmg, meta.color, f.id);
         }
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.electricRingDecal, 4.6, 0.38);
@@ -2043,6 +2198,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       } else if (skillId === 'close_combat') {
         const t = targets[0];
         const hitDmg = Math.round(dmg * 0.42);
+        const ccYaw = Math.atan2(t.x - f.x, t.z - f.z);
+        spawnSlashArc3D(t.x, t.y, t.z, ccYaw, 0xff6b6b, 2.2, 0.32, 1, 0.24);
+        spawnSlashArc3D(t.x, t.y + 0.25, t.z, ccYaw, 0xffa94d, 2.0, -0.32, -1, 0.26);
         for (let h = 0; h < 3; h++) {
           const ox = (Math.random() - 0.5) * 1.1;
           const oz = (Math.random() - 0.5) * 1.1;
@@ -2186,13 +2344,15 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
               skillId === 'hyper_beam' ? 0.42 : 0.34,
             );
           }
+          const isSludgeLob = skillId === 'sludge_bomb';
           spawnSkillProjectile3D({
             x: f.x,
             y: f.y + 1.05,
             z: f.z,
             vx: (dx / d3) * speed,
-            vy: (dy / d3) * speed,
+            vy: isSludgeLob ? Math.min(7.8, 3.8 + Math.hypot(dx, dz) * 0.28) : (dy / d3) * speed,
             vz: (dz / d3) * speed,
+            gravity: isSludgeLob ? 15.0 : undefined,
             dmg,
             radius: sc * 0.42,
             pierce: pierceCount,

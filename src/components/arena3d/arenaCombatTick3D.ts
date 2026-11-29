@@ -502,6 +502,20 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
           if ((sim.calmMindTimer ?? 0) > 0) sim.calmMindTimer = Math.max(0, (sim.calmMindTimer ?? 0) - dt);
           if ((sim.screenTimer ?? 0) > 0) sim.screenTimer = Math.max(0, (sim.screenTimer ?? 0) - dt);
           if ((sim.helpingHandTimer ?? 0) > 0) sim.helpingHandTimer = Math.max(0, (sim.helpingHandTimer ?? 0) - dt);
+          // Subtle live ambient 3D particles while squad support buffs are active!
+          sim.timers.buffVfx = (sim.timers.buffVfx ?? 0.32) - dt;
+          if (sim.timers.buffVfx <= 0) {
+            sim.timers.buffVfx = 0.34;
+            if ((sim.tailwindTimer ?? 0) > 0) {
+              spawnPixelParticles(sim.px, sim.py + 0.5, sim.pz, vfxAtlas.starGlint, 1, 2.4, 0.48, 1.8, 3.0);
+            }
+            if ((sim.atkBuffTimer ?? 0) > 0) {
+              spawnPixelParticles(sim.px, sim.py + 0.6, sim.pz, vfxAtlas.emberPuff, 1, 1.6, 0.46, 2.8, 2.5);
+            }
+            if ((sim.screenTimer ?? 0) > 0 || (sim.calmMindTimer ?? 0) > 0) {
+              spawnPixelParticles(sim.px, sim.py + 0.8, sim.pz, vfxAtlas.electricSpark, 1, 1.4, 0.44, 2.2, 2.2);
+            }
+          }
           if ((sim.regenTimer ?? 0) > 0) {
             sim.regenTimer = Math.max(0, (sim.regenTimer ?? 0) - dt);
             sim.regenTick = (sim.regenTick ?? 0.9) - dt;
@@ -1088,15 +1102,19 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
           }
 
-          // 4. HD-2D Pixel-Art Projectiles (True 3D straight-line air ballistics + ground glow + pixel trails!)
+          // 4. HD-2D Pixel-Art Projectiles (True 3D air & parabolic lob ballistics + ground glow + 18-type pixel trails!)
           for (let i = sim.projectiles.length - 1; i >= 0; i--) {
             const p = sim.projectiles[i];
+            if (p.gravity) {
+              p.vy -= p.gravity * dt;
+            }
             p.x += p.vx * dt;
             p.y += p.vy * dt;
             p.z += p.vz * dt;
             p.life -= dt;
             p.animTime += dt;
             const gyP = getTerrainHeight3D(p.x, p.z);
+            const hitGroundLob = Boolean(p.gravity && p.vy < 0 && p.y <= gyP + 0.35);
             const py = Math.max(p.y, gyP + 0.45);
             p.sprite.position.set(p.x, py, p.z);
             const pCamDist = p.sprite.position.distanceTo(camera.position);
@@ -1156,7 +1174,31 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               (p.glow.material as THREE.Material).dispose();
               sim.projectiles.splice(i, 1);
             };
-            if (p.life <= 0) {
+            if (p.life <= 0 || hitGroundLob) {
+              if (hitGroundLob && !p.fromEnemy && p.splashRadius && p.splashRadius > 0) {
+                const ptLob = pSkillMeta?.pokemonType;
+                const lobDecal =
+                  ptLob === 'poison' || ptLob === 'ghost' || ptLob === 'dark'
+                    ? vfxAtlas.arcaneRingDecal
+                    : ptLob === 'water'
+                      ? vfxAtlas.waterWaveDecal
+                      : ptLob === 'ice'
+                        ? vfxAtlas.iceFrostDecal
+                        : vfxAtlas.fireBlastDecal;
+                spawnGroundDecalWave(p.x, gyP, p.z, lobDecal, p.splashRadius, 0.36);
+                spawnSpriteBurst(p.x, gyP + 0.9, p.z, vfxAtlas.explosionBurst, 2.2, 0.28, 0.4);
+                spawnGlowFlash(p.x, gyP, p.z, p.colorHex, p.splashRadius * 0.85, 0.26);
+                for (const en of sim.enemies) {
+                  if (en.hp > 0 && Math.hypot(en.x - p.x, en.z - p.z) < p.splashRadius) {
+                    damageEnemy3D(en, Math.max(4, Math.round(p.dmg * 0.78)), pSkillMeta?.color ?? '#ffe066', p.ownerId);
+                    if (p.poisonsEnemy) {
+                      en.poisonTimer = Math.max(en.poisonTimer ?? 0, 3.8);
+                      en.poisonTick = en.poisonTick ?? 0.6;
+                    }
+                    if (p.slowsEnemy) en.slowTimer = Math.max(en.slowTimer ?? 0, 2.2);
+                  }
+                }
+              }
               removeProj();
               continue;
             }
@@ -1267,18 +1309,40 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                       }
                     }
                   }
-                  if (p.skillId === 'fireball' || p.skillId === 'flamethrower' || p.skillId === 'hyper_beam') {
-                    spawnSpriteBurst(en.x, en.y + 1.1, en.z, vfxAtlas.explosionBurst, p.skillId === 'hyper_beam' ? 3.2 : 2.3, 0.3, 0.5);
-                    spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.fireBlastDecal, p.skillId === 'hyper_beam' ? 3.2 : 2.3, 0.3);
+                  // Authentic 18-Type Elemental Impact Bursts across ALL 865 Moves!
+                  const hitType = pSkillMeta?.pokemonType;
+                  if (hitType === 'fire' || p.skillId === 'hyper_beam') {
+                    spawnSpriteBurst(en.x, en.y + 1.1, en.z, vfxAtlas.explosionBurst, p.skillId === 'hyper_beam' ? 3.2 : 2.2, 0.3, 0.5);
+                    spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.fireBlastDecal, p.skillId === 'hyper_beam' ? 3.2 : 2.2, 0.3);
                     spawnGlowFlash(en.x, en.y, en.z, p.colorHex, 2.2, 0.24);
                     spawnPixelParticles(en.x, en.y, en.z, vfxAtlas.emberPuff, 5, 4.8, 0.72, 3.6, 10);
-                  } else if (p.skillId === 'dragon_pulse' || p.skillId === 'hydro_pump' || p.skillId === 'flash_cannon') {
-                    spawnSpriteBurst(en.x, en.y + 1.2, en.z, vfxAtlas.explosionBurst, 2.7, 0.32, 0.4);
-                    spawnGroundDecalWave(en.x, en.y, en.z, p.skillId === 'hydro_pump' ? vfxAtlas.waterWaveDecal : vfxAtlas.arcaneRingDecal, 3.0, 0.34);
-                    spawnGlowFlash(en.x, en.y, en.z, p.colorHex, 2.8, 0.28);
-                    spawnPixelParticles(en.x, en.y, en.z, p.skillId === 'hydro_pump' ? vfxAtlas.waterDrop : vfxAtlas.electricSpark, 6, 5.4, 0.82, 4.0, 11);
-                  } else if (p.skillId === 'shadow_star' || p.skillId === 'sludge_bomb') {
-                    spawnPixelParticles(en.x, en.y, en.z, vfxAtlas.shadowWisp, 5, 4.2, 0.75, 2.8, 7);
+                  } else if (hitType === 'ice') {
+                    spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.iceFrostDecal, 2.4, 0.34);
+                    spawnGlowFlash(en.x, en.y, en.z, 0x99e9f2, 2.4, 0.26);
+                    spawnPixelParticles(en.x, en.y + 0.5, en.z, vfxAtlas.iceShard, 6, 4.8, 0.76, 3.6, 10);
+                  } else if (hitType === 'water') {
+                    spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.waterWaveDecal, 2.6, 0.32);
+                    spawnGlowFlash(en.x, en.y, en.z, 0x339af0, 2.4, 0.24);
+                    spawnPixelParticles(en.x, en.y + 0.4, en.z, vfxAtlas.waterDrop, 6, 5.2, 0.78, 4.0, 11);
+                  } else if (hitType === 'electric' || hitType === 'dragon' || hitType === 'steel') {
+                    spawnSpriteBurst(en.x, en.y + 1.1, en.z, vfxAtlas.explosionBurst, 2.3, 0.28, 0.38);
+                    spawnGroundDecalWave(en.x, en.y, en.z, hitType === 'electric' ? vfxAtlas.electricRingDecal : vfxAtlas.arcaneRingDecal, 2.5, 0.32);
+                    spawnGlowFlash(en.x, en.y, en.z, p.colorHex, 2.5, 0.26);
+                    spawnPixelParticles(en.x, en.y + 0.5, en.z, vfxAtlas.electricSpark, 5, 5.0, 0.74, 3.6, 10);
+                  } else if (hitType === 'grass' || hitType === 'bug') {
+                    spawnSpriteBurst(en.x, en.y + 1.0, en.z, vfxAtlas.slashSpark, 1.9, 0.24, 0.3);
+                    spawnGlowFlash(en.x, en.y, en.z, p.colorHex, 2.0, 0.22);
+                    spawnPixelParticles(en.x, en.y + 0.5, en.z, vfxAtlas.leafPetal, 5, 4.4, 0.68, 3.2, 8);
+                  } else if (hitType === 'poison' || hitType === 'ghost' || hitType === 'dark') {
+                    spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.arcaneRingDecal, 2.3, 0.3);
+                    spawnGlowFlash(en.x, en.y, en.z, p.colorHex, 2.2, 0.24);
+                    spawnPixelParticles(en.x, en.y + 0.5, en.z, vfxAtlas.shadowWisp, 5, 4.2, 0.74, 2.8, 7);
+                  } else if (hitType === 'fairy' || hitType === 'psychic') {
+                    spawnGlowFlash(en.x, en.y, en.z, p.colorHex, 2.3, 0.25);
+                    spawnPixelParticles(en.x, en.y + 0.6, en.z, vfxAtlas.heartSpark, 5, 4.2, 0.7, 3.4, 6);
+                  } else if (hitType === 'fighting' || hitType === 'rock' || hitType === 'ground') {
+                    spawnSpriteBurst(en.x, en.y + 1.0, en.z, hitType === 'fighting' ? vfxAtlas.fightingFist : vfxAtlas.slashSpark, 2.0, 0.24, 0.3);
+                    spawnPixelParticles(en.x, en.y + 0.4, en.z, vfxAtlas.koPuff, 5, 4.4, 0.68, 3.4, 11);
                   } else {
                     spawnPixelParticles(en.x, en.y, en.z, vfxAtlas.starGlint, 4, 4.2, 0.68, 3.0, 9);
                   }
@@ -1381,10 +1445,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               water: { skillId: 'water_pulse', frames: vfxAtlas.dragonPulse, colorHex: 0x339af0, speed: 8.6, scale: 1.32, castGlowHex: 0x339af0 },
               grass: { skillId: 'razor_leaf', frames: vfxAtlas.razorLeaf, colorHex: 0x40c057, speed: 9.2, scale: 1.24, castGlowHex: 0x40c057 },
               ghost: { skillId: 'shadow_star', frames: vfxAtlas.shadowStar, colorHex: 0xae3ec9, speed: 8.4, scale: 1.3, castGlowHex: 0xae3ec9 },
-              psychic: { skillId: 'psychic_nova', frames: vfxAtlas.shadowStar, colorHex: 0xe64980, speed: 9.0, scale: 1.3, castGlowHex: 0xe64980 },
+              psychic: { skillId: 'psychic_nova', frames: vfxAtlas.psychicRing, colorHex: 0xe64980, speed: 9.0, scale: 1.34, castGlowHex: 0xe64980 },
               dragon: { skillId: 'dragon_pulse', frames: vfxAtlas.dragonPulse, colorHex: 0x5c7cfa, speed: 9.5, scale: 1.48, castGlowHex: 0x5c7cfa },
-              fairy: { skillId: 'moonblast', frames: vfxAtlas.swiftStar, colorHex: 0xe599f7, speed: 8.8, scale: 1.32, castGlowHex: 0xe599f7 },
-              normal: { skillId: 'swift_volley', frames: vfxAtlas.swiftStar, colorHex: 0xffa94d, speed: 9.2, scale: 1.2, castGlowHex: 0xffa94d },
+              fairy: { skillId: 'moonblast', frames: vfxAtlas.fairyHeart, colorHex: 0xf06595, speed: 8.8, scale: 1.34, castGlowHex: 0xf06595 },
+              normal: { skillId: 'swift_volley', frames: vfxAtlas.rockBoulder, colorHex: 0xb07d3b, speed: 9.0, scale: 1.22, castGlowHex: 0xffa94d },
             };
             const st = styleByElement[el] ?? styleByElement.normal;
             spawnGlowFlash(en.x, en.y, en.z, st.castGlowHex, 1.5, 0.22);
@@ -1485,6 +1549,20 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             if (en.hitFlash > 0) {
               en.hitFlash -= dt;
             }
+            // Live continuous 3D status particles on afflicted enemies (Sleep Zzz / Paralyze sparks / Frost shards!)
+            if ((en.sleepTimer ?? 0) > 0 || (en.paralyzeTimer ?? 0) > 0 || (en.slowTimer ?? 0) > 0) {
+              en.statusVfxTick = (en.statusVfxTick ?? 0.45) - dt;
+              if (en.statusVfxTick <= 0) {
+                en.statusVfxTick = 0.55;
+                if ((en.sleepTimer ?? 0) > 0) {
+                  spawnPixelParticles(en.x, en.y + en.worldScale * 0.72, en.z, vfxAtlas.sleepZzz, 1, 0.8, 0.68, 2.4, 1.2);
+                } else if ((en.paralyzeTimer ?? 0) > 0) {
+                  spawnPixelParticles(en.x, en.y + 0.7, en.z, vfxAtlas.electricSpark, 1, 2.2, 0.56, 2.0, 6.0);
+                } else if ((en.slowTimer ?? 0) > 0) {
+                  spawnPixelParticles(en.x, en.y + 0.75, en.z, vfxAtlas.iceShard, 1, 1.4, 0.52, 1.4, 5.5);
+                }
+              }
+            }
             if (en.sprite) {
               const baseTint = en.regionalSkin ? getSkinDef(en.regionalSkin).tintHex3D : 0xffffff;
               const statusTint =
@@ -1500,7 +1578,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                           ? 0x99e9f2
                           : (en.poisonTimer ?? 0) > 0
                             ? 0xd0bfff
-                            : baseTint;
+                            : (en.vulnerableTimer ?? 0) > 0
+                              ? 0xffc078
+                              : baseTint;
               (en.sprite.material as THREE.MeshBasicMaterial).color.setHex(statusTint);
             }
             const isAsleep = (en.sleepTimer ?? 0) > 0 && !en.isBoss;
@@ -1656,8 +1736,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               const eFaceZ = enMoving && en.faceZ !== undefined ? en.faceZ : dz / dist;
               const eRelFwd = eFaceX * camFwdX + eFaceZ * camFwdZ;
               const eRelRight = eFaceX * camRightX + eFaceZ * camRightZ;
-              en.sprite.position.set(en.x, en.y + hop + 0.02, en.z);
-              en.sprite.rotation.set(en.isTrainer ? bbTiltX * 0.22 : bbTiltX * 0.45, camYawNow, 0, 'YXZ');
+              const paraJitter = (en.paralyzeTimer ?? 0) > 0 ? Math.sin(en.animTime * 48) * 0.09 : 0;
+              const sleepSway = (en.sleepTimer ?? 0) > 0 && !en.isBoss ? Math.sin(en.animTime * 3.2) * 0.16 : 0;
+              en.sprite.position.set(en.x + paraJitter, en.y + hop + 0.02, en.z);
+              en.sprite.rotation.set(en.isTrainer ? bbTiltX * 0.22 : bbTiltX * 0.45, camYawNow, sleepSway, 'YXZ');
               if (en.isTrainer) {
                 if (showSprite) {
                   en.trainerWalkFrames ??= getNpcWalkSpriteFrames(en.trainerSprite ?? 'youngster');
@@ -2123,6 +2205,23 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 v.mesh.children.forEach((child, ci) => {
                   const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
                   mat.opacity = (ci === 0 ? 0.92 : 0.72) * Math.min(1, ratio * 2.2) * vfxAlphaPref;
+                });
+              } else if (v.kind === 'slash_arc_3d') {
+                // Rapid 110° anime crescent sword/claw whip-sweep!
+                const sweepEase = 1 - Math.pow(1 - prog, 2.4);
+                const radNow = (v.maxRadius ?? 1.85) * (0.72 + sweepEase * 0.45);
+                v.mesh.scale.setScalar(radNow);
+                v.mesh.rotation.y += dt * 9.5 * (v.spinSign ?? 1);
+                v.mesh.children.forEach((child, ci) => {
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  mat.opacity = (ci === 0 ? 0.9 : 0.96) * Math.min(1, ratio * 1.8) * vfxAlphaPref * flashSafetyMul;
+                });
+              } else if (v.kind === 'chain_arc_3d') {
+                // Crackling multi-segment lightning flicker shimmer!
+                const flicker = Math.sin(prog * 38) > -0.35 ? 1.0 : 0.45;
+                v.mesh.children.forEach((child, ci) => {
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  mat.opacity = (ci % 2 === 0 ? 0.85 : 0.98) * ratio * flicker * vfxAlphaPref * flashSafetyMul;
                 });
               } else if (v.kind === 'lightning') {
                 const sp = v.mesh as THREE.Sprite;

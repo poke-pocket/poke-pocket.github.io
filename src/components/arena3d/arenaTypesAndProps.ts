@@ -174,6 +174,7 @@ export interface Enemy3D {
   burnTick?: number;
   sleepTimer?: number;
   vulnerableTimer?: number;
+  statusVfxTick?: number;
   forcedTargetId?: string;
   forcedTargetTimer?: number;
   hitFlash: number;
@@ -227,6 +228,7 @@ export interface Projectile3D {
   vx: number;
   vy: number;
   vz: number;
+  gravity?: number;
   dmg: number;
   radius: number;
   pierce: number;
@@ -270,11 +272,14 @@ export interface Vfx3D {
     | 'dome_shield'
     | 'aura_column'
     | 'sky_meteor'
-    | 'ground_pillar';
+    | 'ground_pillar'
+    | 'slash_arc_3d'
+    | 'chain_arc_3d';
   life: number;
   maxLife: number;
   maxRadius?: number;
   baseScale?: number;
+  spinSign?: number;
   vx?: number;
   vy?: number;
   vz?: number;
