@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { registerNightReactiveHook } from '../townAssetLoader';
+import { buildArchetypeProfileById } from '../../data/npcDialogues3D';
 import type { TownCollider, ProximityAutoDoor3D, TownInteractPoint } from '../townTypes';
 import {
   addVoxelBox,
@@ -368,7 +369,7 @@ export function furnishWalkInInterior3D(ctx: InteriorFurnishContext): void {
       },
     });
 
-    // 2F Union Room & Trade Lounge
+    // 2F Union Room & Trade Lounge (populated with Cable Club & Union Room receptionists + Bill!)
     placeVoxel(createVoxelRsePcKiosk(), { x: 0.5, y: floor2Y, z: -d * 0.38, halfW: 0.75, halfD: 0.75, colH: 2.05, floor: 2 });
     placeVoxel(createVoxelRsePcKiosk(), { x: 6.5, y: floor2Y, z: -d * 0.38, halfW: 0.75, halfD: 0.75, colH: 2.05, floor: 2 });
     placeVoxel(createVoxelLoungeSofa(4.6, '#3b5bdb'), { x: w * 0.26, y: floor2Y, z: -d * 0.26, halfW: 2.3, halfD: 0.9, colH: 1.18, floor: 2 });
@@ -376,6 +377,43 @@ export function furnishWalkInInterior3D(ctx: InteriorFurnishContext): void {
     placeVoxel(createVoxelCushionStool('blue'), { x: w * 0.26 - 2.2, y: floor2Y, z: 1.2, halfW: 0.58, halfD: 0.58, colH: 0.64, floor: 2 });
     placeVoxel(createVoxelCushionStool('mint'), { x: w * 0.26 + 2.2, y: floor2Y, z: 1.2, halfW: 0.58, halfD: 0.58, colH: 0.64, floor: 2 });
     placeVoxel(createVoxelPottedPlant(), { x: w * 0.40, y: floor2Y, z: d * 0.36, halfW: 0.6, halfD: 0.6, colH: 1.85, floor: 2 });
+
+    const unionHost = spawnGbaNpc('union_room_receptionist', 2.6, floor2Y, -d * 0.30, 2.46);
+    unionHost.userData.stationary = true;
+    const cableHost = spawnGbaNpc('cable_club_receptionist', 4.6, floor2Y, -d * 0.30, 2.46);
+    cableHost.userData.stationary = true;
+    const loungeGuest = spawnGbaNpc('bill', w * 0.20, floor2Y, 3.8, 2.48);
+    loungeGuest.userData.paceAmp = 0.85;
+    shellGroup.add(unionHost, cableHost, loungeGuest);
+    npcs.push(unionHost, cableHost, loungeGuest);
+
+    const unionProf = buildArchetypeProfileById(interiorId, townName, 'union_room_receptionist', 'pc2f_union');
+    const cableProf = buildArchetypeProfileById(interiorId, townName, 'cable_club_receptionist', 'pc2f_cable');
+    const billProf = buildArchetypeProfileById(interiorId, townName, 'bill', 'pc2f_bill');
+    pushLocalInteract(2.6, floor2Y, -d * 0.22, {
+      id: unionProf.id,
+      kind: 'npc_chat',
+      label: `💬 ${unionProf.name}`,
+      hint: '联机沙龙打卡 / 交谈 / 切磋',
+      radius: 2.9,
+      npcProfile: unionProf,
+    });
+    pushLocalInteract(4.6, floor2Y, -d * 0.22, {
+      id: cableProf.id,
+      kind: 'npc_chat',
+      label: `💬 ${cableProf.name}`,
+      hint: '联机沙龙打卡 / 交谈 / 切磋',
+      radius: 2.9,
+      npcProfile: cableProf,
+    });
+    pushLocalInteract(w * 0.20, floor2Y, 3.8, {
+      id: billProf.id,
+      kind: 'npc_chat',
+      label: `💬 ${billProf.name}`,
+      hint: '鉴定队伍生态 / 交谈 / 切磋',
+      radius: 3.0,
+      npcProfile: billProf,
+    });
     return;
   }
 
@@ -430,8 +468,30 @@ export function furnishWalkInInterior3D(ctx: InteriorFurnishContext): void {
 
     const clerk = spawnGbaNpc('clerk', -w * 0.24, floor1Y, -d * 0.18 - 1.35, 2.50);
     const shopper = spawnGbaNpc('lass', -w * 0.06, floor1Y, d * 0.12, 2.44);
-    shellGroup.add(clerk, shopper);
-    npcs.push(clerk, shopper);
+    const courier = spawnGbaNpc('mg_deliveryman', -w * 0.26, floor1Y, d * 0.26, 2.46);
+    courier.userData.paceAmp = 0.7;
+    const grandma = spawnGbaNpc('old_woman', w * 0.20, floor1Y, d * 0.34, 2.38);
+    grandma.userData.paceAmp = 0.7;
+    shellGroup.add(clerk, shopper, courier, grandma);
+    npcs.push(clerk, shopper, courier, grandma);
+    const courierProf = buildArchetypeProfileById(interiorId, townName, 'mg_deliveryman', 'mart_courier');
+    const grandmaProf = buildArchetypeProfileById(interiorId, townName, 'old_woman', 'mart_grandma');
+    pushLocalInteract(-w * 0.26, floor1Y, d * 0.26, {
+      id: courierProf.id,
+      kind: 'npc_chat',
+      label: `💬 ${courierProf.name}`,
+      hint: '签收联盟神秘快递 / 交谈 / 切磋',
+      radius: 2.9,
+      npcProfile: courierProf,
+    });
+    pushLocalInteract(w * 0.20, floor1Y, d * 0.34, {
+      id: grandmaProf.id,
+      kind: 'npc_chat',
+      label: `💬 ${grandmaProf.name}`,
+      hint: '暖心疗愈 / 交谈 / 切磋',
+      radius: 2.9,
+      npcProfile: grandmaProf,
+    });
     pushLocalInteract(-w * 0.24, floor1Y, -d * 0.18 + 0.85, {
       id: `${interiorId}_mart_clerk`,
       kind: 'poke_mart',
@@ -520,8 +580,19 @@ export function furnishWalkInInterior3D(ctx: InteriorFurnishContext): void {
     const host = spawnGbaNpc('clerk', -2.4, floor1Y, partZ + 0.55, 2.48);
     const chef = spawnGbaNpc('chef', -1.8, floor1Y, -d * 0.28, 2.50);
     const diner = spawnGbaNpc('picnicker', w * 0.10, floor1Y, 4.8, 2.44);
-    shellGroup.add(host, chef, diner);
-    npcs.push(host, chef, diner);
+    const foodie = spawnGbaNpc('fat_man', -w * 0.10, floor1Y, 5.2, 2.48);
+    foodie.userData.paceAmp = 0.65;
+    shellGroup.add(host, chef, diner, foodie);
+    npcs.push(host, chef, diner, foodie);
+    const foodieProf = buildArchetypeProfileById(interiorId, townName, 'fat_man', 'rest_foodie');
+    pushLocalInteract(-w * 0.10, floor1Y, 5.2, {
+      id: foodieProf.id,
+      kind: 'npc_chat',
+      label: `💬 ${foodieProf.name}`,
+      hint: '品尝街头小吃 / 交谈 / 切磋',
+      radius: 2.9,
+      npcProfile: foodieProf,
+    });
     pushLocalInteract(-2.4, floor1Y, partZ + 2.35, {
       id: `${interiorId}_rest_host`,
       kind: 'restaurant',
@@ -631,8 +702,30 @@ export function furnishWalkInInterior3D(ctx: InteriorFurnishContext): void {
 
     const concierge = spawnGbaNpc('gentleman', 2.0, floor1Y, -d * 0.22 - 1.15, 2.50);
     const guest1F = spawnGbaNpc('beauty', 2.8, floor1Y, 4.2, 2.46);
-    shellGroup.add(concierge, guest1F);
-    npcs.push(concierge, guest1F);
+    const vipHost = spawnGbaNpc('unused_male_receptionist', -1.6, floor1Y, 2.2, 2.48);
+    vipHost.userData.paceAmp = 0.65;
+    const mayGuest = spawnGbaNpc('rs_may', -0.4, floor1Y, 6.2, 2.42);
+    mayGuest.userData.paceAmp = 0.8;
+    shellGroup.add(concierge, guest1F, vipHost, mayGuest);
+    npcs.push(concierge, guest1F, vipHost, mayGuest);
+    const vipHostProf = buildArchetypeProfileById(interiorId, townName, 'unused_male_receptionist', 'hotel_vip_host');
+    const mayProf = buildArchetypeProfileById(interiorId, townName, 'rs_may', 'hotel_may');
+    pushLocalInteract(-1.6, floor1Y, 2.2, {
+      id: vipHostProf.id,
+      kind: 'npc_chat',
+      label: `💬 ${vipHostProf.name}`,
+      hint: '跨城高铁航线导览 / 交谈 / 切磋',
+      radius: 2.9,
+      npcProfile: vipHostProf,
+    });
+    pushLocalInteract(-0.4, floor1Y, 6.2, {
+      id: mayProf.id,
+      kind: 'npc_chat',
+      label: `💬 ${mayProf.name}`,
+      hint: '交谈 / 打听情报 / 切磋对战',
+      radius: 2.9,
+      npcProfile: mayProf,
+    });
     pushLocalInteract(2.0, floor1Y, -d * 0.22 + 0.9, {
       id: `${interiorId}_hotel_desk`,
       kind: 'hotel_desk',

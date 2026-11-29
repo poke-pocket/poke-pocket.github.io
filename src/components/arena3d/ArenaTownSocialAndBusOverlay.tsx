@@ -4,6 +4,7 @@ import { sound } from '../../utils/sound';
 import { getHeldHotelKeycard, type TownInteractPoint } from '../../world3d/townTypes';
 import { PixelItemImg } from '../PixelSprite';
 import { VEHICLE_DRIVER_CONFIGS } from '../../world3d/vehicleDrivers3D';
+import { getArchetypeSpecialService, NPC_SPECIAL_SERVICE_META } from '../../data/npcDialogues3D';
 import type { ArenaSharedCtx } from './arenaTypesAndProps';
 
 export type PixelEmoteKind = 'heart' | 'music' | 'exclaim' | 'question' | 'sparkle' | 'happy';
@@ -301,10 +302,16 @@ export function buildInteractActionsForTarget(
     }
     if (tp.kind === 'npc_chat') {
       const prof = tp.npcProfile;
-      const acts: InteractActionItem[] = [
+      const acts: InteractActionItem[] = [];
+      const svcId = prof?.specialService ?? getArchetypeSpecialService(prof?.archetypeId);
+      if (svcId) {
+        const svcMeta = NPC_SPECIAL_SERVICE_META[svcId];
+        acts.push({ id: svcMeta.actionId, label: svcMeta.label, icon: svcMeta.icon });
+      }
+      acts.push(
         { id: 'chat', label: '闲聊沟通', icon: '/sprites/items/soothe-bell.png' },
         { id: 'ask', label: '询问打听指路', icon: '/sprites/items/town-map.png' },
-      ];
+      );
       if (prof?.canBattle !== false) {
         acts.push({ id: 'battle', label: '发起切磋对战', icon: '/sprites/items/vs-seeker.png' });
       }

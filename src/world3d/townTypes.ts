@@ -45,6 +45,18 @@ export type TownInteractKind =
   | 'building_door'
   | 'restaurant';
 
+export type NpcSpecialServiceId =
+  | 'field_heal'
+  | 'team_analyze'
+  | 'tactics_coach'
+  | 'mystery_delivery'
+  | 'street_snack'
+  | 'star_fortune'
+  | 'vip_sponsor'
+  | 'street_photo'
+  | 'union_checkin'
+  | 'transit_guide';
+
 export interface NpcSocialProfile {
   id: string;
   archetypeId?: string;
@@ -56,6 +68,7 @@ export interface NpcSocialProfile {
   chatLines: string[];
   battleLines?: string[];
   askIntros?: string[];
+  specialService?: NpcSpecialServiceId;
   battleSpecies: string;
   canBattle?: boolean;
 }

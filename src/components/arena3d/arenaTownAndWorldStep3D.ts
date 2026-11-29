@@ -17,6 +17,10 @@ import { TOWN_NIGHT_UNIFORM } from '../../world3d/townAssetLoader';
 import { syncVehicleDrivers3D, VEHICLE_DRIVER_CONFIGS } from '../../world3d/vehicleDrivers3D';
 import {
   FACILITY_ACTION_LINES,
+  SPECIAL_SERVICE_COACH_TIPS,
+  SPECIAL_SERVICE_FORTUNES,
+  SPECIAL_SERVICE_PHOTOS,
+  SPECIAL_SERVICE_SNACKS,
   pickIndoorWelcomeGreeting,
   pickNpcAskDirectionLine,
   pickNpcBattleLine,
@@ -30,6 +34,7 @@ import {
 
 const NPC_CHAT_GIFTED = new Set<string>();
 const NPC_CHAT_TURN_MAP = new Map<string, number>();
+const NPC_SPECIAL_COOLDOWN_MAP = new Map<string, number>();
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
@@ -251,16 +256,20 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
         }
         w.mesh.position.set(wxLocal, wy, wzLocal);
         w.mesh.rotation.set(bbTiltX * 0.22, camYawNow, 0, 'YXZ');
-        updateDynamicSpriteShadow3D(w.shadow, w.mesh, {
-          worldX: w.worldX,
-          worldY: wyWorld,
-          worldZ: w.worldZ,
-          localX: wxLocal,
-          localY: wy,
-          localZ: wzLocal,
-          width: 2.45 * 0.86,
-          height: 2.45,
-        });
+        if (distPlayerToWalker < 125) {
+          updateDynamicSpriteShadow3D(w.shadow, w.mesh, {
+            worldX: w.worldX,
+            worldY: wyWorld,
+            worldZ: w.worldZ,
+            localX: wxLocal,
+            localY: wy,
+            localZ: wzLocal,
+            width: 2.45 * 0.86,
+            height: 2.45,
+          });
+        } else {
+          w.shadow.visible = false;
+        }
       }
     }
 
@@ -294,13 +303,14 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           const npc = bInt.npcSprites[ni];
           npc.rotation.set(bbTiltX * 0.22, camYawNow - bInt.rotY, 0, 'YXZ');
           if (npc.userData?.walkFrames) {
-            if (ni > 0) {
+            if (ni > 0 && !npc.userData.stationary) {
               if (npc.userData.baseX === undefined) {
                 npc.userData.baseX = npc.position.x;
                 npc.userData.baseZ = npc.position.z;
               }
               const sAng = windClock * 0.95 + ni * 2.1;
-              const offsetX = Math.sin(sAng) * 1.45;
+              const paceAmp = (npc.userData.paceAmp as number | undefined) ?? 1.45;
+              const offsetX = Math.sin(sAng) * paceAmp;
               const velSign = Math.cos(sAng) >= 0 ? 1 : -1;
               npc.position.x = (npc.userData.baseX as number) + offsetX;
               const wDirX = Math.cos(bInt.rotY) * velSign;
@@ -867,6 +877,307 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           isPlayerDialog: true,
         });
         return;
+      }
+      if (chosen.id.startsWith('svc_')) {
+        const nowMs = Date.now();
+        const cdUntil = NPC_SPECIAL_COOLDOWN_MAP.get(tp.id) ?? 0;
+        const onCooldown = nowMs < cdUntil;
+        const setCd = (sec: number) => NPC_SPECIAL_COOLDOWN_MAP.set(tp.id, nowMs + sec * 1000);
+
+        if (chosen.id === 'svc_transit_guide') {
+          if (document.pointerLockElement) {
+            try { document.exitPointerLock(); } catch {}
+          }
+          sound.play('confirm');
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: tp.id,
+            speakerName: shortSpeaker,
+            emote: 'sparkle',
+            text: '全球城际高铁与航线导览已为您展开！随时挑选下一座名城出发吧！',
+            wx: tp.x,
+            wy: bubbleY,
+            wz: tp.z,
+            isPlayerDialog: true,
+          });
+          setWorldMapOpen(true);
+          return;
+        }
+
+        if (chosen.id === 'svc_field_heal') {
+          if (onCooldown) {
+            sound.play('cursor');
+            pushWorldSpeechBubble(bubblesList, {
+              speakerId: tp.id,
+              speakerName: shortSpeaker,
+              emote: 'heart',
+              text: '刚刚才为你包扎补给过哦～如果还很疲惫，去宝可梦中心找乔伊小姐全满恢复吧！',
+              wx: tp.x,
+              wy: bubbleY,
+              wz: tp.z,
+              isPlayerDialog: true,
+            });
+            return;
+          }
+          setCd(45);
+          sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.45));
+          sim.healCharges = Math.min(9, sim.healCharges + 1);
+          sound.play('heal_jingle');
+          spawnPixelParticles(sim.px, sim.py + 1.1, sim.pz, vfxAtlas.starGlint, 12, 3.2, 0.75, 4.6, 5.8);
+          showBanner(`💚 「${shortSpeaker}」为你免费疗愈：恢复 45% 体力并获赠 +1 伤药！`, 2600);
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: tp.id,
+            speakerName: shortSpeaker,
+            emote: 'heart',
+            text: '来，敷上温和草药并收好这瓶便携伤药！恢复 45% 体力，旅途注意保重哦～',
+            wx: tp.x,
+            wy: bubbleY,
+            wz: tp.z,
+            isPlayerDialog: true,
+          });
+          return;
+        }
+
+        if (chosen.id === 'svc_team_analyze') {
+          const wInfo = liveWeatherRef?.current;
+          const teamSize = 1 + (sim.followers?.length ?? 0);
+          const wSummary = wInfo ? `${wInfo.label}（${Math.round(wInfo.tempC)}°C）` : '晴朗微风';
+          if (!onCooldown) {
+            setCd(60);
+            sim.xp += 35;
+            sim.coins += 25;
+            sound.play('levelup');
+            spawnPixelParticles(sim.px, sim.py + 1.2, sim.pz, vfxAtlas.starGlint, 10, 3.0, 0.7, 4.4, 5.5);
+            showBanner(`🔬 「${shortSpeaker}」完成生态与队伍鉴定：+35 EXP、+25 金币！`, 2800);
+          } else {
+            sound.play('cursor');
+          }
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: tp.id,
+            speakerName: shortSpeaker,
+            emote: 'sparkle',
+            text: `鉴定完毕！当前小队共 ${teamSize} 位伙伴出战，实况气象为${wSummary}，生态数据已同步记录！`,
+            wx: tp.x,
+            wy: bubbleY,
+            wz: tp.z,
+            isPlayerDialog: true,
+          });
+          return;
+        }
+
+        if (chosen.id === 'svc_tactics_coach') {
+          sim.boostTimer = Math.max(sim.boostTimer, 25);
+          sound.play('confirm');
+          spawnPixelParticles(sim.px, sim.py + 1.1, sim.pz, vfxAtlas.starGlint, 10, 3.0, 0.7, 4.5, 5.4);
+          const tip = pickRandomFacilityLine(SPECIAL_SERVICE_COACH_TIPS);
+          showBanner(`⚡ 听取「${shortSpeaker}」实战特训：全队斗志强化 25 秒！`, 2500);
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: tp.id,
+            speakerName: shortSpeaker,
+            emote: 'exclaim',
+            text: tip,
+            wx: tp.x,
+            wy: bubbleY,
+            wz: tp.z,
+            isPlayerDialog: true,
+          });
+          return;
+        }
+
+        if (chosen.id === 'svc_mystery_delivery') {
+          if (onCooldown) {
+            sound.play('cursor');
+            pushWorldSpeechBubble(bubblesList, {
+              speakerId: tp.id,
+              speakerName: shortSpeaker,
+              emote: 'happy',
+              text: '今天的联盟快件已经签收完毕啦！下批跨城包裹正由复兴号高铁快运过来呢！',
+              wx: tp.x,
+              wy: bubbleY,
+              wz: tp.z,
+              isPlayerDialog: true,
+            });
+            return;
+          }
+          setCd(90);
+          const roll = Math.random();
+          let msg: string;
+          if (roll < 0.34) {
+            sim.coins += 55;
+            msg = '请签收联盟神秘快递！里面装有旅行补给金 +55 金币，祝你采购精灵球顺利！';
+            showBanner('📦 签收联盟神秘快递：获得 +55 金币！', 2600);
+          } else if (roll < 0.68) {
+            sim.healCharges = Math.min(9, sim.healCharges + 2);
+            msg = '请签收联盟神秘快递！内含高浓缩应急伤药 ×2，野外探险更有底气啦！';
+            showBanner('📦 签收联盟神秘快递：获得 伤药 ×2！', 2600);
+          } else {
+            sim.xp += 55;
+            sim.boostTimer = Math.max(sim.boostTimer, 22);
+            msg = '请签收联盟神秘快递！打开是闪亮特训星沙（+55 EXP）与 22 秒斗志加成！';
+            showBanner('📦 签收联盟神秘快递：获得 +55 EXP 与 22 秒斗志！', 2600);
+          }
+          sound.play('coin');
+          spawnPixelParticles(sim.px, sim.py + 1.2, sim.pz, vfxAtlas.starGlint, 14, 3.4, 0.8, 4.8, 6.0);
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: tp.id,
+            speakerName: shortSpeaker,
+            emote: 'sparkle',
+            text: msg,
+            wx: tp.x,
+            wy: bubbleY,
+            wz: tp.z,
+            isPlayerDialog: true,
+          });
+          return;
+        }
+
+        if (chosen.id === 'svc_street_snack') {
+          if (onCooldown) {
+            sound.play('cursor');
+            pushWorldSpeechBubble(bubblesList, {
+              speakerId: tp.id,
+              speakerName: shortSpeaker,
+              emote: 'music',
+              text: '刚尝过美味树果点心啦，消化一会儿再来，或者去树果饭店吃正餐大碗拉面！',
+              wx: tp.x,
+              wy: bubbleY,
+              wz: tp.z,
+              isPlayerDialog: true,
+            });
+            return;
+          }
+          setCd(40);
+          sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.35));
+          sim.boostTimer = Math.max(sim.boostTimer, 18);
+          sound.play('happy');
+          const snackMsg = pickRandomFacilityLine(SPECIAL_SERVICE_SNACKS);
+          showBanner(`🍡 品尝「${shortSpeaker}」的街头小吃：恢复 35% 体力 + 18 秒斗志！`, 2500);
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: tp.id,
+            speakerName: shortSpeaker,
+            emote: 'heart',
+            text: snackMsg,
+            wx: tp.x,
+            wy: bubbleY,
+            wz: tp.z,
+            isPlayerDialog: true,
+          });
+          return;
+        }
+
+        if (chosen.id === 'svc_star_fortune') {
+          const f = SPECIAL_SERVICE_FORTUNES[Math.floor(Math.random() * SPECIAL_SERVICE_FORTUNES.length)];
+          if (!onCooldown) {
+            setCd(75);
+            sim.coins += f.coins;
+            sim.boostTimer = Math.max(sim.boostTimer, f.boostSec);
+            sound.play('levelup');
+            spawnPixelParticles(sim.px, sim.py + 1.2, sim.pz, vfxAtlas.starGlint, 12, 3.2, 0.8, 4.6, 5.8);
+            showBanner(`🔮 星象占卜结果：${f.label}（+${f.coins}G · 斗志 ${f.boostSec}s）`, 2800);
+          } else {
+            sound.play('cursor');
+          }
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: tp.id,
+            speakerName: shortSpeaker,
+            emote: 'sparkle',
+            text: onCooldown ? '今日星象已然显现，顺应吉运稳步前行便好～' : f.text,
+            wx: tp.x,
+            wy: bubbleY,
+            wz: tp.z,
+            isPlayerDialog: true,
+          });
+          return;
+        }
+
+        if (chosen.id === 'svc_vip_sponsor') {
+          if (onCooldown) {
+            sound.play('cursor');
+            pushWorldSpeechBubble(bubblesList, {
+              speakerId: tp.id,
+              speakerName: shortSpeaker,
+              emote: 'happy',
+              text: '赞助金已经拨付给你啦，拿去友好百货置办些体面的高级球吧！',
+              wx: tp.x,
+              wy: bubbleY,
+              wz: tp.z,
+              isPlayerDialog: true,
+            });
+            return;
+          }
+          setCd(180);
+          sim.coins += 65;
+          sound.play('coin');
+          spawnPixelParticles(sim.px, sim.py + 1.2, sim.pz, vfxAtlas.starGlint, 14, 3.4, 0.8, 4.8, 6.0);
+          showBanner(`💰 获得「${shortSpeaker}」慷慨旅行赞助：+65 金币！`, 2600);
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: tp.id,
+            speakerName: shortSpeaker,
+            emote: 'sparkle',
+            text: '欣赏你的胆识与风采！这 +65 金币旅行赞助请收下，期待你成为下一位冠军！',
+            wx: tp.x,
+            wy: bubbleY,
+            wz: tp.z,
+            isPlayerDialog: true,
+          });
+          return;
+        }
+
+        if (chosen.id === 'svc_street_photo') {
+          sound.play('confirm');
+          spawnPixelParticles(sim.px, sim.py + 1.3, sim.pz, vfxAtlas.starGlint, 16, 3.8, 0.65, 5.0, 6.4);
+          if (!onCooldown) {
+            setCd(60);
+            sim.coins += 28;
+            showBanner(`📸 与「${shortSpeaker}」完成街头特写拍摄：获赠答谢金 +28 金币！`, 2500);
+          }
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: tp.id,
+            speakerName: shortSpeaker,
+            emote: 'sparkle',
+            text: pickRandomFacilityLine(SPECIAL_SERVICE_PHOTOS),
+            wx: tp.x,
+            wy: bubbleY,
+            wz: tp.z,
+            isPlayerDialog: true,
+          });
+          return;
+        }
+
+        if (chosen.id === 'svc_union_checkin') {
+          const visitedCount = metaRef?.current?.worldTour?.visitedCities?.length ?? 1;
+          if (!onCooldown) {
+            setCd(120);
+            const bonus = 25 + Math.min(60, visitedCount * 8);
+            sim.coins += bonus;
+            sim.xp += 30;
+            sound.play('levelup');
+            spawnPixelParticles(sim.px, sim.py + 1.2, sim.pz, vfxAtlas.starGlint, 14, 3.4, 0.8, 4.8, 6.0);
+            showBanner(`🌐 联机沙龙打卡成功（已访 ${visitedCount} 城）：+${bonus}G、+30 EXP！`, 2800);
+            pushWorldSpeechBubble(bubblesList, {
+              speakerId: tp.id,
+              speakerName: shortSpeaker,
+              emote: 'sparkle',
+              text: `联机打卡认证通过！你已造访 ${visitedCount} 座名城，送上巡礼鼓励金 +${bonus}G 与 +30 EXP！`,
+              wx: tp.x,
+              wy: bubbleY,
+              wz: tp.z,
+              isPlayerDialog: true,
+            });
+          } else {
+            sound.play('cursor');
+            pushWorldSpeechBubble(bubblesList, {
+              speakerId: tp.id,
+              speakerName: shortSpeaker,
+              emote: 'happy',
+              text: `当前巡礼档案已同步（累计 ${visitedCount} 城）！坐高铁解锁新城市再来打卡吧～`,
+              wx: tp.x,
+              wy: bubbleY,
+              wz: tp.z,
+              isPlayerDialog: true,
+            });
+          }
+          return;
+        }
       }
       if (chosen.id === 'battle' && tp.npcProfile) {
         sound.play('confirm');

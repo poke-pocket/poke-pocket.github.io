@@ -2,9 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  ARCHETYPE_SPECIAL_SERVICE,
   FACILITY_ACTION_LINES,
   FACILITY_CHAT_LINES,
+  NPC_SPECIAL_SERVICE_META,
+  SPECIAL_SERVICE_COACH_TIPS,
+  SPECIAL_SERVICE_FORTUNES,
+  SPECIAL_SERVICE_PHOTOS,
+  SPECIAL_SERVICE_SNACKS,
   STREET_CITIZEN_ARCHETYPES,
+  buildArchetypeProfileById,
   buildStreetCitizenProfile,
   pickIndoorWelcomeGreeting,
   pickNpcAskDirectionLine,
@@ -13,9 +20,12 @@ import {
   pickSoloMusing,
   pickStreetPairBanter,
 } from './npcDialogues3D';
-import { splitSpeechIntoBubblePages } from '../components/arena3d/ArenaTownSocialAndBusOverlay';
+import {
+  buildInteractActionsForTarget,
+  splitSpeechIntoBubblePages,
+} from '../components/arena3d/ArenaTownSocialAndBusOverlay';
 
-describe('rich role-based NPC dialogue engine & non-fragmented speech bubbles', () => {
+describe('rich role-based NPC dialogue engine, 77-character full roster & role services', () => {
   it('keeps normal single and two-sentence speech lines on 1 single page without unnecessary pagination', () => {
     const typicalLines = [
       '嘿！我刚给搭档喂了新鲜树果，要不要在宽敞的大街上来一场切磋？',
@@ -41,16 +51,37 @@ describe('rich role-based NPC dialogue engine & non-fragmented speech bubbles', 
     expect(splitSpeechIntoBubblePages('第一段话！\n第二段话！')).toEqual(['第一段话！', '第二段话！']);
   });
 
-  it('provides 16 distinct citizen archetypes with rich unique lines that fit single bubble pages', () => {
+  it('covers 100% of all 77 non-player GBA FireRed pixel-art sprites on disk with crisp single-page lines', () => {
     const publicDir = path.resolve(process.cwd(), 'public');
-    expect(STREET_CITIZEN_ARCHETYPES.length).toBe(16);
+    const peopleDir = path.join(publicDir, 'sprites', 'people');
+    const diskSprites = fs
+      .readdirSync(peopleDir)
+      .filter((f) => f.endsWith('.png') && f !== 'red_normal.png')
+      .sort();
+
+    expect(diskSprites.length).toBe(77);
+    expect(STREET_CITIZEN_ARCHETYPES.length).toBe(77);
 
     const seenIds = new Set<string>();
+    const coveredFiles = new Set<string>();
     const seenSoloLines = new Set<string>();
+
     for (const arch of STREET_CITIZEN_ARCHETYPES) {
       expect(seenIds.has(arch.archetypeId)).toBe(false);
       seenIds.add(arch.archetypeId);
-      expect(fs.existsSync(path.join(publicDir, arch.sprite.slice(1)))).toBe(true);
+      const absPng = path.join(publicDir, arch.sprite.slice(1));
+      expect(fs.existsSync(absPng)).toBe(true);
+
+      // Verify every PNG has valid 16px-multiple width and 16px or 32px frame height
+      const hdr = fs.readFileSync(absPng).subarray(16, 24);
+      const width = hdr.readUInt32BE(0);
+      const height = hdr.readUInt32BE(4);
+      expect(height === 16 || height === 32).toBe(true);
+      expect(width % 16).toBe(0);
+      expect(width).toBeGreaterThanOrEqual(48);
+      expect(width).toBeLessThanOrEqual(160);
+
+      coveredFiles.add(path.basename(arch.sprite));
       expect(arch.greetings.length).toBeGreaterThanOrEqual(3);
       expect(arch.chatLines.length).toBeGreaterThanOrEqual(6);
       expect(arch.battleLines.length).toBeGreaterThanOrEqual(3);
@@ -66,8 +97,56 @@ describe('rich role-based NPC dialogue engine & non-fragmented speech bubbles', 
         seenSoloLines.add(m.text);
       }
     }
-    // High diversity across all citizen personas
-    expect(seenSoloLines.size).toBeGreaterThanOrEqual(90);
+
+    // Every single non-Red PNG on disk must have a dedicated configured archetype!
+    for (const file of diskSprites) {
+      expect(coveredFiles.has(file)).toBe(true);
+    }
+    expect(seenSoloLines.size).toBeGreaterThanOrEqual(400);
+  });
+
+  it('wires all 10 role-specific special services with valid icons, action menus, and single-page responses', () => {
+    const publicDir = path.resolve(process.cwd(), 'public');
+    const allServiceIds = Object.keys(NPC_SPECIAL_SERVICE_META) as (keyof typeof NPC_SPECIAL_SERVICE_META)[];
+    expect(allServiceIds.length).toBe(10);
+
+    const assignedServices = new Set(Object.values(ARCHETYPE_SPECIAL_SERVICE));
+    for (const svcId of allServiceIds) {
+      expect(assignedServices.has(svcId)).toBe(true);
+      const meta = NPC_SPECIAL_SERVICE_META[svcId];
+      expect(meta.actionId.startsWith('svc_')).toBe(true);
+      expect(fs.existsSync(path.join(publicDir, meta.icon.slice(1)))).toBe(true);
+    }
+
+    // Verify a courier NPC exposes mystery_delivery right at the top of its action menu!
+    const courierProf = buildArchetypeProfileById('shanghai', '上海', 'mg_deliveryman', 'test_c');
+    expect(courierProf.specialService).toBe('mystery_delivery');
+    const menu = buildInteractActionsForTarget(
+      {
+        id: courierProf.id,
+        townName: '上海',
+        kind: 'npc_chat',
+        label: courierProf.name,
+        hint: '',
+        npcProfile: courierProf,
+        x: 0,
+        z: 0,
+        radius: 3,
+      },
+      null,
+    );
+    expect(menu.actions[0].id).toBe('svc_mystery_delivery');
+    expect(menu.actions.some((a) => a.id === 'chat')).toBe(true);
+    expect(menu.actions.some((a) => a.id === 'battle')).toBe(true);
+
+    for (const line of [
+      ...SPECIAL_SERVICE_COACH_TIPS,
+      ...SPECIAL_SERVICE_FORTUNES.map((f) => f.text),
+      ...SPECIAL_SERVICE_SNACKS,
+      ...SPECIAL_SERVICE_PHOTOS,
+    ]) {
+      expect(splitSpeechIntoBubblePages(line, 64).length).toBe(1);
+    }
   });
 
   it('delivers distinct role-matched solo musings, pair banter, battle cries, direction intros, and indoor lines', () => {

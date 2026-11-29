@@ -1,6 +1,8 @@
 import type { SpeciesId } from '../types/pet';
 import type { WeatherKind } from '../utils/weatherSystem';
-import type { NpcSocialProfile } from '../world3d/townTypes';
+import type { NpcSocialProfile, NpcSpecialServiceId } from '../world3d/townTypes';
+import { EXTRA_STREET_CITIZEN_ARCHETYPES } from './npcExtraArchetypes3D';
+import { SPECIAL_ROSTER_ARCHETYPES } from './npcSpecialRoster3D';
 
 export type DialogueEmote = 'happy' | 'music' | 'exclaim' | 'question' | 'sparkle' | 'heart';
 
@@ -32,7 +34,7 @@ export interface DialogueWorldContext {
  * 16 distinct GBA pixel-art street citizen archetypes with unique voices, jobs, partner Pokémon,
  * greetings, chat lines, battle cries, direction intros, and ambient street musings!
  */
-export const STREET_CITIZEN_ARCHETYPES: readonly StreetCitizenArchetype[] = [
+const BASE_STREET_CITIZEN_ARCHETYPES: readonly StreetCitizenArchetype[] = [
   {
     archetypeId: 'youngster',
     sprite: '/sprites/people/youngster.png',
@@ -643,9 +645,112 @@ export const STREET_CITIZEN_ARCHETYPES: readonly StreetCitizenArchetype[] = [
   },
 ];
 
+/**
+ * Unified 77-character roster covering 100% of all non-player authentic GBA FireRed pixel-art people sprites!
+ */
+export const STREET_CITIZEN_ARCHETYPES: readonly StreetCitizenArchetype[] = [
+  ...BASE_STREET_CITIZEN_ARCHETYPES,
+  ...EXTRA_STREET_CITIZEN_ARCHETYPES,
+  ...SPECIAL_ROSTER_ARCHETYPES,
+];
+
 const ARCHETYPE_BY_ID = new Map<string, StreetCitizenArchetype>(
   STREET_CITIZEN_ARCHETYPES.map((a) => [a.archetypeId, a]),
 );
+
+/**
+ * Role-specific interactive features assigned across our 77 pixel-art characters so meeting different
+ * citizens, Gym Leaders, Elite Four, researchers, couriers & receptionists unlocks real gameplay services!
+ */
+export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialServiceId>> = {
+  // 1. 街角暖心疗愈 (free HP + heal charge)
+  nurse: 'field_heal',
+  mr_fuji: 'field_heal',
+  erika: 'field_heal',
+  old_woman: 'field_heal',
+  mom: 'field_heal',
+  daisy: 'field_heal',
+  // 2. 博士/工程师生态与阵容鉴定 (team & live weather report + research XP/coins)
+  prof_oak: 'team_analyze',
+  scientist: 'team_analyze',
+  bill: 'team_analyze',
+  celio: 'team_analyze',
+  blaine: 'team_analyze',
+  // 3. 道馆/四天王/教学电视实战秘籍特训 (pro tip + 25s battle boost!)
+  teachy_tv_host: 'tactics_coach',
+  gym_guy: 'tactics_coach',
+  trainer_tower_dude: 'tactics_coach',
+  black_belt: 'tactics_coach',
+  crush_girl: 'tactics_coach',
+  cooltrainer_m: 'tactics_coach',
+  cooltrainer_f: 'tactics_coach',
+  misty: 'tactics_coach',
+  lt_surge: 'tactics_coach',
+  koga: 'tactics_coach',
+  lorelei: 'tactics_coach',
+  bruno: 'tactics_coach',
+  blue: 'tactics_coach',
+  lance: 'tactics_coach',
+  swimmer_f_land: 'tactics_coach',
+  swimmer_m_land: 'tactics_coach',
+  // 4. 联盟极速闪送神秘包裹 (surprise delivery reward!)
+  mg_deliveryman: 'mystery_delivery',
+  // 5. 街头秘制树果小吃品鉴 (HP restore + 18s boost!)
+  fat_man: 'street_snack',
+  chef: 'street_snack',
+  brock: 'street_snack',
+  picnicker: 'street_snack',
+  woman_2: 'street_snack',
+  clerk: 'street_snack',
+  tuber_m_land: 'street_snack',
+  // 6. 星象/超能力今日好运占卜 (fortune + blessing coins/boost!)
+  channeler: 'star_fortune',
+  sabrina: 'star_fortune',
+  agatha: 'star_fortune',
+  // 7. 豪门零花钱 / 商界巡礼赞助 (generous travel coins!)
+  rich_boy: 'vip_sponsor',
+  giovanni: 'vip_sponsor',
+  gentleman: 'vip_sponsor',
+  old_man_2: 'vip_sponsor',
+  // 8. 搭档街头摄影特写 (shutter VFX + compliment + tip!)
+  cameraman: 'street_photo',
+  beauty: 'street_photo',
+  woman_3: 'street_photo',
+  green_normal: 'street_photo',
+  unused_man: 'street_photo',
+  unused_woman: 'street_photo',
+  // 9. 联机沙龙 / 巡礼图鉴打卡 (city & squad milestone reward!)
+  cable_club_receptionist: 'union_checkin',
+  union_room_receptionist: 'union_checkin',
+  gba_kid: 'union_checkin',
+  poke_maniac: 'union_checkin',
+  // 10. 跨城高铁 / 航线贵宾导览 (opens World Tour HSR/Flight map!)
+  captain: 'transit_guide',
+  sailor: 'transit_guide',
+  unused_male_receptionist: 'transit_guide',
+  policeman: 'transit_guide',
+};
+
+export const NPC_SPECIAL_SERVICE_META: Record<
+  NpcSpecialServiceId,
+  { actionId: string; label: string; icon: string }
+> = {
+  field_heal: { actionId: 'svc_field_heal', label: '免费暖心疗愈补血', icon: '/sprites/items/potion.png' },
+  team_analyze: { actionId: 'svc_team_analyze', label: '鉴定队伍与天气生态', icon: '/sprites/items/exp-share.png' },
+  tactics_coach: { actionId: 'svc_tactics_coach', label: '听取实战秘籍特训', icon: '/sprites/items/vs-seeker.png' },
+  mystery_delivery: { actionId: 'svc_mystery_delivery', label: '签收联盟神秘快递', icon: '/sprites/items/luxury-ball.png' },
+  street_snack: { actionId: 'svc_street_snack', label: '品尝街头秘制小吃', icon: '/sprites/items/sitrus-berry.png' },
+  star_fortune: { actionId: 'svc_star_fortune', label: '抽取今日星象占卜', icon: '/sprites/items/bright-powder.png' },
+  vip_sponsor: { actionId: 'svc_vip_sponsor', label: '领取巡礼旅行赞助', icon: '/sprites/items/amulet-coin.png' },
+  street_photo: { actionId: 'svc_street_photo', label: '和搭档拍张街拍特写', icon: '/sprites/items/soothe-bell.png' },
+  union_checkin: { actionId: 'svc_union_checkin', label: '联机沙龙巡礼打卡', icon: '/sprites/items/poke-ball.png' },
+  transit_guide: { actionId: 'svc_transit_guide', label: '打开跨城高铁航线图', icon: '/sprites/items/town-map.png' },
+};
+
+export function getArchetypeSpecialService(archetypeId?: string): NpcSpecialServiceId | undefined {
+  if (!archetypeId) return undefined;
+  return ARCHETYPE_SPECIAL_SERVICE[archetypeId];
+}
 
 export function resolveArchetypeIdFromSprite(spriteUrl?: string): string {
   if (!spriteUrl) return 'youngster';
@@ -654,14 +759,14 @@ export function resolveArchetypeIdFromSprite(spriteUrl?: string): string {
   return 'youngster';
 }
 
-export function buildStreetCitizenProfile(
+export function buildArchetypeProfileById(
   townId: string,
   townName: string,
-  index: number,
-  styleIdx: number,
+  archetypeId: string,
   keySuffix: string,
+  greetingIdx = 0,
 ): NpcSocialProfile {
-  const tpl = STREET_CITIZEN_ARCHETYPES[(index + styleIdx) % STREET_CITIZEN_ARCHETYPES.length];
+  const tpl = ARCHETYPE_BY_ID.get(archetypeId) ?? STREET_CITIZEN_ARCHETYPES[0];
   const replaceTown = (s: string) => s.replace(/\{town\}/g, townName);
   const greetings = tpl.greetings.map(replaceTown);
   const chatLines = tpl.chatLines.map(replaceTown);
@@ -674,15 +779,54 @@ export function buildStreetCitizenProfile(
     name: tpl.name,
     role: tpl.role,
     sprite: tpl.sprite,
-    greeting: greetings[index % greetings.length],
+    greeting: greetings[greetingIdx % greetings.length],
     greetings,
     chatLines,
     battleLines: tpl.battleLines,
     askIntros: tpl.askIntros,
+    specialService: getArchetypeSpecialService(tpl.archetypeId),
     battleSpecies: tpl.species,
     canBattle: true,
   };
 }
+
+export function buildStreetCitizenProfile(
+  townId: string,
+  townName: string,
+  index: number,
+  styleIdx: number,
+  keySuffix: string,
+): NpcSocialProfile {
+  const tpl = STREET_CITIZEN_ARCHETYPES[(index + styleIdx * 7) % STREET_CITIZEN_ARCHETYPES.length];
+  return buildArchetypeProfileById(townId, townName, tpl.archetypeId, keySuffix, index);
+}
+
+export const SPECIAL_SERVICE_COACH_TIPS: readonly string[] = [
+  '实战秘籍：野外把强敌打至晕眩再切高阶球种投掷，收服成功率会大幅跃升！全队斗志已强化 25 秒！',
+  '实战秘籍：携带水系伙伴走进河流海湾能自动冲浪，高速绕过地形直击稀缺资源！斗志已强化 25 秒！',
+  '实战秘籍：实时雨天强化水系、雷暴强化电系、晴天强化火系，按天气切队事半功倍！斗志强化 25 秒！',
+  '实战秘籍：被精英群包围时斜向绕圈拉扯并轮换技能冷却，无伤清场超轻松！全队斗志强化 25 秒！',
+  '实战秘籍：按 M 键随时查看地形与地标，吃拉面或住酒店套房可叠加长效斗志增益！全队斗志强化 25 秒！',
+];
+
+export const SPECIAL_SERVICE_FORTUNES: readonly { label: string; text: string; coins: number; boostSec: number }[] = [
+  { label: '✨ 闪光大吉', text: '星盘绽放金色微光——今日【闪光大吉】！宜去城外寻觅稀有伙伴，赠你幸运星币 +45G！', coins: 45, boostSec: 20 },
+  { label: '🌟 巡礼上吉', text: '月华柔和环绕——今日【巡礼上吉】！乘高铁远行或街头切磋皆顺风顺水，赐福 30 秒斗志！', coins: 30, boostSec: 30 },
+  { label: '💫 羁绊大吉', text: '心灵共鸣清晰明亮——今日【羁绊大吉】！你与搭档默契倍增，愿这份幸运金币 +40G 伴你前行！', coins: 40, boostSec: 18 },
+  { label: '🍀 商运中吉', text: '和风送来财气——今日【商运中吉】！去友好百货置办精灵球准能收获惊喜，赠你 +35G！', coins: 35, boostSec: 15 },
+];
+
+export const SPECIAL_SERVICE_SNACKS: readonly string[] = [
+  '尝尝刚烤好的焦糖橙橙果派！香气四溢，恢复 35% 体力并附带 18 秒斗志加成！',
+  '来一份热乎乎的秘制树果饭团！吃饱喝足体力恢复 35%，全队斗志飙升 18 秒！',
+  '送你一颗冰镇特选甜树果！清爽解渴立刻回血 35%，精神焕发 18 秒！',
+];
+
+export const SPECIAL_SERVICE_PHOTOS: readonly string[] = [
+  '咔嚓！闪光灯定格完美瞬间——你和宝可梦同框太帅啦，送上街拍模特答谢金 +28G！',
+  '咔嚓！这构图和像素光影直接封神，拿去登城市画报封面都没问题！小小心意 +28G！',
+  '咔嚓！抓拍到搭档超神气的表情啦！谢谢配合街拍采风，请收下 +28G 答谢礼！',
+];
 
 // ==================== ANTI-REPEAT RING BUFFER ====================
 const RECENT_DIALOGUE_TEXTS: string[] = [];
@@ -860,6 +1004,110 @@ const ROLE_PAIR_BANTER: readonly RolePairBanterRule[] = [
     lines: [
       { emote: 'sparkle', text: '老先生，新装的高杆路灯照度分布均匀多了吧？' },
       { emote: 'happy', text: '确实亮堂许多，夜里散步连脚下石板都清清楚楚。' },
+    ],
+  },
+  {
+    aRoles: ['prof_oak'],
+    bRoles: ['agatha'],
+    lines: [
+      { emote: 'happy', text: '哎呀菊子，难得在城里偶遇，我刚写了首关于路灯的川柳！' },
+      { emote: 'exclaim', text: '哼，大木老头别光顾着写诗，多关心实战才是正经事！' },
+    ],
+  },
+  {
+    aRoles: ['prof_oak'],
+    bRoles: ['daisy', 'blue'],
+    lines: [
+      { emote: 'happy', text: '哈哈，城里街景真热闹，连宝可梦们都精神抖擞！' },
+      { emote: 'heart', text: '爷爷逛累了记得去驿站喝口热茶，别又忘了时间呀～' },
+    ],
+  },
+  {
+    aRoles: ['rs_brendan'],
+    bRoles: ['rs_may'],
+    lines: [
+      { emote: 'happy', text: '小遥！终于找着你啦，友好百货逛完没？' },
+      { emote: 'music', text: '刚挑完树果礼盒呢，走，去树果饭店吃拉面再去高铁站！' },
+    ],
+  },
+  {
+    aRoles: ['rocket_m'],
+    bRoles: ['rocket_f'],
+    lines: [
+      { emote: 'music', text: '薇拉，我刚在广场跳完一段街舞，还顺手帮奶奶拎了菜！' },
+      { emote: 'happy', text: '不错嘛阿黑！堂堂正正攒钱买辆时尚轿跑的日子指日可待！' },
+    ],
+  },
+  {
+    aRoles: ['policeman'],
+    bRoles: ['rocket_m', 'rocket_f'],
+    lines: [
+      { emote: 'question', text: '嗯？你们俩今天也在老老实实当守法好市民吧？' },
+      { emote: 'exclaim', text: '报告佐藤警官！绝对模范守法，刚才还扶老人过斑马线呢！' },
+    ],
+  },
+  {
+    aRoles: ['bill'],
+    bRoles: ['celio'],
+    lines: [
+      { emote: 'sparkle', text: '西里奥，跨城宝可梦盒子和联机沙龙的同步延迟降到最低了！' },
+      { emote: 'happy', text: '太棒了正辉！咱俩去友好百货买杯冰饮庆祝一下！' },
+    ],
+  },
+  {
+    aRoles: ['captain'],
+    bRoles: ['sailor'],
+    lines: [
+      { emote: 'happy', text: '大海！今天江风顺畅，林司机长的复兴号也准点发车啦！' },
+      { emote: 'music', text: '哟吼船长！今晚咱们师徒去树果饭店干两大碗热拉面！' },
+    ],
+  },
+  {
+    aRoles: ['black_belt', 'crush_girl'],
+    bRoles: ['bruno'],
+    lines: [
+      { emote: 'exclaim', text: '押忍！希巴天王，请收下我对您体能特训的敬意！' },
+      { emote: 'happy', text: '哈！！好骨气！保持这份热血，咱们一起再跑十圈！' },
+    ],
+  },
+  {
+    aRoles: ['brock'],
+    bRoles: ['chef', 'fat_man'],
+    lines: [
+      { emote: 'sparkle', text: '火候和橙橙果配比太讲究了，这锅高汤香气绝佳！' },
+      { emote: 'heart', text: '哇，能得到小刚培育家的肯定，今天干劲直接翻倍！' },
+    ],
+  },
+  {
+    aRoles: ['teachy_tv_host'],
+    bRoles: ['cameraman'],
+    lines: [
+      { emote: 'exclaim', text: '镜头哥，一会儿拍段复兴号进站配公交接驳的特写！' },
+      { emote: 'sparkle', text: '没问题！光影机位我都提前踩好点啦，保准出片！' },
+    ],
+  },
+  {
+    aRoles: ['little_boy', 'boy'],
+    bRoles: ['little_girl', 'tuber_f', 'tuber_m_land'],
+    lines: [
+      { emote: 'happy', text: '快看快看！刚才坐满像素乘客的大公交车开过去啦！' },
+      { emote: 'music', text: '哇～车窗里还有小哥哥小姐姐朝我们微笑呢！' },
+    ],
+  },
+  {
+    aRoles: ['old_man_1', 'old_man_2', 'mr_fuji'],
+    bRoles: ['old_woman', 'mom'],
+    lines: [
+      { emote: 'happy', text: '如今的免费环线公交和平整大街，出门遛弯太舒坦啦！' },
+      { emote: 'heart', text: '可不是嘛，晚上路灯又高又亮，街坊们都夸个不停呢～' },
+    ],
+  },
+  {
+    aRoles: ['gym_guy', 'trainer_tower_dude'],
+    bRoles: ['lance', 'blue', 'misty', 'lt_surge'],
+    lines: [
+      { emote: 'sparkle', text: '哟！连联盟王牌大人物都来这座城市微服巡游啦！' },
+      { emote: 'happy', text: '哈哈，低调点——这里的烟火气和年轻训练家很让人惊喜！' },
     ],
   },
 ];

@@ -901,20 +901,25 @@ export function buildProceduralTown3D(
     });
   });
 
-  const makeCitizenProfile = (idx: number, keySuffix: string): NpcSocialProfile =>
-    buildStreetCitizenProfile(id, townName, idx, styleIdx, keySuffix);
-  const pkCx = layout.plazaX - centerX;
-  const pkCz = layout.plazaZ - centerZ;
-  for (let wi = 0; wi < 6; wi++) {
-    const prof = makeCitizenProfile(wi, `plaza_${wi}`);
+  let citizenSeq = 0;
+  const makeCitizenProfile = (keySuffix: string): NpcSocialProfile =>
+    buildStreetCitizenProfile(id, townName, citizenSeq++, styleIdx, keySuffix);
+
+  const spawnOrbitWalker = (
+    cxLocal: number,
+    czLocal: number,
+    orbitR: number,
+    initAng: number,
+    speed: number,
+    keySuffix: string,
+  ): boolean => {
+    const wxCheck = centerX + cxLocal + Math.cos(initAng) * orbitR;
+    const wzCheck = centerZ + czLocal + Math.sin(initAng) * orbitR;
+    if (getGroundHeight(wxCheck, wzCheck) < WATER_LEVEL_3D + 0.35) return false;
+    const prof = makeCitizenProfile(keySuffix);
     const spriteUrl = prof.sprite;
-    const orbitR = 9.5 + (wi % 3) * 3.4;
-    const initAng = (wi / 6) * Math.PI * 2;
-    const wxCheck = centerX + pkCx + Math.cos(initAng) * orbitR;
-    const wzCheck = centerZ + pkCz + Math.sin(initAng) * orbitR;
-    if (getGroundHeight(wxCheck, wzCheck) < WATER_LEVEL_3D + 0.35) continue;
-    const px = pkCx + Math.cos(initAng) * orbitR;
-    const pz = pkCz + Math.sin(initAng) * orbitR;
+    const px = cxLocal + Math.cos(initAng) * orbitR;
+    const pz = czLocal + Math.sin(initAng) * orbitR;
     const py = localGroundY(centerX + px, centerZ + pz) + 0.16;
     const citizenMesh = createNpcBillboard(spriteUrl, px, py, pz, 2.45);
     const cShadow = createDynamicSpriteShadowMesh(citizenMesh.material as THREE.MeshBasicMaterial);
@@ -927,24 +932,61 @@ export function buildProceduralTown3D(
       shadow: cShadow,
       walkFrames: getNpcWalkSpriteFrames(spriteUrl),
       mode: 'plaza_orbit',
-      cx: pkCx,
-      cz: pkCz,
+      cx: cxLocal,
+      cz: czLocal,
       radius: orbitR,
       angle: initAng,
-      speed: (wi % 2 === 0 ? 1 : -1) * (0.18 + (wi % 3) * 0.05),
-      phase: wi * 1.3,
+      speed,
+      phase: citizenSeq * 1.13,
       baseY: py,
       worldX: centerX + px,
       worldZ: centerZ + pz,
     });
+    return true;
+  };
+
+  // 1. Central Plaza strolling citizens (10 diverse characters around the civic fountain plaza!)
+  const pkCx = layout.plazaX - centerX;
+  const pkCz = layout.plazaZ - centerZ;
+  for (let wi = 0; wi < 10; wi++) {
+    const orbitR = 8.4 + (wi % 4) * 3.1;
+    const initAng = (wi / 10) * Math.PI * 2;
+    const speed = (wi % 2 === 0 ? 1 : -1) * (0.16 + (wi % 3) * 0.045);
+    spawnOrbitWalker(pkCx, pkCz, orbitR, initAng, speed, `plaza_${wi}`);
   }
 
+  // 2. Secondary Parks strollers (2 visitors in each green park across the city!)
+  layout.parks.slice(0, 6).forEach((pk, pi) => {
+    const lx = pk.x - centerX;
+    const lz = pk.z - centerZ;
+    const maxR = Math.max(3.6, Math.min(pk.w, pk.d) * 0.28);
+    for (let k = 0; k < 2; k++) {
+      const r = Math.min(maxR, 3.6 + k * 2.2);
+      const ang = (pi * 1.1 + k * Math.PI) % (Math.PI * 2);
+      const spd = (k % 2 === 0 ? 1 : -1) * (0.20 + (pi % 3) * 0.04);
+      spawnOrbitWalker(lx, lz, r, ang, spd, `park_${pi}_${k}`);
+    }
+  });
+
+  // 3. Bus Stop waiting commuters & HSR Station forecourt travelers!
+  layout.busStops.slice(0, 6).forEach((bs, bi) => {
+    const lx = bs.shelterX - centerX + Math.cos(bs.rotY) * 2.2;
+    const lz = bs.shelterZ - centerZ - Math.sin(bs.rotY) * 2.2;
+    spawnOrbitWalker(lx, lz, 1.35, bi * 1.4, (bi % 2 === 0 ? 1 : -1) * 0.14, `buswait_${bi}`);
+  });
+  for (let hi = 0; hi < 4; hi++) {
+    const hLx = layout.stationX - centerX + (hi - 1.5) * 3.8;
+    const hLz = layout.stationZ - centerZ + 8.5 + (hi % 2) * 2.4;
+    spawnOrbitWalker(hLx, hLz, 2.2, hi * 1.5, (hi % 2 === 0 ? 1 : -1) * 0.18, `hsr_${hi}`);
+  }
+
+  // 4. Bustling Sidewalk Pedestrians (up to 52 commuters, populating BOTH sides of wide avenues!)
   const patrolStreets = layout.streets
     .filter(
       (st) =>
         !st.isBridge &&
         st.kind !== 'alley' &&
-        Math.hypot((st.x1 + st.x2) * 0.5 - centerX, (st.z1 + st.z2) * 0.5 - centerZ) < 340 &&
+        Math.hypot((st.x1 + st.x2) * 0.5 - centerX, (st.z1 + st.z2) * 0.5 - centerZ) < 380 &&
         Math.hypot(st.x2 - st.x1, st.z2 - st.z1) >= 24,
     )
     .sort(
@@ -953,7 +995,7 @@ export function buildProceduralTown3D(
         Math.hypot((b.x1 + b.x2) * 0.5 - centerX, (b.z1 + b.z2) * 0.5 - centerZ),
     );
   let sidewalkCount = 0;
-  for (let si = 0; si < patrolStreets.length && sidewalkCount < 32; si++) {
+  for (let si = 0; si < patrolStreets.length && sidewalkCount < 52; si++) {
     const st = patrolStreets[si];
     const sdx = st.x2 - st.x1;
     const sdz = st.z2 - st.z1;
@@ -962,58 +1004,61 @@ export function buildProceduralTown3D(
     const uz = sdz / slen;
     const nx = -uz;
     const nz = ux;
-    const sideSign = si % 2 === 0 ? 1 : -1;
-    const swOff = st.width * 0.43 * sideSign;
-    const trim = Math.min(8, slen * 0.2);
-    const wx1 = st.x1 + ux * trim + nx * swOff;
-    const wz1 = st.z1 + uz * trim + nz * swOff;
-    const wx2 = st.x2 - ux * trim + nx * swOff;
-    const wz2 = st.z2 - uz * trim + nz * swOff;
-    if (
-      getGroundHeight(wx1, wz1) < WATER_LEVEL_3D + 0.4 ||
-      getGroundHeight(wx2, wz2) < WATER_LEVEL_3D + 0.4 ||
-      getGroundHeight((wx1 + wx2) * 0.5, (wz1 + wz2) * 0.5) < WATER_LEVEL_3D + 0.4
-    ) {
-      continue;
+    const sides: (1 | -1)[] = st.width >= 12 && slen >= 44 ? [1, -1] : [si % 2 === 0 ? 1 : -1];
+    for (const sideSign of sides) {
+      if (sidewalkCount >= 52) break;
+      const swOff = st.width * 0.43 * sideSign;
+      const trim = Math.min(8, slen * 0.2);
+      const wx1 = st.x1 + ux * trim + nx * swOff;
+      const wz1 = st.z1 + uz * trim + nz * swOff;
+      const wx2 = st.x2 - ux * trim + nx * swOff;
+      const wz2 = st.z2 - uz * trim + nz * swOff;
+      if (
+        getGroundHeight(wx1, wz1) < WATER_LEVEL_3D + 0.4 ||
+        getGroundHeight(wx2, wz2) < WATER_LEVEL_3D + 0.4 ||
+        getGroundHeight((wx1 + wx2) * 0.5, (wz1 + wz2) * 0.5) < WATER_LEVEL_3D + 0.4
+      ) {
+        continue;
+      }
+      const prof = makeCitizenProfile(`sw_${sidewalkCount}`);
+      const spriteUrl = prof.sprite;
+      const lx1 = wx1 - centerX;
+      const lz1 = wz1 - centerZ;
+      const lx2 = wx2 - centerX;
+      const lz2 = wz2 - centerZ;
+      const initAng = (sidewalkCount * 0.77 + (sideSign < 0 ? 2.1 : 0)) % (Math.PI * 2);
+      const t0 = 0.5 + 0.5 * Math.sin(initAng);
+      const px = lx1 + (lx2 - lx1) * t0;
+      const pz = lz1 + (lz2 - lz1) * t0;
+      const py = localGroundY(centerX + px, centerZ + pz) + 0.16;
+      const citizenMesh = createNpcBillboard(spriteUrl, px, py, pz, 2.45);
+      const cShadow = createDynamicSpriteShadowMesh(citizenMesh.material as THREE.MeshBasicMaterial);
+      cShadow.position.set(px, py + 0.055, pz);
+      group.add(citizenMesh, cShadow);
+      const segSpan = Math.max(16, Math.hypot(lx2 - lx1, lz2 - lz1));
+      walkers.push({
+        id: prof.id,
+        npcProfile: prof,
+        mesh: citizenMesh,
+        shadow: cShadow,
+        walkFrames: getNpcWalkSpriteFrames(spriteUrl),
+        mode: 'sidewalk_patrol',
+        cx: (lx1 + lx2) * 0.5,
+        cz: (lz1 + lz2) * 0.5,
+        x1: lx1,
+        z1: lz1,
+        x2: lx2,
+        z2: lz2,
+        radius: segSpan * 0.5,
+        angle: initAng,
+        speed: (sidewalkCount % 2 === 0 ? 1 : -1) * (3.1 / (segSpan * 0.5)),
+        phase: sidewalkCount * 0.9,
+        baseY: py,
+        worldX: centerX + px,
+        worldZ: centerZ + pz,
+      });
+      sidewalkCount += 1;
     }
-    const prof = makeCitizenProfile(sidewalkCount + 3, `sw_${sidewalkCount}`);
-    const spriteUrl = prof.sprite;
-    const lx1 = wx1 - centerX;
-    const lz1 = wz1 - centerZ;
-    const lx2 = wx2 - centerX;
-    const lz2 = wz2 - centerZ;
-    const initAng = (sidewalkCount * 0.77) % (Math.PI * 2);
-    const t0 = 0.5 + 0.5 * Math.sin(initAng);
-    const px = lx1 + (lx2 - lx1) * t0;
-    const pz = lz1 + (lz2 - lz1) * t0;
-    const py = localGroundY(centerX + px, centerZ + pz) + 0.16;
-    const citizenMesh = createNpcBillboard(spriteUrl, px, py, pz, 2.45);
-    const cShadow = createDynamicSpriteShadowMesh(citizenMesh.material as THREE.MeshBasicMaterial);
-    cShadow.position.set(px, py + 0.055, pz);
-    group.add(citizenMesh, cShadow);
-    const segSpan = Math.max(16, Math.hypot(lx2 - lx1, lz2 - lz1));
-    walkers.push({
-      id: prof.id,
-      npcProfile: prof,
-      mesh: citizenMesh,
-      shadow: cShadow,
-      walkFrames: getNpcWalkSpriteFrames(spriteUrl),
-      mode: 'sidewalk_patrol',
-      cx: (lx1 + lx2) * 0.5,
-      cz: (lz1 + lz2) * 0.5,
-      x1: lx1,
-      z1: lz1,
-      x2: lx2,
-      z2: lz2,
-      radius: segSpan * 0.5,
-      angle: initAng,
-      speed: (sidewalkCount % 2 === 0 ? 1 : -1) * (3.1 / (segSpan * 0.5)),
-      phase: sidewalkCount * 0.9,
-      baseY: py,
-      worldX: centerX + px,
-      worldZ: centerZ + pz,
-    });
-    sidewalkCount += 1;
   }
 
   // Sidewalk Pure MagicaVoxel Vending Machines, `.vox` Postboxes & `.vox` Newsboxes!
