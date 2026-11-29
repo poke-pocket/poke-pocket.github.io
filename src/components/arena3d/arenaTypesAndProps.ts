@@ -167,6 +167,12 @@ export interface Enemy3D {
   slowTimer?: number;
   poisonTimer?: number;
   poisonTick?: number;
+  paralyzeTimer?: number;
+  burnTimer?: number;
+  burnTick?: number;
+  sleepTimer?: number;
+  forcedTargetId?: string;
+  forcedTargetTimer?: number;
   hitFlash: number;
   dmg: number;
   hopPhase: number;
@@ -229,6 +235,7 @@ export interface Projectile3D {
   splashRadius?: number;
   slowsEnemy?: boolean;
   poisonsEnemy?: boolean;
+  burnsEnemy?: boolean;
   lifestealPct?: number;
   knockback?: number;
   colorHex: number;

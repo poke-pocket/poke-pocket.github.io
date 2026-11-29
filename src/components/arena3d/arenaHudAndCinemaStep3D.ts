@@ -215,11 +215,27 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
               },
               healCharges: sim.healCharges,
               boostLeft: Number(sim.boostTimer.toFixed(1)),
+              activeBuffs: [
+                ...((sim.tailwindTimer ?? 0) > 0 ? [{ label: '💨顺风', sec: Math.ceil(sim.tailwindTimer), color: '#15aabf' }] : []),
+                ...((sim.atkBuffTimer ?? 0) > 0 ? [{ label: '⚔️增攻', sec: Math.ceil(sim.atkBuffTimer), color: '#e03131' }] : []),
+                ...((sim.calmMindTimer ?? 0) > 0 ? [{ label: '🔮冥想', sec: Math.ceil(sim.calmMindTimer), color: '#ae3ec9' }] : []),
+                ...((sim.screenTimer ?? 0) > 0 ? [{ label: '🔷反射壁', sec: Math.ceil(sim.screenTimer), color: '#4c6ef5' }] : []),
+                ...((sim.regenTimer ?? 0) > 0 ? [{ label: '🌿再生', sec: Math.ceil(sim.regenTimer), color: '#2f9e44' }] : []),
+                ...((sim.helpingHandTimer ?? 0) > 0 ? [{ label: '🙌鼓舞', sec: Math.ceil(sim.helpingHandTimer), color: '#d6336c' }] : []),
+              ],
               anomalyHazard: sim.anomalyHazard ?? null,
             };
             setHud((prev: any) => {
+              const prevBuffs = prev?.activeBuffs ?? [];
+              const sameBuffs =
+                prevBuffs.length === nextHud.activeBuffs.length &&
+                prevBuffs.every(
+                  (b: any, bi: number) =>
+                    b.label === nextHud.activeBuffs[bi].label && b.sec === nextHud.activeBuffs[bi].sec,
+                );
               if (
                 prev &&
+                sameBuffs &&
                 prev.hp === nextHud.hp &&
                 prev.maxHp === nextHud.maxHp &&
                 prev.xp === nextHud.xp &&

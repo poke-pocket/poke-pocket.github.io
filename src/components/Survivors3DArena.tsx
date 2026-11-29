@@ -656,6 +656,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     actionCds: { ball: number; heal: number; boost: number; salvo: number };
     healCharges: number;
     boostLeft: number;
+    activeBuffs: { label: string; sec: number; color: string }[];
   }>({
     hp: 120,
     maxHp: 120,
@@ -679,6 +680,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     actionCds: { ball: 0, heal: 0, boost: 0, salvo: 0 },
     healCharges: 3,
     boostLeft: 0,
+    activeBuffs: [],
   });
   const [nearbyKoTarget, setNearbyKoTarget] = useState<{
     enemyId: number;
@@ -1278,6 +1280,13 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     healCharges: number;
     revivesLeft: number;
     boostTimer: number;
+    tailwindTimer: number;
+    atkBuffTimer: number;
+    calmMindTimer: number;
+    screenTimer: number;
+    regenTimer: number;
+    regenTick: number;
+    helpingHandTimer: number;
     timers: {
       spawn: number;
       trainer: number;
@@ -2774,6 +2783,13 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       healCharges: 2 + mb.extraHealCharges + Math.min(2, (save.inventory?.oran_berry ?? 0) + (save.inventory?.sitrus_berry ?? 0)),
       revivesLeft: mb.revives,
       boostTimer: 0,
+      tailwindTimer: 0,
+      atkBuffTimer: 0,
+      calmMindTimer: 0,
+      screenTimer: 0,
+      regenTimer: 0,
+      regenTick: 0.9,
+      helpingHandTimer: 0,
       timers: { spawn: 0.55, trainer: 20, safeHealCd: 0, hudSync: 0 },
       trainerWaveIdx: 0,
       trainersDefeated: 0,
@@ -2821,6 +2837,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       followerVitals: initVitals,
       healCharges: simRef.current?.healCharges ?? prev.healCharges,
       boostLeft: 0,
+      activeBuffs: [],
     }));
     syncFollowersView();
     updateWorldAround(startPx, startPz);
@@ -4038,7 +4055,11 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
                   : isShiftSprint
                     ? 22
                     : 8.2;
-          const moveSpeed = baseGearSpeed * sim.speedMult * (isDevCheatActive('superSpeed') ? 2.0 : 1.0);
+          const moveSpeed =
+            baseGearSpeed *
+            sim.speedMult *
+            (sim.tailwindTimer > 0 ? 1.35 : 1.0) *
+            (isDevCheatActive('superSpeed') ? 2.0 : 1.0);
           const nextPx = sim.px + worldMx * moveSpeed * dt;
           const nextPz = sim.pz + worldMz * moveSpeed * dt;
           const nextGroundY = getWalkableSurfaceHeight3D(nextPx, nextPz, sim.py);

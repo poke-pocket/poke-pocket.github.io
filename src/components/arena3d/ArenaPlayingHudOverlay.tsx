@@ -674,6 +674,40 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                 );
               })()}
 
+              {/* Live Active Support Buff Strip (Tailwind / Swords Dance / Calm Mind / Reflect / Regen / Helping Hand) */}
+              {hud.activeBuffs && hud.activeBuffs.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 4,
+                    marginTop: 4,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {hud.activeBuffs.map((bf: { label: string; sec: number; color: string }) => (
+                    <span
+                      key={bf.label}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 3,
+                        padding: '1px 6px',
+                        fontSize: 10,
+                        fontWeight: 900,
+                        color: '#fff',
+                        backgroundColor: bf.color,
+                        border: '1.5px solid #161420',
+                        boxShadow: '1.5px 1.5px 0 #161420',
+                        lineHeight: 1.25,
+                      }}
+                    >
+                      {bf.label} {bf.sec}s
+                    </span>
+                  ))}
+                </div>
+              )}
+
               {/* Party Dock directly beneath Hero Card: Default = Compact Poké Ball Avatar Row; Expanded = Full Party Cards */}
               {!resultModal && followersView.length > 0 && (
                 <div className={`surv-party-dock ${mobilePartyOpen ? 'is-expanded' : 'is-compact'}`}>

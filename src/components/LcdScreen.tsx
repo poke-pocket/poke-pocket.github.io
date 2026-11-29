@@ -834,7 +834,11 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                               </div>
                               <div className="eq-slot-meta">
                                 <small>
-                                  {isLockedSlot ? `🔒 Lv.${reqLv} 激活` : `招式 ${slot + 1} · 伤${estDmg}`}
+                                  {isLockedSlot
+                                    ? `🔒 Lv.${reqLv} 激活`
+                                    : sk.category === 'support' && sk.powerMult === 0
+                                      ? `招式 ${slot + 1} · 变化辅助`
+                                      : `招式 ${slot + 1} · 伤${estDmg}`}
                                 </small>
                                 <strong>{sk.name}</strong>
                               </div>
@@ -911,7 +915,9 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                             <PixelItemImg src={activeSk.sprite} size={18} />
                             <strong>{activeSk.name}</strong>
                             <span className="sk-tag" style={{ backgroundColor: activeSk.color }}>
-                              伤{activeEstDmg} · {activeSk.baseCd}s
+                              {activeSk.category === 'support' && activeSk.powerMult === 0
+                                ? `变化辅助 · ${activeSk.baseCd}s`
+                                : `伤${activeEstDmg} · ${activeSk.baseCd}s`}
                             </span>
                           </div>
                           <small>{activeSk.desc}</small>

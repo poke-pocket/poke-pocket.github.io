@@ -228,6 +228,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       splashRadius?: number;
       slowsEnemy?: boolean;
       poisonsEnemy?: boolean;
+      burnsEnemy?: boolean;
       lifestealPct?: number;
       knockback?: number;
     }) => {
@@ -236,7 +237,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const sprite = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: opts.frames[0],
-          color: opts.skillId && !opts.fromEnemy && (opts.skillId === 'hydro_pump' || opts.skillId === 'flash_cannon' || opts.skillId === 'sludge_bomb' || opts.skillId === 'giga_drain' || opts.skillId === 'brave_bird' || opts.skillId === 'hyper_beam') ? opts.colorHex : 0xffffff,
+          color: opts.skillId && !opts.fromEnemy && (opts.skillId === 'hydro_pump' || opts.skillId === 'flash_cannon' || opts.skillId === 'sludge_bomb' || opts.skillId === 'giga_drain' || opts.skillId === 'brave_bird' || opts.skillId === 'hyper_beam' || opts.skillId === 'will_o_wisp') ? opts.colorHex : 0xffffff,
           transparent: true,
           opacity: 1,
           depthWrite: false,
@@ -281,6 +282,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         splashRadius: opts.splashRadius,
         slowsEnemy: opts.slowsEnemy,
         poisonsEnemy: opts.poisonsEnemy,
+        burnsEnemy: opts.burnsEnemy,
         lifestealPct: opts.lifestealPct,
         knockback: opts.knockback,
         colorHex: opts.colorHex,
@@ -470,6 +472,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       if (!sim || f.fainted || f.invuln > 0) return;
       const roleMeta = POKEMON_COMBAT_ROLES[f.role];
       const shieldBonus = (f.shieldTimer ?? 0) > 0 ? 0.28 : 0;
+      const screenBonus = (sim.screenTimer ?? 0) > 0 ? 0.35 : 0;
+      const calmBonus = (sim.calmMindTimer ?? 0) > 0 ? 0.18 : 0;
       const srcPet = f.sourcePetId ? save.pets.find((p: any) => p.id === f.sourcePetId) : undefined;
       const itemArmorBonus =
         srcPet?.accessory === 'assault_vest' || srcPet?.accessory === 'eviolite'
@@ -477,8 +481,17 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           : srcPet?.accessory === 'metal_coat' || srcPet?.accessory === 'rocky_helmet'
             ? 0.08
             : 0;
-      const totalMitigation = Math.min(0.76, roleMeta.armorReduction + shieldBonus + itemArmorBonus + metaBonusesRef.current.dmgReduction * 0.5);
-      const takenDmg = Math.max(1, Math.round(rawDmg * (1 - totalMitigation)));
+      const totalMitigation = Math.min(
+        0.82,
+        roleMeta.armorReduction +
+          shieldBonus +
+          screenBonus +
+          calmBonus +
+          itemArmorBonus +
+          metaBonusesRef.current.dmgReduction * 0.5,
+      );
+      const burnAttackerMult = attacker && (attacker.burnTimer ?? 0) > 0 ? 0.6 : 1.0;
+      const takenDmg = Math.max(1, Math.round(rawDmg * burnAttackerMult * (1 - totalMitigation)));
       // Rocky Helmet melee thorns reflect!
       if (!isProjectile && attacker && attacker.hp > 0 && srcPet?.accessory === 'rocky_helmet') {
         const reflectDmg = Math.max(4, Math.round(rawDmg * 0.45));
@@ -553,7 +566,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const tac = tacticsRef.current;
       const modeMult =
         (tac.castMode === 'charged' ? 1.32 : salvoBonus && tac.castMode === 'salvo' ? 1.2 : 1.0) *
-        (sim.boostTimer > 0 ? 1.35 : 1.0);
+        (sim.boostTimer > 0 ? 1.35 : 1.0) *
+        ((sim.atkBuffTimer ?? 0) > 0 ? 1.35 : 1.0) *
+        ((sim.calmMindTimer ?? 0) > 0 ? 1.24 : 1.0) *
+        ((sim.helpingHandTimer ?? 0) > 0 ? 1.28 : 1.0);
       const syn = getElementalSynergyBonus(SPECIES_CATALOG[f.species].element, metaRef.current);
       const wMod = getWeatherCombatBonus(
         liveWeatherRef.current.kind,
@@ -562,8 +578,17 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         liveWeatherRef.current.tempC,
       );
       const stabMult = meta.element === SPECIES_CATALOG[f.species].element ? 1.12 : 1.0;
+      const isCrit = (sim.atkBuffTimer ?? 0) > 0 && Math.random() < 0.25;
       const dmg = Math.round(
-        sim.baseAtk * sim.atkMult * syn.atkMult * wMod.atkMult * stabMult * meta.powerMult * (0.82 + f.level * 0.14) * modeMult,
+        sim.baseAtk *
+          sim.atkMult *
+          syn.atkMult *
+          wMod.atkMult *
+          stabMult *
+          meta.powerMult *
+          (0.82 + f.level * 0.14) *
+          modeMult *
+          (isCrit ? 1.48 : 1.0),
       );
       const targets = pickTargetForFollower(
         f,
@@ -719,6 +744,308 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             }
           }
         }
+        return;
+      }
+
+      // === 12 Iconic Pokémon Status / Buff / Debuff / Field Support Skills ===
+      if (skillId === 'thunder_wave') {
+        const nearbyEnemies = sim.enemies
+          .filter((en) => en.hp > 0 && Math.hypot(en.x - f.x, en.z - f.z) < 8.4)
+          .sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z))
+          .slice(0, 6);
+        if (nearbyEnemies.length === 0) return;
+        f.casts += 1;
+        f.castAnim = 0.26;
+        spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.electricRingDecal, 8.2, 0.44);
+        spawnGlowFlash(f.x, f.y, f.z, 0xffe066, 4.8, 0.34);
+        sound.play('thunder');
+        for (const en of nearbyEnemies) {
+          en.paralyzeTimer = Math.max(en.paralyzeTimer ?? 0, en.isBoss ? 2.1 : 3.6);
+          en.shootCd = Math.max(en.shootCd, 0) + (en.isBoss ? 0.6 : 1.4);
+          spawnPixelParticles(en.x, en.y + 0.8, en.z, vfxAtlas.electricSpark, 4, 3.8, 0.68, 2.8, 9.0);
+          if (prefsRef.current.showDamageNumbers) {
+            sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.0, wz: en.z, text: '⚡麻痹!', color: '#ffe066', life: 0.65 });
+          }
+        }
+        return;
+      }
+
+      if (skillId === 'tailwind') {
+        const hasThreat = sim.enemies.some((en) => en.hp > 0 && Math.hypot(en.x - sim.px, en.z - sim.pz) < 22);
+        if (!hasThreat && (sim.tailwindTimer ?? 0) > 1.0) return;
+        f.casts += 1;
+        f.castAnim = 0.28;
+        sim.tailwindTimer = Math.max(sim.tailwindTimer ?? 0, 5.5);
+        spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.waterWaveDecal, 6.2, 0.48);
+        spawnGlowFlash(sim.px, sim.py, sim.pz, 0x66d9e8, 4.4, 0.36);
+        spawnPixelParticles(sim.px, sim.py + 0.6, sim.pz, vfxAtlas.starGlint, 10, 6.0, 0.72, 4.2, 6.0);
+        for (const fl of sim.followers) {
+          if (!fl.fainted) {
+            spawnPixelParticles(fl.x, fl.y + 0.5, fl.z, vfxAtlas.starGlint, 3, 3.5, 0.52, 3.2, 5.0);
+          }
+        }
+        if (prefsRef.current.showDamageNumbers) {
+          sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.5, wz: sim.pz, text: '💨顺风 移速/攻速↑', color: '#66d9e8', life: 0.8 });
+        }
+        sound.play('confirm');
+        return;
+      }
+
+      if (skillId === 'swords_dance') {
+        const hasThreat = sim.enemies.some((en) => en.hp > 0 && Math.hypot(en.x - sim.px, en.z - sim.pz) < 22);
+        if (!hasThreat) return;
+        f.casts += 1;
+        f.castAnim = 0.3;
+        sim.atkBuffTimer = Math.max(sim.atkBuffTimer ?? 0, 5.8);
+        spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.fireBlastDecal, 4.4, 0.42);
+        spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 5.0, 0.46);
+        spawnGlowFlash(f.x, f.y, f.z, 0xff6b6b, 3.8, 0.36);
+        spawnPixelParticles(f.x, f.y + 0.7, f.z, vfxAtlas.emberPuff, 9, 5.2, 0.74, 4.5, 7.5);
+        if (prefsRef.current.showDamageNumbers) {
+          sim.dmgPops.push({ id: sim.nextId++, wx: f.x, wy: f.y + 2.4, wz: f.z, text: '⚔️剑舞 攻击+35%!', color: '#ff8787', life: 0.8 });
+        }
+        sound.play('levelup');
+        return;
+      }
+
+      if (skillId === 'calm_mind') {
+        const hasThreat = sim.enemies.some((en) => en.hp > 0 && Math.hypot(en.x - sim.px, en.z - sim.pz) < 22);
+        if (!hasThreat) return;
+        f.casts += 1;
+        f.castAnim = 0.28;
+        sim.calmMindTimer = Math.max(sim.calmMindTimer ?? 0, 6.0);
+        f.shieldTimer = Math.max(f.shieldTimer ?? 0, 3.6);
+        spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 5.8, 0.5);
+        spawnGlowFlash(sim.px, sim.py, sim.pz, 0xda77f2, 4.4, 0.4);
+        spawnPixelParticles(f.x, f.y + 0.8, f.z, vfxAtlas.starGlint, 8, 4.0, 0.68, 3.8, 5.0);
+        if (prefsRef.current.showDamageNumbers) {
+          sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.5, wz: sim.pz, text: '🔮冥想 威力/减伤↑', color: '#da77f2', life: 0.8 });
+        }
+        sound.play('happy');
+        return;
+      }
+
+      if (skillId === 'will_o_wisp') {
+        if (targets.length === 0) return;
+        f.facingLeft = targets[0].x < f.x;
+        f.casts += 1;
+        f.castAnim = 0.26;
+        const wispCount = Math.min(3, Math.max(1, targets.length));
+        for (let k = 0; k < wispCount; k++) {
+          const t = targets[k % targets.length];
+          const a = Math.atan2(t.z - f.z, t.x - f.x) + (k - (wispCount - 1) / 2) * 0.14;
+          spawnSkillProjectile3D({
+            x: f.x,
+            y: f.y + 1.1,
+            z: f.z,
+            vx: Math.cos(a) * 14.2,
+            vz: Math.sin(a) * 14.2,
+            dmg: Math.max(4, dmg),
+            radius: 0.58,
+            pierce: 2,
+            life: 1.65,
+            colorHex: 0x748ffc,
+            scale: 1.32,
+            frames: vfxAtlas.shadowStar,
+            ownerId: f.id,
+            skillId,
+            burnsEnemy: true,
+          });
+        }
+        spawnGlowFlash(f.x, f.y, f.z, 0x748ffc, 2.4, 0.26);
+        sound.play('fireball');
+        return;
+      }
+
+      if (skillId === 'synthesis') {
+        const missingHp = Math.max(0, Math.round(sim.maxHp - sim.hp));
+        const injuredFollowers = sim.followers.filter((fl) => !fl.fainted && fl.hp < fl.maxHp);
+        const hasThreat = sim.enemies.some((en) => en.hp > 0 && Math.hypot(en.x - sim.px, en.z - sim.pz) < 18);
+        if (missingHp <= 0 && injuredFollowers.length === 0 && !hasThreat) return;
+        f.casts += 1;
+        f.castAnim = 0.28;
+        const isSunnyDay =
+          (solarInfoRef.current?.sunElev ?? 0.5) > 0.08 &&
+          (liveWeatherRef.current.kind === 'clear' || liveWeatherRef.current.kind === 'cloudy');
+        const sunBonus = isSunnyDay ? 1.4 : 1.0;
+        const healAmt = Math.min(missingHp, Math.max(6, Math.round(sim.maxHp * 0.075 * sunBonus)));
+        if (healAmt > 0) sim.hp = Math.min(sim.maxHp, sim.hp + healAmt);
+        for (const fl of injuredFollowers) {
+          const fHeal = Math.max(6, Math.round(fl.maxHp * 0.14 * sunBonus));
+          fl.hp = Math.min(fl.maxHp, fl.hp + fHeal);
+          spawnPixelParticles(fl.x, fl.y + 0.5, fl.z, vfxAtlas.healPlus, 3, 2.0, 0.58, 3.6, 3.6);
+        }
+        sim.regenTimer = Math.max(sim.regenTimer ?? 0, 5.0);
+        spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.healCircleDecal, 5.8, 0.5);
+        spawnGlowFlash(sim.px, sim.py, sim.pz, 0x8ce99a, 4.6, 0.42);
+        spawnPixelParticles(sim.px, sim.py + 0.6, sim.pz, vfxAtlas.healPlus, 6, 2.4, 0.68, 4.4, 3.5);
+        if (prefsRef.current.showDamageNumbers) {
+          sim.dmgPops.push({
+            id: sim.nextId++,
+            wx: sim.px,
+            wy: sim.py + 2.6,
+            wz: sim.pz,
+            text: healAmt > 0 ? `🌿光合 +${healAmt} & 再生` : '🌿光合再生 5s',
+            color: '#69db7c',
+            life: 0.78,
+          });
+        }
+        sound.play('happy');
+        return;
+      }
+
+      if (skillId === 'aqua_ring') {
+        const missingHp = Math.max(0, Math.round(sim.maxHp - sim.hp));
+        const injuredFollowers = sim.followers.filter((fl) => !fl.fainted && fl.hp < fl.maxHp);
+        const nearbyEnemies = sim.enemies.filter((en) => en.hp > 0 && Math.hypot(en.x - sim.px, en.z - sim.pz) < 6.0);
+        if (missingHp <= 0 && injuredFollowers.length === 0 && nearbyEnemies.length === 0) return;
+        f.casts += 1;
+        f.castAnim = 0.28;
+        sim.regenTimer = Math.max(sim.regenTimer ?? 0, 6.0);
+        for (const fl of sim.followers) {
+          if (!fl.fainted) {
+            fl.shieldTimer = Math.max(fl.shieldTimer ?? 0, 3.2);
+            spawnPixelParticles(fl.x, fl.y + 0.5, fl.z, vfxAtlas.waterDrop, 3, 2.6, 0.56, 3.0, 7.0);
+          }
+        }
+        spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.waterWaveDecal, 5.6, 0.5);
+        spawnGlowFlash(sim.px, sim.py, sim.pz, 0x74c0fc, 4.4, 0.4);
+        if (prefsRef.current.showDamageNumbers) {
+          sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.5, wz: sim.pz, text: '💧水流环 护盾+再生', color: '#74c0fc', life: 0.78 });
+        }
+        for (const en of nearbyEnemies) {
+          const d = Math.hypot(en.x - sim.px, en.z - sim.pz);
+          if (!en.isBoss && d > 0.1) {
+            en.x += ((en.x - sim.px) / d) * 2.2;
+            en.z += ((en.z - sim.pz) / d) * 2.2;
+          }
+        }
+        sound.play('water');
+        return;
+      }
+
+      if (skillId === 'reflect_screen') {
+        const hasThreat = sim.enemies.some((en) => en.hp > 0 && Math.hypot(en.x - sim.px, en.z - sim.pz) < 20);
+        if (!hasThreat) return;
+        f.casts += 1;
+        f.castAnim = 0.28;
+        sim.screenTimer = Math.max(sim.screenTimer ?? 0, 6.5);
+        for (const fl of sim.followers) {
+          if (!fl.fainted) fl.shieldTimer = Math.max(fl.shieldTimer ?? 0, 4.5);
+        }
+        spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 6.4, 0.52);
+        spawnGlowFlash(sim.px, sim.py, sim.pz, 0x748ffc, 5.2, 0.44);
+        spawnPixelParticles(sim.px, sim.py + 0.8, sim.pz, vfxAtlas.starGlint, 10, 4.6, 0.72, 3.8, 5.5);
+        if (prefsRef.current.showDamageNumbers) {
+          sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.55, wz: sim.pz, text: '🔷反射壁 全队-35%伤!', color: '#91a7ff', life: 0.82 });
+        }
+        sound.play('confirm');
+        return;
+      }
+
+      if (skillId === 'sleep_powder') {
+        if (targets.length === 0) return;
+        const center = targets[0];
+        const cluster = sim.enemies.filter((en) => en.hp > 0 && Math.hypot(en.x - center.x, en.z - center.z) < 6.4);
+        if (cluster.length === 0) return;
+        f.facingLeft = center.x < f.x;
+        f.casts += 1;
+        f.castAnim = 0.28;
+        spawnGroundDecalWave(center.x, center.y, center.z, vfxAtlas.healCircleDecal, 6.4, 0.52);
+        spawnGlowFlash(center.x, center.y, center.z, 0xc0eb75, 4.8, 0.42);
+        spawnPixelParticles(center.x, center.y + 0.8, center.z, vfxAtlas.shadowWisp, 10, 4.4, 0.78, 3.2, 4.5);
+        for (const en of cluster) {
+          if (en.isBoss) {
+            en.slowTimer = Math.max(en.slowTimer ?? 0, 2.2);
+          } else {
+            en.sleepTimer = Math.max(en.sleepTimer ?? 0, 3.2);
+          }
+          if (prefsRef.current.showDamageNumbers) {
+            sim.dmgPops.push({
+              id: sim.nextId++,
+              wx: en.x,
+              wy: en.y + 2.1,
+              wz: en.z,
+              text: en.isBoss ? '💤困倦减速' : '💤沉睡!',
+              color: '#c0eb75',
+              life: 0.72,
+            });
+          }
+        }
+        sound.play('happy');
+        return;
+      }
+
+      if (skillId === 'helping_hand') {
+        const hasThreat = sim.enemies.some((en) => en.hp > 0 && Math.hypot(en.x - sim.px, en.z - sim.pz) < 22);
+        const hasFainted = sim.followers.some((fl) => fl.fainted);
+        if (!hasThreat && !hasFainted) return;
+        f.casts += 1;
+        f.castAnim = 0.28;
+        sim.helpingHandTimer = Math.max(sim.helpingHandTimer ?? 0, 4.2);
+        for (const fl of sim.followers) {
+          if (fl.id === f.id) continue;
+          if (fl.fainted) {
+            fl.reviveTimer = Math.max(0.5, fl.reviveTimer - 3.5);
+          } else {
+            fl.cds = fl.cds.map((cd) => cd * 0.5);
+            spawnPixelParticles(fl.x, fl.y + 0.7, fl.z, vfxAtlas.starGlint, 5, 3.6, 0.65, 3.8, 5.0);
+          }
+        }
+        spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.arcaneRingDecal, 5.6, 0.46);
+        spawnGlowFlash(f.x, f.y, f.z, 0xffdeeb, 4.4, 0.38);
+        if (prefsRef.current.showDamageNumbers) {
+          sim.dmgPops.push({ id: sim.nextId++, wx: f.x, wy: f.y + 2.4, wz: f.z, text: '🙌帮助 队友冷却减半!', color: '#faa2c1', life: 0.8 });
+        }
+        sound.play('happy');
+        return;
+      }
+
+      if (skillId === 'dragon_dance') {
+        const hasThreat = sim.enemies.some((en) => en.hp > 0 && Math.hypot(en.x - sim.px, en.z - sim.pz) < 22);
+        if (!hasThreat) return;
+        f.casts += 1;
+        f.castAnim = 0.3;
+        sim.atkBuffTimer = Math.max(sim.atkBuffTimer ?? 0, 5.2);
+        sim.tailwindTimer = Math.max(sim.tailwindTimer ?? 0, 4.8);
+        spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.arcaneRingDecal, 5.4, 0.48);
+        spawnGlowFlash(f.x, f.y, f.z, 0x7950f2, 4.5, 0.38);
+        spawnPixelParticles(f.x, f.y + 0.7, f.z, vfxAtlas.starGlint, 10, 5.4, 0.78, 4.4, 6.5);
+        for (const en of sim.enemies) {
+          const d = Math.hypot(en.x - f.x, en.z - f.z);
+          if (en.hp > 0 && !en.isBoss && d < 5.2 && d > 0.1) {
+            en.x += ((en.x - f.x) / d) * 2.6;
+            en.z += ((en.z - f.z) / d) * 2.6;
+          }
+        }
+        if (prefsRef.current.showDamageNumbers) {
+          sim.dmgPops.push({ id: sim.nextId++, wx: f.x, wy: f.y + 2.45, wz: f.z, text: '🐉龙之舞 攻速双升!', color: '#b197fc', life: 0.82 });
+        }
+        sound.play('levelup');
+        return;
+      }
+
+      if (skillId === 'follow_me') {
+        const nearbyEnemies = sim.enemies.filter((en) => en.hp > 0 && Math.hypot(en.x - f.x, en.z - f.z) < 12.5);
+        if (nearbyEnemies.length === 0) return;
+        f.casts += 1;
+        f.castAnim = 0.3;
+        f.shieldTimer = Math.max(f.shieldTimer ?? 0, 4.8);
+        f.invuln = Math.max(f.invuln, 1.2);
+        const selfHeal = Math.max(8, Math.round(f.maxHp * 0.16));
+        f.hp = Math.min(f.maxHp, f.hp + selfHeal);
+        spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.arcaneRingDecal, 7.6, 0.5);
+        spawnGlowFlash(f.x, f.y, f.z, 0xf06595, 5.0, 0.42);
+        spawnPixelParticles(f.x, f.y + 0.8, f.z, vfxAtlas.healPlus, 7, 3.8, 0.68, 4.0, 5.0);
+        for (const en of nearbyEnemies) {
+          en.aggroed = true;
+          en.forcedTargetId = f.id;
+          en.forcedTargetTimer = 4.5;
+        }
+        if (prefsRef.current.showDamageNumbers) {
+          sim.dmgPops.push({ id: sim.nextId++, wx: f.x, wy: f.y + 2.45, wz: f.z, text: `🎯看我嘛 嘲讽×${nearbyEnemies.length}`, color: '#faa2c1', life: 0.82 });
+        }
+        sound.play('confirm');
         return;
       }
 

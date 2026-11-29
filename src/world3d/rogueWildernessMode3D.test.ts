@@ -193,13 +193,19 @@ describe('Random Adventure Mode physical geography & combat balance', () => {
     expect(getDefaultSkillsForElement('water', 'tank')).toContain('iron_defense');
     expect(getDefaultSkillsForElement('fairy', 'tank')).toContain('protect_barrier');
 
-    // Expanded 32 authentic Pokémon moves
-    expect(ALL_SURVIVOR_SKILL_IDS.length).toBeGreaterThanOrEqual(32);
+    // Expanded 44 authentic Pokémon moves (29 attacks + 15 support/status moves)
+    expect(ALL_SURVIVOR_SKILL_IDS.length).toBeGreaterThanOrEqual(44);
+    const supportSkills = ALL_SURVIVOR_SKILL_IDS.filter((id) => SURVIVOR_SKILLS[id].category === 'support');
+    expect(supportSkills.length).toBeGreaterThanOrEqual(15);
     for (const sid of ALL_SURVIVOR_SKILL_IDS) {
       const sk = SURVIVOR_SKILLS[sid];
       expect(sk.name.length).toBeGreaterThan(0);
       expect(sk.baseCd).toBeGreaterThan(0);
-      expect(sk.powerMult).toBeGreaterThan(0);
+      if (sk.category === 'attack') {
+        expect(sk.powerMult).toBeGreaterThan(0);
+      } else {
+        expect(sk.powerMult).toBeGreaterThanOrEqual(0);
+      }
       expect(sk.sprite.startsWith('/sprites/')).toBe(true);
     }
 
@@ -291,10 +297,27 @@ describe('Random Adventure Mode physical geography & combat balance', () => {
     expect(bulbasaurPool).not.toContain('flamethrower');
     expect(bulbasaurPool).not.toContain('hydro_pump');
 
-    // Mythical omni-learners can learn all 32 skills
+    // Mythical omni-learners can learn all skills (attack + support)
     expect(isOmniLearnPokemon('mew')).toBe(true);
     expect(isOmniLearnPokemon('pikachu')).toBe(false);
     const mewPool = getLearnableSkillsForPokemon('mew', 'psychic');
     expect(mewPool.length).toBe(ALL_SURVIVOR_SKILL_IDS.length);
+
+    // Every Pokémon element gets multiple authentic support/status skills alongside attacks!
+    expect(pikachuPool).toContain('thunder_wave');
+    expect(pikachuPool).toContain('tailwind');
+    expect(charmanderPool).toContain('will_o_wisp');
+    expect(charmanderPool).toContain('swords_dance');
+    expect(bulbasaurPool).toContain('synthesis');
+    expect(bulbasaurPool).toContain('sleep_powder');
+    const squirtlePool = getLearnableSkillsForPokemon('squirtle', 'water', 'tank');
+    expect(squirtlePool).toContain('aqua_ring');
+    expect(squirtlePool).toContain('follow_me');
+    const clefairyPool = getLearnableSkillsForPokemon('clefairy', 'fairy', 'support');
+    expect(clefairyPool).toContain('heal_bell');
+    expect(clefairyPool).toContain('helping_hand');
+    expect(clefairyPool).toContain('reflect_screen');
+    const dratiniPool = getLearnableSkillsForPokemon('dratini', 'dragon');
+    expect(dratiniPool).toContain('dragon_dance');
   });
 });

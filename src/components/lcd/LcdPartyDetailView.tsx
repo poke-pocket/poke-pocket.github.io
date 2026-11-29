@@ -12,6 +12,7 @@ import { PixelIcon, PixelItemImg, PixelPetPortrait } from '../PixelSprite';
 export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
   const { STAT_BAR_ROWS, confirmReleaseId, mode, onAssignPetRoom, onDepositPet, onEquipAccessory, onGoBack, onHealPet, onNavigateMode, onQuickCarePet, onReleasePet, onReleaseStoredPet, onSwitchPet, onUpdatePetConfig, onWithdrawPet, openedFromBattle, partyDetailIsStored, partyDetailPet, partyDetailTab, pet, petActionMenuOpen, save, setConfirmReleaseId, setPartyDetailTab, setPetActionMenuOpen } = ctx;
   const [quickFeedOpen, setQuickFeedOpen] = useState(false);
+  const [skillPoolFilter, setSkillPoolFilter] = useState<'all' | 'attack' | 'support'>('all');
   return (
     <>
         {/* PARTY 2ND-LEVEL DETAIL (Actions moved cleanly to top-right with icons + secondary dropdown!) */}
@@ -754,10 +755,16 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                           </button>
                         </div>
 
-                        {/* 2. Skill Loadout Pool (Canonical Element + Compatible TM Learnset!) */}
+                        {/* 2. Skill Loadout Pool (Canonical Element + Compatible TM & Support Learnset!) */}
                         {(() => {
                           const petRole = getPokemonCombatRole(p.species, meta.element);
                           const learnableSkills = getLearnableSkillsForPokemon(p.species, meta.element, petRole);
+                          const supportCount = learnableSkills.filter((sid) => SURVIVOR_SKILLS[sid].category === 'support').length;
+                          const attackCount = learnableSkills.length - supportCount;
+                          const visibleSkills =
+                            skillPoolFilter === 'all'
+                              ? learnableSkills
+                              : learnableSkills.filter((sid) => SURVIVOR_SKILLS[sid].category === skillPoolFilter);
                           const isOmni = isOmniLearnPokemon(p.species);
                           return (
                             <>
@@ -774,10 +781,30 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                   已锁定 {pinnedSkills.length}/{maxPins} · 已屏蔽 {bannedSkills.length}/{maxBans}
                                 </small>
                               </div>
+                              <div style={{ display: 'flex', gap: 4, marginBottom: 5 }}>
+                                {([
+                                  ['all', `全部 (${learnableSkills.length})`],
+                                  ['attack', `攻击 (${attackCount})`],
+                                  ['support', `辅助 (${supportCount})`],
+                                ] as const).map(([cat, label]) => (
+                                  <button
+                                    key={cat}
+                                    type="button"
+                                    className={`party-mini-pill ${skillPoolFilter === cat ? 'active' : ''}`}
+                                    onClick={() => {
+                                      sound.play('cursor');
+                                      setSkillPoolFilter(cat);
+                                    }}
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
                               <div className="train-skill-grid">
-                                {learnableSkills.map((sid) => {
+                                {visibleSkills.map((sid) => {
                                   const sk = SURVIVOR_SKILLS[sid];
                                   const isStab = sk.element === meta.element;
+                                  const isSupport = sk.category === 'support';
                                   const isPinned = pinnedSkills.includes(sid);
                                   const isBanned = bannedSkills.includes(sid);
                                   const pinDisabled = !onUpdatePetConfig || (!isPinned && pinnedSkills.length >= maxPins);
@@ -787,16 +814,24 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                       key={sid}
                                       className={`train-skill-row ${isPinned ? 'is-pinned' : ''} ${isBanned ? 'is-banned' : ''}`}
                                       style={{ borderLeftColor: sk.color }}
-                                      title={`${sk.name}（${sk.tag} · ${isStab ? '本系 +12% 威力' : '兼容学习器'}）· ${sk.desc}`}
+                                      title={`${sk.name}（${isSupport ? '变化辅助' : '攻击招式'} · ${sk.tag} · ${isStab ? '本系' : 'TM'}）· ${sk.desc}`}
                                     >
                                       <div className="train-skill-meta">
                                         <PixelItemImg src={sk.sprite} size={22} />
                                         <div className="train-skill-txt">
                                           <strong>{sk.name}</strong>
-                                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexWrap: 'wrap' }}>
                                             <span className="sk-tag" style={{ backgroundColor: sk.color }}>
                                               {sk.tag}
                                             </span>
+                                            {isSupport && (
+                                              <span
+                                                className="sk-tag"
+                                                style={{ backgroundColor: '#12b886', fontSize: 9 }}
+                                              >
+                                                辅助
+                                              </span>
+                                            )}
                                             <span
                                               className="sk-tag"
                                               style={{

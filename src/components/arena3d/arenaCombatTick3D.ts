@@ -29,7 +29,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               }
               return false;
             }
-            const takenDmg = Math.max(1, Math.round(rawDmg * (1 - metaBonusesRef.current.dmgReduction)));
+            const screenMit = (sim.screenTimer ?? 0) > 0 ? 0.35 : 0;
+            const calmMit = (sim.calmMindTimer ?? 0) > 0 ? 0.18 : 0;
+            const totalTrainerMit = Math.min(0.78, metaBonusesRef.current.dmgReduction + screenMit + calmMit);
+            const takenDmg = Math.max(1, Math.round(rawDmg * (1 - totalTrainerMit)));
             sim.hp = Math.max(0, sim.hp - takenDmg);
             sim.invuln = 0.62;
             if (shakeAmp > 0 && prefsRef.current.screenShake) {
@@ -494,11 +497,36 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             sim.hp = sim.maxHp;
           }
           if (sim.boostTimer > 0) sim.boostTimer = Math.max(0, sim.boostTimer - dt);
+          if ((sim.tailwindTimer ?? 0) > 0) sim.tailwindTimer = Math.max(0, (sim.tailwindTimer ?? 0) - dt);
+          if ((sim.atkBuffTimer ?? 0) > 0) sim.atkBuffTimer = Math.max(0, (sim.atkBuffTimer ?? 0) - dt);
+          if ((sim.calmMindTimer ?? 0) > 0) sim.calmMindTimer = Math.max(0, (sim.calmMindTimer ?? 0) - dt);
+          if ((sim.screenTimer ?? 0) > 0) sim.screenTimer = Math.max(0, (sim.screenTimer ?? 0) - dt);
+          if ((sim.helpingHandTimer ?? 0) > 0) sim.helpingHandTimer = Math.max(0, (sim.helpingHandTimer ?? 0) - dt);
+          if ((sim.regenTimer ?? 0) > 0) {
+            sim.regenTimer = Math.max(0, (sim.regenTimer ?? 0) - dt);
+            sim.regenTick = (sim.regenTick ?? 0.9) - dt;
+            if (sim.regenTick <= 0) {
+              sim.regenTick = 0.9;
+              if (sim.hp > 0 && sim.hp < sim.maxHp) {
+                const tickHeal = Math.max(2, Math.round(sim.maxHp * 0.024));
+                sim.hp = Math.min(sim.maxHp, sim.hp + tickHeal);
+                spawnPixelParticles(sim.px, sim.py + 0.6, sim.pz, vfxAtlas.healPlus, 2, 1.4, 0.5, 3.0, 3.5);
+              }
+              for (const fl of sim.followers) {
+                if (!fl.fainted && fl.hp < fl.maxHp) {
+                  fl.hp = Math.min(fl.maxHp, fl.hp + Math.max(3, Math.round(fl.maxHp * 0.036)));
+                  spawnPixelParticles(fl.x, fl.y + 0.5, fl.z, vfxAtlas.healPlus, 1, 1.2, 0.45, 2.8, 3.5);
+                }
+              }
+            }
+          }
           const tac = tacticsRef.current;
           const cdFactor =
             sim.cdMult *
             (tac.castMode === 'charged' ? 1.3 : 1.0) *
-            (sim.boostTimer > 0 ? 0.65 : 1.0);
+            (sim.boostTimer > 0 ? 0.65 : 1.0) *
+            ((sim.tailwindTimer ?? 0) > 0 ? 0.78 : 1.0) *
+            ((sim.calmMindTimer ?? 0) > 0 ? 0.82 : 1.0);
           let triggerSalvo = false;
           if (tac.castMode === 'salvo') {
             sim.salvoTimer -= dt;
@@ -1148,6 +1176,14 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     en.poisonTimer = Math.max(en.poisonTimer ?? 0, 4.0);
                     en.poisonTick = en.poisonTick ?? 0.55;
                   }
+                  if (p.burnsEnemy) {
+                    en.burnTimer = Math.max(en.burnTimer ?? 0, 5.0);
+                    en.burnTick = en.burnTick ?? 0.65;
+                    spawnPixelParticles(en.x, en.y + 0.8, en.z, vfxAtlas.emberPuff, 4, 3.4, 0.62, 3.0, 6.0);
+                    if (prefsRef.current.showDamageNumbers) {
+                      sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.1, wz: en.z, text: '🔥灼伤 -40%攻', color: '#ff922b', life: 0.68 });
+                    }
+                  }
                   if (p.knockback && !en.isBoss) {
                     const pSpd = Math.hypot(p.vx, p.vz) || 1;
                     en.x += (p.vx / pSpd) * p.knockback;
@@ -1223,6 +1259,19 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             z: number;
             dist: number;
           } => {
+            if ((en.forcedTargetTimer ?? 0) > 0 && en.forcedTargetId) {
+              const forcedFl = livingFollowers.find((fl) => fl.id === en.forcedTargetId);
+              if (forcedFl) {
+                return {
+                  kind: 'follower',
+                  follower: forcedFl,
+                  x: forcedFl.x,
+                  y: forcedFl.y,
+                  z: forcedFl.z,
+                  dist: Math.hypot(forcedFl.x - en.x, forcedFl.z - en.z) || 0.5,
+                };
+              }
+            }
             const distPlayer = Math.hypot(sim.px - en.x, sim.pz - en.z) || 1;
             let best: {
               kind: 'trainer' | 'follower';
@@ -1253,7 +1302,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             const el = SPECIES_CATALOG[en.species].element;
             const baseAng = Math.atan2(tz - en.z, tx - en.x);
             const shots = en.quality === 'epic' ? 3 : 1;
-            const skillDmg = Math.max(4, Math.round(en.dmg * 0.88));
+            const burnDmgMult = (en.burnTimer ?? 0) > 0 ? 0.6 : 1.0;
+            const skillDmg = Math.max(3, Math.round(en.dmg * 0.88 * burnDmgMult));
 
             // Electric wild Pokémon call down a telegraphed Thunderbolt (ground warning ring -> 0.72s later lightning strike!)
             if (el === 'electric') {
@@ -1358,6 +1408,12 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
             en.animTime += dt;
             if ((en.slowTimer ?? 0) > 0) en.slowTimer = Math.max(0, (en.slowTimer ?? 0) - dt);
+            if ((en.paralyzeTimer ?? 0) > 0) en.paralyzeTimer = Math.max(0, (en.paralyzeTimer ?? 0) - dt);
+            if ((en.sleepTimer ?? 0) > 0) en.sleepTimer = Math.max(0, (en.sleepTimer ?? 0) - dt);
+            if ((en.forcedTargetTimer ?? 0) > 0) {
+              en.forcedTargetTimer = Math.max(0, (en.forcedTargetTimer ?? 0) - dt);
+              if (en.forcedTargetTimer <= 0) en.forcedTargetId = undefined;
+            }
             if ((en.poisonTimer ?? 0) > 0) {
               en.poisonTimer = Math.max(0, (en.poisonTimer ?? 0) - dt);
               en.poisonTick = (en.poisonTick ?? 0.75) - dt;
@@ -1368,6 +1424,16 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 spawnPixelParticles(en.x, en.y + 0.8, en.z, vfxAtlas.shadowWisp, 2, 1.8, 0.55, 2.2, 4.0);
               }
             }
+            if ((en.burnTimer ?? 0) > 0) {
+              en.burnTimer = Math.max(0, (en.burnTimer ?? 0) - dt);
+              en.burnTick = (en.burnTick ?? 0.8) - dt;
+              if (en.burnTick <= 0 && en.hp > 0) {
+                en.burnTick = 0.8;
+                const bDmg = Math.max(5, Math.round(en.maxHp * 0.045));
+                damageEnemy3D(en, bDmg, '#ff922b');
+                spawnPixelParticles(en.x, en.y + 0.85, en.z, vfxAtlas.emberPuff, 2, 2.2, 0.54, 2.8, 5.5);
+              }
+            }
             if (en.hitFlash > 0) {
               en.hitFlash -= dt;
             }
@@ -1376,14 +1442,25 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               const statusTint =
                 en.hitFlash > 0
                   ? 0xff9999
-                  : (en.slowTimer ?? 0) > 0
-                    ? 0x99e9f2
-                    : (en.poisonTimer ?? 0) > 0
-                      ? 0xd0bfff
-                      : baseTint;
+                  : (en.sleepTimer ?? 0) > 0
+                    ? 0xc5b3ff
+                    : (en.paralyzeTimer ?? 0) > 0
+                      ? 0xffe066
+                      : (en.burnTimer ?? 0) > 0
+                        ? 0xff922b
+                        : (en.slowTimer ?? 0) > 0
+                          ? 0x99e9f2
+                          : (en.poisonTimer ?? 0) > 0
+                            ? 0xd0bfff
+                            : baseTint;
               (en.sprite.material as THREE.MeshBasicMaterial).color.setHex(statusTint);
             }
-            const effEnSpeed = en.speed * ((en.slowTimer ?? 0) > 0 ? 0.52 : 1.0);
+            const isAsleep = (en.sleepTimer ?? 0) > 0 && !en.isBoss;
+            const effEnSpeed = isAsleep
+              ? 0
+              : en.speed *
+                ((en.paralyzeTimer ?? 0) > 0 ? 0.3 : 1.0) *
+                ((en.slowTimer ?? 0) > 0 ? 0.52 : 1.0);
             // Resolve telegraphed Electric Thunderbolt strike for wild Electric Pokémon!
             if (en.skillTelegraph) {
               en.skillTelegraph.timer -= dt;
@@ -1615,8 +1692,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               }
             }
 
+            const enemyBurnMult = (en.burnTimer ?? 0) > 0 ? 0.6 : 1.0;
+            const enemyCastRate = isAsleep ? 0 : (en.paralyzeTimer ?? 0) > 0 ? 0.35 : 1.0;
             if ((en.isTrainer || en.isBoss) && !activeZone && !inTownPeaceZone) {
-              en.shootCd -= dt;
+              en.shootCd -= dt * enemyCastRate;
               if (en.shootCd <= 0 && dist < 24) {
                 const baseAng = Math.atan2(combatTarget.z - en.z, combatTarget.x - en.x);
                 en.attackCount = (en.attackCount ?? 0) + 1;
@@ -1694,7 +1773,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               }
             } else if (en.aggroed && !activeZone && !inTownPeaceZone) {
               // Authentic Wild Pokémon Skill Casting! EVERY wild Pokémon casts an elemental skill matching its species!
-              en.shootCd -= dt;
+              en.shootCd -= dt * enemyCastRate;
               if (en.shootCd <= 0 && dist > 2.3 && dist < 16.5) {
                 en.shootCd =
                   en.quality === 'epic'
@@ -1709,17 +1788,18 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
 
             // Melee Contact Check: living squad Pokémon (especially frontline Tanks!) take melee hits FIRST!
-            if (!activeZone && !inTownPeaceZone) {
+            if (!activeZone && !inTownPeaceZone && !isAsleep) {
+              const effMeleeDmg = Math.max(1, Math.round(en.dmg * enemyBurnMult));
               for (const fl of livingFollowers) {
                 if (fl.fainted || fl.invuln > 0) continue;
                 const flHitR = fl.role === 'tank' ? 1.05 : 0.72;
                 if (Math.hypot(fl.x - en.x, fl.z - en.z) < en.radius + flHitR) {
-                  damageFollower3D(fl, en.dmg, false, en);
+                  damageFollower3D(fl, effMeleeDmg, false, en);
                   break;
                 }
               }
               if (distToPlayer < en.radius + 0.65 && sim.py - groundY < 1.15 && sim.invuln <= 0) {
-                const endedNow = damageTrainer3D(en.dmg, 0.3);
+                const endedNow = damageTrainer3D(effMeleeDmg, 0.3);
                 if (endedNow) break;
               }
             }

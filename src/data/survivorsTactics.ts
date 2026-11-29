@@ -53,12 +53,27 @@ export type SurvivorSkillId =
   | 'close_combat'
   | 'bug_buzz'
   | 'hyper_beam'
-  | 'protect_barrier';
+  | 'protect_barrier'
+  | 'thunder_wave'
+  | 'tailwind'
+  | 'swords_dance'
+  | 'calm_mind'
+  | 'will_o_wisp'
+  | 'synthesis'
+  | 'aqua_ring'
+  | 'reflect_screen'
+  | 'sleep_powder'
+  | 'helping_hand'
+  | 'dragon_dance'
+  | 'follow_me';
+
+export type SurvivorSkillCategory = 'attack' | 'support';
 
 export interface SurvivorSkillMeta {
   id: SurvivorSkillId;
   name: string;
   element: PokemonElement;
+  category: SurvivorSkillCategory;
   tag: string;
   desc: string;
   color: string;
@@ -73,6 +88,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'thunderbolt',
     name: '十万伏特',
     element: 'electric',
+    category: 'attack',
     tag: '落雷',
     desc: '召唤天降金色落雷精准轰击目标',
     color: '#f5b700',
@@ -85,6 +101,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'fireball',
     name: '追踪火球',
     element: 'fire',
+    category: 'attack',
     tag: '追踪',
     desc: '齐射高速穿透火球轰击敌群',
     color: '#ff5924',
@@ -97,6 +114,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'razor_leaf',
     name: '飞叶护盾',
     element: 'grass',
+    category: 'attack',
     tag: '环绕',
     desc: '生成 3D 旋转飞叶刀阵护体切割近敌',
     color: '#40c057',
@@ -109,6 +127,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'water_pulse',
     name: '水之波动',
     element: 'water',
+    category: 'attack',
     tag: '击退',
     desc: '释放 360° 蓝色冲击水环清场并击退敌人',
     color: '#339af0',
@@ -121,6 +140,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'shadow_star',
     name: '暗影星芒',
     element: 'ghost',
+    category: 'attack',
     tag: '散射',
     desc: '向四周发射多向穿透幽灵星弹幕',
     color: '#ae3ec9',
@@ -133,6 +153,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'dragon_pulse',
     name: '龙之脉冲',
     element: 'dragon',
+    category: 'attack',
     tag: '重炮',
     desc: '发射巨型穿透龙息弹重创 Boss 与训练师',
     color: '#5c7cfa',
@@ -145,6 +166,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'swift_volley',
     name: '电光连射',
     element: 'normal',
+    category: 'attack',
     tag: '速射',
     desc: '极速冷却双发星弹持续压制火力',
     color: '#ff922b',
@@ -157,8 +179,9 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'heal_bell',
     name: '治愈铃声',
     element: 'fairy',
-    tag: '辅助',
-    desc: '周期回复主角与随从血量并释放翠绿震退光环',
+    category: 'support',
+    tag: '治愈',
+    desc: '周期回复主角与全队随从生命，缩短倒地休整并震退近敌',
     color: '#20c997',
     hex: 0x63e6be,
     sprite: '/sprites/skills/heal_bell.png',
@@ -169,6 +192,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'ice_beam',
     name: '急冻光线',
     element: 'water',
+    category: 'attack',
     tag: '冰霜',
     desc: '发射极寒贯穿冰晶射线重创直线敌群并减速',
     color: '#15aabf',
@@ -181,6 +205,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'aura_sphere',
     name: '波导功夫弹',
     element: 'normal',
+    category: 'attack',
     tag: '格斗',
     desc: '凝聚气功波导弹必中强敌并引发震荡气浪',
     color: '#228be6',
@@ -193,6 +218,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'sacred_fire',
     name: '神圣之火',
     element: 'fire',
+    category: 'attack',
     tag: '圣焰',
     desc: '召唤七彩圣焰天降轰击目标引发范围灼烧',
     color: '#e03131',
@@ -205,6 +231,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'earthquake',
     name: '大地岩震',
     element: 'normal',
+    category: 'attack',
     tag: '震击',
     desc: '重踏大地掀起 360° 岩石冲击波击退四周敌人',
     color: '#d97724',
@@ -217,6 +244,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'psychic_nova',
     name: '精神强念',
     element: 'psychic',
+    category: 'attack',
     tag: '超能',
     desc: '释放多道粉色念力脉冲穿透敌阵打击高危目标',
     color: '#e64980',
@@ -229,6 +257,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'moonblast',
     name: '月亮之力',
     element: 'fairy',
+    category: 'attack',
     tag: '妖精',
     desc: '召唤月华星辰爆弹重创强敌并微幅回复体力',
     color: '#cc5de8',
@@ -241,6 +270,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'dark_ruin',
     name: '灾厄暗斩',
     element: 'ghost',
+    category: 'attack',
     tag: '恶系',
     desc: '扇形挥出三道穿透暗黑裂空斩撕裂前排敌群',
     color: '#495057',
@@ -253,6 +283,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'solar_beam',
     name: '日光束',
     element: 'grass',
+    category: 'attack',
     tag: '蓄能',
     desc: '汇聚耀眼翠绿太阳光柱直线贯通全场超高爆发',
     color: '#2f9e44',
@@ -265,6 +296,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'flamethrower',
     name: '喷射火焰',
     element: 'fire',
+    category: 'attack',
     tag: '烈焰',
     desc: '朝前方扇形倾泻多道灼热火焰柱并附带范围爆燃',
     color: '#fd7e14',
@@ -277,6 +309,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'hydro_pump',
     name: '水炮',
     element: 'water',
+    category: 'attack',
     tag: '激流',
     desc: '高压喷射超强贯穿水柱，穿透 6 名敌人并强力击退',
     color: '#1c7ed6',
@@ -289,6 +322,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'blizzard',
     name: '暴风雪',
     element: 'water',
+    category: 'attack',
     tag: '冰封',
     desc: '席卷 360° 极寒暴雪重创周围敌群并冰冻减速 3.2 秒',
     color: '#3bc9db',
@@ -301,6 +335,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'iron_defense',
     name: '铁壁护盾',
     element: 'normal',
+    category: 'support',
     tag: '铁壁',
     desc: '肉盾招牌技！开启 4.2 秒铁壁减伤、回复 12% 生命并嘲讽震退周围敌人',
     color: '#4dabf7',
@@ -313,6 +348,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'giga_drain',
     name: '终极吸取',
     element: 'grass',
+    category: 'attack',
     tag: '吸血',
     desc: '射出翠绿吸取光球，将 28% 伤害转化为自身与主角的生命回复',
     color: '#37b24d',
@@ -325,6 +361,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'draco_meteor',
     name: '流星群',
     element: 'dragon',
+    category: 'attack',
     tag: '天降',
     desc: '召唤多颗炽热天外流星轰炸敌阵，引发大范围陨石冲击波',
     color: '#4263eb',
@@ -337,6 +374,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'sludge_bomb',
     name: '污泥炸弹',
     element: 'grass',
+    category: 'attack',
     tag: '剧毒',
     desc: '投掷剧毒污泥爆弹溅射范围敌人，附加 4 秒剧毒持续掉血与减速',
     color: '#9c36b5',
@@ -349,6 +387,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'stone_edge',
     name: '尖石攻击',
     element: 'normal',
+    category: 'attack',
     tag: '暴击',
     desc: '从敌人脚下突刺锋利岩柱，拥有 45% 高暴击率与强力击退',
     color: '#b07d3b',
@@ -361,6 +400,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'flash_cannon',
     name: '加农光炮',
     element: 'normal',
+    category: 'attack',
     tag: '贯通',
     desc: '凝聚银白钢系光能发射高速贯穿炮，连穿 7 名直线敌人',
     color: '#868e96',
@@ -373,6 +413,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'brave_bird',
     name: '勇鸟猛攻',
     element: 'normal',
+    category: 'attack',
     tag: '突袭',
     desc: '化作苍穹烈风高速贯穿敌群并在命中点掀起范围气浪击退',
     color: '#1098ad',
@@ -385,6 +426,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'dazzling_gleam',
     name: '魔法闪耀',
     element: 'fairy',
+    category: 'attack',
     tag: '闪耀',
     desc: '绽放 360° 粉金魔法强光击退全场敌人，并轻柔恢复附近队友体力',
     color: '#f06595',
@@ -397,6 +439,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'volt_tackle',
     name: '伏特攻击',
     element: 'electric',
+    category: 'attack',
     tag: '雷冲',
     desc: '全身缠绕高压雷电连锁轰击多体目标，并爆发近身电磁震荡环',
     color: '#fab005',
@@ -409,6 +452,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'close_combat',
     name: '近身战',
     element: 'normal',
+    category: 'attack',
     tag: '连打',
     desc: '对近距离目标轰出三连炽烈格斗重击，附带高额击退打断',
     color: '#c92a2a',
@@ -421,6 +465,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'bug_buzz',
     name: '虫鸣',
     element: 'grass',
+    category: 'attack',
     tag: '声波',
     desc: '振翅释放双重翠绿共鸣音波环，穿透并震退减速周围敌群',
     color: '#74b816',
@@ -433,6 +478,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'hyper_beam',
     name: '破坏光线',
     element: 'normal',
+    category: 'attack',
     tag: '终极',
     desc: '蓄能轰出毁天灭地的巨型金色破坏光束，贯穿 8 敌并引发爆炸',
     color: '#e8590c',
@@ -445,6 +491,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'protect_barrier',
     name: '守住光墙',
     element: 'psychic',
+    category: 'support',
     tag: '护墙',
     desc: '张开绝对守护光墙，瞬间清除 6m 内敌方弹幕、保护全队并回复伤员',
     color: '#20c997',
@@ -452,6 +499,163 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     sprite: '/sprites/items/tm-psychic.png',
     baseCd: 5.8,
     powerMult: 0.78,
+  },
+  // === 12 Iconic Pokémon Status / Buff / Debuff / Field Support Skills ===
+  thunder_wave: {
+    id: 'thunder_wave',
+    name: '电磁波',
+    element: 'electric',
+    category: 'support',
+    tag: '麻痹',
+    desc: '释放高压电磁脉冲麻痹 8m 内敌群 3.6 秒，移速大降 70% 并延迟其施法',
+    color: '#fcc419',
+    hex: 0xffe066,
+    sprite: '/sprites/items/magnet.png',
+    baseCd: 4.4,
+    powerMult: 0,
+  },
+  tailwind: {
+    id: 'tailwind',
+    name: '顺风',
+    element: 'normal',
+    category: 'support',
+    tag: '加速',
+    desc: '刮起 5.5 秒全队疾风顺风，主角与随从移速 +35%，全队招式冷却加快 22%',
+    color: '#15aabf',
+    hex: 0x66d9e8,
+    sprite: '/sprites/items/choice-scarf.png',
+    baseCd: 7.2,
+    powerMult: 0,
+  },
+  swords_dance: {
+    id: 'swords_dance',
+    name: '剑舞',
+    element: 'normal',
+    category: 'support',
+    tag: '增攻',
+    desc: '激昂起舞鼓舞士气 5.8 秒，全队攻击力 +35% 且暴击率提升 25%',
+    color: '#e03131',
+    hex: 0xff8787,
+    sprite: '/sprites/items/choice-band.png',
+    baseCd: 7.5,
+    powerMult: 0,
+  },
+  calm_mind: {
+    id: 'calm_mind',
+    name: '冥想',
+    element: 'psychic',
+    category: 'support',
+    tag: '冥想',
+    desc: '凝神展开念力冥想 6 秒，全队威力 +24%、冷却加快 18% 且受击减伤 18%',
+    color: '#ae3ec9',
+    hex: 0xda77f2,
+    sprite: '/sprites/items/twisted-spoon.png',
+    baseCd: 7.2,
+    powerMult: 0,
+  },
+  will_o_wisp: {
+    id: 'will_o_wisp',
+    name: '鬼火',
+    element: 'fire',
+    category: 'support',
+    tag: '灼伤',
+    desc: '射出三团幽蓝鬼火灼烧高危敌人 5 秒，持续烧伤掉血并降低敌方攻击力 40%',
+    color: '#f76707',
+    hex: 0xff922b,
+    sprite: '/sprites/items/spell-tag.png',
+    baseCd: 4.6,
+    powerMult: 0.45,
+  },
+  synthesis: {
+    id: 'synthesis',
+    name: '光合作用',
+    element: 'grass',
+    category: 'support',
+    tag: '回血',
+    desc: '汲取阳光回复主角与全队生命并开启 5 秒持续再生，晴天白天回复量 ×1.4',
+    color: '#2f9e44',
+    hex: 0x8ce99a,
+    sprite: '/sprites/items/sitrus-berry.png',
+    baseCd: 6.4,
+    powerMult: 0,
+  },
+  aqua_ring: {
+    id: 'aqua_ring',
+    name: '水流环',
+    element: 'water',
+    category: 'support',
+    tag: '水环',
+    desc: '以碧蓝水环守护全队 6 秒，持续回复生命、提供护盾减伤并轻推近敌',
+    color: '#1c7ed6',
+    hex: 0x74c0fc,
+    sprite: '/sprites/items/mystic-water.png',
+    baseCd: 6.6,
+    powerMult: 0,
+  },
+  reflect_screen: {
+    id: 'reflect_screen',
+    name: '反射壁',
+    element: 'psychic',
+    category: 'support',
+    tag: '减伤',
+    desc: '构筑 6.5 秒光之反射壁垒，令主角与全体随从受到的所有伤害大幅降低 35%',
+    color: '#4c6ef5',
+    hex: 0x91a7ff,
+    sprite: '/sprites/items/light-ball.png',
+    baseCd: 7.6,
+    powerMult: 0,
+  },
+  sleep_powder: {
+    id: 'sleep_powder',
+    name: '催眠粉',
+    element: 'grass',
+    category: 'support',
+    tag: '催眠',
+    desc: '朝敌群播撒大片催眠孢子粉，令范围内普通敌人沉睡 3.2 秒停止移动与攻击',
+    color: '#5c940d',
+    hex: 0xc0eb75,
+    sprite: '/sprites/items/chesto-berry.png',
+    baseCd: 5.4,
+    powerMult: 0,
+  },
+  helping_hand: {
+    id: 'helping_hand',
+    name: '帮助',
+    element: 'normal',
+    category: 'support',
+    tag: '鼓舞',
+    desc: '击掌鼓舞全队！立即缩短队友 50% 剩余冷却、4.2 秒伤害 +28% 并加速倒地复活',
+    color: '#f06595',
+    hex: 0xffdeeb,
+    sprite: '/sprites/items/soothe-bell.png',
+    baseCd: 5.8,
+    powerMult: 0,
+  },
+  dragon_dance: {
+    id: 'dragon_dance',
+    name: '龙之舞',
+    element: 'dragon',
+    category: 'support',
+    tag: '龙舞',
+    desc: '起舞激发龙脉之力 5.2 秒，同时提升全队攻击 +32%、移速 +35% 并震退近敌',
+    color: '#5f3dc4',
+    hex: 0xb197fc,
+    sprite: '/sprites/items/dragon-fang.png',
+    baseCd: 7.0,
+    powerMult: 0,
+  },
+  follow_me: {
+    id: 'follow_me',
+    name: '看我嘛',
+    element: 'fairy',
+    category: 'support',
+    tag: '援护',
+    desc: '吸引 12m 内全部敌人火力锁定自己 4.5 秒，同时获得强力护盾并回复 16% 血量',
+    color: '#d6336c',
+    hex: 0xfaa2c1,
+    sprite: '/sprites/items/focus-sash.png',
+    baseCd: 5.5,
+    powerMult: 0,
   },
 };
 
@@ -591,28 +795,65 @@ export function getPokemonCombatRole(
 }
 
 /** Universal TMs virtually every Pokémon can learn in main-series lore */
-export const UNIVERSAL_TM_SKILLS: SurvivorSkillId[] = ['swift_volley', 'protect_barrier', 'hyper_beam'];
+export const UNIVERSAL_TM_SKILLS: SurvivorSkillId[] = ['swift_volley', 'protect_barrier', 'helping_hand', 'hyper_beam'];
 
 const OMNI_LEARN_SPECIES = new Set<string>(['mew', 'arceus', 'smeargle', 'mewtwo']);
 
 const ELEMENT_LEARNSET_MAP: Record<PokemonElement, SurvivorSkillId[]> = {
-  electric: ['thunderbolt', 'volt_tackle', 'flash_cannon', 'aura_sphere', 'swift_volley', 'protect_barrier', 'hyper_beam'],
-  fire: ['fireball', 'flamethrower', 'sacred_fire', 'solar_beam', 'dragon_pulse', 'earthquake', 'stone_edge', 'close_combat', 'swift_volley', 'protect_barrier', 'hyper_beam'],
-  water: ['water_pulse', 'hydro_pump', 'ice_beam', 'blizzard', 'flash_cannon', 'dragon_pulse', 'earthquake', 'heal_bell', 'swift_volley', 'protect_barrier', 'hyper_beam'],
-  grass: ['razor_leaf', 'giga_drain', 'solar_beam', 'sludge_bomb', 'bug_buzz', 'earthquake', 'heal_bell', 'dazzling_gleam', 'swift_volley', 'protect_barrier', 'hyper_beam'],
-  ghost: ['shadow_star', 'dark_ruin', 'sludge_bomb', 'psychic_nova', 'dazzling_gleam', 'moonblast', 'swift_volley', 'protect_barrier', 'hyper_beam'],
-  psychic: ['psychic_nova', 'protect_barrier', 'aura_sphere', 'moonblast', 'dazzling_gleam', 'shadow_star', 'thunderbolt', 'ice_beam', 'heal_bell', 'swift_volley', 'hyper_beam'],
-  fairy: ['moonblast', 'dazzling_gleam', 'heal_bell', 'protect_barrier', 'psychic_nova', 'solar_beam', 'thunderbolt', 'swift_volley', 'hyper_beam'],
-  dragon: ['dragon_pulse', 'draco_meteor', 'flamethrower', 'fireball', 'ice_beam', 'hydro_pump', 'earthquake', 'stone_edge', 'brave_bird', 'swift_volley', 'protect_barrier', 'hyper_beam'],
-  normal: ['close_combat', 'aura_sphere', 'earthquake', 'stone_edge', 'brave_bird', 'flash_cannon', 'bug_buzz', 'iron_defense', 'heal_bell', 'dark_ruin', 'swift_volley', 'protect_barrier', 'hyper_beam'],
+  electric: [
+    'thunderbolt', 'volt_tackle', 'thunder_wave',
+    'flash_cannon', 'aura_sphere', 'reflect_screen', 'tailwind', 'calm_mind',
+    'swift_volley', 'protect_barrier', 'helping_hand', 'hyper_beam',
+  ],
+  fire: [
+    'fireball', 'flamethrower', 'sacred_fire', 'will_o_wisp',
+    'solar_beam', 'dragon_pulse', 'earthquake', 'stone_edge', 'close_combat', 'swords_dance', 'tailwind', 'dragon_dance', 'synthesis',
+    'swift_volley', 'protect_barrier', 'helping_hand', 'hyper_beam',
+  ],
+  water: [
+    'water_pulse', 'hydro_pump', 'ice_beam', 'blizzard', 'aqua_ring',
+    'flash_cannon', 'dragon_pulse', 'earthquake', 'heal_bell', 'reflect_screen', 'calm_mind', 'dragon_dance', 'follow_me',
+    'swift_volley', 'protect_barrier', 'helping_hand', 'hyper_beam',
+  ],
+  grass: [
+    'razor_leaf', 'giga_drain', 'solar_beam', 'sludge_bomb', 'bug_buzz', 'synthesis', 'sleep_powder',
+    'earthquake', 'heal_bell', 'dazzling_gleam', 'swords_dance', 'tailwind', 'aqua_ring', 'follow_me',
+    'swift_volley', 'protect_barrier', 'helping_hand', 'hyper_beam',
+  ],
+  ghost: [
+    'shadow_star', 'dark_ruin', 'sludge_bomb', 'will_o_wisp',
+    'psychic_nova', 'dazzling_gleam', 'moonblast', 'calm_mind', 'sleep_powder', 'swords_dance',
+    'swift_volley', 'protect_barrier', 'helping_hand', 'hyper_beam',
+  ],
+  psychic: [
+    'psychic_nova', 'protect_barrier', 'calm_mind', 'reflect_screen',
+    'aura_sphere', 'moonblast', 'dazzling_gleam', 'shadow_star', 'thunderbolt', 'ice_beam', 'heal_bell', 'thunder_wave', 'will_o_wisp', 'tailwind', 'follow_me',
+    'swift_volley', 'helping_hand', 'hyper_beam',
+  ],
+  fairy: [
+    'moonblast', 'dazzling_gleam', 'heal_bell', 'follow_me',
+    'protect_barrier', 'psychic_nova', 'solar_beam', 'thunderbolt', 'calm_mind', 'reflect_screen', 'thunder_wave', 'synthesis', 'sleep_powder', 'aqua_ring',
+    'swift_volley', 'helping_hand', 'hyper_beam',
+  ],
+  dragon: [
+    'dragon_pulse', 'draco_meteor', 'dragon_dance',
+    'flamethrower', 'fireball', 'ice_beam', 'hydro_pump', 'earthquake', 'stone_edge', 'brave_bird', 'tailwind', 'swords_dance', 'thunder_wave',
+    'swift_volley', 'protect_barrier', 'helping_hand', 'hyper_beam',
+  ],
+  normal: [
+    'close_combat', 'aura_sphere', 'earthquake', 'stone_edge', 'brave_bird', 'flash_cannon', 'bug_buzz', 'iron_defense', 'tailwind', 'swords_dance', 'helping_hand',
+    'heal_bell', 'dark_ruin', 'thunder_wave', 'reflect_screen', 'follow_me', 'dragon_dance',
+    'swift_volley', 'protect_barrier', 'hyper_beam',
+  ],
 };
 
 /**
  * Returns the authentic Pokémon learnable skill pool for a species:
  * - Own-element STAB moves first (+12% damage bonus in 3D combat!)
- * - Canonical main-series TM coverage for that element (e.g. Water -> Ice, Grass -> Poison/Bug, Fire -> Solar Beam)
- * - Tank species automatically gain `iron_defense` & `protect_barrier`
- * - Mythical omni-learners (`mew` / `arceus` / `smeargle`) can learn all 32 moves!
+ * - Canonical main-series TM & Status/Support moves for that element
+ * - Tank species automatically gain `iron_defense`, `protect_barrier`, `follow_me`, `reflect_screen`
+ * - Support species automatically gain `heal_bell`, `protect_barrier`, `helping_hand`, `reflect_screen`, `follow_me`, `calm_mind`
+ * - Mythical omni-learners (`mew` / `arceus` / `smeargle` / `mewtwo`) can learn all moves!
  */
 export function getLearnableSkillsForPokemon(
   species: SpeciesId,
@@ -633,9 +874,15 @@ export function getLearnableSkillsForPokemon(
   if (effRole === 'tank') {
     combined.add('iron_defense');
     combined.add('protect_barrier');
+    combined.add('follow_me');
+    combined.add('reflect_screen');
   } else if (effRole === 'support') {
     combined.add('heal_bell');
     combined.add('protect_barrier');
+    combined.add('helping_hand');
+    combined.add('reflect_screen');
+    combined.add('follow_me');
+    combined.add('calm_mind');
   }
   // Ensure default skills for this element+role are always inside the learnable set
   for (const d of getDefaultSkillsForElement(element, effRole)) {
@@ -659,39 +906,53 @@ export function getDefaultSkillsForElement(
   if (role === 'tank') {
     switch (element) {
       case 'water':
-        return ['iron_defense', 'water_pulse', 'blizzard', 'hydro_pump'];
+        return ['iron_defense', 'water_pulse', 'aqua_ring', 'follow_me'];
       case 'grass':
-        return ['iron_defense', 'giga_drain', 'razor_leaf', 'earthquake'];
+        return ['iron_defense', 'giga_drain', 'synthesis', 'sleep_powder'];
       case 'fire':
-        return ['iron_defense', 'flamethrower', 'earthquake', 'stone_edge'];
+        return ['iron_defense', 'flamethrower', 'will_o_wisp', 'follow_me'];
       case 'fairy':
       case 'psychic':
-        return ['protect_barrier', 'dazzling_gleam', 'heal_bell', 'moonblast'];
+        return ['protect_barrier', 'reflect_screen', 'heal_bell', 'follow_me'];
       case 'dragon':
-        return ['iron_defense', 'dragon_pulse', 'earthquake', 'draco_meteor'];
+        return ['iron_defense', 'dragon_pulse', 'dragon_dance', 'draco_meteor'];
       default:
-        return ['iron_defense', 'earthquake', 'stone_edge', 'protect_barrier'];
+        return ['iron_defense', 'earthquake', 'follow_me', 'reflect_screen'];
+    }
+  }
+  if (role === 'support') {
+    switch (element) {
+      case 'grass':
+        return ['synthesis', 'sleep_powder', 'giga_drain', 'helping_hand'];
+      case 'water':
+        return ['aqua_ring', 'heal_bell', 'water_pulse', 'reflect_screen'];
+      case 'psychic':
+        return ['reflect_screen', 'calm_mind', 'psychic_nova', 'helping_hand'];
+      case 'electric':
+        return ['thunder_wave', 'reflect_screen', 'thunderbolt', 'helping_hand'];
+      default:
+        return ['heal_bell', 'helping_hand', 'dazzling_gleam', 'follow_me'];
     }
   }
   switch (element) {
     case 'electric':
-      return ['thunderbolt', 'volt_tackle', 'swift_volley', 'flash_cannon'];
+      return ['thunderbolt', 'volt_tackle', 'thunder_wave', 'tailwind'];
     case 'fire':
-      return ['flamethrower', 'fireball', 'sacred_fire', 'hyper_beam'];
+      return ['flamethrower', 'fireball', 'will_o_wisp', 'sacred_fire'];
     case 'grass':
-      return ['razor_leaf', 'giga_drain', 'sludge_bomb', 'solar_beam'];
+      return ['razor_leaf', 'giga_drain', 'sleep_powder', 'synthesis'];
     case 'water':
-      return ['water_pulse', 'hydro_pump', 'ice_beam', 'blizzard'];
+      return ['water_pulse', 'hydro_pump', 'ice_beam', 'aqua_ring'];
     case 'ghost':
-      return ['shadow_star', 'sludge_bomb', 'dark_ruin', 'psychic_nova'];
+      return ['shadow_star', 'will_o_wisp', 'dark_ruin', 'calm_mind'];
     case 'psychic':
-      return ['psychic_nova', 'protect_barrier', 'aura_sphere', 'dazzling_gleam'];
+      return ['psychic_nova', 'calm_mind', 'reflect_screen', 'dazzling_gleam'];
     case 'fairy':
-      return ['moonblast', 'dazzling_gleam', 'heal_bell', 'protect_barrier'];
+      return ['moonblast', 'dazzling_gleam', 'heal_bell', 'follow_me'];
     case 'dragon':
-      return ['dragon_pulse', 'draco_meteor', 'flamethrower', 'hyper_beam'];
+      return ['dragon_pulse', 'dragon_dance', 'draco_meteor', 'tailwind'];
     default:
-      return ['close_combat', 'brave_bird', 'stone_edge', 'hyper_beam'];
+      return ['close_combat', 'swords_dance', 'tailwind', 'hyper_beam'];
   }
 }
 
