@@ -248,7 +248,7 @@
   border: 2px solid #fff;
   box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.45);
   pointer-events: none;
-  animation: floatUp 0.8s ease-out forwards;
+  animation: battleDmgPop 0.82s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .battle-dmg-pop.on-enemy {
@@ -261,8 +261,27 @@
   left: 44px;
 }
 
-.battle-dmg-pop.tone-super { background: #e8590c; }
-.battle-dmg-pop.tone-crit { background: #c92a2a; }
+.battle-dmg-pop.tone-super {
+  background: #e8590c;
+  border-color: #ffe066;
+  font-size: 14px;
+}
+
+.battle-dmg-pop.tone-crit {
+  background: #c92a2a;
+  border-color: #ffe066;
+  font-size: 15px;
+  box-shadow: 0 0 0 2px #1c1926, 2px 3px 0 rgba(0, 0, 0, 0.55);
+}
+
 .battle-dmg-pop.tone-heal { background: #2f9e44; }
 .battle-dmg-pop.tone-buff { background: #228be6; }
+
+@keyframes battleDmgPop {
+  0% { opacity: 0; transform: translateY(10px) scale(0.55); }
+  18% { opacity: 1; transform: translateY(-6px) scale(1.24); }
+  36% { opacity: 1; transform: translateY(-10px) scale(0.96); }
+  75% { opacity: 1; transform: translateY(-16px) scale(1); }
+  100% { opacity: 0; transform: translateY(-24px) scale(0.88); }
+}
 

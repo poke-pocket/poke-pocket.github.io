@@ -94,20 +94,38 @@
 }
 
 .player-sprite.motion-lunge {
-  transform: translate(22px, -12px);
+  animation: battlePlayerLunge 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .enemy-sprite.motion-lunge {
-  transform: translate(-22px, 12px);
+  animation: battleEnemyLunge 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .battle-sprite.motion-hit {
-  animation: battleHitBlink 0.14s steps(2) 4;
+  animation: battleHitRecoil 0.46s ease-out forwards;
 }
 
-@keyframes battleHitBlink {
-  0%, 100% { opacity: 1; filter: none; }
-  50% { opacity: 0.25; filter: brightness(2); }
+@keyframes battlePlayerLunge {
+  0% { transform: translate(0, 0) scale(1, 1); }
+  22% { transform: translate(-8px, 4px) scale(1.1, 0.88); }
+  58% { transform: translate(30px, -16px) scale(0.92, 1.12); }
+  100% { transform: translate(14px, -7px) scale(1, 1); }
+}
+
+@keyframes battleEnemyLunge {
+  0% { transform: translate(0, 0) scale(1, 1); }
+  22% { transform: translate(8px, -4px) scale(1.1, 0.88); }
+  58% { transform: translate(-30px, 16px) scale(0.92, 1.12); }
+  100% { transform: translate(-14px, 7px) scale(1, 1); }
+}
+
+@keyframes battleHitRecoil {
+  0% { transform: translate(0, 0) scale(1, 1) rotate(0deg); opacity: 1; filter: none; }
+  18% { transform: translate(11px, -5px) scale(1.16, 0.84) rotate(8deg); opacity: 0.35; filter: brightness(2.2) saturate(1.5); }
+  38% { transform: translate(-6px, 2px) scale(0.94, 1.06) rotate(-5deg); opacity: 1; filter: brightness(1.4); }
+  58% { transform: translate(5px, -2px) scale(1.06, 0.94) rotate(3deg); opacity: 0.35; filter: brightness(2); }
+  78% { transform: translate(-2px, 0) scale(0.98, 1.02) rotate(-1deg); opacity: 1; filter: none; }
+  100% { transform: translate(0, 0) scale(1, 1) rotate(0deg); opacity: 1; filter: none; }
 }
 
 .battle-deck {

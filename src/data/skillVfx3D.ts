@@ -120,13 +120,18 @@ export interface SkillVfxAtlas {
   swiftStar: THREE.CanvasTexture[]; // 2 frames 24x24
   healBell: THREE.CanvasTexture[]; // 2 frames 28x28
   enemyOrb: THREE.CanvasTexture[]; // 2 frames 24x24
-  // Elemental expanded projectile sprites (Ice / Rock / Fighting / Poison / Fairy / Psychic)
+  // Elemental expanded projectile sprites (Ice / Rock / Fighting / Poison / Fairy / Psychic / Water / Electric / Flying / Steel / Bug)
   iceCrystal: THREE.CanvasTexture[]; // 3 frames 28x28
   rockBoulder: THREE.CanvasTexture[]; // 2 frames 28x28
   fightingFist: THREE.CanvasTexture[]; // 2 frames 30x30
   poisonGlob: THREE.CanvasTexture[]; // 3 frames 28x28
   fairyHeart: THREE.CanvasTexture[]; // 2 frames 26x26
   psychicRing: THREE.CanvasTexture[]; // 3 frames 30x30
+  waterWave: THREE.CanvasTexture[]; // 3 frames 30x30
+  electricOrb: THREE.CanvasTexture[]; // 3 frames 30x30
+  windCrescent: THREE.CanvasTexture[]; // 2 frames 30x30
+  steelGear: THREE.CanvasTexture[]; // 2 frames 28x28
+  bugPulse: THREE.CanvasTexture[]; // 3 frames 28x28
 
   // Ground decals & rings (64x64)
   waterWaveDecal: THREE.CanvasTexture;
@@ -597,6 +602,114 @@ export function getSkillVfxAtlas(): SkillVfxAtlas {
     return toPixelTexture(canvas);
   });
 
+  // Water Surge Orb (3-frame 30x30 swirling sapphire tide orb + seafoam crest!)
+  const waterWave: THREE.CanvasTexture[] = [0, 1, 2].map((f) => {
+    const { canvas, ctx } = makePixelCanvas(30, 30);
+    drawOutlinedPixels(ctx, 30, 30, '#0b2c5c', () => {
+      pxCircle(ctx, 15, 15, 9.5, '#1971c2');
+      pxCircle(ctx, 15, 15, 7.6, '#339af0');
+      pxRing(ctx, 15, 15, 10.6, 8.4, '#74c0fc');
+      // Orbiting foam droplets
+      for (let k = 0; k < 4; k++) {
+        const a = (k * Math.PI) / 2 + f * 0.72;
+        pxCircle(ctx, 15 + Math.cos(a) * 9.8, 15 + Math.sin(a) * 9.8, 2.4, '#a5d8ff');
+      }
+      pxCircle(ctx, 14, 14, 4.4, '#d0ebff');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(11 + f, 10, 4, 2);
+      ctx.fillRect(10, 12, 2, 3);
+    });
+    return toPixelTexture(canvas);
+  });
+
+  // Electric Plasma Orb (3-frame 30x30 crackling golden sphere with jagged lightning spikes!)
+  const electricOrb: THREE.CanvasTexture[] = [0, 1, 2].map((f) => {
+    const { canvas, ctx } = makePixelCanvas(30, 30);
+    drawOutlinedPixels(ctx, 30, 30, '#5c3c00', () => {
+      // Crackling outer lightning spikes
+      for (let k = 0; k < 6; k++) {
+        const a = (k * Math.PI) / 3 + f * 0.52;
+        for (let r = 7; r <= 12; r++) {
+          const jitter = r > 9 ? (k % 2 === 0 ? 1 : -1) : 0;
+          ctx.fillStyle = r > 10 ? '#ffffff' : '#ffd43b';
+          ctx.fillRect(Math.round(15 + Math.cos(a) * r + jitter), Math.round(15 + Math.sin(a) * r), 2, 2);
+        }
+      }
+      pxCircle(ctx, 15, 15, 8.2, '#fab005');
+      pxCircle(ctx, 15, 15, 6.2, '#ffe066');
+      pxCircle(ctx, 15, 15, 3.6, '#ffffff');
+    });
+    return toPixelTexture(canvas);
+  });
+
+  // Wind Crescent / Air Slash (2-frame 30x30 razor-sharp sky-blue & pure-white vacuum blade!)
+  const windCrescent: THREE.CanvasTexture[] = [0, 1].map((f) => {
+    const { canvas, ctx } = makePixelCanvas(30, 30);
+    drawOutlinedPixels(ctx, 30, 30, '#14446b', () => {
+      const cx = 15;
+      const cy = 15;
+      const rotOff = f * 0.45;
+      for (let y = 3; y < 27; y++) {
+        for (let x = 3; x < 27; x++) {
+          const dx = x - cx;
+          const dy = y - cy;
+          const d = Math.hypot(dx, dy);
+          const ang = Math.atan2(dy, dx) + rotOff;
+          // Twin sweeping cyclone blades
+          const arcMask = Math.cos(ang * 2) > -0.15;
+          if (d >= 5.2 && d <= 11.8 && arcMask) {
+            ctx.fillStyle = d > 9.4 ? '#ffffff' : d > 7.4 ? '#a5d8ff' : '#4dabf7';
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+      pxCircle(ctx, 15, 15, 3.2, '#e7f5ff');
+    });
+    return toPixelTexture(canvas);
+  });
+
+  // Steel Chrome Flash Star / Gear (2-frame 28x28 gleaming metallic shuriken blade!)
+  const steelGear: THREE.CanvasTexture[] = [0, 1].map((f) => {
+    const { canvas, ctx } = makePixelCanvas(28, 28);
+    drawOutlinedPixels(ctx, 28, 28, '#212529', () => {
+      const cx = 14;
+      const cy = 14;
+      const rot = f * (Math.PI / 4);
+      for (let y = 2; y < 26; y++) {
+        for (let x = 2; x < 26; x++) {
+          const dx = x - cx;
+          const dy = y - cy;
+          const d = Math.hypot(dx, dy);
+          const a = Math.atan2(dy, dx) + rot;
+          const starR = 6.2 + Math.cos(a * 4) * 4.4;
+          if (d <= starR) {
+            ctx.fillStyle = d < 3.4 ? '#ffffff' : d < 6.4 ? '#dee2e6' : '#868e96';
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+      pxCircle(ctx, 14, 14, 2.8, '#a5d8ff');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(13, 13, 2, 2);
+    });
+    return toPixelTexture(canvas);
+  });
+
+  // Bug Neon Sonic Pulse (3-frame 28x28 vibrant chartreuse-lime wave rings + stinger spark!)
+  const bugPulse: THREE.CanvasTexture[] = [0, 1, 2].map((f) => {
+    const { canvas, ctx } = makePixelCanvas(28, 28);
+    drawOutlinedPixels(ctx, 28, 28, '#223d06', () => {
+      pxRing(ctx, 14, 14, 10.6 + (f % 2), 8.2, '#74b816');
+      pxRing(ctx, 14, 14, 7.6, 5.4, '#a9e34b');
+      pxCircle(ctx, 14, 14, 4.2, '#d8f5a2');
+      pxCircle(ctx, 14, 14, 2.0, '#ffffff');
+      ctx.fillStyle = '#f4fce3';
+      ctx.fillRect(4 + f, 13, 3, 2);
+      ctx.fillRect(21 - f, 13, 3, 2);
+    });
+    return toPixelTexture(canvas);
+  });
+
   const iceFrostDecal = makePixelWaveDecal('#0b7285', '#22b8cf', '#c5f6fa', '#ffffff', 6);
 
   const iceShard = makeMicroSprite('#0b3c5d', (ctx) => {
@@ -651,6 +764,11 @@ export function getSkillVfxAtlas(): SkillVfxAtlas {
     poisonGlob,
     fairyHeart,
     psychicRing,
+    waterWave,
+    electricOrb,
+    windCrescent,
+    steelGear,
+    bugPulse,
     waterWaveDecal,
     electricRingDecal,
     fireBlastDecal,

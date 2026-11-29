@@ -20,7 +20,7 @@ const TAIL_DIR_VEC = new THREE.Vector3();
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnLightningBolt3D, spawnPixelParticles, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSlashArc3D, spawnSpriteBurst, spawnTelegraphRing3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSlashArc3D, spawnSpriteBurst, spawnTelegraphRing3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
 
           // 0. Dynamic Pooled 3D Skill Impact Lights + Frame-Synchronized Rhythmic Combat Beat Queue!
           tickVfxLights3D?.(dt);
@@ -1204,9 +1204,14 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               p.frames === vfxAtlas.razorLeaf ||
               p.frames === vfxAtlas.psychicRing ||
               p.frames === vfxAtlas.rockBoulder ||
-              p.frames === vfxAtlas.iceCrystal
+              p.frames === vfxAtlas.iceCrystal ||
+              p.frames === vfxAtlas.waterWave ||
+              p.frames === vfxAtlas.electricOrb ||
+              p.frames === vfxAtlas.windCrescent ||
+              p.frames === vfxAtlas.steelGear ||
+              p.frames === vfxAtlas.bugPulse
             ) {
-              (p.sprite.material as THREE.SpriteMaterial).rotation += dt * 7.8;
+              (p.sprite.material as THREE.SpriteMaterial).rotation += dt * (p.frames === vfxAtlas.windCrescent || p.frames === vfxAtlas.steelGear ? 12.5 : 7.8);
             }
             // Crisp 18-type elemental pixel trail puffs behind ALL flying skills!
             p.trailTimer -= dt;
@@ -1423,6 +1428,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     spawnPixelParticles(en.x, en.y, en.z, vfxAtlas.emberPuff, 5, 4.8, 0.72, 3.6, 10);
                   } else if (hitType === 'ice') {
                     spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.iceFrostDecal, 2.4, 0.34);
+                    spawnIceCage3D?.(en, 1.45);
                     spawnGlowFlash(en.x, en.y, en.z, 0x99e9f2, 2.4, 0.26);
                     spawnPixelParticles(en.x, en.y + 0.5, en.z, vfxAtlas.iceShard, 6, 4.8, 0.76, 3.6, 10);
                   } else if (hitType === 'water') {
@@ -1560,7 +1566,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               }
             > = {
               fire: { skillId: 'fireball', frames: vfxAtlas.fireball, colorHex: 0xff5924, speed: 8.8, scale: 1.32, castGlowHex: 0xff6b2b },
-              water: { skillId: 'water_pulse', frames: vfxAtlas.dragonPulse, colorHex: 0x339af0, speed: 8.6, scale: 1.32, castGlowHex: 0x339af0 },
+              water: { skillId: 'water_pulse', frames: vfxAtlas.waterWave, colorHex: 0x339af0, speed: 8.6, scale: 1.32, castGlowHex: 0x339af0 },
               grass: { skillId: 'razor_leaf', frames: vfxAtlas.razorLeaf, colorHex: 0x40c057, speed: 9.2, scale: 1.24, castGlowHex: 0x40c057 },
               ghost: { skillId: 'shadow_star', frames: vfxAtlas.shadowStar, colorHex: 0xae3ec9, speed: 8.4, scale: 1.3, castGlowHex: 0xae3ec9 },
               psychic: { skillId: 'psychic_nova', frames: vfxAtlas.psychicRing, colorHex: 0xe64980, speed: 9.0, scale: 1.34, castGlowHex: 0xe64980 },
@@ -1980,7 +1986,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   const p2 = Boolean(en.bossPhase2);
                   en.shootCd = p2 ? 1.25 : 1.68;
                   if (en.attackCount % 2 === 1) {
-                    // Pattern A: Aimed Multi-Orb Fan Spread (5 orbs P1 / 7 fast orbs P2)
+                    // Pattern A: Aimed Multi-Orb Fan Spread (5 orbs P1 / 7 fast orbs P2) + dramatic crimson shockwave cast!
+                    spawnShockwaveTorus3D?.(en.x, en.y, en.z, p2 ? 0xae3ec9 : 0xe03131, 3.8, 0.34);
+                    spawnVfxLight3D?.(en.x, en.y, en.z, p2 ? 0xae3ec9 : 0xe03131, 3.0, 16, 0.32);
+                    spawnPixelParticles(en.x, en.y + 1.0, en.z, p2 ? vfxAtlas.shadowWisp : vfxAtlas.emberPuff, 6, 4.8, 0.78, 3.2, 7.0);
                     const count = p2 ? 7 : 5;
                     const spread = p2 ? 0.18 : 0.21;
                     for (let k = 0; k < count; k++) {
@@ -2002,7 +2011,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                       });
                     }
                   } else {
-                    // Pattern B: 360° Ring Nova (12 orbs P1 / 16 spiral orbs P2)
+                    // Pattern B: 360° Ring Nova (12 orbs P1 / 16 spiral orbs P2) + boss vortex burst!
+                    spawnShockwaveTorus3D?.(en.x, en.y, en.z, 0xf76707, 5.2, 0.42);
+                    spawnVortex3D?.(en.x, en.y, en.z, p2 ? 0xae3ec9 : 0xf76707, 3.2, 4.0, 0.48, p2 ? -1 : 1);
+                    spawnVfxLight3D?.(en.x, en.y, en.z, 0xf76707, 3.4, 18, 0.38);
                     const count = p2 ? 16 : 12;
                     const offset = (en.attackCount * 0.35) % (Math.PI * 2);
                     for (let k = 0; k < count; k++) {
@@ -2529,6 +2541,26 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     (child.material as THREE.MeshBasicMaterial).opacity = Math.min(0.95, bladeOpacity * 1.15);
                   }
                 });
+              } else if (v.kind === 'ice_cage_3d') {
+                // Translucent glacial crystal cage tracking chilled enemy & shattering on expiry!
+                const liveEn = v.followEnemyId !== undefined
+                  ? sim.enemies.find((e: Enemy3D) => e.id === v.followEnemyId && e.hp > 0 && !e.knockedOut)
+                  : undefined;
+                if (liveEn) {
+                  v.mesh.position.set(liveEn.x, liveEn.y + 0.04, liveEn.z);
+                } else {
+                  v.life = Math.min(v.life, dt * 0.5);
+                }
+                const eruptY = prog < 0.12 ? 0.1 + (prog / 0.12) * 0.98 : 1.0 + Math.sin(prog * 18) * 0.03;
+                v.mesh.scale.set(1, eruptY, 1);
+                v.mesh.rotation.y += dt * 0.45;
+                v.mesh.children.forEach((child, ci) => {
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  mat.opacity = (ci % 2 === 0 ? 0.58 : 0.72) * Math.min(1, ratio * 2.4) * vfxAlphaPref;
+                });
+                if (v.life <= dt * 1.2) {
+                  spawnPixelParticles(v.mesh.position.x, v.mesh.position.y + 0.85, v.mesh.position.z, vfxAtlas.iceShard, 5, 4.6, 0.68, 3.2, 10.0);
+                }
               } else if (v.kind === 'lightning') {
                 const sp = v.mesh as THREE.Sprite;
                 if (v.frames && v.frames.length > 0) {
