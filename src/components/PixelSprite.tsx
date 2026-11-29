@@ -191,6 +191,8 @@ export const PixelPetSprite: React.FC<PixelPetSpriteProps> = ({
         width={size}
         height={size}
         className="pixel-pokemon-img"
+        loading={useStatic ? 'lazy' : undefined}
+        decoding="async"
         draggable={false}
       />
     </div>

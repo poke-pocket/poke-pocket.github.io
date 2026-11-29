@@ -266,7 +266,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                           </div>
                           <em className="tile-tr-lv">Lv.{p.level}</em>
                           <div className="party-sprite-hero">
-                            <PixelPetSprite species={p.species} pose="idle0" stage={st} size={56} />
+                            <PixelPetSprite species={p.species} pose="idle0" stage={st} size={56} useStatic />
                           </div>
                           <span className="tile-corner-name">{p.name}</span>
                         </button>
@@ -1074,6 +1074,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                             pose="idle0"
                             stage={st}
                             size={58}
+                            useStatic
                           />
                         </div>
                         <span className="tile-corner-name">{p.name}</span>

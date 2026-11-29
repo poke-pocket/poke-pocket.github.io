@@ -6,6 +6,7 @@ import type {
   SpeciesId,
   TalentId,
 } from '../../types/pet';
+import { EXPANSION_RANDOM_NAMES, EXPANSION_STAGE_METRICS } from './speciesExpansion';
 
 export interface NatureMeta {
   id: NatureId;
@@ -72,7 +73,7 @@ export function getIvRank(ivs: PetIVs): IvRank {
   return 'B';
 }
 
-export const SPECIES_RANDOM_NAMES: Record<SpeciesId, string[]> = {
+export const SPECIES_RANDOM_NAMES = {
   pikachu: [
     '皮卡丘', '皮卡皮', '闪电酱', '波奇', '雷雷', '皮卡布', '奶糖', '电火花',
     '小伏特', '噼啪', '柠檬电', '雷鸣丸', '十万伏', '小皮', '金闪闪', '放电宝',
@@ -309,7 +310,8 @@ export const SPECIES_RANDOM_NAMES: Record<SpeciesId, string[]> = {
   chienpao: ['古剑豹', '青霜剑', '雪刃豹', '寒锋', '断剑灵', '冰魄豹'],
   tinglu: ['古鼎鹿', '青铜鼎', '镇岳鹿', '九鼎灵', '山河鼎', '玄鼎'],
   chiyu: ['古玉鱼', '赤玉锦鲤', '火玉鱼', '勾玉灵', '焚玉鲤', '朱玉'],
-};
+  ...EXPANSION_RANDOM_NAMES,
+} as Record<SpeciesId, string[]>;
 
 export function pickRandomPetName(species: SpeciesId, exclude: string[] = []): string {
   const pool = SPECIES_RANDOM_NAMES[species] ?? ['宝可梦'];
@@ -328,7 +330,7 @@ export interface PokemonPhysicalMetrics {
  * Official Pokédex physical height (m) & weight (kg) per species evolution stage.
  * Drives realistic 3D overworld proportions (e.g., 460kg Snorlax & 210kg Dragonite tower over 6kg Pikachu!).
  */
-export const POKEMON_STAGE_METRICS: Record<SpeciesId, Record<GrowthStage, PokemonPhysicalMetrics>> = {
+export const POKEMON_STAGE_METRICS = {
   bulbasaur: {
     baby: { heightM: 0.7, weightKg: 6.9 },
     teen: { heightM: 1.0, weightKg: 13.0 },
@@ -804,7 +806,8 @@ export const POKEMON_STAGE_METRICS: Record<SpeciesId, Record<GrowthStage, Pokemo
     teen: { heightM: 0.4, weightKg: 4.9 },
     adult: { heightM: 0.4, weightKg: 4.9 },
   },
-};
+  ...EXPANSION_STAGE_METRICS,
+} as Record<SpeciesId, Record<GrowthStage, PokemonPhysicalMetrics>>;
 
 export function getPokemonPhysicalMetrics(
   species: SpeciesId,
@@ -828,13 +831,25 @@ export function getPokemonWorldScale3D(
   const { heightM, weightKg } = getPokemonPhysicalMetrics(species, stage);
   // Iconic large / legendary Pokémon feel genuinely majestic!
   const isGiantDragon =
-    ((species === 'charmander' || species === 'dratini') && stage === 'adult') ||
+    ((species === 'charmander' ||
+      species === 'dratini' ||
+      species === 'bagon' ||
+      species === 'gible' ||
+      species === 'deino' ||
+      species === 'dreepy') &&
+      stage === 'adult') ||
     (species === 'magikarp' && stage !== 'baby') ||
     species === 'onix' ||
     species === 'aerodactyl' ||
     species === 'articuno' ||
     species === 'zapdos' ||
-    species === 'moltres';
+    species === 'moltres' ||
+    species === 'lugia' ||
+    species === 'kyogre' ||
+    species === 'groudon' ||
+    species === 'rayquaza' ||
+    species === 'dialga' ||
+    species === 'palkia';
   const effHeight = Math.min(2.6, heightM);
   const weightBoost = Math.pow(Math.max(1, weightKg), 0.25) * 0.46;
   const base = (1.05 + effHeight * 0.68 + weightBoost) * (isGiantDragon ? 1.22 : 1.0);

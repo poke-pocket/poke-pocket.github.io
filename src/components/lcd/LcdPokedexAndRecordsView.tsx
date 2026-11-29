@@ -242,7 +242,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                         <span className="dex-tile-no">{spMeta.dexNo}</span>
                         {ownedCnt > 0 && <em className="dex-owned-pin">×{ownedCnt}</em>}
                         <div className={`dex-sprite-hero ${unlocked ? '' : 'silhouette-wrap'}`}>
-                          <PixelPetSprite species={sp} stage="baby" size={56} pose="idle0" useStatic={!unlocked} />
+                          <PixelPetSprite species={sp} stage="baby" size={56} pose="idle0" useStatic />
                         </div>
                         <span className="tile-corner-name">{unlocked ? spMeta.title : '???'}</span>
                       </button>
@@ -654,7 +654,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                             </div>
                             <em className="tile-tr-lv">Lv.{op.level}</em>
                             <div className="party-sprite-hero">
-                              <PixelPetSprite species={op.species} stage={ost} size={56} pose="idle0" />
+                              <PixelPetSprite species={op.species} stage={ost} size={56} pose="idle0" useStatic />
                             </div>
                             <span className="tile-corner-name">{op.name}</span>
                           </button>

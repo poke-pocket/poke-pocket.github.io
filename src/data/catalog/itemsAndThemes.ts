@@ -6,6 +6,11 @@ import type {
   ShellThemeId,
   SpeciesId,
 } from '../../types/pet';
+import {
+  EXPANSION_GACHA_GREAT,
+  EXPANSION_GACHA_MASTER,
+  EXPANSION_GACHA_NORMAL,
+} from './speciesExpansion';
 
 export interface GachaBoxMeta {
   id: GachaBoxId;
@@ -26,7 +31,7 @@ export const GACHA_BOXES: GachaBoxMeta[] = [
     tenPrice: 675,
     ballSprite: '/sprites/items/poke-ball.png',
     badge: 'R / SR',
-    description: '高性价比关都日常盲盒，覆盖全部基础人气家族，十连9折保底 SR+！',
+    description: '高性价比全世代日常盲盒，覆盖一至九世代御三家与人气家族，十连9折保底 SR+！',
     pool: [
       { species: 'bulbasaur', weight: 10 },
       { species: 'charmander', weight: 10 },
@@ -79,6 +84,7 @@ export const GACHA_BOXES: GachaBoxMeta[] = [
       { species: 'chimchar', weight: 6 },
       { species: 'tepig', weight: 6 },
       { species: 'mienfoo', weight: 6 },
+      ...EXPANSION_GACHA_NORMAL,
     ],
   },
   {
@@ -88,7 +94,7 @@ export const GACHA_BOXES: GachaBoxMeta[] = [
     tenPrice: 1300,
     ballSprite: '/sprites/items/great-ball.png',
     badge: 'SR UP',
-    description: '大幅提升全部道馆王牌 SR（大岩蛇/宝石海星/化石翼龙/尼多王/电击兽/鸭嘴火兽等）概率！',
+    description: '大幅提升人气王牌 SR（路卡利欧/沙奈朵/甲贺忍蛙/谜拟丘/仙子伊布/巨锻匠等）概率！',
     pool: [
       { species: 'pikachu', weight: 10 },
       { species: 'nidoran', weight: 11 },
@@ -137,6 +143,7 @@ export const GACHA_BOXES: GachaBoxMeta[] = [
       { species: 'pancham', weight: 12 },
       { species: 'drampa', weight: 10 },
       { species: 'kubfu', weight: 4 },
+      ...EXPANSION_GACHA_GREAT,
     ],
   },
   {
@@ -146,7 +153,7 @@ export const GACHA_BOXES: GachaBoxMeta[] = [
     tenPrice: 2160,
     ballSprite: '/sprites/items/master-ball.png',
     badge: 'SSR UP!',
-    description: '高概率开出传说三圣鸟（急冻鸟/闪电鸟/火焰鸟）、超梦、梦幻与准神迷你龙！',
+    description: '高概率开出洛奇亚/裂空座/固拉多/盖欧卡/帝牙卢卡/帕路奇亚/达克莱伊及全世代准神与幻兽！',
     pool: [
       { species: 'articuno', weight: 18 },
       { species: 'zapdos', weight: 18 },
@@ -191,6 +198,7 @@ export const GACHA_BOXES: GachaBoxMeta[] = [
       { species: 'flareon', weight: 8 },
       { species: 'omanyte', weight: 8 },
       { species: 'kabuto', weight: 8 },
+      ...EXPANSION_GACHA_MASTER,
     ],
   },
 ];

@@ -202,6 +202,8 @@
   min-height: 82px !important;
   justify-content: center;
   overflow: hidden;
+  content-visibility: auto;
+  contain-intrinsic-size: 86px 82px;
 }
 
 .party-sprite-hero,

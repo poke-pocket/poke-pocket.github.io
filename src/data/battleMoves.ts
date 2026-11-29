@@ -1,5 +1,6 @@
 import type { PetRecord, PokemonElement, SpeciesId } from '../types/pet';
 import { SPECIES_CATALOG, getGrowthStage } from './catalog';
+import { EXPANSION_BATTLE_MOVES, EXPANSION_WILD_POOL } from './catalog/speciesExpansion';
 import { getPetIVs, getPetNature, getPetTalent } from '../utils/petEngine';
 
 export interface BattleMove {
@@ -87,7 +88,7 @@ export function getTypeMultiplier(
   return 1.0;
 }
 
-const SPECIES_MOVES: Record<SpeciesId, BattleMove[]> = {
+const SPECIES_MOVES = {
   pikachu: [
     { id: 'tbolt', name: '十万伏特', element: 'electric', power: 62, maxPp: 10, kind: 'damage', description: '释放强力电流攻击对手' },
     { id: 'quick_atk', name: '电光一闪', element: 'normal', power: 40, maxPp: 20, kind: 'damage', description: '高速冲撞造成稳定伤害' },
@@ -658,7 +659,8 @@ const SPECIES_MOVES: Record<SpeciesId, BattleMove[]> = {
     { id: 'beads_of_ruin', name: '灾祸之玉', element: 'fire', power: 0, maxPp: 8, kind: 'buff_atk', description: '四枚古玉共鸣，火系特攻暴涨' },
     { id: 'ruination_cy', name: '大灾难·焚玉熔海', element: 'fire', power: 102, maxPp: 4, kind: 'damage', description: '化身耀眼火玉锦鲤引爆炽热熔岩海' },
   ],
-};
+  ...EXPANSION_BATTLE_MOVES,
+} as Record<SpeciesId, BattleMove[]>;
 
 export function getSpeciesMoves(species: SpeciesId): BattleMove[] {
   return SPECIES_MOVES[species] ?? SPECIES_MOVES.pikachu;
@@ -820,6 +822,7 @@ const WILD_POOL: SpeciesId[] = [
   'pancham',
   'drampa',
   'kubfu',
+  ...EXPANSION_WILD_POOL,
 ];
 
 export function generateWildOpponent(
