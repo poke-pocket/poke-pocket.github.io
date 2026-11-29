@@ -995,23 +995,127 @@ const GBA_PEOPLE_SHEET_MAP: Record<string, string> = {
   nurse: '/sprites/people/nurse.png',
   clerk: '/sprites/people/clerk.png',
   chef: '/sprites/people/chef.png',
+  // Authentic GBA Pokémon Emerald (Hoenn) 99 distinct character sheets
+  em_anabel: '/sprites/people/em_anabel.png',
+  em_aqua_f: '/sprites/people/em_aqua_f.png',
+  em_aqua_m: '/sprites/people/em_aqua_m.png',
+  em_archie: '/sprites/people/em_archie.png',
+  em_artist: '/sprites/people/em_artist.png',
+  em_beauty: '/sprites/people/em_beauty.png',
+  em_black_belt: '/sprites/people/em_black_belt.png',
+  em_boy_1: '/sprites/people/em_boy_1.png',
+  em_boy_2: '/sprites/people/em_boy_2.png',
+  em_boy_3: '/sprites/people/em_boy_3.png',
+  em_brandon: '/sprites/people/em_brandon.png',
+  em_brawly: '/sprites/people/em_brawly.png',
+  em_brendan: '/sprites/people/em_brendan.png',
+  em_bug_catcher: '/sprites/people/em_bug_catcher.png',
+  em_cameraman: '/sprites/people/em_cameraman.png',
+  em_camper: '/sprites/people/em_camper.png',
+  em_contest_judge: '/sprites/people/em_contest_judge.png',
+  em_cook: '/sprites/people/em_cook.png',
+  em_deliveryman: '/sprites/people/em_deliveryman.png',
+  em_devon_employee: '/sprites/people/em_devon_employee.png',
+  em_drake: '/sprites/people/em_drake.png',
+  em_expert_f: '/sprites/people/em_expert_f.png',
+  em_expert_m: '/sprites/people/em_expert_m.png',
+  em_fat_man: '/sprites/people/em_fat_man.png',
+  em_fisherman: '/sprites/people/em_fisherman.png',
+  em_flannery: '/sprites/people/em_flannery.png',
+  em_gameboy_kid: '/sprites/people/em_gameboy_kid.png',
+  em_gentleman: '/sprites/people/em_gentleman.png',
+  em_girl_1: '/sprites/people/em_girl_1.png',
+  em_girl_2: '/sprites/people/em_girl_2.png',
+  em_girl_3: '/sprites/people/em_girl_3.png',
+  em_glacia: '/sprites/people/em_glacia.png',
+  em_greta: '/sprites/people/em_greta.png',
+  em_hex_maniac: '/sprites/people/em_hex_maniac.png',
+  em_hiker: '/sprites/people/em_hiker.png',
+  em_hot_springs_woman: '/sprites/people/em_hot_springs_woman.png',
+  em_juan: '/sprites/people/em_juan.png',
+  em_lass: '/sprites/people/em_lass.png',
+  em_link_receptionist: '/sprites/people/em_link_receptionist.png',
+  em_little_boy: '/sprites/people/em_little_boy.png',
+  em_little_girl: '/sprites/people/em_little_girl.png',
+  em_liza: '/sprites/people/em_liza.png',
+  em_lucy: '/sprites/people/em_lucy.png',
+  em_magma_f: '/sprites/people/em_magma_f.png',
+  em_magma_m: '/sprites/people/em_magma_m.png',
+  em_man_1: '/sprites/people/em_man_1.png',
+  em_man_2: '/sprites/people/em_man_2.png',
+  em_man_3: '/sprites/people/em_man_3.png',
+  em_man_4: '/sprites/people/em_man_4.png',
+  em_man_5: '/sprites/people/em_man_5.png',
+  em_maniac: '/sprites/people/em_maniac.png',
+  em_mart_employee: '/sprites/people/em_mart_employee.png',
+  em_mauville_old_1: '/sprites/people/em_mauville_old_1.png',
+  em_mauville_old_2: '/sprites/people/em_mauville_old_2.png',
+  em_maxie: '/sprites/people/em_maxie.png',
+  em_may: '/sprites/people/em_may.png',
+  em_mom: '/sprites/people/em_mom.png',
+  em_ninja_boy: '/sprites/people/em_ninja_boy.png',
+  em_noland: '/sprites/people/em_noland.png',
+  em_norman: '/sprites/people/em_norman.png',
+  em_nurse: '/sprites/people/em_nurse.png',
+  em_old_man: '/sprites/people/em_old_man.png',
+  em_old_woman: '/sprites/people/em_old_woman.png',
+  em_phoebe: '/sprites/people/em_phoebe.png',
+  em_picnicker: '/sprites/people/em_picnicker.png',
+  em_pokefan_f: '/sprites/people/em_pokefan_f.png',
+  em_pokefan_m: '/sprites/people/em_pokefan_m.png',
+  em_prof_birch: '/sprites/people/em_prof_birch.png',
+  em_psychic_m: '/sprites/people/em_psychic_m.png',
+  em_reporter_f: '/sprites/people/em_reporter_f.png',
+  em_reporter_m: '/sprites/people/em_reporter_m.png',
+  em_rooftop_woman: '/sprites/people/em_rooftop_woman.png',
+  em_roxanne: '/sprites/people/em_roxanne.png',
+  em_rs_little_boy: '/sprites/people/em_rs_little_boy.png',
+  em_sailor: '/sprites/people/em_sailor.png',
+  em_school_kid: '/sprites/people/em_school_kid.png',
+  em_scientist_1: '/sprites/people/em_scientist_1.png',
+  em_scientist_2: '/sprites/people/em_scientist_2.png',
+  em_scott: '/sprites/people/em_scott.png',
+  em_sidney: '/sprites/people/em_sidney.png',
+  em_spenser: '/sprites/people/em_spenser.png',
+  em_steven: '/sprites/people/em_steven.png',
+  em_tate: '/sprites/people/em_tate.png',
+  em_teala: '/sprites/people/em_teala.png',
+  em_triathlete_f: '/sprites/people/em_triathlete_f.png',
+  em_triathlete_m: '/sprites/people/em_triathlete_m.png',
+  em_tucker: '/sprites/people/em_tucker.png',
+  em_twin: '/sprites/people/em_twin.png',
+  em_union_attendant: '/sprites/people/em_union_attendant.png',
+  em_wallace: '/sprites/people/em_wallace.png',
+  em_wally: '/sprites/people/em_wally.png',
+  em_wattson: '/sprites/people/em_wattson.png',
+  em_winona: '/sprites/people/em_winona.png',
+  em_woman_1: '/sprites/people/em_woman_1.png',
+  em_woman_2: '/sprites/people/em_woman_2.png',
+  em_woman_3: '/sprites/people/em_woman_3.png',
+  em_woman_4: '/sprites/people/em_woman_4.png',
+  em_woman_5: '/sprites/people/em_woman_5.png',
+  em_youngster: '/sprites/people/em_youngster.png',
 };
 
 /**
- * Loads 100% authentic GBA Pokémon FireRed/LeafGreen 16x32 (or 16x16 child) pixel-art character sprite sheets
+ * Loads 100% authentic GBA Pokémon FireRed/LeafGreen & Emerald 16x32 (or 16x16 child) pixel-art character sprite sheets
  * (matching Protagonist Red & Blue pixel-for-pixel in outline, head proportion, and texel size!).
  * - 9/10-frame sheets (144x32 / 160x32): uses native artist-drawn GBA 4-dir walking frames directly.
  * - 3/4-frame sheets (48x32 / 64x32, e.g. Gym Leaders & Nurse Joy): renders the intact unbroken original frame
- *   with a subtle whole-body step bounce — NEVER slices or detaches limbs!
+ *   with zero limb slicing!
  */
 export function getNpcWalkSpriteFrames(spriteUrlOrKey: string): Record<string, THREE.CanvasTexture> {
   const lower = spriteUrlOrKey.toLowerCase();
   let key = 'youngster';
-  if (lower.includes('blue')) return getHeroSpriteFrames('blue');
-  if (lower.includes('red')) return getHeroSpriteFrames('red');
   const fileStem = lower.split('/').pop()?.replace(/\.[a-z0-9]+$/, '') ?? lower;
+  if (fileStem === 'blue' || fileStem === 'blue_normal') return getHeroSpriteFrames('blue');
+  if (fileStem === 'red' || fileStem === 'red_normal') return getHeroSpriteFrames('red');
   if (GBA_PEOPLE_SHEET_MAP[fileStem]) {
     key = fileStem;
+  } else if (lower.includes('blue')) {
+    return getHeroSpriteFrames('blue');
+  } else if (lower.includes('red')) {
+    return getHeroSpriteFrames('red');
   } else {
     // Longest-key-first fallback so 'policeman' / 'gentleman' / 'woman_1' never collide with 'man'
     const sortedCands = Object.keys(GBA_PEOPLE_SHEET_MAP).sort((a, b) => b.length - a.length);

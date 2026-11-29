@@ -3,6 +3,9 @@ import type { WeatherKind } from '../utils/weatherSystem';
 import type { NpcSocialProfile, NpcSpecialServiceId } from '../world3d/townTypes';
 import { EXTRA_STREET_CITIZEN_ARCHETYPES } from './npcExtraArchetypes3D';
 import { SPECIAL_ROSTER_ARCHETYPES } from './npcSpecialRoster3D';
+import { HOENN_LEGENDS_ARCHETYPES } from './npcHoennLegends3D';
+import { HOENN_SPECIALISTS_ARCHETYPES } from './npcHoennSpecialists3D';
+import { HOENN_CITIZENS_ARCHETYPES } from './npcHoennCitizens3D';
 
 export type DialogueEmote = 'happy' | 'music' | 'exclaim' | 'question' | 'sparkle' | 'heart';
 
@@ -652,6 +655,9 @@ export const STREET_CITIZEN_ARCHETYPES: readonly StreetCitizenArchetype[] = [
   ...BASE_STREET_CITIZEN_ARCHETYPES,
   ...EXTRA_STREET_CITIZEN_ARCHETYPES,
   ...SPECIAL_ROSTER_ARCHETYPES,
+  ...HOENN_LEGENDS_ARCHETYPES,
+  ...HOENN_SPECIALISTS_ARCHETYPES,
+  ...HOENN_CITIZENS_ARCHETYPES,
 ];
 
 const ARCHETYPE_BY_ID = new Map<string, StreetCitizenArchetype>(
@@ -659,8 +665,8 @@ const ARCHETYPE_BY_ID = new Map<string, StreetCitizenArchetype>(
 );
 
 /**
- * Role-specific interactive features assigned across our 77 pixel-art characters so meeting different
- * citizens, Gym Leaders, Elite Four, researchers, couriers & receptionists unlocks real gameplay services!
+ * Role-specific interactive features assigned across our 176 Kanto + Hoenn GBA pixel-art characters so meeting
+ * different citizens, Gym Leaders, Elite Four, Frontier Brains, researchers, couriers & receptionists unlocks real services!
  */
 export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialServiceId>> = {
   // 1. 街角暖心疗愈 (free HP + heal charge)
@@ -670,13 +676,22 @@ export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialService
   old_woman: 'field_heal',
   mom: 'field_heal',
   daisy: 'field_heal',
+  em_nurse: 'field_heal',
+  em_hot_springs_woman: 'field_heal',
+  em_mom: 'field_heal',
+  em_old_woman: 'field_heal',
+  em_woman_5: 'field_heal',
   // 2. 博士/工程师生态与阵容鉴定 (team & live weather report + research XP/coins)
   prof_oak: 'team_analyze',
   scientist: 'team_analyze',
   bill: 'team_analyze',
   celio: 'team_analyze',
   blaine: 'team_analyze',
-  // 3. 道馆/四天王/教学电视实战秘籍特训 (pro tip + 25s battle boost!)
+  em_prof_birch: 'team_analyze',
+  em_devon_employee: 'team_analyze',
+  em_scientist_1: 'team_analyze',
+  em_scientist_2: 'team_analyze',
+  // 3. 道馆/四天王/开拓头脑/教学电视实战秘籍特训 (pro tip + 25s battle boost!)
   teachy_tv_host: 'tactics_coach',
   gym_guy: 'tactics_coach',
   trainer_tower_dude: 'tactics_coach',
@@ -693,8 +708,34 @@ export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialService
   lance: 'tactics_coach',
   swimmer_f_land: 'tactics_coach',
   swimmer_m_land: 'tactics_coach',
+  em_roxanne: 'tactics_coach',
+  em_brawly: 'tactics_coach',
+  em_wattson: 'tactics_coach',
+  em_flannery: 'tactics_coach',
+  em_norman: 'tactics_coach',
+  em_winona: 'tactics_coach',
+  em_juan: 'tactics_coach',
+  em_sidney: 'tactics_coach',
+  em_glacia: 'tactics_coach',
+  em_drake: 'tactics_coach',
+  em_steven: 'tactics_coach',
+  em_wallace: 'tactics_coach',
+  em_anabel: 'tactics_coach',
+  em_brandon: 'tactics_coach',
+  em_greta: 'tactics_coach',
+  em_lucy: 'tactics_coach',
+  em_noland: 'tactics_coach',
+  em_spenser: 'tactics_coach',
+  em_tucker: 'tactics_coach',
+  em_expert_m: 'tactics_coach',
+  em_expert_f: 'tactics_coach',
+  em_triathlete_m: 'tactics_coach',
+  em_triathlete_f: 'tactics_coach',
+  em_black_belt: 'tactics_coach',
+  em_ninja_boy: 'tactics_coach',
   // 4. 联盟极速闪送神秘包裹 (surprise delivery reward!)
   mg_deliveryman: 'mystery_delivery',
+  em_deliveryman: 'mystery_delivery',
   // 5. 街头秘制树果小吃品鉴 (HP restore + 18s boost!)
   fat_man: 'street_snack',
   chef: 'street_snack',
@@ -703,15 +744,30 @@ export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialService
   woman_2: 'street_snack',
   clerk: 'street_snack',
   tuber_m_land: 'street_snack',
+  em_cook: 'street_snack',
+  em_rooftop_woman: 'street_snack',
+  em_mart_employee: 'street_snack',
+  em_fat_man: 'street_snack',
+  em_picnicker: 'street_snack',
+  em_woman_1: 'street_snack',
+  em_woman_2: 'street_snack',
   // 6. 星象/超能力今日好运占卜 (fortune + blessing coins/boost!)
   channeler: 'star_fortune',
   sabrina: 'star_fortune',
   agatha: 'star_fortune',
+  em_tate: 'star_fortune',
+  em_liza: 'star_fortune',
+  em_phoebe: 'star_fortune',
+  em_hex_maniac: 'star_fortune',
+  em_psychic_m: 'star_fortune',
   // 7. 豪门零花钱 / 商界巡礼赞助 (generous travel coins!)
   rich_boy: 'vip_sponsor',
   giovanni: 'vip_sponsor',
   gentleman: 'vip_sponsor',
   old_man_2: 'vip_sponsor',
+  em_maxie: 'vip_sponsor',
+  em_gentleman: 'vip_sponsor',
+  em_man_2: 'vip_sponsor',
   // 8. 搭档街头摄影特写 (shutter VFX + compliment + tip!)
   cameraman: 'street_photo',
   beauty: 'street_photo',
@@ -719,16 +775,34 @@ export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialService
   green_normal: 'street_photo',
   unused_man: 'street_photo',
   unused_woman: 'street_photo',
+  em_artist: 'street_photo',
+  em_contest_judge: 'street_photo',
+  em_reporter_f: 'street_photo',
+  em_reporter_m: 'street_photo',
+  em_cameraman: 'street_photo',
+  em_beauty: 'street_photo',
+  em_woman_3: 'street_photo',
+  em_woman_4: 'street_photo',
+  em_may: 'street_photo',
   // 9. 联机沙龙 / 巡礼图鉴打卡 (city & squad milestone reward!)
   cable_club_receptionist: 'union_checkin',
   union_room_receptionist: 'union_checkin',
   gba_kid: 'union_checkin',
   poke_maniac: 'union_checkin',
+  em_scott: 'union_checkin',
+  em_teala: 'union_checkin',
+  em_link_receptionist: 'union_checkin',
+  em_union_attendant: 'union_checkin',
+  em_gameboy_kid: 'union_checkin',
+  em_maniac: 'union_checkin',
   // 10. 跨城高铁 / 航线贵宾导览 (opens World Tour HSR/Flight map!)
   captain: 'transit_guide',
   sailor: 'transit_guide',
   unused_male_receptionist: 'transit_guide',
   policeman: 'transit_guide',
+  em_archie: 'transit_guide',
+  em_sailor: 'transit_guide',
+  em_man_5: 'transit_guide',
 };
 
 export const NPC_SPECIAL_SERVICE_META: Record<
@@ -791,10 +865,11 @@ export function buildArchetypeProfileById(
 }
 
 /**
- * Archetypes whose authentic GBA FireRed sprite sheets have 3–4 standing directional frames (no native walk legs).
+ * Archetypes whose authentic GBA FireRed/Emerald sprite sheets have 3–4 standing directional frames (no native walk legs).
  * They stand naturally at scenic plaza spots, bus stops, stations & interiors instead of skating or slicing limbs!
  */
 export const STANDING_ONLY_ARCHETYPE_IDS = new Set<string>([
+  // 19 Kanto (FireRed) 3/4-column standing sprites
   'agatha',
   'blaine',
   'brock',
@@ -814,13 +889,46 @@ export const STANDING_ONLY_ARCHETYPE_IDS = new Set<string>([
   'union_room_receptionist',
   'unused_male_receptionist',
   'unused_man',
+  // 17 Hoenn (Emerald) 3/4-column standing sprites
+  'em_brawly',
+  'em_cook',
+  'em_deliveryman',
+  'em_drake',
+  'em_flannery',
+  'em_gameboy_kid',
+  'em_glacia',
+  'em_liza',
+  'em_nurse',
+  'em_old_man',
+  'em_phoebe',
+  'em_roxanne',
+  'em_sidney',
+  'em_tate',
+  'em_union_attendant',
+  'em_wattson',
+  'em_winona',
 ]);
 
-export const WALKING_CITIZEN_ARCHETYPES: readonly StreetCitizenArchetype[] =
-  STREET_CITIZEN_ARCHETYPES.filter((a) => !STANDING_ONLY_ARCHETYPE_IDS.has(a.archetypeId));
+/** Interleaves Kanto (FireRed) & Hoenn (Emerald) rosters 1:1 so every single city showcases both regions right away! */
+function interleaveByRegion(items: readonly StreetCitizenArchetype[]): StreetCitizenArchetype[] {
+  const kanto = items.filter((a) => !a.archetypeId.startsWith('em_'));
+  const hoenn = items.filter((a) => a.archetypeId.startsWith('em_'));
+  const mixed: StreetCitizenArchetype[] = [];
+  const maxLen = Math.max(kanto.length, hoenn.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (i < kanto.length) mixed.push(kanto[i]);
+    if (i < hoenn.length) mixed.push(hoenn[i]);
+  }
+  return mixed;
+}
 
-export const STANDING_CITIZEN_ARCHETYPES: readonly StreetCitizenArchetype[] =
-  STREET_CITIZEN_ARCHETYPES.filter((a) => STANDING_ONLY_ARCHETYPE_IDS.has(a.archetypeId));
+export const WALKING_CITIZEN_ARCHETYPES: readonly StreetCitizenArchetype[] = interleaveByRegion(
+  STREET_CITIZEN_ARCHETYPES.filter((a) => !STANDING_ONLY_ARCHETYPE_IDS.has(a.archetypeId)),
+);
+
+export const STANDING_CITIZEN_ARCHETYPES: readonly StreetCitizenArchetype[] = interleaveByRegion(
+  STREET_CITIZEN_ARCHETYPES.filter((a) => STANDING_ONLY_ARCHETYPE_IDS.has(a.archetypeId)),
+);
 
 export function isStandingOnlyArchetype(archetypeId?: string): boolean {
   return Boolean(archetypeId && STANDING_ONLY_ARCHETYPE_IDS.has(archetypeId));
@@ -840,7 +948,8 @@ export function buildStreetCitizenProfile(
       : opts?.pool === 'standing'
         ? STANDING_CITIZEN_ARCHETYPES
         : STREET_CITIZEN_ARCHETYPES;
-  const tpl = src[(index + styleIdx * 7) % src.length];
+  const strideOffset = opts?.pool ? styleIdx * 13 : styleIdx * 7;
+  const tpl = src[(index + strideOffset) % src.length];
   return buildArchetypeProfileById(townId, townName, tpl.archetypeId, keySuffix, index);
 }
 
@@ -1147,10 +1256,155 @@ const ROLE_PAIR_BANTER: readonly RolePairBanterRule[] = [
   },
   {
     aRoles: ['gym_guy', 'trainer_tower_dude'],
-    bRoles: ['lance', 'blue', 'misty', 'lt_surge'],
+    bRoles: ['lance', 'blue', 'misty', 'lt_surge', 'em_steven', 'em_wallace'],
     lines: [
       { emote: 'sparkle', text: '哟！连联盟王牌大人物都来这座城市微服巡游啦！' },
       { emote: 'happy', text: '哈哈，低调点——这里的烟火气和年轻训练家很让人惊喜！' },
+    ],
+  },
+  // ==================== HOENN & CROSS-REGION PAIR BANTER ====================
+  {
+    aRoles: ['em_steven'],
+    bRoles: ['em_wallace'],
+    lines: [
+      { emote: 'sparkle', text: '米可利，郊外山坡新发现的星光原石纹路绝佳，你瞧瞧！' },
+      { emote: 'happy', text: '哈哈，大吾果然走到哪座城市都忘不了收藏稀世矿石呀～' },
+    ],
+  },
+  {
+    aRoles: ['em_archie'],
+    bRoles: ['em_maxie'],
+    lines: [
+      { emote: 'exclaim', text: '赤焰松！瞧瞧跨江大桥下的碧水，果然海洋风光天下第一！' },
+      { emote: 'sparkle', text: '哼，若无坚固平坦的陆地路基，复兴号动车又岂能驰骋千里？' },
+    ],
+  },
+  {
+    aRoles: ['em_aqua_m', 'em_aqua_f'],
+    bRoles: ['em_magma_m', 'em_magma_f'],
+    lines: [
+      { emote: 'happy', text: '哟，熔岩队的哥们！一会儿还去树果饭店拼桌吃叉烧拉面吗？' },
+      { emote: 'music', text: '当然去！蓝红两队一起搞环保再炫拉面，太舒坦啦♪' },
+    ],
+  },
+  {
+    aRoles: ['em_tate'],
+    bRoles: ['em_liza'],
+    lines: [
+      { emote: 'sparkle', text: '姐姐！我刚感应到友好百货新到了一批星光树果礼盒！' },
+      { emote: 'heart', text: '嘻嘻，小枫的心电感应一到买零食时候最灵敏啦～' },
+    ],
+  },
+  {
+    aRoles: ['em_prof_birch'],
+    bRoles: ['prof_oak'],
+    lines: [
+      { emote: 'happy', text: '大木前辈！这城市的公园生态和实时天气太值得做联合论文了！' },
+      { emote: 'sparkle', text: '哈哈小田卷，我刚为此即兴作了一首川柳，快听我念念！' },
+    ],
+  },
+  {
+    aRoles: ['em_brendan'],
+    bRoles: ['em_may'],
+    lines: [
+      { emote: 'happy', text: '小遥，绿宝石新装束逛商业街是不是轻快多了？' },
+      { emote: 'music', text: '超级轻快！走，先去拍街拍再去高铁站看复兴号！' },
+    ],
+  },
+  {
+    aRoles: ['em_norman'],
+    bRoles: ['em_brendan', 'em_may', 'em_mom'],
+    lines: [
+      { emote: 'heart', text: '难得全家趁假期在这座漂亮的城市团聚，走得舒心吗？' },
+      { emote: 'happy', text: '超级开心！晚上一起去树果饭店吃顿丰盛热汤晚餐吧！' },
+    ],
+  },
+  {
+    aRoles: ['em_reporter_f'],
+    bRoles: ['em_cameraman', 'cameraman'],
+    lines: [
+      { emote: 'exclaim', text: '镜头快跟上！广场上正好凑齐关都和丰缘的馆主同框啦！' },
+      { emote: 'sparkle', text: '稳稳锁定焦距！今晚黄金档头条画面直接封神！' },
+    ],
+  },
+  {
+    aRoles: ['em_scott'],
+    bRoles: ['em_anabel', 'em_brandon', 'em_greta', 'em_lucy', 'em_noland', 'em_spenser', 'em_tucker'],
+    lines: [
+      { emote: 'sparkle', text: '哈哈，怎么样？这座卧虎藏龙的大都市是不是很有开拓区味道？' },
+      { emote: 'happy', text: '确实惊喜连连，刚遇见的年轻训练家潜力很值得期待！' },
+    ],
+  },
+  {
+    aRoles: ['em_mauville_old_1'],
+    bRoles: ['em_mauville_old_2'],
+    lines: [
+      { emote: 'music', text: '老伙计，快把今天听来的高铁传奇讲给我写进新歌谣♪' },
+      { emote: 'happy', text: '哈哈没问题，你弹我讲，保证让公园街坊鼓掌叫好！' },
+    ],
+  },
+  {
+    aRoles: ['em_pokefan_m'],
+    bRoles: ['em_pokefan_f'],
+    lines: [
+      { emote: 'heart', text: '美咲你看，城里大家对宝可梦都这么温柔，太治愈啦～' },
+      { emote: 'happy', text: '是呀大雄！咱们再去友好百货挑两条可爱新丝带吧！' },
+    ],
+  },
+  {
+    aRoles: ['em_expert_m'],
+    bRoles: ['em_expert_f'],
+    lines: [
+      { emote: 'sparkle', text: '老伴，今早公园晨练碰到的后生招式凌厉，前途无量啊！' },
+      { emote: 'happy', text: '呵呵，年轻人们朝气蓬勃，咱们多点拨几招心里也畅快！' },
+    ],
+  },
+  {
+    aRoles: ['em_wattson'],
+    bRoles: ['lt_surge'],
+    lines: [
+      { emote: 'happy', text: '哇哈哈哈！马志士小友，这城的三层高杆路灯电网真带劲！' },
+      { emote: 'exclaim', text: 'Hey 铁旋前辈！咱俩的皮卡丘比比谁先点亮整条夜街！' },
+    ],
+  },
+  {
+    aRoles: ['em_drake'],
+    bRoles: ['lance'],
+    lines: [
+      { emote: 'sparkle', text: '渡，许久不见！这代年轻训练家驯龙的气魄大有长进呐！' },
+      { emote: 'happy', text: '确实如此，源治前辈！龙之意志正在各大名城传承闪耀！' },
+    ],
+  },
+  {
+    aRoles: ['em_glacia'],
+    bRoles: ['lorelei'],
+    lines: [
+      { emote: 'sparkle', text: '科拿小姐，在这样热闹的都市街头畅谈冰系战术真是赏心悦目。' },
+      { emote: 'heart', text: '同感呀波妮，等下雪天一起去跨江大桥赏雪景吧～' },
+    ],
+  },
+  {
+    aRoles: ['em_phoebe'],
+    bRoles: ['agatha'],
+    lines: [
+      { emote: 'happy', text: '阿罗哈菊子前辈！您的幽灵搭档今天看起来好精神呀～' },
+      { emote: 'sparkle', text: '哼，芙蓉丫头倒是一如既往元气十足，别荒废了修行！' },
+    ],
+  },
+  {
+    aRoles: ['em_youngster'],
+    bRoles: ['youngster'],
+    lines: [
+      { emote: 'exclaim', text: '哟关都兄弟！穿短裤在大城市狂奔的感觉是不是超爽？！' },
+      { emote: 'happy', text: '那必须的！丰缘关都短裤联盟今天正式成立啦！' },
+    ],
+  },
+  {
+    aRoles: ['em_flannery'],
+    bRoles: ['em_hot_springs_woman'],
+    lines: [
+      { emote: 'happy', text: '暖枝奶奶！我刚才做自我介绍终于没咬到舌头啦！' },
+      { emote: 'heart', text: '好丫头越来越有馆主气派了，来吃颗温热的温泉蛋补补力气～' },
     ],
   },
 ];

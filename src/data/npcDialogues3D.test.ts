@@ -28,7 +28,7 @@ import {
   splitSpeechIntoBubblePages,
 } from '../components/arena3d/ArenaTownSocialAndBusOverlay';
 
-describe('rich role-based NPC dialogue engine, 77-character full roster & role services', () => {
+describe('rich role-based NPC dialogue engine, 176-character Kanto+Hoenn roster & role services', () => {
   it('keeps normal single and two-sentence speech lines on 1 single page without unnecessary pagination', () => {
     const typicalLines = [
       '嘿！我刚给搭档喂了新鲜树果，要不要在宽敞的大街上来一场切磋？',
@@ -54,7 +54,7 @@ describe('rich role-based NPC dialogue engine, 77-character full roster & role s
     expect(splitSpeechIntoBubblePages('第一段话！\n第二段话！')).toEqual(['第一段话！', '第二段话！']);
   });
 
-  it('covers 100% of all 77 non-player GBA FireRed pixel-art sprites on disk with crisp single-page lines', () => {
+  it('covers 100% of all 176 non-player GBA FireRed & Emerald pixel-art sprites on disk with crisp single-page lines', () => {
     const publicDir = path.resolve(process.cwd(), 'public');
     const peopleDir = path.join(publicDir, 'sprites', 'people');
     const diskSprites = fs
@@ -62,8 +62,8 @@ describe('rich role-based NPC dialogue engine, 77-character full roster & role s
       .filter((f) => f.endsWith('.png') && f !== 'red_normal.png')
       .sort();
 
-    expect(diskSprites.length).toBe(77);
-    expect(STREET_CITIZEN_ARCHETYPES.length).toBe(77);
+    expect(diskSprites.length).toBe(176);
+    expect(STREET_CITIZEN_ARCHETYPES.length).toBe(176);
 
     const seenIds = new Set<string>();
     const coveredFiles = new Set<string>();
@@ -112,10 +112,14 @@ describe('rich role-based NPC dialogue engine, 77-character full roster & role s
     for (const file of diskSprites) {
       expect(coveredFiles.has(file)).toBe(true);
     }
-    expect(WALKING_CITIZEN_ARCHETYPES.length + STANDING_CITIZEN_ARCHETYPES.length).toBe(77);
-    expect(WALKING_CITIZEN_ARCHETYPES.length).toBe(58);
-    expect(STANDING_CITIZEN_ARCHETYPES.length).toBe(19);
-    expect(seenSoloLines.size).toBeGreaterThanOrEqual(400);
+    expect(WALKING_CITIZEN_ARCHETYPES.length + STANDING_CITIZEN_ARCHETYPES.length).toBe(176);
+    expect(WALKING_CITIZEN_ARCHETYPES.length).toBe(140);
+    expect(STANDING_CITIZEN_ARCHETYPES.length).toBe(36);
+    // Verify Kanto & Hoenn sprites are interleaved right from index 0 so every city shows both regions!
+    expect(WALKING_CITIZEN_ARCHETYPES.slice(0, 10).some((a) => a.archetypeId.startsWith('em_'))).toBe(true);
+    expect(WALKING_CITIZEN_ARCHETYPES.slice(0, 10).some((a) => !a.archetypeId.startsWith('em_'))).toBe(true);
+    expect(STANDING_CITIZEN_ARCHETYPES.slice(0, 10).some((a) => a.archetypeId.startsWith('em_'))).toBe(true);
+    expect(seenSoloLines.size).toBeGreaterThanOrEqual(1000);
   });
 
   it('wires all 10 role-specific special services with valid icons, action menus, and single-page responses', () => {
