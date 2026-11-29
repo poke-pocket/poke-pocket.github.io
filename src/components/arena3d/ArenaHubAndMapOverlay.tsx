@@ -395,28 +395,6 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     },
                   },
                   {
-                    id: 'shop',
-                    label: tr(lang, 'dockShop'),
-                    icon: '/sprites/items/amulet-coin.png',
-                    title: '宝可梦精品商店 · 专属外观 / 盲盒 / 补给',
-                    badge: '精品',
-                    badgeClass: 'is-gold',
-                    onClick: () => {
-                      sound.play('confirm');
-                      setHubModal('shop');
-                    },
-                  },
-                  {
-                    id: 'world_tour',
-                    label: '世界巡礼',
-                    icon: '/sprites/items/town-map.png',
-                    title: '全球地图 · GPS老家定位 · 航线与城市道馆巡礼',
-                    onClick: () => {
-                      sound.play('confirm');
-                      setWorldMapOpen(true);
-                    },
-                  },
-                  {
                     id: 'achieve',
                     label: tr(lang, 'dockAchieve'),
                     icon: '/sprites/items/kings-rock.png',
@@ -431,6 +409,13 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     icon: '/sprites/items/adventure-diary.png',
                     title: '冒险日记 · 成长与战绩',
                     onClick: () => onOpenPokemonManager('diary', false),
+                  },
+                  {
+                    id: 'saves',
+                    label: tr(lang, 'dockSaves'),
+                    icon: '/sprites/items/save-cartridge.png',
+                    title: '存档管理 · 无限卡带存档 / 导入导出 / 自动备份',
+                    onClick: () => onOpenPokemonManager('saves', false),
                   },
                 ];
                 const visibleItems = allDockItems.slice(0, visibleDockCount);
@@ -503,17 +488,8 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
             </div>
           </div>
 
-          {/* Corner Footer (Desktop shows Saves/Guide/Feedback/PWA/Lang; Mobile folds Guide/Feedback into More!) */}
+          {/* Corner Footer (Desktop shows Guide/Feedback/PWA/Lang/Fullscreen; Mobile folds Guide/Feedback into More!) */}
           <footer className="pkb-hub-footer">
-            <button
-              type="button"
-              className="pkb-util-btn pkb-wide-footer-item"
-              onClick={() => onOpenPokemonManager('saves', false)}
-              title="存档管理 · 无限卡带存档 / 导入导出 / 自动备份"
-            >
-              <PixelItemImg src="/sprites/items/save-cartridge.png" size={15} />
-              <span>存档管理</span>
-            </button>
             <button
               type="button"
               className="pkb-util-btn pkb-wide-footer-item"
@@ -651,27 +627,6 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                       },
                     },
                     {
-                      id: 'shop',
-                      label: tr(lang, 'dockShop'),
-                      icon: '/sprites/items/amulet-coin.png',
-                      badge: '精品',
-                      badgeClass: 'is-gold',
-                      onClick: () => {
-                        sound.play('confirm');
-                        setHubModal('shop');
-                      },
-                    },
-                    {
-                      id: 'world_tour',
-                      label: '世界巡礼',
-                      icon: '/sprites/items/town-map.png',
-                      onClick: () => {
-                        setHubModal('none');
-                        sound.play('confirm');
-                        setWorldMapOpen(true);
-                      },
-                    },
-                    {
                       id: 'achieve',
                       label: tr(lang, 'dockAchieve'),
                       icon: '/sprites/items/kings-rock.png',
@@ -689,6 +644,15 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                       onClick: () => {
                         setHubModal('none');
                         onOpenPokemonManager('diary', false);
+                      },
+                    },
+                    {
+                      id: 'saves',
+                      label: tr(lang, 'dockSaves'),
+                      icon: '/sprites/items/save-cartridge.png',
+                      onClick: () => {
+                        setHubModal('none');
+                        onOpenPokemonManager('saves', false);
                       },
                     },
                   ] as const)
@@ -712,17 +676,6 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 </div>
 
                 <div className="pkb-more-footer">
-                  <button
-                    type="button"
-                    className="pkb-util-btn"
-                    onClick={() => {
-                      setHubModal('none');
-                      onOpenPokemonManager('saves', false);
-                    }}
-                  >
-                    <PixelItemImg src="/sprites/items/save-cartridge.png" size={15} />
-                    <span>存档管理</span>
-                  </button>
                   <button
                     type="button"
                     className="pkb-util-btn"
