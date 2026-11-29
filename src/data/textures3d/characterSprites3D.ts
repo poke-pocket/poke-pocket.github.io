@@ -1095,6 +1095,123 @@ const GBA_PEOPLE_SHEET_MAP: Record<string, string> = {
   em_woman_4: '/sprites/people/em_woman_4.png',
   em_woman_5: '/sprites/people/em_woman_5.png',
   em_youngster: '/sprites/people/em_youngster.png',
+  // Authentic NDS Pokémon Platinum (Sinnoh) 116 distinct 12-frame native 4-direction character sheets
+  pt_aaron: '/sprites/people/pt_aaron.png',
+  pt_ace_f: '/sprites/people/pt_ace_f.png',
+  pt_ace_m: '/sprites/people/pt_ace_m.png',
+  pt_ace_snow_f: '/sprites/people/pt_ace_snow_f.png',
+  pt_ace_snow_m: '/sprites/people/pt_ace_snow_m.png',
+  pt_argenta: '/sprites/people/pt_argenta.png',
+  pt_artist: '/sprites/people/pt_artist.png',
+  pt_barry: '/sprites/people/pt_barry.png',
+  pt_battle_girl: '/sprites/people/pt_battle_girl.png',
+  pt_beauty: '/sprites/people/pt_beauty.png',
+  pt_bertha: '/sprites/people/pt_bertha.png',
+  pt_black_belt: '/sprites/people/pt_black_belt.png',
+  pt_breeder_f: '/sprites/people/pt_breeder_f.png',
+  pt_breeder_m: '/sprites/people/pt_breeder_m.png',
+  pt_buck: '/sprites/people/pt_buck.png',
+  pt_bug_catcher: '/sprites/people/pt_bug_catcher.png',
+  pt_byron: '/sprites/people/pt_byron.png',
+  pt_caitlin: '/sprites/people/pt_caitlin.png',
+  pt_cameraman: '/sprites/people/pt_cameraman.png',
+  pt_camper: '/sprites/people/pt_camper.png',
+  pt_candice: '/sprites/people/pt_candice.png',
+  pt_cashier_f: '/sprites/people/pt_cashier_f.png',
+  pt_cashier_m: '/sprites/people/pt_cashier_m.png',
+  pt_charon: '/sprites/people/pt_charon.png',
+  pt_cheryl: '/sprites/people/pt_cheryl.png',
+  pt_clown: '/sprites/people/pt_clown.png',
+  pt_collector: '/sprites/people/pt_collector.png',
+  pt_cowgirl: '/sprites/people/pt_cowgirl.png',
+  pt_crasher_wake: '/sprites/people/pt_crasher_wake.png',
+  pt_cynthia: '/sprites/people/pt_cynthia.png',
+  pt_cyrus: '/sprites/people/pt_cyrus.png',
+  pt_dahlia: '/sprites/people/pt_dahlia.png',
+  pt_darach: '/sprites/people/pt_darach.png',
+  pt_dawn: '/sprites/people/pt_dawn.png',
+  pt_deliveryman: '/sprites/people/pt_deliveryman.png',
+  pt_dp_dawn: '/sprites/people/pt_dp_dawn.png',
+  pt_dp_lucas: '/sprites/people/pt_dp_lucas.png',
+  pt_expert_f: '/sprites/people/pt_expert_f.png',
+  pt_expert_m: '/sprites/people/pt_expert_m.png',
+  pt_fantina: '/sprites/people/pt_fantina.png',
+  pt_fisherman: '/sprites/people/pt_fisherman.png',
+  pt_flint: '/sprites/people/pt_flint.png',
+  pt_frontier_attendant: '/sprites/people/pt_frontier_attendant.png',
+  pt_frontier_booth: '/sprites/people/pt_frontier_booth.png',
+  pt_frontier_multi: '/sprites/people/pt_frontier_multi.png',
+  pt_galactic_f: '/sprites/people/pt_galactic_f.png',
+  pt_galactic_m: '/sprites/people/pt_galactic_m.png',
+  pt_game_director: '/sprites/people/pt_game_director.png',
+  pt_gardenia: '/sprites/people/pt_gardenia.png',
+  pt_gentleman: '/sprites/people/pt_gentleman.png',
+  pt_guitarist: '/sprites/people/pt_guitarist.png',
+  pt_gym_guide: '/sprites/people/pt_gym_guide.png',
+  pt_hiker: '/sprites/people/pt_hiker.png',
+  pt_idol: '/sprites/people/pt_idol.png',
+  pt_jasmine: '/sprites/people/pt_jasmine.png',
+  pt_jogger: '/sprites/people/pt_jogger.png',
+  pt_johanna: '/sprites/people/pt_johanna.png',
+  pt_jupiter: '/sprites/people/pt_jupiter.png',
+  pt_kid_nds: '/sprites/people/pt_kid_nds.png',
+  pt_lady: '/sprites/people/pt_lady.png',
+  pt_lass: '/sprites/people/pt_lass.png',
+  pt_looker: '/sprites/people/pt_looker.png',
+  pt_lucas: '/sprites/people/pt_lucas.png',
+  pt_lucian: '/sprites/people/pt_lucian.png',
+  pt_maid: '/sprites/people/pt_maid.png',
+  pt_marley: '/sprites/people/pt_marley.png',
+  pt_mars: '/sprites/people/pt_mars.png',
+  pt_maylene: '/sprites/people/pt_maylene.png',
+  pt_mid_man: '/sprites/people/pt_mid_man.png',
+  pt_mid_woman: '/sprites/people/pt_mid_woman.png',
+  pt_mira: '/sprites/people/pt_mira.png',
+  pt_ninja_boy: '/sprites/people/pt_ninja_boy.png',
+  pt_nurse: '/sprites/people/pt_nurse.png',
+  pt_old_man: '/sprites/people/pt_old_man.png',
+  pt_old_woman: '/sprites/people/pt_old_woman.png',
+  pt_palmer: '/sprites/people/pt_palmer.png',
+  pt_parasol_lady: '/sprites/people/pt_parasol_lady.png',
+  pt_picnicker: '/sprites/people/pt_picnicker.png',
+  pt_pokefan_f: '/sprites/people/pt_pokefan_f.png',
+  pt_pokefan_m: '/sprites/people/pt_pokefan_m.png',
+  pt_policeman: '/sprites/people/pt_policeman.png',
+  pt_prof_rowan: '/sprites/people/pt_prof_rowan.png',
+  pt_psychic: '/sprites/people/pt_psychic.png',
+  pt_rancher: '/sprites/people/pt_rancher.png',
+  pt_receptionist: '/sprites/people/pt_receptionist.png',
+  pt_reporter: '/sprites/people/pt_reporter.png',
+  pt_rich_boy: '/sprites/people/pt_rich_boy.png',
+  pt_riley: '/sprites/people/pt_riley.png',
+  pt_roark: '/sprites/people/pt_roark.png',
+  pt_roughneck: '/sprites/people/pt_roughneck.png',
+  pt_ruin_maniac: '/sprites/people/pt_ruin_maniac.png',
+  pt_sailor: '/sprites/people/pt_sailor.png',
+  pt_saturn: '/sprites/people/pt_saturn.png',
+  pt_school_kid_f: '/sprites/people/pt_school_kid_f.png',
+  pt_school_kid_m: '/sprites/people/pt_school_kid_m.png',
+  pt_scientist_f: '/sprites/people/pt_scientist_f.png',
+  pt_scientist_m: '/sprites/people/pt_scientist_m.png',
+  pt_skier_f: '/sprites/people/pt_skier_f.png',
+  pt_skier_m: '/sprites/people/pt_skier_m.png',
+  pt_snowpoint_f: '/sprites/people/pt_snowpoint_f.png',
+  pt_snowpoint_m: '/sprites/people/pt_snowpoint_m.png',
+  pt_socialite: '/sprites/people/pt_socialite.png',
+  pt_teala: '/sprites/people/pt_teala.png',
+  pt_thorton: '/sprites/people/pt_thorton.png',
+  pt_tuber_f: '/sprites/people/pt_tuber_f.png',
+  pt_tuber_m: '/sprites/people/pt_tuber_m.png',
+  pt_twin: '/sprites/people/pt_twin.png',
+  pt_unused_man: '/sprites/people/pt_unused_man.png',
+  pt_unused_receptionist: '/sprites/people/pt_unused_receptionist.png',
+  pt_volkner: '/sprites/people/pt_volkner.png',
+  pt_waiter: '/sprites/people/pt_waiter.png',
+  pt_waitress: '/sprites/people/pt_waitress.png',
+  pt_wifi_f: '/sprites/people/pt_wifi_f.png',
+  pt_wifi_m: '/sprites/people/pt_wifi_m.png',
+  pt_worker: '/sprites/people/pt_worker.png',
+  pt_youngster: '/sprites/people/pt_youngster.png',
 };
 
 /**
@@ -1160,8 +1277,9 @@ export function getNpcWalkSpriteFrames(spriteUrlOrKey: string): Record<string, T
     img.onload = () => {
       try {
         const fh = img.naturalHeight || 32;
-        const fw = 16;
+        const fw = img.naturalWidth >= 256 ? 32 : 16;
         const nCols = Math.max(1, Math.floor(img.naturalWidth / fw));
+        const hasNativeRight = nCols >= 12;
         const sheetCanvas = document.createElement('canvas');
         sheetCanvas.width = img.naturalWidth;
         sheetCanvas.height = fh;
@@ -1169,25 +1287,33 @@ export function getNpcWalkSpriteFrames(spriteUrlOrKey: string): Record<string, T
         sctx.imageSmoothingEnabled = false;
         sctx.drawImage(img, 0, 0);
 
-        // Measure tight visible vertical bounds across all active sprite columns (0..min(nCols, 9))
-        // so walking frames (which bounce 1px up/down) never clip their hat or shoes!
-        const activeCols = Math.min(nCols, 9);
+        // Measure tight visible bounds across all active sprite columns (0..activeCols)
+        // so walking frames (which bounce 1px up/down) and wide hats/umbrellas NEVER clip!
+        const activeCols = hasNativeRight ? 12 : Math.min(nCols, 9);
         const allPx = sctx.getImageData(0, 0, activeCols * fw, fh).data;
         const rowStride = activeCols * fw;
         let minY = fh;
         let maxY = -1;
+        let minCellX = fw;
+        let maxCellX = -1;
         for (let y = 0; y < fh; y++) {
           for (let x = 0; x < rowStride; x++) {
             if (allPx[(y * rowStride + x) * 4 + 3] > 20) {
               if (y < minY) minY = y;
               if (y > maxY) maxY = y;
+              const cx = x % fw;
+              if (cx < minCellX) minCellX = cx;
+              if (cx > maxCellX) maxCellX = cx;
             }
           }
         }
         const visH = maxY >= minY ? maxY - minY + 1 : 22;
         const srcY = maxY >= minY ? minY : 0;
-        const scale = Math.min(2.4, 48 / Math.max(16, visH));
-        const dw = Math.round(fw * scale);
+        const useTightX = fw > 16 && maxCellX >= minCellX;
+        const srcXOff = useTightX ? minCellX : 0;
+        const visW = useTightX ? maxCellX - minCellX + 1 : fw;
+        const scale = Math.min(2.4, 48 / Math.max(16, visH), 46 / Math.max(16, visW));
+        const dw = Math.round(visW * scale);
         const dh = Math.round(visH * scale);
         const dstX = Math.round((48 - dw) / 2);
         const dstBaseY = Math.round(54 - dh);
@@ -1199,12 +1325,24 @@ export function getNpcWalkSpriteFrames(spriteUrlOrKey: string): Record<string, T
             ctx.imageSmoothingEnabled = false;
             ctx.clearRect(0, 0, 48, 56);
 
-            const flipX = dir === 'right';
+            const flipX = dir === 'right' && !hasNativeRight;
             let col = 0;
             let dy = pose === 'jump' ? -3 : 0;
 
-            if (nCols >= 9) {
-              // Full 9/10-frame authentic GBA FireRed walking sheet!
+            if (hasNativeRight) {
+              // Full 12-frame authentic NDS Platinum 4-direction walking sheet (with native RIGHT frames!)
+              // Cols: 0=down, 1=up, 2=left, 3=down_w0, 4=down_w1, 5=up_w0, 6=up_w1, 7=left_w0, 8=left_w1, 9=right, 10=right_w0, 11=right_w1
+              if (dir === 'down') {
+                col = pose === '0' ? 3 : pose === '1' || pose === 'jump' ? 4 : 0;
+              } else if (dir === 'up') {
+                col = pose === '0' ? 5 : pose === '1' || pose === 'jump' ? 6 : 1;
+              } else if (dir === 'left') {
+                col = pose === '0' ? 7 : pose === '1' || pose === 'jump' ? 8 : 2;
+              } else {
+                col = pose === '0' ? 10 : pose === '1' || pose === 'jump' ? 11 : 9;
+              }
+            } else if (nCols >= 9) {
+              // Full 9/10-frame authentic GBA FireRed/Emerald walking sheet!
               // Cols: 0=down, 1=up, 2=left, 3=down_w0, 4=down_w1, 5=up_w0, 6=up_w1, 7=left_w0, 8=left_w1
               if (dir === 'down') {
                 col = pose === '0' ? 3 : pose === '1' || pose === 'jump' ? 4 : 0;
@@ -1225,7 +1363,7 @@ export function getNpcWalkSpriteFrames(spriteUrlOrKey: string): Record<string, T
               ctx.translate(48, 0);
               ctx.scale(-1, 1);
             }
-            ctx.drawImage(sheetCanvas, col * fw, srcY, fw, visH, dstX, dstBaseY + dy, dw, dh);
+            ctx.drawImage(sheetCanvas, col * fw + srcXOff, srcY, visW, visH, dstX, dstBaseY + dy, dw, dh);
             ctx.restore();
             out[k].needsUpdate = true;
           }

@@ -6,6 +6,9 @@ import { SPECIAL_ROSTER_ARCHETYPES } from './npcSpecialRoster3D';
 import { HOENN_LEGENDS_ARCHETYPES } from './npcHoennLegends3D';
 import { HOENN_SPECIALISTS_ARCHETYPES } from './npcHoennSpecialists3D';
 import { HOENN_CITIZENS_ARCHETYPES } from './npcHoennCitizens3D';
+import { SINNOH_LEGENDS_ARCHETYPES } from './npcSinnohLegends3D';
+import { SINNOH_JOBS_ARCHETYPES } from './npcSinnohJobs3D';
+import { SINNOH_TOWNSFOLK_ARCHETYPES } from './npcSinnohTownsfolk3D';
 
 export type DialogueEmote = 'happy' | 'music' | 'exclaim' | 'question' | 'sparkle' | 'heart';
 
@@ -658,6 +661,9 @@ export const STREET_CITIZEN_ARCHETYPES: readonly StreetCitizenArchetype[] = [
   ...HOENN_LEGENDS_ARCHETYPES,
   ...HOENN_SPECIALISTS_ARCHETYPES,
   ...HOENN_CITIZENS_ARCHETYPES,
+  ...SINNOH_LEGENDS_ARCHETYPES,
+  ...SINNOH_JOBS_ARCHETYPES,
+  ...SINNOH_TOWNSFOLK_ARCHETYPES,
 ];
 
 const ARCHETYPE_BY_ID = new Map<string, StreetCitizenArchetype>(
@@ -665,8 +671,8 @@ const ARCHETYPE_BY_ID = new Map<string, StreetCitizenArchetype>(
 );
 
 /**
- * Role-specific interactive features assigned across our 176 Kanto + Hoenn GBA pixel-art characters so meeting
- * different citizens, Gym Leaders, Elite Four, Frontier Brains, researchers, couriers & receptionists unlocks real services!
+ * Role-specific interactive features assigned across our 292 Kanto + Hoenn + Sinnoh pixel-art characters so meeting
+ * different citizens, Gym Leaders, Elite Four, Champions, Frontier Brains, researchers & couriers unlocks real services!
  */
 export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialServiceId>> = {
   // 1. 街角暖心疗愈 (free HP + heal charge)
@@ -681,6 +687,12 @@ export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialService
   em_mom: 'field_heal',
   em_old_woman: 'field_heal',
   em_woman_5: 'field_heal',
+  pt_johanna: 'field_heal',
+  pt_cheryl: 'field_heal',
+  pt_maid: 'field_heal',
+  pt_breeder_m: 'field_heal',
+  pt_old_woman: 'field_heal',
+  pt_nurse: 'field_heal',
   // 2. 博士/工程师生态与阵容鉴定 (team & live weather report + research XP/coins)
   prof_oak: 'team_analyze',
   scientist: 'team_analyze',
@@ -691,7 +703,10 @@ export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialService
   em_devon_employee: 'team_analyze',
   em_scientist_1: 'team_analyze',
   em_scientist_2: 'team_analyze',
-  // 3. 道馆/四天王/开拓头脑/教学电视实战秘籍特训 (pro tip + 25s battle boost!)
+  pt_prof_rowan: 'team_analyze',
+  pt_scientist_m: 'team_analyze',
+  pt_scientist_f: 'team_analyze',
+  // 3. 道馆/四天王/冠军/开拓头脑/教学电视实战秘籍特训 (pro tip + 25s battle boost!)
   teachy_tv_host: 'tactics_coach',
   gym_guy: 'tactics_coach',
   trainer_tower_dude: 'tactics_coach',
@@ -733,9 +748,44 @@ export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialService
   em_triathlete_f: 'tactics_coach',
   em_black_belt: 'tactics_coach',
   em_ninja_boy: 'tactics_coach',
+  pt_cynthia: 'tactics_coach',
+  pt_barry: 'tactics_coach',
+  pt_jasmine: 'tactics_coach',
+  pt_riley: 'tactics_coach',
+  pt_roark: 'tactics_coach',
+  pt_gardenia: 'tactics_coach',
+  pt_maylene: 'tactics_coach',
+  pt_crasher_wake: 'tactics_coach',
+  pt_fantina: 'tactics_coach',
+  pt_byron: 'tactics_coach',
+  pt_candice: 'tactics_coach',
+  pt_volkner: 'tactics_coach',
+  pt_aaron: 'tactics_coach',
+  pt_bertha: 'tactics_coach',
+  pt_flint: 'tactics_coach',
+  pt_lucian: 'tactics_coach',
+  pt_palmer: 'tactics_coach',
+  pt_thorton: 'tactics_coach',
+  pt_argenta: 'tactics_coach',
+  pt_darach: 'tactics_coach',
+  pt_dahlia: 'tactics_coach',
+  pt_jogger: 'tactics_coach',
+  pt_battle_girl: 'tactics_coach',
+  pt_ace_m: 'tactics_coach',
+  pt_ace_f: 'tactics_coach',
+  pt_ace_snow_m: 'tactics_coach',
+  pt_ace_snow_f: 'tactics_coach',
+  pt_skier_m: 'tactics_coach',
+  pt_skier_f: 'tactics_coach',
+  pt_frontier_booth: 'tactics_coach',
+  pt_gym_guide: 'tactics_coach',
+  pt_black_belt: 'tactics_coach',
+  pt_expert_m: 'tactics_coach',
+  pt_expert_f: 'tactics_coach',
   // 4. 联盟极速闪送神秘包裹 (surprise delivery reward!)
   mg_deliveryman: 'mystery_delivery',
   em_deliveryman: 'mystery_delivery',
+  pt_deliveryman: 'mystery_delivery',
   // 5. 街头秘制树果小吃品鉴 (HP restore + 18s boost!)
   fat_man: 'street_snack',
   chef: 'street_snack',
@@ -751,6 +801,14 @@ export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialService
   em_picnicker: 'street_snack',
   em_woman_1: 'street_snack',
   em_woman_2: 'street_snack',
+  pt_waiter: 'street_snack',
+  pt_waitress: 'street_snack',
+  pt_rancher: 'street_snack',
+  pt_breeder_f: 'street_snack',
+  pt_cashier_m: 'street_snack',
+  pt_cashier_f: 'street_snack',
+  pt_picnicker: 'street_snack',
+  pt_mid_woman: 'street_snack',
   // 6. 星象/超能力今日好运占卜 (fortune + blessing coins/boost!)
   channeler: 'star_fortune',
   sabrina: 'star_fortune',
@@ -760,6 +818,8 @@ export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialService
   em_phoebe: 'star_fortune',
   em_hex_maniac: 'star_fortune',
   em_psychic_m: 'star_fortune',
+  pt_caitlin: 'star_fortune',
+  pt_psychic: 'star_fortune',
   // 7. 豪门零花钱 / 商界巡礼赞助 (generous travel coins!)
   rich_boy: 'vip_sponsor',
   giovanni: 'vip_sponsor',
@@ -768,6 +828,11 @@ export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialService
   em_maxie: 'vip_sponsor',
   em_gentleman: 'vip_sponsor',
   em_man_2: 'vip_sponsor',
+  pt_cyrus: 'vip_sponsor',
+  pt_socialite: 'vip_sponsor',
+  pt_lady: 'vip_sponsor',
+  pt_gentleman: 'vip_sponsor',
+  pt_rich_boy: 'vip_sponsor',
   // 8. 搭档街头摄影特写 (shutter VFX + compliment + tip!)
   cameraman: 'street_photo',
   beauty: 'street_photo',
@@ -784,6 +849,15 @@ export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialService
   em_woman_3: 'street_photo',
   em_woman_4: 'street_photo',
   em_may: 'street_photo',
+  pt_dawn: 'street_photo',
+  pt_dp_dawn: 'street_photo',
+  pt_idol: 'street_photo',
+  pt_parasol_lady: 'street_photo',
+  pt_beauty: 'street_photo',
+  pt_artist: 'street_photo',
+  pt_reporter: 'street_photo',
+  pt_cameraman: 'street_photo',
+  pt_unused_man: 'street_photo',
   // 9. 联机沙龙 / 巡礼图鉴打卡 (city & squad milestone reward!)
   cable_club_receptionist: 'union_checkin',
   union_room_receptionist: 'union_checkin',
@@ -795,6 +869,15 @@ export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialService
   em_union_attendant: 'union_checkin',
   em_gameboy_kid: 'union_checkin',
   em_maniac: 'union_checkin',
+  pt_collector: 'union_checkin',
+  pt_kid_nds: 'union_checkin',
+  pt_game_director: 'union_checkin',
+  pt_wifi_m: 'union_checkin',
+  pt_wifi_f: 'union_checkin',
+  pt_frontier_attendant: 'union_checkin',
+  pt_frontier_multi: 'union_checkin',
+  pt_teala: 'union_checkin',
+  pt_receptionist: 'union_checkin',
   // 10. 跨城高铁 / 航线贵宾导览 (opens World Tour HSR/Flight map!)
   captain: 'transit_guide',
   sailor: 'transit_guide',
@@ -803,6 +886,10 @@ export const ARCHETYPE_SPECIAL_SERVICE: Partial<Record<string, NpcSpecialService
   em_archie: 'transit_guide',
   em_sailor: 'transit_guide',
   em_man_5: 'transit_guide',
+  pt_looker: 'transit_guide',
+  pt_policeman: 'transit_guide',
+  pt_unused_receptionist: 'transit_guide',
+  pt_sailor: 'transit_guide',
 };
 
 export const NPC_SPECIAL_SERVICE_META: Record<
@@ -909,15 +996,17 @@ export const STANDING_ONLY_ARCHETYPE_IDS = new Set<string>([
   'em_winona',
 ]);
 
-/** Interleaves Kanto (FireRed) & Hoenn (Emerald) rosters 1:1 so every single city showcases both regions right away! */
+/** Interleaves Kanto (FireRed), Hoenn (Emerald) & Sinnoh (Platinum) rosters 1:1:1 so every city showcases all 3 regions! */
 function interleaveByRegion(items: readonly StreetCitizenArchetype[]): StreetCitizenArchetype[] {
-  const kanto = items.filter((a) => !a.archetypeId.startsWith('em_'));
+  const kanto = items.filter((a) => !a.archetypeId.startsWith('em_') && !a.archetypeId.startsWith('pt_'));
   const hoenn = items.filter((a) => a.archetypeId.startsWith('em_'));
+  const sinnoh = items.filter((a) => a.archetypeId.startsWith('pt_'));
   const mixed: StreetCitizenArchetype[] = [];
-  const maxLen = Math.max(kanto.length, hoenn.length);
+  const maxLen = Math.max(kanto.length, hoenn.length, sinnoh.length);
   for (let i = 0; i < maxLen; i++) {
-    if (i < kanto.length) mixed.push(kanto[i]);
+    if (i < sinnoh.length) mixed.push(sinnoh[i]);
     if (i < hoenn.length) mixed.push(hoenn[i]);
+    if (i < kanto.length) mixed.push(kanto[i]);
   }
   return mixed;
 }
@@ -948,7 +1037,7 @@ export function buildStreetCitizenProfile(
       : opts?.pool === 'standing'
         ? STANDING_CITIZEN_ARCHETYPES
         : STREET_CITIZEN_ARCHETYPES;
-  const strideOffset = opts?.pool ? styleIdx * 13 : styleIdx * 7;
+  const strideOffset = opts?.pool ? styleIdx * 17 : styleIdx * 7;
   const tpl = src[(index + strideOffset) % src.length];
   return buildArchetypeProfileById(townId, townName, tpl.archetypeId, keySuffix, index);
 }
@@ -1405,6 +1494,151 @@ const ROLE_PAIR_BANTER: readonly RolePairBanterRule[] = [
     lines: [
       { emote: 'happy', text: '暖枝奶奶！我刚才做自我介绍终于没咬到舌头啦！' },
       { emote: 'heart', text: '好丫头越来越有馆主气派了，来吃颗温热的温泉蛋补补力气～' },
+    ],
+  },
+  // ==================== SINNOH & 3-REGION CROSSOVER PAIR BANTER ====================
+  {
+    aRoles: ['pt_cynthia'],
+    bRoles: ['em_steven', 'lance'],
+    lines: [
+      { emote: 'sparkle', text: '三地冠军居然在树果饭店门口偶遇，今晚该点哪款招牌面呢？' },
+      { emote: 'happy', text: '哈哈，不如各点一碗浓汤叉烧面，顺便聊聊各地新秀的潜力！' },
+    ],
+  },
+  {
+    aRoles: ['pt_volkner'],
+    bRoles: ['pt_flint'],
+    lines: [
+      { emote: 'happy', text: '电磁！别光盯着高杆路灯电路发呆啦，广场高手正等着呢！' },
+      { emote: 'sparkle', text: '行吧大叶……这座城里确实有让我久违燃起来的厉害训练家。' },
+    ],
+  },
+  {
+    aRoles: ['pt_barry'],
+    bRoles: ['pt_palmer'],
+    lines: [
+      { emote: 'exclaim', text: '老爸！我今天绕全城跑了三圈，迟到一秒罚款一千万哦！' },
+      { emote: 'happy', text: '哈哈哈好小子，保持这股冲劲，早晚超越老爸的对战塔纪录！' },
+    ],
+  },
+  {
+    aRoles: ['pt_barry'],
+    bRoles: ['pt_lucas', 'pt_dawn', 'pt_dp_lucas', 'pt_dp_dawn'],
+    lines: [
+      { emote: 'exclaim', text: '喂！你怎么走这么慢，高铁站和道馆都要被别人抢先啦！' },
+      { emote: 'happy', text: '哈哈阿驯慢点跑，先一起去树果饭店吃碗拉面再冲也不迟呀！' },
+    ],
+  },
+  {
+    aRoles: ['pt_prof_rowan'],
+    bRoles: ['prof_oak', 'em_prof_birch'],
+    lines: [
+      { emote: 'sparkle', text: '关都、丰缘、神奥三位博士难得聚首，此城生态果真迷人！' },
+      { emote: 'happy', text: '哈哈山梨老友！走，咱们边吃甜树果松饼边交流进化论文！' },
+    ],
+  },
+  {
+    aRoles: ['pt_roark'],
+    bRoles: ['pt_byron'],
+    lines: [
+      { emote: 'happy', text: '老爸！刚才在城外敲出的晶簇矿石比水脉钢铁还要耀眼呢！' },
+      { emote: 'exclaim', text: '哈哈傻小子，不管岩石还是钢铁，咱父子俩的斗志都是最硬的！' },
+    ],
+  },
+  {
+    aRoles: ['pt_maylene'],
+    bRoles: ['pt_candice'],
+    lines: [
+      { emote: 'happy', text: '小菘，逛完友好百货我们再去树果饭店吃三大碗拉面吧！' },
+      { emote: 'heart', text: '气合全开！陪阿李干完拉面再一起去公园散步消食～' },
+    ],
+  },
+  {
+    aRoles: ['pt_darach'],
+    bRoles: ['pt_caitlin'],
+    lines: [
+      { emote: 'sparkle', text: '大小姐，二楼观景套房与树果红茶均已妥当，请慢用。' },
+      { emote: 'heart', text: '辛苦你了石榴……这里的晚风柔和，让我心情格外安宁呢～' },
+    ],
+  },
+  {
+    aRoles: ['pt_cyrus'],
+    bRoles: ['pt_saturn', 'pt_mars', 'pt_jupiter'],
+    lines: [
+      { emote: 'sparkle', text: '今夜天朗气清，天文馆的公益观星科普活动筹备得如何了？' },
+      { emote: 'happy', text: '报告赤日老大！预约全部爆满，连国际刑警都来点赞呢！' },
+    ],
+  },
+  {
+    aRoles: ['pt_looker'],
+    bRoles: ['pt_policeman', 'policeman'],
+    lines: [
+      { emote: 'sparkle', text: '汇报各位同僚：火箭、水舰、熔岩、银河全员都在文明做公益！' },
+      { emote: 'happy', text: '哈哈太好了帅哥探员！全城治安零案件，晚上一起吃宵夜吧！' },
+    ],
+  },
+  {
+    aRoles: ['pt_waiter'],
+    bRoles: ['pt_waitress'],
+    lines: [
+      { emote: 'music', text: '小桃，铁平主厨的慢熬骨汤秘诀我都记进菜单本啦♪' },
+      { emote: 'happy', text: '太棒啦礼司！再配上我的焦糖树果布丁，客人们准吃美咯！' },
+    ],
+  },
+  {
+    aRoles: ['pt_rancher'],
+    bRoles: ['pt_cowgirl'],
+    lines: [
+      { emote: 'happy', text: '莎莉，送完鲜奶就逛逛商业街，别把牧场零花钱全花光咯！' },
+      { emote: 'exclaim', text: 'Yeehaw 老爸放心！我全用来买超级球和树果礼盒啦！' },
+    ],
+  },
+  {
+    aRoles: ['pt_aaron'],
+    bRoles: ['pt_bug_catcher', 'bug_catcher', 'em_bug_catcher'],
+    lines: [
+      { emote: 'sparkle', text: '哇！你的虫系搭档照顾得油光水滑，很有成为大师的潜质哦！' },
+      { emote: 'exclaim', text: '真的吗阿柳天王？！我以后一定要像您一样帅气！' },
+    ],
+  },
+  {
+    aRoles: ['pt_bertha'],
+    bRoles: ['agatha'],
+    lines: [
+      { emote: 'happy', text: '呵呵呵，菊子老姐妹，今天街上这批年轻训练家可真有朝气呀！' },
+      { emote: 'sparkle', text: '哼，菊野你还是这么慈祥——不过好苗子确实不少！' },
+    ],
+  },
+  {
+    aRoles: ['pt_fantina'],
+    bRoles: ['em_wallace', 'em_contest_judge'],
+    lines: [
+      { emote: 'sparkle', text: 'Très bien！这璀璨霓虹大道简直是三地华丽盛典的绝佳舞台！' },
+      { emote: 'happy', text: '了不起，太了不起了！让优雅与星光一起照亮全城吧！' },
+    ],
+  },
+  {
+    aRoles: ['pt_thorton'],
+    bRoles: ['em_noland'],
+    lines: [
+      { emote: 'sparkle', text: '达拉前辈，根据分析仪测算，咱们两座对战工厂联动胜率 99%！' },
+      { emote: 'happy', text: '哈哈捩木老弟，数据加手感，天底下没有拆不穿的配队！' },
+    ],
+  },
+  {
+    aRoles: ['pt_game_director'],
+    bRoles: ['pt_kid_nds', 'gba_kid', 'em_gameboy_kid'],
+    lines: [
+      { emote: 'heart', text: '小朋友，三代经典像素人物齐聚一城，逛得还过瘾吗？' },
+      { emote: 'exclaim', text: '超超超酷的！！每天逛街都能遇见新偶像，根本逛不够！' },
+    ],
+  },
+  {
+    aRoles: ['pt_reporter'],
+    bRoles: ['pt_cameraman', 'cameraman', 'em_cameraman'],
+    lines: [
+      { emote: 'exclaim', text: '宏树快推近镜头！关都丰缘神奥三地训练家全同框啦！' },
+      { emote: 'sparkle', text: '稳稳锁焦！今晚祝庆电视台黄金档收视直接登顶！' },
     ],
   },
 ];
