@@ -198,7 +198,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '发射极寒贯穿冰晶射线重创直线敌群并减速',
     color: '#15aabf',
     hex: 0x74c0fc,
-    sprite: '/sprites/items/casteliacone.png',
+    sprite: '/sprites/skills/ice_beam.png',
     baseCd: 1.5,
     powerMult: 1.28,
   },
@@ -211,7 +211,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '凝聚气功波导弹必中强敌并引发震荡气浪',
     color: '#228be6',
     hex: 0x4dabf7,
-    sprite: '/sprites/items/focus-band.png',
+    sprite: '/sprites/skills/aura_sphere.png',
     baseCd: 1.32,
     powerMult: 1.38,
   },
@@ -224,7 +224,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '召唤七彩圣焰天降轰击目标引发范围灼烧',
     color: '#e03131',
     hex: 0xff6b6b,
-    sprite: '/sprites/items/charcoal.png',
+    sprite: '/sprites/skills/sacred_fire.png',
     baseCd: 1.85,
     powerMult: 1.56,
   },
@@ -237,7 +237,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '重踏大地掀起 360° 岩石冲击波击退四周敌人',
     color: '#d97724',
     hex: 0xf08c00,
-    sprite: '/sprites/items/everstone.png',
+    sprite: '/sprites/skills/earthquake.png',
     baseCd: 2.15,
     powerMult: 1.35,
   },
@@ -250,7 +250,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '释放多道粉色念力脉冲穿透敌阵打击高危目标',
     color: '#e64980',
     hex: 0xf783ac,
-    sprite: '/sprites/items/scope-lens.png',
+    sprite: '/sprites/skills/psychic_nova.png',
     baseCd: 1.6,
     powerMult: 1.24,
   },
@@ -263,7 +263,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '召唤月华星辰爆弹重创强敌并微幅回复体力',
     color: '#cc5de8',
     hex: 0xe599f7,
-    sprite: '/sprites/items/sweet-heart.png',
+    sprite: '/sprites/skills/moonblast.png',
     baseCd: 1.55,
     powerMult: 1.26,
   },
@@ -276,7 +276,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '扇形挥出三道穿透暗黑裂空斩撕裂前排敌群',
     color: '#495057',
     hex: 0x862e9c,
-    sprite: '/sprites/items/black-glasses.png',
+    sprite: '/sprites/skills/dark_ruin.png',
     baseCd: 1.68,
     powerMult: 1.44,
   },
@@ -289,7 +289,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '汇聚耀眼翠绿太阳光柱直线贯通全场超高爆发',
     color: '#2f9e44',
     hex: 0x8ce99a,
-    sprite: '/sprites/items/miracle-seed.png',
+    sprite: '/sprites/skills/solar_beam.png',
     baseCd: 1.92,
     powerMult: 1.52,
   },
@@ -302,7 +302,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '朝前方扇形倾泻多道灼热火焰柱并附带范围爆燃',
     color: '#fd7e14',
     hex: 0xff6b2b,
-    sprite: '/sprites/items/tm-fire.png',
+    sprite: '/sprites/skills/flamethrower.png',
     baseCd: 1.55,
     powerMult: 1.18,
   },
@@ -315,7 +315,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '高压喷射超强贯穿水柱，穿透 6 名敌人并强力击退',
     color: '#1c7ed6',
     hex: 0x339af0,
-    sprite: '/sprites/items/tm-water.png',
+    sprite: '/sprites/skills/hydro_pump.png',
     baseCd: 1.88,
     powerMult: 1.46,
   },
@@ -328,7 +328,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '席卷 360° 极寒暴雪重创周围敌群并冰冻减速 3.2 秒',
     color: '#3bc9db',
     hex: 0x99e9f2,
-    sprite: '/sprites/items/tm-ice.png',
+    sprite: '/sprites/skills/blizzard.png',
     baseCd: 2.35,
     powerMult: 1.32,
   },
@@ -341,7 +341,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '肉盾招牌技！开启 4.2 秒铁壁减伤、回复 12% 生命并嘲讽震退周围敌人',
     color: '#4dabf7',
     hex: 0x74c0fc,
-    sprite: '/sprites/items/tm-steel.png',
+    sprite: '/sprites/skills/iron_defense.png',
     baseCd: 5.2,
     powerMult: 0.92,
   },
@@ -354,7 +354,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '射出翠绿吸取光球，将 28% 伤害转化为自身与主角的生命回复',
     color: '#37b24d',
     hex: 0x69db7c,
-    sprite: '/sprites/items/tm-grass.png',
+    sprite: '/sprites/skills/giga_drain.png',
     baseCd: 1.75,
     powerMult: 1.12,
   },
@@ -367,7 +367,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '召唤多颗炽热天外流星轰炸敌阵，引发大范围陨石冲击波',
     color: '#4263eb',
     hex: 0x748ffc,
-    sprite: '/sprites/items/tm-dragon.png',
+    sprite: '/sprites/skills/draco_meteor.png',
     baseCd: 2.45,
     powerMult: 1.62,
   },
@@ -380,7 +380,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '投掷剧毒污泥爆弹溅射范围敌人，附加 4 秒剧毒持续掉血与减速',
     color: '#9c36b5',
     hex: 0xda77f2,
-    sprite: '/sprites/items/tm-poison.png',
+    sprite: '/sprites/skills/sludge_bomb.png',
     baseCd: 1.72,
     powerMult: 1.15,
   },
@@ -393,7 +393,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '从敌人脚下突刺锋利岩柱，拥有 45% 高暴击率与强力击退',
     color: '#b07d3b',
     hex: 0xd9a05b,
-    sprite: '/sprites/items/tm-rock.png',
+    sprite: '/sprites/skills/stone_edge.png',
     baseCd: 1.78,
     powerMult: 1.38,
   },
@@ -406,7 +406,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '凝聚银白钢系光能发射高速贯穿炮，连穿 7 名直线敌人',
     color: '#868e96',
     hex: 0xdee2e6,
-    sprite: '/sprites/items/tm-steel.png',
+    sprite: '/sprites/skills/flash_cannon.png',
     baseCd: 1.62,
     powerMult: 1.34,
   },
@@ -419,7 +419,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '化作苍穹烈风高速贯穿敌群并在命中点掀起范围气浪击退',
     color: '#1098ad',
     hex: 0x66d9e8,
-    sprite: '/sprites/items/tm-flying.png',
+    sprite: '/sprites/skills/brave_bird.png',
     baseCd: 1.58,
     powerMult: 1.42,
   },
@@ -432,7 +432,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '绽放 360° 粉金魔法强光击退全场敌人，并轻柔恢复附近队友体力',
     color: '#f06595',
     hex: 0xffdeeb,
-    sprite: '/sprites/items/tm-fairy.png',
+    sprite: '/sprites/skills/dazzling_gleam.png',
     baseCd: 2.15,
     powerMult: 1.16,
   },
@@ -445,7 +445,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '全身缠绕高压雷电连锁轰击多体目标，并爆发近身电磁震荡环',
     color: '#fab005',
     hex: 0xffec99,
-    sprite: '/sprites/items/tm-electric.png',
+    sprite: '/sprites/skills/volt_tackle.png',
     baseCd: 1.95,
     powerMult: 1.48,
   },
@@ -458,7 +458,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '对近距离目标轰出三连炽烈格斗重击，附带高额击退打断',
     color: '#c92a2a',
     hex: 0xff8787,
-    sprite: '/sprites/items/tm-fighting.png',
+    sprite: '/sprites/skills/close_combat.png',
     baseCd: 1.48,
     powerMult: 1.44,
   },
@@ -471,7 +471,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '振翅释放双重翠绿共鸣音波环，穿透并震退减速周围敌群',
     color: '#74b816',
     hex: 0xa9e34b,
-    sprite: '/sprites/items/tm-bug.png',
+    sprite: '/sprites/skills/bug_buzz.png',
     baseCd: 1.82,
     powerMult: 1.18,
   },
@@ -484,7 +484,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '蓄能轰出毁天灭地的巨型金色破坏光束，贯穿 8 敌并引发爆炸',
     color: '#e8590c',
     hex: 0xffa94d,
-    sprite: '/sprites/items/tm-normal.png',
+    sprite: '/sprites/skills/hyper_beam.png',
     baseCd: 2.35,
     powerMult: 1.72,
   },
@@ -497,7 +497,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '张开绝对守护光墙，瞬间清除 6m 内敌方弹幕、保护全队并回复伤员',
     color: '#20c997',
     hex: 0x96f2d7,
-    sprite: '/sprites/items/tm-psychic.png',
+    sprite: '/sprites/skills/protect_barrier.png',
     baseCd: 5.8,
     powerMult: 0.78,
   },
@@ -511,7 +511,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '释放高压电磁脉冲麻痹 8m 内敌群 3.6 秒，移速大降 70% 并延迟其施法',
     color: '#fcc419',
     hex: 0xffe066,
-    sprite: '/sprites/items/magnet.png',
+    sprite: '/sprites/skills/thunder_wave.png',
     baseCd: 4.4,
     powerMult: 0,
   },
@@ -524,7 +524,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '刮起 5.5 秒全队疾风顺风，主角与随从移速 +35%，全队招式冷却加快 22%',
     color: '#15aabf',
     hex: 0x66d9e8,
-    sprite: '/sprites/items/choice-scarf.png',
+    sprite: '/sprites/skills/tailwind.png',
     baseCd: 7.2,
     powerMult: 0,
   },
@@ -537,7 +537,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '激昂起舞鼓舞士气 5.8 秒，全队攻击力 +35% 且暴击率提升 25%',
     color: '#e03131',
     hex: 0xff8787,
-    sprite: '/sprites/items/choice-band.png',
+    sprite: '/sprites/skills/swords_dance.png',
     baseCd: 7.5,
     powerMult: 0,
   },
@@ -550,7 +550,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '凝神展开念力冥想 6 秒，全队威力 +24%、冷却加快 18% 且受击减伤 18%',
     color: '#ae3ec9',
     hex: 0xda77f2,
-    sprite: '/sprites/items/twisted-spoon.png',
+    sprite: '/sprites/skills/calm_mind.png',
     baseCd: 7.2,
     powerMult: 0,
   },
@@ -563,7 +563,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '射出三团幽蓝鬼火灼烧高危敌人 5 秒，持续烧伤掉血并降低敌方攻击力 40%',
     color: '#f76707',
     hex: 0xff922b,
-    sprite: '/sprites/items/spell-tag.png',
+    sprite: '/sprites/skills/will_o_wisp.png',
     baseCd: 4.6,
     powerMult: 0.45,
   },
@@ -576,7 +576,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '汲取阳光回复主角与全队生命并开启 5 秒持续再生，晴天白天回复量 ×1.4',
     color: '#2f9e44',
     hex: 0x8ce99a,
-    sprite: '/sprites/items/sitrus-berry.png',
+    sprite: '/sprites/skills/synthesis.png',
     baseCd: 6.4,
     powerMult: 0,
   },
@@ -589,7 +589,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '以碧蓝水环守护全队 6 秒，持续回复生命、提供护盾减伤并轻推近敌',
     color: '#1c7ed6',
     hex: 0x74c0fc,
-    sprite: '/sprites/items/mystic-water.png',
+    sprite: '/sprites/skills/aqua_ring.png',
     baseCd: 6.6,
     powerMult: 0,
   },
@@ -602,7 +602,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '构筑 6.5 秒光之反射壁垒，令主角与全体随从受到的所有伤害大幅降低 35%',
     color: '#4c6ef5',
     hex: 0x91a7ff,
-    sprite: '/sprites/items/light-ball.png',
+    sprite: '/sprites/skills/reflect_screen.png',
     baseCd: 7.6,
     powerMult: 0,
   },
@@ -615,7 +615,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '朝敌群播撒大片催眠孢子粉，令范围内普通敌人沉睡 3.2 秒停止移动与攻击',
     color: '#5c940d',
     hex: 0xc0eb75,
-    sprite: '/sprites/items/chesto-berry.png',
+    sprite: '/sprites/skills/sleep_powder.png',
     baseCd: 5.4,
     powerMult: 0,
   },
@@ -628,7 +628,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '击掌鼓舞全队！立即缩短队友 50% 剩余冷却、4.2 秒伤害 +28% 并加速倒地复活',
     color: '#f06595',
     hex: 0xffdeeb,
-    sprite: '/sprites/items/soothe-bell.png',
+    sprite: '/sprites/skills/helping_hand.png',
     baseCd: 5.8,
     powerMult: 0,
   },
@@ -641,7 +641,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '起舞激发龙脉之力 5.2 秒，同时提升全队攻击 +32%、移速 +35% 并震退近敌',
     color: '#5f3dc4',
     hex: 0xb197fc,
-    sprite: '/sprites/items/dragon-fang.png',
+    sprite: '/sprites/skills/dragon_dance.png',
     baseCd: 7.0,
     powerMult: 0,
   },
@@ -654,7 +654,7 @@ const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
     desc: '吸引 12m 内全部敌人火力锁定自己 4.5 秒，同时获得强力护盾并回复 16% 血量',
     color: '#d6336c',
     hex: 0xfaa2c1,
-    sprite: '/sprites/items/focus-sash.png',
+    sprite: '/sprites/skills/follow_me.png',
     baseCd: 5.5,
     powerMult: 0,
   },
@@ -667,6 +667,255 @@ const CLS_TO_DAMAGE_CLASS: Record<1 | 2 | 3, SkillDamageClass> = {
   2: 'physical',
   3: 'special',
 };
+
+const SKILL_ICON_FAMILIES = {
+  fist: new Set<PokemonType18>(['fire', 'ice', 'electric', 'steel', 'normal', 'ghost', 'poison', 'grass']),
+  kick: new Set<PokemonType18>(['fighting', 'fire', 'normal', 'electric', 'dark']),
+  claw: new Set<PokemonType18>(['dragon', 'ghost', 'normal', 'steel', 'ground', 'ice', 'poison']),
+  blade: new Set<PokemonType18>(['grass', 'steel', 'psychic', 'flying', 'fighting', 'bug', 'water', 'fire', 'dark', 'normal']),
+  fang: new Set<PokemonType18>(['dark', 'fire', 'ice', 'electric', 'poison', 'psychic', 'dragon', 'normal', 'bug']),
+  beam: new Set<PokemonType18>(['normal', 'electric', 'psychic', 'water', 'dragon', 'bug', 'ghost', 'dark', 'fairy', 'poison', 'fire']),
+  orb: new Set<PokemonType18>(['electric', 'grass', 'fire', 'water', 'psychic', 'ghost', 'dark', 'fairy', 'steel', 'normal', 'ice', 'rock', 'ground', 'bug', 'fighting', 'poison', 'dragon', 'flying']),
+  wave: new Set<PokemonType18>(['water', 'electric', 'fire', 'psychic', 'dark', 'dragon', 'ghost', 'poison', 'ground', 'normal', 'fairy', 'steel', 'ice', 'grass']),
+  vortex: new Set<PokemonType18>(['flying', 'fire', 'water', 'ground', 'psychic', 'ghost', 'dark', 'bug', 'grass']),
+  shield: new Set<PokemonType18>(['psychic', 'ice', 'water', 'grass', 'fire', 'rock', 'normal', 'fairy', 'dragon', 'dark']),
+  wing: new Set<PokemonType18>(['flying', 'steel', 'dragon', 'bug', 'fire', 'fairy', 'dark']),
+  pillar: new Set<PokemonType18>(['ice', 'steel', 'poison', 'grass', 'dark']),
+  drop: new Set<PokemonType18>(['water', 'poison', 'ground', 'fire', 'ice']),
+  star: new Set<PokemonType18>(['fire', 'normal', 'electric', 'rock', 'psychic', 'stellar', 'dragon', 'ice']),
+  meteor: new Set<PokemonType18>(['fire', 'rock', 'steel', 'flying', 'psychic', 'ice']),
+  buff: new Set<PokemonType18>(['fire', 'water', 'electric', 'grass', 'psychic', 'dragon', 'steel', 'normal', 'fighting', 'flying', 'fairy', 'dark', 'rock', 'bug']),
+  debuff: new Set<PokemonType18>(['dark', 'poison', 'ghost', 'psychic', 'normal', 'ground', 'ice', 'bug', 'fairy', 'steel']),
+  heal: new Set<PokemonType18>(['grass', 'fairy', 'water', 'normal', 'psychic']),
+};
+
+function pickFamilyIcon(
+  family: keyof typeof SKILL_ICON_FAMILIES,
+  pType: PokemonType18,
+  fallbackIcon: string,
+): string {
+  if (SKILL_ICON_FAMILIES[family].has(pType)) {
+    return `/sprites/skills/${family}_${pType}.png`;
+  }
+  return `/sprites/skills/${fallbackIcon}.png`;
+}
+
+/**
+ * Resolves a crisp 32x32 hand-crafted pixel-art icon in /sprites/skills/ for ALL 865 National Dex moves
+ * by matching iconic move identity, Chinese/English semantic cues, 18-type palette, and 3D behavior!
+ */
+function resolveSkillPixelSprite(
+  id: string,
+  name: string,
+  pType: PokemonType18,
+  behavior: SkillBehavior3D,
+  damageClass: SkillDamageClass,
+  ailment: SkillAilmentKind | undefined,
+): string {
+  // 1. Iconic unique-move pixel icons
+  if (id === 'substitute' || /替身/.test(name)) return '/sprites/skills/substitute_doll.png';
+  if (id === 'pay_day' || id === 'make_it_rain' || id === 'happy_hour' || /聚宝|淘金/.test(name)) {
+    return '/sprites/skills/gold_coin.png';
+  }
+  if (/空间|重力/.test(name) || id === 'trick_room' || id === 'magic_room' || id === 'wonder_room') {
+    return '/sprites/skills/trick_room.png';
+  }
+  if (id === 'sunny_day' || id === 'morning_sun' || /大晴天|晨光/.test(name)) return '/sprites/skills/weather_sun.png';
+  if (id === 'rain_dance' || /求雨/.test(name)) return '/sprites/skills/weather_rain.png';
+  if (id === 'hail' || id === 'snowscape' || id === 'powder_snow' || /冰雹|雪景|细雪/.test(name)) {
+    return '/sprites/skills/weather_snow.png';
+  }
+  if (id === 'sandstorm' || /沙暴/.test(name)) return '/sprites/skills/vortex_ground.png';
+  if (id === 'spikes' || id === 'toxic_spikes' || id === 'stealth_rock' || /撒菱|毒菱|隐形岩/.test(name)) {
+    return '/sprites/skills/hazard_spikes.png';
+  }
+  if (/宝石|钻石/.test(name) || id === 'power_gem' || id === 'diamond_storm') return '/sprites/skills/power_gem.png';
+
+  // 2. Semantic Chinese move-name visual families (always tinted to the move's true 18-type!)
+  if (/拳|掌|巴掌/.test(name)) {
+    return pType === 'fighting' ? '/sprites/skills/close_combat.png' : pickFamilyIcon('fist', pType, 'fist_normal');
+  }
+  if (/踢|踩|踏/.test(name)) return pickFamilyIcon('kick', pType, 'kick_fighting');
+  if (/牙|咬|啃|噬/.test(name)) return pickFamilyIcon('fang', pType, 'fang_dark');
+  if (/爪|抓|撕|挠/.test(name)) {
+    return pType === 'dark' ? '/sprites/skills/dark_ruin.png' : pickFamilyIcon('claw', pType, 'claw_normal');
+  }
+  if (/剑|斩|刃|切|剪|刀|劈|镰/.test(name)) return pickFamilyIcon('blade', pType, 'blade_normal');
+  if (/角|钻|突刺|锥/.test(name)) {
+    if (pType === 'bug') return '/sprites/skills/bug_sting.png';
+    if (pType === 'rock') return '/sprites/skills/stone_edge.png';
+    if (pType === 'ground') return '/sprites/skills/earthquake.png';
+    if (pType === 'ice') return '/sprites/skills/pillar_ice.png';
+    return '/sprites/skills/horn_drill.png';
+  }
+  if (/尾/.test(name)) return '/sprites/skills/tail_whip.png';
+  if (/翼|羽|啄|鸟|燕|俯冲/.test(name)) return pickFamilyIcon('wing', pType, 'wing_flying');
+  if (/种子/.test(name)) return '/sprites/skills/grass_seed.png';
+  if (/花|瓣|芳香/.test(name)) return '/sprites/skills/flower_petal.png';
+  if (/藤|鞭|草结/.test(name)) return '/sprites/skills/vine_whip.png';
+  if (/叶/.test(name)) return '/sprites/skills/razor_leaf.png';
+  if (/粉|孢子|催眠|哈欠|唱歌|暗黑洞/.test(name)) {
+    return /歌/.test(name) ? '/sprites/skills/sound_note.png' : '/sprites/skills/sleep_powder.png';
+  }
+  if (/网|丝/.test(name)) return '/sprites/skills/silk_web.png';
+  if (/针/.test(name)) return '/sprites/skills/bug_sting.png';
+  if (/歌|音|声|唱|鸣|吼|嚎|叫|铃|笛|吵|咆哮/.test(name)) {
+    if (pType === 'bug') return '/sprites/skills/bug_buzz.png';
+    if (damageClass === 'status' || /歌|唱|铃|笛|魅惑/.test(name)) return '/sprites/skills/sound_note.png';
+    return pickFamilyIcon('wave', pType, 'wave_normal');
+  }
+  if (/吻|心|魅|撒娇|迷人|天使|嬉闹/.test(name)) return '/sprites/skills/fairy_kiss.png';
+  if (/月/.test(name)) return '/sprites/skills/moonblast.png';
+  if (/齿轮|金属|铁头|螺旋球/.test(name)) return '/sprites/skills/steel_gear.png';
+  if (/光束|光线|光炮|射线|激光|加农|炮/.test(name)) {
+    if (pType === 'ice') return '/sprites/skills/ice_beam.png';
+    if (pType === 'grass') return '/sprites/skills/solar_beam.png';
+    if (pType === 'steel') return '/sprites/skills/flash_cannon.png';
+    if (pType === 'water') return '/sprites/skills/hydro_pump.png';
+    return pickFamilyIcon('beam', pType, 'beam_normal');
+  }
+  if (/流星|陨石|彗星/.test(name)) {
+    return pType === 'dragon' ? '/sprites/skills/draco_meteor.png' : pickFamilyIcon('meteor', pType, 'meteor_fire');
+  }
+  if (/剧毒|毒液|毒气|毒/.test(name)) {
+    return damageClass === 'status' ? '/sprites/skills/toxic_skull.png' : '/sprites/skills/sludge_bomb.png';
+  }
+  if (/污泥|溶解|酸|泥|滴|泡|喷水|浊流|热水/.test(name)) {
+    return pickFamilyIcon('drop', pType, 'drop_water');
+  }
+  if (/眼|瞪|凝视|诅咒|祸|怨|黑夜|鬼火|奇异/.test(name)) {
+    return /鬼火|火/.test(name) ? '/sprites/skills/will_o_wisp.png' : '/sprites/skills/ghost_eye.png';
+  }
+  if (/墙|壁|幕|守住|看穿|盾|护|变硬|缩入|铁壁|屏障/.test(name)) {
+    if (pType === 'steel') return '/sprites/skills/iron_defense.png';
+    if (pType === 'psychic') return '/sprites/skills/reflect_screen.png';
+    return pickFamilyIcon('shield', pType, 'protect_barrier');
+  }
+  if (/暴风|龙卷|旋风|漩涡|潮旋|热风|吹雪|吹飞|顺风/.test(name)) {
+    if (pType === 'ice') return '/sprites/skills/blizzard.png';
+    return pickFamilyIcon('vortex', pType, 'vortex_flying');
+  }
+  if (/星|闪耀|光芒|大字|爆/.test(name)) {
+    if (pType === 'fairy') return '/sprites/skills/dazzling_gleam.png';
+    if (pType === 'ghost') return '/sprites/skills/shadow_star.png';
+    return pickFamilyIcon('star', pType, 'star_normal');
+  }
+  if (/球|弹|炸弹/.test(name)) {
+    if (pType === 'fire') return '/sprites/skills/fireball.png';
+    if (pType === 'fighting') return '/sprites/skills/aura_sphere.png';
+    if (pType === 'poison') return '/sprites/skills/sludge_bomb.png';
+    if (pType === 'ghost') return '/sprites/skills/shadow_star.png';
+    return pickFamilyIcon('orb', pType, 'orb_normal');
+  }
+  if (/岩|石|崩|落石/.test(name)) {
+    return behavior === 'sky_strike' || /崩|落|抛|投/.test(name)
+      ? '/sprites/skills/rock_boulder.png'
+      : '/sprites/skills/stone_edge.png';
+  }
+  if (/地震|大地|地裂|重踏/.test(name)) return '/sprites/skills/earthquake.png';
+  if (/雷|电|伏特|放电/.test(name)) {
+    if (damageClass === 'status') return '/sprites/skills/thunder_wave.png';
+    if (behavior === 'dash_strike') return '/sprites/skills/volt_tackle.png';
+    return '/sprites/skills/thunderbolt.png';
+  }
+  if (/火|焰|炎|烧|燃|熔|炽/.test(name)) {
+    if (behavior === 'fan_cone') return '/sprites/skills/flamethrower.png';
+    if (behavior === 'sky_strike') return '/sprites/skills/sacred_fire.png';
+    return '/sprites/skills/fireball.png';
+  }
+  if (/冰|冻|霜|寒/.test(name)) {
+    if (behavior === 'nova_ring') return '/sprites/skills/blizzard.png';
+    if (behavior === 'sky_strike') return '/sprites/skills/pillar_ice.png';
+    return '/sprites/skills/ice_beam.png';
+  }
+  if (/水|浪|潮|瀑|冲浪|水流/.test(name)) {
+    if (behavior === 'nova_ring') return '/sprites/skills/water_pulse.png';
+    if (behavior === 'piercing_beam') return '/sprites/skills/hydro_pump.png';
+    return '/sprites/skills/drop_water.png';
+  }
+  if (/电光|神速|高速|加速|急速|音速|先制|顺风/.test(name)) return '/sprites/skills/speed_dash.png';
+  if (/舞/.test(name)) {
+    if (pType === 'dragon') return '/sprites/skills/dragon_dance.png';
+    if (pType === 'bug') return '/sprites/skills/wing_bug.png';
+    if (pType === 'flying') return '/sprites/skills/wing_flying.png';
+    return pickFamilyIcon('buff', pType, 'swords_dance');
+  }
+
+  // 3. Guaranteed 100% crisp 32x32 pixel-art icon fallback by 3D Behavior + 18-Type Palette!
+  switch (behavior) {
+    case 'team_heal':
+      return pickFamilyIcon('heal', pType, 'heal_bell');
+    case 'team_atk_buff':
+    case 'ally_boost':
+      return pickFamilyIcon('buff', pType, 'buff_normal');
+    case 'team_speed_buff':
+      return pType === 'flying' ? '/sprites/skills/tailwind.png' : '/sprites/skills/speed_dash.png';
+    case 'team_def_screen':
+      return pType === 'steel' ? '/sprites/skills/iron_defense.png' : pickFamilyIcon('shield', pType, 'protect_barrier');
+    case 'taunt_guard':
+      return '/sprites/skills/follow_me.png';
+    case 'status_control':
+      if (ailment === 'sleep') return '/sprites/skills/sleep_powder.png';
+      if (ailment === 'paralyze') return '/sprites/skills/thunder_wave.png';
+      if (ailment === 'poison') return '/sprites/skills/toxic_skull.png';
+      if (ailment === 'burn') return '/sprites/skills/will_o_wisp.png';
+      return pType === 'psychic' ? '/sprites/skills/calm_mind.png' : '/sprites/skills/ghost_eye.png';
+    case 'debuff_wave':
+      return pickFamilyIcon('debuff', pType, 'debuff_dark');
+    case 'sky_strike':
+      if (pType === 'electric') return '/sprites/skills/thunderbolt.png';
+      if (pType === 'dragon') return '/sprites/skills/draco_meteor.png';
+      if (pType === 'rock') return '/sprites/skills/rock_boulder.png';
+      if (pType === 'ground') return '/sprites/skills/earthquake.png';
+      if (SKILL_ICON_FAMILIES.pillar.has(pType)) return `/sprites/skills/pillar_${pType}.png`;
+      return pickFamilyIcon('meteor', pType, 'meteor_fire');
+    case 'piercing_beam':
+      if (pType === 'ice') return '/sprites/skills/ice_beam.png';
+      if (pType === 'grass') return '/sprites/skills/solar_beam.png';
+      if (pType === 'steel') return '/sprites/skills/flash_cannon.png';
+      if (pType === 'dragon') return '/sprites/skills/dragon_pulse.png';
+      return pickFamilyIcon('beam', pType, 'beam_normal');
+    case 'nova_ring':
+    case 'orbit_guard':
+      if (pType === 'ground') return '/sprites/skills/earthquake.png';
+      if (pType === 'ice') return '/sprites/skills/blizzard.png';
+      if (pType === 'bug') return '/sprites/skills/bug_buzz.png';
+      if (pType === 'fairy') return '/sprites/skills/dazzling_gleam.png';
+      if (pType === 'water') return '/sprites/skills/water_pulse.png';
+      if (pType === 'flying') return '/sprites/skills/vortex_flying.png';
+      return pickFamilyIcon('wave', pType, 'wave_normal');
+    case 'drain_siphon':
+      return pType === 'grass' ? '/sprites/skills/giga_drain.png' : pickFamilyIcon('heal', pType, 'giga_drain');
+    case 'splash_bomb':
+      if (pType === 'poison') return '/sprites/skills/sludge_bomb.png';
+      if (pType === 'rock') return '/sprites/skills/rock_boulder.png';
+      if (SKILL_ICON_FAMILIES.drop.has(pType)) return `/sprites/skills/drop_${pType}.png`;
+      return pickFamilyIcon('orb', pType, 'orb_normal');
+    case 'dash_strike':
+      if (pType === 'fighting') return '/sprites/skills/close_combat.png';
+      if (pType === 'flying') return '/sprites/skills/brave_bird.png';
+      if (pType === 'dark') return '/sprites/skills/dark_ruin.png';
+      if (pType === 'dragon') return '/sprites/skills/claw_dragon.png';
+      if (pType === 'bug') return '/sprites/skills/blade_bug.png';
+      if (pType === 'rock') return '/sprites/skills/stone_edge.png';
+      if (pType === 'ground') return '/sprites/skills/claw_ground.png';
+      if (SKILL_ICON_FAMILIES.fist.has(pType)) return `/sprites/skills/fist_${pType}.png`;
+      if (SKILL_ICON_FAMILIES.blade.has(pType)) return `/sprites/skills/blade_${pType}.png`;
+      return '/sprites/skills/speed_dash.png';
+    case 'multi_hit_burst':
+    case 'fan_cone':
+      if (pType === 'fire') return '/sprites/skills/flamethrower.png';
+      if (pType === 'normal') return '/sprites/skills/swift_volley.png';
+      if (pType === 'grass') return '/sprites/skills/razor_leaf.png';
+      if (pType === 'bug') return '/sprites/skills/bug_sting.png';
+      if (SKILL_ICON_FAMILIES.star.has(pType)) return `/sprites/skills/star_${pType}.png`;
+      return pickFamilyIcon('orb', pType, 'swift_volley');
+    default:
+      if (pType === 'ghost') return '/sprites/skills/shadow_star.png';
+      if (pType === 'psychic') return '/sprites/skills/psychic_nova.png';
+      return pickFamilyIcon('orb', pType, 'orb_normal');
+  }
+}
 
 /** Complete National Dex Move Catalog (all 865 official Gen 1–Gen 9 Pokémon moves, Physical / Special / Status!) */
 export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = (() => {
@@ -681,6 +930,8 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = (() =
     const tMeta = POKEMON_TYPE_18_META[pType];
     const damageClass = CLS_TO_DAMAGE_CLASS[cls] ?? 'physical';
     const baseCategory: SurvivorSkillCategory = damageClass === 'status' ? 'support' : 'attack';
+    const behavior = BEHAVIOR_ORDER[behIdx] ?? (baseCategory === 'support' ? 'ally_boost' : 'homing_orb');
+    const ailment = AILMENT_ORDER[ailCode];
     const ov = HANDCRAFTED_SKILL_OVERRIDES[id];
     map[id] = {
       id,
@@ -691,12 +942,12 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = (() =
       typeLabel: tMeta.label,
       damageClass,
       category: ov ? ov.category : baseCategory,
-      behavior: BEHAVIOR_ORDER[behIdx] ?? (baseCategory === 'support' ? 'ally_boost' : 'homing_orb'),
+      behavior,
       tag: ov ? ov.tag : tag,
       desc: ov ? ov.desc : desc,
       color: ov ? ov.color : tMeta.color,
       hex: ov ? ov.hex : tMeta.hex,
-      sprite: ov ? ov.sprite : tMeta.sprite,
+      sprite: ov ? ov.sprite : resolveSkillPixelSprite(id, name, pType, behavior, damageClass, ailment),
       baseCd: ov ? ov.baseCd : cd,
       powerMult: ov ? ov.powerMult : mult,
       rawPower,
@@ -704,7 +955,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = (() =
       pp,
       priority,
       generation,
-      ailment: AILMENT_ORDER[ailCode],
+      ailment,
       ailmentChance: ailChance > 0 ? ailChance : undefined,
       drainPct: drain > 0 ? Math.min(0.45, Math.max(0.18, drain / 180)) : undefined,
       healPct: heal > 0 ? Math.min(0.24, Math.max(0.1, heal / 320)) : undefined,
