@@ -7,9 +7,11 @@ import {
   getHeldItemDamageBoost,
   getPetBattleMoves,
   getTypeMultiplier,
+  inferMovePokemonType18,
   type BattleMove,
   type WildEnemy,
 } from '../data/battleMoves';
+import type { PokemonType18 } from '../data/survivorsTactics';
 import {
   SPECIES_CATALOG,
   getGrowthStage,
@@ -217,10 +219,20 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     kind: BattleMove['kind'],
     target: 'enemy' | 'player',
     bonusCoinsFlag?: boolean,
+    pokemonType?: PokemonType18,
+    isSuperOrCrit?: boolean,
   ) => {
     seqRef.current += 1;
-    setActiveVfx({ seq: seqRef.current, element, kind, target, bonusCoins: bonusCoinsFlag });
-    schedule(() => setActiveVfx(null), 580);
+    setActiveVfx({
+      seq: seqRef.current,
+      element,
+      pokemonType,
+      kind,
+      target,
+      bonusCoins: bonusCoinsFlag,
+      isSuperOrCrit,
+    });
+    schedule(() => setActiveVfx(null), 640);
   };
 
   const triggerDmgPopup = (
@@ -311,7 +323,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       const petLocked = isDevCheatActive('petInvincible');
       const dmg = petLocked ? 0 : Math.max(3, Math.round(raw));
 
-      triggerVfx(chosen.element, 'damage', 'player', chosen.bonusCoins);
+      triggerVfx(
+        chosen.element,
+        'damage',
+        'player',
+        chosen.bonusCoins,
+        inferMovePokemonType18(chosen),
+        !petLocked && typeMult > 1,
+      );
       setPlayerMotion('hit');
       if (!petLocked && typeMult > 1) triggerShake();
       sound.play(petLocked ? 'confirm' : 'error');
@@ -433,7 +452,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       const nextEnemyHp = Math.max(0, enemy.hp - dmg);
       const updatedEnemy = { ...enemy, hp: nextEnemyHp };
       setEnemy(updatedEnemy);
-      triggerVfx(move.element, 'damage', 'enemy', move.bonusCoins);
+      triggerVfx(
+        move.element,
+        'damage',
+        'enemy',
+        move.bonusCoins,
+        inferMovePokemonType18(move),
+        typeMult > 1 || isCrit,
+      );
       setEnemyMotion('hit');
       if (typeMult > 1 || isCrit) triggerShake();
       sound.play(typeMult > 1 || isCrit ? 'coin' : 'eat');

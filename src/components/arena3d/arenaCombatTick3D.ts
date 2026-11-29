@@ -17,7 +17,7 @@ import { isDevCheatActive } from '../../utils/devMode';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnLightningBolt3D, spawnPixelParticles, spawnSkillProjectile3D, spawnSpriteBurst, tacticsRef, vfxAtlas } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnLightningBolt3D, spawnPixelParticles, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSpriteBurst, spawnVortex3D, tacticsRef, vfxAtlas } = rawCtx as ArenaSharedCtx;
           // Unified Trainer damage helper (fair 0.62s i-frames + Focus Sash / Story Respawn / Defeat!)
           const damageTrainer3D = (rawDmg: number, shakeAmp = 0.24): boolean => {
             if (sim.invuln > 0 || endedRef.current) return false;
@@ -1102,9 +1102,33 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
           }
 
-          // 4. HD-2D Pixel-Art Projectiles (True 3D air & parabolic lob ballistics + ground glow + 18-type pixel trails!)
+          // 4. HD-2D Pixel-Art Projectiles (True 3D homing curve, parabolic lob ballistics, ground glow & 18-type pixel trails!)
           for (let i = sim.projectiles.length - 1; i >= 0; i--) {
             const p = sim.projectiles[i];
+            if (p.homing && !p.fromEnemy && !p.gravity) {
+              // Gentle mid-air homing curve toward nearest living target within 15m!
+              let bestT: Enemy3D | undefined;
+              let bestD = 15.0;
+              for (const cand of sim.enemies) {
+                if (cand.hp <= 0 || cand.knockedOut) continue;
+                const cd = Math.hypot(cand.x - p.x, cand.z - p.z);
+                if (cd < bestD) {
+                  bestD = cd;
+                  bestT = cand;
+                }
+              }
+              if (bestT && bestD > 0.35) {
+                const curSpd = Math.hypot(p.vx, p.vz) || 14;
+                const desiredVx = ((bestT.x - p.x) / bestD) * curSpd;
+                const desiredVz = ((bestT.z - p.z) / bestD) * curSpd;
+                const steer = Math.min(1, dt * (p.homingTurnRate ?? 3.8));
+                p.vx += (desiredVx - p.vx) * steer;
+                p.vz += (desiredVz - p.vz) * steer;
+                const newSpd = Math.hypot(p.vx, p.vz) || 1;
+                p.vx = (p.vx / newSpd) * curSpd;
+                p.vz = (p.vz / newSpd) * curSpd;
+              }
+            }
             if (p.gravity) {
               p.vy -= p.gravity * dt;
             }
@@ -1275,15 +1299,30 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   }
                   if (p.knockback && !en.isBoss) {
                     const pSpd = Math.hypot(p.vx, p.vz) || 1;
-                    en.x += (p.vx / pSpd) * p.knockback;
-                    en.z += (p.vz / pSpd) * p.knockback;
+                    const nx = p.vx / pSpd;
+                    const nz = p.vz / pSpd;
+                    en.kbVx = Math.max(-22, Math.min(22, (en.kbVx ?? 0) + nx * p.knockback * 5.6));
+                    en.kbVz = Math.max(-22, Math.min(22, (en.kbVz ?? 0) + nz * p.knockback * 5.6));
+                    en.hitRecoilTilt = (nx >= 0 ? -1 : 1) * Math.min(0.28, 0.14 + p.knockback * 0.04);
                   }
                   if (p.lifestealPct && p.lifestealPct > 0) {
                     const caster = p.ownerId ? sim.followers.find((fl: ActiveFollower) => fl.id === p.ownerId) : undefined;
                     const drainAmt = Math.max(3, Math.round(p.dmg * p.lifestealPct));
-                    if (caster && !caster.fainted && caster.hp < caster.maxHp) {
-                      caster.hp = Math.min(caster.maxHp, caster.hp + drainAmt);
-                      spawnPixelParticles(caster.x, caster.y + 0.6, caster.z, vfxAtlas.healPlus, 2, 1.8, 0.52, 3.0, 4.0);
+                    if (caster && !caster.fainted) {
+                      if (caster.hp < caster.maxHp) {
+                        caster.hp = Math.min(caster.maxHp, caster.hp + drainAmt);
+                      }
+                      spawnDrainOrbs3D?.(
+                        en.x,
+                        en.y,
+                        en.z,
+                        caster.id,
+                        caster.x,
+                        caster.y,
+                        caster.z,
+                        pSkillMeta?.pokemonType === 'fairy' || pSkillMeta?.pokemonType === 'psychic' ? 0xf06595 : 0x51cf66,
+                        3,
+                      );
                     }
                     if (sim.hp < sim.maxHp) {
                       sim.hp = Math.min(sim.maxHp, sim.hp + Math.max(1, Math.round(drainAmt * 0.45)));
@@ -1314,6 +1353,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   if (hitType === 'fire' || p.skillId === 'hyper_beam') {
                     spawnSpriteBurst(en.x, en.y + 1.1, en.z, vfxAtlas.explosionBurst, p.skillId === 'hyper_beam' ? 3.2 : 2.2, 0.3, 0.5);
                     spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.fireBlastDecal, p.skillId === 'hyper_beam' ? 3.2 : 2.2, 0.3);
+                    if (p.skillId === 'hyper_beam') {
+                      spawnShockwaveTorus3D?.(en.x, en.y, en.z, p.colorHex, 3.8, 0.38);
+                    }
                     spawnGlowFlash(en.x, en.y, en.z, p.colorHex, 2.2, 0.24);
                     spawnPixelParticles(en.x, en.y, en.z, vfxAtlas.emberPuff, 5, 4.8, 0.72, 3.6, 10);
                   } else if (hitType === 'ice') {
@@ -1702,6 +1744,29 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               }
             }
 
+            // Smooth kinetic knockback slide & exponential damping (replaces single-frame snaps!)
+            if ((en.kbVx && Math.abs(en.kbVx) > 0.08) || (en.kbVz && Math.abs(en.kbVz) > 0.08)) {
+              const kbCandX = en.x + (en.kbVx ?? 0) * dt;
+              const kbCandZ = en.z + (en.kbVz ?? 0) * dt;
+              if (activeTownNow) {
+                const posObj = { x: kbCandX, z: kbCandZ };
+                resolveTownWallCollisions(posObj, en.radius, activeTownNow.colliders);
+                en.x = posObj.x;
+                en.z = posObj.z;
+              } else {
+                en.x = kbCandX;
+                en.z = kbCandZ;
+              }
+              const kbDecay = Math.exp(-dt * 7.5);
+              en.kbVx = (en.kbVx ?? 0) * kbDecay;
+              en.kbVz = (en.kbVz ?? 0) * kbDecay;
+            }
+            if (en.hitRecoilTilt && Math.abs(en.hitRecoilTilt) > 0.005) {
+              en.hitRecoilTilt *= Math.exp(-dt * 12.0);
+            } else {
+              en.hitRecoilTilt = 0;
+            }
+
             const rawEnY = getWalkableSurfaceHeight3D(en.x, en.z, en.y);
             const enInLake = rawEnY < WATER_LEVEL_3D + 0.05;
             const jumpArc =
@@ -1722,6 +1787,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 ? Math.abs(Math.sin(en.hopPhase)) * 0.11
                 : 0;
             const sc = en.worldScale;
+            const hitPulse = en.hitFlash > 0 ? Math.sin((en.hitFlash / 0.14) * Math.PI) : 0;
+            const scHitX = sc * (1 + hitPulse * 0.15);
+            const scHitY = sc * (1 - hitPulse * 0.11);
             if (en.sprite) {
               const edm = prefsRef.current.enemyDisplayMode;
               const showSprite =
@@ -1738,8 +1806,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               const eRelRight = eFaceX * camRightX + eFaceZ * camRightZ;
               const paraJitter = (en.paralyzeTimer ?? 0) > 0 ? Math.sin(en.animTime * 48) * 0.09 : 0;
               const sleepSway = (en.sleepTimer ?? 0) > 0 && !en.isBoss ? Math.sin(en.animTime * 3.2) * 0.16 : 0;
+              const recoilTilt = en.hitRecoilTilt ?? 0;
               en.sprite.position.set(en.x + paraJitter, en.y + hop + 0.02, en.z);
-              en.sprite.rotation.set(en.isTrainer ? bbTiltX * 0.22 : bbTiltX * 0.45, camYawNow, sleepSway, 'YXZ');
+              en.sprite.rotation.set(en.isTrainer ? bbTiltX * 0.22 : bbTiltX * 0.45, camYawNow, sleepSway + recoilTilt, 'YXZ');
               if (en.isTrainer) {
                 if (showSprite) {
                   en.trainerWalkFrames ??= getNpcWalkSpriteFrames(en.trainerSprite ?? 'youngster');
@@ -1751,7 +1820,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     enMoving,
                   );
                 }
-                en.sprite.scale.set(sc, sc, 1);
+                en.sprite.scale.set(scHitX, scHitY, 1);
               } else if (en.pmdSheet?.ready) {
                 if (showSprite) {
                   const dirIdx = pickPmdDirIndex(eRelFwd, eRelRight);
@@ -1762,7 +1831,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     enAnimT,
                   );
                 }
-                en.sprite.scale.set(sc, sc, 1);
+                en.sprite.scale.set(scHitX, scHitY, 1);
               } else {
                 const useBack = eRelFwd > 0.28 && Boolean(en.backAnimSheet);
                 const activeSheet = useBack ? en.backAnimSheet : en.animSheet;
@@ -1774,7 +1843,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   );
                 }
                 const flipX = useBack ? eRelRight < 0 : eRelRight > 0;
-                en.sprite.scale.set(flipX ? -sc : sc, sc, 1);
+                en.sprite.scale.set(flipX ? -scHitX : scHitX, scHitY, 1);
               }
             }
             if (en.shadow) {
@@ -1803,6 +1872,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               en.bossPhase2 = true;
               en.speed *= 1.24;
               sound.playCry(getPokemonCryId(en.species, 25));
+              spawnShockwaveTorus3D?.(en.x, en.y, en.z, 0xff5924, 7.6, 0.56);
+              spawnVortex3D?.(en.x, en.y, en.z, 0xe03131, 4.2, 5.4, 0.78, 1);
               if (prefsRef.current.screenShake) shakeRef.current = Math.max(shakeRef.current, 0.48);
               if (prefsRef.current.bossAlerts) {
                 showBanner('！守护者进入狂暴二阶段！全向螺旋弹幕开启！', 3200);
@@ -2223,6 +2294,51 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
                   mat.opacity = (ci % 2 === 0 ? 0.85 : 0.98) * ratio * flicker * vfxAlphaPref * flashSafetyMul;
                 });
+              } else if (v.kind === 'shockwave_3d') {
+                // Rapid volumetric 3D torus shockwave sweeping outward above the terrain!
+                const ease = 1 - Math.pow(1 - prog, 2.3);
+                const rNow = 0.55 + ease * ((v.maxRadius ?? 5.4) - 0.55);
+                v.mesh.scale.set(rNow, Math.max(0.28, 1.0 - prog * 0.65), rNow);
+                v.mesh.children.forEach((child, ci) => {
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  mat.opacity = (ci === 0 ? 0.82 : 0.9) * Math.pow(ratio, 1.35) * vfxAlphaPref * flashSafetyMul;
+                });
+              } else if (v.kind === 'vortex_3d') {
+                // 3-tier spiraling cyclone rotating at staggered speeds while surging upward!
+                const ease = 1 - Math.pow(1 - prog, 1.9);
+                const rNow = (v.maxRadius ?? 3.2) * (0.42 + ease * 0.68);
+                v.mesh.scale.set(rNow, 0.65 + ease * 0.58, rNow);
+                const spinDir = v.spinSign ?? 1;
+                v.mesh.children.forEach((child, ci) => {
+                  child.rotation.z += dt * (7.5 + ci * 2.8) * spinDir * (ci === 1 ? -1 : 1);
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  mat.opacity = (ci === 1 ? 0.78 : 0.66) * Math.sin(Math.min(1, prog * 1.15) * Math.PI) * vfxAlphaPref;
+                });
+              } else if (v.kind === 'drain_orb') {
+                // Curving 3D life-siphon orb flowing smoothly from hit target back to the caster!
+                const sp = v.mesh as THREE.Sprite;
+                const liveOwner = v.followOwnerId
+                  ? sim.followers.find((fl: ActiveFollower) => fl.id === v.followOwnerId && !fl.fainted)
+                  : undefined;
+                const tx = liveOwner ? liveOwner.x : (v.targetX ?? v.startX ?? 0);
+                const ty = liveOwner ? liveOwner.y + 0.95 : (v.targetY ?? (v.startY ?? 1));
+                const tz = liveOwner ? liveOwner.z : (v.targetZ ?? v.startZ ?? 0);
+                const sx = v.startX ?? tx;
+                const sy = v.startY ?? ty;
+                const sz = v.startZ ?? tz;
+                const u = prog * prog * (3 - 2 * prog); // smoothstep acceleration into caster
+                const arc = Math.sin(prog * Math.PI);
+                sp.position.set(
+                  sx + (tx - sx) * u + (v.vx ?? 0) * arc * 0.45,
+                  sy + (ty - sy) * u + arc * (v.arcHeight ?? 1.6),
+                  sz + (tz - sz) * u + (v.vz ?? 0) * arc * 0.45,
+                );
+                const s = (v.baseScale ?? 0.68) * (0.7 + arc * 0.55);
+                sp.scale.set(s, s, 1);
+                (sp.material as THREE.SpriteMaterial).opacity = Math.min(1, ratio * 2.2) * vfxAlphaPref;
+                if (v.life <= dt * 1.2 && liveOwner) {
+                  spawnPixelParticles(liveOwner.x, liveOwner.y + 0.7, liveOwner.z, vfxAtlas.healPlus, 1, 1.4, 0.46, 2.6, 3.8);
+                }
               } else if (v.kind === 'lightning') {
                 const sp = v.mesh as THREE.Sprite;
                 if (v.frames && v.frames.length > 0) {

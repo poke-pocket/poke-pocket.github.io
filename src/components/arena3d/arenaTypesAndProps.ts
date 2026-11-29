@@ -178,6 +178,9 @@ export interface Enemy3D {
   forcedTargetId?: string;
   forcedTargetTimer?: number;
   hitFlash: number;
+  hitRecoilTilt?: number;
+  kbVx?: number;
+  kbVz?: number;
   dmg: number;
   hopPhase: number;
   animTime: number;
@@ -229,6 +232,8 @@ export interface Projectile3D {
   vy: number;
   vz: number;
   gravity?: number;
+  homing?: boolean;
+  homingTurnRate?: number;
   dmg: number;
   radius: number;
   pierce: number;
@@ -274,12 +279,17 @@ export interface Vfx3D {
     | 'sky_meteor'
     | 'ground_pillar'
     | 'slash_arc_3d'
-    | 'chain_arc_3d';
+    | 'chain_arc_3d'
+    | 'vortex_3d'
+    | 'shockwave_3d'
+    | 'drain_orb';
   life: number;
   maxLife: number;
   maxRadius?: number;
   baseScale?: number;
   spinSign?: number;
+  followOwnerId?: string;
+  arcHeight?: number;
   vx?: number;
   vy?: number;
   vz?: number;

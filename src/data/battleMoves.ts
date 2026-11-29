@@ -1,4 +1,5 @@
 import type { PetRecord, PokemonElement, SpeciesId } from '../types/pet';
+import type { PokemonType18 } from './survivorsTactics';
 import { SPECIES_CATALOG, getGrowthStage } from './catalog';
 import { EXPANSION_BATTLE_MOVES, EXPANSION_WILD_POOL } from './catalog/speciesExpansion';
 import { NATIONAL_DEX_MOVES, NATIONAL_DEX_WILD_POOL } from './catalog/speciesNationalDex';
@@ -9,11 +10,28 @@ export interface BattleMove {
   id: string;
   name: string;
   element: PokemonElement;
+  pokemonType?: PokemonType18;
   power: number; // 0 for status/heal moves
   maxPp: number;
   kind: 'damage' | 'buff_atk' | 'buff_def' | 'heal';
   bonusCoins?: boolean;
   description: string;
+}
+
+/** Resolves the authentic 18-type identity of any 2D BattleMove (including legacy species moves). */
+export function inferMovePokemonType18(move: BattleMove): PokemonType18 {
+  if (move.pokemonType) return move.pokemonType;
+  const n = move.name;
+  if (/冰|冻|雪|寒|霜/.test(n)) return 'ice';
+  if (/毒|污|泥浆|酸|瘴/.test(n)) return 'poison';
+  if (/拳|踢|近身|波导|格斗|空手|劈瓦|飞膝|圣剑|吸收拳/.test(n)) return 'fighting';
+  if (/地震|大地|泥|沙|挖洞|流沙|震击|断崖/.test(n)) return 'ground';
+  if (/岩|石|尖石|崩|原始之力|落石/.test(n)) return 'rock';
+  if (/风|翼|鸟|燕|空气|羽|飓|啄|俯冲/.test(n)) return 'flying';
+  if (/虫|丝|蜂|剪|蝶|飞弹针|吸血|花粉/.test(n)) return 'bug';
+  if (/钢|铁|金属|加农|光泽|彗星拳|巨兽斩|淘金/.test(n)) return 'steel';
+  if (/恶|暗|咬碎|突袭|拍落|黑洞|夜袭|大声咆哮/.test(n)) return 'dark';
+  return move.element;
 }
 
 export interface BattleStats {
@@ -699,6 +717,7 @@ export function getPetBattleMoves(pet: PetRecord): BattleMove[] {
       id: `nat_${sk.id}`,
       name: sk.name,
       element: sk.element,
+      pokemonType: sk.pokemonType,
       power,
       maxPp: Math.max(4, Math.min(25, Math.round(sk.pp * 0.65))),
       kind,

@@ -113,6 +113,103 @@
   animation: vfxAuraAnim 0.56s ease-out forwards;
 }
 
+.skill-vfx-layer.vfx-wave {
+  animation: vfxWaveAnim 0.52s steps(5) forwards;
+}
+
+.skill-vfx-layer.vfx-quake {
+  animation: vfxQuakeAnim 0.52s steps(5) forwards;
+}
+
+.skill-vfx-travel {
+  position: absolute;
+  z-index: 6;
+  width: 44px;
+  height: 44px;
+  pointer-events: none;
+}
+
+.skill-vfx-travel.to-enemy {
+  bottom: 34px;
+  left: 68px;
+  animation: vfxTravelToEnemy 0.22s steps(5) forwards;
+}
+
+.skill-vfx-travel.to-player {
+  top: 38px;
+  right: 74px;
+  animation: vfxTravelToPlayer 0.22s steps(5) forwards;
+}
+
+.skill-vfx-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  animation: vfxFlashAnim 0.34s steps(4) forwards;
+}
+
+.vfx-rise-1 {
+  animation: vfxSubRise 0.52s steps(5) forwards;
+}
+
+.vfx-rise-2 {
+  animation: vfxSubRise 0.56s steps(5) 0.06s forwards;
+}
+
+.vfx-rise-3 {
+  animation: vfxSubRise 0.58s steps(5) 0.12s forwards;
+}
+
+.vfx-blink {
+  animation: vfxSubBlink 0.24s steps(2) infinite;
+}
+
+@keyframes vfxTravelToEnemy {
+  0% { opacity: 0.95; transform: translate(0, 0) rotate(-26deg) scale(0.8); }
+  75% { opacity: 1; transform: translate(118px, -62px) rotate(-26deg) scale(1.15); }
+  100% { opacity: 0; transform: translate(148px, -78px) rotate(-26deg) scale(0.5); }
+}
+
+@keyframes vfxTravelToPlayer {
+  0% { opacity: 0.95; transform: translate(0, 0) rotate(154deg) scale(0.8); }
+  75% { opacity: 1; transform: translate(-118px, 62px) rotate(154deg) scale(1.15); }
+  100% { opacity: 0; transform: translate(-148px, 78px) rotate(154deg) scale(0.5); }
+}
+
+@keyframes vfxFlashAnim {
+  0% { opacity: 0; }
+  25% { opacity: 1; }
+  60% { opacity: 0.55; }
+  100% { opacity: 0; }
+}
+
+@keyframes vfxSubRise {
+  0% { transform: translateY(4px); opacity: 0.2; }
+  35% { transform: translateY(-2px); opacity: 1; }
+  100% { transform: translateY(-10px); opacity: 0; }
+}
+
+@keyframes vfxSubBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+@keyframes vfxWaveAnim {
+  0% { opacity: 0; transform: scale(0.4); }
+  35% { opacity: 1; transform: scale(1.08); }
+  75% { opacity: 0.92; transform: scale(1.22); }
+  100% { opacity: 0; transform: scale(1.38); }
+}
+
+@keyframes vfxQuakeAnim {
+  0% { opacity: 0; transform: translateY(14px) scaleY(0.4); }
+  30% { opacity: 1; transform: translate(-3px, -2px) scaleY(1.12); }
+  55% { opacity: 1; transform: translate(3px, 0) scaleY(1.04); }
+  80% { opacity: 0.9; transform: translate(-2px, 1px) scaleY(1); }
+  100% { opacity: 0; transform: translateY(4px) scaleY(0.85); }
+}
+
 @keyframes vfxStrikeAnim {
   0% { opacity: 0; transform: translateY(-16px) scaleY(0.7); }
   30% { opacity: 1; transform: translateY(0) scaleY(1.1); }
