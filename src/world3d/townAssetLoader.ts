@@ -76,7 +76,7 @@ export function getRadialGlowTex(): THREE.CanvasTexture {
   return SHARED_RADIAL_GLOW_TEX;
 }
 
-export const STREET_LAMP_BULB_MAT = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+export const STREET_LAMP_BULB_MAT = new THREE.MeshBasicMaterial({ color: 0xffe699 });
 export const STREET_LAMP_HALO_MAT = new THREE.SpriteMaterial({
   color: 0xffdf80,
   transparent: true,
@@ -85,18 +85,24 @@ export const STREET_LAMP_HALO_MAT = new THREE.SpriteMaterial({
   depthWrite: false,
 });
 export const STREET_LAMP_POOL_MAT = new THREE.MeshBasicMaterial({
-  color: 0xffd880,
+  color: 0xffcf70,
   transparent: true,
   opacity: 0.0,
   blending: THREE.AdditiveBlending,
   depthWrite: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -12,
+  polygonOffsetUnits: -12,
 });
 export const BUILDING_ENTRANCE_POOL_MAT = new THREE.MeshBasicMaterial({
-  color: 0xffe39e,
+  color: 0xffd98a,
   transparent: true,
   opacity: 0.0,
   blending: THREE.AdditiveBlending,
   depthWrite: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -10,
+  polygonOffsetUnits: -10,
 });
 
 let SHARED_INSTANCED_LAMP_HALO_MAT: THREE.ShaderMaterial | null = null;
@@ -132,9 +138,9 @@ export function getSharedInstancedLampHaloMaterial(): THREE.ShaderMaterial {
       void main() {
         if (uNightGlow < 0.01) discard;
         vec4 texel = texture2D(uMap, vUv);
-        float alpha = texel.a * uNightGlow * 0.85;
+        float alpha = texel.a * uNightGlow * 0.72;
         if (alpha < 0.01) discard;
-        gl_FragColor = vec4(texel.rgb * vec3(1.0, 0.875, 0.502), alpha);
+        gl_FragColor = vec4(texel.rgb * vec3(1.0, 0.90, 0.58), alpha);
       }
     `,
     transparent: true,
@@ -143,6 +149,58 @@ export function getSharedInstancedLampHaloMaterial(): THREE.ShaderMaterial {
     side: THREE.DoubleSide,
   });
   return SHARED_INSTANCED_LAMP_HALO_MAT;
+}
+
+let SHARED_INSTANCED_LAMP_CONE_MAT: THREE.ShaderMaterial | null = null;
+/** Single-draw-call soft Fresnel-feathered volumetric downward light cone for all city & bridge streetlights! */
+export function getSharedInstancedLampConeMaterial(): THREE.ShaderMaterial {
+  if (SHARED_INSTANCED_LAMP_CONE_MAT) return SHARED_INSTANCED_LAMP_CONE_MAT;
+  SHARED_INSTANCED_LAMP_CONE_MAT = new THREE.ShaderMaterial({
+    uniforms: {
+      uNightGlow: TOWN_NIGHT_UNIFORM,
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        vUv = uv;
+        vec4 localPos = vec4(position, 1.0);
+        vec3 localNorm = normal;
+        #ifdef USE_INSTANCING
+          localPos = instanceMatrix * localPos;
+          localNorm = mat3(instanceMatrix) * localNorm;
+        #endif
+        vec4 mvPos = modelViewMatrix * localPos;
+        vViewPos = -mvPos.xyz;
+        vNormalView = normalize(normalMatrix * localNorm);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uNightGlow;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        if (uNightGlow < 0.01) discard;
+        // Soft Fresnel feathering removes any hard geometric cone silhouette from every camera angle
+        float ndotv = abs(dot(normalize(vNormalView), normalize(vViewPos)));
+        float edgeFade = pow(clamp(ndotv, 0.0, 1.0), 1.85);
+        // Brightest near the lamp lens (vUv.y = 1), smoothly dissolving before touching the ground (vUv.y = 0)
+        float verticalFade = smoothstep(0.0, 0.44, vUv.y) * mix(0.24, 1.0, pow(vUv.y, 1.45));
+        float alpha = edgeFade * verticalFade * uNightGlow * 0.21;
+        if (alpha < 0.004) discard;
+        vec3 col = mix(vec3(1.0, 0.78, 0.38), vec3(1.0, 0.93, 0.68), vUv.y);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  return SHARED_INSTANCED_LAMP_CONE_MAT;
 }
 
 interface NightReactiveHook {
@@ -179,10 +237,10 @@ export function setGlobalNightLampGlow3D(glow: number): void {
     return;
   }
   lastAppliedNightGlow = g;
-  STREET_LAMP_BULB_MAT.color.setHex(g > 0.2 ? 0xffe066 : 0xd8eeff);
-  STREET_LAMP_HALO_MAT.opacity = g * 0.85;
-  STREET_LAMP_POOL_MAT.opacity = g * 0.52;
-  BUILDING_ENTRANCE_POOL_MAT.opacity = g * 0.44;
+  STREET_LAMP_BULB_MAT.color.setHex(g > 0.2 ? 0xfff2b8 : 0xc2d2da);
+  STREET_LAMP_HALO_MAT.opacity = g * 0.72;
+  STREET_LAMP_POOL_MAT.opacity = g * 0.50;
+  BUILDING_ENTRANCE_POOL_MAT.opacity = g * 0.26;
   for (let i = 0; i < NIGHT_REACTIVE_HOOKS.length; i++) {
     NIGHT_REACTIVE_HOOKS[i].update(g);
   }

@@ -5,6 +5,7 @@ import type { TownJunctionNode, TownStreetSeg } from '../utils/townStreetGen';
 import { getDetailedTactileMaterial, type ManholeStyle } from './roadKitDetails3D';
 import { roadSurfaceY } from './roadKitSurface';
 import { ROAD_EDGE_LINE_INSET } from './roadKitDimensions';
+import { STREET_LAMP_BULB_MAT } from './townAssetLoader';
 
 // Palette and fine, deterministic pixel grain are shared with the local road kit.
 const asphalt = '#718891', paving = '#aebdb6', curb = '#879d99';
@@ -318,7 +319,7 @@ export function getRoadKitStreetlightParts() {
       metalGeo,
       lensGeo,
       metal: new THREE.MeshLambertMaterial({ color: 0x6f8586 }),
-      lens: new THREE.MeshBasicMaterial({ color: 0xfff0b3 }),
+      lens: STREET_LAMP_BULB_MAT,
     };
   }
   return lampParts;

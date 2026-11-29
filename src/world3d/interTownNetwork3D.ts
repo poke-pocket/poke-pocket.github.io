@@ -187,15 +187,15 @@ export function buildModernCityBridge3D(opts: {
       const lampX=lampWorldX-centerX,lampZ=lampWorldZ-centerZ;
       const lampY=computeCityBridgeSurfaceWorldY3D(seg,baseY,t,lampWorldX,lampWorldZ,getGroundHeight)-baseY+.05;
       const yaw=Math.atan2(-bNx*side,-bNz*side);
-      const poolX=lampWorldX+Math.sin(yaw)*1.4,poolZ=lampWorldZ+Math.cos(yaw)*1.4;
-      const poolY=computeCityBridgeSurfaceWorldY3D(seg,baseY,t,poolX,poolZ,getGroundHeight)-baseY+.06;
+      const poolX=lampWorldX+Math.sin(yaw)*2.1,poolZ=lampWorldZ+Math.cos(yaw)*2.1;
+      const poolY=computeCityBridgeSurfaceWorldY3D(seg,baseY,t,poolX,poolZ,getGroundHeight)-baseY+.07;
       if (lampCollector) {
         lampCollector.push({
           x: lampX,
           y: lampY,
           z: lampZ,
           rotY: yaw,
-          haloScale: 3.2,
+          haloScale: 2.0,
           haloYOff: 7.94,
           poolX: poolX - centerX,
           poolY,
@@ -208,7 +208,7 @@ export function buildModernCityBridge3D(opts: {
         group.add(light);
         const halo = new THREE.Sprite(STREET_LAMP_HALO_MAT);
         halo.name='RoadKit_bridge_lamp_halo';
-        halo.scale.set(3.2, 3.2, 1);
+        halo.scale.set(2.0, 2.0, 1);
         halo.position.set(lampX+Math.sin(yaw)*2.1,lampY+7.94,lampZ+Math.cos(yaw)*2.1);
         group.add(halo);
         const pool=new THREE.Mesh(lampPoolGeo,STREET_LAMP_POOL_MAT);

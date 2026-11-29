@@ -133,25 +133,45 @@ function getSharedStorefrontSpillMat(): THREE.MeshBasicMaterial {
   spillCanvas.width = 64;
   spillCanvas.height = 64;
   const sCtx = spillCanvas.getContext('2d');
-  if (sCtx) {
-    const grad = sCtx.createRadialGradient(32, 32, 4, 32, 32, 32);
-    grad.addColorStop(0, 'rgba(255, 236, 172, 0.92)');
-    grad.addColorStop(0.52, 'rgba(255, 214, 128, 0.42)');
-    grad.addColorStop(1, 'rgba(255, 196, 96, 0)');
-    sCtx.fillStyle = grad;
-    sCtx.fillRect(0, 0, 64, 64);
+  if (sCtx && typeof sCtx.createImageData === 'function') {
+    // Soft directional storefront window-spill falloff: warm glow right outside the glass/doorway
+    // fading smoothly sideways and outward onto the sidewalk — zero harsh polygonal cutoffs!
+    const img = sCtx.createImageData(64, 64);
+    if (img?.data) {
+      for (let y = 0; y < 64; y++) {
+        const v = (y + 0.5) / 64; // 0 = building storefront facade, 1 = outer sidewalk edge
+        const depthFade = Math.pow(Math.max(0, 1 - v), 1.85) * Math.min(1, v * 9.0);
+        for (let x = 0; x < 64; x++) {
+          const u = ((x + 0.5) / 64) * 2 - 1; // -1..1 across storefront width
+          const sideFade = Math.pow(Math.max(0, 1 - u * u), 1.45);
+          // Slightly stronger warm pool right in front of the center entrance door
+          const doorBoost = 0.72 + 0.28 * Math.exp(-u * u * 5.0);
+          const a = Math.max(0, Math.min(1, depthFade * sideFade * doorBoost));
+          const idx = (y * 64 + x) * 4;
+          img.data[idx] = 255;
+          img.data[idx + 1] = 216;
+          img.data[idx + 2] = 136;
+          img.data[idx + 3] = Math.round(a * 255);
+        }
+      }
+      sCtx.putImageData(img, 0, 0);
+    }
   }
   const spillTex = new THREE.CanvasTexture(spillCanvas);
+  spillTex.colorSpace = THREE.SRGBColorSpace;
   SHARED_SPILL_MAT = new THREE.MeshBasicMaterial({
     map: spillTex,
     transparent: true,
-    opacity: 0.28,
+    opacity: 0.0,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -10,
+    polygonOffsetUnits: -10,
   });
   registerNightReactiveHook((glow) => {
     if (SHARED_SPILL_MAT) {
-      SHARED_SPILL_MAT.opacity = 0.20 + glow * 0.68;
+      SHARED_SPILL_MAT.opacity = glow * 0.34;
     }
   });
   return SHARED_SPILL_MAT;
@@ -364,9 +384,12 @@ export function buildUnifiedWalkInBuilding3D(opts: {
   f1Mesh.receiveShadow = true;
   shellGroup.add(f1Mesh);
 
-  const spillMesh = new THREE.Mesh(new THREE.PlaneGeometry(w + 8.5, 9.5), getSharedStorefrontSpillMat());
+  // Seat doorway/window light spill cleanly ABOVE RoadKit sidewalk (+0.145m) so sidewalk edges never slice through it!
+  const spillMesh = new THREE.Mesh(new THREE.PlaneGeometry(w + 2.4, 6.8), getSharedStorefrontSpillMat());
   spillMesh.rotation.x = -Math.PI / 2;
-  spillMesh.position.set(0, 0.06, d * 0.5 + 3.2);
+  spillMesh.position.set(0, 0.20, d * 0.5 + 3.25);
+  spillMesh.renderOrder = 5;
+  spillMesh.userData.skipStaticMerge = true;
   shellGroup.add(spillMesh);
 
   // ==================== 2. STREET-FACING (+Z) STOREFRONT GLASS ONLY + SOLID SIDE/REAR VOXEL WALLS ====================

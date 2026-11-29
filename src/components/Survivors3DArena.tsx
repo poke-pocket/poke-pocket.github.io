@@ -1979,6 +1979,20 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     scene.add(sun);
     scene.add(sun.target);
 
+    // 4 pooled dynamic nocturnal streetlight PointLights (attached to the 4 nearest streetlamps around player at night!)
+    // Gives authentic 3D warm illumination on asphalt roads, curbs, vehicles, bus shelters & nearby building walls at negligible GPU cost!
+    const NEAR_LAMP_LIGHT_COUNT = prefsRef.current.powerSaver ? 2 : 4;
+    const nearbyLampLights: THREE.PointLight[] = Array.from({ length: NEAR_LAMP_LIGHT_COUNT }, () => {
+      const pl = new THREE.PointLight(0xffc76e, 0, 26, 1.45);
+      pl.castShadow = false;
+      pl.position.set(0, -100, 0);
+      scene.add(pl);
+      return pl;
+    });
+    let lastLampPoolSyncX = Number.NaN;
+    let lastLampPoolSyncZ = Number.NaN;
+    let lastLampPoolGlow = -1;
+
     // 0. 360° Sunny Sky + Pixel Clouds + Layered Distant Mountain Skyline Ring!
     const horizonBackdrop = createHorizonBackdropMesh(selectedBiome);
     scene.add(horizonBackdrop);
@@ -3444,8 +3458,60 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         renderer.shadowMap.needsUpdate = true;
       }
 
-      // Synchronize city-wide night building windows & streetlamp halos/light pools (zero PointLight fragment cost!)
+      // Synchronize city-wide night building windows, ground pools, volumetric cones & 4 nearest real 3D PointLights!
       setGlobalNightLampGlow3D(solar.lampGlow);
+      if (nearbyLampLights.length > 0) {
+        const gGlow = solar.lampGlow;
+        if (gGlow < 0.02) {
+          if (lastLampPoolGlow >= 0.02) {
+            for (let i = 0; i < nearbyLampLights.length; i++) nearbyLampLights[i].intensity = 0;
+            lastLampPoolGlow = 0;
+          }
+        } else {
+          const movedSq = Number.isFinite(lastLampPoolSyncX)
+            ? (focusX - lastLampPoolSyncX) ** 2 + (focusZ - lastLampPoolSyncZ) ** 2
+            : Infinity;
+          if (movedSq > 6.25 || Math.abs(gGlow - lastLampPoolGlow) > 0.03) {
+            lastLampPoolSyncX = focusX;
+            lastLampPoolSyncZ = focusZ;
+            lastLampPoolGlow = gGlow;
+            const maxDistSq = 58 * 58;
+            const best: { x: number; y: number; z: number; dSq: number }[] = [];
+            for (let ti = 0; ti < proceduralTowns.length; ti++) {
+              const t = proceduralTowns[ti];
+              const lamps = t.streetLampPositions;
+              if (!lamps || lamps.length === 0) continue;
+              if (Math.hypot(focusX - t.centerX, focusZ - t.centerZ) > (t.safeRadius ?? 420) + 120) continue;
+              for (let li = 0; li < lamps.length; li++) {
+                const lp = lamps[li];
+                const dx = lp.x - focusX;
+                const dz = lp.z - focusZ;
+                const dSq = dx * dx + dz * dz;
+                if (dSq > maxDistSq) continue;
+                if (best.length < nearbyLampLights.length) {
+                  best.push({ x: lp.x, y: lp.y, z: lp.z, dSq });
+                  best.sort((a, b) => a.dSq - b.dSq);
+                } else if (dSq < best[best.length - 1].dSq) {
+                  best[best.length - 1] = { x: lp.x, y: lp.y, z: lp.z, dSq };
+                  best.sort((a, b) => a.dSq - b.dSq);
+                }
+              }
+            }
+            for (let i = 0; i < nearbyLampLights.length; i++) {
+              const pl = nearbyLampLights[i];
+              const hit = best[i];
+              if (hit) {
+                const dist = Math.sqrt(hit.dSq);
+                const fade = dist < 36 ? 1 : Math.max(0, 1 - (dist - 36) / 22);
+                pl.position.set(hit.x, hit.y, hit.z);
+                pl.intensity = 22.0 * gGlow * fade;
+              } else {
+                pl.intensity = 0;
+              }
+            }
+          }
+        }
+      }
     };
 
     // Pre-compile shaders once up front behind the Poké Ball curtain so Frame 1 never stutters on shader link!

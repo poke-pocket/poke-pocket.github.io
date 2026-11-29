@@ -24,6 +24,7 @@ import {
   BUILDING_ENTRANCE_POOL_MAT,
   clearNightReactiveHooks,
   createNpcBillboard,
+  getSharedInstancedLampConeMaterial,
   getSharedInstancedLampHaloMaterial,
   setBuildingExteriorOpacity,
   setGlobalNightLampGlow3D,
@@ -520,12 +521,16 @@ export function buildProceduralTown3D(
 
       tmpObj.rotation.order = 'XYZ';
       tmpObj.rotation.set(-Math.PI / 2, 0, 0);
-      tmpObj.position.set(
-        lx + Math.sin(lot.rotY) * (lot.depth * 0.48),
-        ly + 0.07,
-        lz + Math.cos(lot.rotY) * (lot.depth * 0.48),
+      const entOffX = Math.sin(lot.rotY) * (lot.depth * 0.48 + 1.4);
+      const entOffZ = Math.cos(lot.rotY) * (lot.depth * 0.48 + 1.4);
+      const entWx = lot.x + entOffX;
+      const entWz = lot.z + entOffZ;
+      const entLocalY = Math.max(
+        ly + 0.19,
+        roadSurfaceY(entWx, entWz, getGroundHeight, WATER_LEVEL_3D) - baseY + 0.04,
       );
-      tmpObj.scale.set(10.0, 8.0, 1);
+      tmpObj.position.set(lx + entOffX, entLocalY, lz + entOffZ);
+      tmpObj.scale.set(9.5, 6.8, 1);
       tmpObj.updateMatrix();
       entPoolMatrices.push(tmpObj.matrix.clone());
 
@@ -646,6 +651,7 @@ export function buildProceduralTown3D(
     for (let i = 0; i < entPoolMatrices.length; i++) entPoolIm.setMatrixAt(i, entPoolMatrices[i]);
     entPoolIm.instanceMatrix.needsUpdate = true;
     entPoolIm.computeBoundingSphere();
+    entPoolIm.renderOrder = 5;
     group.add(entPoolIm);
   }
   const sharedFoundMat = getSharedFoundationConcreteMaterial();
@@ -748,21 +754,43 @@ export function buildProceduralTown3D(
   });
 
   const streetLampPositions: { x: number; y: number; z: number }[] = [];
+  // Include bridge streetlight heads so dynamic night PointLights illuminate bridge decks too!
+  for (let bi = 0; bi < collectedStreetLamps.length; bi++) {
+    const blm = collectedStreetLamps[bi];
+    streetLampPositions.push({
+      x: centerX + blm.x + Math.sin(blm.rotY) * 2.1,
+      y: baseY + blm.y + 7.55,
+      z: centerZ + blm.z + Math.cos(blm.rotY) * 2.1,
+    });
+  }
   for (let li = 0; li < layout.streetLamps.length; li++) {
     const lamp = layout.streetLamps[li];
     const lampBaseLocalY = localGroundY(lamp.x, lamp.z);
-    streetLampPositions.push({ x: lamp.x, y: baseY + lampBaseLocalY + 8.0, z: lamp.z });
+    const headOffX = Math.sin(lamp.rotY) * 2.1;
+    const headOffZ = Math.cos(lamp.rotY) * 2.1;
+    const poolWx = lamp.x + headOffX;
+    const poolWz = lamp.z + headOffZ;
+    // Place streetlight ground pool directly beneath the lamp head and cleanly ABOVE RoadKit asphalt/sidewalk (+0.145m)!
+    const poolLocalY = Math.max(
+      lampBaseLocalY + 0.195,
+      roadSurfaceY(poolWx, poolWz, getGroundHeight, WATER_LEVEL_3D) - baseY + 0.048,
+    );
+    streetLampPositions.push({
+      x: poolWx,
+      y: baseY + lampBaseLocalY + 7.55,
+      z: poolWz,
+    });
 
     collectedStreetLamps.push({
       x: lamp.x - centerX,
       y: lampBaseLocalY + 0.12,
       z: lamp.z - centerZ,
       rotY: lamp.rotY,
-      haloScale: 4.0,
-      haloYOff: 8.05,
-      poolX: lamp.x - centerX + Math.sin(lamp.rotY) * 1.4,
-      poolY: lampBaseLocalY + 0.08,
-      poolZ: lamp.z - centerZ + Math.cos(lamp.rotY) * 1.4,
+      haloScale: 2.0,
+      haloYOff: 7.94,
+      poolX: poolWx - centerX,
+      poolY: poolLocalY,
+      poolZ: poolWz - centerZ,
     });
 
     // Pair every 4th streetlamp with a curbside MagicaVoxel trash can or fire hydrant!
@@ -779,7 +807,7 @@ export function buildProceduralTown3D(
     }
   }
 
-  // Emit ALL town + bridge streetlights in 4 single InstancedMesh draw calls (collapses 2,440 draw calls -> 4!)
+  // Emit ALL town + bridge streetlights in 5 single InstancedMesh draw calls (metal, lens, ground pool, volumetric cone, halo)!
   if (collectedStreetLamps.length > 0) {
     const parts = getRoadKitStreetlightParts();
     const count = collectedStreetLamps.length;
@@ -791,20 +819,30 @@ export function buildProceduralTown3D(
     lensIm.name = 'Instanced_streetlights_lens';
     lensIm.frustumCulled = false;
 
-    const lampPoolGeo = new THREE.PlaneGeometry(10.8, 10.8);
+    const lampPoolGeo = new THREE.PlaneGeometry(15.0, 15.0);
     lampPoolGeo.rotateX(-Math.PI / 2);
     const poolIm = new THREE.InstancedMesh(lampPoolGeo, STREET_LAMP_POOL_MAT, count);
     poolIm.name = 'Instanced_streetlights_pool';
     poolIm.frustumCulled = false;
+    poolIm.renderOrder = 6;
+
+    const coneGeo = new THREE.CylinderGeometry(0.28, 4.6, 7.65, 14, 1, true);
+    const coneIm = new THREE.InstancedMesh(coneGeo, getSharedInstancedLampConeMaterial(), count);
+    coneIm.name = 'Instanced_streetlights_cone';
+    coneIm.frustumCulled = false;
+    coneIm.renderOrder = 7;
 
     const haloGeo = new THREE.PlaneGeometry(1, 1);
     const haloIm = new THREE.InstancedMesh(haloGeo, getSharedInstancedLampHaloMaterial(), count);
     haloIm.name = 'Instanced_streetlights_halo';
     haloIm.frustumCulled = false;
+    haloIm.renderOrder = 8;
 
     tmpObj.rotation.order = 'XYZ';
     for (let i = 0; i < count; i++) {
       const lm = collectedStreetLamps[i];
+      const headX = lm.x + Math.sin(lm.rotY) * 2.1;
+      const headZ = lm.z + Math.cos(lm.rotY) * 2.1;
       tmpObj.position.set(lm.x, lm.y, lm.z);
       tmpObj.rotation.set(0, lm.rotY, 0);
       tmpObj.scale.set(1, 1, 1);
@@ -818,11 +856,15 @@ export function buildProceduralTown3D(
       tmpObj.updateMatrix();
       poolIm.setMatrixAt(i, tmpObj.matrix);
 
-      tmpObj.position.set(
-        lm.x + Math.sin(lm.rotY) * 2.1,
-        lm.y + lm.haloYOff - 0.12,
-        lm.z + Math.cos(lm.rotY) * 2.1,
-      );
+      const topY = lm.y + lm.haloYOff;
+      const coneH = Math.max(2.0, topY - lm.poolY);
+      tmpObj.position.set(headX, lm.poolY + coneH * 0.5, headZ);
+      tmpObj.rotation.set(0, 0, 0);
+      tmpObj.scale.set(1, coneH / 7.65, 1);
+      tmpObj.updateMatrix();
+      coneIm.setMatrixAt(i, tmpObj.matrix);
+
+      tmpObj.position.set(headX, topY, headZ);
       tmpObj.rotation.set(0, 0, 0);
       tmpObj.scale.set(lm.haloScale, lm.haloScale, 1);
       tmpObj.updateMatrix();
@@ -831,8 +873,9 @@ export function buildProceduralTown3D(
     metalIm.instanceMatrix.needsUpdate = true;
     lensIm.instanceMatrix.needsUpdate = true;
     poolIm.instanceMatrix.needsUpdate = true;
+    coneIm.instanceMatrix.needsUpdate = true;
     haloIm.instanceMatrix.needsUpdate = true;
-    group.add(metalIm, lensIm, poolIm, haloIm);
+    group.add(metalIm, lensIm, poolIm, coneIm, haloIm);
   }
 
   // ==================== 5. LIVE TRAFFIC TAXIS & UPRIGHT GBA CITIZENS ====================
