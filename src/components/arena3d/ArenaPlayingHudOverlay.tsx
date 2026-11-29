@@ -501,10 +501,12 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
           {/* 2D Projected Floating Damage & Enemy Trainer Nameplates */}
           {!externalPaused && floatingTags.length > 0 && (
             <div className="surv-tags-layer">
-              {floatingTags.map((t) => (
+              {floatingTags.map((t) => {
+                const isCallout = !t.isHpBar && !t.text.startsWith('-');
+                return (
                 <div
                   key={t.id}
-                  className={`surv-float-tag ${t.isHpBar ? 'is-trainer-tag' : ''}`}
+                  className={`surv-float-tag ${t.isHpBar ? 'is-trainer-tag' : ''} ${isCallout ? 'is-callout' : ''}`}
                   style={{ left: `${t.sx}%`, top: `${t.sy}%`, color: t.color }}
                 >
                   <span>{t.text}</span>
@@ -514,7 +516,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 

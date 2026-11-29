@@ -272,6 +272,24 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       );
       core.scale.set(radius * 0.44, len, radius * 0.44);
       group.add(outer, core);
+      // 3 traveling concentric energy shock-rings surging along the beam shaft!
+      for (let rIdx = 0; rIdx < 3; rIdx++) {
+        const bRing = new THREE.Mesh(
+          sharedShockwaveTorusGeo,
+          new THREE.MeshBasicMaterial({
+            color: rIdx === 1 ? 0xffffff : hex,
+            transparent: true,
+            opacity: 0.88,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        bRing.rotation.x = Math.PI / 2;
+        const rRad = radius * (1.85 + rIdx * 0.25);
+        bRing.scale.set(rRad, rRad, rRad * 0.65);
+        bRing.position.y = -len * 0.42 + rIdx * (len * 0.24);
+        group.add(bRing);
+      }
       group.position.set(x0 + dir.x * len * 0.5, y0 + dir.y * len * 0.5, z0 + dir.z * len * 0.5);
       group.quaternion.setFromUnitVectors(BEAM_UP_VEC, dir);
       scene.add(group);
@@ -279,7 +297,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         kind: 'beam_3d',
         life: maxLife,
         maxLife,
-        baseScale: 1,
+        baseScale: len,
         colorHex: hex,
         mesh: group,
       });
@@ -1388,7 +1406,33 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           const tagPrefix = en.isShiny ? '★异色 ' : rSkinTag || (qMeta.label ? `[${qMeta.label}] ` : '');
           showBanner(`✨ ${tagPrefix}${spTitle} 倒地昏迷！走近它即可投掷精灵球收服！`, 3600);
         } else {
-          if (en.sprite) scene.remove(en.sprite);
+          // Crisp 0.30s pixel KO pop-out ghost instead of 1-frame instant vanish!
+          if (en.sprite) {
+            const srcMap = (en.sprite.material as THREE.MeshBasicMaterial)?.map;
+            if (srcMap && sim.vfxs.length <= 180) {
+              const koGhost = new THREE.Sprite(
+                new THREE.SpriteMaterial({
+                  map: srcMap,
+                  color: 0xffffff,
+                  transparent: true,
+                  opacity: 0.96,
+                  depthWrite: false,
+                }),
+              );
+              koGhost.position.set(en.x, en.y + en.worldScale * 0.48, en.z);
+              koGhost.scale.set(en.worldScale, en.worldScale, 1);
+              scene.add(koGhost);
+              sim.vfxs.push({
+                kind: 'ko_pop_3d',
+                life: 0.3,
+                maxLife: 0.3,
+                baseScale: en.worldScale,
+                startY: en.y + en.worldScale * 0.48,
+                mesh: koGhost,
+              });
+            }
+            scene.remove(en.sprite);
+          }
           if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
           if (en.auraRing) scene.remove(en.auraRing);
         }
@@ -2542,26 +2586,35 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       } else if (skillId === 'shadow_star') {
         const rays = 4 + f.level * 2;
         const sc = tac.castMode === 'charged' ? 1.85 : 1.45;
-        spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.arcaneRingDecal, 2.3, 0.32);
-        for (let i = 0; i < rays; i++) {
-          const a = (i * Math.PI * 2) / rays + sim.elapsed;
-          spawnSkillProjectile3D({
-            x: f.x,
-            y: f.y + 1.05,
-            z: f.z,
-            vx: Math.cos(a) * 14.2,
-            vz: Math.sin(a) * 14.2,
-            dmg,
-            radius: tac.castMode === 'charged' ? 0.72 : 0.56,
-            pierce: 3,
-            life: 1.25,
-            colorHex: meta.hex,
-            scale: sc,
-            frames: vfxAtlas.shadowStar,
-            ownerId: f.id,
-            skillId: 'shadow_star',
-          });
-        }
+        const baseSpin = sim.elapsed;
+        spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.arcaneRingDecal, 2.8, 0.36);
+        spawnShockwaveTorus3D(f.x, f.y, f.z, meta.hex, 3.6, 0.36);
+        const halfN = Math.max(3, Math.ceil(rays / 2));
+        const fireRing = (waveIdx: number) => {
+          if (f.fainted) return;
+          const phaseOff = waveIdx === 0 ? 0 : Math.PI / halfN;
+          for (let i = 0; i < halfN; i++) {
+            const a = (i * Math.PI * 2) / halfN + baseSpin + phaseOff;
+            spawnSkillProjectile3D({
+              x: f.x,
+              y: f.y + 1.05,
+              z: f.z,
+              vx: Math.cos(a) * (waveIdx === 0 ? 14.4 : 15.6),
+              vz: Math.sin(a) * (waveIdx === 0 ? 14.4 : 15.6),
+              dmg,
+              radius: tac.castMode === 'charged' ? 0.72 : 0.56,
+              pierce: 3,
+              life: 1.25,
+              colorHex: meta.hex,
+              scale: sc,
+              frames: vfxAtlas.shadowStar,
+              ownerId: f.id,
+              skillId: 'shadow_star',
+            });
+          }
+        };
+        fireRing(0);
+        scheduleCombatBeat(0.095, () => fireRing(1));
         sound.play('water');
       } else if (skillId === 'earthquake') {
         const rad = (6.0 + f.level * 0.9) * (tac.castMode === 'charged' ? 1.25 : 1.0);
@@ -2869,26 +2922,33 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const baseAng = Math.atan2(t.z - f.z, t.x - f.x);
         const jets = 4 + Math.min(3, Math.floor(f.level / 2));
         for (let i = 0; i < jets; i++) {
-          const offset = (i - (jets - 1) / 2) * 0.16;
+          const offset = (i - (jets - 1) / 2) * 0.14;
           const a = baseAng + offset;
-          spawnSkillProjectile3D({
-            x: f.x,
-            y: f.y + 1.0,
-            z: f.z,
-            vx: Math.cos(a) * 15.8,
-            vz: Math.sin(a) * 15.8,
-            dmg: Math.round(dmg * 0.72),
-            radius: 0.72,
-            pierce: 2,
-            life: 0.95,
-            colorHex: meta.hex,
-            scale: 1.65,
-            frames: vfxAtlas.fireball,
-            ownerId: f.id,
-            skillId,
-            splashRadius: 1.4,
-          });
+          const emitJet = () => {
+            if (f.fainted) return;
+            spawnSkillProjectile3D({
+              x: f.x,
+              y: f.y + 1.0,
+              z: f.z,
+              vx: Math.cos(a) * 16.0,
+              vz: Math.sin(a) * 16.0,
+              dmg: Math.round(dmg * 0.72),
+              radius: 0.72,
+              pierce: 2,
+              life: 0.95,
+              colorHex: meta.hex,
+              scale: 1.65,
+              frames: vfxAtlas.fireball,
+              ownerId: f.id,
+              skillId,
+              splashRadius: 1.4,
+            });
+          };
+          const wave = i % 3;
+          if (wave === 0) emitJet();
+          else scheduleCombatBeat(wave * 0.065, emitJet);
         }
+        spawnCastHalo3D(f.x, f.y, f.z, Math.cos(baseAng), Math.sin(baseAng), 0xff6b2b, 1.0, 0.28);
         spawnGlowFlash(f.x, f.y, f.z, 0xff6b2b, 2.0, 0.25);
         spawnPixelParticles(f.x, f.y + 0.8, f.z, vfxAtlas.emberPuff, 6, 4.4, 0.72, 2.4, 7.0);
         sound.play('fireball');

@@ -2275,12 +2275,20 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 const m = (v.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial;
                 m.opacity = ratio * 0.78 * vfxAlphaPref * flashSafetyMul;
               } else if (v.kind === 'beam_3d') {
-                // Punchy ignition swell -> razor taper dissolve!
+                // Punchy ignition swell + 3 energy shock-rings surging along the beam axis -> razor taper dissolve!
                 const beamWidthEnv = prog < 0.18 ? 0.75 + (prog / 0.18) * 0.65 : Math.max(0.08, (1 - (prog - 0.18) / 0.82) * 1.35);
                 v.mesh.scale.set(beamWidthEnv, 1, beamWidthEnv);
+                const beamLen = v.baseScale ?? 10;
                 v.mesh.children.forEach((child, ci) => {
                   const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
-                  mat.opacity = (ci === 0 ? 0.72 : 0.96) * Math.min(1, ratio * 1.4) * vfxAlphaPref * flashSafetyMul;
+                  if (ci < 2) {
+                    mat.opacity = (ci === 0 ? 0.72 : 0.96) * Math.min(1, ratio * 1.4) * vfxAlphaPref * flashSafetyMul;
+                  } else {
+                    const ringIdx = ci - 2;
+                    const travel = ((prog * 1.45 + ringIdx * 0.31) % 1.0) - 0.5;
+                    child.position.y = travel * beamLen * 0.92;
+                    mat.opacity = 0.88 * Math.min(1, ratio * 1.6) * vfxAlphaPref * flashSafetyMul;
+                  }
                 });
               } else if (v.kind === 'dome_shield') {
                 const openEase = 1 - Math.pow(1 - Math.min(1, prog * 3.2), 2.4);
@@ -2467,6 +2475,15 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
                   mat.opacity = (ci % 2 === 0 ? 0.72 : 0.92) * env * vfxAlphaPref;
                 });
+              } else if (v.kind === 'ko_pop_3d') {
+                // Crisp upward spin & shrink pixel defeat pop-out!
+                const sp = v.mesh as THREE.Sprite;
+                const scNow = (v.baseScale ?? 1.8) * Math.max(0.06, Math.pow(ratio, 0.85));
+                sp.position.y = (v.startY ?? sp.position.y) + Math.sin(prog * Math.PI * 0.85) * 1.15;
+                sp.scale.set(scNow, scNow, 1);
+                const mat = sp.material as THREE.SpriteMaterial;
+                mat.rotation = prog * Math.PI * 1.25;
+                mat.opacity = Math.min(1, ratio * 1.6);
               } else if (v.kind === 'lightning') {
                 const sp = v.mesh as THREE.Sprite;
                 if (v.frames && v.frames.length > 0) {

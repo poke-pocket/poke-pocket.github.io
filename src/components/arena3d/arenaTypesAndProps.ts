@@ -290,7 +290,8 @@ export interface Vfx3D {
     | 'afterimage_3d'
     | 'crit_star_3d'
     | 'telegraph_ring_3d'
-    | 'support_link_3d';
+    | 'support_link_3d'
+    | 'ko_pop_3d';
   life: number;
   maxLife: number;
   maxRadius?: number;
