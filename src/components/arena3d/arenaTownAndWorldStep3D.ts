@@ -90,7 +90,6 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
     spawnGroundDecalWave,
     spawnPixelParticles,
     startStreetDuelRef,
-    sun,
     surfingNow,
     teleportIntraCityBusRef,
     triggerInteractRef,
@@ -1054,15 +1053,8 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
     }
   }
 
-  if (sun.castShadow) {
-    const sSnapX = Math.round(sim.px / 8) * 8;
-    const sSnapZ = Math.round(sim.pz / 8) * 8;
-    if (sun.target.position.x !== sSnapX || sun.target.position.z !== sSnapZ) {
-      sun.position.set(sSnapX + 34, sim.py + 50, sSnapZ + 28);
-      sun.target.position.set(sSnapX, sim.py, sSnapZ);
-      sun.target.updateMatrixWorld();
-    }
-  }
+  // Directional sun/moon position & shadow target are authoritatively maintained by
+  // `applyLiveSolarAtmosphere` above; do not overwrite them with a hardcoded direction here.
 
   const cb = metaBonusesRef.current;
   if (cb.regenPerSec > 0 && sim.hp > 0 && sim.hp < sim.maxHp) {

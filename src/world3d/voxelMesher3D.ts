@@ -17,7 +17,7 @@ export function getSharedVoxelArchMaterial(): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({
     vertexColors: true,
   });
-  mat.customProgramCacheKey = () => 'pk_magicavoxel_ao_night_v3';
+  mat.customProgramCacheKey = () => 'pk_magicavoxel_ao_night_v4';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNightGlow = TOWN_NIGHT_UNIFORM;
     shader.vertexShader = shader.vertexShader
@@ -32,7 +32,8 @@ varying vec3 vVoxWorldPos;`,
         '#include <begin_vertex>',
         `#include <begin_vertex>
 vNightEmit = aNightEmit;
-vec4 voxWp = vec4(transformed, 1.0);
+// Bias slightly inward along the face normal so flat walls never land on an integer floor() boundary and shimmer!
+vec4 voxWp = vec4(transformed - normal * 0.03, 1.0);
 #ifdef USE_INSTANCING
   voxWp = instanceMatrix * voxWp;
 #endif

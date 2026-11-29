@@ -3427,14 +3427,22 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       const az = solar.solarAzimuthRad || 0.75;
       const sDist = 62;
       const sSnapX = Math.round(focusX * 0.5) * 2;
+      const sSnapY = Math.round(focusY * 0.5) * 2;
       const sSnapZ = Math.round(focusZ * 0.5) * 2;
+      const targetMoved =
+        sun.target.position.x !== sSnapX ||
+        sun.target.position.y !== sSnapY ||
+        sun.target.position.z !== sSnapZ;
       sun.position.set(
         sSnapX + Math.sin(az) * Math.cos(elevClamped) * sDist,
-        focusY + Math.sin(elevClamped) * sDist,
+        sSnapY + Math.sin(elevClamped) * sDist,
         sSnapZ + Math.cos(az) * Math.cos(elevClamped) * sDist,
       );
-      sun.target.position.set(sSnapX, focusY, sSnapZ);
+      sun.target.position.set(sSnapX, sSnapY, sSnapZ);
       sun.target.updateMatrixWorld();
+      if (targetMoved && enableShadows) {
+        renderer.shadowMap.needsUpdate = true;
+      }
 
       // Synchronize city-wide night building windows & streetlamp halos/light pools (zero PointLight fragment cost!)
       setGlobalNightLampGlow3D(solar.lampGlow);
@@ -3535,7 +3543,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         }
         heroEmoteSprite.visible = false;
         petEmoteSprite.visible = false;
-        maybeRefreshShadowMap(now, sim.px, sim.pz, 33);
         syncTerrainGeoUniforms3D(
           terrainMat,
           adventureStyleRef.current !== 'vampire_rogue',
@@ -4023,6 +4030,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           scene,
           onLightningStrike: (isNear) => sound.triggerStormThunder(isNear),
         });
+        maybeRefreshShadowMap(now, sim.px, sim.pz, 33);
         renderer.render(scene, camera);
         mark3DFramePainted();
       }
