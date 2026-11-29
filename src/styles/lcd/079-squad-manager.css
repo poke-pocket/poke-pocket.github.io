@@ -122,7 +122,8 @@
 }
 
 .squad-quick-toast {
-  margin-bottom: 6px;
+  margin-top: 4px;
+  margin-bottom: 2px;
   padding: 3px 8px;
   font-size: 10px;
   font-weight: 800;
@@ -131,6 +132,10 @@
   border: 2px solid #161420;
   box-shadow: 2px 2px 0 #161420;
   flex-shrink: 0;
+}
+
+.squad-quick-toast.is-warn {
+  background: #fff3bf;
 }
 
 .squad-slots-stage {
@@ -144,8 +149,8 @@
 .squad-quick-bar {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 6px;
+  gap: 5px;
+  margin-top: 5px;
   padding-top: 6px;
   border-top: 2px solid #161420;
   flex-shrink: 0;
@@ -156,9 +161,9 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 28px;
-  padding: 0 6px;
-  font-size: 10px;
+  height: 26px;
+  padding: 0 5px;
+  font-size: 9.5px;
   font-weight: 900;
   color: #161420;
   background: #ece7da;
@@ -188,12 +193,33 @@
   background: #ffec99;
 }
 
+.squad-quick-btn.is-clean.is-needed {
+  background: #c5f6fa;
+}
+
+.squad-quick-btn.is-pat.is-needed {
+  background: #ffdeeb;
+}
+
+.squad-quick-btn.is-rest.is-needed {
+  background: #fff3bf;
+}
+
+.squad-quick-btn.is-care-all.is-needed {
+  background: #d8f5a2;
+}
+
 .squad-quick-btn.is-auto {
   background: #d0ebff;
 }
 
 .squad-quick-btn.is-sort {
   background: #f3f0ff;
+}
+
+.lcd-subtab.is-care-ready {
+  background: #d8f5a2;
+  color: #161420;
 }
 
 .squad-active-grid.is-spacious {
@@ -380,6 +406,14 @@
   background: #1971c2;
 }
 
+.squad-alert-pill.is-mood {
+  background: #d6336c;
+}
+
+.squad-alert-pill.is-sleep {
+  background: #5f3dc4;
+}
+
 .squad-slot-name {
   font-size: 10.5px;
   font-weight: 900;
@@ -409,6 +443,30 @@
 }
 
 .squad-stat-row em {
+  font-style: normal;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #161420;
+}
+
+.squad-stat-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.squad-stat-mini {
+  display: grid;
+  grid-template-columns: 11px 1fr 18px;
+  align-items: center;
+  gap: 2px;
+  font-size: 8px;
+  font-weight: 800;
+  color: #495057;
+  line-height: 1;
+}
+
+.squad-stat-mini em {
   font-style: normal;
   text-align: right;
   font-variant-numeric: tabular-nums;

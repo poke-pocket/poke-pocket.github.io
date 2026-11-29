@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { computeBattleStats } from '../data/battleMoves';
 import { ROOM_CATALOG, SPECIES_CATALOG, getGrowthStage, getPokemonCryId, getPokemonWorldScale3D } from '../data/catalog';
-import { DEFAULT_TACTICAL_CONFIG, DIFFICULTIES, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, WORLD_SECTOR_SIZE, WORLD_TOWNS_3D, clearTerrainHeightCache3D, getDefaultSkillsForElement, getPokemonCombatRole, getRawNaturalTerrainHeight3D, getTerrainHeight3D, getUnlockedSkillSlotCount, getUrbanRegions3D, getWalkableSurfaceHeight3D, isNearAnyRoadOrRailForFlora3D, registerActiveTownRoadLayouts3D, setRogueWildernessSeed3D, setWalkableBuildingFloorZones3D, type DifficultyId, type PokemonCombatRole, type SafeZone3D, type SurvivorSkillId, type SurvivorsGameMode, type TacticalConfig } from '../data/survivorsTactics';
+import { DEFAULT_TACTICAL_CONFIG, DIFFICULTIES, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, WORLD_SECTOR_SIZE, WORLD_TOWNS_3D, clearTerrainHeightCache3D, getDefaultSkillsForElement, getLearnableSkillsForPokemon, getPokemonCombatRole, getRawNaturalTerrainHeight3D, getTerrainHeight3D, getUnlockedSkillSlotCount, getUrbanRegions3D, getWalkableSurfaceHeight3D, isNearAnyRoadOrRailForFlora3D, registerActiveTownRoadLayouts3D, setRogueWildernessSeed3D, setWalkableBuildingFloorZones3D, type DifficultyId, type PokemonCombatRole, type SafeZone3D, type SurvivorSkillId, type SurvivorsGameMode, type TacticalConfig } from '../data/survivorsTactics';
 import { BIOME_PALETTES, createHorizonBackdropMesh, createPixelWaterMaterial, createSculptedTerrainMaterial, getAnimatedGifTextures, getBiomeTextures, getHeroSpriteFrames, syncTerrainGeoUniforms3D, syncUrbanTerrainUniforms3D, type AnimatedSpriteSheet3D, type BiomeId } from '../data/worldTextures3D';
 import { computeInstantKickoffWaypoints3D, createAutoWalkPathJob3D, findForwardSpliceIndex3D, type AutoNavBuildingPortalInfo, type AutoNavWaypoint, type IncrementalAutoPathJob3D } from '../utils/autoPathfinder3D';
 import { CAM_MODE_LIST, CAM_MODE_SPECS, createCameraRigSmoothState, updatePhysicalCameraRig3D } from '../utils/cameraRig3D';
@@ -1583,6 +1583,12 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     if (!sim || slot < 0 || slot >= 4) return;
     const target = sim.followers.find((f) => f.id === followerId);
     if (!target) return;
+    const spEl = SPECIES_CATALOG[target.species]?.element ?? 'normal';
+    const learnable = getLearnableSkillsForPokemon(target.species, spEl, target.role);
+    if (!learnable.includes(skillId)) {
+      sound.play('error');
+      return;
+    }
     sound.play('confirm');
     const nextSkills = [...target.skills];
     while (nextSkills.length < 4) nextSkills.push('swift_volley');
@@ -2567,11 +2573,14 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       const fz = Math.sin(ang) * 2.9;
       const role = getPokemonCombatRole(p.species, metaSp.element);
       const defaults = getDefaultSkillsForElement(metaSp.element, role);
+      const learnable = getLearnableSkillsForPokemon(p.species, metaSp.element, role);
+      const learnableSet = new Set<SurvivorSkillId>(learnable);
       const banned = new Set(p.bannedSkills ?? []);
-      const pinned = (p.pinnedSkills ?? []).filter((s): s is SurvivorSkillId => s in SURVIVOR_SKILLS);
-      const fallbackPool: SurvivorSkillId[] = ['thunderbolt', 'swift_volley', 'fireball', 'water_pulse', 'heal_bell'];
+      const pinned = (p.pinnedSkills ?? []).filter(
+        (s): s is SurvivorSkillId => s in SURVIVOR_SKILLS && learnableSet.has(s as SurvivorSkillId),
+      );
       const fourSkills: SurvivorSkillId[] = [];
-      for (const s of [...pinned, ...defaults, ...fallbackPool]) {
+      for (const s of [...pinned, ...defaults, ...learnable]) {
         if (fourSkills.length >= 4) break;
         if (!banned.has(s) && !fourSkills.includes(s)) fourSkills.push(s);
       }

@@ -9,13 +9,23 @@ import {
   canAccessOpenWorldAdventure,
   isDevCheatActive,
   isDevVirtualPetId,
+  patchAllDevVirtualPets,
   resetDevGrants,
   sanitizeRealSaveAfterDevRollback,
   setDevGrants,
   setDevModeEnabled,
   type DevGrantsState,
 } from './devMode';
-import { adoptPet, captureBossPet, createInitialSave } from './petEngine';
+import {
+  adoptPet,
+  captureBossPet,
+  careAllSquadPets,
+  cleanSquadPets,
+  createInitialSave,
+  feedSquadPets,
+  patSquadPets,
+  restSquadPets,
+} from './petEngine';
 
 const ALL_OFF: DevGrantsState = {
   allPets: false,
@@ -218,5 +228,81 @@ describe('devMode reversible grants & rollback safety', () => {
     expect(isDevCheatActive('trainerInvincible')).toBe(false);
     expect(isDevCheatActive('petInvincible')).toBe(false);
     resetDevGrants();
+  });
+
+  it('supports one-click squad care (feed, clean, pat, rest, full-care) and bulk virtual pet max-level boost with clean rollback', () => {
+    let save = adoptPet(createInitialSave(), 'pikachu', '皮卡丘').save;
+    save = adoptPet(save, 'squirtle', '杰尼龟').save;
+    const ids = save.pets.map((p) => p.id);
+
+    // Dirty, hungry, unhappy, tired, and injured squad
+    save = {
+      ...save,
+      pets: save.pets.map((p) => ({
+        ...p,
+        health: 55,
+        isSick: true,
+        hunger: 30,
+        cleanliness: 25,
+        poopCount: 2,
+        happiness: 40,
+        energy: 20,
+        isSleeping: false,
+      })),
+    };
+
+    const cleanRes = cleanSquadPets(save, ids);
+    expect(cleanRes.ok).toBe(true);
+    expect(cleanRes.save.pets.every((p) => p.cleanliness === 100 && p.poopCount === 0)).toBe(true);
+
+    const patRes = patSquadPets(cleanRes.save, ids);
+    expect(patRes.ok).toBe(true);
+    expect(patRes.save.pets.every((p) => p.happiness === 100)).toBe(true);
+
+    const feedRes = feedSquadPets(patRes.save, ids);
+    expect(feedRes.ok).toBe(true);
+    expect(feedRes.save.pets.every((p) => p.hunger === 100)).toBe(true);
+
+    const restRes = restSquadPets(feedRes.save, ids);
+    expect(restRes.ok).toBe(true);
+    expect(restRes.save.pets.every((p) => p.energy === 100 && !p.isSleeping)).toBe(true);
+
+    // Full one-click care restores every care metric in a single call (including sleeping pets)
+    const messySave = {
+      ...save,
+      pets: save.pets.map((p) => ({ ...p, isSleeping: true })),
+    };
+    const allRes = careAllSquadPets(messySave, ids);
+    expect(allRes.ok).toBe(true);
+    expect(
+      allRes.save.pets.every(
+        (p) =>
+          !p.isSick &&
+          p.health === 100 &&
+          p.hunger === 100 &&
+          p.cleanliness === 100 &&
+          p.poopCount === 0 &&
+          p.happiness === 100 &&
+          p.energy === 100 &&
+          !p.isSleeping,
+      ),
+    ).toBe(true);
+
+    // Bulk debug max-level patch boosts all virtual pets to Lv.100 and clears cleanly on rollback
+    setDevModeEnabled(true);
+    setDevGrants({ allPets: true });
+    patchAllDevVirtualPets({ level: 100, xp: 0, enhanceLevel: 10 });
+    const boosted = applyDevGrantsOverlay(save, true, { ...ALL_OFF, allPets: true });
+    const virtualPet = boosted.pets.find((p) => isDevVirtualPetId(p.id));
+    expect(virtualPet).toBeDefined();
+    expect(virtualPet?.level).toBe(100);
+    expect(virtualPet?.enhanceLevel).toBe(10);
+
+    // Rollback clears ephemeral bulk patch
+    resetDevGrants();
+    setDevModeEnabled(false);
+    const afterReset = applyDevGrantsOverlay(save, true, { ...ALL_OFF, allPets: true });
+    const freshVirtual = afterReset.pets.find((p) => isDevVirtualPetId(p.id));
+    expect(freshVirtual?.level).toBeLessThan(100);
   });
 });

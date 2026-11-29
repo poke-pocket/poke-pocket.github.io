@@ -41,6 +41,21 @@
   background: #fff9db;
 }
 
+.debug-cc-tile.is-action.is-pet-boost {
+  background: #e7f5ff;
+}
+
+.debug-cc-toast {
+  margin-top: 6px;
+  padding: 4px 8px;
+  font-size: 10px;
+  font-weight: 900;
+  color: #161420;
+  background: #d3f9d8;
+  border: 2px solid #161420;
+  box-shadow: 2px 2px 0 #161420;
+}
+
 .debug-cc-ico {
   width: 34px;
   height: 34px;

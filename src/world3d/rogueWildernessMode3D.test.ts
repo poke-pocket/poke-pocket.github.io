@@ -11,10 +11,12 @@ import {
   SURVIVOR_SKILLS,
   WATER_LEVEL_3D,
   getDefaultSkillsForElement,
+  getLearnableSkillsForPokemon,
   getPokemonCombatRole,
   getTerrainHeight3D,
   getUnlockedSkillSlotCount,
   isNearAnyRoadOrRailForFlora3D,
+  isOmniLearnPokemon,
   isRogueWildernessMode3D,
   registerActiveTownRoadLayouts3D,
   setRogueWildernessSeed3D,
@@ -258,5 +260,41 @@ describe('Random Adventure Mode physical geography & combat balance', () => {
     const hLeft = sampleRogueHeight3D(world, seamWx - 0.5, 400);
     const hRight = sampleRogueHeight3D(world, seamWx + 0.5, 400);
     expect(Math.abs(hLeft - hRight)).toBeLessThan(1.5);
+  });
+
+  it('restricts Pokémon learnable skill pools to own element + canonical TMs while letting omni-learners (Mew/Arceus/Mewtwo) learn all 32 moves', () => {
+    // Every skill defines an authentic PokemonElement for STAB & compatibility checks
+    for (const sid of ALL_SURVIVOR_SKILL_IDS) {
+      expect(SURVIVOR_SKILLS[sid].element).toBeTruthy();
+    }
+
+    const pikachuPool = getLearnableSkillsForPokemon('pikachu', 'electric');
+    expect(pikachuPool).toContain('thunderbolt');
+    expect(pikachuPool).toContain('volt_tackle');
+    expect(pikachuPool).toContain('swift_volley'); // Universal TM
+    expect(pikachuPool).not.toContain('fireball');
+    expect(pikachuPool).not.toContain('hydro_pump');
+    expect(pikachuPool).not.toContain('razor_leaf');
+    // Own-element STAB moves appear first in the sorted learnset
+    expect(SURVIVOR_SKILLS[pikachuPool[0]].element).toBe('electric');
+
+    const charmanderPool = getLearnableSkillsForPokemon('charmander', 'fire');
+    expect(charmanderPool).toContain('flamethrower');
+    expect(charmanderPool).toContain('solar_beam'); // Authentic Fire TM coverage
+    expect(charmanderPool).not.toContain('water_pulse');
+    expect(charmanderPool).not.toContain('blizzard');
+
+    const bulbasaurPool = getLearnableSkillsForPokemon('bulbasaur', 'grass');
+    expect(bulbasaurPool).toContain('razor_leaf');
+    expect(bulbasaurPool).toContain('giga_drain');
+    expect(bulbasaurPool).toContain('sludge_bomb');
+    expect(bulbasaurPool).not.toContain('flamethrower');
+    expect(bulbasaurPool).not.toContain('hydro_pump');
+
+    // Mythical omni-learners can learn all 32 skills
+    expect(isOmniLearnPokemon('mew')).toBe(true);
+    expect(isOmniLearnPokemon('pikachu')).toBe(false);
+    const mewPool = getLearnableSkillsForPokemon('mew', 'psychic');
+    expect(mewPool.length).toBe(ALL_SURVIVOR_SKILL_IDS.length);
   });
 });

@@ -2,7 +2,7 @@ import type { LcdSharedCtx } from './lcdViewTypes';
 import React, { useState } from 'react';
 import { ACCESSORY_CATALOG, FOOD_CATALOG, NATURE_CATALOG, ROOM_CATALOG, SPECIES_CATALOG, TALENT_CATALOG, getGrowthStage, getIvRank, getNextEvolutionHint, getPokemonCryId, getPokemonDexNo, getPokemonStageName, getXpForNextLevel } from '../../data/catalog';
 import { BOND_MILESTONES, POKEMON_SKIN_CATALOG, SPECIES_MEGA_FORMS, computePetBondBonuses, ensureFreshMetaProgress, getSkinDef } from '../../data/metaProgression';
-import { ALL_SURVIVOR_SKILL_IDS, SURVIVOR_SKILLS, type SurvivorSkillId } from '../../data/survivorsTactics';
+import { ALL_SURVIVOR_SKILL_IDS, SURVIVOR_SKILLS, getLearnableSkillsForPokemon, getPokemonCombatRole, isOmniLearnPokemon, type SurvivorSkillId } from '../../data/survivorsTactics';
 import { isDevVirtualPetId } from '../../utils/devMode';
 import { MAX_BOND_LEVEL, MAX_PET_SLOTS, getAccessoryAvailability, getBallAvailability, getPetBondInfo, getPetIVs, getPetNature, getPetTalent, getReleaseReward } from '../../utils/petEngine';
 import { sound } from '../../utils/sound';
@@ -754,63 +754,88 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                           </button>
                         </div>
 
-                        {/* 2. Skill Loadout Pool (Pin / Banish) */}
-                        <div className="train-pool-head">
-                          <span className="inline-icon-row">
-                            <PixelIcon name="sword" size={11} />
-                            <strong>3D 招式池配置</strong>
-                          </span>
-                          <small className="train-pool-quota">
-                            已锁定 {pinnedSkills.length}/{maxPins} · 已屏蔽 {bannedSkills.length}/{maxBans}
-                          </small>
-                        </div>
-                        <div className="train-skill-grid">
-                          {ALL_SURVIVOR_SKILL_IDS.map((sid) => {
-                            const sk = SURVIVOR_SKILLS[sid];
-                            const isPinned = pinnedSkills.includes(sid);
-                            const isBanned = bannedSkills.includes(sid);
-                            const pinDisabled = !onUpdatePetConfig || (!isPinned && pinnedSkills.length >= maxPins);
-                            const banDisabled = !onUpdatePetConfig || (!isBanned && bannedSkills.length >= maxBans);
-                            return (
-                              <div
-                                key={sid}
-                                className={`train-skill-row ${isPinned ? 'is-pinned' : ''} ${isBanned ? 'is-banned' : ''}`}
-                                style={{ borderLeftColor: sk.color }}
-                                title={`${sk.name}（${sk.tag}）· ${sk.desc}`}
-                              >
-                                <div className="train-skill-meta">
-                                  <PixelItemImg src={sk.sprite} size={22} />
-                                  <div className="train-skill-txt">
-                                    <strong>{sk.name}</strong>
-                                    <span className="sk-tag" style={{ backgroundColor: sk.color }}>
-                                      {sk.tag}
-                                    </span>
-                                  </div>
-                                </div>
-                                <div className="train-skill-ops">
-                                  <button
-                                    type="button"
-                                    className={`train-op-btn is-pin ${isPinned ? 'active' : ''}`}
-                                    disabled={pinDisabled}
-                                    onClick={() => handleTogglePin(sid)}
-                                    title={isPinned ? '取消锁定' : '锁定招式（3D 冒险必定携带）'}
-                                  >
-                                    {isPinned ? '已锁定' : '锁定'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className={`train-op-btn is-ban ${isBanned ? 'active' : ''}`}
-                                    disabled={banDisabled}
-                                    onClick={() => handleToggleBan(sid)}
-                                    title={isBanned ? '取消屏蔽' : '屏蔽招式（排除出 3D 招式池）'}
-                                  >
-                                    {isBanned ? '已屏蔽' : '屏蔽'}
-                                  </button>
-                                </div>
+                        {/* 2. Skill Loadout Pool (Canonical Element + Compatible TM Learnset!) */}
+                        {(() => {
+                          const petRole = getPokemonCombatRole(p.species, meta.element);
+                          const learnableSkills = getLearnableSkillsForPokemon(p.species, meta.element, petRole);
+                          const isOmni = isOmniLearnPokemon(p.species);
+                          return (
+                            <>
+                              <div className="train-pool-head">
+                                <span className="inline-icon-row">
+                                  <PixelIcon name="sword" size={11} />
+                                  <strong>
+                                    {isOmni
+                                      ? `全招式兼容 (${learnableSkills.length})`
+                                      : `可习得招式 (${learnableSkills.length}/${ALL_SURVIVOR_SKILL_IDS.length})`}
+                                  </strong>
+                                </span>
+                                <small className="train-pool-quota">
+                                  已锁定 {pinnedSkills.length}/{maxPins} · 已屏蔽 {bannedSkills.length}/{maxBans}
+                                </small>
                               </div>
-                            );
-                          })}
-                        </div>
+                              <div className="train-skill-grid">
+                                {learnableSkills.map((sid) => {
+                                  const sk = SURVIVOR_SKILLS[sid];
+                                  const isStab = sk.element === meta.element;
+                                  const isPinned = pinnedSkills.includes(sid);
+                                  const isBanned = bannedSkills.includes(sid);
+                                  const pinDisabled = !onUpdatePetConfig || (!isPinned && pinnedSkills.length >= maxPins);
+                                  const banDisabled = !onUpdatePetConfig || (!isBanned && bannedSkills.length >= maxBans);
+                                  return (
+                                    <div
+                                      key={sid}
+                                      className={`train-skill-row ${isPinned ? 'is-pinned' : ''} ${isBanned ? 'is-banned' : ''}`}
+                                      style={{ borderLeftColor: sk.color }}
+                                      title={`${sk.name}（${sk.tag} · ${isStab ? '本系 +12% 威力' : '兼容学习器'}）· ${sk.desc}`}
+                                    >
+                                      <div className="train-skill-meta">
+                                        <PixelItemImg src={sk.sprite} size={22} />
+                                        <div className="train-skill-txt">
+                                          <strong>{sk.name}</strong>
+                                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                            <span className="sk-tag" style={{ backgroundColor: sk.color }}>
+                                              {sk.tag}
+                                            </span>
+                                            <span
+                                              className="sk-tag"
+                                              style={{
+                                                backgroundColor: isStab ? '#f59f00' : '#495057',
+                                                fontSize: 9,
+                                              }}
+                                            >
+                                              {isStab ? '本系' : 'TM'}
+                                            </span>
+                                          </span>
+                                        </div>
+                                      </div>
+                                      <div className="train-skill-ops">
+                                        <button
+                                          type="button"
+                                          className={`train-op-btn is-pin ${isPinned ? 'active' : ''}`}
+                                          disabled={pinDisabled}
+                                          onClick={() => handleTogglePin(sid)}
+                                          title={isPinned ? '取消锁定' : '锁定招式（3D 冒险必定携带）'}
+                                        >
+                                          {isPinned ? '已锁定' : '锁定'}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className={`train-op-btn is-ban ${isBanned ? 'active' : ''}`}
+                                          disabled={banDisabled}
+                                          onClick={() => handleToggleBan(sid)}
+                                          title={isBanned ? '取消屏蔽' : '屏蔽招式（排除出 3D 招式池）'}
+                                        >
+                                          {isBanned ? '已屏蔽' : '屏蔽'}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </>
+                          );
+                        })()}
                       </div>
                     );
                   })()}

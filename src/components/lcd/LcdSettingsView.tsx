@@ -1,5 +1,5 @@
 import type { LcdSharedCtx } from './lcdViewTypes';
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { POKEDEX_ORDER, SHELL_THEMES } from '../../data/catalog';
 import { DEFAULT_GAME_PREFS, type EnemyDisplayMode, type GamePrefs, type GraphicsQualityMode, type KeyBindings, ShellThemeId } from '../../types/pet';
 import { DEFAULT_KEY_BINDINGS } from '../../utils/petEngine';
@@ -11,9 +11,30 @@ import { SaveManagerPanel } from './LcdSaveManagerView';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
-  const { activeSlotId, connectedGamepadName, isFullscreen, keysSubTab, mode, onApplySaveBundle, onDevGrantCoins99999, onDevGrantItems99, onDevGrantPokeballs99, onDevGrantStardust99999, onGoBack, onResetSave, onSwitchSlot, onToggleFullscreen, onUpdateSettings, realSave, rebindingAction, save, setKeysSubTab, setRebindingAction, setSettingsTab, settingsTab, slotLocks } = ctx;
+  const { activeSlotId, connectedGamepadName, isFullscreen, keysSubTab, mode, onApplySaveBundle, onDevFullCareAllPets, onDevGrantCoins99999, onDevGrantItems99, onDevGrantPokeballs99, onDevGrantStardust99999, onDevMaxBondPets, onDevMaxEnhancePets, onDevMaxLevelPets, onGoBack, onResetSave, onSwitchSlot, onToggleFullscreen, onUpdateSettings, realSave, rebindingAction, save, setKeysSubTab, setRebindingAction, setSettingsTab, settingsTab, slotLocks } = ctx;
   const [devMode, setDevMode] = useDevMode();
   const [devGrants] = useDevGrants();
+  const [debugToast, setDebugToast] = useState<string | null>(null);
+  const debugToastTimerRef = useRef<number | null>(null);
+
+  const showDebugToast = (msg: string) => {
+    setDebugToast(msg);
+    if (debugToastTimerRef.current !== null) {
+      window.clearTimeout(debugToastTimerRef.current);
+    }
+    debugToastTimerRef.current = window.setTimeout(() => {
+      debugToastTimerRef.current = null;
+      setDebugToast(null);
+    }, 2400);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (debugToastTimerRef.current !== null) {
+        window.clearTimeout(debugToastTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!devMode && settingsTab === 'debug') {
@@ -1627,7 +1648,8 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                       </div>
                     </div>
 
-                    {/* 4x1 One-Click Resource Fill Buttons */}
+                    {/* 4x2 One-Click Resource Fill & Pokémon Max-Out Buttons */}
+                    {debugToast && <div className="debug-cc-toast">{debugToast}</div>}
                     <div className="debug-cc-grid is-4-actions">
                       <div
                         className="debug-cc-tile is-action"
@@ -1640,7 +1662,10 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                         <button
                           type="button"
                           className="debug-cc-btn"
-                          onClick={() => onDevGrantItems99?.()}
+                          onClick={() => {
+                            onDevGrantItems99?.();
+                            showDebugToast('已将全部树果与携带道具补满至 ×99！');
+                          }}
                         >
                           ×99 获取
                         </button>
@@ -1657,7 +1682,10 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                         <button
                           type="button"
                           className="debug-cc-btn"
-                          onClick={() => onDevGrantPokeballs99?.()}
+                          onClick={() => {
+                            onDevGrantPokeballs99?.();
+                            showDebugToast('已将全部 16 种精灵球补满至 ×99！');
+                          }}
                         >
                           ×99 获取
                         </button>
@@ -1674,7 +1702,10 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                         <button
                           type="button"
                           className="debug-cc-btn"
-                          onClick={() => onDevGrantStardust99999?.()}
+                          onClick={() => {
+                            onDevGrantStardust99999?.();
+                            showDebugToast('星沙已补满至 99999！');
+                          }}
                         >
                           99999
                         </button>
@@ -1691,9 +1722,92 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                         <button
                           type="button"
                           className="debug-cc-btn"
-                          onClick={() => onDevGrantCoins99999?.()}
+                          onClick={() => {
+                            onDevGrantCoins99999?.();
+                            showDebugToast('宝可币已补满至 99999！');
+                          }}
                         >
                           99999
+                        </button>
+                      </div>
+
+                      <div
+                        className="debug-cc-tile is-action is-pet-boost"
+                        title="一键将球盒与寄存箱内全部宝可梦提升至 Lv.100 满级并触发最终进化形态"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/rare-candy.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">精灵满级</strong>
+                        <button
+                          type="button"
+                          className="debug-cc-btn"
+                          onClick={() => {
+                            onDevMaxLevelPets?.();
+                            showDebugToast('已将全部宝可梦一键提升至 Lv.100 满级！');
+                          }}
+                        >
+                          Lv.100
+                        </button>
+                      </div>
+
+                      <div
+                        className="debug-cc-tile is-action is-pet-boost"
+                        title="一键将全部宝可梦亲密度拉满至 Lv.10（MAX），同时补满心情"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/soothe-bell.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">满亲密度</strong>
+                        <button
+                          type="button"
+                          className="debug-cc-btn"
+                          onClick={() => {
+                            onDevMaxBondPets?.();
+                            showDebugToast('已将全部宝可梦亲密度拉满至 Lv.10！');
+                          }}
+                        >
+                          Lv.10
+                        </button>
+                      </div>
+
+                      <div
+                        className="debug-cc-tile is-action is-pet-boost"
+                        title="一键将全部宝可梦直接强化至 +10 满级并将四维个体拉满至 31（SS 评级）"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/kings-rock.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">满级强化</strong>
+                        <button
+                          type="button"
+                          className="debug-cc-btn"
+                          onClick={() => {
+                            onDevMaxEnhancePets?.();
+                            showDebugToast('已将全部宝可梦强化至 +10 且四维满个体（SS）！');
+                          }}
+                        >
+                          +10 / SS
+                        </button>
+                      </div>
+
+                      <div
+                        className="debug-cc-tile is-action is-pet-boost"
+                        title="一键为全部宝可梦回满血量/饱食/清洁/心情/精力并补满训练家体力"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/moomoo-milk.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">全员满态</strong>
+                        <button
+                          type="button"
+                          className="debug-cc-btn"
+                          onClick={() => {
+                            onDevFullCareAllPets?.();
+                            showDebugToast('全员血量/饱食/清洁/心情/精力与体力已全部拉满！');
+                          }}
+                        >
+                          全满护理
                         </button>
                       </div>
                     </div>

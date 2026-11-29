@@ -17,6 +17,7 @@ import {
   DEV_INFINITE_CURRENCY_DISPLAY,
   applyDevGrantsOverlay,
   isDevVirtualPetId,
+  patchAllDevVirtualPets,
   patchDevVirtualPet,
   sanitizeRealSaveAfterDevRollback,
   setDevActiveVirtualPetId,
@@ -37,6 +38,7 @@ import type {
 } from './types/pet';
 import {
   DEFAULT_KEY_BINDINGS,
+  MAX_BOND_EXP,
   adoptPet,
   assignPetBallRoom,
   bathPet,
@@ -44,7 +46,9 @@ import {
   buyFood,
   buyPokeball,
   captureBossPet,
+  careAllSquadPets,
   cleanPoop,
+  cleanSquadPets,
   createInitialSave,
   depositPetToStorage,
   depositPetsBatch,
@@ -56,6 +60,7 @@ import {
   healPet,
   normalizeGameSave,
   patPet,
+  patSquadPets,
   pullGachaBox,
   pullGachaTen,
   recordBattleOutcome,
@@ -66,6 +71,7 @@ import {
   releasePetsBatch,
   releaseStoredPet,
   releaseStoredPetsBatch,
+  restSquadPets,
   spendStaminaForBattle,
   spendStaminaForGame,
   switchPet,
@@ -557,46 +563,152 @@ export function App() {
   }, [activePet, save, applyOutcome, triggerAnim, spawnEffect]);
 
   const handleHealParty = useCallback(() => {
+    for (const vp of effectiveSave.pets) {
+      if (isDevVirtualPetId(vp.id) && (vp.isSick || vp.health < 100)) {
+        patchDevVirtualPet(vp.id, { health: 100, isSick: false });
+      }
+    }
     const outcome = healAllPets(save);
     applyOutcome(outcome, 'heal_jingle', true);
-  }, [save, applyOutcome]);
+  }, [save, effectiveSave.pets, applyOutcome]);
 
-  const handleFeedSquad = useCallback(
-    (petIds: string[]) => {
+  const handleCareSquad = useCallback(
+    (
+      petIds: string[],
+      kind: 'feed' | 'clean' | 'pat' | 'rest' | 'all',
+    ): { ok: boolean; message: string } => {
       const realIds = petIds.filter((id) => !isDevVirtualPetId(id));
       const virtualIds = petIds.filter((id) => isDevVirtualPetId(id));
-      let virtualFed = 0;
+      let virtualAffected = 0;
+
       for (const vid of virtualIds) {
         const vp = effectiveSave.pets.find((p) => p.id === vid);
-        if (vp && !vp.isSleeping && vp.hunger < 100) {
-          virtualFed += 1;
-          patchDevVirtualPet(vid, {
-            hunger: Math.min(100, vp.hunger + 30),
-            happiness: Math.min(100, vp.happiness + 8),
-          });
+        if (!vp) continue;
+        if (kind === 'feed') {
+          if (!vp.isSleeping && vp.hunger < 100) {
+            virtualAffected += 1;
+            patchDevVirtualPet(vid, { hunger: 100, happiness: Math.min(100, vp.happiness + 8) });
+          }
+        } else if (kind === 'clean') {
+          if (!vp.isSleeping && (vp.cleanliness < 100 || vp.poopCount > 0)) {
+            virtualAffected += 1;
+            patchDevVirtualPet(vid, {
+              cleanliness: 100,
+              poopCount: 0,
+              happiness: Math.min(100, vp.happiness + 10),
+              health: Math.min(100, vp.health + 6),
+            });
+          }
+        } else if (kind === 'pat') {
+          if (!vp.isSleeping && vp.happiness < 100) {
+            virtualAffected += 1;
+            patchDevVirtualPet(vid, {
+              happiness: 100,
+              bondExp: Math.min(MAX_BOND_EXP, (vp.bondExp ?? 0) + 16),
+            });
+          }
+        } else if (kind === 'rest') {
+          if (vp.energy < 100 || vp.isSleeping) {
+            virtualAffected += 1;
+            patchDevVirtualPet(vid, {
+              energy: 100,
+              isSleeping: false,
+              happiness: Math.min(100, vp.happiness + 4),
+            });
+          }
+        } else {
+          if (
+            vp.isSick ||
+            vp.health < 100 ||
+            vp.hunger < 100 ||
+            vp.cleanliness < 100 ||
+            vp.poopCount > 0 ||
+            vp.happiness < 100 ||
+            vp.energy < 100 ||
+            vp.isSleeping
+          ) {
+            virtualAffected += 1;
+            patchDevVirtualPet(vid, {
+              isSick: false,
+              health: 100,
+              hunger: 100,
+              cleanliness: 100,
+              poopCount: 0,
+              happiness: 100,
+              energy: 100,
+              isSleeping: false,
+              bondExp: Math.min(MAX_BOND_EXP, (vp.bondExp ?? 0) + 16),
+            });
+          }
         }
       }
+
+      const sfx: SfxKind =
+        kind === 'feed'
+          ? 'eat'
+          : kind === 'clean'
+            ? 'bath'
+            : kind === 'pat'
+              ? 'happy'
+              : 'heal_jingle';
+
+      const fallbackOkMsg =
+        kind === 'feed'
+          ? `已为 ${virtualAffected} 只伙伴一键喂饱橙橙果！`
+          : kind === 'clean'
+            ? `已为 ${virtualAffected} 只伙伴一键清洁洗澡，闪闪发亮！`
+            : kind === 'pat'
+              ? `已安抚 ${virtualAffected} 只伙伴，全队心情满格！`
+              : kind === 'rest'
+                ? `已为 ${virtualAffected} 只伙伴补充体力，精力充沛！`
+                : `已为 ${virtualAffected} 只伙伴完成一键全套护理！`;
+
+      const fallbackNoopMsg =
+        kind === 'feed'
+          ? '当前队伍里的宝可梦都已经吃得饱饱的啦！'
+          : kind === 'clean'
+            ? '当前队伍里的宝可梦都已经干干净净啦！'
+            : kind === 'pat'
+              ? '当前队伍里的宝可梦心情都已经满格啦！'
+              : kind === 'rest'
+                ? '当前队伍里的宝可梦都精力充沛啦！'
+                : '全队宝可梦各项状态都已经 100% 满格啦！';
+
       if (realIds.length > 0) {
-        const outcome = feedSquadPets(save, realIds);
+        const outcome =
+          kind === 'feed'
+            ? feedSquadPets(save, realIds)
+            : kind === 'clean'
+              ? cleanSquadPets(save, realIds)
+              : kind === 'pat'
+                ? patSquadPets(save, realIds)
+                : kind === 'rest'
+                  ? restSquadPets(save, realIds)
+                  : careAllSquadPets(save, realIds);
         if (outcome.ok) {
-          applyOutcome(outcome, 'eat', true);
+          applyOutcome(outcome, sfx, true);
           return { ok: true, message: outcome.message };
         }
-        if (virtualFed > 0) {
-          sound.play('eat');
-          return { ok: true, message: `已为 ${virtualFed} 只伙伴一键喂食橙橙果！` };
+        if (virtualAffected > 0) {
+          sound.play(sfx);
+          return { ok: true, message: fallbackOkMsg };
         }
         sound.play('error');
         return { ok: false, message: outcome.message };
       }
-      if (virtualFed > 0) {
-        sound.play('eat');
-        return { ok: true, message: `已为 ${virtualFed} 只伙伴一键喂食橙橙果！` };
+      if (virtualAffected > 0) {
+        sound.play(sfx);
+        return { ok: true, message: fallbackOkMsg };
       }
       sound.play('error');
-      return { ok: false, message: '当前队伍里的宝可梦都已经吃得饱饱的啦！' };
+      return { ok: false, message: fallbackNoopMsg };
     },
     [save, effectiveSave.pets, applyOutcome],
+  );
+
+  const handleFeedSquad = useCallback(
+    (petIds: string[]) => handleCareSquad(petIds, 'feed'),
+    [handleCareSquad],
   );
 
   const handleQuickCarePet = useCallback(
@@ -754,6 +866,66 @@ export function App() {
     setSave((prev) => ({
       ...prev,
       coins: Math.max(prev.coins, DEV_GRANT_CURRENCY_LEVEL),
+    }));
+  }, []);
+
+  const handleDevMaxLevelPets = useCallback(() => {
+    sound.play('levelup');
+    patchAllDevVirtualPets({ level: 100, xp: 0 });
+    setSave((prev) => ({
+      ...prev,
+      pets: prev.pets.map((p) => ({ ...p, level: 100, xp: 0 })),
+      storedPets: (prev.storedPets ?? []).map((p) => ({ ...p, level: 100, xp: 0 })),
+    }));
+  }, []);
+
+  const handleDevMaxBondPets = useCallback(() => {
+    sound.play('happy');
+    patchAllDevVirtualPets({ bondExp: MAX_BOND_EXP, happiness: 100 });
+    setSave((prev) => ({
+      ...prev,
+      pets: prev.pets.map((p) => ({ ...p, bondExp: MAX_BOND_EXP, happiness: 100 })),
+      storedPets: (prev.storedPets ?? []).map((p) => ({
+        ...p,
+        bondExp: MAX_BOND_EXP,
+        happiness: 100,
+      })),
+    }));
+  }, []);
+
+  const handleDevMaxEnhancePets = useCallback(() => {
+    sound.play('levelup');
+    const perfectIvs = { atk: 31, def: 31, spd: 31, charm: 31 };
+    patchAllDevVirtualPets({ enhanceLevel: 10, ivs: perfectIvs });
+    setSave((prev) => ({
+      ...prev,
+      pets: prev.pets.map((p) => ({ ...p, enhanceLevel: 10, ivs: { ...perfectIvs } })),
+      storedPets: (prev.storedPets ?? []).map((p) => ({
+        ...p,
+        enhanceLevel: 10,
+        ivs: { ...perfectIvs },
+      })),
+    }));
+  }, []);
+
+  const handleDevFullCareAllPets = useCallback(() => {
+    sound.play('heal_jingle');
+    const fullCarePatch = {
+      isSick: false,
+      health: 100,
+      hunger: 100,
+      cleanliness: 100,
+      poopCount: 0,
+      happiness: 100,
+      energy: 100,
+      isSleeping: false,
+    };
+    patchAllDevVirtualPets(fullCarePatch);
+    setSave((prev) => ({
+      ...prev,
+      stamina: prev.maxStamina,
+      pets: prev.pets.map((p) => ({ ...p, ...fullCarePatch })),
+      storedPets: (prev.storedPets ?? []).map((p) => ({ ...p, ...fullCarePatch })),
     }));
   }, []);
 
@@ -1963,11 +2135,16 @@ export function App() {
               onHealPet={handleHeal}
               onHealParty={handleHealParty}
               onFeedSquad={handleFeedSquad}
+              onCareSquad={handleCareSquad}
               onQuickCarePet={handleQuickCarePet}
               onDevGrantItems99={handleDevGrantItems99}
               onDevGrantPokeballs99={handleDevGrantPokeballs99}
               onDevGrantStardust99999={handleDevGrantStardust99999}
               onDevGrantCoins99999={handleDevGrantCoins99999}
+              onDevMaxLevelPets={handleDevMaxLevelPets}
+              onDevMaxBondPets={handleDevMaxBondPets}
+              onDevMaxEnhancePets={handleDevMaxEnhancePets}
+              onDevFullCareAllPets={handleDevFullCareAllPets}
               onReleaseBallToRoom={handleReleaseBallToRoom}
               onStartBattle={handleStartBattle}
               onFinishBattle={handleFinishBattle}

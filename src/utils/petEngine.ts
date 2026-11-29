@@ -2010,11 +2010,10 @@ export function feedSquadPets(
     if (!targetSet.has(p.id) || p.isSleeping || p.hunger >= 100) return p;
     fedCount += 1;
     const isFav = SPECIES_CATALOG[p.species].favoriteFood === food.id;
-    const hungerGain = Math.max(25, food.hunger);
     const happyGain = food.happiness + (isFav ? 6 : 0);
     return {
       ...p,
-      hunger: clampStat(p.hunger + hungerGain),
+      hunger: 100,
       happiness: clampStat(p.happiness + happyGain),
       health: clampStat(p.health + (food.health ?? 0)),
       totalFeeds: p.totalFeeds + 1,
@@ -2035,7 +2034,185 @@ export function feedSquadPets(
   return {
     ok: true,
     save: { ...save, pets, diary },
-    message: `已为 ${fedCount} 只出战伙伴一键喂食${food.name}，状态满满！`,
+    message: `已为 ${fedCount} 只伙伴一键喂饱${food.name}，饱食度全满！`,
+  };
+}
+
+/** One-click clean & bathe all dirty or poopy awake Pokémon in a target squad */
+export function cleanSquadPets(
+  save: GameSave,
+  petIds: string[],
+  now = Date.now(),
+): ActionOutcome {
+  const targetSet = new Set(petIds);
+  let cleanedCount = 0;
+  const pets = save.pets.map((p) => {
+    if (!targetSet.has(p.id) || p.isSleeping) return p;
+    if (p.cleanliness >= 100 && p.poopCount <= 0) return p;
+    cleanedCount += 1;
+    const hadPoop = p.poopCount > 0;
+    const bathHappy = getPetTalent(p) === 'clean_freak' ? 18 : 10;
+    const withBond = addBondExpToPet(p, 12).pet;
+    return {
+      ...withBond,
+      cleanliness: 100,
+      poopCount: 0,
+      happiness: clampStat(p.happiness + bathHappy),
+      health: clampStat(p.health + 6),
+      totalBaths: p.totalBaths + 1,
+      totalCleans: p.totalCleans + (hadPoop ? p.poopCount : 0),
+      lastTickAt: now,
+    };
+  });
+  if (cleanedCount === 0) {
+    return {
+      ok: false,
+      save,
+      message: '当前队伍里的宝可梦都已经干干净净啦！',
+    };
+  }
+  const lead = getActivePet(save);
+  const diary = lead
+    ? addDiary(save, lead, 'bubble', `为队伍中 ${cleanedCount} 只伙伴一键洗澡并清理了场地！`, now)
+    : save.diary;
+  return {
+    ok: true,
+    save: { ...save, pets, diary },
+    message: `已为 ${cleanedCount} 只伙伴一键清洁洗澡，全队闪闪发亮！`,
+  };
+}
+
+/** One-click pat & cheer up all awake Pokémon with non-full happiness in a target squad */
+export function patSquadPets(
+  save: GameSave,
+  petIds: string[],
+  now = Date.now(),
+): ActionOutcome {
+  const targetSet = new Set(petIds);
+  let pattedCount = 0;
+  const pets = save.pets.map((p) => {
+    if (!targetSet.has(p.id) || p.isSleeping) return p;
+    if (p.happiness >= 100) return p;
+    pattedCount += 1;
+    const talent = getPetTalent(p);
+    const patBond = talent === 'sweetheart' ? 24 : 16;
+    const withBond = addBondExpToPet(p, patBond).pet;
+    return {
+      ...withBond,
+      happiness: 100,
+      totalPats: p.totalPats + 1,
+      lastTickAt: now,
+    };
+  });
+  if (pattedCount === 0) {
+    return {
+      ok: false,
+      save,
+      message: '当前队伍里的宝可梦心情都已经满格啦！',
+    };
+  }
+  const lead = getActivePet(save);
+  const diary = lead
+    ? addDiary(save, lead, 'heart', `温柔安抚了队伍中 ${pattedCount} 只伙伴，心情全满！`, now)
+    : save.diary;
+  return {
+    ok: true,
+    save: { ...save, pets, diary },
+    message: `已安抚 ${pattedCount} 只伙伴，全队心情满格、亲密提升！`,
+  };
+}
+
+/** One-click restore energy & wake sleeping Pokémon in a target squad */
+export function restSquadPets(
+  save: GameSave,
+  petIds: string[],
+  now = Date.now(),
+): ActionOutcome {
+  const targetSet = new Set(petIds);
+  let restedCount = 0;
+  const pets = save.pets.map((p) => {
+    if (!targetSet.has(p.id)) return p;
+    if (p.energy >= 100 && !p.isSleeping) return p;
+    restedCount += 1;
+    return {
+      ...p,
+      energy: 100,
+      isSleeping: false,
+      happiness: clampStat(p.happiness + 4),
+      lastTickAt: now,
+    };
+  });
+  if (restedCount === 0) {
+    return {
+      ok: false,
+      save,
+      message: '当前队伍里的宝可梦都精力充沛啦！',
+    };
+  }
+  const lead = getActivePet(save);
+  const diary = lead
+    ? addDiary(save, lead, 'sun', `为队伍中 ${restedCount} 只伙伴补充体力，全员精神抖擞！`, now)
+    : save.diary;
+  return {
+    ok: true,
+    save: { ...save, pets, diary },
+    message: `已为 ${restedCount} 只伙伴补充体力并唤醒，全队精力充沛！`,
+  };
+}
+
+/** One-click full care (heal + feed + clean + pat + energy) for all target Pokémon */
+export function careAllSquadPets(
+  save: GameSave,
+  petIds: string[],
+  now = Date.now(),
+): ActionOutcome {
+  const targetSet = new Set(petIds);
+  let caredCount = 0;
+  const pets = save.pets.map((p) => {
+    if (!targetSet.has(p.id)) return p;
+    const needsHeal = p.isSick || p.health < 100;
+    const needsFeed = p.hunger < 100;
+    const needsClean = p.cleanliness < 100 || p.poopCount > 0;
+    const needsPat = p.happiness < 100;
+    const needsRest = p.energy < 100 || p.isSleeping;
+    if (!needsHeal && !needsFeed && !needsClean && !needsPat && !needsRest) {
+      return p;
+    }
+    caredCount += 1;
+    const bondDelta = (needsClean ? 10 : 0) + (needsPat ? 14 : 0);
+    const withBond = bondDelta > 0 ? addBondExpToPet(p, bondDelta).pet : p;
+    return {
+      ...withBond,
+      isSick: false,
+      health: 100,
+      hunger: 100,
+      cleanliness: 100,
+      poopCount: 0,
+      happiness: 100,
+      energy: 100,
+      isSleeping: false,
+      totalFeeds: p.totalFeeds + (needsFeed ? 1 : 0),
+      totalBaths: p.totalBaths + (needsClean ? 1 : 0),
+      totalCleans: p.totalCleans + (p.poopCount > 0 ? p.poopCount : 0),
+      totalPats: p.totalPats + (needsPat ? 1 : 0),
+      lastTickAt: now,
+    };
+  });
+  if (caredCount === 0) {
+    return {
+      ok: false,
+      save,
+      message: '全队宝可梦各项状态都已经 100% 满格啦！',
+    };
+  }
+  const lead = getActivePet(save);
+  const diary = lead
+    ? addDiary(save, lead, 'sparkle', `为 ${caredCount} 只伙伴完成了一键全套护理！`, now)
+    : save.diary;
+  return {
+    ok: true,
+    save: { ...save, pets, diary },
+    message: `已为 ${caredCount} 只伙伴完成一键全套护理（血量/饱食/清洁/心情/精力全满）！`,
   };
 }
 

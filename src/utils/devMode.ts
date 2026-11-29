@@ -83,6 +83,7 @@ const grantsListeners = new Set<DevGrantsListener>();
 // Ephemeral in-memory state for debug-only edits/bonuses (never written to real save!)
 let devActiveVirtualPetId: string | null = null;
 const devVirtualPetPatches = new Map<string, Partial<PetRecord>>();
+let devVirtualPetBulkPatch: Partial<PetRecord> = {};
 const devFoodUsedCounts = new Map<FoodId, number>();
 
 export function isDevVirtualPetId(petId: string | null | undefined): boolean {
@@ -213,6 +214,7 @@ export function setDevModeEnabled(next: boolean): boolean {
     // Turning off developer mode cleanly drops ephemeral debug session overrides
     devActiveVirtualPetId = null;
     devVirtualPetPatches.clear();
+    devVirtualPetBulkPatch = {};
     devFoodUsedCounts.clear();
   }
   if (typeof window !== 'undefined') {
@@ -260,6 +262,7 @@ export function setDevGrants(patch: Partial<DevGrantsState>): DevGrantsState {
   if (prev.allPets && !devGrantsState.allPets) {
     devActiveVirtualPetId = null;
     devVirtualPetPatches.clear();
+    devVirtualPetBulkPatch = {};
   }
   if (!prev.allItems && devGrantsState.allItems) {
     devFoodUsedCounts.clear();
@@ -287,6 +290,16 @@ export function patchDevVirtualPet(petId: string, patch: Partial<PetRecord>) {
   if (!isDevVirtualPetId(petId)) return;
   const cur = devVirtualPetPatches.get(petId) ?? {};
   devVirtualPetPatches.set(petId, { ...cur, ...patch });
+  devOverlayVersion += 1;
+  notifyGrantsListeners();
+}
+
+/** Apply a bulk ephemeral patch (e.g. Lv.100 / Bond Lv.10 / Enhance +10) to all debug virtual pets */
+export function patchAllDevVirtualPets(patch: Partial<PetRecord>) {
+  devVirtualPetBulkPatch = { ...devVirtualPetBulkPatch, ...patch };
+  for (const [id, cur] of devVirtualPetPatches.entries()) {
+    devVirtualPetPatches.set(id, { ...cur, ...patch });
+  }
   devOverlayVersion += 1;
   notifyGrantsListeners();
 }
@@ -360,7 +373,7 @@ function buildVirtualDebugPet(species: SpeciesId, idx: number, baseLevel: number
     totalCleans: 0,
     enhanceLevel: 0,
   };
-  return patch ? { ...base, ...patch } : base;
+  return { ...base, ...devVirtualPetBulkPatch, ...(patch ?? {}) };
 }
 
 /**

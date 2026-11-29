@@ -561,8 +561,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         liveWeatherRef.current.intensity,
         liveWeatherRef.current.tempC,
       );
+      const stabMult = meta.element === SPECIES_CATALOG[f.species].element ? 1.12 : 1.0;
       const dmg = Math.round(
-        sim.baseAtk * sim.atkMult * syn.atkMult * wMod.atkMult * meta.powerMult * (0.82 + f.level * 0.14) * modeMult,
+        sim.baseAtk * sim.atkMult * syn.atkMult * wMod.atkMult * stabMult * meta.powerMult * (0.82 + f.level * 0.14) * modeMult,
       );
       const targets = pickTargetForFollower(
         f,

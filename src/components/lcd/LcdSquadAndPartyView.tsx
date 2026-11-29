@@ -10,7 +10,7 @@ import { PixelIcon, PixelItemImg, PixelPetSprite } from '../PixelSprite';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
-  const { batchFeedback, batchSelectedIds, confirmBatchDeposit, confirmBatchRelease, confirmBatchWithdraw, mode, onDepositPetsBatch, onFeedSquad, onGoBack, onHealParty, onNavigateMode, onReleasePetsBatch, onReleaseStoredPetsBatch, onSwitchPet, onUpdateMeta, onWithdrawPetsBatch, openedFromBattle, partyBatchMode, partyBoxTab, partyGradeFilter, partySearch, partySortBy, pet, save, setBatchFeedback, setBatchSelectedIds, setConfirmBatchDeposit, setConfirmBatchRelease, setConfirmBatchWithdraw, setConfirmReleaseId, setDetailReturnMode, setPartyBatchMode, setPartyBoxTab, setPartyDetailTab, setPartyGradeFilter, setPartySearch, setPartySortBy, setPetActionMenuOpen, setSelectedPartyPetId, setSquadPickerSlot, squadPickerSlot } = ctx;
+  const { batchFeedback, batchSelectedIds, confirmBatchDeposit, confirmBatchRelease, confirmBatchWithdraw, mode, onCareSquad, onDepositPetsBatch, onFeedSquad, onGoBack, onHealParty, onNavigateMode, onReleasePetsBatch, onReleaseStoredPetsBatch, onSwitchPet, onUpdateMeta, onWithdrawPetsBatch, openedFromBattle, partyBatchMode, partyBoxTab, partyGradeFilter, partySearch, partySortBy, pet, save, setBatchFeedback, setBatchSelectedIds, setConfirmBatchDeposit, setConfirmBatchRelease, setConfirmBatchWithdraw, setConfirmReleaseId, setDetailReturnMode, setPartyBatchMode, setPartyBoxTab, setPartyDetailTab, setPartyGradeFilter, setPartySearch, setPartySortBy, setPetActionMenuOpen, setSelectedPartyPetId, setSquadPickerSlot, squadPickerSlot } = ctx;
   const [batchToastKind, setBatchToastKind] = React.useState<'ok' | 'warn'>('ok');
   const batchToastTimerRef = React.useRef<number | null>(null);
 
@@ -315,6 +315,31 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
 
           const injuredCount = activeTeamPets.filter((p) => p.isSick || p.health < 100).length;
           const hungryCount = activeTeamPets.filter((p) => !p.isSleeping && p.hunger < 100).length;
+          const dirtyCount = activeTeamPets.filter(
+            (p) => !p.isSleeping && (p.cleanliness < 100 || p.poopCount > 0),
+          ).length;
+          const unhappyCount = activeTeamPets.filter((p) => !p.isSleeping && p.happiness < 100).length;
+          const tiredCount = activeTeamPets.filter((p) => p.energy < 100 || p.isSleeping).length;
+          const needAnyCareCount = activeTeamPets.filter(
+            (p) =>
+              p.isSick ||
+              p.health < 100 ||
+              p.hunger < 100 ||
+              p.cleanliness < 100 ||
+              p.poopCount > 0 ||
+              p.happiness < 100 ||
+              p.energy < 100 ||
+              p.isSleeping,
+          ).length;
+
+          const runSquadCare = (kind: 'feed' | 'clean' | 'pat' | 'rest' | 'all') => {
+            const res =
+              onCareSquad?.(curIds, kind) ??
+              (kind === 'feed' ? onFeedSquad?.(curIds) : undefined);
+            if (res?.message) {
+              showBatchToast(res.message, res.ok ? 'ok' : 'warn', 2600);
+            }
+          };
 
           // PAGE 1: Current Active Squad Slot Grid with '+' Cards + Status Bars + Bottom One-Click Operations!
           return (
@@ -431,17 +456,28 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                     const isLead = p.id === pet.id;
                     const hpVal = Math.max(0, Math.min(100, Math.round(p.health)));
                     const hungerVal = Math.max(0, Math.min(100, Math.round(p.hunger)));
+                    const cleanVal = Math.max(0, Math.min(100, Math.round(p.cleanliness)));
+                    const happyVal = Math.max(0, Math.min(100, Math.round(p.happiness)));
+                    const energyVal = Math.max(0, Math.min(100, Math.round(p.energy)));
                     const xpNeed = Math.max(1, getXpForNextLevel(p.level));
                     const xpPct = Math.max(0, Math.min(100, Math.round((p.xp / xpNeed) * 100)));
                     const alertTag = p.isSick
                       ? { text: '生病', cls: 'is-danger' }
                       : hpVal < 60
                         ? { text: '残血', cls: 'is-danger' }
-                        : hungerVal < 45
-                          ? { text: '饥饿', cls: 'is-warn' }
-                          : p.cleanliness < 45 || p.poopCount > 0
-                            ? { text: '待洗', cls: 'is-info' }
-                            : null;
+                        : p.poopCount > 0
+                          ? { text: '待清理', cls: 'is-info' }
+                          : hungerVal < 45
+                            ? { text: '饥饿', cls: 'is-warn' }
+                            : cleanVal < 45
+                              ? { text: '待洗', cls: 'is-info' }
+                              : happyVal < 45
+                                ? { text: '低落', cls: 'is-mood' }
+                                : p.isSleeping
+                                  ? { text: '休眠', cls: 'is-sleep' }
+                                  : energyVal < 35
+                                    ? { text: '困倦', cls: 'is-sleep' }
+                                    : null;
                     return (
                       <div
                         key={p.id}
@@ -471,7 +507,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                         <button
                           type="button"
                           className="squad-slot-main"
-                          title={`查看「${p.name}」详情与快捷养护（HP ${hpVal}% · 饱食 ${hungerVal}% · 清洁 ${Math.round(p.cleanliness)}%）`}
+                          title={`查看「${p.name}」详情与快捷养护（HP ${hpVal}% · 饱食 ${hungerVal}% · 清洁 ${cleanVal}% · 心情 ${happyVal}% · 精力 ${energyVal}%）`}
                           onClick={() => {
                             setSelectedPartyPetId(p.id);
                             setPartyDetailTab('stats');
@@ -529,6 +565,35 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                               </div>
                               <em>{hungerVal}</em>
                             </div>
+                            <div className="squad-stat-pair">
+                              <div className="squad-stat-mini">
+                                <span>洁</span>
+                                <div className="squad-stat-track">
+                                  <div
+                                    className="squad-stat-fill"
+                                    style={{
+                                      width: `${cleanVal}%`,
+                                      backgroundColor:
+                                        cleanVal >= 45 && p.poopCount <= 0 ? '#15aabf' : '#fa5252',
+                                    }}
+                                  />
+                                </div>
+                                <em>{cleanVal}</em>
+                              </div>
+                              <div className="squad-stat-mini">
+                                <span>心</span>
+                                <div className="squad-stat-track">
+                                  <div
+                                    className="squad-stat-fill"
+                                    style={{
+                                      width: `${happyVal}%`,
+                                      backgroundColor: happyVal >= 45 ? '#f06595' : '#fa5252',
+                                    }}
+                                  />
+                                </div>
+                                <em>{happyVal}</em>
+                              </div>
+                            </div>
                             <div className="squad-stat-row">
                               <span>XP</span>
                               <div className="squad-stat-track">
@@ -578,7 +643,13 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                 </div>
               </div>
 
-              {/* Bottom One-Click Squad Operations Bar */}
+              {batchFeedback && (
+                <div className={`squad-quick-toast ${batchToastKind === 'warn' ? 'is-warn' : ''}`}>
+                  {batchFeedback}
+                </div>
+              )}
+
+              {/* Bottom One-Click Squad Operations Bar (4x2: Care Actions + Full Care + Formation) */}
               <div className="squad-quick-bar">
                 <button
                   type="button"
@@ -586,6 +657,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                   disabled={activeTeamPets.length === 0 || injuredCount === 0}
                   onClick={() => {
                     onHealParty?.();
+                    showBatchToast('叮咚～全队宝可梦 HP 与异常状态已完全恢复！', 'ok', 2400);
                   }}
                   title="一键治愈全队生病并恢复满格 HP"
                 >
@@ -596,13 +668,51 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                   type="button"
                   className={`squad-quick-btn is-feed ${hungryCount > 0 ? 'is-needed' : ''}`}
                   disabled={activeTeamPets.length === 0 || hungryCount === 0}
-                  onClick={() => {
-                    onFeedSquad?.(curIds);
-                  }}
+                  onClick={() => runSquadCare('feed')}
                   title="一键使用橙橙果为当前队伍所有饥饿伙伴补满饱食度"
                 >
                   <PixelItemImg src="/sprites/items/oran-berry.png" size={14} />
                   <span>{hungryCount > 0 ? `一键喂食 (${hungryCount})` : '全队已饱'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`squad-quick-btn is-clean ${dirtyCount > 0 ? 'is-needed' : ''}`}
+                  disabled={activeTeamPets.length === 0 || dirtyCount === 0}
+                  onClick={() => runSquadCare('clean')}
+                  title="一键为当前队伍所有待洗/待清理伙伴洗澡并打扫卫生"
+                >
+                  <PixelItemImg src="/sprites/items/fresh-water.png" size={14} />
+                  <span>{dirtyCount > 0 ? `一键清洁 (${dirtyCount})` : '全队洁净'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`squad-quick-btn is-pat ${unhappyCount > 0 ? 'is-needed' : ''}`}
+                  disabled={activeTeamPets.length === 0 || unhappyCount === 0}
+                  onClick={() => runSquadCare('pat')}
+                  title="一键安抚当前队伍所有伙伴，补满心情并提升亲密度"
+                >
+                  <PixelItemImg src="/sprites/items/soothe-bell.png" size={14} />
+                  <span>{unhappyCount > 0 ? `一键安抚 (${unhappyCount})` : '心情满格'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`squad-quick-btn is-rest ${tiredCount > 0 ? 'is-needed' : ''}`}
+                  disabled={activeTeamPets.length === 0 || tiredCount === 0}
+                  onClick={() => runSquadCare('rest')}
+                  title="一键为当前队伍恢复全部体力并唤醒休眠中的伙伴"
+                >
+                  <PixelItemImg src="/sprites/items/lemonade.png" size={14} />
+                  <span>{tiredCount > 0 ? `一键补能 (${tiredCount})` : '精力充沛'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`squad-quick-btn is-care-all ${needAnyCareCount > 0 ? 'is-needed' : ''}`}
+                  disabled={activeTeamPets.length === 0 || needAnyCareCount === 0}
+                  onClick={() => runSquadCare('all')}
+                  title="一键全套护理：同时回满血量、饱食、清洁、心情与精力"
+                >
+                  <PixelItemImg src="/sprites/items/lum-berry.png" size={14} />
+                  <span>{needAnyCareCount > 0 ? `一键全护理 (${needAnyCareCount})` : '状态全满'}</span>
                 </button>
                 <button
                   type="button"
@@ -737,6 +847,38 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                   </button>
                 </div>
                 <div className="lcd-head-actions">
+                  {!isStorageTab && !partyBatchMode && (() => {
+                    const boxCareIds = save.pets
+                      .filter(
+                        (p) =>
+                          p.isSick ||
+                          p.health < 100 ||
+                          p.hunger < 100 ||
+                          p.cleanliness < 100 ||
+                          p.poopCount > 0 ||
+                          p.happiness < 100 ||
+                          p.energy < 100 ||
+                          p.isSleeping,
+                      )
+                      .map((p) => p.id);
+                    return (
+                      <button
+                        type="button"
+                        className={`lcd-subtab inline-icon-btn ${boxCareIds.length > 0 ? 'is-care-ready' : ''}`}
+                        disabled={boxCareIds.length === 0}
+                        title="一键为随身球盒内全部宝可梦恢复血量、饱食、清洁、心情与精力"
+                        onClick={() => {
+                          const res = onCareSquad?.(boxCareIds, 'all');
+                          if (res?.message) {
+                            showBatchToast(res.message, res.ok ? 'ok' : 'warn', 2600);
+                          }
+                        }}
+                      >
+                        <PixelItemImg src="/sprites/items/lum-berry.png" size={12} />
+                        <span>{boxCareIds.length > 0 ? `全盒护理 (${boxCareIds.length})` : '全盒满态'}</span>
+                      </button>
+                    );
+                  })()}
                   <button
                     type="button"
                     className={`lcd-subtab ${partyBatchMode ? 'active' : ''}`}

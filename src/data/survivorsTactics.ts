@@ -58,6 +58,7 @@ export type SurvivorSkillId =
 export interface SurvivorSkillMeta {
   id: SurvivorSkillId;
   name: string;
+  element: PokemonElement;
   tag: string;
   desc: string;
   color: string;
@@ -71,6 +72,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   thunderbolt: {
     id: 'thunderbolt',
     name: '十万伏特',
+    element: 'electric',
     tag: '落雷',
     desc: '召唤天降金色落雷精准轰击目标',
     color: '#f5b700',
@@ -82,6 +84,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   fireball: {
     id: 'fireball',
     name: '追踪火球',
+    element: 'fire',
     tag: '追踪',
     desc: '齐射高速穿透火球轰击敌群',
     color: '#ff5924',
@@ -93,6 +96,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   razor_leaf: {
     id: 'razor_leaf',
     name: '飞叶护盾',
+    element: 'grass',
     tag: '环绕',
     desc: '生成 3D 旋转飞叶刀阵护体切割近敌',
     color: '#40c057',
@@ -104,6 +108,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   water_pulse: {
     id: 'water_pulse',
     name: '水之波动',
+    element: 'water',
     tag: '击退',
     desc: '释放 360° 蓝色冲击水环清场并击退敌人',
     color: '#339af0',
@@ -115,6 +120,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   shadow_star: {
     id: 'shadow_star',
     name: '暗影星芒',
+    element: 'ghost',
     tag: '散射',
     desc: '向四周发射多向穿透幽灵星弹幕',
     color: '#ae3ec9',
@@ -126,6 +132,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   dragon_pulse: {
     id: 'dragon_pulse',
     name: '龙之脉冲',
+    element: 'dragon',
     tag: '重炮',
     desc: '发射巨型穿透龙息弹重创 Boss 与训练师',
     color: '#5c7cfa',
@@ -137,6 +144,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   swift_volley: {
     id: 'swift_volley',
     name: '电光连射',
+    element: 'normal',
     tag: '速射',
     desc: '极速冷却双发星弹持续压制火力',
     color: '#ff922b',
@@ -148,8 +156,9 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   heal_bell: {
     id: 'heal_bell',
     name: '治愈铃声',
+    element: 'fairy',
     tag: '辅助',
-    desc: '周期微幅回复主角血量并释放翠绿震退光环',
+    desc: '周期回复主角与随从血量并释放翠绿震退光环',
     color: '#20c997',
     hex: 0x63e6be,
     sprite: '/sprites/skills/heal_bell.png',
@@ -159,6 +168,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   ice_beam: {
     id: 'ice_beam',
     name: '急冻光线',
+    element: 'water',
     tag: '冰霜',
     desc: '发射极寒贯穿冰晶射线重创直线敌群并减速',
     color: '#15aabf',
@@ -170,6 +180,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   aura_sphere: {
     id: 'aura_sphere',
     name: '波导功夫弹',
+    element: 'normal',
     tag: '格斗',
     desc: '凝聚气功波导弹必中强敌并引发震荡气浪',
     color: '#228be6',
@@ -181,6 +192,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   sacred_fire: {
     id: 'sacred_fire',
     name: '神圣之火',
+    element: 'fire',
     tag: '圣焰',
     desc: '召唤七彩圣焰天降轰击目标引发范围灼烧',
     color: '#e03131',
@@ -192,6 +204,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   earthquake: {
     id: 'earthquake',
     name: '大地岩震',
+    element: 'normal',
     tag: '震击',
     desc: '重踏大地掀起 360° 岩石冲击波击退四周敌人',
     color: '#d97724',
@@ -203,6 +216,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   psychic_nova: {
     id: 'psychic_nova',
     name: '精神强念',
+    element: 'psychic',
     tag: '超能',
     desc: '释放多道粉色念力脉冲穿透敌阵打击高危目标',
     color: '#e64980',
@@ -214,6 +228,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   moonblast: {
     id: 'moonblast',
     name: '月亮之力',
+    element: 'fairy',
     tag: '妖精',
     desc: '召唤月华星辰爆弹重创强敌并微幅回复体力',
     color: '#cc5de8',
@@ -225,6 +240,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   dark_ruin: {
     id: 'dark_ruin',
     name: '灾厄暗斩',
+    element: 'ghost',
     tag: '恶系',
     desc: '扇形挥出三道穿透暗黑裂空斩撕裂前排敌群',
     color: '#495057',
@@ -236,6 +252,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   solar_beam: {
     id: 'solar_beam',
     name: '日光束',
+    element: 'grass',
     tag: '蓄能',
     desc: '汇聚耀眼翠绿太阳光柱直线贯通全场超高爆发',
     color: '#2f9e44',
@@ -247,6 +264,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   flamethrower: {
     id: 'flamethrower',
     name: '喷射火焰',
+    element: 'fire',
     tag: '烈焰',
     desc: '朝前方扇形倾泻多道灼热火焰柱并附带范围爆燃',
     color: '#fd7e14',
@@ -258,6 +276,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   hydro_pump: {
     id: 'hydro_pump',
     name: '水炮',
+    element: 'water',
     tag: '激流',
     desc: '高压喷射超强贯穿水柱，穿透 6 名敌人并强力击退',
     color: '#1c7ed6',
@@ -269,6 +288,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   blizzard: {
     id: 'blizzard',
     name: '暴风雪',
+    element: 'water',
     tag: '冰封',
     desc: '席卷 360° 极寒暴雪重创周围敌群并冰冻减速 3.2 秒',
     color: '#3bc9db',
@@ -280,6 +300,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   iron_defense: {
     id: 'iron_defense',
     name: '铁壁护盾',
+    element: 'normal',
     tag: '铁壁',
     desc: '肉盾招牌技！开启 4.2 秒铁壁减伤、回复 12% 生命并嘲讽震退周围敌人',
     color: '#4dabf7',
@@ -291,6 +312,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   giga_drain: {
     id: 'giga_drain',
     name: '终极吸取',
+    element: 'grass',
     tag: '吸血',
     desc: '射出翠绿吸取光球，将 28% 伤害转化为自身与主角的生命回复',
     color: '#37b24d',
@@ -302,6 +324,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   draco_meteor: {
     id: 'draco_meteor',
     name: '流星群',
+    element: 'dragon',
     tag: '天降',
     desc: '召唤多颗炽热天外流星轰炸敌阵，引发大范围陨石冲击波',
     color: '#4263eb',
@@ -313,6 +336,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   sludge_bomb: {
     id: 'sludge_bomb',
     name: '污泥炸弹',
+    element: 'grass',
     tag: '剧毒',
     desc: '投掷剧毒污泥爆弹溅射范围敌人，附加 4 秒剧毒持续掉血与减速',
     color: '#9c36b5',
@@ -324,6 +348,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   stone_edge: {
     id: 'stone_edge',
     name: '尖石攻击',
+    element: 'normal',
     tag: '暴击',
     desc: '从敌人脚下突刺锋利岩柱，拥有 45% 高暴击率与强力击退',
     color: '#b07d3b',
@@ -335,6 +360,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   flash_cannon: {
     id: 'flash_cannon',
     name: '加农光炮',
+    element: 'normal',
     tag: '贯通',
     desc: '凝聚银白钢系光能发射高速贯穿炮，连穿 7 名直线敌人',
     color: '#868e96',
@@ -346,6 +372,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   brave_bird: {
     id: 'brave_bird',
     name: '勇鸟猛攻',
+    element: 'normal',
     tag: '突袭',
     desc: '化作苍穹烈风高速贯穿敌群并在命中点掀起范围气浪击退',
     color: '#1098ad',
@@ -357,6 +384,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   dazzling_gleam: {
     id: 'dazzling_gleam',
     name: '魔法闪耀',
+    element: 'fairy',
     tag: '闪耀',
     desc: '绽放 360° 粉金魔法强光击退全场敌人，并轻柔恢复附近队友体力',
     color: '#f06595',
@@ -368,6 +396,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   volt_tackle: {
     id: 'volt_tackle',
     name: '伏特攻击',
+    element: 'electric',
     tag: '雷冲',
     desc: '全身缠绕高压雷电连锁轰击多体目标，并爆发近身电磁震荡环',
     color: '#fab005',
@@ -379,6 +408,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   close_combat: {
     id: 'close_combat',
     name: '近身战',
+    element: 'normal',
     tag: '连打',
     desc: '对近距离目标轰出三连炽烈格斗重击，附带高额击退打断',
     color: '#c92a2a',
@@ -390,6 +420,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   bug_buzz: {
     id: 'bug_buzz',
     name: '虫鸣',
+    element: 'grass',
     tag: '声波',
     desc: '振翅释放双重翠绿共鸣音波环，穿透并震退减速周围敌群',
     color: '#74b816',
@@ -401,6 +432,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   hyper_beam: {
     id: 'hyper_beam',
     name: '破坏光线',
+    element: 'normal',
     tag: '终极',
     desc: '蓄能轰出毁天灭地的巨型金色破坏光束，贯穿 8 敌并引发爆炸',
     color: '#e8590c',
@@ -412,6 +444,7 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   protect_barrier: {
     id: 'protect_barrier',
     name: '守住光墙',
+    element: 'psychic',
     tag: '护墙',
     desc: '张开绝对守护光墙，瞬间清除 6m 内敌方弹幕、保护全队并回复伤员',
     color: '#20c997',
@@ -555,6 +588,68 @@ export function getPokemonCombatRole(
   if (element === 'fairy') return mod < 5 ? 'support' : 'dps';
   if (element === 'fire') return mod < 3 ? 'bruiser' : 'dps';
   return 'dps';
+}
+
+/** Universal TMs virtually every Pokémon can learn in main-series lore */
+export const UNIVERSAL_TM_SKILLS: SurvivorSkillId[] = ['swift_volley', 'protect_barrier', 'hyper_beam'];
+
+const OMNI_LEARN_SPECIES = new Set<string>(['mew', 'arceus', 'smeargle', 'mewtwo']);
+
+const ELEMENT_LEARNSET_MAP: Record<PokemonElement, SurvivorSkillId[]> = {
+  electric: ['thunderbolt', 'volt_tackle', 'flash_cannon', 'aura_sphere', 'swift_volley', 'protect_barrier', 'hyper_beam'],
+  fire: ['fireball', 'flamethrower', 'sacred_fire', 'solar_beam', 'dragon_pulse', 'earthquake', 'stone_edge', 'close_combat', 'swift_volley', 'protect_barrier', 'hyper_beam'],
+  water: ['water_pulse', 'hydro_pump', 'ice_beam', 'blizzard', 'flash_cannon', 'dragon_pulse', 'earthquake', 'heal_bell', 'swift_volley', 'protect_barrier', 'hyper_beam'],
+  grass: ['razor_leaf', 'giga_drain', 'solar_beam', 'sludge_bomb', 'bug_buzz', 'earthquake', 'heal_bell', 'dazzling_gleam', 'swift_volley', 'protect_barrier', 'hyper_beam'],
+  ghost: ['shadow_star', 'dark_ruin', 'sludge_bomb', 'psychic_nova', 'dazzling_gleam', 'moonblast', 'swift_volley', 'protect_barrier', 'hyper_beam'],
+  psychic: ['psychic_nova', 'protect_barrier', 'aura_sphere', 'moonblast', 'dazzling_gleam', 'shadow_star', 'thunderbolt', 'ice_beam', 'heal_bell', 'swift_volley', 'hyper_beam'],
+  fairy: ['moonblast', 'dazzling_gleam', 'heal_bell', 'protect_barrier', 'psychic_nova', 'solar_beam', 'thunderbolt', 'swift_volley', 'hyper_beam'],
+  dragon: ['dragon_pulse', 'draco_meteor', 'flamethrower', 'fireball', 'ice_beam', 'hydro_pump', 'earthquake', 'stone_edge', 'brave_bird', 'swift_volley', 'protect_barrier', 'hyper_beam'],
+  normal: ['close_combat', 'aura_sphere', 'earthquake', 'stone_edge', 'brave_bird', 'flash_cannon', 'bug_buzz', 'iron_defense', 'heal_bell', 'dark_ruin', 'swift_volley', 'protect_barrier', 'hyper_beam'],
+};
+
+/**
+ * Returns the authentic Pokémon learnable skill pool for a species:
+ * - Own-element STAB moves first (+12% damage bonus in 3D combat!)
+ * - Canonical main-series TM coverage for that element (e.g. Water -> Ice, Grass -> Poison/Bug, Fire -> Solar Beam)
+ * - Tank species automatically gain `iron_defense` & `protect_barrier`
+ * - Mythical omni-learners (`mew` / `arceus` / `smeargle`) can learn all 32 moves!
+ */
+export function getLearnableSkillsForPokemon(
+  species: SpeciesId,
+  element: PokemonElement,
+  role?: PokemonCombatRole,
+): SurvivorSkillId[] {
+  const key = String(species);
+  if (OMNI_LEARN_SPECIES.has(key)) {
+    return [...ALL_SURVIVOR_SKILL_IDS].sort((a, b) => {
+      const aStab = SURVIVOR_SKILLS[a].element === element ? 0 : 1;
+      const bStab = SURVIVOR_SKILLS[b].element === element ? 0 : 1;
+      return aStab - bStab;
+    });
+  }
+  const base = ELEMENT_LEARNSET_MAP[element] ?? ELEMENT_LEARNSET_MAP.normal;
+  const effRole = role ?? getPokemonCombatRole(species, element);
+  const combined = new Set<SurvivorSkillId>(base);
+  if (effRole === 'tank') {
+    combined.add('iron_defense');
+    combined.add('protect_barrier');
+  } else if (effRole === 'support') {
+    combined.add('heal_bell');
+    combined.add('protect_barrier');
+  }
+  // Ensure default skills for this element+role are always inside the learnable set
+  for (const d of getDefaultSkillsForElement(element, effRole)) {
+    combined.add(d);
+  }
+  return Array.from(combined).sort((a, b) => {
+    const aStab = SURVIVOR_SKILLS[a].element === element ? 0 : UNIVERSAL_TM_SKILLS.includes(a) ? 2 : 1;
+    const bStab = SURVIVOR_SKILLS[b].element === element ? 0 : UNIVERSAL_TM_SKILLS.includes(b) ? 2 : 1;
+    return aStab - bStab;
+  });
+}
+
+export function isOmniLearnPokemon(species: SpeciesId): boolean {
+  return OMNI_LEARN_SPECIES.has(String(species));
 }
 
 export function getDefaultSkillsForElement(

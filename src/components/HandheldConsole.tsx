@@ -74,6 +74,10 @@ interface HandheldConsoleProps {
   onHealPet: () => void;
   onHealParty: () => void;
   onFeedSquad?: (petIds: string[]) => { ok: boolean; message: string };
+  onCareSquad?: (
+    petIds: string[],
+    kind: 'feed' | 'clean' | 'pat' | 'rest' | 'all',
+  ) => { ok: boolean; message: string };
   onQuickCarePet?: (
     petId: string,
     action: 'feed' | 'heal' | 'bath' | 'pat',
@@ -83,6 +87,10 @@ interface HandheldConsoleProps {
   onDevGrantPokeballs99?: () => void;
   onDevGrantStardust99999?: () => void;
   onDevGrantCoins99999?: () => void;
+  onDevMaxLevelPets?: () => void;
+  onDevMaxBondPets?: () => void;
+  onDevMaxEnhancePets?: () => void;
+  onDevFullCareAllPets?: () => void;
   onReleaseBallToRoom: () => void;
   onStartBattle: (isTrainer: boolean) => void;
   onFinishBattle: (fighterId: string, payload: BattleResultPayload) => void;
@@ -170,11 +178,16 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
   onHealPet,
   onHealParty,
   onFeedSquad,
+  onCareSquad,
   onQuickCarePet,
   onDevGrantItems99,
   onDevGrantPokeballs99,
   onDevGrantStardust99999,
   onDevGrantCoins99999,
+  onDevMaxLevelPets,
+  onDevMaxBondPets,
+  onDevMaxEnhancePets,
+  onDevFullCareAllPets,
   onReleaseBallToRoom,
   onStartBattle,
   onFinishBattle,
@@ -574,11 +587,16 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
       onHealPet={onHealPet}
       onHealParty={onHealParty}
       onFeedSquad={onFeedSquad}
+      onCareSquad={onCareSquad}
       onQuickCarePet={onQuickCarePet}
       onDevGrantItems99={onDevGrantItems99}
       onDevGrantPokeballs99={onDevGrantPokeballs99}
       onDevGrantStardust99999={onDevGrantStardust99999}
       onDevGrantCoins99999={onDevGrantCoins99999}
+      onDevMaxLevelPets={onDevMaxLevelPets}
+      onDevMaxBondPets={onDevMaxBondPets}
+      onDevMaxEnhancePets={onDevMaxEnhancePets}
+      onDevFullCareAllPets={onDevFullCareAllPets}
       onReleaseBallToRoom={onReleaseBallToRoom}
       onStartBattle={onStartBattle}
       onFinishBattle={onFinishBattle}
