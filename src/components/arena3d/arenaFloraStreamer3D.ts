@@ -23,6 +23,7 @@ import {
   createWeatherFloraMaterial3D,
   syncGlobalBillboardOrientation3D,
 } from '../../world3d/weatherFloraMaterial3D';
+import { getActiveRogueWorldMap3D, sampleRogueGeography3D } from '../../world3d/rogueWorldGen3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
@@ -527,10 +528,29 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
         const localBiomeCell = getSeamlessBiomeAt3D(wx, wz, gy, selectedBiome);
         const localTexCell = getBiomeTextures(localBiomeCell);
 
-        // 1. NATURAL WOODLAND GROVES (Respects real-world ~2,650m alpine treeline `gy < 355u` so high snow summits stay clean!)
+        // 1. NATURAL WOODLAND GROVES (Respects alpine treeline, polar ice, desert aridity & lush rainforests!)
+        const activeRogue = getActiveRogueWorldMap3D();
+        let rogueTreeDensityMult = 1.0;
+        let rogueAboveTreeline = false;
+        if (activeRogue) {
+          const rg = sampleRogueGeography3D(activeRogue, wx, wz);
+          const pb = rg.physicalBiome;
+          if (pb === 'polar_ice' || pb === 'alpine_snow' || pb === 'alpine_rock' || gy > 36.0) {
+            rogueAboveTreeline = true;
+          } else if (pb === 'desert' || pb === 'cold_desert' || pb === 'beach' || pb === 'volcanic_caldera') {
+            rogueTreeDensityMult = 0.14;
+          } else if (pb === 'tundra' || pb === 'temperate_grassland' || pb === 'savanna') {
+            rogueTreeDensityMult = 0.42;
+          } else if (pb === 'tropical_rainforest' || pb === 'temperate_forest' || pb === 'taiga') {
+            rogueTreeDensityMult = 1.35;
+          }
+        }
+        const treeHiThresh = Math.round(16 * rogueTreeDensityMult);
+        const treeLoThresh = Math.round(5 * rogueTreeDensityMult);
         const isTreeCell =
+          !rogueAboveTreeline &&
           gy < 355.0 &&
-          ((groveNoise > 0.45 && h < 16) || (groveNoise > -0.15 && h < 5)) &&
+          ((groveNoise > 0.45 && h < treeHiThresh) || (groveNoise > -0.15 && h < treeLoThresh)) &&
           (gy > 0.42 || Math.hypot(wx, wz) > 10.5);
 
         if (isTreeCell) {

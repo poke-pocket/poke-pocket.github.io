@@ -2398,15 +2398,15 @@ export function computeMetaCombatBonuses(meta: MetaProgressState): ComputedComba
   if (earnedBadges.has('earth_badge')) coinMult += 0.15;
   let stardustMult = 1 + lv('fortune') * 0.08;
   const pickupAdd = lv('magnet') * 0.7;
-  let regenPerSec = lv('leftovers') * 0.5 + (earnedBadges.has('rainbow_badge') ? 0.6 : 0);
-  let cdMult = Math.max(0.5, (1 - lv('haste') * 0.03) * tag.cdMultBonus);
+  let regenPerSec = lv('leftovers') * 0.35 + (earnedBadges.has('rainbow_badge') ? 0.35 : 0);
+  let cdMult = Math.max(0.60, (1 - lv('haste') * 0.024) * tag.cdMultBonus);
   const rerolls = lv('reroll');
   const extraSquadSlots = lv('squad_cap');
   const revives = lv('revives');
   const catchRateBonus = lv('catch_master') * 0.04;
   const koDurationMult = 1 + lv('catch_master') * 0.2;
   const extraHealCharges = lv('supply_pack');
-  let dmgReduction = Math.min(0.45, lv('armor') * 0.04);
+  let dmgReduction = Math.min(0.32, lv('armor') * 0.03);
   let bossDmgMult = 1.0 + tag.bossBonus;
   let critChance = Math.min(
     0.75,
@@ -2414,19 +2414,19 @@ export function computeMetaCombatBonuses(meta: MetaProgressState): ComputedComba
   );
 
   if (hero.id === 'red') {
-    dmgMult += s0 * 0.04 + (s0 >= 5 ? 0.18 : 0);
-    cdMult *= Math.max(0.7, 1 - s0 * 0.04);
-    if (s0 >= 5) critChance += 0.12;
+    dmgMult += s0 * 0.04 + (s0 >= 5 ? 0.14 : 0);
+    cdMult *= Math.max(0.76, 1 - s0 * 0.03);
+    if (s0 >= 5) critChance += 0.10;
   } else if (hero.id === 'misty') {
     speedMult += s1 * 0.015;
-    if (s1 >= 5) maxHpFlat += 40;
+    if (s1 >= 5) maxHpFlat += 32;
   } else if (hero.id === 'brock') {
-    dmgReduction = Math.min(0.55, dmgReduction + s0 * 0.05 + (s0 >= 5 ? 0.1 : 0));
-    if (s0 >= 5) regenPerSec += 1.2;
+    dmgReduction = Math.min(0.38, dmgReduction + s0 * 0.035 + (s0 >= 5 ? 0.06 : 0));
+    if (s0 >= 5) regenPerSec += 0.65;
   } else if (hero.id === 'blue') {
     critChance += s0 * 0.035;
-    if (s0 >= 5) cdMult *= 0.86;
-    bossDmgMult += s1 * 0.1 + (s1 >= 5 ? 0.25 : 0);
+    if (s0 >= 5) cdMult *= 0.90;
+    bossDmgMult += s1 * 0.1 + (s1 >= 5 ? 0.22 : 0);
     if (s1 >= 5) stardustMult += 0.35;
   }
 

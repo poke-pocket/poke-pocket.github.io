@@ -88,6 +88,6 @@ export function getStageLabel(stage: GrowthStage): string {
 
 export function getXpForNextLevel(level: number): number {
   if (level >= MAX_POKEMON_LEVEL) return 999999;
-  return 80 + level * 22 + Math.round(level * level * 1.2);
+  return 110 + level * 36 + Math.round(level * level * 2.4);
 }
 

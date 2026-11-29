@@ -269,7 +269,7 @@ export function recordSurvivorsOutcome(
     (payload.coinsCollected + payload.kills * 2 + (payload.cleared ? 60 : 12)) * itemCoinMult,
   );
   const xpGain = Math.round(
-    (45 + payload.kills * 5 + payload.survivedSec * 2 + (payload.cleared ? 140 : 0)) *
+    (30 + Math.round(payload.kills * 2.4) + Math.round(payload.survivedSec * 1.1) + (payload.cleared ? 110 : 0)) *
       itemXpMult,
   );
   const nextHealth = Math.max(25, Math.min(100, Math.round(payload.remainingHpPct)));

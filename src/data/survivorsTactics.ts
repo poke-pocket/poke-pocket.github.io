@@ -14,6 +14,12 @@ import { renderedTerrainHeight } from '../world3d/renderedTerrain3D';
 import { roadSidewalkOuterHalfWidth } from '../world3d/roadKitDimensions';
 import { gradeFoundationHeight, planBuildingFoundation, type FoundationPlan } from '../world3d/buildingFoundation3D';
 import { buildUrbanRegion, isUrbanWildTreeExcluded, urbanGroundWeight, type UrbanRegion } from '../world3d/urbanGround3D';
+import {
+  generateRogueWorldMap,
+  getActiveRogueWorldMap3D,
+  sampleRogueHeight3D,
+  setActiveRogueWorldMap3D,
+} from '../world3d/rogueWorldGen3D';
 
 export type SurvivorSkillId =
   | 'thunderbolt'
@@ -127,11 +133,11 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     id: 'heal_bell',
     name: '治愈铃声',
     tag: '辅助',
-    desc: '周期回复主角血量并释放翠绿震退光环',
+    desc: '周期微幅回复主角血量并释放翠绿震退光环',
     color: '#20c997',
     hex: 0x63e6be,
     sprite: '/sprites/skills/heal_bell.png',
-    baseCd: 3.4,
+    baseCd: 6.8,
     powerMult: 0.65,
   },
   ice_beam: {
@@ -228,23 +234,23 @@ export const ALL_SURVIVOR_SKILL_IDS = Object.keys(SURVIVOR_SKILLS) as SurvivorSk
 
 /**
  * Progressive skill-slot unlock curve per follower level during a 3D run:
- * Lv.1 -> 1 active skill (balanced early game!)
- * Lv.2 -> 2 active skills
- * Lv.4 -> 3 active skills
- * Lv.6+ -> 4 active skills (full build!)
+ * Lv.1 -> 1 active skill (tactical early game!)
+ * Lv.3 -> 2 active skills
+ * Lv.5 -> 3 active skills
+ * Lv.8+ -> 4 active skills (earned late-run full build!)
  */
 export function getUnlockedSkillSlotCount(followerRunLevel: number): number {
-  if (followerRunLevel >= 6) return 4;
-  if (followerRunLevel >= 4) return 3;
-  if (followerRunLevel >= 2) return 2;
+  if (followerRunLevel >= 8) return 4;
+  if (followerRunLevel >= 5) return 3;
+  if (followerRunLevel >= 3) return 2;
   return 1;
 }
 
 export function getRequiredLevelForSkillSlot(slotIdx: number): number {
   if (slotIdx <= 0) return 1;
-  if (slotIdx === 1) return 2;
-  if (slotIdx === 2) return 4;
-  return 6;
+  if (slotIdx === 1) return 3;
+  if (slotIdx === 2) return 5;
+  return 8;
 }
 
 export function getDefaultSkillsForElement(
@@ -524,11 +530,19 @@ export const BRIDGE_DECK_Y_3D = WATER_LEVEL_3D + 0.92;
 export const MOUNTAIN_TUNNEL_TRIGGER_Y = 5.2;
 export const MOUNTAIN_TUNNEL_FLOOR_Y = 4.35;
 
-let activeRogueWildernessSeed: { ox: number; oz: number } | null = null;
+let activeRogueWildernessSeed: { ox: number; oz: number; preferredBiome?: BiomeId } | null = null;
 let rogueWildernessSeedVersion = 0;
 
-export function setRogueWildernessSeed3D(seed: { ox: number; oz: number } | null): void {
+export function setRogueWildernessSeed3D(
+  seed: { ox: number; oz: number; preferredBiome?: BiomeId } | null,
+): void {
   activeRogueWildernessSeed = seed;
+  if (seed) {
+    const world = generateRogueWorldMap(seed.ox, seed.oz, seed.preferredBiome ?? null);
+    setActiveRogueWorldMap3D(world);
+  } else {
+    setActiveRogueWorldMap3D(null);
+  }
   rogueWildernessSeedVersion += 1;
   clearTerrainHeightCache3D();
 }
@@ -546,16 +560,17 @@ export function getRawNaturalTerrainHeight3D(wx: number, wz: number): number {
   const geoElev = sampleGeoTerrainHeight3D(wx, wz);
   if (geoElev !== null) return geoElev;
 
-  const ox = activeRogueWildernessSeed?.ox ?? 0;
-  const oz = activeRogueWildernessSeed?.oz ?? 0;
-  const nwx = wx + ox;
-  const nwz = wz + oz;
+  // Physically simulated Random Adventure Mode world (Tectonic Oceans + Mountain Ranges + Priority-Flood Lakes + D8 Rivers!)
+  const rogueWorld = getActiveRogueWorldMap3D();
+  if (rogueWorld) {
+    return sampleRogueHeight3D(rogueWorld, wx, wz);
+  }
 
-  // Gentle, broad continental landforms (smoother transitions so hills roll naturally!)
-  const qx = fbm2D(nwx * 0.0075 + 3.1, nwz * 0.0075 - 2.4, 3) * 28.0;
-  const qz = fbm2D(nwx * 0.0075 - 7.8, nwz * 0.0075 + 5.2, 3) * 28.0;
-  const sx = nwx + qx;
-  const sz = nwz + qz;
+  // Gentle, broad continental landforms for legacy non-geo fallback
+  const qx = fbm2D(wx * 0.0075 + 3.1, wz * 0.0075 - 2.4, 3) * 28.0;
+  const qz = fbm2D(wx * 0.0075 - 7.8, wz * 0.0075 + 5.2, 3) * 28.0;
+  const sx = wx + qx;
+  const sz = wz + qz;
 
   const cont = fbm2D(sx * 0.009 + 12.4, sz * 0.009 - 8.7, 4) * 2.0;
   const hills = fbm2D(sx * 0.018 - 4.3, sz * 0.018 + 19.1, 3) * 1.35;
@@ -1153,25 +1168,25 @@ export const DIFFICULTIES: DifficultyMeta[] = [
     rewardMult: 1.0,
     enemyHpMult: 1.0,
     enemyDmgMult: 1.0,
-    desc: '标准讨伐节奏 · 2分钟起迎战守护者',
+    desc: '标准战术挑战 · 需走位躲弹幕与合理构筑，90秒起迎战守护者',
     badgeText: '金币经验 ×1',
   },
   {
     id: 'hard',
     label: '困难',
     rewardMult: 1.75,
-    enemyHpMult: 1.85,
-    enemyDmgMult: 1.45,
-    desc: '敌人血量 +85% · 精英与弹幕更密集',
+    enemyHpMult: 1.65,
+    enemyDmgMult: 1.5,
+    desc: '敌群血量 +65% / 攻击 +50% · 精英远程弹幕更密集',
     badgeText: '金币经验 ×1.75',
   },
   {
     id: 'nightmare',
     label: '噩梦',
     rewardMult: 2.5,
-    enemyHpMult: 3.0,
-    enemyDmgMult: 1.95,
-    desc: '敌人血量 +200% · 极限高压试炼',
+    enemyHpMult: 2.65,
+    enemyDmgMult: 2.15,
+    desc: '敌群血量 +165% / 攻击 +115% · 炼狱高压极限试炼',
     badgeText: '金币经验 ×2.5',
   },
 ];

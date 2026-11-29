@@ -34,6 +34,12 @@ import { drawWorldMapAnomaliesGeo } from '../utils/worldMapAnomalies';
 import { HIGHWAY_ROAD_WIDTH_3D, getCompiledInterCityNetwork } from '../utils/interCityHighwayGraph';
 import { SHANGHAI_DISTRICT_LABELS } from '../data/shanghaiMasterplan';
 import { BIOME_PALETTES, type BiomeId } from '../data/worldTextures3D';
+import {
+  PHYSICAL_BIOME_LABELS_ZH,
+  getActiveRogueWorldMap3D,
+  sampleRogueGeography3D,
+  type RoguePhysicalBiomeId,
+} from '../world3d/rogueWorldGen3D';
 import { useDevGrants, useDevMode } from '../utils/devMode';
 import { sound } from '../utils/sound';
 import { PixelItemImg } from './PixelSprite';
@@ -189,6 +195,31 @@ function getCachedMapIcon(url: string, onLoad?: () => void): HTMLImageElement | 
 }
 
 export function generateRegionalPois(): WorldPoi[] {
+  const rogueWorld = getActiveRogueWorldMap3D();
+  if (rogueWorld) {
+    return rogueWorld.landmarks.map((lm) => ({
+      id: lm.id,
+      x: lm.x,
+      z: lm.z,
+      type:
+        lm.kind === 'peak'
+          ? 'boulder'
+          : lm.kind === 'volcano'
+            ? 'altar'
+            : lm.kind === 'estuary' || lm.kind === 'lake'
+              ? 'lake'
+              : 'shrine',
+      label: lm.label,
+      color:
+        lm.kind === 'peak'
+          ? '#adb5bd'
+          : lm.kind === 'volcano'
+            ? '#e8590c'
+            : lm.kind === 'estuary'
+              ? '#22b8cf'
+              : '#339af0',
+    }));
+  }
   const townPois: WorldPoi[] = isRogueWildernessMode3D()
     ? []
     : WORLD_TOWNS_3D.map((t) => ({
@@ -982,8 +1013,58 @@ function paintRoadsAndTownsOnMap(
     return;
   }
 
-  // Pure random wilderness roguelike maps have ZERO real-world cities, highways or railways!
+  // Pure random wilderness roguelike maps have ZERO real-world cities, highways or railways,
+  // but render the continuous smoothed hydrological river network crisply across ALL zoom levels!
   if (isRogueWildernessMode3D()) {
+    const rogueWorld = getActiveRogueWorldMap3D();
+    if (rogueWorld && rogueWorld.riverSegments.length > 0) {
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const cw = ctx.canvas.width;
+      const ch = ctx.canvas.height;
+      // Pass 1: subtle deeper river bank border
+      ctx.strokeStyle = '#1864ab';
+      for (let i = 0; i < rogueWorld.riverSegments.length; i++) {
+        const seg = rogueWorld.riverSegments[i];
+        const a = toScreen(seg.x1, seg.z1);
+        const b = toScreen(seg.x2, seg.z2);
+        if (
+          (a.sx < -40 && b.sx < -40) ||
+          (a.sx > cw + 40 && b.sx > cw + 40) ||
+          (a.sy < -40 && b.sy < -40) ||
+          (a.sy > ch + 40 && b.sy > ch + 40)
+        ) {
+          continue;
+        }
+        const wPx = Math.max(1.4, (seg.halfWidth1 + seg.halfWidth2) * invScale);
+        ctx.lineWidth = wPx + 1.1;
+        ctx.beginPath();
+        ctx.moveTo(a.sx, a.sy);
+        ctx.lineTo(b.sx, b.sy);
+        ctx.stroke();
+      }
+      // Pass 2: vibrant azure river water core
+      ctx.strokeStyle = '#339af0';
+      for (let i = 0; i < rogueWorld.riverSegments.length; i++) {
+        const seg = rogueWorld.riverSegments[i];
+        const a = toScreen(seg.x1, seg.z1);
+        const b = toScreen(seg.x2, seg.z2);
+        if (
+          (a.sx < -40 && b.sx < -40) ||
+          (a.sx > cw + 40 && b.sx > cw + 40) ||
+          (a.sy < -40 && b.sy < -40) ||
+          (a.sy > ch + 40 && b.sy > ch + 40)
+        ) {
+          continue;
+        }
+        const wPx = Math.max(1.0, (seg.halfWidth1 + seg.halfWidth2) * invScale);
+        ctx.lineWidth = wPx;
+        ctx.beginPath();
+        ctx.moveTo(a.sx, a.sy);
+        ctx.lineTo(b.sx, b.sy);
+        ctx.stroke();
+      }
+    }
     ctx.restore();
     return;
   }
@@ -1527,7 +1608,88 @@ function paintTopographicMap(
     return;
   }
 
+  const rogueWorld = getActiveRogueWorldMap3D();
   const pixels32 = surface?.pixels32 ?? null;
+  if (rogueWorld) {
+    const classifyRogueMapColor = (
+      pb: RoguePhysicalBiomeId,
+      elev: number,
+      hillShade: number,
+      dither: boolean,
+    ): string => {
+      const lit = hillShade > 0.32;
+      const shaded = hillShade < -0.32;
+      switch (pb) {
+        case 'deep_ocean':
+          if (elev < -8.5) return dither ? '#0b325c' : '#0d3866';
+          return dither ? '#104278' : '#134c8a';
+        case 'shallow_ocean':
+          if (elev > -0.75) return dither ? '#4dabf7' : '#66b9fa';
+          return dither ? '#1f74b8' : '#2684cc';
+        case 'river':
+          return dither ? '#2f95e0' : '#4dabf7';
+        case 'inland_lake':
+          return dither ? '#1c7ed6' : '#339af0';
+        case 'beach':
+          return dither ? '#ecdba7' : '#e2cc8c';
+        case 'polar_ice':
+          return shaded ? '#bdd8eb' : dither ? '#eef7fc' : '#e2f1fa';
+        case 'alpine_snow':
+          return shaded ? '#b2d1e8' : lit ? '#ffffff' : dither ? '#eff8ff' : '#dfeffa';
+        case 'tundra':
+          return shaded ? '#728c80' : lit ? '#a3bab0' : dither ? '#8da69a' : '#809b8e';
+        case 'alpine_rock':
+          return shaded ? '#59616d' : lit ? '#9da5b0' : dither ? '#7d8591' : '#707885';
+        case 'taiga':
+          return shaded ? '#1e4a38' : lit ? '#3a7a5c' : dither ? '#2d634a' : '#265740';
+        case 'temperate_forest':
+          return shaded ? '#2d7a42' : lit ? '#52b868' : dither ? '#3ea155' : '#36914c';
+        case 'temperate_grassland':
+          return shaded ? '#6ba132' : lit ? '#9cd654' : dither ? '#82bf3e' : '#77b336';
+        case 'tropical_rainforest':
+          return shaded ? '#14592e' : lit ? '#2b8f4d' : dither ? '#1d733b' : '#186634';
+        case 'savanna':
+          return shaded ? '#9e8d3b' : lit ? '#d6c465' : dither ? '#c2b051' : '#b5a346';
+        case 'desert':
+          return shaded ? '#c28c40' : lit ? '#f2cf88' : dither ? '#e6bc70' : '#dbb060';
+        case 'cold_desert':
+          return shaded ? '#99865e' : lit ? '#d6c49a' : dither ? '#c4b084' : '#b8a478';
+        case 'volcanic_caldera':
+          return elev > 14 && dither ? '#e8590c' : shaded ? '#2d2229' : '#4a3843';
+      }
+    };
+
+    for (let cy = 0; cy < rows; cy++) {
+      const py = cy * stepPx;
+      const wz = centerZ + (py - halfH) * unitsPerPx;
+      const outRow = cy * cols;
+      for (let cx = 0; cx < cols; cx++) {
+        const px = cx * stepPx;
+        const wx = centerX + (px - halfW) * unitsPerPx;
+        const dither = ((cx + cy) & 1) === 0;
+        const sample = sampleRogueGeography3D(rogueWorld, wx, wz);
+        const ex = getTerrainHeight3D(wx + sampleStep, wz);
+        const ez = getTerrainHeight3D(wx, wz + sampleStep);
+        const hillShade = ((sample.elev - ex) + (sample.elev - ez)) / Math.max(1.5, sampleStep * 0.22);
+        const col = classifyRogueMapColor(sample.physicalBiome, sample.elev, hillShade, dither);
+        if (pixels32) {
+          pixels32[outRow + cx] = hexToAbgr32(col);
+        } else {
+          ctx.fillStyle = col;
+          ctx.fillRect(px, py, stepPx, stepPx);
+        }
+      }
+    }
+    if (surface) {
+      surface.ctx.putImageData(surface.imgData, 0, 0);
+      const prevSmooth = ctx.imageSmoothingEnabled;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(surface.canvas, 0, 0, cols * stepPx, rows * stepPx);
+      ctx.imageSmoothingEnabled = prevSmooth;
+    }
+    return;
+  }
+
   for (let cy = 0; cy < rows; cy++) {
     const py = cy * stepPx;
     const wz = centerZ + (py - halfH) * unitsPerPx;
@@ -1586,7 +1748,8 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
   onToggleExpand,
 }) => {
   const miniCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const pois = useMemo(() => generateRegionalPois(), []);
+  const rogueVer = getRogueWildernessSeedVersion3D();
+  const pois = useMemo(() => generateRegionalPois(), [rogueVer]);
   const [demTick, setDemTick] = useState(0);
 
   useEffect(() => {
@@ -1601,7 +1764,7 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
     const W = canvas.width;
     const H = canvas.height;
     const geoOrigin = getActiveGeoTerrainOrigin();
-    const span = geoOrigin ? 260 : 84;
+    const span = geoOrigin ? 260 : isRogueWildernessMode3D() ? 240 : 84;
 
     const toScreen = (wx: number, wz: number) => ({
       sx: ((wx - snapshot.px) / span + 0.5) * W,
@@ -1757,7 +1920,8 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [canvasSize, setCanvasSize] = useState({ w: 480, h: 430 });
-  const pois = useMemo(() => generateRegionalPois(), []);
+  const rogueVer = getRogueWildernessSeedVersion3D();
+  const pois = useMemo(() => generateRegionalPois(), [rogueVer]);
   const [pins, setPinsState] = useState<MapPin[]>(() => sessionPersistedMapPins);
   const setPins: React.Dispatch<React.SetStateAction<MapPin[]>> = (updater) => {
     setPinsState((prev) => {
@@ -1787,9 +1951,10 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
   }, [drawerOpen]);
   const [showLiveStreetTiles, setShowLiveStreetTiles] = useState(false);
   const geoOrigin = getActiveGeoTerrainOrigin();
+  const isRogueMap = !geoOrigin && isRogueWildernessMode3D();
   const metersPerWorldUnit = geoOrigin ? 1000 / GEO_UNITS_PER_KM : 1;
-  const minZoom = geoOrigin ? 0.000072 : 0.00036;
-  const [zoom, setZoom] = useState(geoOrigin ? 0.05 : 1.0);
+  const minZoom = geoOrigin ? 0.000072 : isRogueMap ? 0.014 : 0.00036;
+  const [zoom, setZoom] = useState(geoOrigin ? 0.05 : isRogueMap ? 0.14 : 1.0);
   const [pan, setPan] = useState({ x: 0, z: 0 });
   const [isInteracting, setIsInteracting] = useState(false);
   const [, setIconTick] = useState(0);
@@ -2465,7 +2630,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
               const pts = Array.from(pointersRef.current.values());
               const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
               const ratio = dist / Math.max(12, pinchRef.current.dist);
-              const nextZoom = Math.max(0.00036, Math.min(20, Number((pinchRef.current.zoom * ratio).toFixed(6))));
+              const nextZoom = Math.max(minZoom, Math.min(20, Number((pinchRef.current.zoom * ratio).toFixed(6))));
               const minDim = Math.max(1, Math.min(rect.width, rect.height));
               const unitsPerPxNew = (150 / nextZoom) / minDim;
               const midSx = (pts[0].x + pts[1].x) / 2 - rect.left;
@@ -2548,13 +2713,21 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
         <div className="lcd-map-float-tl">
           <PixelItemImg src="/sprites/items/poke-radar.png" size={14} />
           <strong>
-            {isRogueWildernessMode3D()
-              ? `随机秘境 · ${regionName}`
-              : getActiveGeoTerrainOrigin()?.startCityName ??
+            {(() => {
+              const rw = getActiveRogueWorldMap3D();
+              if (rw) {
+                const rg = sampleRogueGeography3D(rw, snapshot.px, snapshot.pz);
+                return `随机世界 · ${PHYSICAL_BIOME_LABELS_ZH[rg.physicalBiome]}`;
+              }
+              if (isRogueWildernessMode3D()) return `随机秘境 · ${regionName}`;
+              return (
+                getActiveGeoTerrainOrigin()?.startCityName ??
                 WORLD_TOWNS_3D.find(
                   (t) => Math.hypot(snapshot.px - t.x, snapshot.pz - t.z) < t.plazaRadius + 10,
                 )?.name ??
-                regionName}
+                regionName
+              );
+            })()}
           </strong>
           {(() => {
             const g = worldToGeo(snapshot.px, snapshot.pz);

@@ -6,6 +6,22 @@ import {
 } from '../geoTerrain3D';
 import { BIOME_PALETTES, type BiomeId, type BiomeTextureSet } from './biomePalettesAndWater';
 import { nearestUrbanRegions, type UrbanRegion } from '../../world3d/urbanGround3D';
+import {
+  getActiveRogueWorldMap3D,
+  getRogueClimateTexture3D,
+  getRogueClimateUvBounds3D,
+  sampleRogueGeography3D,
+} from '../../world3d/rogueWorldGen3D';
+
+let fallbackRogueClimateTex: THREE.DataTexture | null = null;
+function getFallbackRogueClimateTex(): THREE.DataTexture {
+  if (!fallbackRogueClimateTex) {
+    const data = new Uint8Array([128, 128, 0, 128]);
+    fallbackRogueClimateTex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+    fallbackRogueClimateTex.needsUpdate = true;
+  }
+  return fallbackRogueClimateTex;
+}
 
 export const BIOME_ORDER_LIST: BiomeId[] = [
   'verdant_forest',
@@ -62,6 +78,19 @@ export function syncTerrainGeoUniforms3D(
       isRealEarthMode && Boolean(origin) ? 1.0 : 0.0,
       liveSnowWeatherWeight,
     );
+  }
+  const rogueWorld = !origin ? getActiveRogueWorldMap3D() : null;
+  if (terrainMat.uniforms.uRogueClimateActive) {
+    terrainMat.uniforms.uRogueClimateActive.value = rogueWorld ? 1.0 : 0.0;
+  }
+  if (rogueWorld) {
+    if (terrainMat.uniforms.uRogueClimateTex) {
+      terrainMat.uniforms.uRogueClimateTex.value = getRogueClimateTexture3D(rogueWorld);
+    }
+    if (terrainMat.uniforms.uRogueClimateBounds?.value instanceof THREE.Vector4) {
+      const [bx, bz, invX, invZ] = getRogueClimateUvBounds3D(rogueWorld);
+      terrainMat.uniforms.uRogueClimateBounds.value.set(bx, bz, invX, invZ);
+    }
   }
   if (weatherSurface && terrainMat.uniforms.uWeatherGround?.value instanceof THREE.Vector4) {
     const cur = terrainMat.uniforms.uWeatherGround.value;
@@ -190,7 +219,13 @@ export function getSeamlessBiomeAt3D(
     }
   }
 
-  // 2. FANTASY SECRET REALM FALLBACK (`vampire_rogue` mode only!)
+  // 2. PHYSICALLY SIMULATED RANDOM ADVENTURE WORLD (`vampire_rogue` Whittaker climate!)
+  const rogueWorld = getActiveRogueWorldMap3D();
+  if (rogueWorld) {
+    return sampleRogueGeography3D(rogueWorld, wx, wz).gameBiome;
+  }
+
+  // 3. Legacy fallback if neither Real-Earth nor Rogue World is active
   const dist = Math.hypot(wx, wz);
   const spawnBlend = Math.max(0, Math.min(1, (dist - 140) / 150));
   const [baseT, baseM] = biomeClimateTargets(baseBiome);
@@ -223,6 +258,8 @@ export function createSculptedTerrainMaterial(
   const pal = BIOME_PALETTES[biome];
   const [baseT, baseM] = biomeClimateTargets(biome);
   const hasGeo = Boolean(getActiveGeoTerrainOrigin()) && realEarthBiomeModeActive;
+  const initRogueWorld = !hasGeo ? getActiveRogueWorldMap3D() : null;
+  const initRogueBounds = initRogueWorld ? getRogueClimateUvBounds3D(initRogueWorld) : [0, 0, 1 / 8192, 1 / 8192];
   const initFogSrgb = new THREE.Color();
   new THREE.Color(pal.fogHex).getRGB(initFogSrgb, THREE.SRGBColorSpace);
   return new THREE.ShaderMaterial({
@@ -235,6 +272,9 @@ export function createSculptedTerrainMaterial(
       uBaseClimate: { value: new THREE.Vector2(baseT, baseM) },
       uGeoOrigin: { value: buildInitialGeoOriginVec4() },
       uRealEarthParams: { value: new THREE.Vector2(hasGeo ? 1.0 : 0.0, liveSnowWeatherWeight) },
+      uRogueClimateTex: { value: initRogueWorld ? getRogueClimateTexture3D(initRogueWorld) : getFallbackRogueClimateTex() },
+      uRogueClimateBounds: { value: new THREE.Vector4(initRogueBounds[0], initRogueBounds[1], initRogueBounds[2], initRogueBounds[3]) },
+      uRogueClimateActive: { value: initRogueWorld ? 1.0 : 0.0 },
       uWeatherGround: { value: new THREE.Vector4(liveSnowWeatherWeight, 0.0, 1.0, 0.0) },
       uHeatDry: { value: 0.0 },
       uTime: { value: 0.0 },
@@ -267,6 +307,9 @@ export function createSculptedTerrainMaterial(
       uniform vec2 uBaseClimate;
       uniform vec4 uGeoOrigin;
       uniform vec2 uRealEarthParams;
+      uniform sampler2D uRogueClimateTex;
+      uniform vec4 uRogueClimateBounds;
+      uniform float uRogueClimateActive;
       uniform vec4 uWeatherGround;
       uniform float uHeatDry;
       uniform float uTime;
@@ -387,8 +430,38 @@ export function createSculptedTerrainMaterial(
           float wSum = wForest + wDesert + wSnow + wVolcano + wCoast;
           wForest /= wSum; wDesert /= wSum; wSnow /= wSum; wVolcano /= wSum; wCoast /= wSum;
           graniteMountainMask = smoothstep(550.0, 1750.0, realElevM) * (1.0 - wSnow) * (1.0 - wDesert);
+        } else if (uRogueClimateActive > 0.5) {
+          // === PHYSICALLY SIMULATED RANDOM WORLD (Whittaker Climate + Rain-Shadow + Alpine Lapse Rate + Tectonic Volcanoes!) ===
+          vec2 ruv = (vWorldPos.xz - uRogueClimateBounds.xy) * uRogueClimateBounds.zw;
+          vec4 clim = texture2D(uRogueClimateTex, clamp(ruv, 0.002, 0.998));
+          float temp = clim.r;
+          float moist = clim.g;
+          float volc = clim.b;
+          float cont = clim.a * 2.0 - 1.0;
+
+          // Sharpen alpine snowlines & mountain rock belts using exact 3D vertex elevation
+          float polarSnow = 1.0 - smoothstep(0.14, 0.25, temp);
+          float alpineSnow = smoothstep(38.0, 58.0, vWorldPos.y) * (1.0 - smoothstep(0.32, 0.58, temp));
+          wSnow = clamp(max(polarSnow, alpineSnow), 0.0, 1.0);
+
+          // Tectonic subduction volcanic calderas ONLY (never random noise!)
+          wVolcano = smoothstep(0.46, 0.72, volc) * smoothstep(0.8, 3.2, vWorldPos.y) * (1.0 - wSnow * 0.7);
+
+          // Subtropical & leeward rain-shadow deserts + cold Gobi/steppe transitions
+          wDesert = smoothstep(0.38, 0.54, temp) * (1.0 - smoothstep(0.20, 0.34, moist)) * (1.0 - wSnow) * (1.0 - wVolcano);
+          float coldGobi = smoothstep(0.24, 0.42, temp) * (1.0 - smoothstep(0.18, 0.30, moist));
+          float savannaSteppe = smoothstep(0.32, 0.55, temp) * (1.0 - smoothstep(0.30, 0.52, moist));
+          wSteppe = clamp(max(coldGobi, savannaSteppe), 0.0, 1.0) * (1.0 - wDesert) * (1.0 - wSnow) * (1.0 - wVolcano);
+
+          // Authentic sandy ocean beaches & low coastal strips
+          wCoast = (1.0 - smoothstep(0.22, 1.85, vWorldPos.y)) * (1.0 - smoothstep(0.06, 0.25, cont)) * (1.0 - wSnow) * (1.0 - wVolcano) * 0.92;
+
+          wForest = max(0.02, 1.0 - clamp(wSnow + wVolcano + wDesert + wCoast, 0.0, 1.0));
+          float wSum = wForest + wDesert + wSnow + wVolcano + wCoast;
+          wForest /= wSum; wDesert /= wSum; wSnow /= wSum; wVolcano /= wSum; wCoast /= wSum;
+          graniteMountainMask = smoothstep(18.0, 44.0, vWorldPos.y) * (1.0 - wSnow) * (1.0 - wDesert);
         } else {
-          // Fantasy Secret Realm Mode (vampire_rogue only)
+          // Legacy Fantasy Secret Realm Fallback
           float spawnBlend = smoothstep(140.0, 290.0, distSpawn);
           float rawT = clamp(
             0.5 +
@@ -418,21 +491,25 @@ export function createSculptedTerrainMaterial(
           wForest /= wSum; wDesert /= wSum; wSnow /= wSum; wVolcano /= wSum; wCoast /= wSum;
         }
 
-        // Natural elevation-layered forest & meadow palette (Lush lowland emerald -> Deep montane pine -> Alpine granite/meadow!)
+        // Natural elevation- & latitude-layered forest & meadow palette (Tropical rainforest -> Lush lowland -> Boreal/Montane pine -> Alpine tundra!)
         vec3 lowlandMeadow = vec3(0.40, 0.77, 0.34) * texLuma * mix(0.92, 1.12, meadowPatch);
-        vec3 montanePine   = vec3(0.28, 0.62, 0.29) * texLuma * mix(0.93, 1.08, meadowPatch);
-        vec3 alpineTundra  = vec3(0.56, 0.63, 0.44) * texLuma;
-        vec3 steppeGrass   = vec3(0.68, 0.73, 0.40) * texLuma * mix(0.94, 1.08, meadowPatch);
-        float montaneBlend = smoothstep(160.0, 950.0, realElevM);
-        float alpineBlend  = smoothstep(1650.0, 2650.0, realElevM);
+        vec3 montanePine   = vec3(0.24, 0.56, 0.28) * texLuma * mix(0.93, 1.08, meadowPatch);
+        vec3 alpineTundra  = vec3(0.56, 0.62, 0.46) * texLuma;
+        vec3 steppeGrass   = vec3(0.70, 0.74, 0.40) * texLuma * mix(0.94, 1.08, meadowPatch);
+        float montaneBlend = uRogueClimateActive > 0.5
+          ? max(smoothstep(14.0, 32.0, vWorldPos.y), 1.0 - smoothstep(0.30, 0.48, texture2D(uRogueClimateTex, clamp((vWorldPos.xz - uRogueClimateBounds.xy) * uRogueClimateBounds.zw, 0.002, 0.998)).r))
+          : smoothstep(160.0, 950.0, realElevM);
+        float alpineBlend  = uRogueClimateActive > 0.5
+          ? smoothstep(30.0, 48.0, vWorldPos.y)
+          : smoothstep(1650.0, 2650.0, realElevM);
         vec3 naturalGreen  = mix(lowlandMeadow, montanePine, montaneBlend);
         naturalGreen       = mix(naturalGreen, alpineTundra, alpineBlend);
-        vec3 forestGround  = mix(naturalGreen, steppeGrass, wSteppe * 0.75);
+        vec3 forestGround  = mix(naturalGreen, steppeGrass, wSteppe * 0.78);
 
         vec3 desertGround = vec3(0.90, 0.77, 0.46) * texLuma * mix(0.94, 1.08, meadowPatch);
         vec3 snowGround   = vec3(0.93, 0.97, 1.00) * mix(0.92, 1.06, texLuma);
         vec3 coastGround  = vec3(0.89, 0.83, 0.57) * texLuma;
-        // Glowing molten magma veins ONLY inside real active volcanic craters (or rogue mode)!
+        // Glowing molten magma veins ONLY inside real active volcanic craters (or tectonic rogue volcanoes)!
         float lavaNoise = sin(vWorldPos.x * 0.45 + sin(vWorldPos.z * 0.38) * 1.4) * cos(vWorldPos.z * 0.42);
         float lavaCrack = smoothstep(0.76, 0.94, abs(lavaNoise));
         vec3 volcanoGround = mix(vec3(0.20, 0.17, 0.21) * texLuma, vec3(1.0, 0.36, 0.08), lavaCrack * 0.92);
@@ -444,7 +521,7 @@ export function createSculptedTerrainMaterial(
           volcanoGround * wVolcano +
           coastGround * wCoast;
 
-        if (uRealEarthParams.x < 0.5) {
+        if (uRealEarthParams.x < 0.5 && uRogueClimateActive < 0.5) {
           grassCol = mix(baseTexCol * mix(0.92, 1.12, meadowPatch), grassCol, smoothstep(90.0, 180.0, distSpawn));
         }
 
@@ -467,18 +544,18 @@ export function createSculptedTerrainMaterial(
           vec3(0.62, 0.74, 0.88) * cliffLuma * wSnow +
           mix(vec3(0.22, 0.18, 0.23) * cliffLuma, vec3(1.0, 0.34, 0.06), lavaCrack * 0.75) * wVolcano +
           vec3(0.74, 0.66, 0.48) * cliffLuma * wCoast;
-        vec3 cliffCol = uRealEarthParams.x > 0.5 ? biomeCliff : mix(rawCliff, biomeCliff, smoothstep(18.0, 44.0, distSpawn));
+        vec3 cliffCol = (uRealEarthParams.x > 0.5 || uRogueClimateActive > 0.5) ? biomeCliff : mix(rawCliff, biomeCliff, smoothstep(18.0, 44.0, distSpawn));
 
         // Emphasize horizontal terrace strata bands (2.1m per stacked cliff tier)
         float strataBand = fract((vWorldPos.y - 1.8) / 2.1);
         float strataShadow = mix(0.84, 1.10, smoothstep(0.08, 0.78, strataBand));
         cliffCol *= strataShadow;
 
-        // Subtle organic sandy footpath following low meadows
+        // Subtle organic sandy footpath following low meadows (disabled in untamed Rogue wilderness)
         float trailX = sin(vWorldPos.z * 0.042) * 8.5;
         float trailZ = cos(vWorldPos.x * 0.042) * 8.5;
         float dTrail = min(abs(vWorldPos.x - trailX), abs(vWorldPos.z - trailZ));
-        float roadMask = (1.0 - smoothstep(1.5, 2.7, dTrail)) * smoothstep(2.0, 0.2, abs(vWorldPos.y));
+        float roadMask = (1.0 - smoothstep(1.5, 2.7, dTrail)) * smoothstep(2.0, 0.2, abs(vWorldPos.y)) * (1.0 - uRogueClimateActive);
         vec3 flatCol = mix(grassCol, roadCol, roadMask * 0.82);
 
         // Built-up areas use fine pixel concrete and gradually return to the

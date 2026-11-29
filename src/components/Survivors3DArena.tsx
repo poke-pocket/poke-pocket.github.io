@@ -648,7 +648,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     hp: 120,
     maxHp: 120,
     xp: 0,
-    xpNeed: 18,
+    xpNeed: 36,
     runLevel: 1,
     kills: 0,
     coins: 0,
@@ -1247,7 +1247,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     coins: number;
     totalDamage: number;
     elapsed: number;
-    lastSeamlessBiome?: BiomeId;
+    lastSeamlessBiome?: string;
     speedMult: number;
     pickupRadius: number;
     cdMult: number;
@@ -2042,6 +2042,15 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const horizonBackdrop = createHorizonBackdropMesh(selectedBiome);
     scene.add(horizonBackdrop);
 
+    // Ensure Hub / non-playing scenes ALWAYS restore Real-Earth origin BEFORE terrain material & heightfield initialize!
+    if (phase !== 'playing') {
+      setRogueWildernessSeed3D(null);
+      if (getActiveGeoTerrainOrigin() === null) {
+        setActiveGeoTerrainOrigin(DEFAULT_GEO_ORIGIN);
+      }
+    }
+    clearTerrainHeightCache3D();
+
     // 1. 3-RING NESTED CLIPMAP TERRAIN LOD (Fine 544u + Mid 4,400u/44km + Far 18,000u/180km = grand 1:10 horizons at 60fps!)
     const TERRAIN_SIZE = 544;
     const TERRAIN_SEGS = prefsRef.current.graphicsQuality === 'low' ? 84 : 112;
@@ -2127,13 +2136,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     scene.add(floraGroup);
 
     // 2B. Real-Earth Metropolis at Active GPS City Origin (0, 0) — OR Pure Random Wilderness in Roguelike Adventure Mode!
-    if (phase !== 'playing') {
-      setRogueWildernessSeed3D(null);
-      if (getActiveGeoTerrainOrigin() === null) {
-        setActiveGeoTerrainOrigin(DEFAULT_GEO_ORIGIN);
-      }
-    }
-    clearTerrainHeightCache3D();
     const townsGroup = new THREE.Group();
     scene.add(townsGroup);
     const activeGeoNow = getActiveGeoTerrainOrigin();
@@ -2474,9 +2476,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     banishedIdsRef.current.clear();
 
     const stats = computeBattleStats(pet);
-    const petEnhMult = 1 + (pet.enhanceLevel ?? 0) * 0.08;
-    const maxHp = Math.max(130, Math.round(stats.maxHp * 1.6 * petEnhMult + mb.maxHpFlat));
-    const startHp = Math.max(60, Math.round((pet.health / 100) * maxHp));
+    const petEnhMult = 1 + (pet.enhanceLevel ?? 0) * 0.06;
+    const maxHp = Math.max(115, Math.round(stats.maxHp * 1.25 * petEnhMult + mb.maxHpFlat));
+    const startHp = Math.max(55, Math.round((pet.health / 100) * maxHp));
     // Use the currently selected Saved Battle Squad Preset (non-sleeping Pokémon only!)
     const presetIds = activeSquadPreset.petIds;
     const presetAwake = presetIds
@@ -2651,7 +2653,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       maxHp,
       invuln: 0,
       xp: 0,
-      xpNeed: 18,
+      xpNeed: 36,
       runLevel: 1,
       kills: 0,
       coins: 0,
@@ -2671,7 +2673,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       vfxs: [],
       activeCaptures: [],
       actionCds: { ball: 0, heal: 0, boost: 0, salvo: 0 },
-      healCharges: 3 + mb.extraHealCharges + Math.min(3, (save.inventory?.oran_berry ?? 0) + (save.inventory?.sitrus_berry ?? 0)),
+      healCharges: 2 + mb.extraHealCharges + Math.min(2, (save.inventory?.oran_berry ?? 0) + (save.inventory?.sitrus_berry ?? 0)),
       revivesLeft: mb.revives,
       boostTimer: 0,
       timers: { spawn: 0.55, trainer: 20, safeHealCd: 0, hudSync: 0 },
@@ -3208,7 +3210,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           id: 'p_atk',
           passiveId: 'atk',
           title: '力量头带',
-          desc: '全体出战精灵伤害 +20%（可叠加升级）',
+          desc: '全体出战精灵伤害 +12%（可叠加升级）',
           sprite: '/sprites/items/life-orb.png',
           color: '#ff5924',
         },
@@ -3216,7 +3218,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           id: 'p_haste',
           passiveId: 'haste',
           title: '疾风护符',
-          desc: '全体精灵技能冷却 -12%（攻速更快）',
+          desc: '全体精灵技能冷却 -8%（攻速更快）',
           sprite: '/sprites/items/light-ball.png',
           color: '#f59f00',
         },
@@ -3224,7 +3226,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           id: 'p_spd',
           passiveId: 'speed',
           title: '迅捷之靴',
-          desc: '主角移速 +14% · 战利品吸取范围 +30%',
+          desc: '主角移速 +10% · 战利品吸取范围 +22%',
           sprite: '/sprites/items/choice-scarf.png',
           color: '#22b8cf',
         },
@@ -3232,7 +3234,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           id: 'p_vit',
           passiveId: 'vitality',
           title: '元气护甲',
-          desc: '最大 HP +22% 并立刻回复 35% 生命值',
+          desc: '最大 HP +14% 并立刻回复 18% 生命值',
           sprite: '/sprites/items/sitrus-berry.png',
           color: '#51cf66',
         },
@@ -3240,7 +3242,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           id: 'p_greed',
           passiveId: 'greed',
           title: '护符招财',
-          desc: '本局金币收益 +28% · 拾取磁力 +25%',
+          desc: '本局金币收益 +22% · 拾取磁力 +20%',
           sprite: '/sprites/items/amulet-coin.png',
           color: '#fab005',
         },
@@ -3265,9 +3267,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           kind: 'item',
           id: 'it_potion',
           title: '好伤药补给箱',
-          desc: '获得 +2 瓶实战好伤药，并立刻回复 30% HP！',
+          desc: '获得 +1 瓶实战好伤药，并立刻回复 18% HP！',
           sprite: '/sprites/items/super-potion.png',
-          badge: '道具 +2',
+          badge: '道具 +1',
           color: '#20c997',
           itemId: 'super_potion',
         },
@@ -3275,7 +3277,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           kind: 'item',
           id: 'it_candy',
           title: '能量糖果罐',
-          desc: '立刻触发 10 秒全队力量强化（攻击 +55%）并刷新冷却！',
+          desc: '立刻触发 6 秒全队力量强化（攻击 +35%）并刷新冷却！',
           sprite: '/sprites/items/rare-candy.png',
           badge: '强化道具',
           color: '#7950f2',
@@ -3974,7 +3976,11 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
           if (now - lastAltSyncMsRef.current > 220) {
             lastAltSyncMsRef.current = now;
-            const altMeters = activeGeoNow ? worldYToRealMeters3D(sim.py) : sim.py;
+            const altMeters = activeGeoNow
+              ? worldYToRealMeters3D(sim.py)
+              : isPureRogueWilderness
+                ? sim.py * 38
+                : sim.py;
             setPlayerAltitudeM(Math.max(0, Math.round(altMeters)));
           }
 
@@ -4349,8 +4355,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       adventureStyleRef.current = 'vampire_rogue';
       setActiveGeoTerrainOrigin(null);
       setRogueWildernessSeed3D({
-        ox: Math.round((Math.random() - 0.5) * 6000),
-        oz: Math.round((Math.random() - 0.5) * 6000),
+        ox: Math.round((Math.random() - 0.5) * 60000),
+        oz: Math.round((Math.random() - 0.5) * 60000),
+        preferredBiome: pickedRegion.id,
       });
       setActiveWorldRun(null);
       setLiveOverlandCity(null);
@@ -4482,25 +4489,25 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     } else if (choice.kind === 'passive' && choice.passiveId) {
       passiveLevelsRef.current[choice.passiveId] = (passiveLevelsRef.current[choice.passiveId] ?? 0) + 1;
       if (choice.passiveId === 'speed') {
-        sim.speedMult += 0.14;
-        sim.pickupRadius += 1.6;
+        sim.speedMult += 0.10;
+        sim.pickupRadius += 1.1;
       } else if (choice.passiveId === 'vitality') {
-        sim.maxHp = Math.round(sim.maxHp * 1.22);
-        sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.35));
+        sim.maxHp = Math.round(sim.maxHp * 1.14);
+        sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.18));
       } else if (choice.passiveId === 'atk') {
-        sim.atkMult += 0.2;
+        sim.atkMult += 0.12;
       } else if (choice.passiveId === 'haste') {
-        sim.cdMult = Math.max(0.42, sim.cdMult * 0.88);
+        sim.cdMult = Math.max(0.55, sim.cdMult * 0.92);
       } else if (choice.passiveId === 'greed') {
-        sim.greedMult += 0.28;
-        sim.pickupRadius += 1.4;
+        sim.greedMult += 0.22;
+        sim.pickupRadius += 1.0;
       }
     } else if (choice.kind === 'item' && choice.itemId) {
       if (choice.itemId === 'super_potion') {
-        sim.healCharges += 2;
-        sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.3));
+        sim.healCharges += 1;
+        sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.18));
       } else if (choice.itemId === 'rare_candy_boost') {
-        sim.boostTimer = Math.max(sim.boostTimer, 10);
+        sim.boostTimer = Math.max(sim.boostTimer, 6);
         sim.actionCds.boost = 0;
       } else if (choice.itemId === 'salvo_charge') {
         sim.actionCds.salvo = 0;
@@ -4588,17 +4595,17 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     }
     sound.play('coin');
     if (kind === 'potion') {
-      sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.65));
+      sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.45));
     } else if (kind === 'summon') {
       // Strictly upgrade existing squad Pokémon instead of summoning new ones!
       sim.followers.forEach((f) => (f.level += 1));
       syncFollowersView();
     } else if (kind === 'tome') {
-      sim.atkMult += 0.25;
-      sim.cdMult = Math.max(0.45, sim.cdMult * 0.9);
+      sim.atkMult += 0.14;
+      sim.cdMult = Math.max(0.55, sim.cdMult * 0.93);
     } else if (kind === 'berry') {
-      sim.maxHp = Math.round(sim.maxHp * 1.25);
-      sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.35));
+      sim.maxHp = Math.round(sim.maxHp * 1.15);
+      sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.2));
     }
     setHud((prev) => ({ ...prev, hp: Math.ceil(sim.hp), maxHp: sim.maxHp, coins: sim.coins }));
   };

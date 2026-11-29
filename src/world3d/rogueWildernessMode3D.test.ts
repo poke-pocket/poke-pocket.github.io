@@ -6,14 +6,26 @@ import {
   setActiveGeoTerrainOrigin,
 } from '../data/geoTerrain3D';
 import {
+  SURVIVOR_SKILLS,
+  WATER_LEVEL_3D,
   getTerrainHeight3D,
+  getUnlockedSkillSlotCount,
   isNearAnyRoadOrRailForFlora3D,
   isRogueWildernessMode3D,
   registerActiveTownRoadLayouts3D,
   setRogueWildernessSeed3D,
 } from '../data/survivorsTactics';
+import {
+  generateRogueWorldMap,
+  getActiveRogueWorldMap3D,
+  sampleRogueGeography3D,
+  sampleRogueHeight3D,
+} from './rogueWorldGen3D';
+import { getXpForNextLevel } from '../data/catalog';
+import { computeBattleStats, generateWildOpponent } from '../data/battleMoves';
+import type { PetRecord } from '../types/pet';
 
-describe('Random Adventure Mode pure wilderness isolation', () => {
+describe('Random Adventure Mode physical geography & combat balance', () => {
   afterEach(() => {
     setRogueWildernessSeed3D(null);
     setActiveGeoTerrainOrigin(DEFAULT_GEO_ORIGIN);
@@ -28,16 +40,127 @@ describe('Random Adventure Mode pure wilderness isolation', () => {
   it('disables Shanghai roads/plateaus and produces distinct terrain per random seed', () => {
     setActiveGeoTerrainOrigin(null);
     registerActiveTownRoadLayouts3D([]);
-    setRogueWildernessSeed3D({ ox: 1200, oz: -840 });
+    setRogueWildernessSeed3D({ ox: 1200, oz: -840, preferredBiome: 'verdant_forest' });
 
     expect(isRogueWildernessMode3D()).toBe(true);
-    // Point directly on old Shanghai South Gate expressway must NOT be flagged as a paved road
+    expect(getActiveRogueWorldMap3D()).not.toBeNull();
     expect(isNearAnyRoadOrRailForFlora3D(0, -20)).toBe(false);
 
-    const hSeedA = getTerrainHeight3D(64, -140);
-    setRogueWildernessSeed3D({ ox: -2450, oz: 1710 });
-    const hSeedB = getTerrainHeight3D(64, -140);
+    // Spawn at (0, 0) must be comfortable dry land!
+    expect(getTerrainHeight3D(0, 0)).toBeGreaterThan(WATER_LEVEL_3D + 0.3);
+
+    const hSeedA = getTerrainHeight3D(180, -240);
+    setRogueWildernessSeed3D({ ox: -2450, oz: 1710, preferredBiome: 'rocky_desert' });
+    const hSeedB = getTerrainHeight3D(180, -240);
 
     expect(hSeedA).not.toBe(hSeedB);
+  });
+
+  it('generates genuine oceans, meandering hydrological rivers, towering mountain ranges, and latitude/altitude climate biomes', () => {
+    const seeds: [number, number][] = [
+      [1042, -731],
+      [-5120, 3890],
+      [9210, 4412],
+    ];
+
+    for (const [ox, oz] of seeds) {
+      const world = generateRogueWorldMap(ox, oz, 'verdant_forest');
+
+      // 1. Real Oceans + Continents (neither all water nor tiny ponds!)
+      expect(world.stats.oceanFraction).toBeGreaterThan(0.22);
+      expect(world.stats.oceanFraction).toBeLessThan(0.78);
+      expect(world.stats.minElevation).toBeLessThan(-6.0);
+
+      // 2. Real Tectonic Mountain Ranges (true alpine elevation, not 6m bumps!)
+      expect(world.stats.maxElevation).toBeGreaterThan(42.0);
+      expect(world.stats.mountainFraction).toBeGreaterThan(0.015);
+
+      // 3. Real Hydrological Rivers flowing downhill to the ocean + carved below water level!
+      expect(world.riverSegments.length).toBeGreaterThan(40);
+      const midSeg = world.riverSegments[Math.floor(world.riverSegments.length / 2)];
+      const midRiverX = (midSeg.x1 + midSeg.x2) * 0.5;
+      const midRiverZ = (midSeg.z1 + midSeg.z2) * 0.5;
+      expect(sampleRogueHeight3D(world, midRiverX, midRiverZ)).toBeLessThan(WATER_LEVEL_3D);
+
+      // 4. Physical Geography Climate Laws:
+      //    (a) North latitude is colder than South latitude across lowland cells!
+      const N = world.gridN;
+      let northTempSum = 0;
+      let northCount = 0;
+      let southTempSum = 0;
+      let southCount = 0;
+      for (let ix = 0; ix < N; ix++) {
+        for (let iz = 12; iz < 48; iz++) {
+          const i = iz * N + ix;
+          if (world.elev[i] > 0 && world.elev[i] < 14) {
+            northTempSum += world.temp[i];
+            northCount++;
+          }
+        }
+        for (let iz = N - 48; iz < N - 12; iz++) {
+          const i = iz * N + ix;
+          if (world.elev[i] > 0 && world.elev[i] < 14) {
+            southTempSum += world.temp[i];
+            southCount++;
+          }
+        }
+      }
+      if (northCount > 10 && southCount > 10) {
+        expect(southTempSum / southCount).toBeGreaterThan(northTempSum / northCount + 0.25);
+      }
+
+      //    (b) Multiple authentic Whittaker physical biomes exist in the same world!
+      const distinctBiomes = Object.keys(world.stats.biomeCounts);
+      expect(distinctBiomes.length).toBeGreaterThanOrEqual(7);
+
+      //    (c) Spawn point (0, 0) is dry land!
+      const spawnSample = sampleRogueGeography3D(world, 0, 0);
+      expect(spawnSample.elev).toBeGreaterThan(WATER_LEVEL_3D + 0.3);
+    }
+  });
+
+  it('rebalances sustain, skill unlock curve, pet XP curve, and wild opponent difficulty', () => {
+    // Heal Bell is no longer a 3.4s immortality spam skill
+    expect(SURVIVOR_SKILLS.heal_bell.baseCd).toBeGreaterThanOrEqual(6.0);
+
+    // Progressive skill unlock spans Lv.1 / 3 / 5 / 8
+    expect(getUnlockedSkillSlotCount(1)).toBe(1);
+    expect(getUnlockedSkillSlotCount(2)).toBe(1);
+    expect(getUnlockedSkillSlotCount(3)).toBe(2);
+    expect(getUnlockedSkillSlotCount(5)).toBe(3);
+    expect(getUnlockedSkillSlotCount(8)).toBe(4);
+
+    // Steeper permanent XP curve so Pokémon don't max out in 1 run
+    expect(getXpForNextLevel(10)).toBeGreaterThan(650);
+    expect(getXpForNextLevel(25)).toBeGreaterThan(2200);
+
+    // Wild & Trainer turn-based opponents pose real challenge vs a Lv.15 starter
+    const samplePet = {
+      id: 'p1',
+      name: '皮卡丘',
+      species: 'pikachu',
+      level: 15,
+      xp: 0,
+      hunger: 80,
+      happiness: 80,
+      energy: 80,
+      cleanliness: 80,
+      health: 100,
+      isSleeping: false,
+      isSick: false,
+      poopCount: 0,
+      adoptedAt: 0,
+      totalPats: 0,
+      totalFeeds: 0,
+      totalPlays: 0,
+      wins: 0,
+      roomTheme: 'pokeball_room',
+      accessory: 'none',
+    } as unknown as PetRecord;
+    const pStats = computeBattleStats(samplePet);
+    const wild = generateWildOpponent(15, false);
+    const trainer = generateWildOpponent(15, true);
+    expect(wild.maxHp).toBeGreaterThanOrEqual(Math.round(pStats.maxHp * 0.85));
+    expect(trainer.maxHp).toBeGreaterThan(pStats.maxHp);
   });
 });

@@ -839,17 +839,17 @@ export function generateWildOpponent(
     ? trainer.roster[Math.floor(Math.random() * trainer.roster.length)]
     : WILD_POOL[Math.floor(Math.random() * WILD_POOL.length)];
   const lvOffset = isTrainer
-    ? Math.floor(Math.random() * 3) // +0..+2
-    : Math.floor(Math.random() * 3) - 1; // -1..+1
-  const level = Math.max(3, Math.min(99, playerLevel + lvOffset));
+    ? 1 + Math.floor(Math.random() * 4) // +1..+4 (tougher Gym/Route trainers!)
+    : Math.floor(Math.random() * 3); // +0..+2 (challenging wild encounters!)
+  const level = Math.max(4, Math.min(99, playerLevel + lvOffset));
   const stage = getGrowthStage(level, species);
-  const stageScale = stage === 'adult' ? 1.2 : stage === 'teen' ? 1.1 : 1.0;
-  const trainerScale = isTrainer ? 1.08 : 0.94;
+  const stageScale = stage === 'adult' ? 1.26 : stage === 'teen' ? 1.14 : 1.0;
+  const trainerScale = isTrainer ? 1.18 : 1.04;
 
-  const maxHp = Math.round((34 + level * 3.6) * stageScale * trainerScale);
-  const atk = Math.round((13 + level * 1.75) * stageScale * trainerScale);
-  const def = Math.round((12 + level * 1.5) * stageScale * trainerScale);
-  const spd = Math.round((11 + level * 1.55) * stageScale * trainerScale);
+  const maxHp = Math.round((40 + level * 4.3) * stageScale * trainerScale);
+  const atk = Math.round((16 + level * 2.15) * stageScale * trainerScale);
+  const def = Math.round((14 + level * 1.8) * stageScale * trainerScale);
+  const spd = Math.round((13 + level * 1.75) * stageScale * trainerScale);
 
   return {
     species,

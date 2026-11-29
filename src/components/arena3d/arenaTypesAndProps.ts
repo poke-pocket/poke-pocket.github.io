@@ -36,16 +36,16 @@ export const MONSTER_QUALITY_META: Record<
   { label: string; color: string; hex: number; hpMult: number; dmgMult: number; scaleMult: number; lootMult: number }
 > = {
   normal: { label: '', color: '#ffffff', hex: 0xffffff, hpMult: 1.0, dmgMult: 1.0, scaleMult: 1.0, lootMult: 1.0 },
-  uncommon: { label: '精良', color: '#51cf66', hex: 0x51cf66, hpMult: 1.55, dmgMult: 1.15, scaleMult: 1.12, lootMult: 1.8 },
-  elite: { label: '稀有', color: '#748ffc', hex: 0x748ffc, hpMult: 2.55, dmgMult: 1.32, scaleMult: 1.24, lootMult: 3.0 },
-  epic: { label: '史诗', color: '#ffd43b', hex: 0xffd43b, hpMult: 4.1, dmgMult: 1.48, scaleMult: 1.38, lootMult: 5.0 },
+  uncommon: { label: '精良', color: '#51cf66', hex: 0x51cf66, hpMult: 1.75, dmgMult: 1.25, scaleMult: 1.12, lootMult: 1.6 },
+  elite: { label: '稀有', color: '#748ffc', hex: 0x748ffc, hpMult: 3.1, dmgMult: 1.5, scaleMult: 1.24, lootMult: 2.5 },
+  epic: { label: '史诗', color: '#ffd43b', hex: 0xffd43b, hpMult: 5.2, dmgMult: 1.85, scaleMult: 1.38, lootMult: 4.0 },
 };
 
 export function rollMonsterQuality(elapsedSec: number): MonsterQuality {
   const r = Math.random();
-  const epicChance = Math.min(0.055, 0.02 + elapsedSec * 0.00018);
-  const eliteChance = Math.min(0.14, 0.075 + elapsedSec * 0.00035);
-  const uncommonChance = 0.17;
+  const epicChance = Math.min(0.08, 0.025 + elapsedSec * 0.00028);
+  const eliteChance = Math.min(0.20, 0.095 + elapsedSec * 0.00052);
+  const uncommonChance = 0.22;
   if (r < epicChance) return 'epic';
   if (r < epicChance + eliteChance) return 'elite';
   if (r < epicChance + eliteChance + uncommonChance) return 'uncommon';
@@ -435,7 +435,7 @@ export interface ArenaSimState3D {
   activeCaptures: ActiveCapture3D[];
   dmgPops: { id: number; wx: number; wy: number; wz: number; text: string; color: string; life: number }[];
   timers: Record<string, number>;
-  lastSeamlessBiome?: BiomeId;
+  lastSeamlessBiome?: string;
   [key: string]: any;
 }
 

@@ -1396,8 +1396,8 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
   if (cb.regenPerSec > 0 && sim.hp > 0 && sim.hp < sim.maxHp) {
     sim.hp = Math.min(sim.maxHp, sim.hp + cb.regenPerSec * dt);
   }
-  if (cb.mistyHealLv > 0 && sim.hp > 0 && sim.hp < sim.maxHp && Math.floor(sim.elapsed / 8) > Math.floor((sim.elapsed - dt) / 8)) {
-    const healAmt = Math.round(sim.maxHp * (cb.mistyHealLv * 0.03 * (cb.mistyHealLv >= 5 ? 2 : 1)));
+  if (cb.mistyHealLv > 0 && sim.hp > 0 && sim.hp < sim.maxHp && Math.floor(sim.elapsed / 12) > Math.floor((sim.elapsed - dt) / 12)) {
+    const healAmt = Math.round(sim.maxHp * (cb.mistyHealLv * 0.018 * (cb.mistyHealLv >= 5 ? 1.5 : 1)));
     sim.hp = Math.min(sim.maxHp, sim.hp + healAmt);
     spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.healCircleDecal, 3.6, 0.5);
   }

@@ -353,7 +353,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           en.x,
           en.z,
           'xp',
-          Math.round((en.isBoss ? 58 : en.isTrainer ? 26 : 6 + Math.floor(sim.elapsed / 25) * 2) * lootMult),
+          Math.round((en.isBoss ? 48 : en.isTrainer ? 20 : 5 + Math.floor(sim.elapsed / 35)) * lootMult),
         );
         if (en.isBoss || en.isTrainer || en.quality !== 'normal' || en.isShiny || Math.random() < 0.36) {
           spawnLoot3D(
@@ -371,7 +371,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         if (en.isTrainer) {
           sound.play('ko');
-          spawnLoot3D(en.x - 0.6, en.z, 'berry', 30);
+          spawnLoot3D(en.x - 0.6, en.z, 'berry', 20);
           // Award corresponding Kanto Gym Badge when defeating a Gym Leader!
           const leaderToBadge: Record<string, GymBadgeId> = {
             '馆主 小刚': 'boulder_badge',
@@ -393,9 +393,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           } else {
             showBanner(`击败敌方训练师「${en.trainerName}」！爆出丰厚金币与树果！`);
           }
-        } else if (en.quality === 'epic' || en.quality === 'elite' || Math.random() < 0.05) {
-          spawnLoot3D(en.x - 0.5, en.z, 'berry', 28);
-        } else if (Math.random() < 0.025) {
+        } else if (en.quality === 'epic' || Math.random() < 0.022) {
+          spawnLoot3D(en.x - 0.5, en.z, 'berry', 18);
+        } else if (Math.random() < 0.02) {
           spawnLoot3D(en.x - 0.5, en.z, 'magnet', 1);
         }
 
@@ -467,8 +467,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const meta = SURVIVOR_SKILLS[skillId];
       const tac = tacticsRef.current;
       const modeMult =
-        (tac.castMode === 'charged' ? 1.42 : salvoBonus && tac.castMode === 'salvo' ? 1.28 : 1.0) *
-        (sim.boostTimer > 0 ? 1.55 : 1.0);
+        (tac.castMode === 'charged' ? 1.32 : salvoBonus && tac.castMode === 'salvo' ? 1.2 : 1.0) *
+        (sim.boostTimer > 0 ? 1.35 : 1.0);
       const syn = getElementalSynergyBonus(SPECIES_CATALOG[f.species].element, metaRef.current);
       const wMod = getWeatherCombatBonus(
         liveWeatherRef.current.kind,
@@ -477,7 +477,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         liveWeatherRef.current.tempC,
       );
       const dmg = Math.round(
-        sim.baseAtk * sim.atkMult * syn.atkMult * wMod.atkMult * meta.powerMult * (0.9 + f.level * 0.25) * modeMult,
+        sim.baseAtk * sim.atkMult * syn.atkMult * wMod.atkMult * meta.powerMult * (0.82 + f.level * 0.14) * modeMult,
       );
       const targets = pickTargetForFollower(
         f,
@@ -495,7 +495,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         if (missingHp <= 0 && nearbyEnemies.length === 0) {
           return;
         }
-        const rawHeal = Math.round(sim.maxHp * (0.08 + f.level * 0.02));
+        const rawHeal = Math.round(sim.maxHp * Math.min(0.07, 0.032 + f.level * 0.006));
         const actualHeal = Math.min(missingHp, rawHeal);
         if (actualHeal > 0) {
           sim.hp = Math.min(sim.maxHp, sim.hp + actualHeal);
@@ -667,7 +667,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           skillId,
         });
         if (sim.hp < sim.maxHp) {
-          sim.hp = Math.min(sim.maxHp, sim.hp + Math.max(2, Math.round(sim.maxHp * 0.025)));
+          sim.hp = Math.min(sim.maxHp, sim.hp + Math.max(1, Math.round(sim.maxHp * 0.008)));
         }
         spawnGlowFlash(f.x, f.y, f.z, meta.hex, 1.7, 0.26);
         sound.play('happy');
@@ -1105,8 +1105,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           return;
         }
         sim.healCharges -= 1;
-        sim.actionCds.heal = 10;
-        const healAmt = Math.round(sim.maxHp * 0.45);
+        sim.actionCds.heal = 14;
+        const healAmt = Math.round(sim.maxHp * 0.35);
         sim.hp = Math.min(sim.maxHp, sim.hp + healAmt);
         sound.play('heal_jingle');
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.healCircleDecal, 5.2, 0.55);
@@ -1130,13 +1130,13 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           sound.play('error');
           return;
         }
-        sim.actionCds.boost = 20;
-        sim.boostTimer = 8.0;
+        sim.actionCds.boost = 26;
+        sim.boostTimer = 6.0;
         sound.play('levelup');
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.electricRingDecal, 5.6, 0.52);
         spawnGlowFlash(sim.px, sim.py, sim.pz, 0xffd43b, 4.6, 0.46);
         spawnPixelParticles(sim.px, sim.py + 0.8, sim.pz, vfxAtlas.starGlint, 12, 5.4, 0.88, 5.0, 6.0);
-        showBanner('力量强化激活！8秒内全队攻击 +55%、技能充能大幅加速！', 2600);
+        showBanner('力量强化激活！6秒内全队攻击 +35%、技能充能加速！', 2600);
         return;
       }
 
@@ -1145,8 +1145,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           sound.play('error');
           return;
         }
-        sim.actionCds.salvo = 14;
-        sim.boostTimer = Math.max(sim.boostTimer, 10.0); // Triggers 10s Mega / Gigantamax Surge!
+        sim.actionCds.salvo = 22;
+        sim.boostTimer = Math.max(sim.boostTimer, 5.0); // Triggers 5s Mega / Gigantamax Surge!
         sound.play('levelup');
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 6.8, 0.56);
         spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.starGlint, 16, 6.4, 0.9, 5.2, 8.0);
@@ -1158,7 +1158,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             f.sprite.scale.set(megaSc, megaSc, 1);
           }
         }
-        showBanner('✨ 超进化 / 极巨齐射爆发！全队进入 10 秒巨化高能形态并释放招牌绝招！', 2800);
+        showBanner('✨ 超进化 / 极巨齐射爆发！全队进入 5 秒高能形态并释放招牌绝招！', 2800);
       }
     };
 

@@ -20,6 +20,11 @@ import {
   type ProjectedBubble2D,
 } from './ArenaTownSocialAndBusOverlay';
 import { MONSTER_QUALITY_META, type FloatingTag2D } from './arenaTypesAndProps';
+import {
+  PHYSICAL_BIOME_LABELS_ZH,
+  getActiveRogueWorldMap3D,
+  sampleRogueGeography3D,
+} from '../../world3d/rogueWorldGen3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const _tmpFogColor = new THREE.Color();
@@ -39,19 +44,43 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
               }
             }
           }
-          if (sim.lastSeamlessBiome !== curBiomeAtPlayer) {
+          const rogueWorldHud = getActiveRogueWorldMap3D();
+          const rogueGeoNow = rogueWorldHud ? sampleRogueGeography3D(rogueWorldHud, sim.px, sim.pz) : null;
+          const biomeKeyNow = rogueGeoNow ? rogueGeoNow.physicalBiome : curBiomeAtPlayer;
+          if (sim.lastSeamlessBiome !== biomeKeyNow) {
             const prevBiome = sim.lastSeamlessBiome;
-            sim.lastSeamlessBiome = curBiomeAtPlayer;
+            sim.lastSeamlessBiome = biomeKeyNow;
             // Suppress rural wilderness biome toasts while walking inside a city!
             if (prevBiome && phase === 'playing' && !activeTownNow && !occludeTown) {
-              const biomeAnnounce: Record<BiomeId, string> = {
-                verdant_forest: '🌲 踏入「青翠森林 · 阳光原野」地带',
-                rocky_desert: '🏜️ 踏入「岩石沙漠 · 金沙峡谷」地带',
-                storm_coast: '🌴 踏入「风暴海岸 · 椰林海湾」地带',
-                sky_glacier: '🏔️ 踏入「天空冰川 · 雪山之巅」地带',
-                cinnabar_isle: '🌋 踏入「红莲火山 · 熔岩裂谷」地带',
-              };
-              showBanner(biomeAnnounce[curBiomeAtPlayer], 2800);
+              if (rogueGeoNow) {
+                const pb = rogueGeoNow.physicalBiome;
+                const icon =
+                  pb === 'deep_ocean' || pb === 'shallow_ocean' || pb === 'beach'
+                    ? '🌊'
+                    : pb === 'river' || pb === 'inland_lake'
+                      ? '💧'
+                      : pb === 'alpine_snow' || pb === 'polar_ice' || pb === 'tundra'
+                        ? '🏔️'
+                        : pb === 'alpine_rock'
+                          ? '⛰️'
+                          : pb === 'desert' || pb === 'cold_desert' || pb === 'savanna'
+                            ? '🏜️'
+                            : pb === 'volcanic_caldera'
+                              ? '🌋'
+                              : pb === 'tropical_rainforest'
+                                ? '🌴'
+                                : '🌲';
+                showBanner(`${icon} 踏入「${PHYSICAL_BIOME_LABELS_ZH[pb]}」地理群系`, 2600);
+              } else {
+                const biomeAnnounce: Record<BiomeId, string> = {
+                  verdant_forest: '🌲 踏入「青翠森林 · 阳光原野」地带',
+                  rocky_desert: '🏜️ 踏入「岩石沙漠 · 金沙峡谷」地带',
+                  storm_coast: '🌴 踏入「风暴海岸 · 椰林海湾」地带',
+                  sky_glacier: '🏔️ 踏入「天空冰川 · 雪山之巅」地带',
+                  cinnabar_isle: '🌋 踏入「红莲火山 · 熔岩裂谷」地带',
+                };
+                showBanner(biomeAnnounce[curBiomeAtPlayer], 2800);
+              }
             }
           }
 
