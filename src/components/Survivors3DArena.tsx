@@ -10,7 +10,7 @@ import { CAM_MODE_LIST, CAM_MODE_SPECS, createCameraRigSmoothState, updatePhysic
 import { advanceGroundJump, cameraRelativeMovement, GAME_JUMP_VELOCITY } from '../utils/cameraRigShared3D';
 import { computeSolarDayNight, type SolarDayNightState } from '../utils/solarDayNight3D';
 import { extractDexIdFromSpriteUrl, getPmd8DirSheet, type Pmd8DirSheet3D } from '../data/pmdSprites3D';
-import { GEO_UNITS_PER_KM, geoToWorld, getActiveGeoTerrainOrigin, getProjectedGeoCities, hasLocalDemCoverage, prefetchGeoDetailAround, setActiveGeoTerrainOrigin, subscribeGeoDemLoaded, worldToGeo, worldYToRealMeters3D } from '../data/geoTerrain3D';
+import { DEFAULT_GEO_ORIGIN, GEO_UNITS_PER_KM, geoToWorld, getActiveGeoTerrainOrigin, getProjectedGeoCities, hasLocalDemCoverage, prefetchGeoDetailAround, setActiveGeoTerrainOrigin, subscribeGeoDemLoaded, worldToGeo, worldYToRealMeters3D } from '../data/geoTerrain3D';
 import { getCompiledInterCityNetwork } from '../utils/interCityHighwayGraph';
 import { clearWorldCheckpoint, loadWorldCheckpoint, saveWorldCheckpoint, setActiveCareSessionFlag, wasActiveCareSessionOpen } from '../utils/worldCheckpoint';
 import { createInterCityHighwayStreamer3D } from '../world3d/interCityHighway3D';
@@ -2127,6 +2127,12 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     scene.add(floraGroup);
 
     // 2B. Real-Earth Metropolis at Active GPS City Origin (0, 0) — OR Pure Random Wilderness in Roguelike Adventure Mode!
+    if (phase !== 'playing') {
+      setRogueWildernessSeed3D(null);
+      if (getActiveGeoTerrainOrigin() === null) {
+        setActiveGeoTerrainOrigin(DEFAULT_GEO_ORIGIN);
+      }
+    }
     clearTerrainHeightCache3D();
     const townsGroup = new THREE.Group();
     scene.add(townsGroup);
@@ -4268,6 +4274,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
   useEffect(() => {
     if (phase !== 'playing') {
       setRogueWildernessSeed3D(null);
+      if (getActiveGeoTerrainOrigin() === null) {
+        setActiveGeoTerrainOrigin(DEFAULT_GEO_ORIGIN);
+      }
       setLiveOverlandCity(null);
       liveOverlandCityRef.current = null;
       overlandCityIdRef.current = null;

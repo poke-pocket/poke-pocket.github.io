@@ -59,7 +59,7 @@ export const DEFAULT_GEO_ORIGIN: GeoTerrainOrigin = {
 };
 
 interface PersistedGeoState {
-  activeOrigin: GeoTerrainOrigin;
+  activeOrigin: GeoTerrainOrigin | null;
   demVersion: number;
   globalCache: Map<string, Float32Array>;
   worldCache: Map<string, Float32Array>;
@@ -86,10 +86,12 @@ const PERSISTED_GEO: PersistedGeoState =
 if (!PERSISTED_GEO.filteredDetailCache) {
   PERSISTED_GEO.filteredDetailCache = new Map<string, Float32Array>();
 }
-PERSISTED_GEO.activeOrigin.unitsPerKm = GEO_UNITS_PER_KM;
+if (PERSISTED_GEO.activeOrigin) {
+  PERSISTED_GEO.activeOrigin.unitsPerKm = GEO_UNITS_PER_KM;
+}
 
-// Real-Earth mode is ALWAYS active (persisted across Vite HMR so the map can NEVER fall back to random procedural noise!)
-let activeOrigin: GeoTerrainOrigin = PERSISTED_GEO.activeOrigin;
+// Active Real-Earth geo origin (`null` ONLY during pure random wilderness roguelike runs!)
+let activeOrigin: GeoTerrainOrigin | null = PERSISTED_GEO.activeOrigin;
 let demVersion = PERSISTED_GEO.demVersion;
 
 const GLOBAL_DEM_CACHE = PERSISTED_GEO.globalCache;
@@ -166,11 +168,11 @@ export function getGeoDemVersion(): number {
   return demVersion;
 }
 
-export function getActiveGeoTerrainOrigin(): GeoTerrainOrigin {
+export function getActiveGeoTerrainOrigin(): GeoTerrainOrigin | null {
   return activeOrigin;
 }
 
-export function worldToGeo(wx: number, wz: number, origin = activeOrigin): { lat: number; lng: number } | null {
+export function worldToGeo(wx: number, wz: number, origin: GeoTerrainOrigin | null = activeOrigin): { lat: number; lng: number } | null {
   if (!origin) return null;
   const kmPerDegLng = Math.max(12, KM_PER_DEG_LAT * Math.cos((origin.originLat * Math.PI) / 180));
   const lat = origin.originLat - wz / (origin.unitsPerKm * KM_PER_DEG_LAT);
@@ -178,7 +180,7 @@ export function worldToGeo(wx: number, wz: number, origin = activeOrigin): { lat
   return { lat, lng };
 }
 
-export function geoToWorld(lat: number, lng: number, origin = activeOrigin): { x: number; z: number } | null {
+export function geoToWorld(lat: number, lng: number, origin: GeoTerrainOrigin | null = activeOrigin): { x: number; z: number } | null {
   if (!origin) return null;
   const kmPerDegLng = Math.max(12, KM_PER_DEG_LAT * Math.cos((origin.originLat * Math.PI) / 180));
   const x = (lng - origin.originLng) * kmPerDegLng * origin.unitsPerKm;
@@ -450,14 +452,16 @@ export function prefetchGeoDetailAround(lat: number, lng: number): void {
 }
 
 export function setActiveGeoTerrainOrigin(origin: GeoTerrainOrigin | null) {
-  activeOrigin = origin ? { ...origin } : { ...DEFAULT_GEO_ORIGIN };
+  activeOrigin = origin ? { ...origin } : null;
   PERSISTED_GEO.activeOrigin = activeOrigin;
-  prefetchRegionTiles(activeOrigin);
+  if (activeOrigin) {
+    prefetchRegionTiles(activeOrigin);
+  }
   notifyDemLoaded();
 }
 
 // Kick off Real-Earth DEM pre-fetch immediately on module load so even an already-open tab has real coastlines instantly!
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && activeOrigin) {
   prefetchRegionTiles(activeOrigin);
 }
 
