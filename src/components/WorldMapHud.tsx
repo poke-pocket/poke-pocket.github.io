@@ -1760,6 +1760,21 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
   const [focusedPoiId, setFocusedPoiId] = useState<string | null>(null);
   const [poiCycleIdx, setPoiCycleIdx] = useState<Record<string, number>>({});
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // ESC closes the floating POI/navigation drawer before dismissing the entire World Map
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        sound.play('cancel');
+        setDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [drawerOpen]);
   const [showLiveStreetTiles, setShowLiveStreetTiles] = useState(false);
   const geoOrigin = getActiveGeoTerrainOrigin();
   const metersPerWorldUnit = geoOrigin ? 1000 / GEO_UNITS_PER_KM : 1;

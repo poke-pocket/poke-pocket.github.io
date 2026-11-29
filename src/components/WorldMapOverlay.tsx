@@ -266,6 +266,25 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
   const [cardOpen, setCardOpen] = useState(true);
   const [gymDetailOpen, setGymDetailOpen] = useState(false);
   const [gymConfirmOpen, setGymConfirmOpen] = useState(false);
+
+  // ESC dismisses nested gym confirm/detail popovers before closing the World Tour modal
+  useEffect(() => {
+    if (!gymConfirmOpen && !gymDetailOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        sound.play('cancel');
+        if (gymConfirmOpen) {
+          setGymConfirmOpen(false);
+        } else {
+          setGymDetailOpen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [gymConfirmOpen, gymDetailOpen]);
   const [selectedHotel, setSelectedHotel] = useState<HotelTierId>('inn');
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);

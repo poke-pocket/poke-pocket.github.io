@@ -478,6 +478,11 @@ export interface ArenaSharedCtx {
   regionMeta: { id: BiomeId; name: string; subtitle: string; wildPool: SpeciesId[]; guardians: SpeciesId[]; bossSpecies: SpeciesId; [k: string]: any };
   nearbyKoTarget: { id: number; name: string; species: SpeciesId; quality: MonsterQuality; isShiny?: boolean; [k: string]: any } | null;
   captureOffer: { species: SpeciesId; name: string; level: number; [k: string]: any } | null;
+  ballPickerOpen: boolean;
+  setBallPickerOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  askQuickNavOpen: boolean;
+  setAskQuickNavOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  mobilePartyOpen: boolean;
   setMobilePartyOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setRerollsLeft: React.Dispatch<React.SetStateAction<number>>;
   setBanishMode: React.Dispatch<React.SetStateAction<boolean>>;

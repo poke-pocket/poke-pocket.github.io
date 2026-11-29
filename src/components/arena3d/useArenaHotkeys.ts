@@ -4,14 +4,21 @@ import { sound } from '../../utils/sound';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function useArenaKeyboardHotkeys(rawCtx: Record<string, any>) {
-  const { CAM_MODE_META, activeBusStopModal, banishMode, banishedIdsRef, buySafeShopItem, camFollowModeRef, camOrbitRef, canvasRef, captureOffer, closeHubModal, closeMapSelect, closeProfileModal, closeResultAndRun, closeShopModal, closeSquadEditor, cycleCameraFollowMode, cycleInteractOptionRef, endedRef, externalPausedRef, handleCaptureBossConfirm, handleChooseUpgrade, handleLaunchRandomRogueRun, handleLaunchRun, hubModal, hud, inRunTownShopOpen, jumpQueuedRef, keysRef, levelChoices, nearbyKoIdRef, onFinish, onOpenPokemonManager, pausedRef, pet, phase, profileOpen, programmaticUnlockRef, rebuildChoicesRef, rerollsLeft, restorePointerLockRef, resultSummary, save, setActiveBusStopModal, setBanishMode, setClosingLevelUp, setInRunTownShopOpen, setLevelChoices, setPhase, setRerollsLeft, setRunNonce, setShopOpen, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, simRef, squadEditorOpen, timeAlmanacOpenRef, toggleWorldMap, triggerBattleActionRef, triggerInteractRef, triggerSafeHeal, tryRestorePointerLock, worldMapOpenRef } = rawCtx as ArenaSharedCtx;
+  const { CAM_MODE_META, activeBusStopModal, askQuickNavOpen, ballPickerOpen, banishMode, banishedIdsRef, buySafeShopItem, camFollowModeRef, camOrbitRef, canvasRef, captureOffer, closeHubModal, closeMapSelect, closeProfileModal, closeResultAndRun, closeShopModal, closeSquadEditor, cycleCameraFollowMode, cycleInteractOptionRef, endedRef, externalPausedRef, handleCaptureBossConfirm, handleChooseUpgrade, handleLaunchRandomRogueRun, handleLaunchRun, hubModal, hud, inRunTownShopOpen, jumpQueuedRef, keysRef, levelChoices, mobilePartyOpen, nearbyKoIdRef, onFinish, onOpenPokemonManager, pausedRef, pet, phase, profileOpen, programmaticUnlockRef, rebuildChoicesRef, rerollsLeft, restorePointerLockRef, resultSummary, save, setActiveBusStopModal, setAskQuickNavOpen, setBallPickerOpen, setBanishMode, setClosingLevelUp, setInRunTownShopOpen, setLevelChoices, setMobilePartyOpen, setPhase, setRerollsLeft, setRunNonce, setShopOpen, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, simRef, squadEditorOpen, timeAlmanacOpenRef, toggleWorldMap, triggerBattleActionRef, triggerInteractRef, triggerSafeHeal, tryRestorePointerLock, worldMapOpenRef } = rawCtx as ArenaSharedCtx;
   // Comprehensive Arcade Keyboard Hotkeys (WASD/Arrows + Space + 1/2/3/4 Events + Q/E/M + Enter/Esc!)
   useEffect(() => {
     const kb = save.keyBindings;
     const norm = (k: string) => (k.length === 1 ? k.toLowerCase() : k);
     const down = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.defaultPrevented) return;
+      const targetEl = e.target as HTMLElement | null;
+      const tag = targetEl?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        if (tag === 'SELECT' && e.key === 'Escape') {
+          targetEl?.blur?.();
+        }
+        return;
+      }
       if (externalPausedRef.current) return;
       if (timeAlmanacOpenRef.current) {
         if (e.key === 'Escape') {
@@ -250,9 +257,24 @@ export function useArenaKeyboardHotkeys(rawCtx: Record<string, any>) {
         setShopOpen(true);
         return;
       }
-      // ESC opens Top-Right Trainer Menu (`训练家菜单`); P/Q open Tactical Terminal; L opens Squad List!
+      // ESC closes open HUD popovers/pickers/drawers first before opening Top-Right Trainer Menu (`训练家菜单`)!
       if (e.key === 'Escape') {
         e.preventDefault();
+        if (ballPickerOpen) {
+          sound.play('cancel');
+          setBallPickerOpen?.(false);
+          return;
+        }
+        if (askQuickNavOpen) {
+          sound.play('cancel');
+          setAskQuickNavOpen?.(false);
+          return;
+        }
+        if (mobilePartyOpen) {
+          sound.play('cancel');
+          setMobilePartyOpen?.(false);
+          return;
+        }
         sound.play('cursor');
         onOpenPokemonManager('menu', true);
         return;
@@ -353,6 +375,6 @@ export function useArenaKeyboardHotkeys(rawCtx: Record<string, any>) {
       window.removeEventListener('keyup', up);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, hubModal, profileOpen, squadEditorOpen, activeBusStopModal, inRunTownShopOpen, save.keyBindings, levelChoices, shopOpen, resultSummary, captureOffer, hud.inSafeZone, hud.hp, hud.maxHp]);
+  }, [phase, hubModal, profileOpen, squadEditorOpen, activeBusStopModal, inRunTownShopOpen, ballPickerOpen, askQuickNavOpen, mobilePartyOpen, save.keyBindings, levelChoices, shopOpen, resultSummary, captureOffer, hud.inSafeZone, hud.hp, hud.maxHp]);
 
 }
