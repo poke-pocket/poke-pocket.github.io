@@ -816,6 +816,11 @@
 .skill-prev-beam-ring.r2 { animation: prevBeamRingSurge 0.42s linear 0.28s forwards; }
 .skill-prev-beam-ring.r3 { animation: prevBeamRingSurge 0.42s linear 0.42s forwards; }
 
+.skill-prev-beam.is-ult-delayed { animation-delay: 0.23s; }
+.skill-prev-beam.is-ult-delayed .skill-prev-beam-ring.r1 { animation-delay: 0.25s; }
+.skill-prev-beam.is-ult-delayed .skill-prev-beam-ring.r2 { animation-delay: 0.39s; }
+.skill-prev-beam.is-ult-delayed .skill-prev-beam-ring.r3 { animation-delay: 0.53s; }
+
 /* Ultimate Beam Muzzle Charge-Sphere Pre-Flash */
 .skill-prev-charge-orb {
   position: absolute;
@@ -983,7 +988,7 @@
 .skill-prev-blade.b2 { left: 28px; animation: prevBladeRise 0.72s ease-out 0.18s forwards; }
 .skill-prev-blade.b3 { left: 48px; animation: prevBladeRise 0.72s ease-out 0.26s forwards; }
 
-/* Parabolic Lob Bomb */
+/* Parabolic Lob Bomb + Converging Ground Landing Reticle & Lingering Hazard Pool */
 .skill-prev-lob {
   position: absolute;
   left: 68px;
@@ -992,6 +997,51 @@
   opacity: 0;
   animation: prevLobArc 0.48s linear 0.1s forwards;
 }
+
+.skill-prev-lob-reticle {
+  position: absolute;
+  right: 36px;
+  bottom: 10px;
+  width: 54px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px dashed var(--sk-color);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.72);
+  z-index: 4;
+  opacity: 0;
+  animation: prevLobReticle 0.48s ease-in 0.1s forwards;
+}
+
+.skill-prev-hazard-pool {
+  position: absolute;
+  right: 30px;
+  bottom: 8px;
+  width: 66px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--sk-color) 72%, #ffffff) 0%, var(--sk-color) 62%, transparent 100%);
+  z-index: 3;
+  opacity: 0;
+  animation: prevHazardPool 0.65s ease-out 0.54s forwards;
+}
+
+/* Orbit Guard Spiral Motes */
+.skill-prev-orbit-mote {
+  position: absolute;
+  left: 62px;
+  bottom: 26px;
+  width: 10px;
+  height: 10px;
+  background: var(--sk-color);
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 0 0 1px #161420;
+  z-index: 5;
+  opacity: 0;
+}
+
+.skill-prev-orbit-mote.o1 { animation: prevOrbitSpiral1 0.64s ease-out 0.14s forwards; }
+.skill-prev-orbit-mote.o2 { animation: prevOrbitSpiral2 0.64s ease-out 0.18s forwards; }
+.skill-prev-orbit-mote.o3 { animation: prevOrbitSpiral3 0.64s ease-out 0.22s forwards; }
 
 /* Nova Shockwaves */
 .skill-prev-nova {
@@ -1321,6 +1371,37 @@
 @keyframes prevCaptionSlide {
   0% { opacity: 0; transform: translateX(-8px); }
   100% { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes prevLobReticle {
+  0% { opacity: 0.35; transform: scale(1.45); }
+  75% { opacity: 0.95; transform: scale(0.95); border-color: var(--sk-color); }
+  100% { opacity: 0; transform: scale(0.55); border-color: #ffffff; }
+}
+
+@keyframes prevHazardPool {
+  0% { opacity: 0; transform: scale(0.45); }
+  25% { opacity: 0.85; transform: scale(1.08); }
+  75% { opacity: 0.68; transform: scale(1.0); }
+  100% { opacity: 0; transform: scale(1.18); }
+}
+
+@keyframes prevOrbitSpiral1 {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.6) rotate(0deg); }
+  35% { opacity: 1; transform: translate(34px, -24px) scale(1.15) rotate(135deg); }
+  100% { opacity: 0; transform: translate(96px, 6px) scale(0.75) rotate(320deg); }
+}
+
+@keyframes prevOrbitSpiral2 {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.6) rotate(0deg); }
+  35% { opacity: 1; transform: translate(-28px, -18px) scale(1.15) rotate(-135deg); }
+  100% { opacity: 0; transform: translate(48px, -36px) scale(0.75) rotate(-320deg); }
+}
+
+@keyframes prevOrbitSpiral3 {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.6) rotate(0deg); }
+  35% { opacity: 1; transform: translate(26px, 16px) scale(1.15) rotate(135deg); }
+  100% { opacity: 0; transform: translate(86px, -20px) scale(0.75) rotate(320deg); }
 }
 
 .dex-section-bar {

@@ -263,7 +263,7 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
         {isUltBeam && <div className="skill-prev-charge-orb" />}
 
         {isBeam && (
-          <div className="skill-prev-beam">
+          <div className={`skill-prev-beam${isUltBeam ? ' is-ult-delayed' : ''}`}>
             <div className="skill-prev-beam-core" />
             <div className="skill-prev-beam-ring r1" />
             <div className="skill-prev-beam-ring r2" />
@@ -292,9 +292,13 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
         )}
 
         {isLob && (
-          <div className="skill-prev-lob">
-            <PixelItemImg src={sk.sprite} size={22} />
-          </div>
+          <>
+            <div className="skill-prev-lob-reticle" />
+            <div className="skill-prev-lob">
+              <PixelItemImg src={sk.sprite} size={22} />
+            </div>
+            <div className="skill-prev-hazard-pool" />
+          </>
         )}
 
         {isStatus && (
@@ -309,6 +313,13 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
           <>
             <div className="skill-prev-nova n1" />
             <div className="skill-prev-nova n2" />
+            {beh === 'orbit_guard' && (
+              <>
+                <span className="skill-prev-orbit-mote o1" />
+                <span className="skill-prev-orbit-mote o2" />
+                <span className="skill-prev-orbit-mote o3" />
+              </>
+            )}
           </>
         )}
 

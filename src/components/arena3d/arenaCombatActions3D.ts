@@ -3127,6 +3127,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         });
         spawnVortex3D(f.x, f.y, f.z, 0x339af0, rad * 0.68, 3.2, 0.54, -1);
         spawnGlowFlash(f.x, f.y, f.z, 0x339af0, rad * 0.68, 0.38);
+        spawnVfxLight3D(f.x, f.y, f.z, 0x339af0, 2.7, 15, 0.36);
         spawnPixelParticles(f.x, f.y, f.z, vfxAtlas.waterDrop, 10, 6.2, 0.82, 4.8, 12.5);
         for (const en of sim.enemies) {
           const d = Math.hypot(en.x - f.x, en.z - f.z);
@@ -3372,6 +3373,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnVortex3D(f.x, f.y, f.z, 0x99e9f2, rad * 0.72, 3.8, 0.62, 1);
         spawnShockwaveTorus3D(f.x, f.y, f.z, 0x74c0fc, rad, 0.44);
         spawnGlowFlash(f.x, f.y, f.z, 0x99e9f2, rad * 0.72, 0.42);
+        spawnVfxLight3D(f.x, f.y, f.z, 0x74c0fc, 3.0, 17, 0.42);
+        triggerFovPunch(1.5);
         spawnPixelParticles(f.x, f.y + 0.4, f.z, vfxAtlas.iceShard, 14, 6.8, 0.84, 4.6, 8.5);
         let iceCageBudget = 6;
         for (const en of sim.enemies) {
@@ -3407,6 +3410,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           spawnShockwaveTorus3D(f.x, f.y + 0.22, f.z, 0xffdeeb, rad * 0.92, 0.4);
         });
         spawnGlowFlash(f.x, f.y, f.z, 0xf06595, rad * 0.75, 0.38);
+        spawnVfxLight3D(f.x, f.y, f.z, 0xf06595, 3.1, 17, 0.38);
         spawnPixelParticles(f.x, f.y + 0.7, f.z, vfxAtlas.heartSpark, 12, 7.2, 0.86, 4.2, 6.5);
         for (const en of sim.enemies) {
           const d = Math.hypot(en.x - f.x, en.z - f.z);
@@ -3438,6 +3442,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           spawnShockwaveTorus3D(f.x, f.y + 0.48, f.z, 0x94d82d, rad * 0.76, 0.34);
         });
         spawnGlowFlash(f.x, f.y, f.z, 0x94d82d, rad * 0.65, 0.36);
+        spawnVfxLight3D(f.x, f.y, f.z, 0x94d82d, 2.6, 15, 0.36);
         spawnPixelParticles(f.x, f.y + 0.5, f.z, vfxAtlas.leafPetal, 10, 6.4, 0.74, 3.6, 8.0);
         for (const en of sim.enemies) {
           const d = Math.hypot(en.x - f.x, en.z - f.z);
@@ -3492,6 +3497,11 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             const isCrit = Math.random() < 0.45;
             const hitDmg = isCrit ? Math.round(dmg * 1.55) : dmg;
             spawnGroundPillar3D(t.x, t.y, t.z, isCrit ? 0xffd43b : 0xb07d3b, isCrit ? 0.78 : 0.62, isCrit ? 3.8 : 3.0, 0.5);
+            if (isCrit) {
+              spawnCritStar3D(t.x, t.y, t.z, 0xffd43b, 2.35, 0.24);
+              spawnShockwaveTorus3D(t.x, t.y, t.z, 0xd9822b, 2.9, 0.3);
+              spawnVfxLight3D(t.x, t.y, t.z, 0xffd43b, 2.8, 14, 0.28);
+            }
             spawnSpriteBurst(t.x, t.y + 1.1, t.z, vfxAtlas.slashSpark, isCrit ? 2.6 : 2.0, 0.28);
             spawnGroundDecalWave(t.x, t.y, t.z, vfxAtlas.groundCraterDecal, 2.6, 0.36);
             spawnPixelParticles(t.x, t.y + 0.5, t.z, vfxAtlas.koPuff, 7, 5.0, 0.78, 4.6, 13.0);
@@ -3502,7 +3512,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             if (!t.isBoss) {
               applyEnemyKnockback(t, t.x - f.x, t.z - f.z, 2.1);
             }
-            if (i > 0) sound.play('quake');
+            if (isCrit) sound.play('crit');
+            else if (i > 0) sound.play('quake');
           };
           if (i === 0) runPillar();
           else scheduleCombatBeat(i * 0.085, runPillar);
@@ -3528,7 +3539,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           else scheduleCombatBeat(i * 0.07, runChain);
         }
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.electricRingDecal, 4.6, 0.38);
+        spawnShockwaveTorus3D(f.x, f.y, f.z, 0xffd43b, 4.4, 0.36);
         spawnGlowFlash(f.x, f.y, f.z, 0xfab005, 3.6, 0.32);
+        spawnVfxLight3D(f.x, f.y, f.z, 0xffd43b, 3.0, 16, 0.34);
         for (const en of sim.enemies) {
           const d = Math.hypot(en.x - f.x, en.z - f.z);
           if (en.hp > 0 && d < 4.6) {
@@ -3614,6 +3627,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         spawnCastHalo3D(f.x, f.y, f.z, Math.cos(baseAng), Math.sin(baseAng), 0xff6b2b, 1.0, 0.28);
         spawnGlowFlash(f.x, f.y, f.z, 0xff6b2b, 2.0, 0.25);
+        spawnVfxLight3D(f.x, f.y, f.z, 0xff6b2b, 2.4, 13, 0.3);
         spawnPixelParticles(f.x, f.y + 0.8, f.z, vfxAtlas.emberPuff, 6, 4.4, 0.72, 2.4, 7.0);
         sound.play('fireball');
       } else {
@@ -4317,5 +4331,5 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
     };
 
-  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D };
+  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnStatusRing3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D };
 }

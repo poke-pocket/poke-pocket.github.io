@@ -20,7 +20,7 @@ const TAIL_DIR_VEC = new THREE.Vector3();
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnAuraColumn3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSlashArc3D, spawnSpriteBurst, spawnSupportLink3D, spawnTelegraphRing3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnAuraColumn3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
 
           // 0. Dynamic Pooled 3D Skill Impact Lights + Frame-Synchronized Rhythmic Combat Beat Queue!
           tickVfxLights3D?.(dt);
@@ -1192,8 +1192,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 p.vz = (p.vz / newSpd) * curSpd;
               }
             }
-            if (p.spiralRate && !p.fromEnemy && !p.gravity) {
-              // Graceful 3D galaxy-spiral tangential curve for orbital/cyclone & shadow_star projectiles!
+            if (p.spiralRate && !p.gravity) {
+              // Graceful 3D galaxy-spiral tangential curve for orbital/cyclone, shadow_star, will_o_wisp & Boss Phase 2 spiral barrage!
               const angStep = p.spiralRate * dt;
               const cs = Math.cos(angStep);
               const sn = Math.sin(angStep);
@@ -1355,11 +1355,20 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 if (fl.fainted) continue;
                 const blockR = fl.role === 'tank' ? 1.18 : 0.76;
                 if (Math.hypot(p.x - fl.x, p.z - fl.z) < p.radius + blockR) {
-                  if (fl.invuln <= 0) {
-                    damageFollower3D(fl, p.dmg, true);
-                  } else if (fl.role === 'tank') {
-                    // Blocking Tank still intercepts the shot cleanly even during brief i-frames!
-                    spawnGlowFlash(fl.x, fl.y, fl.z, 0x339af0, 1.5, 0.16);
+                  if (fl.role === 'tank') {
+                    // Frontline Tank barrier interception burst!
+                    spawnShockwaveTorus3D?.(fl.x, fl.y + 0.35, fl.z, 0x339af0, 1.9, 0.24);
+                    spawnGlowFlash(fl.x, fl.y, fl.z, 0x74c0fc, 1.8, 0.2);
+                    spawnPixelParticles(p.x, py, p.z, vfxAtlas.electricSpark, 4, 3.6, 0.56, 2.2, 8.0);
+                    if (fl.invuln <= 0) {
+                      damageFollower3D(fl, p.dmg, true);
+                    }
+                  } else {
+                    spawnGlowFlash(p.x, gyP, p.z, p.colorHex, 1.85, 0.22);
+                    spawnPixelParticles(p.x, py, p.z, vfxAtlas.starGlint, 4, 3.6, 0.58, 2.2, 8.0);
+                    if (fl.invuln <= 0) {
+                      damageFollower3D(fl, p.dmg, true);
+                    }
                   }
                   removeProj();
                   blockedByFollower = true;
@@ -1369,6 +1378,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               if (blockedByFollower) continue;
 
               if (sim.py - groundY < 1.15 && Math.hypot(p.x - sim.px, p.z - sim.pz) < p.radius + 0.65 && sim.invuln <= 0) {
+                spawnGlowFlash(sim.px, groundY, sim.pz, p.colorHex, 2.1, 0.24);
+                spawnPixelParticles(sim.px, sim.py + 0.85, sim.pz, vfxAtlas.starGlint, 5, 4.0, 0.62, 2.6, 8.5);
                 removeProj();
                 damageTrainer3D(p.dmg, 0.24);
               }
@@ -1381,12 +1392,16 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     en.slowTimer = Math.max(en.slowTimer ?? 0, 2.6);
                   }
                   if (p.poisonsEnemy) {
+                    const wasClear = (en.poisonTimer ?? 0) <= 0;
                     en.poisonTimer = Math.max(en.poisonTimer ?? 0, 4.0);
                     en.poisonTick = en.poisonTick ?? 0.55;
+                    if (wasClear) spawnStatusRing3D?.(en, 0xae3ec9, 0.72);
                   }
                   if (p.burnsEnemy) {
+                    const wasClear = (en.burnTimer ?? 0) <= 0;
                     en.burnTimer = Math.max(en.burnTimer ?? 0, 5.0);
                     en.burnTick = en.burnTick ?? 0.65;
+                    if (wasClear) spawnStatusRing3D?.(en, 0xff6b2b, 0.72);
                     spawnPixelParticles(en.x, en.y + 0.8, en.z, vfxAtlas.emberPuff, 4, 3.4, 0.62, 3.0, 6.0);
                     if (prefsRef.current.showDamageNumbers) {
                       sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.1, wz: en.z, text: '🔥灼伤 -40%攻', color: '#ff922b', life: 0.68 });
@@ -1394,22 +1409,53 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   }
                   if (p.ailment && Math.random() * 100 <= (p.ailmentChance ?? 25)) {
                     if (p.ailment === 'paralyze') {
+                      const wasClear = (en.paralyzeTimer ?? 0) <= 0;
                       en.paralyzeTimer = Math.max(en.paralyzeTimer ?? 0, en.isBoss ? 1.8 : 3.2);
+                      spawnStatusRing3D?.(en, 0xffd43b, 0.72);
+                      if (wasClear && prefsRef.current.showDamageNumbers) {
+                        sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.05, wz: en.z, text: '⚡麻痹', color: '#ffe066', life: 0.6 });
+                      }
                     } else if (p.ailment === 'burn') {
+                      const wasClear = (en.burnTimer ?? 0) <= 0;
                       en.burnTimer = Math.max(en.burnTimer ?? 0, 4.5);
                       en.burnTick = en.burnTick ?? 0.7;
+                      spawnStatusRing3D?.(en, 0xff6b2b, 0.72);
+                      if (wasClear && prefsRef.current.showDamageNumbers) {
+                        sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.05, wz: en.z, text: '🔥灼伤', color: '#ff922b', life: 0.6 });
+                      }
                     } else if (p.ailment === 'poison') {
+                      const wasClear = (en.poisonTimer ?? 0) <= 0;
                       en.poisonTimer = Math.max(en.poisonTimer ?? 0, 4.2);
                       en.poisonTick = en.poisonTick ?? 0.65;
+                      spawnStatusRing3D?.(en, 0xae3ec9, 0.72);
+                      if (wasClear && prefsRef.current.showDamageNumbers) {
+                        sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.05, wz: en.z, text: '☠️中毒', color: '#da77f2', life: 0.6 });
+                      }
                     } else if (p.ailment === 'sleep') {
+                      const wasClear = (en.sleepTimer ?? 0) <= 0;
                       if (en.isBoss) en.slowTimer = Math.max(en.slowTimer ?? 0, 2.0);
                       else en.sleepTimer = Math.max(en.sleepTimer ?? 0, 2.8);
+                      spawnStatusRing3D?.(en, 0x74c0fc, 0.78);
+                      if (wasClear && !en.isBoss && prefsRef.current.showDamageNumbers) {
+                        sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.05, wz: en.z, text: '💤催眠', color: '#a5d8ff', life: 0.65 });
+                      }
                     } else if (p.ailment === 'freeze') {
+                      const wasClear = (en.slowTimer ?? 0) <= 0;
                       en.slowTimer = Math.max(en.slowTimer ?? 0, 3.0);
+                      spawnIceCage3D?.(en, 1.55);
+                      if (wasClear && prefsRef.current.showDamageNumbers) {
+                        sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.05, wz: en.z, text: '❄️冰冻减速', color: '#99e9f2', life: 0.6 });
+                      }
                     } else if (p.ailment === 'weaken') {
+                      const wasClear = (en.vulnerableTimer ?? 0) <= 0;
                       en.vulnerableTimer = Math.max(en.vulnerableTimer ?? 0, 5.0);
+                      spawnStatusRing3D?.(en, 0xffa94d, 0.72);
+                      if (wasClear && prefsRef.current.showDamageNumbers) {
+                        sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.05, wz: en.z, text: '🔻破防+28%', color: '#ffa94d', life: 0.62 });
+                      }
                     } else if (p.ailment === 'flinch' || p.ailment === 'confuse') {
                       en.slowTimer = Math.max(en.slowTimer ?? 0, 1.8);
+                      spawnStatusRing3D?.(en, 0xffd43b, 0.56);
                     }
                   }
                   if (p.knockback && !en.isBoss) {
@@ -2036,8 +2082,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               en.bossPhase2 = true;
               en.speed *= 1.24;
               sound.playCry(getPokemonCryId(en.species, 25));
+              spawnAuraColumn3D?.(en.x, en.y, en.z, 0xe03131, 2.2, 6.4, 0.78);
               spawnShockwaveTorus3D?.(en.x, en.y, en.z, 0xff5924, 7.6, 0.56);
               spawnVortex3D?.(en.x, en.y, en.z, 0xe03131, 4.2, 5.4, 0.78, 1);
+              spawnVfxLight3D?.(en.x, en.y, en.z, 0xff5924, 4.2, 22, 0.65);
               if (prefsRef.current.screenShake) shakeRef.current = Math.max(shakeRef.current, 0.48);
               if (prefsRef.current.bossAlerts) {
                 showBanner('！守护者进入狂暴二阶段！全向螺旋弹幕开启！', 3200);
@@ -2107,6 +2155,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                         z: en.z,
                         vx: Math.cos(a) * (p2 ? 10.6 : 9.2),
                         vz: Math.sin(a) * (p2 ? 10.6 : 9.2),
+                        spiralRate: p2 ? (en.attackCount % 4 === 0 ? 0.56 : -0.56) : undefined,
                         dmg: Math.round(en.dmg * 0.9),
                         radius: 0.48,
                         pierce: 1,
@@ -2603,7 +2652,16 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 if (inner) {
                   inner.scale.setScalar(maxR * (0.18 + prog * 0.82));
                   const iMat = inner.material as THREE.MeshBasicMaterial;
-                  iMat.color.setHex(prog > 0.72 ? 0xff3b3b : 0xffe066);
+                  const isEnemyDanger = v.colorHex === 0xff5924;
+                  iMat.color.setHex(
+                    isEnemyDanger
+                      ? prog > 0.72
+                        ? 0xff3b3b
+                        : 0xffe066
+                      : prog > 0.78
+                        ? 0xffffff
+                        : (v.colorHex ?? 0xffe066),
+                  );
                   iMat.opacity = (0.55 + prog * 0.42) * vfxAlphaPref;
                 }
               } else if (v.kind === 'support_link_3d') {

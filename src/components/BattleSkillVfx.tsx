@@ -497,20 +497,155 @@ export const BattleSkillVfx: React.FC<{ vfx: ActiveSkillVfx }> = ({ vfx }) => {
     };
   };
 
+  const renderTravelProjectile = (): React.ReactNode => {
+    if (resolvedType === 'electric') {
+      return (
+        <>
+          <rect x="1" y="10" width="6" height="4" fill="#fab005" opacity={0.65} />
+          <rect x="6" y="7" width="6" height="4" fill="#ffd43b" />
+          <rect x="10" y="11" width="6" height="4" fill="#ffd43b" />
+          <rect x="14" y="8" width="8" height="6" fill="#ffe066" />
+          <rect x="16" y="10" width="6" height="2" fill="#ffffff" />
+          <rect x="8" y="8" width="4" height="2" fill="#ffffff" />
+          <rect x="12" y="12" width="4" height="2" fill="#ffffff" />
+          <rect x="4" y="5" width="2" height="2" fill="#ffffff" />
+          <rect x="12" y="17" width="2" height="2" fill="#ffe066" />
+        </>
+      );
+    }
+    if (resolvedType === 'fire') {
+      return (
+        <>
+          <rect x="1" y="9" width="6" height="6" fill="#d9480f" opacity={0.7} />
+          <rect x="4" y="6" width="5" height="3" fill="#ff5924" opacity={0.85} />
+          <rect x="5" y="15" width="5" height="3" fill="#ff5924" opacity={0.85} />
+          <rect x="7" y="7" width="12" height="10" fill="#ff5924" />
+          <rect x="10" y="8" width="10" height="8" fill="#ffa94d" />
+          <rect x="13" y="9" width="8" height="6" fill="#ffd43b" />
+          <rect x="16" y="10" width="5" height="4" fill="#ffffff" />
+          <rect x="2" y="11" width="2" height="2" fill="#ffd43b" />
+        </>
+      );
+    }
+    if (resolvedType === 'water') {
+      return (
+        <>
+          <rect x="2" y="10" width="6" height="4" fill="#1c7ed6" opacity={0.65} />
+          <rect x="7" y="6" width="8" height="12" fill="#339af0" />
+          <rect x="12" y="5" width="6" height="14" fill="#74c0fc" />
+          <rect x="15" y="7" width="6" height="10" fill="#a5d8ff" />
+          <rect x="18" y="9" width="4" height="6" fill="#ffffff" />
+          <rect x="4" y="6" width="2" height="2" fill="#a5d8ff" />
+          <rect x="5" y="16" width="2" height="2" fill="#e7f5ff" />
+        </>
+      );
+    }
+    if (resolvedType === 'ice') {
+      return (
+        <>
+          <rect x="2" y="10" width="6" height="4" fill="#22b8cf" opacity={0.7} />
+          <rect x="7" y="8" width="10" height="8" fill="#66d9e8" />
+          <rect x="12" y="9" width="8" height="6" fill="#c5f6fa" />
+          <rect x="18" y="10" width="4" height="4" fill="#ffffff" />
+          <rect x="21" y="11" width="2" height="2" fill="#ffffff" />
+          <rect x="9" y="5" width="2" height="3" fill="#e3fafc" />
+          <rect x="10" y="16" width="2" height="3" fill="#99e9f2" />
+        </>
+      );
+    }
+    if (resolvedType === 'grass' || resolvedType === 'bug') {
+      return (
+        <>
+          <rect x="2" y="11" width="5" height="2" fill={palette.outer} opacity={0.65} />
+          <rect x="6" y="8" width="12" height="8" fill={palette.outer} />
+          <rect x="10" y="7" width="8" height="10" fill={palette.outer} />
+          <rect x="9" y="10" width="10" height="4" fill={palette.core} />
+          <rect x="17" y="11" width="5" height="2" fill="#ffffff" />
+          <rect x="4" y="6" width="2" height="2" fill={palette.core} />
+          <rect x="6" y="17" width="2" height="2" fill={palette.core} />
+        </>
+      );
+    }
+    if (resolvedType === 'ghost' || resolvedType === 'dark' || resolvedType === 'poison') {
+      return (
+        <>
+          <rect x="1" y="9" width="6" height="3" fill={palette.outer} opacity={0.55} />
+          <rect x="3" y="13" width="6" height="3" fill={palette.outer} opacity={0.65} />
+          <rect x="8" y="6" width="12" height="12" fill="#1c1926" />
+          <rect x="9" y="7" width="10" height="10" fill={palette.outer} />
+          <rect x="12" y="9" width="6" height="6" fill={palette.core} />
+          <rect x="15" y="11" width="3" height="2" fill="#ffffff" />
+        </>
+      );
+    }
+    if (resolvedType === 'psychic' || resolvedType === 'fairy' || resolvedType === 'stellar') {
+      return (
+        <>
+          <rect x="2" y="11" width="6" height="2" fill={palette.outer} opacity={0.65} />
+          <rect x="13" y="4" width="4" height="16" fill={palette.outer} />
+          <rect x="7" y="10" width="16" height="4" fill={palette.outer} />
+          <rect x="10" y="7" width="10" height="10" fill={palette.core} />
+          <rect x="13" y="10" width="4" height="4" fill="#ffffff" />
+          <rect x="4" y="6" width="2" height="2" fill="#ffe066" />
+          <rect x="5" y="16" width="2" height="2" fill="#ffffff" />
+        </>
+      );
+    }
+    if (resolvedType === 'dragon' || resolvedType === 'fighting') {
+      return (
+        <>
+          <rect x="1" y="6" width="8" height="3" fill={palette.outer} opacity={0.7} />
+          <rect x="1" y="15" width="8" height="3" fill={palette.outer} opacity={0.7} />
+          <rect x="5" y="8" width="15" height="8" fill={palette.outer} />
+          <rect x="9" y="6" width="10" height="12" fill={palette.outer} />
+          <rect x="10" y="9" width="9" height="6" fill={palette.core} />
+          <rect x="14" y="10" width="5" height="4" fill="#ffffff" />
+        </>
+      );
+    }
+    if (resolvedType === 'rock' || resolvedType === 'ground') {
+      return (
+        <>
+          <rect x="2" y="10" width="4" height="4" fill="#e6ccb2" opacity={0.6} />
+          <rect x="7" y="6" width="12" height="12" fill="#5c4033" />
+          <rect x="9" y="7" width="10" height="10" fill={palette.outer} />
+          <rect x="11" y="8" width="5" height="4" fill={palette.core} />
+          <rect x="4" y="15" width="2" height="2" fill="#e6ccb2" />
+        </>
+      );
+    }
+    if (resolvedType === 'steel' || resolvedType === 'flying') {
+      return (
+        <>
+          <rect x="1" y="11" width="8" height="2" fill={palette.outer} opacity={0.6} />
+          <rect x="6" y="7" width="10" height="3" fill={palette.outer} />
+          <rect x="6" y="14" width="10" height="3" fill={palette.outer} />
+          <rect x="9" y="9" width="11" height="6" fill={palette.core} />
+          <rect x="15" y="10" width="7" height="4" fill="#ffffff" />
+        </>
+      );
+    }
+    return (
+      <>
+        <rect x="2" y="10" width="8" height="4" fill={palette.outer} opacity={0.55} />
+        <rect x="6" y="8" width="12" height="8" fill={palette.outer} />
+        <rect x="10" y="10" width="8" height="4" fill={palette.core} />
+        <rect x="15" y="11" width="4" height="2" fill="#ffffff" />
+      </>
+    );
+  };
+
   const { animClass, svg } = renderImpactBody();
 
   return (
     <>
-      {/* Diagonal pixel energy projectile zipping from attacker to defender! */}
+      {/* Diagonal type-authentic pixel energy projectile zipping from attacker to defender! */}
       <div
         className={`skill-vfx-travel ${target === 'enemy' ? 'to-enemy' : 'to-player'}`}
         aria-hidden="true"
       >
         <svg viewBox="0 0 24 24" shapeRendering="crispEdges" className="skill-vfx-svg">
-          <rect x="2" y="10" width="8" height="4" fill={palette.outer} opacity={0.55} />
-          <rect x="6" y="8" width="12" height="8" fill={palette.outer} />
-          <rect x="10" y="10" width="8" height="4" fill={palette.core} />
-          <rect x="15" y="11" width="4" height="2" fill="#ffffff" />
+          {renderTravelProjectile()}
         </svg>
       </div>
 
