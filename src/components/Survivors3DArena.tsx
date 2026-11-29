@@ -1979,11 +1979,11 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     scene.add(sun);
     scene.add(sun.target);
 
-    // 4 pooled dynamic nocturnal streetlight PointLights (attached to the 4 nearest streetlamps around player at night!)
-    // Gives authentic 3D warm illumination on asphalt roads, curbs, vehicles, bus shelters & nearby building walls at negligible GPU cost!
-    const NEAR_LAMP_LIGHT_COUNT = prefsRef.current.powerSaver ? 2 : 4;
+    // 6 pooled dynamic nocturnal streetlight PointLights (attached to the nearest 3-story streetlamps around player at night!)
+    // Gives continuous real 3D warm illumination on asphalt roads, curbs, vehicles, bus shelters & nearby building walls at negligible GPU cost!
+    const NEAR_LAMP_LIGHT_COUNT = prefsRef.current.powerSaver ? 3 : 6;
     const nearbyLampLights: THREE.PointLight[] = Array.from({ length: NEAR_LAMP_LIGHT_COUNT }, () => {
-      const pl = new THREE.PointLight(0xffc76e, 0, 26, 1.45);
+      const pl = new THREE.PointLight(0xffc76e, 0, 42, 1.32);
       pl.castShadow = false;
       pl.position.set(0, -100, 0);
       scene.add(pl);
@@ -3475,7 +3475,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             lastLampPoolSyncX = focusX;
             lastLampPoolSyncZ = focusZ;
             lastLampPoolGlow = gGlow;
-            const maxDistSq = 58 * 58;
+            const maxDistSq = 72 * 72;
             const best: { x: number; y: number; z: number; dSq: number }[] = [];
             for (let ti = 0; ti < proceduralTowns.length; ti++) {
               const t = proceduralTowns[ti];
@@ -3502,9 +3502,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               const hit = best[i];
               if (hit) {
                 const dist = Math.sqrt(hit.dSq);
-                const fade = dist < 36 ? 1 : Math.max(0, 1 - (dist - 36) / 22);
+                const fade = dist < 44 ? 1 : Math.max(0, 1 - (dist - 44) / 28);
                 pl.position.set(hit.x, hit.y, hit.z);
-                pl.intensity = 22.0 * gGlow * fade;
+                pl.intensity = 34.0 * gGlow * fade;
               } else {
                 pl.intensity = 0;
               }

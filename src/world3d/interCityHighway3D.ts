@@ -6,7 +6,7 @@ import {
   type HighwayExitPortal,
 } from '../utils/interCityHighwayGraph';
 import { makePixelTex } from './townGroundTextures';
-import { applyRoadKitAsphalt, createRoadKitStreetlight, getRoadKitTexture, type RoadLaneCount } from './roadModelStyle3D';
+import { applyRoadKitAsphalt, createRoadKitStreetlight, getRoadKitTexture, STREETLIGHT_HEIGHT, type RoadLaneCount } from './roadModelStyle3D';
 import { createRoadDeckWalkways, type RoadDeckStation } from './roadKitElevated3D';
 import { roadSidewalkOuterHalfWidth } from './roadKitDimensions';
 
@@ -262,7 +262,7 @@ export function createInterCityHighwayStreamer3D(opts: {
             const side = segIdx % 2 === 0 ? 1 : -1;
             const lx = midX + -dirZ * side * (HIGHWAY_ROAD_WIDTH_3D * .365);
             const lz = midZ + dirX * side * (HIGHWAY_ROAD_WIDTH_3D * .365);
-            const lamp=createRoadKitStreetlight(8);
+            const lamp=createRoadKitStreetlight(STREETLIGHT_HEIGHT);
             lamp.position.set(lx,getGroundHeight(lx,lz)+.14,lz);
             lamp.rotation.y=Math.atan2(dirZ*side,-dirX*side);
             rootGroup.add(lamp);

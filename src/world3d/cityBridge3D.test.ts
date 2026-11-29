@@ -2,7 +2,9 @@ import {describe,expect,it} from 'vitest';
 import * as THREE from 'three';
 import {buildModernCityBridge3D} from './interTownNetwork3D';
 import {roadSidewalkOuterHalfWidth} from './roadKitDimensions';
-import type {TownStreetSeg} from '../utils/townStreetGen';
+import {STREETLIGHT_ARM_REACH, STREETLIGHT_HEIGHT, STREETLIGHT_LENS_Y, STREETLIGHT_POOL_DIAMETER} from './roadModelStyle3D';
+import {generateTownLayout, type TownStreetSeg} from '../utils/townStreetGen';
+import {WORLD_TOWNS_3D} from '../data/survivorsTactics';
 
 function build(){
  const seg:TownStreetSeg={x1:0,z1:0,x2:80,z2:0,width:40,kind:'arterial',laneCount:4,isBridge:true};
@@ -27,8 +29,26 @@ describe('city bridge surface and lighting',()=>{
    expect(Math.abs(lamp.position.z)).toBeCloseTo(seg.width*.34375+.8);
    expect(Math.abs(lamp.position.z)).toBeLessThan(roadSidewalkOuterHalfWidth(seg.width)-1);
    expect(Math.cos(lamp.rotation.y)*lamp.position.z).toBeLessThan(0);
-   const hx=lamp.position.x+Math.sin(lamp.rotation.y)*2.1,hz=lamp.position.z+Math.cos(lamp.rotation.y)*2.1;
-   expect(halos.some(h=>Math.hypot(h.position.x-hx,h.position.z-hz)<.001&&Math.abs(h.position.y-lamp.position.y-7.94)<.001)).toBe(true);
+   const hx=lamp.position.x+Math.sin(lamp.rotation.y)*STREETLIGHT_ARM_REACH,hz=lamp.position.z+Math.cos(lamp.rotation.y)*STREETLIGHT_ARM_REACH;
+   expect(STREETLIGHT_HEIGHT).toBe(12);
+   expect(halos.some(h=>Math.hypot(h.position.x-hx,h.position.z-hz)<.001&&Math.abs(h.position.y-lamp.position.y-STREETLIGHT_LENS_Y)<.001)).toBe(true);
   }
+ });
+ it('chains 3-story urban streetlight pools continuously along city streets',()=>{
+  const anchor = WORLD_TOWNS_3D.find(t=>t.id==='shanghai') ?? WORLD_TOWNS_3D[0];
+  const layout = generateTownLayout(anchor);
+  const heads = layout.streetLamps.map(l=>({
+   x: l.x + Math.sin(l.rotY) * STREETLIGHT_ARM_REACH,
+   z: l.z + Math.cos(l.rotY) * STREETLIGHT_ARM_REACH,
+  }));
+  expect(heads.length).toBeGreaterThan(220);
+  const nearest = heads.map((a,i)=>{
+   let best = Infinity;
+   for(let j=0;j<heads.length;j++){if(i===j)continue;const d=Math.hypot(a.x-heads[j].x,a.z-heads[j].z);if(d<best)best=d;}
+   return best;
+  }).sort((a,b)=>a-b);
+  const chainedRatio = nearest.filter(d=>d<=STREETLIGHT_POOL_DIAMETER).length / nearest.length;
+  expect(nearest[Math.floor(nearest.length*0.5)]).toBeLessThanOrEqual(26);
+  expect(chainedRatio).toBeGreaterThan(0.85);
  });
 });

@@ -1036,6 +1036,58 @@ export function generateTownLayout(anchor: WorldTownAnchor3D): GeneratedTownLayo
   }
   const candidates: CandidateSlot[] = [];
 
+  // Generate continuous 3-story urban streetlight chains nearest city core first so downtown streets never starve!
+  const lampStreetOrder = streets
+    .map((st, idx) => ({
+      idx,
+      dist: Math.hypot((st.x1 + st.x2) * 0.5 - cx, (st.z1 + st.z2) * 0.5 - cz),
+    }))
+    .sort((a, b) => a.dist - b.dist);
+  for (let oi = 0; oi < lampStreetOrder.length && streetLamps.length < 1400; oi++) {
+    const st = streets[lampStreetOrder[oi].idx];
+    if (st.isBridge) continue;
+    const dx = st.x2 - st.x1;
+    const dz = st.z2 - st.z1;
+    const len = Math.hypot(dx, dz);
+    if (len < 16) continue;
+    const ux = dx / len;
+    const uz = dz / len;
+    const nx = -uz;
+    const nz = ux;
+    // Continuous urban boulevard streetlamp chains (~24u bilateral on 4-lane arterials, ~18u staggered on 2-lane streets)
+    // so 3-story (12m) streetlight ground pools connect seamlessly one after another down every urban road!
+    const lampSpacing = st.kind === 'arterial' ? 24 : 18;
+    const lampCount = Math.max(1, Math.round(len / lampSpacing));
+    const curbLampOff = st.width * 0.34375 + 0.85;
+    for (let li = 0; li < lampCount && streetLamps.length < 1400; li++) {
+      const lt = (li + 0.5) / lampCount;
+      const lSides = st.kind === 'arterial' ? ([-1, 1] as const) : ([li % 2 === 0 ? 1 : -1] as const);
+      for (const lSide of lSides) {
+        if (streetLamps.length >= 1400) break;
+        const lampX = st.x1 + dx * lt + nx * lSide * curbLampOff;
+        const lampZ = st.z1 + dz * lt + nz * lSide * curbLampOff;
+        if (Math.hypot(lampX - cx, lampZ - cz) > 980) continue;
+        const clearOfOtherStreets = !isNearAnyStreetFast(lampX, lampZ, 0.8, st);
+        const clearOfJunctions = !junctions.some(
+          (jn) => Math.hypot(lampX - jn.x, lampZ - jn.z) < Math.max(jn.width, jn.depth) * 0.48 + 1.2,
+        );
+        const clearOfParks = !parks.some(
+          (pk) => Math.abs(lampX - pk.x) < pk.w * 0.5 + 1.6 && Math.abs(lampZ - pk.z) < pk.d * 0.5 + 1.6,
+        );
+        const clearOfOtherLamps = !streetLamps.some((prev) => Math.hypot(prev.x - lampX, prev.z - lampZ) < 14);
+        if (
+          clearOfOtherStreets &&
+          clearOfJunctions &&
+          clearOfParks &&
+          clearOfOtherLamps &&
+          getShanghaiRiverSignedDist(lampX - cx, lampZ - cz, cleanCityId) > 4
+        ) {
+          streetLamps.push({ x: lampX, z: lampZ, rotY: Math.atan2(-nx * lSide, -nz * lSide) });
+        }
+      }
+    }
+  }
+
   for (let si = 0; si < streets.length; si++) {
     const st = streets[si];
     if (st.isBridge) continue;
@@ -1050,34 +1102,6 @@ export function generateTownLayout(anchor: WorldTownAnchor3D): GeneratedTownLayo
 
     const segDistCenter = Math.hypot((st.x1 + st.x2) * 0.5 - cx, (st.z1 + st.z2) * 0.5 - cz);
     if (segDistCenter > 2350) continue;
-
-    // Dense urban boulevard streetlamps along sidewalks (every ~42m across inner & middle rings!)
-    const lampCount = segDistCenter < 980 && streetLamps.length < 220 ? Math.max(1, Math.floor(len / 42)) : 0;
-    for (let li = 0; li < lampCount; li++) {
-      const lt = (li + 0.5) / lampCount;
-      const lSides = st.kind === 'arterial' ? ([-1, 1] as const) : ([li % 2 === 0 ? 1 : -1] as const);
-      for (const lSide of lSides) {
-        const lampX = st.x1 + dx * lt + nx * lSide * (st.width * 0.365);
-        const lampZ = st.z1 + dz * lt + nz * lSide * (st.width * 0.365);
-        const clearOfOtherStreets = !isNearAnyStreetFast(lampX, lampZ, 1.2, st);
-        const clearOfJunctions = !junctions.some(
-          (jn) => Math.hypot(lampX - jn.x, lampZ - jn.z) < Math.max(jn.width, jn.depth) * 0.54 + 2.0,
-        );
-        const clearOfParks = !parks.some(
-          (pk) => Math.abs(lampX - pk.x) < pk.w * 0.5 + 1.8 && Math.abs(lampZ - pk.z) < pk.d * 0.5 + 1.8,
-        );
-        const clearOfOtherLamps = !streetLamps.some((prev) => Math.hypot(prev.x - lampX, prev.z - lampZ) < 16);
-        if (
-          clearOfOtherStreets &&
-          clearOfJunctions &&
-          clearOfParks &&
-          clearOfOtherLamps &&
-          getShanghaiRiverSignedDist(lampX - cx, lampZ - cz, cleanCityId) > 4
-        ) {
-          streetLamps.push({ x: lampX, z: lampZ, rotY: Math.atan2(-nx * lSide, -nz * lSide) });
-        }
-      }
-    }
 
     // Curbside lot cadence (tighter in downtown, spacious in outer suburban rings so buildings span the whole 1:10 metropolis!)
     const lotSpacing = segDistCenter < 750 ? 52.0 : 128.0;

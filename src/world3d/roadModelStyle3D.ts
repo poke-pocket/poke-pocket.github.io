@@ -289,31 +289,38 @@ function mergeStaticGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeome
   return merged;
 }
 
+// Canonical 3-story urban high-pole streetlight dimensions (~12m = 3.1-3.4 floors of CBD/apartment buildings!)
+export const STREETLIGHT_HEIGHT = 12.0;
+export const STREETLIGHT_ARM_REACH = 3.15;
+export const STREETLIGHT_LENS_Y = 11.9;
+export const STREETLIGHT_LIGHT_Y = 11.35;
+export const STREETLIGHT_POOL_DIAMETER = 32.0;
+
 // Shared merged geometry parts keep streetlight draw calls tiny (1 instanced metal + 1 instanced lens for the whole city!).
 let lampParts: { metalGeo: THREE.BufferGeometry; lensGeo: THREE.BufferGeometry; metal: THREE.Material; lens: THREE.Material } | undefined;
 export function getRoadKitStreetlightParts() {
   if (!lampParts) {
     const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 7.75, 0),
-      new THREE.Vector3(0, 7.95, 0.55),
-      new THREE.Vector3(0, 8.05, 1.4),
-      new THREE.Vector3(0, 8.08, 2.1),
+      new THREE.Vector3(0, 11.45, 0),
+      new THREE.Vector3(0, 11.82, 0.85),
+      new THREE.Vector3(0, 12.04, 2.05),
+      new THREE.Vector3(0, 12.08, STREETLIGHT_ARM_REACH),
     ]);
-    const pole = new THREE.CylinderGeometry(0.105, 0.18, 7.75, 6);
-    pole.translate(0, 3.975, 0);
-    const arm = new THREE.TubeGeometry(curve, 6, 0.075, 5, false);
-    const head = new THREE.BoxGeometry(0.55, 0.19, 0.92);
-    head.translate(0, 8.04, 2.1);
-    const base = new THREE.BoxGeometry(0.56, 0.2, 0.56);
-    base.translate(0, 0.1, 0);
+    const pole = new THREE.CylinderGeometry(0.115, 0.22, 11.55, 6);
+    pole.translate(0, 5.975, 0);
+    const arm = new THREE.TubeGeometry(curve, 8, 0.088, 5, false);
+    const head = new THREE.BoxGeometry(0.66, 0.22, 1.18);
+    head.translate(0, 12.02, STREETLIGHT_ARM_REACH);
+    const base = new THREE.BoxGeometry(0.68, 0.26, 0.68);
+    base.translate(0, 0.13, 0);
     const metalGeo = mergeStaticGeometries([base, pole, arm, head]);
     base.dispose();
     pole.dispose();
     arm.dispose();
     head.dispose();
 
-    const lensGeo = new THREE.BoxGeometry(0.55 * 0.72, 0.19 * 0.2, 0.92 * 0.75);
-    lensGeo.translate(0, 7.94, 2.1);
+    const lensGeo = new THREE.BoxGeometry(0.66 * 0.74, 0.22 * 0.22, 1.18 * 0.78);
+    lensGeo.translate(0, STREETLIGHT_LENS_Y, STREETLIGHT_ARM_REACH);
 
     lampParts = {
       metalGeo,
@@ -325,11 +332,11 @@ export function getRoadKitStreetlightParts() {
   return lampParts;
 }
 
-export function createRoadKitStreetlight(height = 8): THREE.Group {
+export function createRoadKitStreetlight(height = STREETLIGHT_HEIGHT): THREE.Group {
   const parts = getRoadKitStreetlightParts();
   const group = new THREE.Group();
   group.name = 'RoadKit_streetlight';
-  group.scale.setScalar(height / 8);
+  group.scale.setScalar(height / STREETLIGHT_HEIGHT);
   group.add(
     new THREE.Mesh(parts.metalGeo, parts.metal),
     new THREE.Mesh(parts.lensGeo, parts.lens),

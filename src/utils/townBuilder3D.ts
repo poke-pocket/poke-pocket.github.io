@@ -31,7 +31,18 @@ import {
   STREET_LAMP_POOL_MAT,
 } from '../world3d/townAssetLoader';
 import { getGroundTex } from '../world3d/townGroundTextures';
-import { createRoadKitJunctionStreamer, getRoadKitStreetlightParts, getRoadKitTexture, planRoadKitJunctions, roadLaneCount, type RoadKitCut } from '../world3d/roadModelStyle3D';
+import {
+  createRoadKitJunctionStreamer,
+  getRoadKitStreetlightParts,
+  getRoadKitTexture,
+  planRoadKitJunctions,
+  roadLaneCount,
+  STREETLIGHT_ARM_REACH,
+  STREETLIGHT_LENS_Y,
+  STREETLIGHT_LIGHT_Y,
+  STREETLIGHT_POOL_DIAMETER,
+  type RoadKitCut,
+} from '../world3d/roadModelStyle3D';
 import { buildRoadContinuity } from '../world3d/roadKitContinuity';
 import { buildRoadKitDrains } from '../world3d/roadKitDrains3D';
 import { createRoadKitNetworkStreamer } from '../world3d/roadKitNetwork3D';
@@ -648,30 +659,31 @@ export function buildProceduralTown3D(
   });
 
   const streetLampPositions: { x: number; y: number; z: number }[] = [];
+  const bridgeLampCount = collectedStreetLamps.length;
   // Include bridge streetlight heads so dynamic night PointLights illuminate bridge decks too!
-  for (let bi = 0; bi < collectedStreetLamps.length; bi++) {
+  for (let bi = 0; bi < bridgeLampCount; bi++) {
     const blm = collectedStreetLamps[bi];
     streetLampPositions.push({
-      x: centerX + blm.x + Math.sin(blm.rotY) * 2.1,
-      y: baseY + blm.y + 7.55,
-      z: centerZ + blm.z + Math.cos(blm.rotY) * 2.1,
+      x: centerX + blm.x + Math.sin(blm.rotY) * STREETLIGHT_ARM_REACH,
+      y: baseY + blm.y + STREETLIGHT_LIGHT_Y,
+      z: centerZ + blm.z + Math.cos(blm.rotY) * STREETLIGHT_ARM_REACH,
     });
   }
   for (let li = 0; li < layout.streetLamps.length; li++) {
     const lamp = layout.streetLamps[li];
     const lampBaseLocalY = localGroundY(lamp.x, lamp.z);
-    const headOffX = Math.sin(lamp.rotY) * 2.1;
-    const headOffZ = Math.cos(lamp.rotY) * 2.1;
+    const headOffX = Math.sin(lamp.rotY) * STREETLIGHT_ARM_REACH;
+    const headOffZ = Math.cos(lamp.rotY) * STREETLIGHT_ARM_REACH;
     const poolWx = lamp.x + headOffX;
     const poolWz = lamp.z + headOffZ;
-    // Place streetlight ground pool directly beneath the lamp head and cleanly ABOVE RoadKit asphalt/sidewalk (+0.145m)!
+    // Place streetlight ground pool directly beneath the 3-story lamp head and cleanly ABOVE RoadKit asphalt/sidewalk (+0.145m)!
     const poolLocalY = Math.max(
       lampBaseLocalY + 0.195,
       roadSurfaceY(poolWx, poolWz, getGroundHeight, WATER_LEVEL_3D) - baseY + 0.048,
     );
     streetLampPositions.push({
       x: poolWx,
-      y: baseY + lampBaseLocalY + 7.55,
+      y: baseY + lampBaseLocalY + STREETLIGHT_LIGHT_Y,
       z: poolWz,
     });
 
@@ -680,18 +692,18 @@ export function buildProceduralTown3D(
       y: lampBaseLocalY + 0.12,
       z: lamp.z - centerZ,
       rotY: lamp.rotY,
-      haloScale: 2.0,
-      haloYOff: 7.94,
+      haloScale: 2.4,
+      haloYOff: STREETLIGHT_LENS_Y,
       poolX: poolWx - centerX,
       poolY: poolLocalY,
       poolZ: poolWz - centerZ,
     });
 
-    // Pair every 4th streetlamp with a curbside MagicaVoxel trash can or fire hydrant!
-    if (li % 4 === 1) {
+    // Pair every 8th streetlamp with a curbside MagicaVoxel trash can or fire hydrant!
+    if (li % 8 === 1) {
       spawnVoxStreetPropCluster(
         group,
-        li % 8 === 1 ? 'trashcan' : 'hydrant',
+        li % 16 === 1 ? 'trashcan' : 'hydrant',
         lamp.x - centerX - Math.cos(lamp.rotY) * 1.3,
         lampBaseLocalY + 0.12,
         lamp.z - centerZ + Math.sin(lamp.rotY) * 1.3,
@@ -713,14 +725,15 @@ export function buildProceduralTown3D(
     lensIm.name = 'Instanced_streetlights_lens';
     lensIm.frustumCulled = false;
 
-    const lampPoolGeo = new THREE.PlaneGeometry(15.0, 15.0);
+    const lampPoolGeo = new THREE.PlaneGeometry(STREETLIGHT_POOL_DIAMETER, STREETLIGHT_POOL_DIAMETER);
     lampPoolGeo.rotateX(-Math.PI / 2);
     const poolIm = new THREE.InstancedMesh(lampPoolGeo, STREET_LAMP_POOL_MAT, count);
     poolIm.name = 'Instanced_streetlights_pool';
     poolIm.frustumCulled = false;
     poolIm.renderOrder = 6;
 
-    const coneGeo = new THREE.CylinderGeometry(0.28, 4.6, 7.65, 14, 1, true);
+    const CONE_REF_H = 11.75;
+    const coneGeo = new THREE.CylinderGeometry(0.36, 8.2, CONE_REF_H, 14, 1, true);
     const coneIm = new THREE.InstancedMesh(coneGeo, getSharedInstancedLampConeMaterial(), count);
     coneIm.name = 'Instanced_streetlights_cone';
     coneIm.frustumCulled = false;
@@ -732,11 +745,13 @@ export function buildProceduralTown3D(
     haloIm.frustumCulled = false;
     haloIm.renderOrder = 8;
 
+    const poolUp = new THREE.Vector3(0, 1, 0);
+    const poolSlopeNorm = new THREE.Vector3();
     tmpObj.rotation.order = 'XYZ';
     for (let i = 0; i < count; i++) {
       const lm = collectedStreetLamps[i];
-      const headX = lm.x + Math.sin(lm.rotY) * 2.1;
-      const headZ = lm.z + Math.cos(lm.rotY) * 2.1;
+      const headX = lm.x + Math.sin(lm.rotY) * STREETLIGHT_ARM_REACH;
+      const headZ = lm.z + Math.cos(lm.rotY) * STREETLIGHT_ARM_REACH;
       tmpObj.position.set(lm.x, lm.y, lm.z);
       tmpObj.rotation.set(0, lm.rotY, 0);
       tmpObj.scale.set(1, 1, 1);
@@ -745,7 +760,21 @@ export function buildProceduralTown3D(
       lensIm.setMatrixAt(i, tmpObj.matrix);
 
       tmpObj.position.set(lm.poolX, lm.poolY, lm.poolZ);
-      tmpObj.rotation.set(0, 0, 0);
+      if (i >= bridgeLampCount) {
+        // Align wide 32m ground pool to local road slope so hillside streets stay cleanly illuminated without clipping!
+        const pWx = centerX + lm.poolX;
+        const pWz = centerZ + lm.poolZ;
+        const hPx = roadSurfaceY(pWx + 6, pWz, getGroundHeight, WATER_LEVEL_3D);
+        const hMx = roadSurfaceY(pWx - 6, pWz, getGroundHeight, WATER_LEVEL_3D);
+        const hPz = roadSurfaceY(pWx, pWz + 6, getGroundHeight, WATER_LEVEL_3D);
+        const hMz = roadSurfaceY(pWx, pWz - 6, getGroundHeight, WATER_LEVEL_3D);
+        const sx = Math.max(-0.25, Math.min(0.25, (hPx - hMx) / 12));
+        const sz = Math.max(-0.25, Math.min(0.25, (hPz - hMz) / 12));
+        poolSlopeNorm.set(-sx, 1, -sz).normalize();
+        tmpObj.quaternion.setFromUnitVectors(poolUp, poolSlopeNorm);
+      } else {
+        tmpObj.rotation.set(0, 0, 0);
+      }
       tmpObj.scale.set(1, 1, 1);
       tmpObj.updateMatrix();
       poolIm.setMatrixAt(i, tmpObj.matrix);
@@ -754,7 +783,7 @@ export function buildProceduralTown3D(
       const coneH = Math.max(2.0, topY - lm.poolY);
       tmpObj.position.set(headX, lm.poolY + coneH * 0.5, headZ);
       tmpObj.rotation.set(0, 0, 0);
-      tmpObj.scale.set(1, coneH / 7.65, 1);
+      tmpObj.scale.set(1, coneH / CONE_REF_H, 1);
       tmpObj.updateMatrix();
       coneIm.setMatrixAt(i, tmpObj.matrix);
 

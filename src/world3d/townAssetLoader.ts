@@ -76,6 +76,33 @@ export function getRadialGlowTex(): THREE.CanvasTexture {
   return SHARED_RADIAL_GLOW_TEX;
 }
 
+/** Broad road-luminaire radial ground-pool gradient so 3-story streetlight pools chain smoothly one after another. */
+function createStreetLampPoolTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255, 232, 165, 1.0)');
+    g.addColorStop(0.38, 'rgba(255, 214, 122, 0.72)');
+    g.addColorStop(0.70, 'rgba(255, 190, 88, 0.30)');
+    g.addColorStop(0.89, 'rgba(255, 175, 68, 0.08)');
+    g.addColorStop(1, 'rgba(255, 165, 55, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+let SHARED_STREET_LAMP_POOL_TEX: THREE.CanvasTexture | null = null;
+function getStreetLampPoolTex(): THREE.CanvasTexture {
+  if (!SHARED_STREET_LAMP_POOL_TEX) SHARED_STREET_LAMP_POOL_TEX = createStreetLampPoolTexture();
+  return SHARED_STREET_LAMP_POOL_TEX;
+}
+
 export const STREET_LAMP_BULB_MAT = new THREE.MeshBasicMaterial({ color: 0xffe699 });
 export const STREET_LAMP_HALO_MAT = new THREE.SpriteMaterial({
   color: 0xffdf80,
@@ -189,7 +216,7 @@ export function getSharedInstancedLampConeMaterial(): THREE.ShaderMaterial {
         float edgeFade = pow(clamp(ndotv, 0.0, 1.0), 1.85);
         // Brightest near the lamp lens (vUv.y = 1), smoothly dissolving before touching the ground (vUv.y = 0)
         float verticalFade = smoothstep(0.0, 0.44, vUv.y) * mix(0.24, 1.0, pow(vUv.y, 1.45));
-        float alpha = edgeFade * verticalFade * uNightGlow * 0.21;
+        float alpha = edgeFade * verticalFade * uNightGlow * 0.17;
         if (alpha < 0.004) discard;
         vec3 col = mix(vec3(1.0, 0.78, 0.38), vec3(1.0, 0.93, 0.68), vUv.y);
         gl_FragColor = vec4(col, alpha);
@@ -225,9 +252,10 @@ export function setGlobalNightLampGlow3D(glow: number): void {
   TOWN_NIGHT_UNIFORM.value = g;
   if (!STREET_LAMP_HALO_MAT.map && typeof document !== 'undefined') {
     const rTex = getRadialGlowTex();
+    const pTex = getStreetLampPoolTex();
     STREET_LAMP_HALO_MAT.map = rTex;
     STREET_LAMP_HALO_MAT.needsUpdate = true;
-    STREET_LAMP_POOL_MAT.map = rTex;
+    STREET_LAMP_POOL_MAT.map = pTex;
     STREET_LAMP_POOL_MAT.needsUpdate = true;
     BUILDING_ENTRANCE_POOL_MAT.map = rTex;
     BUILDING_ENTRANCE_POOL_MAT.needsUpdate = true;
@@ -239,7 +267,7 @@ export function setGlobalNightLampGlow3D(glow: number): void {
   lastAppliedNightGlow = g;
   STREET_LAMP_BULB_MAT.color.setHex(g > 0.2 ? 0xfff2b8 : 0xc2d2da);
   STREET_LAMP_HALO_MAT.opacity = g * 0.72;
-  STREET_LAMP_POOL_MAT.opacity = g * 0.50;
+  STREET_LAMP_POOL_MAT.opacity = g * 0.44;
   BUILDING_ENTRANCE_POOL_MAT.opacity = g * 0.26;
   for (let i = 0; i < NIGHT_REACTIVE_HOOKS.length; i++) {
     NIGHT_REACTIVE_HOOKS[i].update(g);

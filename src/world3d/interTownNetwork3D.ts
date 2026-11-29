@@ -15,7 +15,19 @@ import {
   STREET_LAMP_POOL_MAT,
 } from './townAssetLoader';
 import { makePixelTex } from './townGroundTextures';
-import { applyRoadKitAsphalt, applyRoadKitJunctionCuts, createRoadKitStreetlight, getRoadKitPavingMaterial, getRoadKitTactileMaterial, getRoadKitTexture, type RoadKitCut } from './roadModelStyle3D';
+import {
+  applyRoadKitAsphalt,
+  applyRoadKitJunctionCuts,
+  createRoadKitStreetlight,
+  getRoadKitPavingMaterial,
+  getRoadKitTactileMaterial,
+  getRoadKitTexture,
+  STREETLIGHT_ARM_REACH,
+  STREETLIGHT_HEIGHT,
+  STREETLIGHT_LENS_Y,
+  STREETLIGHT_POOL_DIAMETER,
+  type RoadKitCut,
+} from './roadModelStyle3D';
 import type { RoadJoin } from './roadKitContinuity';
 import { makeObbCollider, type TownCollider } from './townTypes';
 import { createRoadDeckWalkways, type RoadDeckStation } from './roadKitElevated3D';
@@ -64,7 +76,7 @@ export function buildModernCityBridge3D(opts: {
   });
   const capRailMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
   const pierMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
-  const lampPoolGeo = new THREE.PlaneGeometry(10.8,10.8);
+  const lampPoolGeo = new THREE.PlaneGeometry(STREETLIGHT_POOL_DIAMETER, STREETLIGHT_POOL_DIAMETER);
   lampPoolGeo.rotateX(-Math.PI/2);
 
   const bDirX = (seg.x2 - seg.x1) / Math.max(0.01, bLen);
@@ -187,7 +199,7 @@ export function buildModernCityBridge3D(opts: {
       const lampX=lampWorldX-centerX,lampZ=lampWorldZ-centerZ;
       const lampY=computeCityBridgeSurfaceWorldY3D(seg,baseY,t,lampWorldX,lampWorldZ,getGroundHeight)-baseY+.05;
       const yaw=Math.atan2(-bNx*side,-bNz*side);
-      const poolX=lampWorldX+Math.sin(yaw)*2.1,poolZ=lampWorldZ+Math.cos(yaw)*2.1;
+      const poolX=lampWorldX+Math.sin(yaw)*STREETLIGHT_ARM_REACH,poolZ=lampWorldZ+Math.cos(yaw)*STREETLIGHT_ARM_REACH;
       const poolY=computeCityBridgeSurfaceWorldY3D(seg,baseY,t,poolX,poolZ,getGroundHeight)-baseY+.07;
       if (lampCollector) {
         lampCollector.push({
@@ -195,21 +207,21 @@ export function buildModernCityBridge3D(opts: {
           y: lampY,
           z: lampZ,
           rotY: yaw,
-          haloScale: 2.0,
-          haloYOff: 7.94,
+          haloScale: 2.4,
+          haloYOff: STREETLIGHT_LENS_Y,
           poolX: poolX - centerX,
           poolY,
           poolZ: poolZ - centerZ,
         });
       } else {
-        const light=createRoadKitStreetlight(8);
+        const light=createRoadKitStreetlight(STREETLIGHT_HEIGHT);
         light.position.set(lampX,lampY,lampZ);
         light.rotation.y=yaw;
         group.add(light);
         const halo = new THREE.Sprite(STREET_LAMP_HALO_MAT);
         halo.name='RoadKit_bridge_lamp_halo';
-        halo.scale.set(2.0, 2.0, 1);
-        halo.position.set(lampX+Math.sin(yaw)*2.1,lampY+7.94,lampZ+Math.cos(yaw)*2.1);
+        halo.scale.set(2.4, 2.4, 1);
+        halo.position.set(lampX+Math.sin(yaw)*STREETLIGHT_ARM_REACH,lampY+STREETLIGHT_LENS_Y,lampZ+Math.cos(yaw)*STREETLIGHT_ARM_REACH);
         group.add(halo);
         const pool=new THREE.Mesh(lampPoolGeo,STREET_LAMP_POOL_MAT);
         pool.name='RoadKit_bridge_lamp_pool';
