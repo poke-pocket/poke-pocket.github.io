@@ -47,11 +47,15 @@ export type TownInteractKind =
 
 export interface NpcSocialProfile {
   id: string;
+  archetypeId?: string;
   name: string;
   role: string;
   sprite: string;
   greeting: string;
+  greetings?: string[];
   chatLines: string[];
+  battleLines?: string[];
+  askIntros?: string[];
   battleSpecies: string;
   canBattle?: boolean;
 }

@@ -13,43 +13,23 @@ import { saveWorldCheckpoint } from '../../utils/worldCheckpoint';
 import { buildInteractActionsForTarget, pushWorldSpeechBubble, type LiveWorldBubble } from './ArenaTownSocialAndBusOverlay';
 import { entranceFacingRelative } from './arenaNpcFacing3D';
 import { updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
-import { syncVehicleDrivers3D } from '../../world3d/vehicleDrivers3D';
+import { TOWN_NIGHT_UNIFORM } from '../../world3d/townAssetLoader';
+import { syncVehicleDrivers3D, VEHICLE_DRIVER_CONFIGS } from '../../world3d/vehicleDrivers3D';
+import {
+  FACILITY_ACTION_LINES,
+  pickIndoorWelcomeGreeting,
+  pickNpcAskDirectionLine,
+  pickNpcBattleLine,
+  pickNpcChatLine,
+  pickRandomFacilityLine,
+  pickSoloMusing,
+  pickStreetPairBanter,
+  type DialogueWorldContext,
+  type IndoorFacilityKind,
+} from '../../data/npcDialogues3D';
 
 const NPC_CHAT_GIFTED = new Set<string>();
 const NPC_CHAT_TURN_MAP = new Map<string, number>();
-
-const STREET_PAIR_BANTER: [
-  { text: string; emote: 'happy' | 'music' | 'exclaim' | 'question' | 'sparkle' | 'heart' },
-  { text: string; emote: 'happy' | 'music' | 'exclaim' | 'question' | 'sparkle' | 'heart' },
-][] = [
-  [
-    { emote: 'happy', text: '早呀！今天天气真适合带宝可梦出门散步！' },
-    { emote: 'music', text: '是呀，刚去中心公园看体素喷泉回来呢～' },
-  ],
-  [
-    { emote: 'exclaim', text: '你看街对面那家树果饭店，晚上亮灯超温馨！' },
-    { emote: 'heart', text: '走呀！待会儿一起去点两碗招牌热汤拉面！' },
-  ],
-  [
-    { emote: 'sparkle', text: '我的皮卡丘今天刚学会新招式，干劲十足！' },
-    { emote: 'happy', text: '太酷了吧！改天咱们在广场切磋一局！' },
-  ],
-  [
-    { emote: 'question', text: '请问去城郊虹桥高铁站坐哪路车最快呀？' },
-    { emote: 'exclaim', text: '前头大马路边就有市内公交站，免费直达哦！' },
-  ],
-  [
-    { emote: 'music', text: '友好百货今天新到了一批超级球和树果礼盒！' },
-    { emote: 'sparkle', text: '真的吗？我正好要去补给几瓶伤药呢！' },
-  ],
-];
-
-const SOLO_AMBIENT_MUSINGS: { emote: 'music' | 'heart' | 'sparkle' | 'happy'; text: string }[] = [
-  { emote: 'music', text: '哼哼～今天的微风吹得真舒服♪' },
-  { emote: 'heart', text: '有宝可梦陪在身边，走多远都不觉得累～' },
-  { emote: 'sparkle', text: '这座体素城市的街景越看越精致呢！' },
-  { emote: 'happy', text: '去宝可梦中心找乔伊小姐充个电吧！' },
-];
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
@@ -70,6 +50,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
     heroFrames,
     interactOptionIdxRef,
     lastEnteredInteriorIdRef,
+    liveWeatherRef,
     mLen,
     metaBonusesRef,
     metaRef,
@@ -372,6 +353,11 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
 
   // ==================== LIVING WORLD BUBBLES A: SHOPKEEPER DOORWAY WELCOME GREETING ====================
   const bubblesList: LiveWorldBubble[] = worldBubblesRef?.current ?? [];
+  const dialogueCtx: DialogueWorldContext = {
+    nightGlow: TOWN_NIGHT_UNIFORM.value,
+    weatherKind: liveWeatherRef?.current?.kind,
+    townName: activeTownNow?.name,
+  };
   const curIntId = activeInteriorNow?.id ?? null;
   if (lastEnteredInteriorIdRef && curIntId !== lastEnteredInteriorIdRef.current) {
     lastEnteredInteriorIdRef.current = curIntId;
@@ -383,16 +369,14 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
       const hostWz = activeInteriorNow.cz - hostMesh.position.x * sinR + hostMesh.position.z * cosR;
       const hostWy = activeInteriorNow.baseY + hostMesh.position.y + 2.75;
 
-      const greetSpec =
-        activeInteriorNow.kind === 'pokemon_center'
-          ? { name: '乔伊小姐', emote: 'heart' as const, text: '欢迎光临宝可梦中心！需要恢复体力请到柜台前找我哦～' }
-          : activeInteriorNow.kind === 'restaurant'
-            ? { name: '饭店店员', emote: 'music' as const, text: '欢迎光临树果饭店！热腾腾的高汤拉面刚出锅呢！' }
-            : activeInteriorNow.kind === 'poke_mart'
-              ? { name: '百货店员', emote: 'sparkle' as const, text: '欢迎光临友好百货！精灵球与树果补给今天货源充足！' }
-              : activeInteriorNow.kind === 'hotel'
-                ? { name: '大堂总管', emote: 'happy' as const, text: '欢迎下榻驿站大酒店！请先来一楼前台办理入住领房卡，再去二楼刷卡进房休息哦！' }
-                : { name: '公寓主人', emote: 'happy' as const, text: '呀，有训练家来串门做客啦，快请进！' };
+      const greetKind: IndoorFacilityKind =
+        activeInteriorNow.kind === 'pokemon_center' ||
+        activeInteriorNow.kind === 'restaurant' ||
+        activeInteriorNow.kind === 'poke_mart' ||
+        activeInteriorNow.kind === 'hotel'
+          ? activeInteriorNow.kind
+          : 'house';
+      const greetSpec = pickIndoorWelcomeGreeting(greetKind, TOWN_NIGHT_UNIFORM.value);
 
       pushWorldSpeechBubble(bubblesList, {
         speakerId: `greet_${activeInteriorNow.id}`,
@@ -424,7 +408,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           if (dPair > 1.6 && dPair < 6.4) {
             a.walker.pauseTimer = 3.8;
             b.walker.pauseTimer = 4.2;
-            const script = STREET_PAIR_BANTER[Math.floor(Math.random() * STREET_PAIR_BANTER.length)];
+            const script = pickStreetPairBanter(a.walker.npcProfile, b.walker.npcProfile, dialogueCtx);
             pushWorldSpeechBubble(bubblesList, {
               speakerId: a.walker.id,
               speakerName: a.walker.npcProfile.name.split(' ')[0],
@@ -451,7 +435,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
       }
       if (!paired && nearPlayerWalkers.length > 0 && Math.random() < 0.65) {
         const solo = nearPlayerWalkers[Math.floor(Math.random() * nearPlayerWalkers.length)];
-        const m = SOLO_AMBIENT_MUSINGS[Math.floor(Math.random() * SOLO_AMBIENT_MUSINGS.length)];
+        const m = pickSoloMusing(solo.walker.npcProfile, dialogueCtx);
         pushWorldSpeechBubble(bubblesList, {
           speakerId: solo.walker.id,
           speakerName: solo.walker.npcProfile.name.split(' ')[0],
@@ -530,7 +514,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           speakerId: tp.id,
           speakerName: '乔伊小姐',
           emote: 'heart',
-          text: '久等啦！你的宝可梦已经全部恢复饱满活力，伤药也为你补满咯！祝旅途顺利～',
+          text: pickRandomFacilityLine(FACILITY_ACTION_LINES.heal),
           wx: tp.x,
           wy: bubbleY,
           wz: tp.z,
@@ -546,7 +530,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           speakerId: tp.id,
           speakerName: '树果饭店店员',
           emote: 'music',
-          text: '招牌慢熬树果叉烧拉面上桌咯！趁热享用，全队斗志强化 28 秒！',
+          text: pickRandomFacilityLine(FACILITY_ACTION_LINES.dine),
           wx: tp.x,
           wy: bubbleY,
           wz: tp.z,
@@ -563,7 +547,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           speakerId: tp.id,
           speakerName: '百货收银员',
           emote: 'sparkle',
-          text: '欢迎选购！精灵球与树果补给一应俱全哦！',
+          text: pickRandomFacilityLine(FACILITY_ACTION_LINES.shop),
           wx: tp.x,
           wy: bubbleY,
           wz: tp.z,
@@ -594,7 +578,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
             speakerId: tp.id,
             speakerName: '大堂总管',
             emote: 'sparkle',
-            text: `入住登记完成！这是您的【${nextRoom} 号客房房卡】，请从左侧楼梯上二楼，在 ${nextRoom} 房门前刷卡进屋睡觉吧！`,
+            text: pickRandomFacilityLine(FACILITY_ACTION_LINES.hotelCheckin(nextRoom)),
             wx: tp.x,
             wy: bubbleY,
             wz: tp.z,
@@ -608,7 +592,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
             speakerId: tp.id,
             speakerName: '大堂总管',
             emote: 'happy',
-            text: `没问题！已为您更换为二楼【${nextRoom} 号客房房卡】，祝您入住愉快！`,
+            text: pickRandomFacilityLine(FACILITY_ACTION_LINES.hotelSwap(nextRoom)),
             wx: tp.x,
             wy: bubbleY,
             wz: tp.z,
@@ -631,7 +615,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           speakerId: tp.id,
           speakerName: '大堂总管',
           emote: 'heart',
-          text: '房卡已收回，退房手续办妥啦！欢迎下次旅途再来下榻驿站大酒店～',
+          text: pickRandomFacilityLine(FACILITY_ACTION_LINES.hotelCheckout),
           wx: tp.x,
           wy: bubbleY,
           wz: tp.z,
@@ -763,7 +747,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           speakerId: tp.id,
           speakerName: shortSpeaker,
           emote: 'heart',
-          text: '盖上松软被子美美地睡了一觉！全队体力与伤药已完全恢复，并获得 35 秒充沛斗志加成！',
+          text: pickRandomFacilityLine(FACILITY_ACTION_LINES.rest),
           wx: tp.x,
           wy: bubbleY,
           wz: tp.z,
@@ -776,6 +760,17 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           try { document.exitPointerLock(); } catch {}
         }
         sound.play('confirm');
+        const hsrDriver = VEHICLE_DRIVER_CONFIGS.hsr_train;
+        pushWorldSpeechBubble(bubblesList, {
+          speakerId: tp.id,
+          speakerName: hsrDriver.displayName,
+          emote: 'sparkle',
+          text: pickRandomFacilityLine(hsrDriver.greetings),
+          wx: tp.x,
+          wy: bubbleY,
+          wz: tp.z,
+          isPlayerDialog: true,
+        });
         setWorldMapOpen(true);
         return;
       }
@@ -803,6 +798,17 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           try { document.exitPointerLock(); } catch {}
         }
         sound.play('confirm');
+        const busDriver = VEHICLE_DRIVER_CONFIGS.city_bus;
+        pushWorldSpeechBubble(bubblesList, {
+          speakerId: tp.id,
+          speakerName: busDriver.displayName,
+          emote: 'happy',
+          text: pickRandomFacilityLine(busDriver.greetings),
+          wx: tp.x,
+          wy: bubbleY,
+          wz: tp.z,
+          isPlayerDialog: true,
+        });
         setActiveBusStopModal?.({ townName: tp.townName, busX: tp.x, busZ: tp.z });
         return;
       }
@@ -810,16 +816,14 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
         sound.play('cursor');
         const turn = NPC_CHAT_TURN_MAP.get(tp.id) ?? 0;
         NPC_CHAT_TURN_MAP.set(tp.id, turn + 1);
-        const lines = tp.npcProfile
-          ? [tp.npcProfile.greeting, ...tp.npcProfile.chatLines]
-          : tp.kind === 'pokemon_center'
-            ? ['无论白天还是深夜，宝可梦中心的温暖灯光都会一直为训练家点亮！', '走左边楼梯上二楼就是联机沙龙，随时去坐坐吧～']
-            : tp.kind === 'restaurant'
-              ? ['我们的后厨是独立封闭式净厨，主厨铁平正在里面小火熬制树果高汤呢！', '夜里逛街饿了，随时来喝碗热汤暖暖身子！']
-              : tp.kind === 'poke_mart'
-                ? ['货架上的每一瓶伤药和精灵球都是体素精工陈列的哦！', '想去火车站的话，门口大马路边就能坐市内公交直达！']
-                : ['二楼有三间精装体素大床房，走楼梯上去靠近床边就能休息！'];
-        const picked = lines[turn % lines.length];
+        const facilityKind =
+          tp.kind === 'pokemon_center' ||
+          tp.kind === 'restaurant' ||
+          tp.kind === 'poke_mart' ||
+          tp.kind === 'hotel_desk'
+            ? tp.kind
+            : undefined;
+        const picked = pickNpcChatLine(tp.npcProfile, facilityKind, turn);
         if (!NPC_CHAT_GIFTED.has(tp.id)) {
           NPC_CHAT_GIFTED.add(tp.id);
           sim.coins += 18;
@@ -846,9 +850,12 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
         const nearestFacility = navs
           .filter((n) => Math.hypot(n.x - sim.px, n.z - sim.pz) > 8)
           .sort((a, b) => Math.hypot(a.x - sim.px, a.z - sim.pz) - Math.hypot(b.x - sim.px, b.z - sim.pz))[0];
-        const tipText = nearestFacility
-          ? `离这儿最近的是「${nearestFacility.label}」，大约 ${Math.round(Math.hypot(nearestFacility.x - sim.px, nearestFacility.z - sim.pz))} 米远！点右侧菜单里的地点就能自动带路过去哦！`
-          : `想找城里的设施或去城郊高铁站？直接在右侧列表点选就能自动寻路啦！`;
+        const tipText = pickNpcAskDirectionLine(
+          tp.npcProfile,
+          nearestFacility
+            ? { label: nearestFacility.label, distM: Math.round(Math.hypot(nearestFacility.x - sim.px, nearestFacility.z - sim.pz)) }
+            : null,
+        );
         pushWorldSpeechBubble(bubblesList, {
           speakerId: tp.id,
           speakerName: shortSpeaker,
@@ -867,7 +874,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           speakerId: tp.id,
           speakerName: tp.npcProfile.name,
           emote: 'exclaim',
-          text: '正合我意！来一场堂堂正正的街头宝可梦切磋吧，去吧搭档！',
+          text: pickNpcBattleLine(tp.npcProfile),
           wx: tp.x,
           wy: bubbleY,
           wz: tp.z,

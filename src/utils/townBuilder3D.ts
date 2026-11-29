@@ -5,6 +5,7 @@ import {
   type WalkableStairAndFloorZone3D,
 } from '../data/survivorsTactics';
 import { getBiomeTextures, getNpcWalkSpriteFrames } from '../data/worldTextures3D';
+import { buildStreetCitizenProfile } from '../data/npcDialogues3D';
 import { buildVilla3D } from '../world3d/villa3D';
 import { getActiveGeoTerrainOrigin } from '../data/geoTerrain3D';
 import { createWeatherFloraMaterial3D } from '../world3d/weatherFloraMaterial3D';
@@ -900,108 +901,8 @@ export function buildProceduralTown3D(
     });
   });
 
-  const citizenRoster: {
-    sprite: string;
-    name: string;
-    role: string;
-    greeting: string;
-    chat: string[];
-    species: string;
-  }[] = [
-    {
-      sprite: '/sprites/people/youngster.png',
-      name: '短裤小子 阿弘',
-      role: '街头见习训练家',
-      greeting: '嘿！我刚给搭档喂了新鲜树果，要不要在宽敞的大街上来一场切磋？',
-      chat: ['穿短裤在体素城市里跑步最凉快啦！', '想去火车站的话，去大马路边的市内公交站坐巴士直达最快！'],
-      species: 'pikachu',
-    },
-    {
-      sprite: '/sprites/people/lass.png',
-      name: '迷你裙少女 小奈',
-      role: '学院派训练家',
-      greeting: '你好呀！夜晚亮灯后的宝可梦中心和树果饭店超有氛围感对吧？',
-      chat: ['我刚从友好百货买了精灵球，准备去郊外收服新伙伴！', '来试试我的宝可梦特训成果吧！'],
-      species: 'jigglypuff',
-    },
-    {
-      sprite: '/sprites/people/picnicker.png',
-      name: '野餐少女 晴子',
-      role: '公园散步达人',
-      greeting: '中心公园的体素喷泉和荷花池好漂亮呀，你也来散步吗？',
-      chat: ['累了可以去树果饭店吃碗拉面，或者去酒店二楼睡一觉！', '随时欢迎友好对战哦！'],
-      species: 'bulbasaur',
-    },
-    {
-      sprite: '/sprites/people/camper.png',
-      name: '露营少年 小拓',
-      role: '野外勘探员',
-      greeting: '嗨！城外的体素矿石敲碎后能掉星星沙子和金币哦！',
-      chat: ['不知道宝可梦中心在哪？点「询问打听」我直接给你指路导航！', '我的小火龙今天状态超棒！'],
-      species: 'charmander',
-    },
-    {
-      sprite: '/sprites/people/cooltrainer_m.png',
-      name: '精英训练家 龙崎',
-      role: '道馆挑战者',
-      greeting: '眼神不错嘛！看得出你和身边的伙伴很有默契，来切磋一局如何？',
-      chat: ['真正的强者既懂得在城镇休整，也敢随时迎接路边挑战！', '城郊虹桥高铁站可以乘车前往世界各地的名城道馆！'],
-      species: 'dratini',
-    },
-    {
-      sprite: '/sprites/people/cooltrainer_f.png',
-      name: '精英训练家 绯月',
-      role: '战术研究家',
-      greeting: '嗨，旅行者！需要打听附近的设施，还是想实战检验一下阵容？',
-      chat: ['水系伙伴在河道与海湾还能直接冲浪滑行呢！', '全力以赴来一场街头友谊赛吧！'],
-      species: 'squirtle',
-    },
-    {
-      sprite: '/sprites/people/policeman.png',
-      name: '巡逻警官 佐藤',
-      role: '城市治安巡警',
-      greeting: `向你致敬！${townName}市内秩序井然，迷路了随时向我问路！`,
-      chat: ['市内严禁野生宝可梦主动伤人，但训练家之间礼貌切磋完全没问题！', '需要去火车站或宝可梦中心的话，我可以立刻为你标注路线！'],
-      species: 'eevee',
-    },
-    {
-      sprite: '/sprites/people/sailor.png',
-      name: '远航水手 大海',
-      role: '港口水手训练家',
-      greeting: '哟吼！吹着江风散步真痛快，来场水花四溅的对战吗？',
-      chat: ['跨江大桥夜景超美，连桥上的路灯都是体素风格！', '我的杰尼龟可不会轻易认输！'],
-      species: 'psyduck',
-    },
-    {
-      sprite: '/sprites/people/gentleman.png',
-      name: '绅士 阿尔弗雷德',
-      role: '资深宝可梦学者',
-      greeting: '日安，年轻的训练家。旅行途中多与路人交流，往往能收获意外惊喜。',
-      chat: ['乘坐市内公交可以在本城各大站点与城郊火车站之间轻松往返。', '若不嫌弃，老夫也愿陪你切磋一局！'],
-      species: 'gastly',
-    },
-    {
-      sprite: '/sprites/people/beauty.png',
-      name: '模特 薇薇安',
-      role: '都市街拍达人',
-      greeting: '嗨～你的宝可梦好上镜呀！要不要聊聊天或者比试一场？',
-      chat: ['商业街的霓虹招牌一到晚上就会亮起温暖的灯光！', '赢了我的话有零花钱奖励哦！'],
-      species: 'meowth',
-    },
-  ];
-  const makeCitizenProfile = (idx: number, keySuffix: string): NpcSocialProfile => {
-    const tpl = citizenRoster[(idx + styleIdx) % citizenRoster.length];
-    return {
-      id: `${id}_citizen_${keySuffix}`,
-      name: tpl.name,
-      role: tpl.role,
-      sprite: tpl.sprite,
-      greeting: tpl.greeting,
-      chatLines: tpl.chat,
-      battleSpecies: tpl.species,
-      canBattle: true,
-    };
-  };
+  const makeCitizenProfile = (idx: number, keySuffix: string): NpcSocialProfile =>
+    buildStreetCitizenProfile(id, townName, idx, styleIdx, keySuffix);
   const pkCx = layout.plazaX - centerX;
   const pkCz = layout.plazaZ - centerZ;
   for (let wi = 0; wi < 6; wi++) {

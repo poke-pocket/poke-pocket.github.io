@@ -14,6 +14,7 @@ import { computeCameraWallClipT } from '../../utils/townBuilder3D';
 import { sound } from '../../utils/sound';
 import {
   buildInteractActionsForTarget,
+  computeBubbleHoldMs,
   type LiveWorldBubble,
   type NearbyActionMenuState,
   type ProjectedBubble2D,
@@ -73,7 +74,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                   if (b.pageIdx + 1 < b.pages.length) {
                     b.pageIdx += 1;
                     const nextText = b.pages[b.pageIdx] ?? '';
-                    b.nextAtMs = nowMs + Math.max(2050, Math.min(3500, 1150 + nextText.length * 110));
+                    b.nextAtMs = nowMs + computeBubbleHoldMs(nextText, b.isPlayerDialog);
                     if (b.isPlayerDialog) sound.play('cursor');
                   } else {
                     list.splice(bi, 1);

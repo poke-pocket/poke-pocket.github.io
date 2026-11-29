@@ -61,45 +61,80 @@ export interface ProjectedBubble2D {
 }
 
 /**
- * Splits a long sentence into crisp bite-sized sequential pixel speech bubbles (`一个气泡接着一个气泡展示`!)
+ * Splits speech text into pages ONLY when genuinely long (`> maxLen`) or containing explicit `\n` line breaks.
+ * Never chops a single normal sentence (e.g. 20–50 chars) into multiple tiny 2–3 page flips!
  */
-export function splitSpeechIntoBubblePages(rawText: string, maxLen = 19): string[] {
+export function splitSpeechIntoBubblePages(rawText: string, maxLen = 60): string[] {
   const clean = rawText.replace(/^💬\s*/, '').trim();
   if (!clean) return [];
-  if (clean.length <= maxLen) return [clean];
 
-  const sentenceParts = clean.match(/[^！？。；…~～]+[！？。；…~～]*/g) ?? [clean];
+  const paragraphs = clean
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
   const pages: string[] = [];
 
-  for (const part of sentenceParts) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    if (trimmed.length <= maxLen) {
-      pages.push(trimmed);
+  for (const para of paragraphs) {
+    if (para.length <= maxLen) {
+      pages.push(para);
       continue;
     }
-    const clauses = trimmed.match(/[^，、：]+[，、：]*/g) ?? [trimmed];
+
+    const sentenceParts = para.match(/[^！？。；…~～]+[！？。；…~～]*/g) ?? [para];
     let buf = '';
-    for (const cl of clauses) {
-      if (!buf) {
-        buf = cl;
-      } else if (buf.length + cl.length <= maxLen + 2) {
-        buf += cl;
-      } else {
+
+    const flushBuf = () => {
+      if (buf.trim()) {
         pages.push(buf.trim());
-        buf = cl;
+        buf = '';
+      }
+    };
+
+    for (const rawPart of sentenceParts) {
+      const trimmed = rawPart.trim();
+      if (!trimmed) continue;
+
+      if (buf && buf.length + trimmed.length <= maxLen) {
+        buf += trimmed;
+        continue;
+      }
+
+      if (trimmed.length <= maxLen) {
+        flushBuf();
+        buf = trimmed;
+        continue;
+      }
+
+      // Single sentence exceeds maxLen: greedily pack clauses cleanly up to maxLen
+      const clauses = trimmed.match(/[^，、：]+[，、：]*/g) ?? [trimmed];
+      for (const cl of clauses) {
+        if (!buf) {
+          buf = cl;
+        } else if (buf.length + cl.length <= maxLen) {
+          buf += cl;
+        } else {
+          flushBuf();
+          buf = cl;
+        }
+        while (buf.length > maxLen + 4) {
+          pages.push(buf.slice(0, maxLen).trim());
+          buf = buf.slice(maxLen).trim();
+        }
       }
     }
-    if (buf.trim()) {
-      let rem = buf.trim();
-      while (rem.length > maxLen + 3) {
-        pages.push(rem.slice(0, maxLen));
-        rem = rem.slice(maxLen);
-      }
-      if (rem) pages.push(rem);
-    }
+    flushBuf();
   }
+
   return pages.length > 0 ? pages : [clean];
+}
+
+export function computeBubbleHoldMs(text: string, isPlayerDialog?: boolean): number {
+  const base = isPlayerDialog ? 1950 : 1750;
+  const perChar = isPlayerDialog ? 95 : 88;
+  const minMs = isPlayerDialog ? 3000 : 2650;
+  const maxMs = isPlayerDialog ? 5800 : 4800;
+  return Math.max(minMs, Math.min(maxMs, base + text.length * perChar));
 }
 
 export function pushWorldSpeechBubble(
@@ -118,7 +153,8 @@ export function pushWorldSpeechBubble(
   },
 ): void {
   const nowMs = performance.now();
-  const pages = splitSpeechIntoBubblePages(opts.text, 19);
+  const maxPageLen = opts.isPlayerDialog ? 64 : 52;
+  const pages = splitSpeechIntoBubblePages(opts.text, maxPageLen);
   if (pages.length === 0 && !opts.emote) return;
   const finalPages = pages.length > 0 ? pages : [''];
   // Replace any existing bubble from the same speaker
@@ -130,7 +166,7 @@ export function pushWorldSpeechBubble(
     list.splice(dropIdx >= 0 ? dropIdx : 0, 1);
   }
   const startAtMs = nowMs + (opts.delayMs ?? 0);
-  const firstHold = Math.max(2050, Math.min(3400, 1150 + finalPages[0].length * 110));
+  const firstHold = computeBubbleHoldMs(finalPages[0], opts.isPlayerDialog);
   list.push({
     id: `${opts.speakerId}_${Math.floor(nowMs)}_${Math.random().toString(36).slice(2, 6)}`,
     speakerId: opts.speakerId,
@@ -446,8 +482,8 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
               zIndex: b.isPlayerDialog ? 12 : 9,
               pointerEvents: b.isPlayerDialog ? 'auto' : 'none',
               cursor: b.isPlayerDialog ? 'pointer' : 'default',
-              maxWidth: b.isPlayerDialog ? 278 : 228,
-              minWidth: b.text ? 96 : 44,
+              maxWidth: b.isPlayerDialog ? 320 : 268,
+              minWidth: b.text ? 108 : 44,
               animation: 'survPopIn 0.16s cubic-bezier(0.2, 1.25, 0.4, 1)',
             }}
           >

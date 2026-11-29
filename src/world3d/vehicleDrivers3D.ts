@@ -17,6 +17,7 @@ export interface VehicleDriverConfig {
   displayName: string;
   roleTitle: string;
   greeting: string;
+  greetings: string[];
   /** Authentic 4-direction GBA pixel-art character sprite sheet matching our playable hero & town NPCs */
   spriteUrl: string;
 }
@@ -40,6 +41,12 @@ export const VEHICLE_DRIVER_CONFIGS: Record<VehicleDriverRole, VehicleDriverConf
     displayName: '陈师傅',
     roleTitle: '市内环线公交司机',
     greeting: '请往车厢里走，扶好站稳，马上发车前往下一站！',
+    greetings: [
+      '请往车厢里走，扶好站稳，马上发车前往下一站！',
+      '市内环线免费乘坐，去市中心、宝可梦中心还是高铁站都直达！',
+      '后排还有靠窗空位，坐稳咯，咱们准点发车！',
+      '晚上车厢暖灯已经打开啦，慢点上下车注意脚下哦～',
+    ],
     spriteUrl: '/sprites/people/policeman.png',
   },
   taxi: {
@@ -47,6 +54,11 @@ export const VEHICLE_DRIVER_CONFIGS: Record<VehicleDriverRole, VehicleDriverConf
     displayName: '老王师傅',
     roleTitle: '城市出租车司机',
     greeting: '去宝可梦中心还是高铁站？上车走起！',
+    greetings: [
+      '去宝可梦中心还是高铁站？上车走起！',
+      '系好安全带，城里哪条近路老王我都门儿清！',
+      '刚才拉了两位刚打完道馆的训练家，今天生意真红火！',
+    ],
     spriteUrl: '/sprites/people/clerk.png',
   },
   sedan: {
@@ -54,6 +66,11 @@ export const VEHICLE_DRIVER_CONFIGS: Record<VehicleDriverRole, VehicleDriverConf
     displayName: '通勤车主',
     roleTitle: '私家轿车司机',
     greeting: '城区主干道路况不错，礼让行人慢慢开～',
+    greetings: [
+      '城区主干道路况不错，礼让行人慢慢开～',
+      '下班顺路载朋友一起去树果饭店吃热拉面！',
+      '新路灯一排排亮起来，夜里开车视野超清晰。',
+    ],
     spriteUrl: '/sprites/people/man.png',
   },
   coupe: {
@@ -61,6 +78,11 @@ export const VEHICLE_DRIVER_CONFIGS: Record<VehicleDriverRole, VehicleDriverConf
     displayName: '都市车手',
     roleTitle: '时尚轿跑司机',
     greeting: '晚上开着车厢氛围灯兜风最惬意啦！',
+    greetings: [
+      '晚上开着车厢氛围灯兜风最惬意啦！',
+      '听着电台音乐沿着林荫大道巡航，心情满分～',
+      '副驾带着搭档兜风，回头率可是百分百哦！',
+    ],
     spriteUrl: '/sprites/people/beauty.png',
   },
   suv: {
@@ -68,6 +90,11 @@ export const VEHICLE_DRIVER_CONFIGS: Record<VehicleDriverRole, VehicleDriverConf
     displayName: '越野探险家',
     roleTitle: '城市 SUV 司机',
     greeting: '刚从郊外探险回城，准备去友好百货补给精灵球！',
+    greetings: [
+      '刚从郊外探险回城，准备去友好百货补给精灵球！',
+      '后备箱塞满了露营帐篷和星沙矿石，空间就是够大！',
+      '一车人结伴去郊外探险，SUV 翻山越岭稳得很！',
+    ],
     spriteUrl: '/sprites/people/camper.png',
   },
   food_truck: {
@@ -75,6 +102,11 @@ export const VEHICLE_DRIVER_CONFIGS: Record<VehicleDriverRole, VehicleDriverConf
     displayName: '阿明主厨',
     roleTitle: '街头美食餐车司机',
     greeting: '现烤树果松饼和热拉面出炉啦，路过记得来尝尝！',
+    greetings: [
+      '现烤树果松饼和热拉面出炉啦，路过记得来尝尝！',
+      '今天新研发的橙橙果焦糖松饼，宝可梦闻到都直流口水！',
+      '流动餐车随时出没在各大商圈，闻着香味就能找到我们！',
+    ],
     spriteUrl: '/sprites/people/chef.png',
   },
   hsr_train: {
@@ -82,6 +114,12 @@ export const VEHICLE_DRIVER_CONFIGS: Record<VehicleDriverRole, VehicleDriverConf
     displayName: '林司机长',
     roleTitle: '城际高铁司机长',
     greeting: '欢迎乘坐城际复兴号动车组，前方全速准点发车！',
+    greetings: [
+      '欢迎乘坐城际复兴号动车组，前方全速准点发车！',
+      '各位训练家请核对目的地城市，车厢座位已准备就绪！',
+      '全线轨旁信号绿灯放行，祝您跨城巡礼旅途愉快！',
+      '列车运行平稳，欢迎透过全景车窗欣赏沿途山海风光！',
+    ],
     spriteUrl: '/sprites/people/sailor.png',
   },
 };
