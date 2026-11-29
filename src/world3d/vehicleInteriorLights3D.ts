@@ -169,6 +169,7 @@ export function patchCityBusAssetInteriorMaterials3D(busTemplateScene: THREE.Obj
     const nextMats = mats.map((m) => {
       if (!(m instanceof THREE.MeshStandardMaterial)) return m;
       if (m.name === 'Voxel_window_glass' || m.transparent) {
+        m.depthWrite = false;
         BUS_GLASS_MATS.add(m);
         return m;
       }

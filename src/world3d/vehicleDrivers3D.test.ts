@@ -1,11 +1,17 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import {
+  CITY_BUS_PASSENGER_SEATS,
   SEATED_DRIVER_BILLBOARD_GEO,
   VEHICLE_DRIVER_CONFIGS,
+  VEHICLE_PASSENGER_POOL,
   createSeatedPixelDriverMesh,
   mountCityBusDriver3D,
+  mountCityBusPassengers3D,
   mountVoxVehicleDriver3D,
+  mountVoxVehiclePassengers3D,
   resolveDriverRoleForVoxUrl,
   syncVehicleDrivers3D,
   type VehicleDriverRole,
@@ -13,8 +19,17 @@ import {
 import { TOWN_NIGHT_UNIFORM } from './townAssetLoader';
 import { setGlobalVehicleInteriorLight3D } from './vehicleInteriorLights3D';
 
-describe('configured 2D GBA pixel-art vehicle drivers', () => {
-  it('configures authentic GBA pixel-art character sprites for all 7 vehicle roles and resolves VOX URLs', () => {
+function createSeededRng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 0x100000000;
+  };
+}
+
+describe('configured 2D GBA pixel-art vehicle drivers & random passengers', () => {
+  it('configures authentic GBA pixel-art character sprites for all 7 vehicle roles and 16 passenger types', () => {
+    const publicDir = path.resolve(process.cwd(), 'public');
     const roles: VehicleDriverRole[] = [
       'city_bus',
       'taxi',
@@ -29,10 +44,18 @@ describe('configured 2D GBA pixel-art vehicle drivers', () => {
       expect(cfg.displayName.length).toBeGreaterThan(0);
       expect(cfg.roleTitle.length).toBeGreaterThan(0);
       expect(cfg.spriteUrl).toMatch(/^\/sprites\/people\/.+\.png$/);
+      expect(fs.existsSync(path.join(publicDir, cfg.spriteUrl.slice(1)))).toBe(true);
       const mesh = createSeatedPixelDriverMesh(role);
       expect(mesh.geometry).toBe(SEATED_DRIVER_BILLBOARD_GEO);
       expect(mesh.userData.driverRole).toBe(role);
       expect(mesh.userData.driverSprite).toBe(cfg.spriteUrl);
+    }
+
+    expect(VEHICLE_PASSENGER_POOL.length).toBeGreaterThanOrEqual(12);
+    for (const p of VEHICLE_PASSENGER_POOL) {
+      expect(p.displayName.length).toBeGreaterThan(0);
+      expect(p.spriteUrl).toMatch(/^\/sprites\/people\/.+\.png$/);
+      expect(fs.existsSync(path.join(publicDir, p.spriteUrl.slice(1)))).toBe(true);
     }
 
     // Verify UV is cropped to seated upper body (v >= 0.26) so legs never poke through vehicle floors
@@ -50,7 +73,7 @@ describe('configured 2D GBA pixel-art vehicle drivers', () => {
     expect(resolveDriverRoleForVoxUrl('/models/vox/veh_bus.vox')).toBe('city_bus');
   });
 
-  it('seats the pixel-art bus driver inside the LHD cockpit and updates billboard orientation + cabin lighting', () => {
+  it('seats the bus driver & 4-9 random pixel passengers cleanly on distinct seats and syncs cabin lighting', () => {
     const scene = new THREE.Scene();
     const busHolder = new THREE.Group();
     busHolder.rotation.y = Math.PI / 2;
@@ -59,33 +82,58 @@ describe('configured 2D GBA pixel-art vehicle drivers', () => {
     scene.add(busHolder);
 
     const driver = mountCityBusDriver3D(scaledBus);
+    const passengers = mountCityBusPassengers3D(scaledBus, { rng: createSeededRng(42) });
+
     expect(scaledBus.getObjectByName('Vehicle_driver_city_bus')).toBe(driver);
     expect(driver.position.x).toBeGreaterThan(0.4);
     expect(driver.position.y).toBeGreaterThan(1.3);
     expect(driver.position.y).toBeLessThan(1.6);
     expect(driver.position.z).toBeGreaterThan(4.2);
 
+    expect(CITY_BUS_PASSENGER_SEATS.length).toBe(32);
+    expect(passengers.length).toBeGreaterThanOrEqual(4);
+    expect(passengers.length).toBeLessThanOrEqual(9);
+    expect(scaledBus.userData.passengerCount).toBe(passengers.length);
+
+    const seenSeats = new Set<string>();
+    for (const p of passengers) {
+      expect(p.geometry).toBe(SEATED_DRIVER_BILLBOARD_GEO);
+      expect(p.userData.occupantKind).toBe('passenger');
+      expect(p.userData.passengerSprite).not.toBe(VEHICLE_DRIVER_CONFIGS.city_bus.spriteUrl);
+      expect(seenSeats.has(p.userData.seatId)).toBe(false);
+      seenSeats.add(p.userData.seatId);
+      // Every passenger sits behind the front driver cockpit and cleanly inside the cabin width/height
+      expect(p.position.z).toBeLessThan(3.5);
+      expect(Math.abs(p.position.x)).toBeLessThan(1.05);
+      expect(p.position.y).toBeGreaterThanOrEqual(1.2);
+      expect(p.position.y).toBeLessThanOrEqual(1.5);
+      expect(p.position.distanceTo(driver.position)).toBeGreaterThan(1.0);
+    }
+
     scene.updateMatrixWorld(true);
     TOWN_NIGHT_UNIFORM.value = 1;
     setGlobalVehicleInteriorLight3D('off', 1);
     syncVehicleDrivers3D(0, -0.2, 0, -1, 1, 0, 1.0);
-    const dimR = (driver.material as THREE.MeshBasicMaterial).color.r;
+    const dimDriverR = (driver.material as THREE.MeshBasicMaterial).color.r;
+    const dimPassR = (passengers[0].material as THREE.MeshBasicMaterial).color.r;
 
     setGlobalVehicleInteriorLight3D('on', 1);
     syncVehicleDrivers3D(0, -0.2, 0, -1, 1, 0, 1.0);
-    const litR = (driver.material as THREE.MeshBasicMaterial).color.r;
+    const litDriverR = (driver.material as THREE.MeshBasicMaterial).color.r;
+    const litPassR = (passengers[0].material as THREE.MeshBasicMaterial).color.r;
 
-    // Turning interior cabin lights ON visibly illuminates the pixel-art driver at night!
-    expect(litR).toBeGreaterThan(dimR + 0.35);
-    // Billboard cancels parent's +PI/2 yaw so it faces the camera cleanly
+    // Turning interior cabin lights ON visibly illuminates BOTH the driver and all passengers at night!
+    expect(litDriverR).toBeGreaterThan(dimDriverR + 0.35);
+    expect(litPassR).toBeGreaterThan(dimPassR + 0.35);
+    // Billboard cancels parent's +PI/2 yaw so both driver and passengers face the camera cleanly
     expect(driver.rotation.y).toBeCloseTo(-Math.PI / 2, 3);
+    expect(passengers[0].rotation.y).toBeCloseTo(-Math.PI / 2, 3);
 
     TOWN_NIGHT_UNIFORM.value = 0;
   });
 
-  it('seats road vehicle pixel drivers on the LHD side (+X) and centers high-speed train drivers in the cab', () => {
-    const taxiRoot = new THREE.Group();
-    const taxiDriver = mountVoxVehicleDriver3D(taxiRoot, 'taxi', {
+  it('populates road vehicles & high-speed train carriages with random non-overlapping passengers', () => {
+    const taxiBounds = {
       nx: 15,
       ny: 12,
       nz: 34,
@@ -96,12 +144,29 @@ describe('configured 2D GBA pixel-art vehicle drivers', () => {
       winMinZ: 8,
       winMaxZ: 22,
       voxelSize: 4.6 / 34,
-    });
+    };
+    const taxiRoot = new THREE.Group();
+    const taxiDriver = mountVoxVehicleDriver3D(taxiRoot, 'taxi', taxiBounds);
     expect(taxiDriver.position.x).toBeGreaterThan(0.1);
     expect(taxiDriver.position.y).toBeGreaterThan(0.7);
 
-    const trainRoot = new THREE.Group();
-    const trainDriver = mountVoxVehicleDriver3D(trainRoot, 'hsr_train', {
+    // Sample several taxis to ensure random counts stay within [0, 3] and never overlap driver
+    let sawPassengerTaxi = false;
+    for (let seed = 1; seed <= 12; seed++) {
+      const root = new THREE.Group();
+      const drv = mountVoxVehicleDriver3D(root, 'taxi', taxiBounds);
+      const riders = mountVoxVehiclePassengers3D(root, 'taxi', taxiBounds, { rng: createSeededRng(seed * 97) });
+      expect(riders.length).toBeGreaterThanOrEqual(0);
+      expect(riders.length).toBeLessThanOrEqual(3);
+      if (riders.length > 0) sawPassengerTaxi = true;
+      for (const r of riders) {
+        expect(r.position.distanceTo(drv.position)).toBeGreaterThan(0.35);
+        expect(r.userData.passengerSprite).not.toBe(VEHICLE_DRIVER_CONFIGS.taxi.spriteUrl);
+      }
+    }
+    expect(sawPassengerTaxi).toBe(true);
+
+    const trainBounds = {
       nx: 14,
       ny: 17,
       nz: 49,
@@ -112,8 +177,19 @@ describe('configured 2D GBA pixel-art vehicle drivers', () => {
       winMinZ: 3,
       winMaxZ: 45,
       voxelSize: 11.6 / 49,
+    };
+    const trainRoot = new THREE.Group();
+    const trainDriver = mountVoxVehicleDriver3D(trainRoot, 'hsr_train', trainBounds);
+    const trainPassengers = mountVoxVehiclePassengers3D(trainRoot, 'hsr_train', trainBounds, {
+      rng: createSeededRng(1337),
     });
     expect(Math.abs(trainDriver.position.x)).toBeLessThan(0.01);
     expect(trainDriver.position.z).toBeGreaterThan(2.5);
+    expect(trainPassengers.length).toBeGreaterThanOrEqual(5);
+    expect(trainPassengers.length).toBeLessThanOrEqual(9);
+    for (const p of trainPassengers) {
+      expect(p.position.z).toBeLessThan(trainDriver.position.z - 0.5);
+      expect(p.userData.passengerSprite).not.toBe(VEHICLE_DRIVER_CONFIGS.hsr_train.spriteUrl);
+    }
   });
 });

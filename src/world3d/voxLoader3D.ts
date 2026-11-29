@@ -3,6 +3,7 @@ import { VoxelGrid3D, getSharedVoxelArchMaterial } from './voxelMesher3D';
 import { VEHICLE_VOX_WINDOW_GLASS_MAT, VOXEL_CABIN_EMIT_FLAG } from './vehicleInteriorLights3D';
 import {
   mountVoxVehicleDriver3D,
+  mountVoxVehiclePassengers3D,
   resolveDriverRoleForVoxUrl,
   type VehicleDriverRole,
   type VoxCabinBounds,
@@ -269,11 +270,12 @@ export async function mountVoxModel(
     const isTrain = url.includes('veh_train');
 
     if (emitMode === 'vehicle') {
-      // Hollow out solid cabin window filler voxels and split the outer glass shell into a translucent mesh
-      // so the seated 3D voxel driver is clearly visible behind the windshield & side windows!
+      // Hollow out solid cabin window filler AND buried interior body filler voxels, splitting only the outer
+      // glass shell into a translucent mesh so seated 2D pixel-art drivers & passengers are crystal clear!
       const totalCells = parsed.nx * parsed.ny * parsed.nz;
       const occ = new Uint8Array(totalCells);
       const winList: { x: number; y: number; z: number; rgb: number; emit: number }[] = [];
+      const bodyList: { x: number; y: number; z: number; rgb: number; emit: number }[] = [];
       let winMinX = parsed.nx;
       let winMaxX = -1;
       let winMinY = parsed.ny;
@@ -299,18 +301,45 @@ export async function mountVoxModel(
           if (opts.tintHex !== undefined && v.rgb === parsed.dominantBodyRgb) {
             rgb = blendTintRgb(v.rgb, opts.tintHex, 0.82);
           }
-          grid.set(v.x, v.y, v.z, rgb, emit);
+          bodyList.push({ x: v.x, y: v.y, z: v.z, rgb, emit });
         }
+      }
+
+      const isEmptyOrOut = (x: number, y: number, z: number) => {
+        if (x < 0 || x >= parsed.nx || y < 0 || y >= parsed.ny || z < 0 || z >= parsed.nz) return true;
+        return occ[grid.idx(x, y, z)] === 0;
+      };
+      const hasValidWinBox = winList.length > 0 && winMaxX >= winMinX && winMaxY >= winMinY && winMaxZ >= winMinZ;
+
+      for (let i = 0; i < bodyList.length; i++) {
+        const bv = bodyList[i];
+        if (
+          hasValidWinBox &&
+          bv.x > winMinX &&
+          bv.x < winMaxX &&
+          bv.y >= winMinY &&
+          bv.y <= winMaxY &&
+          bv.z > winMinZ &&
+          bv.z < winMaxZ
+        ) {
+          // Strip completely buried interior filler (all 6 neighbors occupied in original `.vox`)
+          // while keeping every exterior panel, roof, pillar, and floor intact!
+          const onOuterSkin =
+            isEmptyOrOut(bv.x - 1, bv.y, bv.z) ||
+            isEmptyOrOut(bv.x + 1, bv.y, bv.z) ||
+            isEmptyOrOut(bv.x, bv.y - 1, bv.z) ||
+            isEmptyOrOut(bv.x, bv.y + 1, bv.z) ||
+            isEmptyOrOut(bv.x, bv.y, bv.z - 1) ||
+            isEmptyOrOut(bv.x, bv.y, bv.z + 1);
+          if (!onOuterSkin) continue;
+        }
+        grid.set(bv.x, bv.y, bv.z, bv.rgb, bv.emit);
       }
 
       let glassGeo: THREE.BufferGeometry | undefined;
       let cabinBounds: VoxCabinBounds | undefined;
-      if (winList.length > 0 && winMaxX >= winMinX && winMaxY >= winMinY && winMaxZ >= winMinZ) {
+      if (hasValidWinBox) {
         const glassGrid = new VoxelGrid3D(parsed.nx, parsed.ny, parsed.nz);
-        const isEmptyOrOut = (x: number, y: number, z: number) => {
-          if (x < 0 || x >= parsed.nx || y < 0 || y >= parsed.ny || z < 0 || z >= parsed.nz) return true;
-          return occ[grid.idx(x, y, z)] === 0;
-        };
         for (let i = 0; i < winList.length; i++) {
           const wv = winList[i];
           const onOuterShell =
@@ -365,6 +394,7 @@ export async function mountVoxModel(
   if (built.cabinBounds) {
     const role = opts.driverRole ?? resolveDriverRoleForVoxUrl(url);
     mountVoxVehicleDriver3D(mesh, role, built.cabinBounds);
+    mountVoxVehiclePassengers3D(mesh, role, built.cabinBounds);
   }
   if (built.glassGeo) {
     const glassMesh = new THREE.Mesh(built.glassGeo, VEHICLE_VOX_WINDOW_GLASS_MAT);
