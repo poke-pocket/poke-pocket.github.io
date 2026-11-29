@@ -20,7 +20,7 @@ const TAIL_DIR_VEC = new THREE.Vector3();
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSlashArc3D, spawnSpriteBurst, spawnTelegraphRing3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnAuraColumn3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSlashArc3D, spawnSpriteBurst, spawnSupportLink3D, spawnTelegraphRing3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
 
           // 0. Dynamic Pooled 3D Skill Impact Lights + Frame-Synchronized Rhythmic Combat Beat Queue!
           tickVfxLights3D?.(dt);
@@ -705,6 +705,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   f.tauntCd = 4.6;
                   f.castAnim = 0.24;
                   spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.waterWaveDecal, 4.4, 0.44);
+                  spawnShieldDome3D?.(f.x, f.y, f.z, 0x339af0, 2.05, 0.56);
+                  spawnShockwaveTorus3D?.(f.x, f.y, f.z, 0x4dabf7, 4.4, 0.38);
                   spawnGlowFlash(f.x, f.y, f.z, 0x339af0, 3.0, 0.34);
                   spawnPixelParticles(f.x, f.y + 0.8, f.z, vfxAtlas.electricSpark, 5, 3.2, 0.6, 2.2, 7.0);
                   for (const th of nearbyThreats) {
@@ -1420,6 +1422,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                       if (caster.hp < caster.maxHp) {
                         caster.hp = Math.min(caster.maxHp, caster.hp + drainAmt);
                       }
+                      const siphonHex = pSkillMeta?.pokemonType === 'fairy' || pSkillMeta?.pokemonType === 'psychic' ? 0xf06595 : 0x51cf66;
+                      spawnSupportLink3D?.(en.x, en.y + 0.85, en.z, caster.x, caster.y + 0.9, caster.z, siphonHex, 0.38);
                       spawnDrainOrbs3D?.(
                         en.x,
                         en.y,
@@ -1428,7 +1432,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                         caster.x,
                         caster.y,
                         caster.z,
-                        pSkillMeta?.pokemonType === 'fairy' || pSkillMeta?.pokemonType === 'psychic' ? 0xf06595 : 0x51cf66,
+                        siphonHex,
                         3,
                       );
                     }
@@ -2309,6 +2313,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   sim.xp -= sim.xpNeed;
                   sim.runLevel += 1;
                   sim.xpNeed = Math.round(sim.xpNeed * 1.48 + 55);
+                  spawnAuraColumn3D?.(sim.px, sim.py, sim.pz, 0xffe066, 2.0, 6.0, 0.72);
+                  spawnShockwaveTorus3D?.(sim.px, sim.py, sim.pz, 0xffd43b, 6.2, 0.5);
+                  spawnVfxLight3D?.(sim.px, sim.py, sim.pz, 0xffe066, 3.8, 20, 0.55);
+                  spawnPixelParticles(sim.px, sim.py + 0.8, sim.pz, vfxAtlas.starGlint, 14, 5.8, 0.9, 5.4, 6.0);
                   pausedRef.current = true;
                   sound.play('levelup');
                   setLevelChoices(buildLevelChoices());
@@ -2717,6 +2725,14 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 sp.position.y += (v.vy ?? 0) * dt;
                 sp.position.z += (v.vz ?? 0) * dt;
                 v.vy = (v.vy ?? 0) - (v.gravity ?? 10) * dt;
+                // Elastic 1-bounce terrain collision so embers, sparks, ice shards & droplets skitter on the ground!
+                const floorY = v.targetY;
+                if (floorY !== undefined && sp.position.y < floorY && (v.vy ?? 0) < 0) {
+                  sp.position.y = floorY;
+                  v.vy = -(v.vy ?? 0) * 0.42;
+                  v.vx = (v.vx ?? 0) * 0.65;
+                  v.vz = (v.vz ?? 0) * 0.65;
+                }
                 const s = (v.baseScale ?? 0.7) * Math.max(0.25, ratio);
                 sp.scale.set(s, s, 1);
                 const camDist = sp.position.distanceTo(camera.position);

@@ -110,6 +110,26 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
     };
 
+    /** Evicts oldest low-priority particle VFX when full so hero 3D skill animations NEVER silently drop in swarms! */
+    const ensureHeroVfxSlot = (sim: NonNullable<typeof simRef.current>, cap = 180): boolean => {
+      if (sim.vfxs.length < cap) return true;
+      const evictIdx = sim.vfxs.findIndex((v) => v.kind === 'particle');
+      if (evictIdx === -1) return false;
+      const old = sim.vfxs[evictIdx];
+      scene.remove(old.mesh);
+      old.mesh.traverse((child: any) => {
+        if (child.material) {
+          if (Array.isArray(child.material)) {
+            for (const m of child.material) m?.dispose?.();
+          } else {
+            child.material.dispose?.();
+          }
+        }
+      });
+      sim.vfxs.splice(evictIdx, 1);
+      return true;
+    };
+
     const spawnPixelParticles = (
       x: number,
       y: number,
@@ -123,6 +143,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
     ) => {
       const sim = simRef.current;
       if (!sim || sim.vfxs.length > 150) return;
+      const floorY = getTerrainHeight3D(x, z) + 0.16;
       for (let i = 0; i < count; i++) {
         const ang = (i * Math.PI * 2) / Math.max(1, count) + (Math.random() - 0.5) * 0.65;
         const spd = speed * (0.45 + Math.random() * 0.75);
@@ -136,7 +157,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         );
         const s = scale * (0.75 + Math.random() * 0.45);
         sp.scale.set(s, s, 1);
-        sp.position.set(x, y + 0.75, z);
+        sp.position.set(x, Math.max(floorY, y + 0.75), z);
         scene.add(sp);
         const life = 0.28 + Math.random() * 0.24;
         sim.vfxs.push({
@@ -147,6 +168,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           vx: Math.cos(ang) * spd,
           vy: rise * (0.65 + Math.random() * 0.7),
           vz: Math.sin(ang) * spd,
+          targetY: floorY,
           gravity,
           mesh: sp,
         });
@@ -302,7 +324,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       maxLife = 0.36,
     ) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const dx = x1 - x0;
       const dy = y1 - y0;
       const dz = z1 - z0;
@@ -376,14 +398,20 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const endX = x0 + dir.x * len;
       const endZ = z0 + dir.z * len;
       const endY = getTerrainHeight3D(endX, endZ);
-      spawnGlowFlash(endX, endY, endZ, hex, Math.max(2.4, radius * 6.5), maxLife * 0.9);
-      spawnPixelParticles(endX, endY + 0.8, endZ, vfxAtlas.starGlint, 3, 4.4, 0.68, 2.8, 7.5);
+      spawnGlowFlash(endX, endY, endZ, hex, Math.max(2.6, radius * 6.8), maxLife * 0.95);
+      spawnGroundDecalWave(endX, endY, endZ, vfxAtlas.arcaneRingDecal, Math.max(2.2, radius * 5.2), maxLife * 0.85);
+      spawnPixelParticles(endX, endY + 0.8, endZ, vfxAtlas.starGlint, 4, 4.8, 0.72, 3.0, 8.0);
+      // Glowing terrain footprint flashes & sizzling sparks along the beam path!
       for (let s = 1; s <= 3; s++) {
         const u = s * 0.28;
+        const bx = x0 + dir.x * len * u;
+        const bz = z0 + dir.z * len * u;
+        const bGy = getTerrainHeight3D(bx, bz);
+        spawnGlowFlash(bx, bGy, bz, hex, Math.max(1.5, radius * 4.2), maxLife * 0.82);
         spawnPixelParticles(
-          x0 + dir.x * len * u,
+          bx,
           y0 + dir.y * len * u,
-          z0 + dir.z * len * u,
+          bz,
           vfxAtlas.starGlint,
           1,
           2.6,
@@ -396,7 +424,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
 
     const spawnShieldDome3D = (x: number, y: number, z: number, hex: number, radius = 2.6, maxLife = 0.72) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
       const shell = new THREE.Mesh(
         sharedDomeGeo,
@@ -437,7 +465,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
 
     const spawnAuraColumn3D = (x: number, y: number, z: number, hex: number, radius = 1.45, height = 4.6, maxLife = 0.62) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
       const outer = new THREE.Mesh(
         sharedAuraCylGeo,
@@ -487,7 +515,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       maxLife = 0.26,
     ) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const sx = tx - 4.4 + (Math.random() - 0.5) * 1.6;
       const sy = ty + 10.5;
       const sz = tz - 3.2 + (Math.random() - 0.5) * 1.6;
@@ -555,7 +583,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
 
     const spawnGroundPillar3D = (x: number, y: number, z: number, hex: number, radius = 0.62, height = 3.1, maxLife = 0.46) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
       for (let k = 0; k < 3; k++) {
         const ang = (k * Math.PI * 2) / 3 + 0.35;
@@ -604,7 +632,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       maxLife = 0.24,
     ) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
       const outer = new THREE.Mesh(
         sharedSlashOuterGeo,
@@ -661,7 +689,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       maxLife = 0.24,
     ) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const segs = 4;
       const pts: THREE.Vector3[] = [];
       for (let s = 0; s <= segs; s++) {
@@ -730,7 +758,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       maxLife = 0.42,
     ) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
       const outer = new THREE.Mesh(
         sharedShockwaveTorusGeo,
@@ -784,7 +812,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       spinSign = 1,
     ) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
       for (let tier = 0; tier < 3; tier++) {
         const tierFrac = tier / 2;
@@ -834,7 +862,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       count = 3,
     ) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       for (let k = 0; k < count; k++) {
         const sp = new THREE.Sprite(
           new THREE.SpriteMaterial({
@@ -886,7 +914,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       particleTex?: THREE.CanvasTexture,
     ) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const mesh = new THREE.Mesh(
         decalPlaneGeo,
         new THREE.MeshBasicMaterial({
@@ -928,7 +956,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       maxLife = 0.28,
     ) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const len = Math.hypot(dirX, dirZ) || 1;
       const nx = dirX / len;
       const nz = dirZ / len;
@@ -1041,7 +1069,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
     /** Twin crossed 3D razor starburst blades popping on critical hits & heavy finishers! */
     const spawnCritStar3D = (x: number, y: number, z: number, hex = 0xffe066, scale = 1.9, maxLife = 0.24) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
       for (let k = 0; k < 2; k++) {
         const outer = new THREE.Mesh(
@@ -1086,7 +1114,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
     /** Converging 3D danger telegraph target reticle counting down smoothly to enemy strike impact! */
     const spawnTelegraphRing3D = (x: number, y: number, z: number, radius = 1.85, maxLife = 0.72, hex = 0xff5924) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
       const outer = new THREE.Mesh(
         sharedMuzzleRingGeo,
@@ -1140,7 +1168,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       maxLife = 0.42,
     ) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const dist = Math.hypot(x1 - x0, z1 - z0);
       if (dist < 0.35 || dist > 26) return;
       const segs = 4;
@@ -1211,7 +1239,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       maxLife = 0.68,
     ) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
       for (let k = 0; k < count; k++) {
         const ang = (k * Math.PI * 2) / count;
@@ -1343,7 +1371,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       maxLife = 0.16,
     ) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const len = Math.hypot(dirX, dirZ) || 1;
       const nx = dirX / len;
       const nz = dirZ / len;
@@ -1415,7 +1443,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       particleTex?: THREE.CanvasTexture,
     ) => {
       const sim = simRef.current;
-      if (!sim || sim.vfxs.length > 180) return;
+      if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
       const outer = new THREE.Mesh(
         sharedShockwaveTorusGeo,
@@ -3109,22 +3137,37 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         };
         fireRing(0);
         scheduleCombatBeat(0.095, () => fireRing(1));
-        sound.play('water');
+        sound.play('psychic');
       } else if (skillId === 'earthquake') {
         const rad = (6.0 + f.level * 0.9) * (tac.castMode === 'charged' ? 1.25 : 1.0);
-        spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.groundCraterDecal, rad, 0.54);
-        spawnHazardPool3D(f.x, f.y, f.z, vfxAtlas.groundCraterDecal, 0xb07d3b, rad * 0.82, 2.5, vfxAtlas.koPuff);
-        spawnShockwaveTorus3D(f.x, f.y, f.z, meta.hex, rad, 0.48);
-        spawnShockwaveTorus3D(f.x, f.y + 0.25, f.z, 0xf59f00, rad * 0.68, 0.36);
-        const pillarCount = 5;
-        for (let k = 0; k < pillarCount; k++) {
-          const pa = (k * Math.PI * 2) / pillarCount + sim.elapsed * 0.7;
-          const px = f.x + Math.cos(pa) * Math.min(rad * 0.56, 3.6);
-          const pz = f.z + Math.sin(pa) * Math.min(rad * 0.56, 3.6);
-          spawnGroundPillar3D(px, getTerrainHeight3D(px, pz), pz, 0xb07d3b, 0.62, 2.75, 0.48);
+        const eqX = f.x;
+        const eqY = f.y;
+        const eqZ = f.z;
+        const baseRot = sim.elapsed * 0.7;
+        spawnGroundDecalWave(eqX, eqY, eqZ, vfxAtlas.groundCraterDecal, rad, 0.56);
+        spawnHazardPool3D(eqX, eqY, eqZ, vfxAtlas.groundCraterDecal, 0xb07d3b, rad * 0.84, 2.6, vfxAtlas.koPuff);
+        spawnShockwaveTorus3D(eqX, eqY + 0.22, eqZ, 0xf59f00, rad * 0.64, 0.36);
+        // Stage 1 (0ms): Inner 4-pillar seismic eruption!
+        for (let k = 0; k < 4; k++) {
+          const pa = (k * Math.PI) / 2 + baseRot;
+          const px = eqX + Math.cos(pa) * Math.min(rad * 0.42, 2.8);
+          const pz = eqZ + Math.sin(pa) * Math.min(rad * 0.42, 2.8);
+          spawnGroundPillar3D(px, getTerrainHeight3D(px, pz), pz, 0xb07d3b, 0.58, 2.5, 0.46);
         }
-        spawnGlowFlash(f.x, f.y, f.z, meta.hex, rad * 0.65, 0.4);
-        spawnPixelParticles(f.x, f.y + 0.35, f.z, vfxAtlas.koPuff, 14, 7.2, 0.86, 5.4, 14.0);
+        // Stage 2 (110ms): Outward-propagating outer 6-pillar seismic shockwave!
+        scheduleCombatBeat(0.11, () => {
+          spawnShockwaveTorus3D(eqX, eqY, eqZ, meta.hex, rad, 0.48);
+          spawnVfxLight3D(eqX, eqY, eqZ, 0xd9822b, 3.0, 18, 0.36);
+          for (let k = 0; k < 6; k++) {
+            const pa = (k * Math.PI) / 3 + baseRot + 0.35;
+            const px = eqX + Math.cos(pa) * Math.min(rad * 0.78, 5.2);
+            const pz = eqZ + Math.sin(pa) * Math.min(rad * 0.78, 5.2);
+            spawnGroundPillar3D(px, getTerrainHeight3D(px, pz), pz, 0xd9822b, 0.68, 3.15, 0.5);
+          }
+          spawnPixelParticles(eqX, eqY + 0.4, eqZ, vfxAtlas.koPuff, 8, 7.6, 0.9, 5.0, 13.5);
+        });
+        spawnGlowFlash(eqX, eqY, eqZ, meta.hex, rad * 0.65, 0.4);
+        spawnPixelParticles(eqX, eqY + 0.35, eqZ, vfxAtlas.koPuff, 10, 6.4, 0.84, 5.2, 14.0);
         if (prefsRef.current.screenShake) {
           shakeRef.current = Math.max(shakeRef.current, 0.16);
           triggerFovPunch(2.2);
@@ -4146,11 +4189,15 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             }
           } else {
             fl.hp = Math.min(fl.maxHp, fl.hp + Math.round(fl.maxHp * 0.48));
+            spawnSupportLink3D(sim.px, sim.py + 1.0, sim.pz, fl.x, fl.y + 0.9, fl.z, 0x69db7c, 0.48);
             spawnPixelParticles(fl.x, fl.y + 0.5, fl.z, vfxAtlas.healPlus, 4, 2.2, 0.62, 4.2, 4.0);
           }
         }
         sound.play('heal_jingle');
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.healCircleDecal, 5.2, 0.55);
+        spawnAuraColumn3D(sim.px, sim.py, sim.pz, 0x69db7c, 1.75, 5.2, 0.65);
+        spawnShockwaveTorus3D(sim.px, sim.py, sim.pz, 0x63e6be, 4.8, 0.44);
+        spawnVfxLight3D(sim.px, sim.py, sim.pz, 0x51cf66, 3.0, 16, 0.46);
         spawnGlowFlash(sim.px, sim.py, sim.pz, 0x51cf66, 4.2, 0.42);
         spawnPixelParticles(sim.px, sim.py + 0.5, sim.pz, vfxAtlas.healPlus, 10, 3.2, 0.82, 5.2, 4.2);
         sim.dmgPops.push({
@@ -4215,5 +4262,5 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
     };
 
-  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D };
+  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D };
 }
