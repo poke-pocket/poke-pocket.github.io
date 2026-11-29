@@ -140,6 +140,41 @@ export function isDevModeEnabled(): boolean {
   return devModeState;
 }
 
+/** True when running on local dev server / localhost / LAN debug host */
+export function isLocalDebugEnvironment(
+  opts?: { isViteDev?: boolean; hostname?: string },
+): boolean {
+  const metaEnv = (import.meta as ImportMeta & { env?: Record<string, unknown> }).env;
+  const isViteDev = opts?.isViteDev ?? Boolean(metaEnv?.DEV);
+  if (isViteDev) return true;
+  const host = (
+    opts?.hostname ?? (typeof window !== 'undefined' ? window.location.hostname : '')
+  ).toLowerCase();
+  return (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '[::1]' ||
+    host === '0.0.0.0' ||
+    host.endsWith('.local') ||
+    host.startsWith('192.168.') ||
+    host.startsWith('10.')
+  );
+}
+
+/** Open-world Real-Earth Adventure (`大世界冒险 / 开始冒险`) is gated to Debug Mode or Local Dev only! */
+export function canAccessOpenWorldAdventure(
+  opts?: { devMode?: boolean; isViteDev?: boolean; hostname?: string },
+): boolean {
+  const devOn = opts?.devMode ?? devModeState;
+  return devOn || isLocalDebugEnvironment(opts);
+}
+
+export function useCanAccessOpenWorldAdventure(): boolean {
+  const [devMode] = useDevMode();
+  return devMode || isLocalDebugEnvironment();
+}
+
 export function setDevModeEnabled(next: boolean): boolean {
   devModeState = Boolean(next);
   if (!devModeState) {

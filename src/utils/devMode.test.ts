@@ -5,6 +5,7 @@ import {
   DEV_GRANT_FILL_COUNT,
   DEV_INFINITE_CURRENCY_DISPLAY,
   applyDevGrantsOverlay,
+  canAccessOpenWorldAdventure,
   isDevVirtualPetId,
   sanitizeRealSaveAfterDevRollback,
   type DevGrantsState,
@@ -153,5 +154,26 @@ describe('devMode reversible grants & rollback safety', () => {
     };
     const sanitized = sanitizeRealSaveAfterDevRollback(pollutedHeroSave, ALL_OFF, true);
     expect(sanitized.meta?.activeHero).toBe('red');
+  });
+
+  it('gates Open World Adventure strictly to Debug Mode or Local Dev environments', () => {
+    // Public production site with devMode OFF -> blocked
+    expect(
+      canAccessOpenWorldAdventure({ devMode: false, isViteDev: false, hostname: 'poke-pocket.github.io' }),
+    ).toBe(false);
+    // Public production site with devMode ON -> allowed
+    expect(
+      canAccessOpenWorldAdventure({ devMode: true, isViteDev: false, hostname: 'poke-pocket.github.io' }),
+    ).toBe(true);
+    // Local dev server / localhost -> allowed even when devMode OFF
+    expect(
+      canAccessOpenWorldAdventure({ devMode: false, isViteDev: true, hostname: 'poke-pocket.github.io' }),
+    ).toBe(true);
+    expect(
+      canAccessOpenWorldAdventure({ devMode: false, isViteDev: false, hostname: 'localhost' }),
+    ).toBe(true);
+    expect(
+      canAccessOpenWorldAdventure({ devMode: false, isViteDev: false, hostname: '127.0.0.1' }),
+    ).toBe(true);
   });
 });

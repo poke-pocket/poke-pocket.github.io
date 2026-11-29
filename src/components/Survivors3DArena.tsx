@@ -18,7 +18,7 @@ import { createWeatherVisuals3D } from '../world3d/weatherVisuals3D';
 import { DEFAULT_WORLD_TOUR_STATE, WORLD_CITIES, getDefaultHomeByLanguage, type WorldCityDef } from '../data/worldTour';
 import { type WorldLaunchPayload } from './WorldMapOverlay';
 import { DEFAULT_GAME_PREFS, DEFAULT_TRAINER_PROFILE, type CameraFollowMode, type GamePrefs, type PetRecord, type PetSkinId, type RoomThemeId, type SpeciesId, type TrainerProfile } from '../types/pet';
-import { getDevGrants, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
+import { canAccessOpenWorldAdventure, getDevGrants, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
 import { HERO_ROSTER, LAB_UPGRADES, computeMetaCombatBonuses, countClaimableBounties, ensureFreshMetaProgress, getHeroDef, getLabUpgradeCost, getSkinDef, rerollBountySlot, type HeroId, type LabUpgradeId, type MetaProgressState } from '../data/metaProgression';
 import { type AppLang } from '../data/i18n';
 import { DEFAULT_ANNOUNCEMENTS } from './MetaOverlays';
@@ -361,6 +361,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
   // Multi-Layer Flow: Main Hub -> Map Select -> Live 3D Playing (Auto-resumes directly into Playing on F5 without double-building Hub!)
   const [initialAutoResumePayload] = useState<WorldLaunchPayload | null>(() => {
+    if (!canAccessOpenWorldAdventure()) return null;
     if (!wasActiveCareSessionOpen()) return null;
     const savedCp = loadWorldCheckpoint();
     if (!savedCp) return null;
@@ -4290,8 +4291,13 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     }
   }, [phase]);
 
-  // 1) Default Entry「开始冒险」: Real-Earth City Care & Open Exploration Mode (养成探索模式 — resumes exact last checkpoint if alive!)
+  // 1) Debug/Local-only Entry「开始冒险」: Real-Earth City Care & Open Exploration Mode (大世界冒险)
   const handleLaunchRun = () => {
+    if (!canAccessOpenWorldAdventure()) {
+      sound.play('error');
+      showBanner('🚧 大世界冒险暂未对外开放，仅限调试模式或本地调试进入！', 3000);
+      return;
+    }
     setRogueWildernessSeed3D(null);
     setAdventureStyle('care_world');
     adventureStyleRef.current = 'care_world';
@@ -4377,6 +4383,11 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
   };
 
   const handleLaunchWorldRun = (payload: WorldLaunchPayload, resetCheckpointToCity = false) => {
+    if (!canAccessOpenWorldAdventure()) {
+      sound.play('error');
+      showBanner('🚧 大世界冒险暂未对外开放，仅限调试模式或本地调试进入！', 3000);
+      return;
+    }
     sound.play('confirm');
     setWorldMapOpen(false);
     const shutterTitle = payload.isGymChallenge

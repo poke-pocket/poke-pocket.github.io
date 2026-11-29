@@ -14,10 +14,12 @@ import { TimeEcologyModal } from '../TimeEcologyModal';
 import { PixelIcon, PixelItemImg } from '../PixelSprite';
 import type { PixelIconName } from '../../data/pixelIcons';
 import { TrimmedSpriteImg } from '../TrimmedSpriteImg';
+import { useCanAccessOpenWorldAdventure } from '../../utils/devMode';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ ctx: rawCtx }) => {
   const ctx = rawCtx as ArenaSharedCtx;
+  const canAccessOpenWorld = useCanAccessOpenWorldAdventure();
   const { activeHeroDef, activeSquadIdx, activeSquadPreset, activeWorldRun, claimableBountyCount, closeHubModal, closeMapSelect, closeProfileModal, closeSquadEditor, closingHubModal, closingMapSelect, closingProfile, closingSquadEditor, cycleLanguage, diffMeta, difficultyId, dockRowRef, effectiveSquadPets, externalPaused, gameMode, handleBuyLabUpgrade, handleClaimBonusChest, handleClaimBounty, handleLaunchRandomRogueRun, handleLaunchRun, handleLaunchWorldRun, handleRerollBounty, handleUnlockOrSelectHero, handleUpgradeHeroSkill, hubModal, isFullscreen, labInitialTab, lang, liveOverlandCity, liveWeather, mapSnapshot, maxFollowers, meta, newsTickerIdx, onBuyAccessory, onBuyFood, onBuyPokeball, onOpenPokemonManager, onPullGacha, onPullGachaTen, onToggleFullscreen, onUpdateMeta, onUpdatePetConfig, onUpdatePrefs, onUpdateProfile, pet, petMeta, petStage, phase, profileDraft, profileOpen, pwaInstallPrompt, regionMeta, save, selectSquadPreset, setDifficultyId, setGameMode, setHubModal, setLabInitialTab, setProfileDraft, setPwaInstallPrompt, setSquadEditorOpen, setTimeAlmanacOpen, setWorldMapOpen, solarInfo, squadEditorOpen, squadPresets, timeAlmanacOpen, togglePetInActiveSquad, trainerProfile, visibleDockCount, worldMapOpen } = ctx;
   return (
     <>
@@ -112,9 +114,17 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     className="pkb-weather-pill"
                     onClick={() => {
                       sound.play('confirm');
-                      setWorldMapOpen(true);
+                      if (canAccessOpenWorld) {
+                        setWorldMapOpen(true);
+                      } else {
+                        setTimeAlmanacOpen(true);
+                      }
                     }}
-                    title={`${liveWeather.locationLabel ?? '当地'} ${liveWeather.label} ${liveWeather.tempC}°C · ${solarInfo.phaseLabel}（日出 ${solarInfo.sunriseStr} / 日落 ${solarInfo.sunsetStr}）\n点击打开全球地图`}
+                    title={
+                      canAccessOpenWorld
+                        ? `${liveWeather.locationLabel ?? '当地'} ${liveWeather.label} ${liveWeather.tempC}°C · ${solarInfo.phaseLabel}（日出 ${solarInfo.sunriseStr} / 日落 ${solarInfo.sunsetStr}）\n点击打开全球地图`
+                        : `${liveWeather.label} ${liveWeather.tempC}°C · ${solarInfo.phaseLabel}（日出 ${solarInfo.sunriseStr} / 日落 ${solarInfo.sunsetStr}）\n点击查看天气生态图鉴`
+                    }
                   >
                     <PixelIcon name={hubWeatherIcon} size={15} />
                     <strong>{liveWeather.label} {liveWeather.tempC}°C</strong>
@@ -277,43 +287,46 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 <button
                   type="button"
                   className="pkb-hero-cta is-story"
-                  onClick={() => {
-                    const nextDiff = save.prefs?.worldDifficulty ?? 'normal';
-                    setGameMode('story');
-                    setDifficultyId(nextDiff);
-                    handleLaunchRun();
-                  }}
+                  onClick={() => handleLaunchRandomRogueRun()}
+                  title="随机生成海洋、山脉、河流与真实地理群系秘境，体验爽快肉鸽战斗与进化！"
                 >
                   <div className="pkb-unskew-inner">
                     <div className="pkb-hero-ico-box is-lg">
-                      <PixelItemImg src="/sprites/items/poke-ball.png" size={58} />
+                      <PixelItemImg src="/sprites/items/vs-seeker.png" size={58} />
                     </div>
                     <div className="pkb-cta-txt">
-                      <strong>{tr(lang, 'startAdventure')}</strong>
-                      <small>{tr(lang, 'startAdventureSub')}</small>
+                      <strong>{tr(lang, 'randomAdventure')}</strong>
+                      <small>{tr(lang, 'randomAdventureSub')}</small>
                     </div>
                   </div>
                   <kbd className="px-keycap on-hero">1</kbd>
                 </button>
 
                 <div className="pkb-hero-subcol">
-                  <button
-                    type="button"
-                    className="pkb-sub-cta is-world"
-                    onClick={() => handleLaunchRandomRogueRun()}
-                    title="随机降临森林/火山/雪峰/荒漠秘境，体验爽快肉鸽割草与三选一进化！"
-                  >
-                    <div className="pkb-unskew-inner">
-                      <div className="pkb-hero-ico-box">
-                        <PixelItemImg src="/sprites/items/vs-seeker.png" size={44} />
+                  {canAccessOpenWorld && (
+                    <button
+                      type="button"
+                      className="pkb-sub-cta is-world"
+                      onClick={() => {
+                        const nextDiff = save.prefs?.worldDifficulty ?? 'normal';
+                        setGameMode('story');
+                        setDifficultyId(nextDiff);
+                        handleLaunchRun();
+                      }}
+                      title="大世界冒险（仅限调试模式 / 本地调试开放）"
+                    >
+                      <div className="pkb-unskew-inner">
+                        <div className="pkb-hero-ico-box">
+                          <PixelItemImg src="/sprites/items/poke-ball.png" size={44} />
+                        </div>
+                        <div>
+                          <strong>{tr(lang, 'startAdventure')}</strong>
+                          <small>{tr(lang, 'startAdventureSub')}</small>
+                        </div>
                       </div>
-                      <div>
-                        <strong>{tr(lang, 'randomAdventure')}</strong>
-                        <small>{tr(lang, 'randomAdventureSub')}</small>
-                      </div>
-                    </div>
-                    <kbd className="px-keycap on-hero">2</kbd>
-                  </button>
+                      <kbd className="px-keycap on-hero">2</kbd>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="pkb-sub-cta is-care"
@@ -331,7 +344,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                         <small>{tr(lang, 'pokemonManagerSub')}</small>
                       </div>
                     </div>
-                    <kbd className="px-keycap on-hero">3</kbd>
+                    <kbd className="px-keycap on-hero">{canAccessOpenWorld ? '3' : '2'}</kbd>
                   </button>
                 </div>
               </div>

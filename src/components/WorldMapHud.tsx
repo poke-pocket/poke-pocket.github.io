@@ -40,7 +40,7 @@ import {
   sampleRogueGeography3D,
   type RoguePhysicalBiomeId,
 } from '../world3d/rogueWorldGen3D';
-import { useDevGrants, useDevMode } from '../utils/devMode';
+import { canAccessOpenWorldAdventure, useDevGrants, useDevMode } from '../utils/devMode';
 import { sound } from '../utils/sound';
 import { PixelItemImg } from './PixelSprite';
 
@@ -2748,7 +2748,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
 
         {/* Top-Right Floating Drawer Toggle, Map Layer Switch & Close Controls */}
         <div className="lcd-map-float-tr">
-          {data.onOpenGlobalWorldMap && (
+          {data.onOpenGlobalWorldMap && canAccessOpenWorldAdventure() && !isRogueWildernessMode3D() && (
             <button
               type="button"
               className="lcd-map-float-btn"

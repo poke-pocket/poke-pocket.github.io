@@ -1,6 +1,7 @@
 import type { ArenaSharedCtx } from './arenaTypesAndProps';
 import { useEffect } from 'react';
 import { sound } from '../../utils/sound';
+import { canAccessOpenWorldAdventure } from '../../utils/devMode';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function useArenaKeyboardHotkeys(rawCtx: Record<string, any>) {
@@ -75,11 +76,16 @@ export function useArenaKeyboardHotkeys(rawCtx: Record<string, any>) {
         }
         if (e.key === '1' || e.key === 'Enter') {
           e.preventDefault();
-          handleLaunchRun();
+          handleLaunchRandomRogueRun();
         } else if (e.key === '2') {
           e.preventDefault();
-          handleLaunchRandomRogueRun();
-        } else if (e.key === '3') {
+          if (canAccessOpenWorldAdventure()) {
+            handleLaunchRun();
+          } else {
+            sound.play('confirm');
+            onOpenPokemonManager('home', false);
+          }
+        } else if (e.key === '3' && canAccessOpenWorldAdventure()) {
           e.preventDefault();
           sound.play('confirm');
           onOpenPokemonManager('home', false);
