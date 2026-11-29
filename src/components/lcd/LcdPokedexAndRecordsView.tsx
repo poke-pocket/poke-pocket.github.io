@@ -4,10 +4,11 @@ import { ACCESSORY_CATALOG, ACHIEVEMENTS, FOOD_CATALOG, POKEDEX_ORDER, ROOM_CATA
 import { GYM_BADGE_CATALOG, POKEMON_SKIN_CATALOG, ensureFreshMetaProgress } from '../../data/metaProgression';
 import { resolveBadgeIconName } from '../../data/pixelIcons';
 import { ALL_SURVIVOR_SKILL_IDS, DIFFICULTIES, POKEMON_TYPE_18_META, SURVIVOR_SKILLS, TYPE_ID_ORDER, type PokemonType18 } from '../../data/survivorsTactics';
+import { POKEMON_TYPE_PIXEL_GRIDS, getPokemonTypePixelPalette } from '../../data/pokemonTypeIcons';
 import type { SpeciesId } from '../../types/pet';
 import { getAccessoryAvailability, getBallAvailability, getPetIVs } from '../../utils/petEngine';
 import { sound } from '../../utils/sound';
-import { PixelIcon, PixelItemImg, PixelPetPortrait, PixelPetSprite } from '../PixelSprite';
+import { PixelGrid, PixelIcon, PixelItemImg, PixelPetPortrait, PixelPetSprite } from '../PixelSprite';
 
 const DEX_GEN_TABS: { gen: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9; label: string }[] = [
   { gen: 0, label: '全部' },
@@ -434,24 +435,48 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                       </div>
                     </div>
                     <div
+                      className="dex-type-icon-bar"
+                      role="tablist"
+                      aria-label="按 18 种宝可梦属性筛选招式"
                       style={{
                         display: 'flex',
-                        gap: 4,
+                        flexWrap: 'nowrap',
+                        alignItems: 'center',
+                        gap: 3,
                         overflowX: 'auto',
                         flexShrink: 0,
-                        paddingBottom: 2,
+                        padding: '1px 1px 3px',
                       }}
                     >
                       <button
                         type="button"
-                        className={`party-mini-pill ${dexSkillType === 'all' ? 'active' : ''}`}
+                        title={`全属性（${ALL_SURVIVOR_SKILL_IDS.length} 招）`}
+                        aria-label="全属性"
+                        style={{
+                          flex: '0 0 24px',
+                          width: 24,
+                          height: 24,
+                          padding: 0,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: dexSkillType === 'all' ? '#ffe066' : '#f4f0e4',
+                          border: '2px solid #161420',
+                          boxShadow: dexSkillType === 'all' ? '0 0 0 #161420' : '1.5px 1.5px 0 #161420',
+                          transform: dexSkillType === 'all' ? 'translate(1px, 1px)' : undefined,
+                          cursor: 'pointer',
+                        }}
                         onClick={() => {
                           sound.play('cursor');
                           setDexSkillType('all');
                           setDexSkillLimit(48);
                         }}
                       >
-                        全属性
+                        <PixelGrid
+                          grid={POKEMON_TYPE_PIXEL_GRIDS.all}
+                          palette={getPokemonTypePixelPalette('all', '#ffe066', dexSkillType === 'all')}
+                          size={15}
+                        />
                       </button>
                       {TYPE_ID_ORDER.filter((t) => t !== 'stellar').map((tKey) => {
                         const tm = POKEMON_TYPE_18_META[tKey];
@@ -460,19 +485,33 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                           <button
                             key={tKey}
                             type="button"
-                            className={`party-mini-pill ${isAct ? 'active' : ''}`}
-                            style={
-                              isAct
-                                ? { backgroundColor: tm.color, color: '#fff', borderColor: '#161420' }
-                                : undefined
-                            }
+                            title={`${tm.label}属性`}
+                            aria-label={`${tm.label}属性`}
+                            style={{
+                              flex: '0 0 24px',
+                              width: 24,
+                              height: 24,
+                              padding: 0,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: isAct ? tm.color : '#f4f0e4',
+                              border: '2px solid #161420',
+                              boxShadow: isAct ? '0 0 0 #161420' : '1.5px 1.5px 0 #161420',
+                              transform: isAct ? 'translate(1px, 1px)' : undefined,
+                              cursor: 'pointer',
+                            }}
                             onClick={() => {
                               sound.play('cursor');
                               setDexSkillType(tKey);
                               setDexSkillLimit(48);
                             }}
                           >
-                            {tm.label}
+                            <PixelGrid
+                              grid={POKEMON_TYPE_PIXEL_GRIDS[tKey]}
+                              palette={getPokemonTypePixelPalette(tKey, tm.color, isAct)}
+                              size={15}
+                            />
                           </button>
                         );
                       })}
@@ -514,8 +553,21 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                                   <div className="dex-skill-head-meta">
                                     <div className="inline-icon-row" style={{ flexWrap: 'wrap', gap: 3 }}>
                                       <strong>{sk.name}</strong>
-                                      <span className="sk-tag" style={{ backgroundColor: sk.color }}>
-                                        {sk.typeLabel}
+                                      <span
+                                        className="sk-tag"
+                                        style={{
+                                          backgroundColor: sk.color,
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: 2,
+                                        }}
+                                      >
+                                        <PixelGrid
+                                          grid={POKEMON_TYPE_PIXEL_GRIDS[sk.pokemonType]}
+                                          palette={getPokemonTypePixelPalette(sk.pokemonType, sk.color, true)}
+                                          size={10}
+                                        />
+                                        <span>{sk.typeLabel}</span>
                                       </span>
                                       <span className="sk-tag" style={{ backgroundColor: clsBg, fontSize: 9 }}>
                                         {clsLabel}
