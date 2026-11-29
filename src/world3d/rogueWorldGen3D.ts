@@ -34,9 +34,9 @@ export const ROGUE_TILE_CORE_CELLS = 128;
 export const ROGUE_TILE_HALO_CELLS = 16;
 export const ROGUE_TILE_N = ROGUE_TILE_CORE_CELLS + ROGUE_TILE_HALO_CELLS * 2; // 160
 export const ROGUE_TILE_CORE_SPAN = ROGUE_TILE_CORE_CELLS * ROGUE_TILE_CELL; // 4,096 world units
-const MAX_CACHED_HYDRO_TILES = 24;
+const MAX_CACHED_HYDRO_TILES = 36;
 const PLATE_CELL_SIZE = 2048;
-const RIVER_FLUX_THRESHOLD = 28.0;
+const RIVER_FLUX_THRESHOLD = 42.0;
 
 export type RoguePhysicalBiomeId =
   | 'deep_ocean'
@@ -818,16 +818,17 @@ function buildHydroTile(
 
   const riverSegments: RogueRiverSegment[] = [];
   const riverWidthFor = (f: number, cellElev: number): number => {
-    const base = 3.8 + Math.sqrt(Math.max(0, f - RIVER_FLUX_THRESHOLD + 12)) * 0.62;
-    const estuaryBoost = 1.0 + (1.0 - smoothstep(0.0, 5.5, cellElev)) * 0.72;
-    return Math.min(28.0, base * estuaryBoost);
+    // Taper smoothly from slender headwater streams up to broad coastal estuaries!
+    const base = 3.2 + Math.sqrt(Math.max(0, f - RIVER_FLUX_THRESHOLD + 6)) * 0.65;
+    const estuaryBoost = 1.0 + (1.0 - smoothstep(0.0, 5.5, cellElev)) * 0.65;
+    return Math.min(24.0, base * estuaryBoost);
   };
 
   for (let i = 0; i < total; i++) {
     if (!isRiverNode[i]) continue;
     const ix = i % N;
     const iz = (i - ix) / N;
-    // Keep only segments inside the core + inner 6-cell margin (avoids solver boundary artifacts!)
+    // Keep segments inside core + inner 6-cell margin for seamless cross-tile carving (avoids outer solver edge!)
     if (ix < 6 || ix >= N - 6 || iz < 6 || iz >= N - 6) continue;
     const v = drainTarget[i];
     if (v < 0) continue;
@@ -840,7 +841,7 @@ function buildHydroTile(
       z2: nodePosZ[v],
       halfWidth1: riverWidthFor(flux[i], elev[i]),
       halfWidth2: riverWidthFor(Math.max(flux[i], flux[v]), Math.max(0, elev[v])),
-      depth: Math.min(3.6, 1.55 + Math.sqrt(flux[i]) * 0.045),
+      depth: Math.min(3.8, 1.85 + Math.sqrt(flux[i]) * 0.05),
     });
   }
 
@@ -1255,8 +1256,8 @@ export function sampleRogueHeight3D(
         if (d < valleyHalfW) {
           const vBlend = 1.0 - smoothstep(hw * 0.92, valleyHalfW, d);
           if (vBlend > bestValleyBlend) bestValleyBlend = vBlend;
-          if (d < hw * 1.12) {
-            const cBlend = 1.0 - smoothstep(hw * 0.25, hw * 1.12, d);
+          if (d < hw * 1.15) {
+            const cBlend = 1.0 - smoothstep(hw * 0.42, hw * 1.15, d);
             if (cBlend > bestRiverCarve) {
               bestRiverCarve = cBlend;
               bestTargetBedY = -seg.depth;

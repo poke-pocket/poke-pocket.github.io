@@ -38,7 +38,6 @@ import {
   PHYSICAL_BIOME_LABELS_ZH,
   getActiveRogueWorldMap3D,
   getRogueLoadedLandmarks3D,
-  getRogueRiversInRect3D,
   sampleRogueGeography3D,
   sampleRogueHeight3D,
   type RoguePhysicalBiomeId,
@@ -1016,66 +1015,9 @@ function paintRoadsAndTownsOnMap(
     return;
   }
 
-  // Pure random wilderness roguelike maps have ZERO real-world cities, highways or railways,
-  // but render the continuous infinite streamed hydrological river network crisply across ALL zoom levels!
+  // Pure random wilderness roguelike maps have ZERO real-world cities, highways or railways.
+  // Carved hydrological rivers are already rendered 1:1 in crisp pixel-art by paintTopographicMap!
   if (isRogueWildernessMode3D()) {
-    const rogueWorld = getActiveRogueWorldMap3D();
-    if (rogueWorld) {
-      const cw = ctx.canvas.width;
-      const ch = ctx.canvas.height;
-      const o0 = toScreen(0, 0);
-      const minWx = (0 - o0.sx) * unitsPerPx - 200;
-      const maxWx = (cw - o0.sx) * unitsPerPx + 200;
-      const minWz = (0 - o0.sy) * unitsPerPx - 200;
-      const maxWz = (ch - o0.sy) * unitsPerPx + 200;
-      const visibleRivers = getRogueRiversInRect3D(rogueWorld, minWx, minWz, maxWx, maxWz, 2);
-      if (visibleRivers.length > 0) {
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        // Pass 1: subtle deeper river bank border
-        ctx.strokeStyle = '#1864ab';
-        for (let i = 0; i < visibleRivers.length; i++) {
-          const seg = visibleRivers[i];
-          const a = toScreen(seg.x1, seg.z1);
-          const b = toScreen(seg.x2, seg.z2);
-          if (
-            (a.sx < -40 && b.sx < -40) ||
-            (a.sx > cw + 40 && b.sx > cw + 40) ||
-            (a.sy < -40 && b.sy < -40) ||
-            (a.sy > ch + 40 && b.sy > ch + 40)
-          ) {
-            continue;
-          }
-          const wPx = Math.max(1.4, (seg.halfWidth1 + seg.halfWidth2) * invScale);
-          ctx.lineWidth = wPx + 1.1;
-          ctx.beginPath();
-          ctx.moveTo(a.sx, a.sy);
-          ctx.lineTo(b.sx, b.sy);
-          ctx.stroke();
-        }
-        // Pass 2: vibrant azure river water core
-        ctx.strokeStyle = '#339af0';
-        for (let i = 0; i < visibleRivers.length; i++) {
-          const seg = visibleRivers[i];
-          const a = toScreen(seg.x1, seg.z1);
-          const b = toScreen(seg.x2, seg.z2);
-          if (
-            (a.sx < -40 && b.sx < -40) ||
-            (a.sx > cw + 40 && b.sx > cw + 40) ||
-            (a.sy < -40 && b.sy < -40) ||
-            (a.sy > ch + 40 && b.sy > ch + 40)
-          ) {
-            continue;
-          }
-          const wPx = Math.max(1.0, (seg.halfWidth1 + seg.halfWidth2) * invScale);
-          ctx.lineWidth = wPx;
-          ctx.beginPath();
-          ctx.moveTo(a.sx, a.sy);
-          ctx.lineTo(b.sx, b.sy);
-          ctx.stroke();
-        }
-      }
-    }
     ctx.restore();
     return;
   }
