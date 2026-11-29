@@ -1178,6 +1178,16 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                               infiniteStardust: true,
                               infiniteCoins: true,
                               mapTeleport: true,
+                              trainerInvincible: true,
+                              petInvincible: true,
+                              oneHitKill: true,
+                              zeroCooldown: true,
+                              superSpeed: true,
+                              xpBoost10x: true,
+                              alwaysCatch: true,
+                              alwaysShiny: true,
+                              allSkillsUnlocked: true,
+                              allSkinsUnlocked: true,
                             });
                           }}
                         >
@@ -1327,7 +1337,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
 
                       <div
                         className={`debug-cc-tile ${devGrants.allPokeballs ? 'is-active' : ''}`}
-                        title="开启后解锁全部 9 种精灵球（含大师球）且无限使用，关闭即还原"
+                        title="开启后解锁全部 16 种精灵球（含大师球）且无限使用，关闭即还原"
                       >
                         <div className="debug-cc-ico">
                           <PixelItemImg src="/sprites/items/ultra-ball.png" size={30} />
@@ -1404,6 +1414,217 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                           {prefs.showFps ? '开' : '关'}
                         </button>
                       </div>
+
+                      {/* Row 3 & Row 4: Combat, Capture & Progression Cheat Switches */}
+                      <div
+                        className={`debug-cc-tile ${devGrants.trainerInvincible ? 'is-active' : ''}`}
+                        title="开启后主角血量不会掉（免疫一切怪物攻击、弹幕与禁区环境侵袭）"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/focus-sash.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">主角锁血</strong>
+                        <button
+                          type="button"
+                          className={`px-switch debug-cc-sw ${devGrants.trainerInvincible ? 'is-on' : ''}`}
+                          onClick={() => {
+                            const next = !devGrants.trainerInvincible;
+                            sound.play(next ? 'confirm' : 'cancel');
+                            setDevGrants({ trainerInvincible: next });
+                          }}
+                        >
+                          {devGrants.trainerInvincible ? '开' : '关'}
+                        </button>
+                      </div>
+
+                      <div
+                        className={`debug-cc-tile ${devGrants.petInvincible ? 'is-active' : ''}`}
+                        title="开启后所有宝可梦血量不会掉（3D 随从与回合制对战均免伤且不生病）"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/leftovers.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">精灵锁血</strong>
+                        <button
+                          type="button"
+                          className={`px-switch debug-cc-sw ${devGrants.petInvincible ? 'is-on' : ''}`}
+                          onClick={() => {
+                            const next = !devGrants.petInvincible;
+                            sound.play(next ? 'confirm' : 'cancel');
+                            setDevGrants({ petInvincible: next });
+                          }}
+                        >
+                          {devGrants.petInvincible ? '开' : '关'}
+                        </button>
+                      </div>
+
+                      <div
+                        className={`debug-cc-tile ${devGrants.oneHitKill ? 'is-active' : ''}`}
+                        title="开启后我方任意招式直接一击秒杀野怪、训练师与守护者 Boss"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/choice-band.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">一击秒杀</strong>
+                        <button
+                          type="button"
+                          className={`px-switch debug-cc-sw ${devGrants.oneHitKill ? 'is-on' : ''}`}
+                          onClick={() => {
+                            const next = !devGrants.oneHitKill;
+                            sound.play(next ? 'levelup' : 'cancel');
+                            setDevGrants({ oneHitKill: next });
+                          }}
+                        >
+                          {devGrants.oneHitKill ? '开' : '关'}
+                        </button>
+                      </div>
+
+                      <div
+                        className={`debug-cc-tile ${devGrants.zeroCooldown ? 'is-active' : ''}`}
+                        title="开启后全队招式极速连发，主动技能零冷却且伤药无限使用"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/choice-specs.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">无限火力</strong>
+                        <button
+                          type="button"
+                          className={`px-switch debug-cc-sw ${devGrants.zeroCooldown ? 'is-on' : ''}`}
+                          onClick={() => {
+                            const next = !devGrants.zeroCooldown;
+                            sound.play(next ? 'confirm' : 'cancel');
+                            setDevGrants({ zeroCooldown: next });
+                          }}
+                        >
+                          {devGrants.zeroCooldown ? '开' : '关'}
+                        </button>
+                      </div>
+
+                      <div
+                        className={`debug-cc-tile ${devGrants.superSpeed ? 'is-active' : ''}`}
+                        title="开启后主角移动速度翻倍（×2.0）且全屏超大范围磁吸拾取掉落"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/quick-claw.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">极速移速</strong>
+                        <button
+                          type="button"
+                          className={`px-switch debug-cc-sw ${devGrants.superSpeed ? 'is-on' : ''}`}
+                          onClick={() => {
+                            const next = !devGrants.superSpeed;
+                            sound.play(next ? 'confirm' : 'cancel');
+                            setDevGrants({ superSpeed: next });
+                          }}
+                        >
+                          {devGrants.superSpeed ? '开' : '关'}
+                        </button>
+                      </div>
+
+                      <div
+                        className={`debug-cc-tile ${devGrants.xpBoost10x ? 'is-active' : ''}`}
+                        title="开启后局内经验宝石与永久成长经验全部 ×10 倍加速"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/lucky-egg.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">十倍经验</strong>
+                        <button
+                          type="button"
+                          className={`px-switch debug-cc-sw ${devGrants.xpBoost10x ? 'is-on' : ''}`}
+                          onClick={() => {
+                            const next = !devGrants.xpBoost10x;
+                            sound.play(next ? 'levelup' : 'cancel');
+                            setDevGrants({ xpBoost10x: next });
+                          }}
+                        >
+                          {devGrants.xpBoost10x ? '开' : '关'}
+                        </button>
+                      </div>
+
+                      <div
+                        className={`debug-cc-tile ${devGrants.alwaysCatch ? 'is-active' : ''}`}
+                        title="开启后任意精灵球满血直丢 100% 必定收服（3D 与回合制均生效）"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/master-ball.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">必中捕捉</strong>
+                        <button
+                          type="button"
+                          className={`px-switch debug-cc-sw ${devGrants.alwaysCatch ? 'is-on' : ''}`}
+                          onClick={() => {
+                            const next = !devGrants.alwaysCatch;
+                            sound.play(next ? 'confirm' : 'cancel');
+                            setDevGrants({ alwaysCatch: next });
+                          }}
+                        >
+                          {devGrants.alwaysCatch ? '开' : '关'}
+                        </button>
+                      </div>
+
+                      <div
+                        className={`debug-cc-tile ${devGrants.alwaysShiny ? 'is-active' : ''}`}
+                        title="开启后 3D 野外遭遇的野生宝可梦与守护者 100% 为 ★异色闪光形态"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/premier-ball.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">必出异色</strong>
+                        <button
+                          type="button"
+                          className={`px-switch debug-cc-sw ${devGrants.alwaysShiny ? 'is-on' : ''}`}
+                          onClick={() => {
+                            const next = !devGrants.alwaysShiny;
+                            sound.play(next ? 'levelup' : 'cancel');
+                            setDevGrants({ alwaysShiny: next });
+                          }}
+                        >
+                          {devGrants.alwaysShiny ? '开' : '关'}
+                        </button>
+                      </div>
+
+                      <div
+                        className={`debug-cc-tile ${devGrants.allSkillsUnlocked ? 'is-active' : ''}`}
+                        title="临时满级收录全部 32 种宝可梦招式图鉴，关闭即回退"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/tm-dragon.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">全招式</strong>
+                        <button
+                          type="button"
+                          className={`px-switch debug-cc-sw ${devGrants.allSkillsUnlocked ? 'is-on' : ''}`}
+                          onClick={() => {
+                            const next = !devGrants.allSkillsUnlocked;
+                            sound.play(next ? 'levelup' : 'cancel');
+                            setDevGrants({ allSkillsUnlocked: next });
+                          }}
+                        >
+                          {devGrants.allSkillsUnlocked ? '开' : '关'}
+                        </button>
+                      </div>
+
+                      <div
+                        className={`debug-cc-tile ${devGrants.allSkinsUnlocked ? 'is-active' : ''}`}
+                        title="临时解锁全部神话与先锋精灵涂装外观，关闭即回退"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/sweet-heart.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">全皮肤</strong>
+                        <button
+                          type="button"
+                          className={`px-switch debug-cc-sw ${devGrants.allSkinsUnlocked ? 'is-on' : ''}`}
+                          onClick={() => {
+                            const next = !devGrants.allSkinsUnlocked;
+                            sound.play(next ? 'levelup' : 'cancel');
+                            setDevGrants({ allSkinsUnlocked: next });
+                          }}
+                        >
+                          {devGrants.allSkinsUnlocked ? '开' : '关'}
+                        </button>
+                      </div>
                     </div>
 
                     {/* 4x1 One-Click Resource Fill Buttons */}
@@ -1427,7 +1648,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
 
                       <div
                         className="debug-cc-tile is-action"
-                        title="点击将全部 9 种精灵球（含大师球）补满至至少 99 个"
+                        title="点击将全部 16 种精灵球（含大师球）补满至至少 99 个"
                       >
                         <div className="debug-cc-ico">
                           <PixelItemImg src="/sprites/items/master-ball.png" size={30} />

@@ -13,6 +13,7 @@ import { resolveTownWallCollisions } from '../../utils/townBuilder3D';
 import { getWeatherCombatBonus } from '../../utils/weatherSystem';
 import { findLockedAnomalyZoneAtLatLng, getAnomalyHazardProfile } from '../../utils/worldMapAnomalies';
 import { disposeDynamicSpriteShadowMesh, updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
+import { isDevCheatActive } from '../../utils/devMode';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
@@ -20,6 +21,14 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
           // Unified Trainer damage helper (fair 0.62s i-frames + Focus Sash / Story Respawn / Defeat!)
           const damageTrainer3D = (rawDmg: number, shakeAmp = 0.24): boolean => {
             if (sim.invuln > 0 || endedRef.current) return false;
+            if (isDevCheatActive('trainerInvincible')) {
+              sim.hp = sim.maxHp;
+              sim.invuln = 0.45;
+              if (prefsRef.current.showDamageNumbers) {
+                sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.3, wz: sim.pz, text: '🛡️锁血', color: '#63e6be', life: 0.45 });
+              }
+              return false;
+            }
             const takenDmg = Math.max(1, Math.round(rawDmg * (1 - metaBonusesRef.current.dmgReduction)));
             sim.hp = Math.max(0, sim.hp - takenDmg);
             sim.invuln = 0.62;
@@ -354,6 +363,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               sim.anomalyDrainTimer = (sim.anomalyDrainTimer ?? 1.0) - dt;
               if (sim.anomalyDrainTimer <= 0) {
                 sim.anomalyDrainTimer = 1.0;
+                if (isDevCheatActive('trainerInvincible')) {
+                  sim.hp = sim.maxHp;
+                } else {
                 const envDmg = Math.max(1, Math.round(sim.maxHp * 0.05));
                 sim.hp = Math.max(0, sim.hp - envDmg);
                 sim.dmgPops.push({
@@ -420,6 +432,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     setResultSummary(buildResultSummary(false));
                   }
                 }
+                }
               }
 
               // (2) Ambush Interception Swarms of Enraged Regional Wild Pokémon blocking the path!
@@ -465,10 +478,21 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
           }
 
           // 3. Update Following Pokémon Squad + Active Battle Action Cooldowns & Team Boost!
-          sim.actionCds.ball = Math.max(0, sim.actionCds.ball - dt);
-          sim.actionCds.heal = Math.max(0, sim.actionCds.heal - dt);
-          sim.actionCds.boost = Math.max(0, sim.actionCds.boost - dt);
-          sim.actionCds.salvo = Math.max(0, sim.actionCds.salvo - dt);
+          const zeroCdCheat = isDevCheatActive('zeroCooldown');
+          if (zeroCdCheat) {
+            sim.actionCds.ball = 0;
+            sim.actionCds.heal = 0;
+            sim.actionCds.boost = 0;
+            sim.actionCds.salvo = 0;
+          } else {
+            sim.actionCds.ball = Math.max(0, sim.actionCds.ball - dt);
+            sim.actionCds.heal = Math.max(0, sim.actionCds.heal - dt);
+            sim.actionCds.boost = Math.max(0, sim.actionCds.boost - dt);
+            sim.actionCds.salvo = Math.max(0, sim.actionCds.salvo - dt);
+          }
+          if (isDevCheatActive('trainerInvincible') && sim.hp < sim.maxHp) {
+            sim.hp = sim.maxHp;
+          }
           if (sim.boostTimer > 0) sim.boostTimer = Math.max(0, sim.boostTimer - dt);
           const tac = tacticsRef.current;
           const cdFactor =
@@ -501,6 +525,18 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
 
             // Fainted Pokémon recover inside their Pokéball and rejoin automatically after 16s (2.5x faster in Safe Zone / Town)!
+            if (isDevCheatActive('petInvincible')) {
+              if (f.fainted) {
+                f.fainted = false;
+                f.reviveTimer = 0;
+                f.hp = f.maxHp;
+                if (f.sprite) f.sprite.visible = true;
+                if (f.shadow) f.shadow.visible = true;
+                if (f.tauntRing) f.tauntRing.visible = true;
+              } else if (f.hp < f.maxHp) {
+                f.hp = f.maxHp;
+              }
+            }
             if (f.fainted) {
               if (f.sprite) f.sprite.visible = false;
               if (f.shadow) f.shadow.visible = false;
@@ -1002,10 +1038,12 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     liveWeatherRef.current.intensity,
                     liveWeatherRef.current.tempC,
                   ).cdMult;
-                  f.cds[sIdx] = Math.max(
-                    0.42,
-                    SURVIVOR_SKILLS[sid].baseCd * cdFactor * wModCd * slotPace * Math.max(0.6, 1 - f.level * 0.05),
-                  );
+                  f.cds[sIdx] = zeroCdCheat
+                    ? 0.16
+                    : Math.max(
+                        0.42,
+                        SURVIVOR_SKILLS[sid].baseCd * cdFactor * wModCd * slotPace * Math.max(0.6, 1 - f.level * 0.05),
+                      );
                   fireSkill(f, sid, false);
                 }
               }
@@ -1812,22 +1850,25 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
           }
 
           // 6. Magnetic Loot
+          const effPickupRadius = sim.pickupRadius + (isDevCheatActive('superSpeed') ? 40 : 0);
           for (let i = sim.loots.length - 1; i >= 0; i--) {
             const g = sim.loots[i];
             g.phase += dt * 4;
             const dx = sim.px - g.x;
             const dz = sim.pz - g.z;
             const dist = Math.hypot(dx, dz) || 1;
-            if (dist < sim.pickupRadius) {
-              g.x += (dx / dist) * 16 * dt;
-              g.z += (dz / dist) * 16 * dt;
+            if (dist < effPickupRadius) {
+              const pullSpd = isDevCheatActive('superSpeed') ? 32 : 16;
+              g.x += (dx / dist) * pullSpd * dt;
+              g.z += (dz / dist) * pullSpd * dt;
             }
             g.mesh.position.set(g.x, getTerrainHeight3D(g.x, g.z) + 0.48 + Math.sin(g.phase) * 0.14, g.z);
             g.mesh.rotation.y += dt * 3.5;
 
             if (dist < 1.1) {
               if (g.kind === 'xp') {
-                sim.xp += g.value;
+                const xpGain = isDevCheatActive('xpBoost10x') ? g.value * 10 : g.value;
+                sim.xp += xpGain;
                 if (sim.xp >= sim.xpNeed) {
                   sim.xp -= sim.xpNeed;
                   sim.runLevel += 1;

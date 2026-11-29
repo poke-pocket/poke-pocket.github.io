@@ -19,6 +19,7 @@ import {
 } from '../data/catalog';
 import type { GameSave, PetRecord } from '../types/pet';
 import { MAX_PET_SLOTS, type BattleResultPayload } from '../utils/petEngine';
+import { isDevCheatActive } from '../utils/devMode';
 import { sound } from '../utils/sound';
 import { BattleSkillVfx, type ActiveSkillVfx } from './BattleSkillVfx';
 import { PixelItemImg, PixelPetSprite } from './PixelSprite';
@@ -307,16 +308,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           Math.max(10, fighterStats.def * defBuff * 4.2)) *
         typeMult *
         (0.88 + Math.random() * 0.24);
-      const dmg = Math.max(3, Math.round(raw));
+      const petLocked = isDevCheatActive('petInvincible');
+      const dmg = petLocked ? 0 : Math.max(3, Math.round(raw));
 
       triggerVfx(chosen.element, 'damage', 'player', chosen.bonusCoins);
       setPlayerMotion('hit');
-      if (typeMult > 1) triggerShake();
-      sound.play('error');
+      if (!petLocked && typeMult > 1) triggerShake();
+      sound.play(petLocked ? 'confirm' : 'error');
 
-      let nextHp = Math.max(0, currentPlayerHp - dmg);
+      let nextHp = petLocked ? currentPlayerHp : Math.max(0, currentPlayerHp - dmg);
       let endured = false;
-      if (nextHp === 0 && fighter.accessory === 'focus_sash' && !sashUsed && currentPlayerHp > 1) {
+      if (!petLocked && nextHp === 0 && fighter.accessory === 'focus_sash' && !sashUsed && currentPlayerHp > 1) {
         nextHp = 1;
         endured = true;
         setSashUsed(true);
@@ -325,15 +327,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       setHpMap((prev) => ({ ...prev, [fighter.id]: nextHp }));
       triggerDmgPopup(
         'player',
-        endured ? '撑住了!' : `-${dmg}`,
-        typeMult > 1 ? 'super' : 'normal',
+        petLocked ? '🛡️锁血!' : endured ? '撑住了!' : `-${dmg}`,
+        petLocked ? 'buff' : typeMult > 1 ? 'super' : 'normal',
       );
       const effMsg =
         typeMult > 1 ? '效果拔群！' : typeMult < 1 ? '效果不太好…' : '';
       setLog(
-        endured
-          ? `${fighter.name} 靠气势披带撑住了 1 点 HP！`
-          : `${fighter.name} 受到 ${dmg} 点伤害！${effMsg}`,
+        petLocked
+          ? `${fighter.name} 处于调试锁血状态，免疫了本次伤害！`
+          : endured
+            ? `${fighter.name} 靠气势披带撑住了 1 点 HP！`
+            : `${fighter.name} 受到 ${dmg} 点伤害！${effMsg}`,
       );
 
       schedule(() => {
@@ -419,7 +423,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         itemBoost *
         critMult *
         (0.9 + Math.random() * 0.2);
-      const dmg = Math.max(4, Math.round(raw));
+      const baseDmg = Math.max(4, Math.round(raw));
+      const dmg = isDevCheatActive('oneHitKill') ? Math.max(baseDmg * 50, enemy.hp + 99) : baseDmg;
 
       if (move.bonusCoins) {
         setBonusCoins((c) => c + 15);
@@ -501,7 +506,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     const rarityPenalty =
       enemyMeta.rarity === 'SSR' ? 0.25 : enemyMeta.rarity === 'SR' ? 0.12 : 0;
     const catchChance = Math.max(0.18, Math.min(0.92, 0.85 - hpRatio * 0.58 - rarityPenalty));
-    const caught = Math.random() < catchChance;
+    const caught = isDevCheatActive('alwaysCatch') || Math.random() < catchChance;
 
     schedule(() => {
       if (caught) {

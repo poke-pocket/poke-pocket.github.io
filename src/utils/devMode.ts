@@ -10,9 +10,11 @@ import {
   GYM_BADGE_CATALOG,
   HERO_ROSTER,
   LAB_UPGRADES,
+  POKEMON_SKIN_CATALOG,
   ensureFreshMetaProgress,
   type LabUpgradeId,
 } from '../data/metaProgression';
+import { ALL_SURVIVOR_SKILL_IDS } from '../data/survivorsTactics';
 import type {
   AccessoryId,
   FoodId,
@@ -39,6 +41,16 @@ export interface DevGrantsState {
   infiniteStardust: boolean;
   infiniteCoins: boolean;
   mapTeleport: boolean;
+  trainerInvincible: boolean;
+  petInvincible: boolean;
+  oneHitKill: boolean;
+  zeroCooldown: boolean;
+  superSpeed: boolean;
+  xpBoost10x: boolean;
+  alwaysCatch: boolean;
+  alwaysShiny: boolean;
+  allSkillsUnlocked: boolean;
+  allSkinsUnlocked: boolean;
 }
 
 const DEFAULT_DEV_GRANTS: DevGrantsState = {
@@ -51,6 +63,16 @@ const DEFAULT_DEV_GRANTS: DevGrantsState = {
   infiniteStardust: false,
   infiniteCoins: false,
   mapTeleport: false,
+  trainerInvincible: false,
+  petInvincible: false,
+  oneHitKill: false,
+  zeroCooldown: false,
+  superSpeed: false,
+  xpBoost10x: false,
+  alwaysCatch: false,
+  alwaysShiny: false,
+  allSkillsUnlocked: false,
+  allSkinsUnlocked: false,
 };
 
 type DevModeListener = (enabled: boolean) => void;
@@ -108,6 +130,16 @@ function loadInitialDevGrants(): DevGrantsState {
       infiniteStardust: Boolean(parsed.infiniteStardust),
       infiniteCoins: Boolean(parsed.infiniteCoins),
       mapTeleport: Boolean(parsed.mapTeleport),
+      trainerInvincible: Boolean(parsed.trainerInvincible),
+      petInvincible: Boolean(parsed.petInvincible),
+      oneHitKill: Boolean(parsed.oneHitKill),
+      zeroCooldown: Boolean(parsed.zeroCooldown),
+      superSpeed: Boolean(parsed.superSpeed),
+      xpBoost10x: Boolean(parsed.xpBoost10x),
+      alwaysCatch: Boolean(parsed.alwaysCatch),
+      alwaysShiny: Boolean(parsed.alwaysShiny),
+      allSkillsUnlocked: Boolean(parsed.allSkillsUnlocked),
+      allSkinsUnlocked: Boolean(parsed.allSkinsUnlocked),
     };
   } catch {
     return { ...DEFAULT_DEV_GRANTS };
@@ -215,6 +247,11 @@ export function useDevMode(): [boolean, (next: boolean) => boolean] {
 
 export function getDevGrants(): DevGrantsState {
   return { ...devGrantsState };
+}
+
+/** True ONLY when Developer Mode is active AND the given debug cheat toggle is enabled. */
+export function isDevCheatActive(key: keyof DevGrantsState): boolean {
+  return devModeState && Boolean(devGrantsState[key]);
 }
 
 export function setDevGrants(patch: Partial<DevGrantsState>): DevGrantsState {
@@ -347,7 +384,10 @@ export function applyDevGrantsOverlay(
     !grants.allLabUpgrades &&
     !grants.allBadges &&
     !grants.infiniteStardust &&
-    !grants.infiniteCoins
+    !grants.infiniteCoins &&
+    !grants.petInvincible &&
+    !grants.allSkillsUnlocked &&
+    !grants.allSkinsUnlocked
   ) {
     return realSave;
   }
@@ -421,13 +461,26 @@ export function applyDevGrantsOverlay(
     coins = Math.max(coins, DEV_INFINITE_CURRENCY_DISPLAY);
   }
 
-  if (grants.allLabUpgrades || grants.allBadges || grants.infiniteStardust) {
+  if (grants.petInvincible) {
+    pets = pets.map((p) => (p.health < 100 || p.isSick ? { ...p, health: 100, isSick: false } : p));
+  }
+
+  if (
+    grants.allLabUpgrades ||
+    grants.allBadges ||
+    grants.infiniteStardust ||
+    grants.allSkillsUnlocked ||
+    grants.allSkinsUnlocked
+  ) {
     const curMeta = ensureFreshMetaProgress(realSave.meta);
     let nextLabLevels = curMeta.labLevels;
     let nextUnlockedHeroes = curMeta.unlockedHeroes;
     let nextHeroSkills = curMeta.heroSkillLevels;
     let nextBadges = curMeta.unlockedBadges ?? [];
     let nextStardust = curMeta.stardust;
+    let nextSeenSkills = curMeta.seenSkills;
+    let nextMaxedSkills = curMeta.maxedSkills;
+    let nextUnlockedSkins = curMeta.unlockedSkins ?? [];
 
     if (grants.allLabUpgrades) {
       const maxedLab: Partial<Record<LabUpgradeId, number>> = { ...curMeta.labLevels };
@@ -453,6 +506,17 @@ export function applyDevGrantsOverlay(
       nextStardust = Math.max(nextStardust, DEV_INFINITE_CURRENCY_DISPLAY);
     }
 
+    if (grants.allSkillsUnlocked) {
+      nextSeenSkills = Array.from(new Set([...curMeta.seenSkills, ...ALL_SURVIVOR_SKILL_IDS]));
+      nextMaxedSkills = Array.from(new Set([...curMeta.maxedSkills, ...ALL_SURVIVOR_SKILL_IDS]));
+    }
+
+    if (grants.allSkinsUnlocked) {
+      nextUnlockedSkins = Array.from(
+        new Set([...nextUnlockedSkins, ...POKEMON_SKIN_CATALOG.map((s) => s.id)]),
+      );
+    }
+
     meta = {
       ...curMeta,
       stardust: nextStardust,
@@ -460,6 +524,9 @@ export function applyDevGrantsOverlay(
       unlockedHeroes: nextUnlockedHeroes,
       heroSkillLevels: nextHeroSkills,
       unlockedBadges: nextBadges,
+      seenSkills: nextSeenSkills,
+      maxedSkills: nextMaxedSkills,
+      unlockedSkins: nextUnlockedSkins,
     };
   }
 

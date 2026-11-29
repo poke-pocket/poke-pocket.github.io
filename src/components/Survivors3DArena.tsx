@@ -18,7 +18,7 @@ import { createWeatherVisuals3D } from '../world3d/weatherVisuals3D';
 import { DEFAULT_WORLD_TOUR_STATE, WORLD_CITIES, getDefaultHomeByLanguage, type WorldCityDef } from '../data/worldTour';
 import { type WorldLaunchPayload } from './WorldMapOverlay';
 import { DEFAULT_GAME_PREFS, DEFAULT_TRAINER_PROFILE, type CameraFollowMode, type GamePrefs, type PetRecord, type PetSkinId, type RoomThemeId, type SpeciesId, type TrainerProfile } from '../types/pet';
-import { canAccessOpenWorldAdventure, getDevGrants, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
+import { canAccessOpenWorldAdventure, getDevGrants, isDevCheatActive, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
 import { HERO_ROSTER, LAB_UPGRADES, computeMetaCombatBonuses, countClaimableBounties, ensureFreshMetaProgress, getHeroDef, getLabUpgradeCost, getSkinDef, rerollBountySlot, type HeroId, type LabUpgradeId, type MetaProgressState } from '../data/metaProgression';
 import { type AppLang } from '../data/i18n';
 import { DEFAULT_ANNOUNCEMENTS } from './MetaOverlays';
@@ -3809,6 +3809,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           terrainMat,
           adventureStyleRef.current !== 'vampire_rogue',
           smoothSnowCover,
+          undefined,
+          sim.px,
+          sim.pz,
         );
         syncUrbanAt(sim.px,sim.pz);
 
@@ -4026,7 +4029,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
                   : isShiftSprint
                     ? 22
                     : 8.2;
-          const moveSpeed = baseGearSpeed * sim.speedMult;
+          const moveSpeed = baseGearSpeed * sim.speedMult * (isDevCheatActive('superSpeed') ? 2.0 : 1.0);
           const nextPx = sim.px + worldMx * moveSpeed * dt;
           const nextPz = sim.pz + worldMz * moveSpeed * dt;
           const nextGroundY = getWalkableSurfaceHeight3D(nextPx, nextPz, sim.py);

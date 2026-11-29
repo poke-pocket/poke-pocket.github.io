@@ -18,6 +18,7 @@ import {
   pickRandomPetName,
 } from '../data/catalog';
 import type { MetaProgressState } from '../data/metaProgression';
+import { isDevCheatActive } from './devMode';
 import type {
   AccessoryId,
   DiaryEntry,
@@ -1168,7 +1169,9 @@ function grantXpAndCoins(
     const talent = getPetTalent(p);
     const bondInfo = getPetBondInfo(p);
     const talentXpMult = talent === 'prodigy' ? 1.2 : talent === 'shiny_soul' ? 1.15 : 1.0;
-    const effectiveXpGain = xpGain > 0 ? Math.max(1, Math.round(xpGain * talentXpMult * bondInfo.xpMult)) : 0;
+    const cheatXpMult = isDevCheatActive('xpBoost10x') ? 10 : 1;
+    const effectiveXpGain =
+      xpGain > 0 ? Math.max(1, Math.round(xpGain * talentXpMult * bondInfo.xpMult * cheatXpMult)) : 0;
     const prevStage = getGrowthStage(p.level, p.species);
     let xp = p.xp + effectiveXpGain;
     let level = p.level;

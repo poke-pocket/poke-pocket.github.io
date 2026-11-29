@@ -11,6 +11,7 @@ import {
   getRogueClimateTexture3D,
   getRogueClimateUvBounds3D,
   sampleRogueGeography3D,
+  syncRogueClimateWindow3D,
 } from '../../world3d/rogueWorldGen3D';
 
 let fallbackRogueClimateTex: THREE.DataTexture | null = null;
@@ -57,6 +58,8 @@ export function syncTerrainGeoUniforms3D(
     heatDry?: number;
     timeSec?: number;
   },
+  focusX?: number,
+  focusZ?: number,
 ): void {
   realEarthBiomeModeActive = isRealEarthMode;
   liveSnowWeatherWeight = Math.max(0, Math.min(1, snowWeatherFactor));
@@ -84,6 +87,9 @@ export function syncTerrainGeoUniforms3D(
     terrainMat.uniforms.uRogueClimateActive.value = rogueWorld ? 1.0 : 0.0;
   }
   if (rogueWorld) {
+    if (focusX !== undefined && focusZ !== undefined) {
+      syncRogueClimateWindow3D(rogueWorld, focusX, focusZ);
+    }
     if (terrainMat.uniforms.uRogueClimateTex) {
       terrainMat.uniforms.uRogueClimateTex.value = getRogueClimateTexture3D(rogueWorld);
     }

@@ -11,6 +11,7 @@ import { getSolarEcologicalSpeciesPool } from '../TimeEcologyModal';
 import { getWeatherCombatBonus } from '../../utils/weatherSystem';
 import { BILLBOARD_PITCH_TILT, SHARED_ENTITY_SHADOW_MAT, UNIT_SHADOW_GEO, rollMonsterQuality, MONSTER_QUALITY_META, type ActiveFollower, type MonsterQuality, type Enemy3D, type Loot3D } from './arenaTypesAndProps';
 import { disposeDynamicSpriteShadowMesh, updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
+import { isDevCheatActive } from '../../utils/devMode';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
@@ -292,12 +293,15 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
 
     const damageEnemy3D = (
       en: Enemy3D,
-      amount: number,
+      rawAmount: number,
       color = '#ffe066',
       sourceFollowerId?: string,
     ) => {
       const sim = simRef.current;
       if (!sim || en.hp <= 0) return;
+      const amount = isDevCheatActive('oneHitKill')
+        ? Math.max(rawAmount * 99, Math.ceil(en.hp) + 999)
+        : rawAmount;
       const actualDmg = Math.min(en.hp, amount);
       en.hp -= amount;
       en.aggroed = true;
@@ -479,6 +483,14 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       if (!isProjectile && attacker && attacker.hp > 0 && srcPet?.accessory === 'rocky_helmet') {
         const reflectDmg = Math.max(4, Math.round(rawDmg * 0.45));
         damageEnemy3D(attacker, reflectDmg, '#adb5bd', f.id);
+      }
+      if (isDevCheatActive('petInvincible')) {
+        f.hp = f.maxHp;
+        f.invuln = 0.45;
+        if (prefsRef.current.showDamageNumbers) {
+          sim.dmgPops.push({ id: sim.nextId++, wx: f.x, wy: f.y + 1.85, wz: f.z, text: '🛡️锁血', color: '#63e6be', life: 0.45 });
+        }
+        return;
       }
       f.hp = Math.max(0, f.hp - takenDmg);
       f.invuln = f.role === 'tank' ? 0.56 : 0.44;
@@ -1172,7 +1184,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         !isBoss && !isTrainer && (rawQ === 'elite' || rawQ === 'epic') && Math.random() < 0.55
           ? 'normal'
           : rawQ;
-      const isShiny = !isTrainer && Math.random() < (isBoss ? 0.06 : 0.02);
+      const isShiny = !isTrainer && (isDevCheatActive('alwaysShiny') || Math.random() < (isBoss ? 0.06 : 0.02));
       const cityRegionalSkin =
         !isTrainer && !isShiny && activeWorldRun
           ? (liveOverlandCityRef.current?.regionalSkinId ?? activeWorldRun.regionalSkinId)
@@ -1359,6 +1371,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         0.74 - hpFrac * 0.44 + catchBonus + ballStat.catchBonus + situationalBallBonus,
       );
       const willCatch =
+        isDevCheatActive('alwaysCatch') ||
         Boolean(ballStat.guaranteed) ||
         Boolean(target.knockedOut) ||
         Math.random() < catchChance;
@@ -1509,19 +1522,24 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           showBanner('附近没有可投球捕捉的野生宝可梦！', 1800);
           return;
         }
-        sim.actionCds.ball = ko ? 2.5 : 5.5;
+        sim.actionCds.ball = isDevCheatActive('zeroCooldown') ? 0 : ko ? 2.5 : 5.5;
         setNearbyKoTarget(null);
         startCaptureAnim3D(chosen);
         return;
       }
 
       if (kind === 'heal') {
-        if (sim.actionCds.heal > 0 || sim.healCharges <= 0) {
+        const zeroCd = isDevCheatActive('zeroCooldown');
+        if ((!zeroCd && sim.actionCds.heal > 0) || (!zeroCd && sim.healCharges <= 0)) {
           sound.play('error');
           return;
         }
-        sim.healCharges -= 1;
-        sim.actionCds.heal = 14;
+        if (!zeroCd) {
+          sim.healCharges -= 1;
+          sim.actionCds.heal = 14;
+        } else {
+          sim.actionCds.heal = 0;
+        }
         const healAmt = Math.round(sim.maxHp * 0.35);
         sim.hp = Math.min(sim.maxHp, sim.hp + healAmt);
         for (const fl of sim.followers) {

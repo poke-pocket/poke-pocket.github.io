@@ -37,7 +37,10 @@ import { BIOME_PALETTES, type BiomeId } from '../data/worldTextures3D';
 import {
   PHYSICAL_BIOME_LABELS_ZH,
   getActiveRogueWorldMap3D,
+  getRogueLoadedLandmarks3D,
+  getRogueRiversInRect3D,
   sampleRogueGeography3D,
+  sampleRogueHeight3D,
   type RoguePhysicalBiomeId,
 } from '../world3d/rogueWorldGen3D';
 import { canAccessOpenWorldAdventure, useDevGrants, useDevMode } from '../utils/devMode';
@@ -197,7 +200,7 @@ function getCachedMapIcon(url: string, onLoad?: () => void): HTMLImageElement | 
 export function generateRegionalPois(): WorldPoi[] {
   const rogueWorld = getActiveRogueWorldMap3D();
   if (rogueWorld) {
-    return rogueWorld.landmarks.map((lm) => ({
+    return getRogueLoadedLandmarks3D(rogueWorld).map((lm) => ({
       id: lm.id,
       x: lm.x,
       z: lm.z,
@@ -1014,55 +1017,63 @@ function paintRoadsAndTownsOnMap(
   }
 
   // Pure random wilderness roguelike maps have ZERO real-world cities, highways or railways,
-  // but render the continuous smoothed hydrological river network crisply across ALL zoom levels!
+  // but render the continuous infinite streamed hydrological river network crisply across ALL zoom levels!
   if (isRogueWildernessMode3D()) {
     const rogueWorld = getActiveRogueWorldMap3D();
-    if (rogueWorld && rogueWorld.riverSegments.length > 0) {
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+    if (rogueWorld) {
       const cw = ctx.canvas.width;
       const ch = ctx.canvas.height;
-      // Pass 1: subtle deeper river bank border
-      ctx.strokeStyle = '#1864ab';
-      for (let i = 0; i < rogueWorld.riverSegments.length; i++) {
-        const seg = rogueWorld.riverSegments[i];
-        const a = toScreen(seg.x1, seg.z1);
-        const b = toScreen(seg.x2, seg.z2);
-        if (
-          (a.sx < -40 && b.sx < -40) ||
-          (a.sx > cw + 40 && b.sx > cw + 40) ||
-          (a.sy < -40 && b.sy < -40) ||
-          (a.sy > ch + 40 && b.sy > ch + 40)
-        ) {
-          continue;
+      const o0 = toScreen(0, 0);
+      const minWx = (0 - o0.sx) * unitsPerPx - 200;
+      const maxWx = (cw - o0.sx) * unitsPerPx + 200;
+      const minWz = (0 - o0.sy) * unitsPerPx - 200;
+      const maxWz = (ch - o0.sy) * unitsPerPx + 200;
+      const visibleRivers = getRogueRiversInRect3D(rogueWorld, minWx, minWz, maxWx, maxWz, 2);
+      if (visibleRivers.length > 0) {
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        // Pass 1: subtle deeper river bank border
+        ctx.strokeStyle = '#1864ab';
+        for (let i = 0; i < visibleRivers.length; i++) {
+          const seg = visibleRivers[i];
+          const a = toScreen(seg.x1, seg.z1);
+          const b = toScreen(seg.x2, seg.z2);
+          if (
+            (a.sx < -40 && b.sx < -40) ||
+            (a.sx > cw + 40 && b.sx > cw + 40) ||
+            (a.sy < -40 && b.sy < -40) ||
+            (a.sy > ch + 40 && b.sy > ch + 40)
+          ) {
+            continue;
+          }
+          const wPx = Math.max(1.4, (seg.halfWidth1 + seg.halfWidth2) * invScale);
+          ctx.lineWidth = wPx + 1.1;
+          ctx.beginPath();
+          ctx.moveTo(a.sx, a.sy);
+          ctx.lineTo(b.sx, b.sy);
+          ctx.stroke();
         }
-        const wPx = Math.max(1.4, (seg.halfWidth1 + seg.halfWidth2) * invScale);
-        ctx.lineWidth = wPx + 1.1;
-        ctx.beginPath();
-        ctx.moveTo(a.sx, a.sy);
-        ctx.lineTo(b.sx, b.sy);
-        ctx.stroke();
-      }
-      // Pass 2: vibrant azure river water core
-      ctx.strokeStyle = '#339af0';
-      for (let i = 0; i < rogueWorld.riverSegments.length; i++) {
-        const seg = rogueWorld.riverSegments[i];
-        const a = toScreen(seg.x1, seg.z1);
-        const b = toScreen(seg.x2, seg.z2);
-        if (
-          (a.sx < -40 && b.sx < -40) ||
-          (a.sx > cw + 40 && b.sx > cw + 40) ||
-          (a.sy < -40 && b.sy < -40) ||
-          (a.sy > ch + 40 && b.sy > ch + 40)
-        ) {
-          continue;
+        // Pass 2: vibrant azure river water core
+        ctx.strokeStyle = '#339af0';
+        for (let i = 0; i < visibleRivers.length; i++) {
+          const seg = visibleRivers[i];
+          const a = toScreen(seg.x1, seg.z1);
+          const b = toScreen(seg.x2, seg.z2);
+          if (
+            (a.sx < -40 && b.sx < -40) ||
+            (a.sx > cw + 40 && b.sx > cw + 40) ||
+            (a.sy < -40 && b.sy < -40) ||
+            (a.sy > ch + 40 && b.sy > ch + 40)
+          ) {
+            continue;
+          }
+          const wPx = Math.max(1.0, (seg.halfWidth1 + seg.halfWidth2) * invScale);
+          ctx.lineWidth = wPx;
+          ctx.beginPath();
+          ctx.moveTo(a.sx, a.sy);
+          ctx.lineTo(b.sx, b.sy);
+          ctx.stroke();
         }
-        const wPx = Math.max(1.0, (seg.halfWidth1 + seg.halfWidth2) * invScale);
-        ctx.lineWidth = wPx;
-        ctx.beginPath();
-        ctx.moveTo(a.sx, a.sy);
-        ctx.lineTo(b.sx, b.sy);
-        ctx.stroke();
       }
     }
     ctx.restore();
@@ -1659,6 +1670,8 @@ function paintTopographicMap(
       }
     };
 
+    // When zoomed way out to planetary scale (> 26 u/px), use cached tiles + O(1) analytical macro terrain so infinite panning stays 60 FPS!
+    const allowBuildTile = unitsPerPx <= 26;
     for (let cy = 0; cy < rows; cy++) {
       const py = cy * stepPx;
       const wz = centerZ + (py - halfH) * unitsPerPx;
@@ -1667,9 +1680,9 @@ function paintTopographicMap(
         const px = cx * stepPx;
         const wx = centerX + (px - halfW) * unitsPerPx;
         const dither = ((cx + cy) & 1) === 0;
-        const sample = sampleRogueGeography3D(rogueWorld, wx, wz);
-        const ex = getTerrainHeight3D(wx + sampleStep, wz);
-        const ez = getTerrainHeight3D(wx, wz + sampleStep);
+        const sample = sampleRogueGeography3D(rogueWorld, wx, wz, allowBuildTile);
+        const ex = sampleRogueHeight3D(rogueWorld, wx + sampleStep, wz, allowBuildTile);
+        const ez = sampleRogueHeight3D(rogueWorld, wx, wz + sampleStep, allowBuildTile);
         const hillShade = ((sample.elev - ex) + (sample.elev - ez)) / Math.max(1.5, sampleStep * 0.22);
         const col = classifyRogueMapColor(sample.physicalBiome, sample.elev, hillShade, dither);
         if (pixels32) {

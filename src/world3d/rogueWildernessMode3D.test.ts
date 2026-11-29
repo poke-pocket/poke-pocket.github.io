@@ -20,10 +20,13 @@ import {
   setRogueWildernessSeed3D,
 } from '../data/survivorsTactics';
 import {
+  ROGUE_TILE_CORE_SPAN,
   generateRogueWorldMap,
   getActiveRogueWorldMap3D,
+  getRogueRiversInRect3D,
   sampleRogueGeography3D,
   sampleRogueHeight3D,
+  syncRogueClimateWindow3D,
 } from './rogueWorldGen3D';
 import {
   ACCESSORY_CATALOG,
@@ -211,5 +214,49 @@ describe('Random Adventure Mode physical geography & combat balance', () => {
     expect(getXpForNextLevel(5)).toBeGreaterThan(750);
     expect(getXpForNextLevel(10)).toBeGreaterThan(1500);
     expect(getXpForNextLevel(20)).toBeGreaterThan(4500);
+  });
+
+  it('extends seamlessly into a true infinite world (continents, oceans, mountains & rivers at ±20km+ with zero island border)', () => {
+    const world = generateRogueWorldMap(2048, -1536, 'verdant_forest');
+
+    // Sample far outside the initial ±4,096u box (e.g. 16,000u .. 24,000u east/west/north/south)
+    // Must contain BOTH dry continents/mountains AND oceans — NOT an endless deep-ocean island wall!
+    let farLandCount = 0;
+    let farOceanCount = 0;
+    let farMaxElev = -999;
+    const farCenters: [number, number][] = [
+      [18000, 0],
+      [-18000, 0],
+      [0, 18000],
+      [0, -18000],
+      [42000, -36000],
+    ];
+    for (const [cx, cz] of farCenters) {
+      for (let dz = -2000; dz <= 2000; dz += 500) {
+        for (let dx = -2000; dx <= 2000; dx += 500) {
+          const s = sampleRogueGeography3D(world, cx + dx, cz + dz, false);
+          if (s.elev > 0.5) farLandCount++;
+          if (s.elev < -1.0) farOceanCount++;
+          if (s.elev > farMaxElev) farMaxElev = s.elev;
+        }
+      }
+    }
+    expect(farLandCount).toBeGreaterThan(40);
+    expect(farOceanCount).toBeGreaterThan(30);
+    expect(farMaxElev).toBeGreaterThan(22.0);
+
+    // Streamed distant region around (20000, 20000) generates fresh hydrological rivers!
+    const farRivers = getRogueRiversInRect3D(world, 16000, 16000, 24000, 24000, 4);
+    expect(farRivers.length).toBeGreaterThan(10);
+
+    // Sliding GPU climate window re-centers cleanly when player travels far away
+    expect(syncRogueClimateWindow3D(world, 20000, -16000)).toBe(true);
+    expect(Math.hypot(world.texCenterX - 20000, world.texCenterZ + 16000)).toBeLessThan(200);
+
+    // Tile boundary continuity: height across a 4,096u tile seam has zero cliff discontinuity!
+    const seamWx = ROGUE_TILE_CORE_SPAN - world.anchorX;
+    const hLeft = sampleRogueHeight3D(world, seamWx - 0.5, 400);
+    const hRight = sampleRogueHeight3D(world, seamWx + 0.5, 400);
+    expect(Math.abs(hLeft - hRight)).toBeLessThan(1.5);
   });
 });

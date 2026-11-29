@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { ACCESSORY_CATALOG, FOOD_CATALOG, POKEDEX_ORDER, ROOM_CATALOG } from '../data/catalog';
-import { GYM_BADGE_CATALOG, HERO_ROSTER, LAB_UPGRADES } from '../data/metaProgression';
+import { GYM_BADGE_CATALOG, HERO_ROSTER, LAB_UPGRADES, POKEMON_SKIN_CATALOG } from '../data/metaProgression';
+import { ALL_SURVIVOR_SKILL_IDS } from '../data/survivorsTactics';
 import {
   DEV_GRANT_FILL_COUNT,
   DEV_INFINITE_CURRENCY_DISPLAY,
   applyDevGrantsOverlay,
   canAccessOpenWorldAdventure,
+  isDevCheatActive,
   isDevVirtualPetId,
+  resetDevGrants,
   sanitizeRealSaveAfterDevRollback,
+  setDevGrants,
+  setDevModeEnabled,
   type DevGrantsState,
 } from './devMode';
 import { adoptPet, captureBossPet, createInitialSave } from './petEngine';
@@ -22,6 +27,16 @@ const ALL_OFF: DevGrantsState = {
   infiniteStardust: false,
   infiniteCoins: false,
   mapTeleport: false,
+  trainerInvincible: false,
+  petInvincible: false,
+  oneHitKill: false,
+  zeroCooldown: false,
+  superSpeed: false,
+  xpBoost10x: false,
+  alwaysCatch: false,
+  alwaysShiny: false,
+  allSkillsUnlocked: false,
+  allSkinsUnlocked: false,
 };
 
 describe('devMode reversible grants & rollback safety', () => {
@@ -175,5 +190,33 @@ describe('devMode reversible grants & rollback safety', () => {
     expect(
       canAccessOpenWorldAdventure({ devMode: false, isViteDev: false, hostname: '127.0.0.1' }),
     ).toBe(true);
+  });
+
+  it('supports reversible combat/progression cheats (trainerInvincible, petInvincible, oneHitKill, allSkillsUnlocked, allSkinsUnlocked) strictly in dev mode', () => {
+    const base = adoptPet(createInitialSave(), 'pikachu', '皮卡丘').save;
+    base.pets[0] = { ...base.pets[0], health: 35, isSick: true };
+
+    const withCheats = applyDevGrantsOverlay(base, true, {
+      ...ALL_OFF,
+      petInvincible: true,
+      allSkillsUnlocked: true,
+      allSkinsUnlocked: true,
+    });
+    expect(withCheats.pets[0].health).toBe(100);
+    expect(withCheats.pets[0].isSick).toBe(false);
+    expect(withCheats.meta?.seenSkills.length).toBe(ALL_SURVIVOR_SKILL_IDS.length);
+    expect(withCheats.meta?.unlockedSkins?.length).toBe(POKEMON_SKIN_CATALOG.length);
+
+    setDevModeEnabled(true);
+    setDevGrants({ trainerInvincible: true, petInvincible: true, oneHitKill: true });
+    expect(isDevCheatActive('trainerInvincible')).toBe(true);
+    expect(isDevCheatActive('petInvincible')).toBe(true);
+    expect(isDevCheatActive('oneHitKill')).toBe(true);
+
+    // Turning off dev mode immediately deactivates every cheat!
+    setDevModeEnabled(false);
+    expect(isDevCheatActive('trainerInvincible')).toBe(false);
+    expect(isDevCheatActive('petInvincible')).toBe(false);
+    resetDevGrants();
   });
 });
