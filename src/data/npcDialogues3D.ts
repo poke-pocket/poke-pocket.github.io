@@ -790,14 +790,57 @@ export function buildArchetypeProfileById(
   };
 }
 
+/**
+ * Archetypes whose authentic GBA FireRed sprite sheets have 3–4 standing directional frames (no native walk legs).
+ * They stand naturally at scenic plaza spots, bus stops, stations & interiors instead of skating or slicing limbs!
+ */
+export const STANDING_ONLY_ARCHETYPE_IDS = new Set<string>([
+  'agatha',
+  'blaine',
+  'brock',
+  'bruno',
+  'cable_club_receptionist',
+  'erika',
+  'gba_kid',
+  'koga',
+  'lance',
+  'lt_surge',
+  'mg_deliveryman',
+  'misty',
+  'mom',
+  'nurse',
+  'sabrina',
+  'trainer_tower_dude',
+  'union_room_receptionist',
+  'unused_male_receptionist',
+  'unused_man',
+]);
+
+export const WALKING_CITIZEN_ARCHETYPES: readonly StreetCitizenArchetype[] =
+  STREET_CITIZEN_ARCHETYPES.filter((a) => !STANDING_ONLY_ARCHETYPE_IDS.has(a.archetypeId));
+
+export const STANDING_CITIZEN_ARCHETYPES: readonly StreetCitizenArchetype[] =
+  STREET_CITIZEN_ARCHETYPES.filter((a) => STANDING_ONLY_ARCHETYPE_IDS.has(a.archetypeId));
+
+export function isStandingOnlyArchetype(archetypeId?: string): boolean {
+  return Boolean(archetypeId && STANDING_ONLY_ARCHETYPE_IDS.has(archetypeId));
+}
+
 export function buildStreetCitizenProfile(
   townId: string,
   townName: string,
   index: number,
   styleIdx: number,
   keySuffix: string,
+  opts?: { pool?: 'all' | 'walking' | 'standing' },
 ): NpcSocialProfile {
-  const tpl = STREET_CITIZEN_ARCHETYPES[(index + styleIdx * 7) % STREET_CITIZEN_ARCHETYPES.length];
+  const src =
+    opts?.pool === 'walking'
+      ? WALKING_CITIZEN_ARCHETYPES
+      : opts?.pool === 'standing'
+        ? STANDING_CITIZEN_ARCHETYPES
+        : STREET_CITIZEN_ARCHETYPES;
+  const tpl = src[(index + styleIdx * 7) % src.length];
   return buildArchetypeProfileById(townId, townName, tpl.archetypeId, keySuffix, index);
 }
 

@@ -5,7 +5,7 @@ import {
   type WalkableStairAndFloorZone3D,
 } from '../data/survivorsTactics';
 import { getBiomeTextures, getNpcWalkSpriteFrames } from '../data/worldTextures3D';
-import { buildStreetCitizenProfile } from '../data/npcDialogues3D';
+import { buildStreetCitizenProfile, isStandingOnlyArchetype } from '../data/npcDialogues3D';
 import { buildVilla3D } from '../world3d/villa3D';
 import { getActiveGeoTerrainOrigin } from '../data/geoTerrain3D';
 import { createWeatherFloraMaterial3D } from '../world3d/weatherFloraMaterial3D';
@@ -901,9 +901,12 @@ export function buildProceduralTown3D(
     });
   });
 
-  let citizenSeq = 0;
-  const makeCitizenProfile = (keySuffix: string): NpcSocialProfile =>
-    buildStreetCitizenProfile(id, townName, citizenSeq++, styleIdx, keySuffix);
+  let walkCitizenSeq = 0;
+  let standCitizenSeq = 0;
+  const makeCitizenProfile = (keySuffix: string, pool: 'all' | 'walking' | 'standing' = 'all'): NpcSocialProfile => {
+    const seq = pool === 'standing' ? standCitizenSeq++ : walkCitizenSeq++;
+    return buildStreetCitizenProfile(id, townName, seq, styleIdx, keySuffix, { pool });
+  };
 
   const spawnOrbitWalker = (
     cxLocal: number,
@@ -912,11 +915,12 @@ export function buildProceduralTown3D(
     initAng: number,
     speed: number,
     keySuffix: string,
+    pool: 'all' | 'walking' | 'standing' = 'all',
   ): boolean => {
     const wxCheck = centerX + cxLocal + Math.cos(initAng) * orbitR;
     const wzCheck = centerZ + czLocal + Math.sin(initAng) * orbitR;
     if (getGroundHeight(wxCheck, wzCheck) < WATER_LEVEL_3D + 0.35) return false;
-    const prof = makeCitizenProfile(keySuffix);
+    const prof = makeCitizenProfile(keySuffix, pool);
     const spriteUrl = prof.sprite;
     const px = cxLocal + Math.cos(initAng) * orbitR;
     const pz = czLocal + Math.sin(initAng) * orbitR;
@@ -925,6 +929,8 @@ export function buildProceduralTown3D(
     const cShadow = createDynamicSpriteShadowMesh(citizenMesh.material as THREE.MeshBasicMaterial);
     cShadow.position.set(px, py + 0.055, pz);
     group.add(citizenMesh, cShadow);
+    // Keep 3/4-column FireRed sprites naturally standing in place (never ice-skating without native walk frames!)
+    const effectiveSpeed = isStandingOnlyArchetype(prof.archetypeId) ? 0 : speed;
     walkers.push({
       id: prof.id,
       npcProfile: prof,
@@ -936,8 +942,8 @@ export function buildProceduralTown3D(
       cz: czLocal,
       radius: orbitR,
       angle: initAng,
-      speed,
-      phase: citizenSeq * 1.13,
+      speed: effectiveSpeed,
+      phase: (walkCitizenSeq + standCitizenSeq) * 1.13,
       baseY: py,
       worldX: centerX + px,
       worldZ: centerZ + pz,
@@ -945,17 +951,18 @@ export function buildProceduralTown3D(
     return true;
   };
 
-  // 1. Central Plaza strolling citizens (10 diverse characters around the civic fountain plaza!)
+  // 1. Central Plaza citizens (6 strolling native-walk citizens + 4 scenic standing guests/Gym Leaders!)
   const pkCx = layout.plazaX - centerX;
   const pkCz = layout.plazaZ - centerZ;
   for (let wi = 0; wi < 10; wi++) {
     const orbitR = 8.4 + (wi % 4) * 3.1;
     const initAng = (wi / 10) * Math.PI * 2;
-    const speed = (wi % 2 === 0 ? 1 : -1) * (0.16 + (wi % 3) * 0.045);
-    spawnOrbitWalker(pkCx, pkCz, orbitR, initAng, speed, `plaza_${wi}`);
+    const isStandSpot = wi % 5 === 2 || wi % 5 === 4;
+    const speed = isStandSpot ? 0 : (wi % 2 === 0 ? 1 : -1) * (0.16 + (wi % 3) * 0.045);
+    spawnOrbitWalker(pkCx, pkCz, orbitR, initAng, speed, `plaza_${wi}`, isStandSpot ? 'standing' : 'walking');
   }
 
-  // 2. Secondary Parks strollers (2 visitors in each green park across the city!)
+  // 2. Secondary Parks visitors (1 strolling + 1 scenic standing visitor per park!)
   layout.parks.slice(0, 6).forEach((pk, pi) => {
     const lx = pk.x - centerX;
     const lz = pk.z - centerZ;
@@ -963,24 +970,26 @@ export function buildProceduralTown3D(
     for (let k = 0; k < 2; k++) {
       const r = Math.min(maxR, 3.6 + k * 2.2);
       const ang = (pi * 1.1 + k * Math.PI) % (Math.PI * 2);
-      const spd = (k % 2 === 0 ? 1 : -1) * (0.20 + (pi % 3) * 0.04);
-      spawnOrbitWalker(lx, lz, r, ang, spd, `park_${pi}_${k}`);
+      const isStandSpot = k === 1;
+      const spd = isStandSpot ? 0 : (pi % 2 === 0 ? 1 : -1) * (0.20 + (pi % 3) * 0.04);
+      spawnOrbitWalker(lx, lz, r, ang, spd, `park_${pi}_${k}`, isStandSpot ? 'standing' : 'walking');
     }
   });
 
-  // 3. Bus Stop waiting commuters & HSR Station forecourt travelers!
+  // 3. Bus Stop waiting commuters (standing naturally at the shelter!) & HSR Station forecourt travelers!
   layout.busStops.slice(0, 6).forEach((bs, bi) => {
     const lx = bs.shelterX - centerX + Math.cos(bs.rotY) * 2.2;
     const lz = bs.shelterZ - centerZ - Math.sin(bs.rotY) * 2.2;
-    spawnOrbitWalker(lx, lz, 1.35, bi * 1.4, (bi % 2 === 0 ? 1 : -1) * 0.14, `buswait_${bi}`);
+    spawnOrbitWalker(lx, lz, 1.35, bi * 1.4, 0, `buswait_${bi}`, 'standing');
   });
   for (let hi = 0; hi < 4; hi++) {
     const hLx = layout.stationX - centerX + (hi - 1.5) * 3.8;
     const hLz = layout.stationZ - centerZ + 8.5 + (hi % 2) * 2.4;
-    spawnOrbitWalker(hLx, hLz, 2.2, hi * 1.5, (hi % 2 === 0 ? 1 : -1) * 0.18, `hsr_${hi}`);
+    const isStand = hi % 2 === 1;
+    spawnOrbitWalker(hLx, hLz, 2.2, hi * 1.5, isStand ? 0 : 0.18, `hsr_${hi}`, isStand ? 'standing' : 'walking');
   }
 
-  // 4. Bustling Sidewalk Pedestrians (up to 52 commuters, populating BOTH sides of wide avenues!)
+  // 4. Bustling Sidewalk Pedestrians (up to 52 native 9-frame walking citizens across BOTH sides of wide avenues!)
   const patrolStreets = layout.streets
     .filter(
       (st) =>
@@ -1020,7 +1029,7 @@ export function buildProceduralTown3D(
       ) {
         continue;
       }
-      const prof = makeCitizenProfile(`sw_${sidewalkCount}`);
+      const prof = makeCitizenProfile(`sw_${sidewalkCount}`, 'walking');
       const spriteUrl = prof.sprite;
       const lx1 = wx1 - centerX;
       const lz1 = wz1 - centerZ;

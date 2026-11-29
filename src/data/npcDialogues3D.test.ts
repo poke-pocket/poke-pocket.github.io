@@ -10,9 +10,12 @@ import {
   SPECIAL_SERVICE_FORTUNES,
   SPECIAL_SERVICE_PHOTOS,
   SPECIAL_SERVICE_SNACKS,
+  STANDING_CITIZEN_ARCHETYPES,
   STREET_CITIZEN_ARCHETYPES,
+  WALKING_CITIZEN_ARCHETYPES,
   buildArchetypeProfileById,
   buildStreetCitizenProfile,
+  isStandingOnlyArchetype,
   pickIndoorWelcomeGreeting,
   pickNpcAskDirectionLine,
   pickNpcBattleLine,
@@ -80,6 +83,13 @@ describe('rich role-based NPC dialogue engine, 77-character full roster & role s
       expect(width % 16).toBe(0);
       expect(width).toBeGreaterThanOrEqual(48);
       expect(width).toBeLessThanOrEqual(160);
+      // Every walking citizen archetype must have native 9/10-col artist-drawn walk frames (>= 144px wide);
+      // 3/4-col sprites (< 144px) must be classified as standing-only so they never fake-slice limbs or skate!
+      if (width < 144) {
+        expect(isStandingOnlyArchetype(arch.archetypeId)).toBe(true);
+      } else {
+        expect(isStandingOnlyArchetype(arch.archetypeId)).toBe(false);
+      }
 
       coveredFiles.add(path.basename(arch.sprite));
       expect(arch.greetings.length).toBeGreaterThanOrEqual(3);
@@ -102,6 +112,9 @@ describe('rich role-based NPC dialogue engine, 77-character full roster & role s
     for (const file of diskSprites) {
       expect(coveredFiles.has(file)).toBe(true);
     }
+    expect(WALKING_CITIZEN_ARCHETYPES.length + STANDING_CITIZEN_ARCHETYPES.length).toBe(77);
+    expect(WALKING_CITIZEN_ARCHETYPES.length).toBe(58);
+    expect(STANDING_CITIZEN_ARCHETYPES.length).toBe(19);
     expect(seenSoloLines.size).toBeGreaterThanOrEqual(400);
   });
 

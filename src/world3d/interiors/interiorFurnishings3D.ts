@@ -469,7 +469,7 @@ export function furnishWalkInInterior3D(ctx: InteriorFurnishContext): void {
     const clerk = spawnGbaNpc('clerk', -w * 0.24, floor1Y, -d * 0.18 - 1.35, 2.50);
     const shopper = spawnGbaNpc('lass', -w * 0.06, floor1Y, d * 0.12, 2.44);
     const courier = spawnGbaNpc('mg_deliveryman', -w * 0.26, floor1Y, d * 0.26, 2.46);
-    courier.userData.paceAmp = 0.7;
+    courier.userData.stationary = true;
     const grandma = spawnGbaNpc('old_woman', w * 0.20, floor1Y, d * 0.34, 2.38);
     grandma.userData.paceAmp = 0.7;
     shellGroup.add(clerk, shopper, courier, grandma);
@@ -703,7 +703,7 @@ export function furnishWalkInInterior3D(ctx: InteriorFurnishContext): void {
     const concierge = spawnGbaNpc('gentleman', 2.0, floor1Y, -d * 0.22 - 1.15, 2.50);
     const guest1F = spawnGbaNpc('beauty', 2.8, floor1Y, 4.2, 2.46);
     const vipHost = spawnGbaNpc('unused_male_receptionist', -1.6, floor1Y, 2.2, 2.48);
-    vipHost.userData.paceAmp = 0.65;
+    vipHost.userData.stationary = true;
     const mayGuest = spawnGbaNpc('rs_may', -0.4, floor1Y, 6.2, 2.42);
     mayGuest.userData.paceAmp = 0.8;
     shellGroup.add(concierge, guest1F, vipHost, mayGuest);

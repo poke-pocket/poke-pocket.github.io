@@ -850,19 +850,21 @@ export function getHeroSpriteFrames(heroId: HeroId): Record<string, THREE.Canvas
           return { col, flipX, dy };
         };
 
-        // Measure tight visible height on frame 0 so bottom-anchored integer scaling looks razor crisp!
+        // Measure tight visible height across all active frames so bottom-anchored integer scaling looks razor crisp!
         const tmp = document.createElement('canvas');
         tmp.width = img.naturalWidth;
         tmp.height = fh;
         const tctx = tmp.getContext('2d')!;
         tctx.imageSmoothingEnabled = false;
         tctx.drawImage(img, 0, 0);
-        const pxData = tctx.getImageData(0, 0, fw, fh).data;
+        const activeHeroCols = Math.min(cols, 9);
+        const heroStride = activeHeroCols * fw;
+        const pxData = tctx.getImageData(0, 0, heroStride, fh).data;
         let minY = fh;
         let maxY = -1;
         for (let y = 0; y < fh; y++) {
-          for (let x = 0; x < fw; x++) {
-            if (pxData[(y * fw + x) * 4 + 3] > 20) {
+          for (let x = 0; x < heroStride; x++) {
+            if (pxData[(y * heroStride + x) * 4 + 3] > 20) {
               if (y < minY) minY = y;
               if (y > maxY) maxY = y;
             }
@@ -996,11 +998,11 @@ const GBA_PEOPLE_SHEET_MAP: Record<string, string> = {
 };
 
 /**
- * Loads 100% authentic GBA Pokémon FireRed/LeafGreen 16x32 pixel-art character sprite sheets
+ * Loads 100% authentic GBA Pokémon FireRed/LeafGreen 16x32 (or 16x16 child) pixel-art character sprite sheets
  * (matching Protagonist Red & Blue pixel-for-pixel in outline, head proportion, and texel size!).
- * - 9/10-frame sheets (144x32 / 160x32): uses native GBA 4-dir walking frames directly!
- * - 3/4-frame sheets (48x32 / 64x32, e.g. Gym Leaders & Nurse Joy): synthesizes crisp 1-GBA-pixel
- *   alternating foot strides directly on the native 16x32 pixel grid before 2.4x nearest-neighbor scaling!
+ * - 9/10-frame sheets (144x32 / 160x32): uses native artist-drawn GBA 4-dir walking frames directly.
+ * - 3/4-frame sheets (48x32 / 64x32, e.g. Gym Leaders & Nurse Joy): renders the intact unbroken original frame
+ *   with a subtle whole-body step bounce — NEVER slices or detaches limbs!
  */
 export function getNpcWalkSpriteFrames(spriteUrlOrKey: string): Record<string, THREE.CanvasTexture> {
   const lower = spriteUrlOrKey.toLowerCase();
@@ -1063,13 +1065,16 @@ export function getNpcWalkSpriteFrames(spriteUrlOrKey: string): Record<string, T
         sctx.imageSmoothingEnabled = false;
         sctx.drawImage(img, 0, 0);
 
-        // Measure visible vertical bounds on col 0 so every GBA sprite stands at identical scale & baseline as Red!
-        const f0 = sctx.getImageData(0, 0, fw, fh).data;
+        // Measure tight visible vertical bounds across all active sprite columns (0..min(nCols, 9))
+        // so walking frames (which bounce 1px up/down) never clip their hat or shoes!
+        const activeCols = Math.min(nCols, 9);
+        const allPx = sctx.getImageData(0, 0, activeCols * fw, fh).data;
+        const rowStride = activeCols * fw;
         let minY = fh;
         let maxY = -1;
         for (let y = 0; y < fh; y++) {
-          for (let x = 0; x < fw; x++) {
-            if (f0[(y * fw + x) * 4 + 3] > 20) {
+          for (let x = 0; x < rowStride; x++) {
+            if (allPx[(y * rowStride + x) * 4 + 3] > 20) {
               if (y < minY) minY = y;
               if (y > maxY) maxY = y;
             }
@@ -1083,13 +1088,6 @@ export function getNpcWalkSpriteFrames(spriteUrlOrKey: string): Record<string, T
         const dstX = Math.round((48 - dw) / 2);
         const dstBaseY = Math.round(54 - dh);
 
-        // Scratch 16x32 native GBA frame composer for 3/4-col sheets that lack built-in walk columns
-        const nativeTile = document.createElement('canvas');
-        nativeTile.width = fw;
-        nativeTile.height = fh;
-        const nctx = nativeTile.getContext('2d')!;
-        nctx.imageSmoothingEnabled = false;
-
         for (const dir of dirs) {
           for (const pose of poses) {
             const k = `${dir}_${pose}`;
@@ -1097,13 +1095,13 @@ export function getNpcWalkSpriteFrames(spriteUrlOrKey: string): Record<string, T
             ctx.imageSmoothingEnabled = false;
             ctx.clearRect(0, 0, 48, 56);
 
-            let flipX = dir === 'right';
+            const flipX = dir === 'right';
+            let col = 0;
             let dy = pose === 'jump' ? -3 : 0;
 
             if (nCols >= 9) {
-              // Full 9/10-frame GBA FireRed walking sheet!
+              // Full 9/10-frame authentic GBA FireRed walking sheet!
               // Cols: 0=down, 1=up, 2=left, 3=down_w0, 4=down_w1, 5=up_w0, 6=up_w1, 7=left_w0, 8=left_w1
-              let col = 0;
               if (dir === 'down') {
                 col = pose === '0' ? 3 : pose === '1' || pose === 'jump' ? 4 : 0;
               } else if (dir === 'up') {
@@ -1111,45 +1109,20 @@ export function getNpcWalkSpriteFrames(spriteUrlOrKey: string): Record<string, T
               } else {
                 col = pose === '0' ? 7 : pose === '1' || pose === 'jump' ? 8 : 2;
               }
-              ctx.save();
-              if (flipX) {
-                ctx.translate(48, 0);
-                ctx.scale(-1, 1);
-              }
-              ctx.drawImage(sheetCanvas, col * fw, srcY, fw, visH, dstX, dstBaseY + dy, dw, dh);
-              ctx.restore();
             } else {
-              // 3/4-col GBA sheet (0=down, 1=up, 2=left): compose crisp 1px native GBA leg-stride on 16x32 grid!
-              const baseCol = dir === 'down' ? 0 : dir === 'up' ? 1 : Math.min(2, nCols - 1);
-              nctx.clearRect(0, 0, fw, fh);
-              const splitY = Math.max(0, maxY - 5); // bottom 6 native GBA pixels = legs/shoes
-              const isWalk0 = pose === '0';
-              const isWalk1 = pose === '1' || pose === 'jump';
-              const headBob = isWalk0 || isWalk1 ? -1 : 0;
-              // Upper head + torso
-              nctx.drawImage(sheetCanvas, baseCol * fw, 0, fw, splitY, 0, headBob, fw, splitY);
-              if (!isWalk0 && !isWalk1) {
-                nctx.drawImage(sheetCanvas, baseCol * fw, splitY, fw, fh - splitY, 0, 0, fw, fh - splitY);
-              } else if (dir === 'down' || dir === 'up') {
-                // Alternating left/right foot lift by 1 native GBA pixel!
-                const lLift = isWalk0 ? -1 : 0;
-                const rLift = isWalk1 ? -1 : 0;
-                nctx.drawImage(sheetCanvas, baseCol * fw, splitY, 8, fh - splitY, 0, splitY + lLift, 8, fh - splitY);
-                nctx.drawImage(sheetCanvas, baseCol * fw + 8, splitY, 8, fh - splitY, 8, splitY + rLift, 8, fh - splitY);
-              } else {
-                // Side stride: split legs slightly fore & aft by 1 native GBA pixel!
-                const stepShift = isWalk0 ? -1 : 1;
-                nctx.drawImage(sheetCanvas, baseCol * fw, splitY, fw, 3, 0, splitY - 1, fw, 3);
-                nctx.drawImage(sheetCanvas, baseCol * fw, splitY + 2, fw, fh - splitY - 2, stepShift, splitY + 2, fw, fh - splitY - 2);
-              }
-              ctx.save();
-              if (flipX) {
-                ctx.translate(48, 0);
-                ctx.scale(-1, 1);
-              }
-              ctx.drawImage(nativeTile, 0, srcY, fw, visH, dstX, dstBaseY + dy, dw, dh);
-              ctx.restore();
+              // 3/4-col authentic GBA sheet (0=down, 1=up, 2=left): draw the 100% intact unbroken original frame!
+              // NEVER synthesize, slice, or detach limbs.
+              col = dir === 'down' ? 0 : dir === 'up' ? 1 : Math.min(2, nCols - 1);
+              dy = pose === 'jump' ? -3 : 0;
             }
+
+            ctx.save();
+            if (flipX) {
+              ctx.translate(48, 0);
+              ctx.scale(-1, 1);
+            }
+            ctx.drawImage(sheetCanvas, col * fw, srcY, fw, visH, dstX, dstBaseY + dy, dw, dh);
+            ctx.restore();
             out[k].needsUpdate = true;
           }
         }
