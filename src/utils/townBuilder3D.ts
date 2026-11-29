@@ -304,7 +304,7 @@ export function buildProceduralTown3D(
   const roadCity=(landmarkCityId??anchor.landmarkCityId??id).toLowerCase();
   const coverStyle=roadCity.includes('shanghai')?'shanghai':roadCity.includes('shenzhen')?'shenzhen':'plain';
   const riverMask=getActiveGeoTerrainOrigin()?createRoadRiverMask(layout.rivers):undefined;
-  const networkStreamer=createRoadKitNetworkStreamer({streets:layout.streets,centerX,centerZ,baseY,water:WATER_LEVEL_3D,ground:getGroundHeight,plans:roadJunctions,joins:roadJoins,manholeStyle:coverStyle,isWater:riverMask});
+  const networkStreamer=createRoadKitNetworkStreamer({streets:layout.streets,centerX,centerZ,baseY,water:WATER_LEVEL_3D,ground:getGroundHeight,plans:roadJunctions,joins:roadJoins,radius:140,manholeStyle:coverStyle,isWater:riverMask});
   networkStreamer.update(centerX,centerZ);group.add(networkStreamer.group);
   const junctionStreamer=createRoadKitJunctionStreamer({streets:layout.streets,junctions:layout.junctions,centerX,centerZ,baseY,water:WATER_LEVEL_3D,ground:getGroundHeight,plans:roadJunctions,paintOnly:true});
   junctionStreamer.update(centerX,centerZ);group.add(junctionStreamer.group);
@@ -1214,12 +1214,12 @@ export function buildProceduralTown3D(
     upperFloorZones,
     streetLampPositions,
     viaductSpans,
-    updateRoadKit: (x,z,maxChunks=3,budgetMs=4.5)=>{networkStreamer.update(x,z,maxChunks,budgetMs);junctionStreamer.update(x,z)},
+    updateRoadKit: (x,z,maxChunks=3,budgetMs=2.5)=>{networkStreamer.update(x,z,maxChunks,budgetMs);junctionStreamer.update(x,z)},
     refreshRoadKit: (localBaseY,x,z)=>{
       networkStreamer.refreshTerrain(localBaseY);junctionStreamer.refreshTerrain(localBaseY);
       releaseDrains();
       drainGroup=makeDrains(localBaseY);group.add(drainGroup);
-      networkStreamer.update(x,z,16,30);junctionStreamer.update(x,z);
+      networkStreamer.update(x,z,20,28);junctionStreamer.update(x,z);
     },
     disposeRoadKit: ()=>{networkStreamer.refreshTerrain(group.position.y);junctionStreamer.refreshTerrain(group.position.y);releaseDrains();group.traverse(o=>{if(o instanceof THREE.Mesh&&o.name==='Building_foundation_floor')o.geometry.dispose()})},
     trainGroup,

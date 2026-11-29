@@ -2624,12 +2624,36 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     updateWorldAround(startPx, startPz);
     syncUrbanAt(startPx, startPz, true);
     for (const town of proceduralTowns) {
-      town.updateRoadKit?.(startPx, startPz, 16, 32);
+      town.updateRoadKit?.(startPx, startPz, 24, 35);
     }
     const unregisterRenderedTerrain=setRenderedTerrainSampler(createRenderedTerrainSampler(terrainPosAttr,terrainMesh));
     geoHighwayStreamer?.updateAround(startPx, startPz, true);
 
-    // When real-Earth NASA/SRTM DEM elevation tiles finish streaming, rebuild coast-clipped coastal city AT MOST ONCE (and never tear down all flora meshes!)
+    // Snapshot local ground elevation around each town & player so incoming DEM tiles
+    // NEVER wipe RoadKit chunks or recompute 28,000 terrain vertices when local elevation is unchanged!
+    const sampleElevSignature = (cxS: number, czS: number) => [
+      getTerrainHeight3D(cxS, czS),
+      getTerrainHeight3D(cxS + 32, czS),
+      getTerrainHeight3D(cxS - 32, czS),
+      getTerrainHeight3D(cxS, czS + 32),
+      getTerrainHeight3D(cxS, czS - 32),
+      getTerrainHeight3D(cxS + 80, czS + 80),
+      getTerrainHeight3D(cxS - 80, czS - 80),
+    ];
+    const lastTownElevSigs = new Map<string, number[]>();
+    for (const town of proceduralTowns) {
+      lastTownElevSigs.set(town.id, sampleElevSignature(town.centerX, town.centerZ));
+    }
+    let lastPlayerElevSig = sampleElevSignature(startPx, startPz);
+    const sigChanged = (prev: number[] | undefined, next: number[]) => {
+      if (!prev || prev.length !== next.length) return true;
+      for (let i = 0; i < prev.length; i++) {
+        if (Math.abs(prev[i] - next[i]) > 0.015) return true;
+      }
+      return false;
+    };
+
+    // When real-Earth NASA/SRTM DEM elevation tiles finish streaming, rebuild coast-clipped coastal city AT MOST ONCE (and never wipe unchanged local roads!)
     const startCityClean = activeGeoNow?.startCityId ?? 'shanghai';
     const hadLocalDemAtBuild = activeGeoNow
       ? hasLocalDemCoverage(activeGeoNow.originLat, activeGeoNow.originLng) || startCityClean === 'shanghai'
@@ -2646,11 +2670,28 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         rebuiltCoastClippedTown = true;
         clearTownLayoutCache();
       }
+      const curSimProbe = simRef.current;
+      const pX = curSimProbe?.px ?? startPx;
+      const pZ = curSimProbe?.pz ?? startPz;
+      const nextPlayerSig = sampleElevSignature(pX, pZ);
+      const localTerrainShifted = sigChanged(lastPlayerElevSig, nextPlayerSig);
+      let anyTownElevShifted = false;
+      for (const town of proceduralTowns) {
+        const nextSig = sampleElevSignature(town.centerX, town.centerZ);
+        if (sigChanged(lastTownElevSigs.get(town.id), nextSig)) {
+          anyTownElevShifted = true;
+          lastTownElevSigs.set(town.id, nextSig);
+        }
+      }
+      if (!needsCoastRebuild && !localTerrainShifted && !anyTownElevShifted) {
+        return;
+      }
+      lastPlayerElevSig = nextPlayerSig;
       // Building platforms depend on local elevations, so re-evaluate their
       // mode and height when DEM data changes before rebuilding any meshes.
       const foundationsChanged=registerActiveTownRoadLayouts3D(activeTownLayoutSpecs);
       refreshUrbanFlora();
-      syncUrbanAt(simRef.current?.px??0,simRef.current?.pz??0,true);
+      syncUrbanAt(pX,pZ,true);
       if(needsCoastRebuild||foundationsChanged){
         for (const oldT of proceduralTowns) {
           oldT.disposeRoadKit?.();
@@ -2670,6 +2711,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           );
           townsGroup.add(rebuilt.group);
           proceduralTowns.push(rebuilt);
+          lastTownElevSigs.set(rebuilt.id, sampleElevSignature(rebuilt.centerX, rebuilt.centerZ));
         }
         syncUpperFloors();
         syncAutoNavTargets();
@@ -2694,13 +2736,13 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         const warmX = curSimNow?.px ?? 0;
         const warmZ = curSimNow?.pz ?? 0;
         for (const town of proceduralTowns) {
-          town.updateRoadKit?.(warmX, warmZ, 24);
+          town.updateRoadKit?.(warmX, warmZ, 24, 35);
         }
-      } else {
+      } else if (anyTownElevShifted) {
         for (const town of proceduralTowns) {
           const newBaseY=getTerrainHeight3D(town.centerX, town.centerZ);
           town.group.position.y = newBaseY;
-          town.refreshRoadKit?.(newBaseY,simRef.current?.px??0,simRef.current?.pz??0);
+          town.refreshRoadKit?.(newBaseY,pX,pZ);
         }
       }
       // Re-seat existing flora Y heights in ~0.2ms instead of destroying & re-creating 2,200+ flora cells!
