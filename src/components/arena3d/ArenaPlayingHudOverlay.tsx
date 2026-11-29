@@ -431,7 +431,9 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
   const isBgmOn = Boolean(save.bgmEnabled && !save.muted && save.bgmVolume > 0 && (prefs.masterVolume ?? 80) > 0);
   const locationLabel =
     adventureStyle === 'vampire_rogue'
-      ? regionMeta.name
+      ? activeWorldRun?.isGymChallenge
+        ? regionMeta.name
+        : `随机秘境 · ${regionMeta.name}`
       : liveOverlandCity?.name ??
         activeWorldRun?.cityName ??
         WORLD_TOWNS_3D.find(

@@ -524,16 +524,38 @@ export const BRIDGE_DECK_Y_3D = WATER_LEVEL_3D + 0.92;
 export const MOUNTAIN_TUNNEL_TRIGGER_Y = 5.2;
 export const MOUNTAIN_TUNNEL_FLOOR_Y = 4.35;
 
+let activeRogueWildernessSeed: { ox: number; oz: number } | null = null;
+let rogueWildernessSeedVersion = 0;
+
+export function setRogueWildernessSeed3D(seed: { ox: number; oz: number } | null): void {
+  activeRogueWildernessSeed = seed;
+  rogueWildernessSeedVersion += 1;
+  clearTerrainHeightCache3D();
+}
+
+export function isRogueWildernessMode3D(): boolean {
+  return activeRogueWildernessSeed !== null;
+}
+
+export function getRogueWildernessSeedVersion3D(): number {
+  return rogueWildernessSeedVersion;
+}
+
 /** Natural procedural terrain height BEFORE carving mountain tunnel passes (used to detect where tunnels arch over roads!) */
 export function getRawNaturalTerrainHeight3D(wx: number, wz: number): number {
   const geoElev = sampleGeoTerrainHeight3D(wx, wz);
   if (geoElev !== null) return geoElev;
 
+  const ox = activeRogueWildernessSeed?.ox ?? 0;
+  const oz = activeRogueWildernessSeed?.oz ?? 0;
+  const nwx = wx + ox;
+  const nwz = wz + oz;
+
   // Gentle, broad continental landforms (smoother transitions so hills roll naturally!)
-  const qx = fbm2D(wx * 0.0075 + 3.1, wz * 0.0075 - 2.4, 3) * 28.0;
-  const qz = fbm2D(wx * 0.0075 - 7.8, wz * 0.0075 + 5.2, 3) * 28.0;
-  const sx = wx + qx;
-  const sz = wz + qz;
+  const qx = fbm2D(nwx * 0.0075 + 3.1, nwz * 0.0075 - 2.4, 3) * 28.0;
+  const qz = fbm2D(nwx * 0.0075 - 7.8, nwz * 0.0075 + 5.2, 3) * 28.0;
+  const sx = nwx + qx;
+  const sz = nwz + qz;
 
   const cont = fbm2D(sx * 0.009 + 12.4, sz * 0.009 - 8.7, 4) * 2.0;
   const hills = fbm2D(sx * 0.018 - 4.3, sz * 0.018 + 19.1, 3) * 1.35;
@@ -557,6 +579,11 @@ export function getRawNaturalTerrainHeight3D(wx: number, wz: number): number {
   if (spawnDry > 0) {
     const gentleMeadow = 1.2 + hills * 0.35;
     elev = elev * (1.0 - spawnDry) + Math.max(elev, gentleMeadow) * spawnDry;
+  }
+
+  // Pure random wilderness rogue runs have NO real-world city plateaus (Shanghai/Beijing/Tokyo)!
+  if (activeRogueWildernessSeed !== null) {
+    return elev;
   }
 
   for (let i = 0; i < WORLD_TOWNS_3D.length; i++) {
@@ -755,6 +782,7 @@ function getNearestTownStreetHit3D(
  * — preventing wild trees, rocks, bushes, flowers, mushrooms & random signposts from EVER spawning on roads!
  */
 export function isNearAnyRoadOrRailForFlora3D(wx: number, wz: number, extraPad = 0): boolean {
+  if (activeRogueWildernessSeed !== null) return false;
   if (getActiveGeoTerrainOrigin() !== null) {
     if (getNearestGeoHighwayDist3D(wx, wz) < HIGHWAY_ROAD_WIDTH_3D * 0.5 + 6.8 + extraPad) {
       return true;
@@ -810,6 +838,7 @@ export function getTerrainBeforeFoundation3D(wx:number,wz:number):number {
   let elev = getRawNaturalTerrainHeight3D(sx, sz);
   // Roadbed grading must not fill a river beneath a bridge or a riverbank.
   if (elev <= WATER_LEVEL_3D) return elev;
+  if (activeRogueWildernessSeed !== null) return elev;
 
   if (getActiveGeoTerrainOrigin() === null) {
     const proj = getNearestRoadProjection3D(sx, sz);
@@ -1028,6 +1057,9 @@ export function getWalkableSurfaceHeight3D(wx: number, wz: number, currentPy?: n
     }
   }
   if (!activeGeo) {
+    if (activeRogueWildernessSeed !== null) {
+      return visibleOutdoorFloor(ground);
+    }
     const roadDist = getNearestRoadDist3D(wx, wz);
     const roadWalkHalfW = roadSidewalkOuterHalfWidth(22) + .75;
     if (roadDist < roadWalkHalfW && ground < BRIDGE_DECK_Y_3D) {

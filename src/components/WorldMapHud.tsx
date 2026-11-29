@@ -20,7 +20,9 @@ import {
   type GeoDemResolution,
 } from '../data/geoTerrain3D';
 import {
+  getRogueWildernessSeedVersion3D,
   getTerrainHeight3D,
+  isRogueWildernessMode3D,
   LAKE_BASINS_3D,
   WATER_LEVEL_3D,
   WORLD_RAIL_SEGMENTS_3D,
@@ -187,14 +189,16 @@ function getCachedMapIcon(url: string, onLoad?: () => void): HTMLImageElement | 
 }
 
 export function generateRegionalPois(): WorldPoi[] {
-  const townPois: WorldPoi[] = WORLD_TOWNS_3D.map((t) => ({
-    id: t.id,
-    x: t.x,
-    z: t.z,
-    type: 'town',
-    label: t.name,
-    color: '#f08c00',
-  }));
+  const townPois: WorldPoi[] = isRogueWildernessMode3D()
+    ? []
+    : WORLD_TOWNS_3D.map((t) => ({
+        id: t.id,
+        x: t.x,
+        z: t.z,
+        type: 'town',
+        label: t.name,
+        color: '#f08c00',
+      }));
   const specs: { type: Exclude<WorldPoi['type'], 'lake' | 'town'>; angle: number; dist: number }[] = [
     { type: 'altar', angle: 0.72, dist: 46 },
     { type: 'shrine', angle: 2.35, dist: 34 },
@@ -978,6 +982,12 @@ function paintRoadsAndTownsOnMap(
     return;
   }
 
+  // Pure random wilderness roguelike maps have ZERO real-world cities, highways or railways!
+  if (isRogueWildernessMode3D()) {
+    ctx.restore();
+    return;
+  }
+
   const layouts = WORLD_TOWNS_3D.map((t) => ({ town: t, layout: generateTownLayout(t) }));
   ctx.lineCap = 'butt';
 
@@ -1604,7 +1614,7 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
     const cacheW = Math.round(W * cacheMult);
     const cacheH = Math.round(H * cacheMult);
     let cache = sharedMiniMapBgCache;
-    const dataVer = `${getGeoDemVersion()}`;
+    const dataVer = `${getGeoDemVersion()}:${getRogueWildernessSeedVersion3D()}`;
     const needRebuild =
       !cache ||
       cache.biome !== biome ||
@@ -2538,11 +2548,13 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
         <div className="lcd-map-float-tl">
           <PixelItemImg src="/sprites/items/poke-radar.png" size={14} />
           <strong>
-            {getActiveGeoTerrainOrigin()?.startCityName ??
-              WORLD_TOWNS_3D.find(
-                (t) => Math.hypot(snapshot.px - t.x, snapshot.pz - t.z) < t.plazaRadius + 10,
-              )?.name ??
-              regionName}
+            {isRogueWildernessMode3D()
+              ? `随机秘境 · ${regionName}`
+              : getActiveGeoTerrainOrigin()?.startCityName ??
+                WORLD_TOWNS_3D.find(
+                  (t) => Math.hypot(snapshot.px - t.x, snapshot.pz - t.z) < t.plazaRadius + 10,
+                )?.name ??
+                regionName}
           </strong>
           {(() => {
             const g = worldToGeo(snapshot.px, snapshot.pz);

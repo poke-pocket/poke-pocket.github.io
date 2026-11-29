@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { computeBattleStats } from '../data/battleMoves';
 import { ROOM_CATALOG, SPECIES_CATALOG, getGrowthStage, getPokemonCryId, getPokemonWorldScale3D } from '../data/catalog';
-import { DEFAULT_TACTICAL_CONFIG, DIFFICULTIES, MAP_REGIONS, SURVIVOR_SKILLS, WATER_LEVEL_3D, WORLD_SECTOR_SIZE, WORLD_TOWNS_3D, clearTerrainHeightCache3D, getDefaultSkillsForElement, getRawNaturalTerrainHeight3D, getTerrainHeight3D, getUnlockedSkillSlotCount, getUrbanRegions3D, getWalkableSurfaceHeight3D, isNearAnyRoadOrRailForFlora3D, registerActiveTownRoadLayouts3D, setWalkableBuildingFloorZones3D, type DifficultyId, type SafeZone3D, type SurvivorSkillId, type SurvivorsGameMode, type TacticalConfig } from '../data/survivorsTactics';
+import { DEFAULT_TACTICAL_CONFIG, DIFFICULTIES, MAP_REGIONS, SURVIVOR_SKILLS, WATER_LEVEL_3D, WORLD_SECTOR_SIZE, WORLD_TOWNS_3D, clearTerrainHeightCache3D, getDefaultSkillsForElement, getRawNaturalTerrainHeight3D, getTerrainHeight3D, getUnlockedSkillSlotCount, getUrbanRegions3D, getWalkableSurfaceHeight3D, isNearAnyRoadOrRailForFlora3D, registerActiveTownRoadLayouts3D, setRogueWildernessSeed3D, setWalkableBuildingFloorZones3D, type DifficultyId, type SafeZone3D, type SurvivorSkillId, type SurvivorsGameMode, type TacticalConfig } from '../data/survivorsTactics';
 import { BIOME_PALETTES, createHorizonBackdropMesh, createPixelWaterMaterial, createSculptedTerrainMaterial, getAnimatedGifTextures, getBiomeTextures, getHeroSpriteFrames, syncTerrainGeoUniforms3D, syncUrbanTerrainUniforms3D, type AnimatedSpriteSheet3D, type BiomeId } from '../data/worldTextures3D';
 import { computeInstantKickoffWaypoints3D, createAutoWalkPathJob3D, findForwardSpliceIndex3D, type AutoNavBuildingPortalInfo, type AutoNavWaypoint, type IncrementalAutoPathJob3D } from '../utils/autoPathfinder3D';
 import { CAM_MODE_LIST, CAM_MODE_SPECS, createCameraRigSmoothState, updatePhysicalCameraRig3D } from '../utils/cameraRig3D';
@@ -2126,19 +2126,21 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const floraGroup = new THREE.Group();
     scene.add(floraGroup);
 
-    // 2B. Real-Earth Metropolis at Active GPS City Origin (0, 0) (or Procedural Cities fallback)!
+    // 2B. Real-Earth Metropolis at Active GPS City Origin (0, 0) — OR Pure Random Wilderness in Roguelike Adventure Mode!
     clearTerrainHeightCache3D();
     const townsGroup = new THREE.Group();
     scene.add(townsGroup);
     const activeGeoNow = getActiveGeoTerrainOrigin();
+    const isPureRogueWilderness =
+      phase === 'playing' && adventureStyleRef.current === 'vampire_rogue' && !activeGeoNow;
     let geoHighwayStreamer: ReturnType<typeof createInterCityHighwayStreamer3D> | null = null;
-    if (!activeGeoNow) {
+    if (!activeGeoNow && !isPureRogueWilderness) {
       const roadNetGroup = buildInterTownRoadNetwork3D(
         (x, z) => getTerrainHeight3D(x, z),
         (x, z) => getRawNaturalTerrainHeight3D(x, z),
       );
       townsGroup.add(roadNetGroup);
-    } else {
+    } else if (activeGeoNow) {
       geoHighwayStreamer = createInterCityHighwayStreamer3D({
         scene,
         getGroundHeight: (x, z) => getTerrainHeight3D(x, z),
@@ -2146,20 +2148,22 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       geoHighwayStreamer.updateAround(0, 0, true);
     }
     const mountedGeoCityIds = new Set<string>();
-    const townSpecs = activeGeoNow
-      ? [
-          {
-            id: `geo_city_${activeGeoNow.startCityId ?? 'shanghai'}`,
-            name: activeGeoNow.startCityName || '上海市',
-            x: 0,
-            z: 0,
-            seed: hashCitySeed(activeGeoNow.startCityId ?? 'shanghai'),
-            plazaRadius: 185,
-            plateauY: 1.65,
-            landmarkCityId: activeGeoNow.startCityId ?? 'shanghai',
-          },
-        ]
-      : WORLD_TOWNS_3D;
+    const townSpecs = isPureRogueWilderness
+      ? []
+      : activeGeoNow
+        ? [
+            {
+              id: `geo_city_${activeGeoNow.startCityId ?? 'shanghai'}`,
+              name: activeGeoNow.startCityName || '上海市',
+              x: 0,
+              z: 0,
+              seed: hashCitySeed(activeGeoNow.startCityId ?? 'shanghai'),
+              plazaRadius: 185,
+              plateauY: 1.65,
+              landmarkCityId: activeGeoNow.startCityId ?? 'shanghai',
+            },
+          ]
+        : WORLD_TOWNS_3D;
     if (activeGeoNow) {
       mountedGeoCityIds.add(activeGeoNow.startCityId ?? 'shanghai');
     }
@@ -2312,7 +2316,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         });
       }
       // Also surface active city's Outer-Ring Inter-City Highway Portals (`出城立交口`) so players can walk straight onto inter-city roads!
-      const hwyNet = getCompiledInterCityNetwork();
+      const hwyNet = isPureRogueWilderness ? null : getCompiledInterCityNetwork();
       if (hwyNet) {
         const startId = activeGeoNow?.startCityId ?? 'shanghai';
         for (const p of hwyNet.exitPortals) {
@@ -2524,14 +2528,14 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       attachFollowerMeshes(f);
     });
 
-    // Resume the player's exact last saved world coordinates (`lat, lng` / `x, z`) in BOTH Hub preview AND Playing!
-    let startPx = -22;
-    let startPz = 12;
+    // Resume the player's exact last saved world coordinates (`lat, lng` / `x, z`) in Care World / Hub — but ALWAYS drop cleanly at (0, 0) of the freshly randomized wilderness in Random Adventure Mode!
+    let startPx = isPureRogueWilderness ? 0 : -22;
+    let startPz = isPureRogueWilderness ? 0 : 12;
     let startFacing = 0;
     const hasInitialWaterSurfer = initialFollowers.some(
       (f) => SPECIES_CATALOG[f.species].element === 'water',
     );
-    {
+    if (!isPureRogueWilderness) {
       const cp = loadWorldCheckpoint();
       const geoOrigin = getActiveGeoTerrainOrigin();
       if (cp) {
@@ -4263,6 +4267,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
   useEffect(() => {
     if (phase !== 'playing') {
+      setRogueWildernessSeed3D(null);
       setLiveOverlandCity(null);
       liveOverlandCityRef.current = null;
       overlandCityIdRef.current = null;
@@ -4272,6 +4277,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
   // 1) Default Entry「开始冒险」: Real-Earth City Care & Open Exploration Mode (养成探索模式 — resumes exact last checkpoint if alive!)
   const handleLaunchRun = () => {
+    setRogueWildernessSeed3D(null);
     setAdventureStyle('care_world');
     adventureStyleRef.current = 'care_world';
     setWorldMapOpen(false);
@@ -4320,17 +4326,23 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 2) Secondary Entry「随机冒险模式」: Classic Vampire-Survivors Roguelike Horde & 3-Choice Draft Mode!
+  // 2) Secondary Entry「随机冒险模式」: Pure Random Procedural Wilderness Biome & Vampire-Survivors Roguelike Mode (ZERO real-world cities/roads!)
   const handleLaunchRandomRogueRun = (explicitBiome?: BiomeId) => {
     sound.play('confirm');
     setWorldMapOpen(false);
+    const otherRegions = MAP_REGIONS.filter((r) => r.id !== selectedBiome);
+    const pool = otherRegions.length > 0 ? otherRegions : MAP_REGIONS;
     const pickedRegion = explicitBiome
       ? MAP_REGIONS.find((r) => r.id === explicitBiome) ?? MAP_REGIONS[0]
-      : MAP_REGIONS[Math.floor(Math.random() * MAP_REGIONS.length)];
-    runWithPokeballShutter(`拨开齐腰深的草丛，深入「${pickedRegion.name}」…`, () => {
+      : pool[Math.floor(Math.random() * pool.length)];
+    runWithPokeballShutter(`拨开齐腰深的草丛，深入随机秘境「${pickedRegion.name}」…`, () => {
       setAdventureStyle('vampire_rogue');
       adventureStyleRef.current = 'vampire_rogue';
       setActiveGeoTerrainOrigin(null);
+      setRogueWildernessSeed3D({
+        ox: Math.round((Math.random() - 0.5) * 6000),
+        oz: Math.round((Math.random() - 0.5) * 6000),
+      });
       setActiveWorldRun(null);
       setLiveOverlandCity(null);
       liveOverlandCityRef.current = null;
@@ -4342,7 +4354,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       setRunNonce((n) => n + 1);
       setPhase('playing');
       showBanner(
-        `🎲 随机冒险模式 · 已降临【${pickedRegion.name}】！迎战潮水般涌来的宝可梦群，拾取经验结晶升级进化！`,
+        `🎲 随机秘境 · 已降临全新【${pickedRegion.name}】！迎战潮水般涌来的宝可梦群，拾取经验结晶升级进化！`,
         4200,
       );
     });
@@ -4355,6 +4367,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       ? `馆主已在场内等候，步入「${payload.gymName}」…`
       : `列车缓缓进站，即将抵达「${payload.cityName}」…`;
     runWithPokeballShutter(shutterTitle, () => {
+      setRogueWildernessSeed3D(null);
       if (resetCheckpointToCity || payload.isGymChallenge) {
         clearWorldCheckpoint();
       }
