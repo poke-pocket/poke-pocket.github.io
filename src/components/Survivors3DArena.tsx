@@ -2624,21 +2624,27 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     updateWorldAround(startPx, startPz);
     syncUrbanAt(startPx, startPz, true);
     for (const town of proceduralTowns) {
-      town.updateRoadKit?.(startPx, startPz, 24, 35);
+      town.updateRoadKit?.(startPx, startPz, 32, 60);
     }
     const unregisterRenderedTerrain=setRenderedTerrainSampler(createRenderedTerrainSampler(terrainPosAttr,terrainMesh));
     geoHighwayStreamer?.updateAround(startPx, startPz, true);
 
-    // Snapshot local ground elevation around each town & player so incoming DEM tiles
-    // NEVER wipe RoadKit chunks or recompute 28,000 terrain vertices when local elevation is unchanged!
+    // Snapshot local ground elevation across inner & outer rings so incoming DEM tiles
+    // always update hilly/mountainous cities accurately while skipping no-op redraws on flat cities!
     const sampleElevSignature = (cxS: number, czS: number) => [
       getTerrainHeight3D(cxS, czS),
-      getTerrainHeight3D(cxS + 32, czS),
-      getTerrainHeight3D(cxS - 32, czS),
-      getTerrainHeight3D(cxS, czS + 32),
-      getTerrainHeight3D(cxS, czS - 32),
-      getTerrainHeight3D(cxS + 80, czS + 80),
-      getTerrainHeight3D(cxS - 80, czS - 80),
+      getTerrainHeight3D(cxS + 40, czS),
+      getTerrainHeight3D(cxS - 40, czS),
+      getTerrainHeight3D(cxS, czS + 40),
+      getTerrainHeight3D(cxS, czS - 40),
+      getTerrainHeight3D(cxS + 120, czS + 120),
+      getTerrainHeight3D(cxS - 120, czS + 120),
+      getTerrainHeight3D(cxS + 120, czS - 120),
+      getTerrainHeight3D(cxS - 120, czS - 120),
+      getTerrainHeight3D(cxS + 240, czS),
+      getTerrainHeight3D(cxS - 240, czS),
+      getTerrainHeight3D(cxS, czS + 240),
+      getTerrainHeight3D(cxS, czS - 240),
     ];
     const lastTownElevSigs = new Map<string, number[]>();
     for (const town of proceduralTowns) {
@@ -3460,7 +3466,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         Number.isFinite(lastShadowFocusX)
           ? (fx - lastShadowFocusX) ** 2 + (fz - lastShadowFocusZ) ** 2
           : Infinity;
-      if (movedSq > 1.5 || nowMs - lastShadowRefreshMs >= minIntervalMs) {
+      if (movedSq > 0.12 || nowMs - lastShadowRefreshMs >= minIntervalMs) {
         renderer.shadowMap.needsUpdate = true;
         lastShadowRefreshMs = nowMs;
         lastShadowFocusX = fx;
@@ -3505,7 +3511,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
         // Scenic Elevated Panoramic 3D Diorama Overlook during Hub & Map Select (Living Hero, Camera-Facing Squad, Meadow & Flying Wild Pokémon!)
         if (phase !== 'playing') {
-          maybeRefreshShadowMap(now, sim.px, sim.pz, 650);
+          maybeRefreshShadowMap(now, sim.px, sim.pz, 66);
           weatherVisuals3D.update({
             dt,
             kind: liveWeatherRef.current.kind,
@@ -3529,7 +3535,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         }
         heroEmoteSprite.visible = false;
         petEmoteSprite.visible = false;
-        maybeRefreshShadowMap(now, sim.px, sim.pz, 90);
+        maybeRefreshShadowMap(now, sim.px, sim.pz, 33);
         syncTerrainGeoUniforms3D(
           terrainMat,
           adventureStyleRef.current !== 'vampire_rogue',

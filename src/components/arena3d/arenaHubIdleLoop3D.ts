@@ -89,10 +89,10 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
   const tiltX = -prevPitch * BILLBOARD_PITCH_TILT;
   syncFloraBillboards(prevYaw, prevPitch, t);
 
-  // Stream nearby road chunks (strict <= 2.5ms/frame budget) & animate live city traffic, strolling citizens, fountains & rooftop signs on the Hub screen!
+  // Stream nearby road chunks (<= 5ms/frame) & animate live city traffic, strolling citizens, fountains & rooftop signs on the Hub screen!
   if (Array.isArray(proceduralTowns)) {
     for (const town of proceduralTowns) {
-      town.updateRoadKit?.(ax, az, 3, 2.5);
+      town.updateRoadKit?.(ax, az, 3, 5.0);
       if (Math.hypot(ax - town.centerX, az - town.centerZ) > (town.safeRadius ?? 340) + 320) {
         continue;
       }
