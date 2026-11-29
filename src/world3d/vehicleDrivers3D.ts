@@ -160,18 +160,20 @@ export function resolveDriverRoleForVoxUrl(url: string): VehicleDriverRole {
 }
 
 /**
- * Shared bottom-anchored seated upper-body pixel-art billboard quad:
- * - Crops UV vertically to v ∈ [0.26, 1.0] (hips/waist → torso → shoulders → head & hat)
- *   so seated pixel drivers & passengers never poke legs through vehicle floors or dashboards!
- * - Aspect width/height = 1.12 matching 48×41 cropped GBA pixel-art sprites.
+ * Shared bottom-anchored seated full-upper-body pixel-art billboard quad:
+ * - Crops UV vertically to v ∈ [0.11, 1.0] (trims ONLY the 2px standing shoes at bottom of the 48×56 GBA canvas,
+ *   preserving 100% of the character's head, neck, shoulders, full torso, arms & waist — NEVER decapitated floating heads!).
+ * - Exact pixel aspect width/height = 48 / (56 * 0.89) ≈ 0.96 so seated characters match standing Red 1:1.
+ * - Slight camera-facing local +Z offset (`+0.16`) keeps the upright billboard cleanly in front of tight
+ *   voxel seat backrests while staying strictly behind exterior vehicle walls and translucent window glass!
  */
 export const SEATED_DRIVER_BILLBOARD_GEO: THREE.PlaneGeometry = (() => {
-  const g = new THREE.PlaneGeometry(1.12, 1.0);
-  g.translate(0, 0.5, 0);
+  const g = new THREE.PlaneGeometry(0.96, 1.0);
+  g.translate(0, 0.5, 0.16);
   const uv = g.getAttribute('uv') as THREE.BufferAttribute;
   for (let i = 0; i < uv.count; i++) {
     const v = uv.getY(i);
-    uv.setY(i, 0.26 + v * 0.74);
+    uv.setY(i, 0.11 + v * 0.89);
   }
   uv.needsUpdate = true;
   return g;
@@ -373,8 +375,10 @@ export function syncVehicleDrivers3D(
 
     if (!cachedParentActive) continue;
 
-    // Face the camera cleanly as an upright HD-2D billboard while canceling parent vehicle's rotation.y
-    entry.mesh.rotation.set(bbTiltX * 0.22, camYaw - cachedVehicleYaw, 0, 'YXZ');
+    // Keep seated occupants strictly upright (pitch = 0 so heads never lean back into seat backrests!)
+    // while canceling the parent vehicle's yaw so they face the camera cleanly from every 360° angle.
+    void bbTiltX;
+    entry.mesh.rotation.set(0, camYaw - cachedVehicleYaw, 0, 'YXZ');
     entry.mat.color.copy(TMP_DRIVER_TINT_OUT);
 
     if (entry.frames) {
@@ -403,6 +407,8 @@ export function syncVehicleDrivers3D(
 
 export interface CityBusPassengerSeat {
   id: string;
+  /** Identifies a shared 2-seat bench (`row + side`) so two passengers never overlap tightly on the same bench */
+  bankId: string;
   x: number;
   y: number;
   z: number;
@@ -414,55 +420,62 @@ export interface CityBusPassengerSeat {
 const CITY_BUS_ASSET_Z_OFFSET = -0.1125;
 
 /**
- * Exact passenger seat cushions mapped from `city-bus-voxel.glb`'s 8 interior blue double-seat rows
- * (4 seats per row across left/right window & aisle banks, with accurate low-floor vs elevated wheel-arch heights).
+ * Pole-free, backrest-cleared passenger seat pockets measured directly from `city-bus-voxel.glb`:
+ * - Every seat is centered forward over the open blue seat cushion (0.37–0.43 units clear of its tall backrest!)
+ * - Skips every aisle spot occupied by vertical orange handrail poles (`x = ±0.45..0.60` at rows 1, 2, 4, 6)
+ *   and skips cramped row 7 so no seated passenger EVER gets sliced in half by a backrest or grab pole!
  */
 export const CITY_BUS_PASSENGER_SEATS: readonly CityBusPassengerSeat[] = (() => {
-  const rows: { rowNum: number; zRaw: number; yHip: number }[] = [
-    { rowNum: 1, zRaw: 3.22, yHip: 1.44 }, // Front wheel-arch elevated seats
-    { rowNum: 2, zRaw: 2.16, yHip: 1.24 }, // Front low-floor row A
-    { rowNum: 3, zRaw: 1.42, yHip: 1.24 }, // Front low-floor row B
-    { rowNum: 4, zRaw: -0.84, yHip: 1.26 }, // Mid low-floor row A (behind middle door)
-    { rowNum: 5, zRaw: -1.58, yHip: 1.26 }, // Mid low-floor row B
-    { rowNum: 6, zRaw: -3.50, yHip: 1.44 }, // Rear wheel-arch elevated row A
-    { rowNum: 7, zRaw: -4.14, yHip: 1.44 }, // Rear elevated row B
-    { rowNum: 8, zRaw: -4.84, yHip: 1.44 }, // Back bench elevated row C
+  const rows: { rowNum: number; zRaw: number; ySeat: number; allowAisle: boolean }[] = [
+    { rowNum: 1, zRaw: 3.42, ySeat: 1.20, allowAisle: false }, // Front wheel-arch elevated (poles at aisle)
+    { rowNum: 2, zRaw: 2.38, ySeat: 0.94, allowAisle: false }, // Front low-floor row A (poles at aisle)
+    { rowNum: 3, zRaw: 1.50, ySeat: 0.94, allowAisle: true },  // Front low-floor row B (pole-free aisle!)
+    { rowNum: 4, zRaw: -0.68, ySeat: 0.98, allowAisle: false }, // Mid low-floor row A (poles at aisle)
+    { rowNum: 5, zRaw: -1.48, ySeat: 0.98, allowAisle: true },  // Mid low-floor row B (pole-free aisle!)
+    { rowNum: 6, zRaw: -3.38, ySeat: 1.20, allowAisle: false }, // Rear wheel-arch elevated (poles at aisle)
+    { rowNum: 8, zRaw: -4.78, ySeat: 1.20, allowAisle: true },  // Back bench elevated (pole-free aisle!)
   ];
   const seats: CityBusPassengerSeat[] = [];
   for (const r of rows) {
     const z = r.zRaw + CITY_BUS_ASSET_Z_OFFSET;
     seats.push(
-      { id: `r${r.rowNum}_curb_win`, x: -0.92, y: r.yHip, z, isWindow: true, windowSide: -1 },
-      { id: `r${r.rowNum}_road_win`, x: 0.92, y: r.yHip, z, isWindow: true, windowSide: 1 },
-      { id: `r${r.rowNum}_curb_aisle`, x: -0.48, y: r.yHip, z, isWindow: false, windowSide: -1 },
-      { id: `r${r.rowNum}_road_aisle`, x: 0.48, y: r.yHip, z, isWindow: false, windowSide: 1 },
+      { id: `r${r.rowNum}_curb_win`, bankId: `r${r.rowNum}_curb`, x: -0.85, y: r.ySeat, z, isWindow: true, windowSide: -1 },
+      { id: `r${r.rowNum}_road_win`, bankId: `r${r.rowNum}_road`, x: 0.85, y: r.ySeat, z, isWindow: true, windowSide: 1 },
     );
+    if (r.allowAisle) {
+      seats.push(
+        { id: `r${r.rowNum}_curb_aisle`, bankId: `r${r.rowNum}_curb`, x: -0.46, y: r.ySeat, z, isWindow: false, windowSide: -1 },
+        { id: `r${r.rowNum}_road_aisle`, bankId: `r${r.rowNum}_road`, x: 0.46, y: r.ySeat, z, isWindow: false, windowSide: 1 },
+      );
+    }
   }
   return seats;
 })();
 
 /**
  * Mounts the configured 2D GBA pixel-art bus driver squarely inside `city-bus-voxel.glb`'s front-left LHD cockpit
- * (`x = +0.62, y = 1.44, z = 4.74 - 0.1125` in unscaled bus space — head & peaked cap framed right in the windshield!).
+ * (`x = +0.64, y = 1.20, z = 4.82 - 0.1125` in unscaled bus space — full uniformed torso + peaked cap clearly framed!).
  */
 export function mountCityBusDriver3D(scaledBusGroup: THREE.Object3D): THREE.Mesh {
-  const driver = createSeatedPixelDriverMesh('city_bus', { height: 0.98 });
-  driver.position.set(0.62, 1.44, 4.74 + CITY_BUS_ASSET_Z_OFFSET);
+  const driver = createSeatedPixelDriverMesh('city_bus', { height: 1.08 });
+  driver.position.set(0.64, 1.20, 4.82 + CITY_BUS_ASSET_Z_OFFSET);
   scaledBusGroup.add(driver);
   return driver;
 }
 
 /**
- * Randomly populates a city bus (`city-bus-voxel.glb`) with 4–9 seated 2D GBA pixel-art passengers
- * seated squarely on its real interior rows, favoring window seats for rich curbside street readability!
+ * Randomly populates a city bus (`city-bus-voxel.glb`) with 4–8 seated 2D GBA pixel-art passengers
+ * seated squarely in pole-free, backrest-cleared pockets (max 1 rider per double-seat bank so two flat billboards
+ * never clip into each other or any pole/backrest!).
  */
 export function mountCityBusPassengers3D(
   scaledBusGroup: THREE.Object3D,
   opts?: { rng?: () => number; minCount?: number; maxCount?: number },
 ): THREE.Mesh[] {
   const rng = opts?.rng ?? Math.random;
-  const minCount = Math.max(0, Math.min(CITY_BUS_PASSENGER_SEATS.length, opts?.minCount ?? 4));
-  const maxCount = Math.max(minCount, Math.min(CITY_BUS_PASSENGER_SEATS.length, opts?.maxCount ?? 9));
+  const maxBanks = new Set(CITY_BUS_PASSENGER_SEATS.map((s) => s.bankId)).size;
+  const minCount = Math.max(0, Math.min(maxBanks, opts?.minCount ?? 4));
+  const maxCount = Math.max(minCount, Math.min(maxBanks, opts?.maxCount ?? 8));
   const targetCount = minCount + Math.floor(rng() * (maxCount - minCount + 1));
 
   const windowSeats = shuffleWithRng(
@@ -474,17 +487,27 @@ export function mountCityBusPassengers3D(
     rng,
   );
 
-  // Choose ~72% window seats + ~28% aisle seats so buses look lively from outside & realistic inside
+  // Pick at most 1 rider per 2-seat bank (favoring window seats ~78% for crisp street visibility & zero neighbor overlap!)
+  const usedBanks = new Set<string>();
   const chosenSeats: CityBusPassengerSeat[] = [];
-  let winIdx = 0;
-  let aisleIdx = 0;
-  for (let i = 0; i < targetCount; i++) {
-    const wantWindow = rng() < 0.72;
-    if ((wantWindow && winIdx < windowSeats.length) || aisleIdx >= aisleSeats.length) {
-      chosenSeats.push(windowSeats[winIdx++]);
-    } else {
-      chosenSeats.push(aisleSeats[aisleIdx++]);
+  const takeFrom = (list: CityBusPassengerSeat[]): CityBusPassengerSeat | null => {
+    for (let i = 0; i < list.length; i++) {
+      const candidate = list[i];
+      if (!usedBanks.has(candidate.bankId)) {
+        usedBanks.add(candidate.bankId);
+        return candidate;
+      }
     }
+    return null;
+  };
+
+  for (let i = 0; i < targetCount; i++) {
+    const preferWindow = rng() < 0.78;
+    const picked = preferWindow
+      ? (takeFrom(windowSeats) ?? takeFrom(aisleSeats))
+      : (takeFrom(aisleSeats) ?? takeFrom(windowSeats));
+    if (!picked) break;
+    chosenSeats.push(picked);
   }
 
   const busDriverSprite = VEHICLE_DRIVER_CONFIGS.city_bus.spriteUrl;
@@ -501,7 +524,7 @@ export function mountCityBusPassengers3D(
     const facingOffsetYaw = seat.isWindow && rng() < 0.34 ? seat.windowSide * Math.PI * 0.48 : 0;
     const mesh = createSeatedPixelPassengerMesh(passenger, {
       role: 'city_bus',
-      height: 0.96,
+      height: 1.06,
       facingOffsetYaw,
       seatId: seat.id,
     });
@@ -640,11 +663,12 @@ export function mountVoxVehicleDriver3D(
   const isTrain = role === 'hsr_train';
   const driverZFrac = role === 'food_truck' ? 0.78 : role === 'suv' ? 0.68 : 0.56;
   // Left-hand drive (+X when facing +Z) for road vehicles; centered cockpit for bullet train
-  const seatGridX = isTrain ? nx * 0.5 : winMinX + winSpanX * 0.67;
+  const seatGridX = isTrain ? nx * 0.5 : winMinX + winSpanX * 0.66;
   const seatGridZ = isTrain ? Math.max(winMinZ + 2, winMaxZ - 3.4) : winMinZ + winSpanZ * driverZFrac;
-  const seatGridY = Math.max(1, winMinY - 0.45);
+  // Seat bottom cleanly below the windowsill so full torso + shoulders + head fill the window without poking roof/floor!
+  const seatGridY = Math.max(1, winMinY - (isTrain ? 1.0 : 1.15));
 
-  const seatedHeight = Math.max(0.48, (winSpanY + (isTrain ? 1.1 : 1.35)) * vs);
+  const seatedHeight = Math.max(0.50, (winSpanY + (isTrain ? 1.55 : 1.85)) * vs);
   const driver = createSeatedPixelDriverMesh(role, { height: seatedHeight });
 
   driver.position.set(
@@ -692,8 +716,8 @@ export function mountVoxVehiclePassengers3D(
   );
 
   const isTrain = role === 'hsr_train';
-  const baseHeight = Math.max(0.46, (winSpanY + (isTrain ? 1.05 : 1.28)) * vs);
-  const seatGridY = Math.max(1, winMinY - 0.45);
+  const baseHeight = Math.max(0.48, (winSpanY + (isTrain ? 1.50 : 1.78)) * vs);
+  const seatGridY = Math.max(1, winMinY - (isTrain ? 1.0 : 1.15));
 
   const mounted: THREE.Mesh[] = [];
   for (let i = 0; i < chosenSlots.length; i++) {

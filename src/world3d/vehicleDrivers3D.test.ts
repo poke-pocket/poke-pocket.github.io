@@ -58,10 +58,18 @@ describe('configured 2D GBA pixel-art vehicle drivers & random passengers', () =
       expect(fs.existsSync(path.join(publicDir, p.spriteUrl.slice(1)))).toBe(true);
     }
 
-    // Verify UV is cropped to seated upper body (v >= 0.26) so legs never poke through vehicle floors
+    // Verify UV trims ONLY the bottom 2px standing shoes (v ∈ [0.11, 1.0]) so full head + torso stay intact,
+    // and verify the quad carries a gentle camera-facing +Z offset so it never slices into seat backrests!
     const uv = SEATED_DRIVER_BILLBOARD_GEO.getAttribute('uv') as THREE.BufferAttribute;
+    let minV = 1;
     for (let i = 0; i < uv.count; i++) {
-      expect(uv.getY(i)).toBeGreaterThanOrEqual(0.25);
+      minV = Math.min(minV, uv.getY(i));
+      expect(uv.getY(i)).toBeGreaterThanOrEqual(0.10);
+    }
+    expect(minV).toBeLessThanOrEqual(0.13);
+    const pos = SEATED_DRIVER_BILLBOARD_GEO.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      expect(pos.getZ(i)).toBeGreaterThan(0.1);
     }
 
     expect(resolveDriverRoleForVoxUrl('/models/vox/veh_cab1.vox')).toBe('taxi');
@@ -86,27 +94,33 @@ describe('configured 2D GBA pixel-art vehicle drivers & random passengers', () =
 
     expect(scaledBus.getObjectByName('Vehicle_driver_city_bus')).toBe(driver);
     expect(driver.position.x).toBeGreaterThan(0.4);
-    expect(driver.position.y).toBeGreaterThan(1.3);
-    expect(driver.position.y).toBeLessThan(1.6);
-    expect(driver.position.z).toBeGreaterThan(4.2);
+    expect(driver.position.y).toBeGreaterThanOrEqual(1.15);
+    expect(driver.position.y).toBeLessThanOrEqual(1.3);
+    expect(driver.position.z).toBeGreaterThan(4.5);
 
-    expect(CITY_BUS_PASSENGER_SEATS.length).toBe(32);
+    expect(CITY_BUS_PASSENGER_SEATS.length).toBe(20);
     expect(passengers.length).toBeGreaterThanOrEqual(4);
-    expect(passengers.length).toBeLessThanOrEqual(9);
+    expect(passengers.length).toBeLessThanOrEqual(8);
     expect(scaledBus.userData.passengerCount).toBe(passengers.length);
 
     const seenSeats = new Set<string>();
+    const seenBanks = new Set<string>();
+    const seatById = new Map(CITY_BUS_PASSENGER_SEATS.map((s) => [s.id, s]));
     for (const p of passengers) {
       expect(p.geometry).toBe(SEATED_DRIVER_BILLBOARD_GEO);
       expect(p.userData.occupantKind).toBe('passenger');
       expect(p.userData.passengerSprite).not.toBe(VEHICLE_DRIVER_CONFIGS.city_bus.spriteUrl);
       expect(seenSeats.has(p.userData.seatId)).toBe(false);
       seenSeats.add(p.userData.seatId);
-      // Every passenger sits behind the front driver cockpit and cleanly inside the cabin width/height
+      const seat = seatById.get(p.userData.seatId);
+      expect(seat).toBeDefined();
+      expect(seenBanks.has(seat!.bankId)).toBe(false);
+      seenBanks.add(seat!.bankId);
+      // Every passenger sits behind the front driver cockpit and cleanly on the seat cushions (0.94..1.20)
       expect(p.position.z).toBeLessThan(3.5);
-      expect(Math.abs(p.position.x)).toBeLessThan(1.05);
-      expect(p.position.y).toBeGreaterThanOrEqual(1.2);
-      expect(p.position.y).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(p.position.x)).toBeLessThan(0.95);
+      expect(p.position.y).toBeGreaterThanOrEqual(0.9);
+      expect(p.position.y).toBeLessThanOrEqual(1.25);
       expect(p.position.distanceTo(driver.position)).toBeGreaterThan(1.0);
     }
 
@@ -125,7 +139,9 @@ describe('configured 2D GBA pixel-art vehicle drivers & random passengers', () =
     // Turning interior cabin lights ON visibly illuminates BOTH the driver and all passengers at night!
     expect(litDriverR).toBeGreaterThan(dimDriverR + 0.35);
     expect(litPassR).toBeGreaterThan(dimPassR + 0.35);
-    // Billboard cancels parent's +PI/2 yaw so both driver and passengers face the camera cleanly
+    // Billboard cancels parent's +PI/2 yaw and stays strictly upright (rotation.x = 0) so heads never lean into backrests
+    expect(driver.rotation.x).toBe(0);
+    expect(passengers[0].rotation.x).toBe(0);
     expect(driver.rotation.y).toBeCloseTo(-Math.PI / 2, 3);
     expect(passengers[0].rotation.y).toBeCloseTo(-Math.PI / 2, 3);
 
@@ -149,6 +165,7 @@ describe('configured 2D GBA pixel-art vehicle drivers & random passengers', () =
     const taxiDriver = mountVoxVehicleDriver3D(taxiRoot, 'taxi', taxiBounds);
     expect(taxiDriver.position.x).toBeGreaterThan(0.1);
     expect(taxiDriver.position.y).toBeGreaterThan(0.7);
+    expect(taxiDriver.position.y).toBeLessThan(0.95);
 
     // Sample several taxis to ensure random counts stay within [0, 3] and never overlap driver
     let sawPassengerTaxi = false;
