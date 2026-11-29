@@ -562,8 +562,9 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
 }
 
 export function stepArenaCaptureCinema3D(rawCtx: Record<string, any>): void {
-  const { addFollowerToRun, buildResultSummary, camera, captureFinishRef, damageEnemy3D, diffMeta, dt, endedRef, gameMode, horizonBackdrop, maxFollowersRef, now, onCaptureBoss, onShowCaptureInHandheld, pausedRef, pet, regionMeta, save, scene, setCaptureCutscene, setResultSummary, sim, spawnGlowFlash, spawnGroundDecalWave, spawnPixelParticles, syncFloraBillboards, vfxAtlas, waterMat } = rawCtx as ArenaSharedCtx;
+  const { addFollowerToRun, buildResultSummary, camera, captureFinishRef, damageEnemy3D, diffMeta, dt, endedRef, gameMode, horizonBackdrop, maxFollowersRef, now, onCaptureBoss, onShowCaptureInHandheld, pausedRef, pet, prefsRef, regionMeta, save, scene, setCaptureCutscene, setResultSummary, sim, spawnAuraColumn3D, spawnGlowFlash, spawnGroundDecalWave, spawnPixelParticles, spawnShockwaveTorus3D, spawnVfxLight3D, syncFloraBillboards, tickVfxLights3D, vfxAtlas, waterMat } = rawCtx as ArenaSharedCtx;
           // REAL 3D CLOSE-UP CINEMATIC CAPTURE CAMERA (Enemies frozen while Three.js camera tracks the real flying Poké Ball -> impact -> 3 wobbles!)
+          tickVfxLights3D?.(dt);
           waterMat.uniforms.uTime.value = now * 0.001;
           if (horizonBackdrop.userData?.skyUniforms?.uTime) {
             horizonBackdrop.userData.skyUniforms.uTime.value = now * 0.001;
@@ -585,6 +586,9 @@ export function stepArenaCaptureCinema3D(rawCtx: Record<string, any>): void {
             cap.ballSprite.position.set(bx, by, bz);
             (cap.ballSprite.material as THREE.SpriteMaterial).rotation -= dt * 18;
             cap.ballShadow.position.set(bx, getTerrainHeight3D(bx, bz) + 0.06, bz);
+            if (Math.random() < dt * 24) {
+              spawnPixelParticles(bx, by - 0.18, bz, vfxAtlas.starGlint, 1, 0.95, 0.5, 0.7, 2.5);
+            }
             const sideAng = baseYaw + Math.PI * 0.42;
             const trackX = bx + Math.sin(sideAng) * 5.2 - Math.sin(baseYaw) * 2.0;
             const trackZ = bz + Math.cos(sideAng) * 5.2 - Math.cos(baseYaw) * 2.0;
@@ -598,6 +602,9 @@ export function stepArenaCaptureCinema3D(rawCtx: Record<string, any>): void {
               cap.absorbed = true;
               sound.play('pokeball');
               setCaptureCutscene((prev: any) => (prev ? { ...prev, phase: 'absorb' } : null));
+              spawnAuraColumn3D?.(cap.targetX, gyT, cap.targetZ, 0xff3b3b, 1.35, 3.8, 0.5);
+              spawnShockwaveTorus3D?.(cap.targetX, gyT, cap.targetZ, 0xff5252, Math.max(3.2, en.worldScale * 1.3), 0.42);
+              spawnVfxLight3D?.(cap.targetX, gyT, cap.targetZ, 0xff3b3b, 3.4, 16, 0.46);
               spawnGlowFlash(cap.targetX, gyT, cap.targetZ, 0xff3b3b, Math.max(3.4, en.worldScale * 1.2), 0.45);
               spawnGroundDecalWave(cap.targetX, gyT, cap.targetZ, vfxAtlas.fireBlastDecal, Math.max(3.0, en.worldScale), 0.42);
               spawnPixelParticles(cap.targetX, gyT + 0.8, cap.targetZ, vfxAtlas.starGlint, 10, 4.8, 0.85, 4.2, 5.5);
@@ -628,6 +635,7 @@ export function stepArenaCaptureCinema3D(rawCtx: Record<string, any>): void {
               cap.wobbleClicks = wobbleIdx + 1;
               sound.play('pokeball');
               setCaptureCutscene((prev: any) => (prev ? { ...prev, phase: 'wobble', wobbleCount: wobbleIdx + 1 } : null));
+              spawnVfxLight3D?.(cap.targetX, gyT, cap.targetZ, 0xffe066, 1.6, 8, 0.16);
               spawnPixelParticles(cap.targetX, gyT + 0.6, cap.targetZ, vfxAtlas.electricSpark, 4, 2.4, 0.55, 2.4, 7.0);
             }
             const wobbleAngle =
@@ -657,6 +665,9 @@ export function stepArenaCaptureCinema3D(rawCtx: Record<string, any>): void {
               sound.play('hatch');
               window.setTimeout(() => sound.play('levelup'), 220);
               window.setTimeout(() => sound.playCry(getPokemonCryId(en.species, catchLv)), 360);
+              spawnAuraColumn3D?.(cap.targetX, gyT, cap.targetZ, 0xffe066, 1.65, 5.2, 0.65);
+              spawnShockwaveTorus3D?.(cap.targetX, gyT, cap.targetZ, 0xffd43b, 5.2, 0.5);
+              spawnVfxLight3D?.(cap.targetX, gyT, cap.targetZ, 0xffe066, 3.8, 18, 0.56);
               spawnGroundDecalWave(cap.targetX, gyT, cap.targetZ, vfxAtlas.healCircleDecal, 4.6, 0.62);
               spawnGlowFlash(cap.targetX, gyT, cap.targetZ, 0xffe066, 4.4, 0.55);
               spawnPixelParticles(cap.targetX, gyT + 0.9, cap.targetZ, vfxAtlas.starGlint, 16, 6.2, 1.05, 5.8, 5.5);
@@ -721,6 +732,8 @@ export function stepArenaCaptureCinema3D(rawCtx: Record<string, any>): void {
               }, 680);
             } else {
               sound.play('hit');
+              spawnShockwaveTorus3D?.(cap.targetX, gyT, cap.targetZ, 0xff6b6b, 3.6, 0.34);
+              spawnVfxLight3D?.(cap.targetX, gyT, cap.targetZ, 0xff6b6b, 2.8, 13, 0.34);
               spawnGlowFlash(cap.targetX, gyT, cap.targetZ, 0xff6b6b, 3.2, 0.35);
               en.beingCaptured = false;
               if (en.sprite) {
@@ -737,19 +750,88 @@ export function stepArenaCaptureCinema3D(rawCtx: Record<string, any>): void {
               }, 1050);
             }
           }
-          // Still advance VFX particles smoothly during 3D capture close-up!
+          // Advance ALL active 3D capture cinema VFX (decal waves, shockwaves, light pillars, bouncing particles) & dispose materials cleanly!
+          const cinemaVfxAlpha = (prefsRef?.current?.vfxOpacity ?? 100) / 100;
+          const cinemaFlashMul = prefsRef?.current?.reduceFlashes ? 0.55 : 1.0;
           for (let i = sim.vfxs.length - 1; i >= 0; i--) {
             const v = sim.vfxs[i];
             v.life -= dt;
             if (v.life <= 0) {
               scene.remove(v.mesh);
+              v.mesh.traverse((child: any) => {
+                if (child.material) {
+                  if (Array.isArray(child.material)) {
+                    child.material.forEach((m: any) => m.dispose?.());
+                  } else {
+                    child.material.dispose?.();
+                  }
+                }
+              });
               sim.vfxs.splice(i, 1);
-            } else if (v.kind === 'particle') {
-              const sp = v.mesh as THREE.Sprite;
-              sp.position.x += (v.vx ?? 0) * dt;
-              sp.position.y += (v.vy ?? 0) * dt;
-              sp.position.z += (v.vz ?? 0) * dt;
-              v.vy = (v.vy ?? 0) - (v.gravity ?? 10) * dt;
+            } else {
+              const ratio = Math.max(0, v.life / Math.max(0.001, v.maxLife));
+              const prog = 1 - ratio;
+              if (v.kind === 'decal_wave') {
+                const eased = 1 - Math.pow(1 - prog, 2.2);
+                const s = Math.max(0.3, eased * (v.maxRadius ?? 5));
+                v.mesh.scale.set(s, s, 1);
+                ((v.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = ratio * 0.92 * cinemaVfxAlpha;
+              } else if (v.kind === 'glow_flash') {
+                const s = (0.55 + prog * 0.7) * (v.maxRadius ?? 2.4);
+                v.mesh.scale.set(s, s, 1);
+                ((v.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity =
+                  ratio * 0.78 * cinemaVfxAlpha * cinemaFlashMul;
+              } else if (v.kind === 'shockwave_3d') {
+                const ease = 1 - Math.pow(1 - prog, 2.3);
+                const rNow = 0.55 + ease * ((v.maxRadius ?? 5.2) - 0.55);
+                v.mesh.scale.set(rNow, Math.max(0.28, 1.0 - prog * 0.65), rNow);
+                v.mesh.children.forEach((child, ci) => {
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  if (mat) {
+                    mat.opacity = (ci === 0 ? 0.82 : 0.9) * Math.pow(ratio, 1.35) * cinemaVfxAlpha * cinemaFlashMul;
+                  }
+                });
+              } else if (v.kind === 'aura_column') {
+                const riseEase = 1 - Math.pow(1 - Math.min(1, prog * 2.5), 2);
+                v.mesh.scale.set(0.85 + prog * 0.32, 0.35 + riseEase * 0.8, 0.85 + prog * 0.32);
+                v.mesh.rotation.y += dt * 3.8;
+                v.mesh.position.y += dt * 0.45;
+                v.mesh.children.forEach((child, ci) => {
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  if (mat) {
+                    mat.opacity = (ci === 0 ? 0.42 : 0.52) * Math.min(1, ratio * 1.5) * cinemaVfxAlpha * cinemaFlashMul;
+                  }
+                });
+              } else if (v.kind === 'particle') {
+                const sp = v.mesh as THREE.Sprite;
+                sp.position.x += (v.vx ?? 0) * dt;
+                sp.position.y += (v.vy ?? 0) * dt;
+                sp.position.z += (v.vz ?? 0) * dt;
+                v.vy = (v.vy ?? 0) - (v.gravity ?? 10) * dt;
+                const floorY = getTerrainHeight3D(sp.position.x, sp.position.z) + 0.12;
+                if (sp.position.y < floorY) {
+                  sp.position.y = floorY;
+                  if ((v.vy ?? 0) < -1.1 && (v.spinSign ?? 0) < 1) {
+                    v.vy = -(v.vy ?? 0) * 0.42;
+                    v.vx = (v.vx ?? 0) * 0.68;
+                    v.vz = (v.vz ?? 0) * 0.68;
+                    v.spinSign = 1;
+                  } else {
+                    v.vy = 0;
+                    v.vx = (v.vx ?? 0) * Math.max(0, 1 - dt * 6);
+                    v.vz = (v.vz ?? 0) * Math.max(0, 1 - dt * 6);
+                  }
+                }
+                const mat = sp.material as THREE.SpriteMaterial;
+                mat.opacity = Math.min(1, ratio * 1.65) * cinemaVfxAlpha;
+              } else {
+                // Smoothly fade any residual combat VFX that were active when capture cinema began
+                v.mesh.traverse((child: any) => {
+                  if (child.material && typeof child.material.opacity === 'number') {
+                    child.material.opacity = Math.min(child.material.opacity, ratio * cinemaVfxAlpha);
+                  }
+                });
+              }
             }
           }
           // Face all sprites toward the close-up cinema camera

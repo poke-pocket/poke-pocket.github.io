@@ -1156,6 +1156,29 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       });
     };
 
+    /** Computes exact parabolic impact point & duration for lobbed bomb projectiles and spawns a glowing ground landing reticle! */
+    const spawnLobLandingReticle3D = (
+      startX: number,
+      startY: number,
+      startZ: number,
+      vx: number,
+      vy: number,
+      vz: number,
+      gravity: number,
+      splashRadius: number,
+      hex: number,
+    ) => {
+      if (prefsRef.current.hidePlayerAttacks || gravity <= 0) return;
+      const t0 = (vy + Math.sqrt(Math.max(0, vy * vy + 2 * gravity * 0.7))) / gravity;
+      const gy0 = getTerrainHeight3D(startX + vx * t0, startZ + vz * t0);
+      const dropH = Math.max(0.05, startY - (gy0 + 0.35));
+      const tLand = Math.max(0.24, Math.min(1.18, (vy + Math.sqrt(Math.max(0, vy * vy + 2 * gravity * dropH))) / gravity));
+      const landX = startX + vx * tLand;
+      const landZ = startZ + vz * tLand;
+      const gyLand = getTerrainHeight3D(landX, landZ);
+      spawnTelegraphRing3D(landX, gyLand, landZ, splashRadius * 0.88, tLand, hex);
+    };
+
     /** Graceful 3-segment lifted 3D energy tether arc linking a healer/supporter to an empowered ally! */
     const spawnSupportLink3D = (
       x0: number,
@@ -1535,8 +1558,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         !opts.fromEnemy &&
         (opts.skillId === 'hyper_beam' ||
           opts.skillId === 'solar_beam' ||
-          opts.skillId === 'will_o_wisp' ||
-          opts.skillId === 'aura_sphere');
+          opts.skillId === 'will_o_wisp');
       const sprite = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: opts.frames[0],
@@ -2230,7 +2252,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const wispCount = Math.min(3, Math.max(1, targets.length));
         for (let k = 0; k < wispCount; k++) {
           const t = targets[k % targets.length];
-          const a = Math.atan2(t.z - f.z, t.x - f.x) + (k - (wispCount - 1) / 2) * 0.14;
+          const a = Math.atan2(t.z - f.z, t.x - f.x) + (k - (wispCount - 1) / 2) * 0.16;
           spawnSkillProjectile3D({
             x: f.x,
             y: f.y + 1.1,
@@ -2238,7 +2260,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             vx: Math.cos(a) * 14.2,
             vz: Math.sin(a) * 14.2,
             homing: true,
-            homingTurnRate: 3.6,
+            homingTurnRate: 3.4,
+            spiralRate: k % 2 === 0 ? 1.25 : -1.25,
             dmg: Math.max(4, dmg),
             radius: 0.58,
             pierce: 2,
@@ -2251,8 +2274,11 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             burnsEnemy: true,
           });
         }
-        spawnGlowFlash(f.x, f.y, f.z, 0x748ffc, 2.4, 0.26);
-        sound.play('fireball');
+        spawnVortex3D(f.x, f.y, f.z, 0x748ffc, 1.9, 2.6, 0.42, -1);
+        spawnGlowFlash(f.x, f.y, f.z, 0x748ffc, 2.6, 0.28);
+        spawnVfxLight3D(f.x, f.y, f.z, 0x748ffc, 2.1, 11, 0.3);
+        spawnPixelParticles(f.x, f.y + 0.85, f.z, vfxAtlas.shadowWisp, 5, 3.2, 0.65, 2.4, 3.5);
+        sound.play('psychic');
         return;
       }
 
@@ -2472,7 +2498,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
 
       // === Unified Data-Driven 3D Engine for ALL 821 Migrated Official National Dex Moves ===
-      const pickTypeVfx = (pt: PokemonType18) => {
+      const pickTypeVfx = (pt: PokemonType18, damageClass?: string) => {
         if (pt === 'electric') {
           return { frames: vfxAtlas.electricOrb, decal: vfxAtlas.electricRingDecal, particle: vfxAtlas.electricSpark, sfx: 'thunder' as const };
         }
@@ -2507,6 +2533,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           return { frames: vfxAtlas.rockBoulder, decal: vfxAtlas.groundCraterDecal, particle: vfxAtlas.koPuff, sfx: 'quake' as const };
         }
         if (pt === 'fighting') {
+          if (damageClass === 'special') {
+            return { frames: vfxAtlas.auraSphere, decal: vfxAtlas.arcaneRingDecal, particle: vfxAtlas.electricSpark, sfx: 'beam' as const };
+          }
           return { frames: vfxAtlas.fightingFist, decal: vfxAtlas.fireBlastDecal, particle: vfxAtlas.emberPuff, sfx: 'hit' as const };
         }
         if (pt === 'psychic') {
@@ -2798,7 +2827,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
 
       if (!HANDCRAFTED_SKILL_IDS.has(skillId)) {
-        const tv = pickTypeVfx(meta.pokemonType);
+        const tv = pickTypeVfx(meta.pokemonType, meta.damageClass);
         const charged = tac.castMode === 'charged';
         const beh = meta.behavior;
 
@@ -3036,10 +3065,15 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             }
             const lobGravity = isBomb ? 15.0 : undefined;
             const lobVy = isBomb ? Math.min(8.2, 4.0 + Math.hypot(ldx, ldz) * 0.28) : (ldy / ld3) * spd;
+            const projVx = (ldx / ld3) * spd;
+            const projVz = (ldz / ld3) * spd;
             const isHomingOrb = !isBeam && !isBomb;
+            if (isBomb && lobGravity) {
+              spawnLobLandingReticle3D(f.x, f.y + 1.05, f.z, projVx, lobVy, projVz, lobGravity, 2.6, meta.hex);
+            }
             spawnSkillProjectile3D({
               x: f.x, y: f.y + 1.05, z: f.z,
-              vx: (ldx / ld3) * spd, vy: lobVy, vz: (ldz / ld3) * spd,
+              vx: projVx, vy: lobVy, vz: projVz,
               gravity: lobGravity,
               homing: isHomingOrb,
               homingTurnRate: isDrain ? 4.4 : 3.6,
@@ -3624,15 +3658,17 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
                   ? vfxAtlas.steelGear
                   : skillId === 'brave_bird'
                     ? vfxAtlas.windCrescent
-                    : skillId === 'dragon_pulse' ||
-                        skillId === 'solar_beam' ||
-                        skillId === 'hyper_beam'
-                      ? vfxAtlas.dragonPulse
-                      : skillId === 'fireball'
-                        ? vfxAtlas.fireball
-                        : skillId === 'giga_drain'
-                          ? vfxAtlas.razorLeaf
-                          : vfxAtlas.swiftStar;
+                    : skillId === 'aura_sphere'
+                      ? vfxAtlas.auraSphere
+                      : skillId === 'dragon_pulse' ||
+                          skillId === 'solar_beam' ||
+                          skillId === 'hyper_beam'
+                        ? vfxAtlas.dragonPulse
+                        : skillId === 'fireball'
+                          ? vfxAtlas.fireball
+                          : skillId === 'giga_drain'
+                            ? vfxAtlas.razorLeaf
+                            : vfxAtlas.swiftStar;
         const isVolumetricBeamSkill =
           skillId === 'solar_beam' ||
           skillId === 'hyper_beam' ||
@@ -3694,18 +3730,37 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
                 triggerFovPunch(skillId === 'hyper_beam' ? -2.6 : -2.0);
                 sound.play('beam');
               }
-            } else if (skillId === 'aura_sphere' || skillId === 'dragon_pulse') {
-              spawnCastHalo3D(f.x, f.y, f.z, liveDx, liveDz, meta.hex, 1.05, 0.26);
+            } else if (skillId === 'aura_sphere') {
+              spawnCastHalo3D(f.x, f.y, f.z, liveDx, liveDz, 0x339af0, 1.15, 0.28);
+              if (i === 0) {
+                spawnVfxLight3D(f.x, f.y, f.z, 0x339af0, 2.3, 12, 0.26);
+                spawnPixelParticles(f.x, f.y + 0.95, f.z, vfxAtlas.electricSpark, 4, 3.6, 0.58, 2.6, 5.0);
+              }
+            } else if (skillId === 'dragon_pulse') {
+              spawnCastHalo3D(f.x, f.y, f.z, liveDx, liveDz, meta.hex, 1.35, 0.3);
+              if (i === 0) {
+                spawnShockwaveTorus3D(f.x, f.y, f.z, 0x7950f2, 3.6, 0.34);
+                spawnVortex3D(f.x, f.y, f.z, 0x9775fa, 1.85, 2.8, 0.38, 1);
+                spawnVfxLight3D(f.x, f.y, f.z, 0x7950f2, 2.5, 14, 0.3);
+              }
             } else if (skillId === 'brave_bird' && i === 0) {
               spawnAfterimageTrail3D(f, t.x, t.z, 0x66d9e8, 3);
+            }
+            const projVx = (liveDx / liveD3) * speed;
+            const projVy = isSludgeLob
+              ? Math.min(7.8, 3.8 + Math.hypot(liveDx, liveDz) * 0.28)
+              : (liveDy / liveD3) * speed;
+            const projVz = (liveDz / liveD3) * speed;
+            if (isSludgeLob) {
+              spawnLobLandingReticle3D(f.x, f.y + 1.05, f.z, projVx, projVy, projVz, 15.0, 2.8, meta.hex);
             }
             spawnSkillProjectile3D({
               x: f.x,
               y: f.y + 1.05,
               z: f.z,
-              vx: (liveDx / liveD3) * speed,
-              vy: isSludgeLob ? Math.min(7.8, 3.8 + Math.hypot(liveDx, liveDz) * 0.28) : (liveDy / liveD3) * speed,
-              vz: (liveDz / liveD3) * speed,
+              vx: projVx,
+              vy: projVy,
+              vz: projVz,
               gravity: isSludgeLob ? 15.0 : undefined,
               homing: isHomingHandcrafted,
               homingTurnRate: skillId === 'aura_sphere' ? 5.2 : skillId === 'swift_volley' ? 4.6 : 3.8,

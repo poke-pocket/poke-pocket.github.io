@@ -1105,7 +1105,11 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                       '#69db7c',
                       f.id,
                     );
-                    spawnSpriteBurst(en.x, en.y + 1.0, en.z, vfxAtlas.slashSpark, 1.55, 0.22);
+                    if (!prefsRef.current.hidePlayerAttacks) {
+                      spawnSlashArc3D?.(en.x, en.y, en.z, -a, 0x51cf66, 1.65, 0.18, 1, 0.2);
+                      spawnSpriteBurst(en.x, en.y + 1.0, en.z, vfxAtlas.slashSpark, 1.55, 0.22);
+                      spawnPixelParticles(en.x, en.y + 0.8, en.z, vfxAtlas.leafPetal, 3, 4.2, 0.62, 3.0, 8.5);
+                    }
                   }
                 }
               }
@@ -1248,9 +1252,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               p.frames === vfxAtlas.electricOrb ||
               p.frames === vfxAtlas.windCrescent ||
               p.frames === vfxAtlas.steelGear ||
-              p.frames === vfxAtlas.bugPulse
+              p.frames === vfxAtlas.bugPulse ||
+              p.frames === vfxAtlas.auraSphere
             ) {
-              (p.sprite.material as THREE.SpriteMaterial).rotation += dt * (p.frames === vfxAtlas.windCrescent || p.frames === vfxAtlas.steelGear ? 12.5 : 7.8);
+              (p.sprite.material as THREE.SpriteMaterial).rotation += dt * (p.frames === vfxAtlas.windCrescent || p.frames === vfxAtlas.steelGear ? 12.5 : p.frames === vfxAtlas.auraSphere ? 9.6 : 7.8);
             }
             // Crisp 18-type elemental pixel trail puffs behind ALL flying skills!
             p.trailTimer -= dt;
@@ -1532,6 +1537,12 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   } else if (hitType === 'fairy' || hitType === 'psychic') {
                     spawnGlowFlash(en.x, en.y, en.z, p.colorHex, 2.3, 0.25);
                     spawnPixelParticles(en.x, en.y + 0.6, en.z, vfxAtlas.heartSpark, 5, 4.2, 0.7, 3.4, 6);
+                  } else if (p.skillId === 'aura_sphere' || p.frames === vfxAtlas.auraSphere) {
+                    spawnShockwaveTorus3D?.(en.x, en.y, en.z, 0x339af0, 2.6, 0.28);
+                    spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.arcaneRingDecal, 2.4, 0.3);
+                    spawnGlowFlash(en.x, en.y, en.z, 0x74c0fc, 2.5, 0.25);
+                    spawnVfxLight3D?.(en.x, en.y, en.z, 0x339af0, 2.2, 12, 0.25);
+                    spawnPixelParticles(en.x, en.y + 0.55, en.z, vfxAtlas.electricSpark, 6, 4.8, 0.7, 3.4, 9);
                   } else if (hitType === 'fighting' || hitType === 'rock' || hitType === 'ground') {
                     spawnSpriteBurst(en.x, en.y + 1.0, en.z, hitType === 'fighting' ? vfxAtlas.fightingFist : vfxAtlas.slashSpark, 2.0, 0.24, 0.3);
                     if (hitType === 'rock' || hitType === 'ground') {
@@ -2190,6 +2201,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 cap.absorbed = true;
                 sound.play('pokeball');
                 setCaptureCutscene((prev: any) => (prev ? { ...prev, phase: 'absorb' } : null));
+                spawnAuraColumn3D?.(cap.targetX, gyT, cap.targetZ, 0xff3b3b, 1.35, 3.8, 0.5);
+                spawnShockwaveTorus3D?.(cap.targetX, gyT, cap.targetZ, 0xff5252, Math.max(3.2, en.worldScale * 1.3), 0.42);
+                spawnVfxLight3D?.(cap.targetX, gyT, cap.targetZ, 0xff3b3b, 3.4, 16, 0.46);
                 spawnGlowFlash(cap.targetX, gyT, cap.targetZ, 0xff3b3b, Math.max(3.2, en.worldScale * 1.15), 0.48);
                 spawnGroundDecalWave(cap.targetX, gyT, cap.targetZ, vfxAtlas.fireBlastDecal, Math.max(2.8, en.worldScale), 0.42);
                 spawnPixelParticles(cap.targetX, gyT + 0.8, cap.targetZ, vfxAtlas.starGlint, 8, 4.8, 0.85, 4.0, 5.5);
@@ -2235,6 +2249,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   setCaptureCutscene((prev: any) => (prev ? { ...prev, phase: 'caught' } : null));
                   sound.play('hatch');
                   window.setTimeout(() => sound.play('levelup'), 220);
+                  spawnAuraColumn3D?.(cap.targetX, gyT, cap.targetZ, 0xffe066, 1.65, 5.2, 0.65);
+                  spawnShockwaveTorus3D?.(cap.targetX, gyT, cap.targetZ, 0xffd43b, 5.2, 0.5);
+                  spawnVfxLight3D?.(cap.targetX, gyT, cap.targetZ, 0xffe066, 3.8, 18, 0.56);
                   spawnGroundDecalWave(cap.targetX, gyT, cap.targetZ, vfxAtlas.healCircleDecal, 4.6, 0.62);
                   spawnGlowFlash(cap.targetX, gyT, cap.targetZ, 0xffe066, 4.4, 0.55);
                   spawnPixelParticles(cap.targetX, gyT + 0.9, cap.targetZ, vfxAtlas.starGlint, 16, 6.2, 1.05, 5.8, 5.5);
@@ -2262,6 +2279,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   setCaptureCutscene((prev: any) => (prev ? { ...prev, phase: 'escaped' } : null));
                   // Live wild Pokémon broke free — pops back out with burst & chunk of damage!
                   sound.play('hit');
+                  spawnShockwaveTorus3D?.(cap.targetX, gyT, cap.targetZ, 0xff6b6b, 3.6, 0.34);
+                  spawnVfxLight3D?.(cap.targetX, gyT, cap.targetZ, 0xff6b6b, 2.8, 13, 0.34);
                   spawnGlowFlash(cap.targetX, gyT, cap.targetZ, 0xff6b6b, 3.0, 0.35);
                   en.beingCaptured = false;
                   if (en.sprite) {

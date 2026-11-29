@@ -132,6 +132,7 @@ export interface SkillVfxAtlas {
   windCrescent: THREE.CanvasTexture[]; // 2 frames 30x30
   steelGear: THREE.CanvasTexture[]; // 2 frames 28x28
   bugPulse: THREE.CanvasTexture[]; // 3 frames 28x28
+  auraSphere: THREE.CanvasTexture[]; // 3 frames 30x30
 
   // Ground decals & rings (64x64)
   waterWaveDecal: THREE.CanvasTexture;
@@ -712,6 +713,23 @@ export function getSkillVfxAtlas(): SkillVfxAtlas {
     return toPixelTexture(canvas);
   });
 
+  // Aura Sphere (3-frame 30x30 iconic cobalt-cyan Hadouken plasma orb with orbiting aura filaments!)
+  const auraSphere: THREE.CanvasTexture[] = [0, 1, 2].map((f) => {
+    const { canvas, ctx } = makePixelCanvas(30, 30);
+    drawOutlinedPixels(ctx, 30, 30, '#0c1f54', () => {
+      for (let k = 0; k < 5; k++) {
+        const a = (k * Math.PI * 2) / 5 + f * 0.62;
+        pxCircle(ctx, 15 + Math.cos(a) * 9.8, 15 + Math.sin(a) * 9.8, 2.3, '#4dabf7');
+      }
+      pxCircle(ctx, 15, 15, 9.2, '#1c7ed6');
+      pxCircle(ctx, 15, 15, 7.2, '#339af0');
+      pxRing(ctx, 15, 15, 8.6, 6.8, '#74c0fc');
+      pxCircle(ctx, 15, 15, 4.8, '#c5f6fa');
+      pxCircle(ctx, 14 + (f % 2), 14, 2.6, '#ffffff');
+    });
+    return toPixelTexture(canvas);
+  });
+
   const iceFrostDecal = makePixelWaveDecal('#0b7285', '#22b8cf', '#c5f6fa', '#ffffff', 6);
 
   // Jagged tectonic earth crater fissure decal (64x64) for Earthquake, Stone Edge & Ground/Rock moves!
@@ -822,6 +840,7 @@ export function getSkillVfxAtlas(): SkillVfxAtlas {
     windCrescent,
     steelGear,
     bugPulse,
+    auraSphere,
     waterWaveDecal,
     electricRingDecal,
     fireBlastDecal,
