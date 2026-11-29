@@ -55,6 +55,27 @@ button {
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus,
+button:focus-visible,
+a:focus,
+a:focus-visible,
+canvas:focus,
+canvas:focus-visible,
+summary:focus,
+summary:focus-visible,
+[role='button']:focus,
+[role='button']:focus-visible,
+[role='listbox']:focus,
+[role='listbox']:focus-visible,
+[role='option']:focus,
+[role='option']:focus-visible,
+[tabindex]:focus,
+[tabindex]:focus-visible {
+  outline: none;
 }
 
 button:disabled {
