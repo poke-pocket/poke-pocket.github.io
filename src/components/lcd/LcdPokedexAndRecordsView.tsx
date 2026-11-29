@@ -10,7 +10,7 @@ import { PixelIcon, PixelItemImg, PixelPetIcon, PixelPetPortrait, PixelPetSprite
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
-  const { achCategory, confirmReset, dexCardOpen, dexDetailTab, dexDiscovered, dexSpeciesMeta, dexTab, menuCursor, mode, onExitMode, onGoBack, onNavigateMode, onResetSave, onStartGame, onToggleDexCard, pet, save, selectedDexSpecies, setAchCategory, setConfirmReleaseId, setConfirmReset, setDetailReturnMode, setDexDetailTab, setDexTab, setPartyDetailTab, setPetActionMenuOpen, setSelectedDexSpecies, setSelectedPartyPetId } = ctx;
+  const { achCategory, confirmReset, dexCardOpen, dexCardStage, dexDetailTab, dexDiscovered, dexSpeciesMeta, dexTab, menuCursor, mode, onExitMode, onGoBack, onNavigateMode, onResetSave, onStartGame, onToggleDexCard, pet, save, selectedDexSpecies, setAchCategory, setConfirmReleaseId, setConfirmReset, setDetailReturnMode, setDexDetailTab, setDexTab, setPartyDetailTab, setPetActionMenuOpen, setSelectedDexSpecies, setSelectedPartyPetId } = ctx;
   return (
     <>
         {/* POKEDEX+ MULTI-CATEGORY COLLECTION ENCYCLOPEDIA (总览 | 宝可梦 | 招式 | 道具 | 历程) */}
@@ -581,7 +581,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                       <React.Fragment key={st}>
                         {idx > 0 && <span className="evo-next">→</span>}
                         <div
-                          className={`lcd-evo-node is-card-clickable ${dexDiscovered ? 'reached' : 'locked'}`}
+                          className={`lcd-evo-node is-card-clickable ${dexDiscovered ? 'reached' : 'locked'} ${dexCardOpen && dexCardStage === st ? 'is-card-focused' : ''}`}
                           role="button"
                           tabIndex={0}
                           title={`点击查看「${dexDiscovered ? dexSpeciesMeta.stageNames[st] : '???'}」实体珍藏闪卡`}

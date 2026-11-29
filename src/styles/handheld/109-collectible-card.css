@@ -58,12 +58,14 @@
   background: #fff9db;
 }
 
+.lcd-evo-node.is-card-clickable.is-card-focused {
+  border-color: #e67700;
+  background: #fff3bf;
+  box-shadow: 0 0 0 2px rgba(250, 176, 5, 0.45);
+}
+
 /* =========================================================================
-   3D TURNTABLE CHOREOGRAPHY:
-   - Handheld turns far left & tilts on a carousel arc (.handheld-slide-carrier)
-   - Large Collectible Card rotates in from the right into dead center
-   - Dedicated .handheld-slide-carrier avoids animation-fill transform lock
-     from 042-transitions.css's consolePullOut!
+   3D TURNTABLE CHOREOGRAPHY (PURE GPU COMPOSITOR — ZERO FILTER REPAINTS!)
    ========================================================================= */
 .handheld-card-duo-stage {
   position: relative;
@@ -84,11 +86,12 @@
   justify-content: center;
   transform-origin: center center;
   transform: translate3d(0, 0, 0) rotateY(0deg) rotateZ(0deg) rotateX(0deg) scale(1);
+  opacity: 1;
   transition:
-    transform 0.56s cubic-bezier(0.22, 1, 0.36, 1),
-    filter 0.36s ease,
-    opacity 0.36s ease;
-  will-change: transform;
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease;
+  will-change: transform, opacity;
+  contain: layout style;
 }
 
 .handheld-slide-carrier.is-fullscreen-carrier {
@@ -98,6 +101,7 @@
 /* Turntable Left Swing: moved far left, tilted left, turned away on a 3D carousel rim */
 .handheld-card-duo-stage.is-card-open .handheld-slide-carrier {
   pointer-events: none;
+  opacity: 0.9;
   transform:
     translate3d(clamp(-580px, -37vw, -390px), 18px, -135px)
     rotateY(-30deg)
@@ -108,6 +112,7 @@
 
 .handheld-card-duo-stage.is-card-open .handheld-slide-carrier.is-fullscreen-carrier {
   pointer-events: none;
+  opacity: 0.9;
   transform:
     translate3d(clamp(-560px, -37vw, -380px), 16px, -145px)
     rotateY(-30deg)
@@ -116,22 +121,20 @@
     scale(0.72);
 }
 
-/* Console body stays clickable while parked on the left turntable slot */
+/* Console body stays clickable while parked on the left turntable slot (ZERO filter repaint!) */
 .handheld-card-duo-stage.is-card-open .handheld-shell.is-3d-chassis,
 .handheld-card-duo-stage.is-card-open .fullscreen-lcd-stage {
   pointer-events: auto;
   cursor: pointer;
-  filter: brightness(0.88);
-  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), filter 0.24s ease;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.handheld-card-duo-stage.is-card-open .handheld-shell.is-3d-chassis:hover,
-.handheld-card-duo-stage.is-card-open .fullscreen-lcd-stage:hover {
-  filter: brightness(1.03);
+.handheld-card-duo-stage.is-card-open .handheld-slide-carrier:hover {
+  opacity: 1;
 }
 
 /* =========================================================================
-   CENTERED HERO COLLECTIBLE CARD DOCK (TURNTABLE ENTER / EXIT FROM RIGHT)
+   CENTERED HERO COLLECTIBLE CARD DOCK (SNAPPY GPU ENTER / EXIT / SWAP)
    ========================================================================= */
 .collectible-card-dock {
   position: fixed;
@@ -141,17 +144,18 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  transform: translate(-50%, -50%);
+  transform: translate3d(-50%, -50%, 0);
   will-change: transform, opacity;
   pointer-events: auto;
+  contain: layout style;
 }
 
 .collectible-card-dock.is-entering {
-  animation: pokeCardTurntableIn 0.54s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pokeCardTurntableIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .collectible-card-dock.is-exiting {
-  animation: pokeCardTurntableOut 0.35s cubic-bezier(0.4, 0, 1, 1) both;
+  animation: pokeCardTurntableOut 0.24s cubic-bezier(0.4, 0, 1, 1) both;
   pointer-events: none;
 }
 
@@ -159,17 +163,15 @@
   0% {
     opacity: 0;
     transform:
-      translate(calc(-50% + min(48vw, 520px)), -48%)
-      perspective(1450px)
-      rotateY(34deg)
-      rotateZ(5.5deg)
-      scale(0.8);
+      translate3d(calc(-50% + min(42vw, 440px)), -48%, 0)
+      rotateY(24deg)
+      rotateZ(4deg)
+      scale(0.84);
   }
   100% {
     opacity: 1;
     transform:
-      translate(-50%, -50%)
-      perspective(1450px)
+      translate3d(-50%, -50%, 0)
       rotateY(0deg)
       rotateZ(0deg)
       scale(1);
@@ -180,8 +182,7 @@
   0% {
     opacity: 1;
     transform:
-      translate(-50%, -50%)
-      perspective(1450px)
+      translate3d(-50%, -50%, 0)
       rotateY(0deg)
       rotateZ(0deg)
       scale(1);
@@ -189,24 +190,70 @@
   100% {
     opacity: 0;
     transform:
-      translate(calc(-50% + min(50vw, 540px)), -48%)
-      perspective(1450px)
-      rotateY(36deg)
-      rotateZ(6deg)
-      scale(0.78);
+      translate3d(calc(-50% + min(44vw, 460px)), -48%, 0)
+      rotateY(26deg)
+      rotateZ(4.5deg)
+      scale(0.82);
   }
 }
 
 .poke-tcg-scaler {
   --card-scale: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
   transform: scale(var(--card-scale));
   transform-origin: center center;
+}
+
+/* Pure GPU directional glide when switching evolution stage or species in-place */
+.poke-tcg-swap-wrap {
+  will-change: transform, opacity;
+}
+
+.poke-tcg-swap-wrap.is-swap-next {
+  animation: pokeCardSwapNext 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.poke-tcg-swap-wrap.is-swap-prev {
+  animation: pokeCardSwapPrev 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pokeCardSwapNext {
+  0% {
+    opacity: 0.35;
+    transform: translate3d(38px, 0, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pokeCardSwapPrev {
+  0% {
+    opacity: 0.35;
+    transform: translate3d(-38px, 0, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
 }
 
 /* =========================================================================
    PHYSICAL 3D COLLECTIBLE CARD BODY (LARGE 2.5 : 3.5 CLASSIC FOIL CARD)
    ========================================================================= */
 .poke-tcg-scene {
+  --card-rx: 2.2deg;
+  --card-ry: -3.8deg;
+  --foil-tx: 0px;
+  --foil-ty: 0px;
+  --glare-tx: -44px;
+  --glare-ty: -76px;
+  --stars-tx: 0px;
+  --stars-ty: 0px;
   width: 408px;
   height: 572px;
   perspective: 1450px;
@@ -220,17 +267,18 @@
   height: 100%;
   transform-style: preserve-3d;
   transform:
-    rotateX(var(--card-rx, 2.5deg))
-    rotateY(calc(var(--card-flip-deg, 0deg) + var(--card-ry, -4.5deg)));
-  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    rotateX(var(--card-rx, 2.2deg))
+    rotateY(calc(var(--card-flip-deg, 0deg) + var(--card-ry, -3.8deg)));
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
 }
 
 .poke-tcg-scene.is-interacting:not(.is-flipping) .poke-tcg-rotator {
-  transition: transform 0.06s linear;
+  transition: none;
 }
 
 .poke-tcg-scene.is-flipping .poke-tcg-rotator {
-  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .poke-tcg-face {
@@ -242,15 +290,14 @@
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   overflow: hidden;
-  /* Extruded physical thick foil cardstock edge + rich 3D desk shadow */
+  /* Crisp physical thick foil cardstock edge + GPU-friendly desk drop shadow */
   box-shadow:
     inset 0 1.5px 1.5px rgba(255, 255, 255, 0.88),
-    inset 0 -3px 5px rgba(0, 0, 0, 0.28),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.26),
     1.5px 1.5px 0 var(--card-edge, #4a3510),
     3px 4px 0 var(--card-edge, #4a3510),
     5px 7px 0 #161420,
-    24px 36px 56px rgba(6, 8, 18, 0.68),
-    0 12px 28px rgba(6, 8, 18, 0.42);
+    0 20px 36px rgba(6, 8, 18, 0.58);
 }
 
 .poke-tcg-face.is-hidden-face {
@@ -428,10 +475,8 @@
     radial-gradient(2.5px 2.5px at 32% 78%, #d0ebff 60%, transparent 100%),
     radial-gradient(3.5px 3.5px at 84% 74%, #ffffff 60%, transparent 100%),
     radial-gradient(2.5px 2.5px at 60% 42%, #ffe066 60%, transparent 100%);
-  transform: translate(
-    calc((var(--card-mx, 50%) - 50%) * -0.14),
-    calc((var(--card-my, 50%) - 50%) * -0.14)
-  );
+  transform: translate3d(var(--stars-tx, 0px), var(--stars-ty, 0px), 0);
+  will-change: transform;
   pointer-events: none;
 }
 
@@ -465,8 +510,9 @@
   height: 146px;
   object-fit: contain;
   image-rendering: pixelated;
-  filter: drop-shadow(0 10px 12px rgba(10, 12, 22, 0.55));
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  filter: drop-shadow(0 5px 0 rgba(10, 12, 22, 0.34));
+  will-change: transform;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tcg-art-stage:hover .tcg-art-sprite {
@@ -781,67 +827,74 @@
 }
 
 /* =========================================================================
-   DYNAMIC HOLOGRAPHIC FOIL & SPECULAR LIGHT SHEEN (PURE GPU!)
+   DYNAMIC HOLOGRAPHIC FOIL & SPECULAR LIGHT SHEEN (100% COMPOSITOR TRANSFORM!)
+   Zero background-position repaints, zero mix-blend-mode readback stalls!
    ========================================================================= */
 .tcg-holo-foil {
   position: absolute;
-  inset: 0;
+  inset: -45%;
   z-index: 4;
   pointer-events: none;
-  opacity: 0.28;
-  mix-blend-mode: color-dodge;
+  opacity: 0.2;
   background-image:
     linear-gradient(
       118deg,
-      transparent 16%,
-      rgba(255, 110, 199, 0.52) 32%,
-      rgba(255, 232, 102, 0.56) 44%,
-      rgba(105, 240, 174, 0.56) 56%,
-      rgba(116, 192, 252, 0.58) 68%,
-      transparent 84%
+      transparent 22%,
+      rgba(255, 118, 206, 0.45) 36%,
+      rgba(255, 236, 128, 0.5) 46%,
+      rgba(118, 245, 186, 0.48) 56%,
+      rgba(128, 202, 255, 0.5) 66%,
+      transparent 80%
     );
-  background-size: 240% 240%;
-  background-position: var(--card-mx, 34%) var(--card-my, 26%);
-  transition: opacity 0.25s ease;
+  transform: translate3d(var(--foil-tx, 0px), var(--foil-ty, 0px), 0);
+  transition: opacity 0.22s ease;
+  will-change: transform;
 }
 
 .poke-tcg-rotator.is-holo-rare .tcg-holo-foil {
-  opacity: 0.42;
+  opacity: 0.28;
 }
 
 .poke-tcg-rotator.is-prismatic .tcg-holo-foil {
-  opacity: 0.56;
+  opacity: 0.36;
 }
 
 .poke-tcg-scene.is-interacting .tcg-holo-foil {
-  opacity: 0.62;
+  opacity: 0.42;
 }
 
 .tcg-specular-glare {
   position: absolute;
-  inset: 0;
+  top: 50%;
+  left: 50%;
+  width: 520px;
+  height: 520px;
+  margin-left: -260px;
+  margin-top: -260px;
   z-index: 5;
   pointer-events: none;
   background: radial-gradient(
-    circle 260px at var(--card-mx, 34%) var(--card-my, 26%),
-    rgba(255, 255, 255, 0.46) 0%,
-    rgba(255, 255, 255, 0.14) 38%,
-    rgba(255, 255, 255, 0) 72%
+    circle closest-side,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.12) 40%,
+    rgba(255, 255, 255, 0) 76%
   );
-  mix-blend-mode: soft-light;
+  transform: translate3d(var(--glare-tx, -44px), var(--glare-ty, -76px), 0);
+  will-change: transform, opacity;
 }
 
 .poke-tcg-rotator.is-shine-burst .tcg-specular-glare {
-  animation: tcgShinePulse 0.58s ease-out;
+  animation: tcgShinePulse 0.48s ease-out;
 }
 
 @keyframes tcgShinePulse {
   0% {
-    background: linear-gradient(120deg, transparent 0%, rgba(255, 255, 255, 0.85) 50%, transparent 100%);
     opacity: 1;
+    transform: translate3d(-160px, -160px, 0) scale(1.25);
   }
   100% {
-    opacity: 0.4;
+    opacity: 0.65;
+    transform: translate3d(160px, 160px, 0) scale(1);
   }
 }
 
@@ -953,6 +1006,96 @@
 }
 
 /* =========================================================================
+   SLEEK IN-PLACE CARD SWITCHER DOCK (EVOLUTION PILLS + PREV/NEXT + FLIP)
+   ========================================================================= */
+.tcg-card-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 408px;
+}
+
+.tcg-stage-pills {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(16, 18, 30, 0.88);
+  border: 1.5px solid rgba(255, 224, 102, 0.45);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+.tcg-stage-pill {
+  padding: 4px 11px;
+  border-radius: 6px;
+  border: 1.5px solid transparent;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e9ecef;
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.tcg-stage-pill:hover {
+  background: rgba(255, 243, 191, 0.22);
+  color: #fff9db;
+}
+
+.tcg-stage-pill.is-active {
+  background: linear-gradient(180deg, #fff3bf 0%, #fcc419 100%);
+  color: #161420;
+  border-color: #161420;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.tcg-nav-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.tcg-ctrl-btn {
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  background: rgba(18, 21, 34, 0.86);
+  color: #f8f9fa;
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.38);
+  transition: transform 0.12s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.tcg-ctrl-btn:hover {
+  background: rgba(36, 42, 66, 0.94);
+  border-color: rgba(255, 224, 102, 0.72);
+  transform: translateY(-1px);
+}
+
+.tcg-ctrl-btn:active {
+  transform: translateY(1px);
+}
+
+.tcg-ctrl-btn.is-close {
+  border-color: rgba(255, 135, 135, 0.45);
+  color: #ffd8d8;
+}
+
+.tcg-ctrl-btn.is-close:hover {
+  background: rgba(166, 30, 52, 0.86);
+  border-color: #ff8787;
+  color: #ffffff;
+}
+
+/* =========================================================================
    RESPONSIVE FIT FOR COMPACT DESKTOP / SHORT / MOBILE VIEWPORTS
    ========================================================================= */
 @media (max-width: 1200px) {
@@ -974,15 +1117,21 @@
   }
 }
 
-@media (max-height: 700px) {
+@media (max-height: 760px) {
   .poke-tcg-scaler {
     --card-scale: 0.88;
   }
 }
 
-@media (max-height: 600px) {
+@media (max-height: 660px) {
   .poke-tcg-scaler {
-    --card-scale: 0.76;
+    --card-scale: 0.78;
+  }
+}
+
+@media (max-height: 580px) {
+  .poke-tcg-scaler {
+    --card-scale: 0.68;
   }
 }
 
@@ -996,12 +1145,12 @@
       scale(0.68);
   }
   .poke-tcg-scaler {
-    --card-scale: 0.84;
+    --card-scale: 0.8;
   }
 }
 
 @media (max-width: 480px) {
   .poke-tcg-scaler {
-    --card-scale: 0.76;
+    --card-scale: 0.72;
   }
 }

@@ -28,6 +28,17 @@ describe('Pokemon sprite assets and pixel icons integrity', () => {
         expect(fs.existsSync(portraitPath)).toBe(true);
         expect(fs.existsSync(sleepPath)).toBe(true);
         expect(fs.existsSync(cryPath)).toBe(true);
+
+        // Enforce unified 44x44 PMDCollab pixel-art dimensions across all Pokemon stages
+        const animHdr = fs.readFileSync(animPath).subarray(0, 10);
+        expect(animHdr.readUInt16LE(6)).toBe(44);
+        expect(animHdr.readUInt16LE(8)).toBe(44);
+        const sleepHdr = fs.readFileSync(sleepPath).subarray(0, 10);
+        expect(sleepHdr.readUInt16LE(6)).toBe(44);
+        expect(sleepHdr.readUInt16LE(8)).toBe(44);
+        const staticHdr = fs.readFileSync(staticPath).subarray(0, 24);
+        expect(staticHdr.readUInt32BE(16)).toBe(44);
+        expect(staticHdr.readUInt32BE(20)).toBe(44);
       }
     }
   });

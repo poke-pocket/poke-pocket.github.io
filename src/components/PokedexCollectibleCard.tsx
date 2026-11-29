@@ -20,6 +20,11 @@ export interface PokedexCollectibleCardProps {
   stage: GrowthStage;
   discovered: boolean;
   closing?: boolean;
+  swapDir?: -1 | 0 | 1;
+  swapSeq?: number;
+  onSelectStage?: (stage: GrowthStage) => void;
+  onStepSpecies?: (delta: -1 | 1) => void;
+  onClose?: () => void;
 }
 
 interface ElementCardTheme {
@@ -142,6 +147,11 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
   stage,
   discovered,
   closing = false,
+  swapDir = 0,
+  swapSeq = 0,
+  onSelectStage,
+  onStepSpecies,
+  onClose,
 }) => {
   const meta = SPECIES_CATALOG[species];
   const cardTheme = ELEMENT_CARD_THEMES[meta.element] ?? ELEMENT_CARD_THEMES.normal;
@@ -184,50 +194,126 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
     [meta.element],
   );
 
-  const dexRankNum = Math.max(1, POKEDEX_ORDER.indexOf(species) + 1);
+  const dexIdx = Math.max(0, POKEDEX_ORDER.indexOf(species));
+  const dexRankNum = dexIdx + 1;
   const dexTotalNum = POKEDEX_ORDER.length;
 
   const [flipDeg, setFlipDeg] = useState(0);
   const [isFlipping, setIsFlipping] = useState(false);
   const [cryAnimKey, setCryAnimKey] = useState(0);
+  const [isCrying, setIsCrying] = useState(false);
   const [shineBurst, setShineBurst] = useState(false);
-  const [tilt, setTilt] = useState({ rx: 2.5, ry: -4.5, mx: 36, my: 24, active: false });
+  const [swapClass, setSwapClass] = useState<'is-swap-next' | 'is-swap-prev' | ''>('');
   const cardBoxRef = useRef<HTMLDivElement | null>(null);
   const burstTimerRef = useRef<number | null>(null);
+  const cryTimerRef = useRef<number | null>(null);
   const flipTimerRef = useRef<number | null>(null);
+  const swapTimerRef = useRef<number | null>(null);
+  const swapRafRef = useRef<number | null>(null);
+  const tiltRafRef = useRef<number | null>(null);
+  const pendingPointerRef = useRef<{ px: number; py: number } | null>(null);
 
   const isBackShowing = Math.abs(Math.round(flipDeg / 180)) % 2 === 1;
 
+  // Preload all evolution stage sprites + adjacent Pokédex entries so switching has zero decode hitch!
+  useEffect(() => {
+    if (typeof Image === 'undefined') return;
+    const urls = new Set<string>();
+    for (const st of stages) {
+      urls.add(meta.stageSprites[st].animated);
+    }
+    const prevSp = POKEDEX_ORDER[(dexIdx - 1 + dexTotalNum) % dexTotalNum];
+    const nextSp = POKEDEX_ORDER[(dexIdx + 1) % dexTotalNum];
+    if (prevSp) urls.add(SPECIES_CATALOG[prevSp].stageSprites.baby.animated);
+    if (nextSp) urls.add(SPECIES_CATALOG[nextSp].stageSprites.baby.animated);
+    urls.forEach((src) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = src;
+    });
+  }, [dexIdx, dexTotalNum, meta.stageSprites, stages]);
+
+  // Reset card to front face cleanly whenever switching cards
   useEffect(() => {
     setFlipDeg(0);
-  }, [species, stage]);
+    setIsFlipping(false);
+  }, [species, activeStage]);
+
+  // Crisp pure-GPU directional swap glide when switching between evolution stages or Pokémon
+  useEffect(() => {
+    if (swapSeq <= 0 || swapDir === 0) return;
+    setSwapClass('');
+    if (swapTimerRef.current) window.clearTimeout(swapTimerRef.current);
+    if (swapRafRef.current) window.cancelAnimationFrame(swapRafRef.current);
+    const nextCls = swapDir < 0 ? 'is-swap-prev' : 'is-swap-next';
+    swapRafRef.current = window.requestAnimationFrame(() => {
+      swapRafRef.current = null;
+      setSwapClass(nextCls);
+      swapTimerRef.current = window.setTimeout(() => {
+        swapTimerRef.current = null;
+        setSwapClass('');
+      }, 210);
+    });
+  }, [swapSeq, swapDir]);
 
   useEffect(() => {
     return () => {
       if (burstTimerRef.current) window.clearTimeout(burstTimerRef.current);
+      if (cryTimerRef.current) window.clearTimeout(cryTimerRef.current);
       if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current);
+      if (swapTimerRef.current) window.clearTimeout(swapTimerRef.current);
+      if (swapRafRef.current) window.cancelAnimationFrame(swapRafRef.current);
+      if (tiltRafRef.current) window.cancelAnimationFrame(tiltRafRef.current);
     };
   }, []);
 
+  // Zero-React-Re-render rAF pointer tilt: writes pure GPU transform custom properties directly to DOM!
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const el = cardBoxRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
     const px = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
     const py = Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)));
-    const ry = (px - 0.5) * 24;
-    const rx = -(py - 0.5) * 20;
-    setTilt({
-      rx: Number(rx.toFixed(2)),
-      ry: Number(ry.toFixed(2)),
-      mx: Math.round(px * 100),
-      my: Math.round(py * 100),
-      active: true,
+    pendingPointerRef.current = { px, py };
+    if (tiltRafRef.current !== null) return;
+    tiltRafRef.current = window.requestAnimationFrame(() => {
+      tiltRafRef.current = null;
+      const target = cardBoxRef.current;
+      const pt = pendingPointerRef.current;
+      if (!target || !pt) return;
+      const dx = pt.px - 0.5;
+      const dy = pt.py - 0.5;
+      const ry = (dx * 22).toFixed(2);
+      const rx = (-dy * 18).toFixed(2);
+      target.classList.add('is-interacting');
+      target.style.setProperty('--card-rx', `${rx}deg`);
+      target.style.setProperty('--card-ry', `${ry}deg`);
+      target.style.setProperty('--foil-tx', `${(-dx * 110).toFixed(1)}px`);
+      target.style.setProperty('--foil-ty', `${(-dy * 110).toFixed(1)}px`);
+      target.style.setProperty('--glare-tx', `${(dx * 280).toFixed(1)}px`);
+      target.style.setProperty('--glare-ty', `${(dy * 380).toFixed(1)}px`);
+      target.style.setProperty('--stars-tx', `${(-dx * 26).toFixed(1)}px`);
+      target.style.setProperty('--stars-ty', `${(-dy * 26).toFixed(1)}px`);
     });
   };
 
   const handlePointerLeave = () => {
-    setTilt({ rx: 2.5, ry: -4.5, mx: 36, my: 24, active: false });
+    pendingPointerRef.current = null;
+    if (tiltRafRef.current !== null) {
+      window.cancelAnimationFrame(tiltRafRef.current);
+      tiltRafRef.current = null;
+    }
+    const target = cardBoxRef.current;
+    if (!target) return;
+    target.classList.remove('is-interacting');
+    target.style.setProperty('--card-rx', '2.2deg');
+    target.style.setProperty('--card-ry', '-3.8deg');
+    target.style.setProperty('--foil-tx', '0px');
+    target.style.setProperty('--foil-ty', '0px');
+    target.style.setProperty('--glare-tx', '-44px');
+    target.style.setProperty('--glare-ty', '-76px');
+    target.style.setProperty('--stars-tx', '0px');
+    target.style.setProperty('--stars-ty', '0px');
   };
 
   const triggerPokemonCry = (e: React.MouseEvent | React.KeyboardEvent) => {
@@ -238,20 +324,46 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
       sound.play('cursor');
     }
     setCryAnimKey((k) => k + 1);
+    setIsCrying(false);
     setShineBurst(false);
-    window.requestAnimationFrame(() => setShineBurst(true));
+    window.requestAnimationFrame(() => {
+      setIsCrying(true);
+      setShineBurst(true);
+    });
+    if (cryTimerRef.current) window.clearTimeout(cryTimerRef.current);
+    cryTimerRef.current = window.setTimeout(() => setIsCrying(false), 450);
     if (burstTimerRef.current) window.clearTimeout(burstTimerRef.current);
-    burstTimerRef.current = window.setTimeout(() => setShineBurst(false), 620);
+    burstTimerRef.current = window.setTimeout(() => setShineBurst(false), 540);
   };
 
-  const triggerCornerFlip = (dir: -1 | 1, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const triggerCornerFlip = (dir: -1 | 1, e?: React.MouseEvent) => {
+    e?.stopPropagation();
     sound.play('cursor');
     setIsFlipping(true);
     setFlipDeg((prev) => prev + dir * 180);
     if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current);
-    flipTimerRef.current = window.setTimeout(() => setIsFlipping(false), 620);
+    flipTimerRef.current = window.setTimeout(() => setIsFlipping(false), 440);
   };
+
+  // Space / F shortcut flips card front/back cleanly
+  useEffect(() => {
+    if (closing) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        e.stopPropagation();
+        sound.play('cursor');
+        setIsFlipping(true);
+        setFlipDeg((prev) => prev + 180);
+        if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current);
+        flipTimerRef.current = window.setTimeout(() => setIsFlipping(false), 440);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [closing]);
 
   const renderCornerFlipZones = () =>
     CARD_CORNERS.map((corner) => (
@@ -271,84 +383,81 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
       onClick={(e) => e.stopPropagation()}
     >
       <div className="poke-tcg-scaler">
-        <div
-          ref={cardBoxRef}
-          className={`poke-tcg-scene ${tilt.active ? 'is-interacting' : ''} ${isFlipping ? 'is-flipping' : ''}`}
-          onPointerMove={handlePointerMove}
-          onPointerLeave={handlePointerLeave}
-          style={
-            {
-              '--card-rx': `${tilt.rx}deg`,
-              '--card-ry': `${tilt.ry}deg`,
-              '--card-flip-deg': `${flipDeg}deg`,
-              '--card-mx': `${tilt.mx}%`,
-              '--card-my': `${tilt.my}%`,
-              '--card-frame': cardTheme.frameGrad,
-              '--card-body': cardTheme.bodyBg,
-              '--card-art-bg': cardTheme.artBg,
-              '--card-edge': cardTheme.edgeColor,
-              '--card-accent': cardTheme.accent,
-              '--card-foil-tint': cardTheme.foilTint,
-            } as React.CSSProperties
-          }
-        >
+        <div className={`poke-tcg-swap-wrap ${swapClass}`}>
           <div
-            className={`poke-tcg-rotator ${isPrismatic ? 'is-prismatic' : isHoloRare ? 'is-holo-rare' : ''} ${shineBurst ? 'is-shine-burst' : ''}`}
+            ref={cardBoxRef}
+            className={`poke-tcg-scene ${isFlipping ? 'is-flipping' : ''}`}
+            onPointerMove={handlePointerMove}
+            onPointerLeave={handlePointerLeave}
+            style={
+              {
+                '--card-flip-deg': `${flipDeg}deg`,
+                '--card-frame': cardTheme.frameGrad,
+                '--card-body': cardTheme.bodyBg,
+                '--card-art-bg': cardTheme.artBg,
+                '--card-edge': cardTheme.edgeColor,
+                '--card-accent': cardTheme.accent,
+                '--card-foil-tint': cardTheme.foilTint,
+              } as React.CSSProperties
+            }
           >
-            {/* ==================== PHYSICAL FRONT FACE ==================== */}
-            <div className={`poke-tcg-face poke-tcg-front ${isBackShowing ? 'is-hidden-face' : ''}`}>
-              {/* Metallic Foil Rim + Embossed Cardstock Inner Body */}
-              <div className="tcg-inner-stock">
-                {/* Top Header Row: Stage Badge + Name + HP + Element Orb */}
-                <div className="tcg-header-row">
-                  <div className="tcg-title-group">
-                    <span className={`tcg-stage-chip is-${activeStage}`}>{stageCode}</span>
-                    <div className="tcg-name-stack">
-                      <strong className="tcg-mon-name">{stageTitle}</strong>
-                      <span className="tcg-mon-en">{discovered ? meta.english : 'MYSTERY'}</span>
+            <div
+              className={`poke-tcg-rotator ${isPrismatic ? 'is-prismatic' : isHoloRare ? 'is-holo-rare' : ''} ${shineBurst ? 'is-shine-burst' : ''}`}
+            >
+              {/* ==================== PHYSICAL FRONT FACE ==================== */}
+              <div className={`poke-tcg-face poke-tcg-front ${isBackShowing ? 'is-hidden-face' : ''}`}>
+                {/* Metallic Foil Rim + Embossed Cardstock Inner Body */}
+                <div className="tcg-inner-stock">
+                  {/* Top Header Row: Stage Badge + Name + HP + Element Orb */}
+                  <div className="tcg-header-row">
+                    <div className="tcg-title-group">
+                      <span className={`tcg-stage-chip is-${activeStage}`}>{stageCode}</span>
+                      <div className="tcg-name-stack">
+                        <strong className="tcg-mon-name">{stageTitle}</strong>
+                        <span className="tcg-mon-en">{discovered ? meta.english : 'MYSTERY'}</span>
+                      </div>
+                    </div>
+                    <div className="tcg-hp-orb">
+                      <span className="tcg-hp-label">HP</span>
+                      <strong className="tcg-hp-val">{discovered ? hpVal : '??'}</strong>
+                      <span
+                        className="tcg-energy-medallion"
+                        style={{ backgroundColor: meta.typeColor }}
+                        title={meta.typeLabel}
+                      >
+                        <PixelIcon name={meta.typeIcon} size={16} />
+                      </span>
                     </div>
                   </div>
-                  <div className="tcg-hp-orb">
-                    <span className="tcg-hp-label">HP</span>
-                    <strong className="tcg-hp-val">{discovered ? hpVal : '??'}</strong>
-                    <span
-                      className="tcg-energy-medallion"
-                      style={{ backgroundColor: meta.typeColor }}
-                      title={meta.typeLabel}
-                    >
-                      <PixelIcon name={meta.typeIcon} size={16} />
-                    </span>
-                  </div>
-                </div>
 
-                {/* Gold-Beveled Holographic Artwork Window — Click Center Pokémon to Play Cry! */}
-                <div className={`tcg-art-bevel ${discovered ? '' : 'is-mystery'}`}>
-                  <div
-                    className="tcg-art-stage"
-                    onClick={triggerPokemonCry}
-                    role="button"
-                    tabIndex={0}
-                    title={discovered ? `点击「${stageTitle}」听叫声` : '尚未收录的神秘精灵'}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        triggerPokemonCry(e);
-                      }
-                    }}
-                  >
-                    <span className="tcg-art-halo" aria-hidden="true" />
-                    <span className="tcg-art-grid-pattern" aria-hidden="true" />
-                    <span className="tcg-art-holo-stars" aria-hidden="true" />
-                    {cryAnimKey > 0 && (
-                      <span key={cryAnimKey} className="tcg-cry-wave" aria-hidden="true" />
-                    )}
-                    <img
-                      key={`${species}-${activeStage}-${cryAnimKey}`}
-                      src={meta.stageSprites[activeStage].animated}
-                      alt={stageTitle}
-                      className={`tcg-art-sprite ${discovered ? '' : 'is-silhouette'} ${cryAnimKey > 0 ? 'is-crying' : ''}`}
-                      draggable={false}
-                    />
+                  {/* Gold-Beveled Holographic Artwork Window — Click Center Pokémon to Play Cry! */}
+                  <div className={`tcg-art-bevel ${discovered ? '' : 'is-mystery'}`}>
+                    <div
+                      className="tcg-art-stage"
+                      onClick={triggerPokemonCry}
+                      role="button"
+                      tabIndex={0}
+                      title={discovered ? `点击「${stageTitle}」听叫声` : '尚未收录的神秘精灵'}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          triggerPokemonCry(e);
+                        }
+                      }}
+                    >
+                      <span className="tcg-art-halo" aria-hidden="true" />
+                      <span className="tcg-art-grid-pattern" aria-hidden="true" />
+                      <span className="tcg-art-holo-stars" aria-hidden="true" />
+                      {cryAnimKey > 0 && (
+                        <span key={cryAnimKey} className="tcg-cry-wave" aria-hidden="true" />
+                      )}
+                      <img
+                        src={meta.stageSprites[activeStage].animated}
+                        alt={stageTitle}
+                        className={`tcg-art-sprite ${discovered ? '' : 'is-silhouette'} ${isCrying ? 'is-crying' : ''}`}
+                        decoding="async"
+                        draggable={false}
+                      />
                     {!discovered && (
                       <span className="tcg-mystery-q" aria-hidden="true">?</span>
                     )}
@@ -483,6 +592,72 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
               {/* Four Interactive Corner Flip Hit-Zones on Back Face Too */}
               {renderCornerFlipZones()}
             </div>
+          </div>
+        </div>
+        </div>
+
+        {/* Sleek In-Place Card Switcher Dock (Evolution Stages + Prev/Next Species + Flip/Close) */}
+        <div className="tcg-card-controls" role="toolbar" aria-label="珍藏卡切换控制">
+          {stages.length > 1 && onSelectStage && (
+            <div className="tcg-stage-pills" role="tablist" aria-label="进化阶段卡片">
+              {stages.map((st) => {
+                const isCur = st === activeStage;
+                const label = discovered ? meta.stageNames[st] : st === 'baby' ? '初始' : st === 'teen' ? '一阶' : '终阶';
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    role="tab"
+                    aria-selected={isCur}
+                    className={`tcg-stage-pill ${isCur ? 'is-active' : ''}`}
+                    onClick={() => onSelectStage(st)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="tcg-nav-row">
+            {onStepSpecies && (
+              <button
+                type="button"
+                className="tcg-ctrl-btn"
+                onClick={() => onStepSpecies(-1)}
+                title="上一只宝可梦（键盘 ←）"
+              >
+                ‹ 上一只
+              </button>
+            )}
+            <button
+              type="button"
+              className="tcg-ctrl-btn"
+              onClick={(e) => triggerCornerFlip(1, e)}
+              title="翻转卡面（快捷键 F）"
+            >
+              翻面
+            </button>
+            {onClose && (
+              <button
+                type="button"
+                className="tcg-ctrl-btn is-close"
+                onClick={onClose}
+                title="收起珍藏卡（Esc）"
+              >
+                收起
+              </button>
+            )}
+            {onStepSpecies && (
+              <button
+                type="button"
+                className="tcg-ctrl-btn"
+                onClick={() => onStepSpecies(1)}
+                title="下一只宝可梦（键盘 →）"
+              >
+                下一只 ›
+              </button>
+            )}
           </div>
         </div>
       </div>

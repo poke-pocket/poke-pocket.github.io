@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { SHELL_THEMES } from '../data/catalog';
+import { POKEDEX_ORDER, SHELL_THEMES, SPECIES_CATALOG } from '../data/catalog';
 import type {
   AccessoryId,
   ActionAnim,
@@ -249,26 +249,38 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
     species: SpeciesId;
     stage: GrowthStage;
     discovered: boolean;
+    swapDir: -1 | 0 | 1;
+    swapSeq: number;
   } | null>(null);
   const [dexCardClosing, setDexCardClosing] = useState(false);
+  const [syncedDexSpecies, setSyncedDexSpecies] = useState<{ species: SpeciesId; seq: number } | null>(null);
+  const dexCardRef = useRef(dexCard);
+  const dexCardClosingRef = useRef(dexCardClosing);
+  dexCardRef.current = dexCard;
+  dexCardClosingRef.current = dexCardClosing;
   const dexCardCloseTimerRef = useRef<number | null>(null);
   const isDexCardActive = Boolean(dexCard && !dexCardClosing);
 
+  const getSpeciesStages = useCallback((sp: SpeciesId): GrowthStage[] => {
+    const m = SPECIES_CATALOG[sp];
+    if (m.id === 'mew') return ['baby'];
+    if (m.evoLevels.adult === m.evoLevels.teen) return ['baby', 'teen'];
+    return ['baby', 'teen', 'adult'];
+  }, []);
+
   const closeDexCard = useCallback((silent = false) => {
-    setDexCard((prev) => {
-      if (!prev) return null;
-      if (!silent) sound.play('cancel');
-      setDexCardClosing(true);
-      if (dexCardCloseTimerRef.current !== null) {
-        window.clearTimeout(dexCardCloseTimerRef.current);
-      }
-      dexCardCloseTimerRef.current = window.setTimeout(() => {
-        dexCardCloseTimerRef.current = null;
-        setDexCard(null);
-        setDexCardClosing(false);
-      }, 370);
-      return prev;
-    });
+    const cur = dexCardRef.current;
+    if (!cur || dexCardClosingRef.current) return;
+    if (!silent) sound.play('cancel');
+    setDexCardClosing(true);
+    if (dexCardCloseTimerRef.current !== null) {
+      window.clearTimeout(dexCardCloseTimerRef.current);
+    }
+    dexCardCloseTimerRef.current = window.setTimeout(() => {
+      dexCardCloseTimerRef.current = null;
+      setDexCard(null);
+      setDexCardClosing(false);
+    }, 240);
   }, []);
 
   const handleToggleDexCard = useCallback(
@@ -277,25 +289,109 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
         window.clearTimeout(dexCardCloseTimerRef.current);
         dexCardCloseTimerRef.current = null;
       }
-      if (!forceOpen && dexCard && !dexCardClosing && dexCard.species === species && dexCard.stage === stage) {
+      const cur = dexCardRef.current;
+      const wasClosing = dexCardClosingRef.current;
+      if (!forceOpen && cur && !wasClosing && cur.species === species && cur.stage === stage) {
         closeDexCard(false);
+        return;
+      }
+      // If card is already visible, switch smoothly in-place with directional slide!
+      if (cur && !wasClosing) {
+        let dir: -1 | 0 | 1 = 1;
+        if (cur.species === species) {
+          const stList = getSpeciesStages(species);
+          dir = stList.indexOf(stage) < stList.indexOf(cur.stage) ? -1 : 1;
+        } else {
+          dir = POKEDEX_ORDER.indexOf(species) < POKEDEX_ORDER.indexOf(cur.species) ? -1 : 1;
+        }
+        sound.play('cursor');
+        setDexCard({
+          species,
+          stage,
+          discovered,
+          swapDir: dir,
+          swapSeq: cur.swapSeq + 1,
+        });
         return;
       }
       sound.play('confirm');
       setDexCardClosing(false);
-      setDexCard({ species, stage, discovered });
+      setDexCard({
+        species,
+        stage,
+        discovered,
+        swapDir: 0,
+        swapSeq: 0,
+      });
     },
-    [dexCard, dexCardClosing, closeDexCard],
+    [closeDexCard, getSpeciesStages],
+  );
+
+  const handleSelectDexCardStage = useCallback(
+    (nextStage: GrowthStage) => {
+      const cur = dexCardRef.current;
+      if (!cur || dexCardClosingRef.current || cur.stage === nextStage) return;
+      const stList = getSpeciesStages(cur.species);
+      if (!stList.includes(nextStage)) return;
+      const dir: -1 | 1 = stList.indexOf(nextStage) < stList.indexOf(cur.stage) ? -1 : 1;
+      sound.play('cursor');
+      setDexCard({
+        ...cur,
+        stage: nextStage,
+        swapDir: dir,
+        swapSeq: cur.swapSeq + 1,
+      });
+    },
+    [getSpeciesStages],
+  );
+
+  const handleStepDexCard = useCallback(
+    (delta: -1 | 1, scope: 'deck' | 'species' = 'species') => {
+      const cur = dexCardRef.current;
+      if (!cur || dexCardClosingRef.current) return;
+      if (scope === 'deck') {
+        const curStages = getSpeciesStages(cur.species);
+        const curStageIdx = curStages.indexOf(cur.stage);
+        const nextStageIdx = curStageIdx + delta;
+        if (nextStageIdx >= 0 && nextStageIdx < curStages.length) {
+          sound.play('cursor');
+          setDexCard({
+            ...cur,
+            stage: curStages[nextStageIdx],
+            swapDir: delta,
+            swapSeq: cur.swapSeq + 1,
+          });
+          return;
+        }
+      }
+      const total = POKEDEX_ORDER.length;
+      const curIdx = Math.max(0, POKEDEX_ORDER.indexOf(cur.species));
+      const nextSpecies = POKEDEX_ORDER[(curIdx + delta + total) % total];
+      const nextStages = getSpeciesStages(nextSpecies);
+      const nextStage: GrowthStage =
+        scope === 'deck' && delta < 0 ? nextStages[nextStages.length - 1] : 'baby';
+      const nextDiscovered = save.discoveredSpecies.includes(nextSpecies);
+      sound.play('cursor');
+      setSyncedDexSpecies((prev) => ({ species: nextSpecies, seq: (prev?.seq ?? 0) + 1 }));
+      setDexCard({
+        species: nextSpecies,
+        stage: nextStage,
+        discovered: nextDiscovered,
+        swapDir: delta,
+        swapSeq: cur.swapSeq + 1,
+      });
+    },
+    [getSpeciesStages, save.discoveredSpecies],
   );
 
   // Automatically dismiss collectible card if user leaves Pokédex Detail view
   useEffect(() => {
-    if (mode !== 'pokedex_detail' && dexCard) {
+    if (mode !== 'pokedex_detail' && dexCardRef.current) {
       closeDexCard(true);
     }
-  }, [mode, dexCard, closeDexCard]);
+  }, [mode, closeDexCard]);
 
-  // Escape key dismisses collectible card cleanly before anything else
+  // Keyboard shortcuts when collectible card is active: Esc dismiss, ←/→ smooth card switch!
   useEffect(() => {
     if (!isDexCardActive) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -303,11 +399,19 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
         e.stopPropagation();
         e.preventDefault();
         closeDexCard(false);
+      } else if (e.key === 'ArrowLeft') {
+        e.stopPropagation();
+        e.preventDefault();
+        handleStepDexCard(-1, 'deck');
+      } else if (e.key === 'ArrowRight') {
+        e.stopPropagation();
+        e.preventDefault();
+        handleStepDexCard(1, 'deck');
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isDexCardActive, closeDexCard]);
+  }, [isDexCardActive, closeDexCard, handleStepDexCard]);
 
   useEffect(() => {
     return () => {
@@ -521,6 +625,8 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
       isFullscreen={isFullscreen}
       onToggleFullscreen={onToggleFullscreen}
       dexCardOpen={isDexCardActive}
+      dexCardStage={isDexCardActive ? dexCard?.stage ?? null : null}
+      syncedDexSpecies={syncedDexSpecies}
       onToggleDexCard={handleToggleDexCard}
     />
   );
@@ -531,11 +637,21 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
       stage={dexCard.stage}
       discovered={dexCard.discovered}
       closing={dexCardClosing}
+      swapDir={dexCard.swapDir}
+      swapSeq={dexCard.swapSeq}
+      onSelectStage={handleSelectDexCardStage}
+      onStepSpecies={(delta) => handleStepDexCard(delta, 'species')}
+      onClose={() => closeDexCard(false)}
     />
   ) : null;
 
   const handleConsoleClickCapture = (e: React.MouseEvent) => {
     if (!isDexCardActive) return;
+    // Allow clicking evolution stage cards directly on the parked Game Boy to switch cards smoothly in-place!
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('.lcd-evo-node.is-card-clickable, .dex-card-btn')) {
+      return;
+    }
     e.stopPropagation();
     e.preventDefault();
     closeDexCard(false);
