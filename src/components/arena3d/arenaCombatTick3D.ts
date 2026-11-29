@@ -918,7 +918,15 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               f.faceX = f.vx / spdNow;
               f.faceZ = f.vz / spdNow;
             }
-            const castJump = f.castAnim > 0 ? Math.sin((f.castAnim / 0.24) * Math.PI) * 0.42 : 0;
+            const castPhase = f.castAnim > 0 ? Math.min(1, f.castAnim / 0.26) : 0;
+            const castLungeEnv = Math.sin(castPhase * Math.PI);
+            const castJump = castLungeEnv * 0.44;
+            const lungeOffX = castLungeEnv * (f.castLungeX ?? 0);
+            const lungeOffZ = castLungeEnv * (f.castLungeZ ?? 0);
+            if (f.castAnim <= 0 && (f.castLungeX || f.castLungeZ)) {
+              f.castLungeX = 0;
+              f.castLungeZ = 0;
+            }
             const isFlightForm =
               (f.species === 'charmander' && f.stage === 'adult') ||
               (f.species === 'dratini' && f.stage === 'adult') ||
@@ -939,10 +947,12 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               const fzDir = f.faceZ ?? Math.cos(sim.facingAngle);
               const fRelFwd = fxDir * camFwdX + fzDir * camFwdZ;
               const fRelRight = fxDir * camRightX + fzDir * camRightZ;
-              const stretch = f.castAnim > 0 ? 1.12 : 1.0;
+              // Crisp anime squash-and-stretch impulse on skill cast!
+              const stretchX = f.castAnim > 0 ? 1 + Math.sin(castPhase * Math.PI * 2) * 0.13 + castLungeEnv * 0.06 : 1.0;
+              const stretchY = f.castAnim > 0 ? 1 - Math.sin(castPhase * Math.PI * 2) * 0.09 + castLungeEnv * 0.15 : 1.0;
               const fScale = getPokemonWorldScale3D(f.species, f.stage, 1.0);
               const flightBank = isFlightForm ? Math.max(-0.14, Math.min(0.14, -fRelRight * 0.12)) : 0;
-              f.sprite.position.set(f.x, f.y + stepBob + castJump + 0.02, f.z);
+              f.sprite.position.set(f.x + lungeOffX, f.y + stepBob + castJump + 0.02, f.z + lungeOffZ);
               f.sprite.rotation.set(bbTiltX * 0.45, camYawNow, flightBank, 'YXZ');
               if (f.pmdSheet?.ready) {
                 const dirIdx = pickPmdDirIndex(fRelFwd, fRelRight);
@@ -956,8 +966,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   walkAnimT,
                 );
                 f.sprite.scale.set(
-                  fScale * stretch,
-                  fScale * (f.castAnim > 0 ? 1.1 : 1.0),
+                  fScale * stretchX,
+                  fScale * stretchY,
                   1,
                 );
               } else {
@@ -977,8 +987,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   f.facingLeft = useBack ? fRelRight < 0 : fRelRight > 0;
                 }
                 f.sprite.scale.set(
-                  (f.facingLeft ? -fScale : fScale) * stretch,
-                  fScale * (f.castAnim > 0 ? 1.1 : 1.0),
+                  (f.facingLeft ? -fScale : fScale) * stretchX,
+                  fScale * stretchY,
                   1,
                 );
               }
@@ -1103,30 +1113,47 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               const fIdx = Math.floor(p.animTime * 11) % p.frames.length;
               (p.sprite.material as THREE.SpriteMaterial).map = p.frames[fIdx];
             }
-            if (p.skillId === 'swift_volley' || p.skillId === 'shadow_star' || p.skillId === 'razor_leaf' || p.skillId === 'psychic_nova') {
-              (p.sprite.material as THREE.SpriteMaterial).rotation += dt * 7.5;
+            const pSkillMeta = p.skillId ? SURVIVOR_SKILLS[p.skillId] : undefined;
+            if (
+              p.frames === vfxAtlas.swiftStar ||
+              p.frames === vfxAtlas.shadowStar ||
+              p.frames === vfxAtlas.razorLeaf ||
+              p.frames === vfxAtlas.psychicRing ||
+              p.frames === vfxAtlas.rockBoulder ||
+              p.frames === vfxAtlas.iceCrystal
+            ) {
+              (p.sprite.material as THREE.SpriteMaterial).rotation += dt * 7.8;
             }
-            // Crisp elemental pixel trail puffs behind flying skills (player AND wild Pokémon elemental skills!)
+            // Crisp 18-type elemental pixel trail puffs behind ALL flying skills!
             p.trailTimer -= dt;
             if (p.trailTimer <= 0) {
-              p.trailTimer = p.fromEnemy ? 0.11 : p.skillId === 'dragon_pulse' ? 0.045 : 0.065;
+              p.trailTimer = p.fromEnemy ? 0.11 : pSkillMeta?.behavior === 'piercing_beam' ? 0.045 : 0.068;
+              const pt = pSkillMeta?.pokemonType;
               const trailTex =
-                p.skillId === 'fireball'
+                pt === 'fire'
                   ? vfxAtlas.emberPuff
-                  : p.skillId === 'shadow_star' || p.skillId === 'psychic_nova'
-                    ? vfxAtlas.shadowWisp
-                    : p.skillId === 'water_pulse'
-                      ? vfxAtlas.waterDrop
-                      : p.skillId === 'dragon_pulse'
+                  : pt === 'water'
+                    ? vfxAtlas.waterDrop
+                    : pt === 'ice'
+                      ? vfxAtlas.iceShard
+                      : pt === 'electric' || pt === 'dragon' || pt === 'steel'
                         ? vfxAtlas.electricSpark
-                        : vfxAtlas.starGlint;
+                        : pt === 'grass' || pt === 'bug'
+                          ? vfxAtlas.leafPetal
+                          : pt === 'ghost' || pt === 'dark' || pt === 'poison'
+                            ? vfxAtlas.shadowWisp
+                            : pt === 'fairy' || pt === 'psychic'
+                              ? vfxAtlas.heartSpark
+                              : vfxAtlas.starGlint;
               if (!p.fromEnemy || p.skillId) {
-                spawnPixelParticles(p.x, py - 0.55, p.z, trailTex, 1, 0.8, p.fromEnemy ? 0.52 : 0.62, 1.0, 2.5);
+                spawnPixelParticles(p.x, py - 0.55, p.z, trailTex, 1, 0.85, p.fromEnemy ? 0.52 : 0.62, 1.0, 2.5);
               }
             }
             const removeProj = () => {
               scene.remove(p.sprite);
               scene.remove(p.glow);
+              (p.sprite.material as THREE.Material).dispose();
+              (p.glow.material as THREE.Material).dispose();
               sim.projectiles.splice(i, 1);
             };
             if (p.life <= 0) {
@@ -2005,12 +2032,26 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
           }
 
-          // 7. HD-2D Pixel-Art 3D VFX Loop (Animated pixel sprites, painted ground waves & additive glows!)
+          // 7. HD-2D Pixel-Art & Volumetric 3D VFX Loop (Beams, Domes, Meteors, Pillars, Aura Columns & Clean Material Disposal!)
+          const vfxAlphaPref = prefsRef.current.vfxOpacity / 100;
+          const flashSafetyMul = prefsRef.current.reduceFlashes ? 0.52 : 1.0;
+          const disposeVfxMaterials = (obj: THREE.Object3D) => {
+            obj.traverse((child: any) => {
+              if (child.material) {
+                if (Array.isArray(child.material)) {
+                  for (const mat of child.material) mat?.dispose?.();
+                } else {
+                  child.material.dispose?.();
+                }
+              }
+            });
+          };
           for (let i = sim.vfxs.length - 1; i >= 0; i--) {
             const v = sim.vfxs[i];
             v.life -= dt;
             if (v.life <= 0) {
               scene.remove(v.mesh);
+              disposeVfxMaterials(v.mesh);
               sim.vfxs.splice(i, 1);
             } else {
               const ratio = Math.max(0, v.life / v.maxLife);
@@ -2020,19 +2061,76 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 const s = Math.max(0.3, eased * (v.maxRadius ?? 5));
                 v.mesh.scale.set(s, s, 1);
                 const m = (v.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial;
-                m.opacity = ratio * 0.92;
+                m.opacity = ratio * 0.92 * vfxAlphaPref;
               } else if (v.kind === 'glow_flash') {
                 const s = (0.55 + prog * 0.7) * (v.maxRadius ?? 2.4);
                 v.mesh.scale.set(s, s, 1);
                 const m = (v.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial;
-                m.opacity = ratio * 0.78;
+                m.opacity = ratio * 0.78 * vfxAlphaPref * flashSafetyMul;
+              } else if (v.kind === 'beam_3d') {
+                // Punchy ignition swell -> razor taper dissolve!
+                const beamWidthEnv = prog < 0.18 ? 0.75 + (prog / 0.18) * 0.65 : Math.max(0.08, (1 - (prog - 0.18) / 0.82) * 1.35);
+                v.mesh.scale.set(beamWidthEnv, 1, beamWidthEnv);
+                v.mesh.children.forEach((child, ci) => {
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  mat.opacity = (ci === 0 ? 0.72 : 0.96) * Math.min(1, ratio * 1.4) * vfxAlphaPref * flashSafetyMul;
+                });
+              } else if (v.kind === 'dome_shield') {
+                const openEase = 1 - Math.pow(1 - Math.min(1, prog * 3.2), 2.4);
+                const radNow = (v.maxRadius ?? 2.6) * (0.45 + 0.55 * openEase + Math.sin(prog * 14) * 0.025);
+                v.mesh.scale.setScalar(radNow);
+                v.mesh.rotation.y += dt * 1.15;
+                v.mesh.children.forEach((child, ci) => {
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  mat.opacity = (ci === 0 ? 0.28 : 0.54) * Math.min(1, ratio * 1.6) * vfxAlphaPref;
+                });
+              } else if (v.kind === 'aura_column') {
+                const riseEase = 1 - Math.pow(1 - Math.min(1, prog * 2.5), 2);
+                v.mesh.scale.set(0.85 + prog * 0.32, 0.35 + riseEase * 0.8, 0.85 + prog * 0.32);
+                v.mesh.rotation.y += dt * 3.8;
+                v.mesh.position.y += dt * 0.45;
+                v.mesh.children.forEach((child, ci) => {
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  mat.opacity = (ci === 0 ? 0.42 : 0.52) * Math.min(1, ratio * 1.5) * vfxAlphaPref * flashSafetyMul;
+                });
+              } else if (v.kind === 'sky_meteor') {
+                const sp = v.mesh as THREE.Sprite;
+                const fallT = prog * prog; // Gravity-accelerated diagonal streak from sky!
+                const mx = (v.startX ?? 0) + ((v.targetX ?? 0) - (v.startX ?? 0)) * fallT;
+                const my = (v.startY ?? 10) + ((v.targetY ?? 0) - (v.startY ?? 10)) * fallT;
+                const mz = (v.startZ ?? 0) + ((v.targetZ ?? 0) - (v.startZ ?? 0)) * fallT;
+                sp.position.set(mx, my, mz);
+                (sp.material as THREE.SpriteMaterial).rotation += dt * 12;
+                if (v.frames && v.frames.length > 0) {
+                  const fIdx = Math.floor(prog * v.frames.length * 3) % v.frames.length;
+                  (sp.material as THREE.SpriteMaterial).map = v.frames[fIdx];
+                }
+                const s = (v.baseScale ?? 2.4) * (0.75 + prog * 0.45);
+                sp.scale.set(s, s, 1);
+                (sp.material as THREE.SpriteMaterial).opacity = vfxAlphaPref;
+                if (Math.random() < 0.6) {
+                  spawnPixelParticles(mx, my, mz, vfxAtlas.emberPuff, 1, 1.4, 0.58, 0.8, 3.0);
+                }
+              } else if (v.kind === 'ground_pillar') {
+                // Violent upward rock/ice eruption -> brief hold -> crisp retract!
+                const eruptY =
+                  prog < 0.25
+                    ? 0.08 + (prog / 0.25) * 1.18
+                    : prog < 0.65
+                      ? 1.26 - ((prog - 0.25) / 0.4) * 0.14
+                      : Math.max(0.05, 1.12 * (1 - (prog - 0.65) / 0.35));
+                v.mesh.scale.set(1, eruptY, 1);
+                v.mesh.children.forEach((child, ci) => {
+                  const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  mat.opacity = (ci === 0 ? 0.92 : 0.72) * Math.min(1, ratio * 2.2) * vfxAlphaPref;
+                });
               } else if (v.kind === 'lightning') {
                 const sp = v.mesh as THREE.Sprite;
                 if (v.frames && v.frames.length > 0) {
                   const fIdx = Math.min(v.frames.length - 1, Math.floor(prog * v.frames.length * 2) % v.frames.length);
                   (sp.material as THREE.SpriteMaterial).map = v.frames[fIdx];
                 }
-                (sp.material as THREE.SpriteMaterial).opacity = ratio > 0.25 ? 1 : ratio * 4;
+                (sp.material as THREE.SpriteMaterial).opacity = (ratio > 0.25 ? 1 : ratio * 4) * vfxAlphaPref * flashSafetyMul;
               } else if (v.kind === 'sprite_burst') {
                 const sp = v.mesh as THREE.Sprite;
                 if (v.vy) sp.position.y += v.vy * dt;
@@ -2042,7 +2140,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 }
                 const s = (v.baseScale ?? 1.8) * (0.85 + prog * 0.4);
                 sp.scale.set(s, s, 1);
-                (sp.material as THREE.SpriteMaterial).opacity = ratio > 0.2 ? 1 : ratio * 5;
+                (sp.material as THREE.SpriteMaterial).opacity = (ratio > 0.2 ? 1 : ratio * 5) * vfxAlphaPref;
               } else if (v.kind === 'particle') {
                 const sp = v.mesh as THREE.Sprite;
                 sp.position.x += (v.vx ?? 0) * dt;
@@ -2053,8 +2151,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 sp.scale.set(s, s, 1);
                 const camDist = sp.position.distanceTo(camera.position);
                 const nearFade = camDist < 6 ? Math.max(0, (camDist - 3.5) / 2.5) : 1;
-                const vfxAlpha = prefsRef.current.vfxOpacity / 100;
-                (sp.material as THREE.SpriteMaterial).opacity = Math.min(1, ratio * 1.4) * nearFade * vfxAlpha;
+                (sp.material as THREE.SpriteMaterial).opacity = Math.min(1, ratio * 1.4) * nearFade * vfxAlphaPref;
               }
             }
           }

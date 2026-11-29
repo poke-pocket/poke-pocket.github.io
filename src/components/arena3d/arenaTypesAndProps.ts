@@ -119,6 +119,8 @@ export interface ActiveFollower {
   wanderZ: number;
   wanderTimer: number;
   castAnim: number;
+  castLungeX?: number;
+  castLungeZ?: number;
   animTime: number;
   animSheet?: AnimatedSpriteSheet3D;
   backAnimSheet?: AnimatedSpriteSheet3D;
@@ -258,7 +260,17 @@ export interface Loot3D {
 }
 
 export interface Vfx3D {
-  kind: 'decal_wave' | 'sprite_burst' | 'particle' | 'lightning' | 'glow_flash';
+  kind:
+    | 'decal_wave'
+    | 'sprite_burst'
+    | 'particle'
+    | 'lightning'
+    | 'glow_flash'
+    | 'beam_3d'
+    | 'dome_shield'
+    | 'aura_column'
+    | 'sky_meteor'
+    | 'ground_pillar';
   life: number;
   maxLife: number;
   maxRadius?: number;
@@ -267,6 +279,13 @@ export interface Vfx3D {
   vy?: number;
   vz?: number;
   gravity?: number;
+  startX?: number;
+  startY?: number;
+  startZ?: number;
+  targetX?: number;
+  targetY?: number;
+  targetZ?: number;
+  colorHex?: number;
   frames?: THREE.CanvasTexture[];
   mesh: THREE.Object3D;
 }

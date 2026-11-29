@@ -120,6 +120,13 @@ export interface SkillVfxAtlas {
   swiftStar: THREE.CanvasTexture[]; // 2 frames 24x24
   healBell: THREE.CanvasTexture[]; // 2 frames 28x28
   enemyOrb: THREE.CanvasTexture[]; // 2 frames 24x24
+  // Elemental expanded projectile sprites (Ice / Rock / Fighting / Poison / Fairy / Psychic)
+  iceCrystal: THREE.CanvasTexture[]; // 3 frames 28x28
+  rockBoulder: THREE.CanvasTexture[]; // 2 frames 28x28
+  fightingFist: THREE.CanvasTexture[]; // 2 frames 30x30
+  poisonGlob: THREE.CanvasTexture[]; // 3 frames 28x28
+  fairyHeart: THREE.CanvasTexture[]; // 2 frames 26x26
+  psychicRing: THREE.CanvasTexture[]; // 3 frames 30x30
 
   // Ground decals & rings (64x64)
   waterWaveDecal: THREE.CanvasTexture;
@@ -127,6 +134,7 @@ export interface SkillVfxAtlas {
   fireBlastDecal: THREE.CanvasTexture;
   healCircleDecal: THREE.CanvasTexture;
   arcaneRingDecal: THREE.CanvasTexture;
+  iceFrostDecal: THREE.CanvasTexture;
   softGlow: THREE.CanvasTexture;
 
   // Impact & particle pixel sprites (24x24 / 32x32)
@@ -139,6 +147,10 @@ export interface SkillVfxAtlas {
   healPlus: THREE.CanvasTexture;
   starGlint: THREE.CanvasTexture;
   koPuff: THREE.CanvasTexture;
+  iceShard: THREE.CanvasTexture;
+  leafPetal: THREE.CanvasTexture;
+  heartSpark: THREE.CanvasTexture;
+  sleepZzz: THREE.CanvasTexture;
 }
 
 let cachedAtlas: SkillVfxAtlas | null = null;
@@ -479,6 +491,151 @@ export function getSkillVfxAtlas(): SkillVfxAtlas {
     pxCircle(ctx, 8, 6, 3, '#f8f9fa');
   });
 
+  // 13. NEW ELEMENTAL PIXEL PROJECTILE SPRITES (Ice / Rock / Fighting / Poison / Fairy / Psychic!)
+  const iceCrystal: THREE.CanvasTexture[] = [0, 1, 2].map((f) => {
+    const { canvas, ctx } = makePixelCanvas(28, 28);
+    drawOutlinedPixels(ctx, 28, 28, '#0b3c5d', () => {
+      // Diamond faceted glacial spear/crystal
+      for (let y = 3; y < 25; y++) {
+        const half = Math.max(1, Math.round((1 - Math.abs(y - 14) / 11) * 7.5));
+        ctx.fillStyle = y < 14 ? '#66d9e8' : '#22b8cf';
+        ctx.fillRect(14 - half, y, half * 2, 1);
+        ctx.fillStyle = '#c5f6fa';
+        ctx.fillRect(14 - Math.max(1, Math.floor(half * 0.6)), y, Math.max(1, Math.floor(half * 0.8)), 1);
+      }
+      // Side crystalline spikes
+      ctx.fillStyle = '#e3fafc';
+      ctx.fillRect(4 + f, 13, 4, 2);
+      ctx.fillRect(20 - f, 13, 4, 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(12, 7 + f * 2, 3, 4);
+    });
+    return toPixelTexture(canvas);
+  });
+
+  const rockBoulder: THREE.CanvasTexture[] = [0, 1].map((f) => {
+    const { canvas, ctx } = makePixelCanvas(28, 28);
+    drawOutlinedPixels(ctx, 28, 28, '#2b1d0e', () => {
+      pxCircle(ctx, 14, 14, 9.5, '#8c6239');
+      pxCircle(ctx, 11 + f, 11, 5.5, '#b07d3b');
+      pxCircle(ctx, 17 - f, 17, 5.0, '#6e4a27');
+      // Facet highlights & cracks
+      ctx.fillStyle = '#e6c28b';
+      ctx.fillRect(9 + f, 8, 5, 3);
+      ctx.fillRect(8, 12, 3, 2);
+      ctx.fillStyle = '#3d2814';
+      ctx.fillRect(14, 11, 2, 6);
+      ctx.fillRect(12, 16, 6, 2);
+    });
+    return toPixelTexture(canvas);
+  });
+
+  const fightingFist: THREE.CanvasTexture[] = [0, 1].map((f) => {
+    const { canvas, ctx } = makePixelCanvas(30, 30);
+    drawOutlinedPixels(ctx, 30, 30, '#4a0c0c', () => {
+      // Shockwave energy aura behind punch
+      pxRing(ctx, 15, 15, 12.5, 9.5, f === 0 ? '#ffa94d' : '#ff6b6b');
+      // Stylized anime knuckle impact
+      pxCircle(ctx, 15, 16, 8.2, '#e03131');
+      ctx.fillStyle = '#ff8787';
+      ctx.fillRect(9, 9 + f, 3, 5);
+      ctx.fillRect(13, 8 + f, 3, 6);
+      ctx.fillRect(17, 9 + f, 3, 5);
+      ctx.fillRect(20, 11 + f, 3, 4);
+      pxCircle(ctx, 14, 17, 4.5, '#ffe3e3');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(12, 14, 4, 3);
+    });
+    return toPixelTexture(canvas);
+  });
+
+  const poisonGlob: THREE.CanvasTexture[] = [0, 1, 2].map((f) => {
+    const { canvas, ctx } = makePixelCanvas(28, 28);
+    drawOutlinedPixels(ctx, 28, 28, '#2b0938', () => {
+      pxCircle(ctx, 14, 15, 8.8, '#862e9c');
+      pxCircle(ctx, 10 + f, 10, 4.2, '#ae3ec9');
+      pxCircle(ctx, 19 - f, 12, 3.6, '#7048e8');
+      pxCircle(ctx, 14, 16, 5.2, '#da77f2');
+      // Toxic neon green bubbles
+      pxCircle(ctx, 11, 13 + (f % 2), 2.2, '#94d82d');
+      pxCircle(ctx, 17, 17 - (f % 2), 1.8, '#d8f5a2');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(10, 12, 2, 1);
+    });
+    return toPixelTexture(canvas);
+  });
+
+  const fairyHeart: THREE.CanvasTexture[] = [0, 1].map((f) => {
+    const { canvas, ctx } = makePixelCanvas(26, 26);
+    drawOutlinedPixels(ctx, 26, 26, '#5c1038', () => {
+      // Sparkling fairy star-heart core
+      pxCircle(ctx, 9, 10, 4.6, '#f06595');
+      pxCircle(ctx, 17, 10, 4.6, '#f06595');
+      for (let y = 11; y <= 20; y++) {
+        const half = Math.max(1, Math.round((20 - y) * 0.92));
+        ctx.fillStyle = y < 15 ? '#faa2c1' : '#f06595';
+        ctx.fillRect(13 - half, y, half * 2, 1);
+      }
+      ctx.fillStyle = '#fff0f6';
+      ctx.fillRect(8, 8, 3, 2);
+      // Twinkling gold pixie dust corners
+      ctx.fillStyle = '#ffe066';
+      ctx.fillRect(3 + f, 5, 2, 2);
+      ctx.fillRect(21 - f, 17, 2, 2);
+    });
+    return toPixelTexture(canvas);
+  });
+
+  const psychicRing: THREE.CanvasTexture[] = [0, 1, 2].map((f) => {
+    const { canvas, ctx } = makePixelCanvas(30, 30);
+    drawOutlinedPixels(ctx, 30, 30, '#3d0930', () => {
+      pxRing(ctx, 15, 15, 11.5 + (f % 2), 9.0, '#e64980');
+      pxRing(ctx, 15, 15, 8.2, 5.8, '#f783ac');
+      pxCircle(ctx, 15, 15, 4.5, '#fcc2d7');
+      pxCircle(ctx, 15, 15, 2.2, '#ffffff');
+    });
+    return toPixelTexture(canvas);
+  });
+
+  const iceFrostDecal = makePixelWaveDecal('#0b7285', '#22b8cf', '#c5f6fa', '#ffffff', 6);
+
+  const iceShard = makeMicroSprite('#0b3c5d', (ctx) => {
+    ctx.fillStyle = '#66d9e8';
+    ctx.fillRect(7, 2, 2, 12);
+    ctx.fillRect(5, 5, 6, 6);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(7, 4, 2, 6);
+  });
+
+  const leafPetal = makeMicroSprite('#11381b', (ctx) => {
+    ctx.fillStyle = '#40c057';
+    ctx.fillRect(5, 4, 6, 7);
+    ctx.fillRect(4, 6, 8, 4);
+    ctx.fillStyle = '#b2f2bb';
+    ctx.fillRect(6, 5, 3, 4);
+  });
+
+  const heartSpark = makeMicroSprite('#5c1038', (ctx) => {
+    ctx.fillStyle = '#f06595';
+    ctx.fillRect(4, 5, 3, 3);
+    ctx.fillRect(9, 5, 3, 3);
+    ctx.fillRect(5, 7, 6, 3);
+    ctx.fillRect(7, 10, 2, 2);
+    ctx.fillStyle = '#fff0f6';
+    ctx.fillRect(5, 5, 2, 2);
+  });
+
+  const sleepZzz = makeMicroSprite('#2b1957', (ctx) => {
+    ctx.fillStyle = '#d0bfff';
+    ctx.fillRect(4, 4, 8, 2);
+    ctx.fillRect(9, 6, 2, 2);
+    ctx.fillRect(7, 8, 2, 2);
+    ctx.fillRect(5, 10, 2, 1);
+    ctx.fillRect(4, 11, 8, 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(5, 4, 6, 1);
+  });
+
   cachedAtlas = {
     fireball,
     thunderbolt,
@@ -488,11 +645,18 @@ export function getSkillVfxAtlas(): SkillVfxAtlas {
     swiftStar,
     healBell,
     enemyOrb,
+    iceCrystal,
+    rockBoulder,
+    fightingFist,
+    poisonGlob,
+    fairyHeart,
+    psychicRing,
     waterWaveDecal,
     electricRingDecal,
     fireBlastDecal,
     healCircleDecal,
     arcaneRingDecal,
+    iceFrostDecal,
     softGlow,
     explosionBurst,
     slashSpark,
@@ -503,6 +667,10 @@ export function getSkillVfxAtlas(): SkillVfxAtlas {
     healPlus,
     starGlint,
     koPuff,
+    iceShard,
+    leafPetal,
+    heartSpark,
+    sleepZzz,
   };
   return cachedAtlas;
 }
