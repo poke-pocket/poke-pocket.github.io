@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { AppLang } from '../../data/i18n';
 import type { MetaProgressState } from '../../data/metaProgression';
 import type { Pmd8DirSheet3D } from '../../data/pmdSprites3D';
-import type { LiveRunTacticsBridge, SafeZone3D, SurvivorSkillId } from '../../data/survivorsTactics';
+import type { LiveRunTacticsBridge, PokemonCombatRole, SafeZone3D, SurvivorSkillId } from '../../data/survivorsTactics';
 import type { AnimatedSpriteSheet3D, BiomeId } from '../../data/worldTextures3D';
 import type { AccessoryId, FoodId, GachaBoxId, GamePrefs, GameSave, LcdMode, PetRecord, PetSkinId, RoomThemeId, SpeciesId, TrainerProfile } from '../../types/pet';
 import type { GachaOutcome, GachaTenOutcome, SurvivorsResultPayload } from '../../utils/petEngine';
@@ -36,9 +36,9 @@ export const MONSTER_QUALITY_META: Record<
   { label: string; color: string; hex: number; hpMult: number; dmgMult: number; scaleMult: number; lootMult: number }
 > = {
   normal: { label: '', color: '#ffffff', hex: 0xffffff, hpMult: 1.0, dmgMult: 1.0, scaleMult: 1.0, lootMult: 1.0 },
-  uncommon: { label: '精良', color: '#51cf66', hex: 0x51cf66, hpMult: 1.75, dmgMult: 1.25, scaleMult: 1.12, lootMult: 1.6 },
-  elite: { label: '稀有', color: '#748ffc', hex: 0x748ffc, hpMult: 3.1, dmgMult: 1.5, scaleMult: 1.24, lootMult: 2.5 },
-  epic: { label: '史诗', color: '#ffd43b', hex: 0xffd43b, hpMult: 5.2, dmgMult: 1.85, scaleMult: 1.38, lootMult: 4.0 },
+  uncommon: { label: '精良', color: '#51cf66', hex: 0x51cf66, hpMult: 1.75, dmgMult: 1.25, scaleMult: 1.12, lootMult: 1.4 },
+  elite: { label: '稀有', color: '#748ffc', hex: 0x748ffc, hpMult: 3.1, dmgMult: 1.5, scaleMult: 1.24, lootMult: 2.0 },
+  epic: { label: '史诗', color: '#ffd43b', hex: 0xffd43b, hpMult: 5.2, dmgMult: 1.85, scaleMult: 1.38, lootMult: 3.2 },
 };
 
 export function rollMonsterQuality(elapsedSec: number): MonsterQuality {
@@ -99,6 +99,16 @@ export interface ActiveFollower {
   stage: 'baby' | 'teen' | 'adult';
   level: number;
   skin?: PetSkinId;
+  role: PokemonCombatRole;
+  hp: number;
+  maxHp: number;
+  invuln: number;
+  hitFlash: number;
+  fainted: boolean;
+  reviveTimer: number;
+  tauntCd: number;
+  shieldTimer?: number;
+  tauntRing?: THREE.Mesh;
   skills: SurvivorSkillId[];
   x: number;
   y: number;
@@ -153,6 +163,10 @@ export interface Enemy3D {
   trainerName?: string;
   trainerWalkFrames?: Record<string, THREE.CanvasTexture>;
   shootCd: number;
+  skillTelegraph?: { x: number; z: number; timer: number; dmg: number; radius: number };
+  slowTimer?: number;
+  poisonTimer?: number;
+  poisonTick?: number;
   hitFlash: number;
   dmg: number;
   hopPhase: number;
@@ -212,6 +226,11 @@ export interface Projectile3D {
   fromEnemy?: boolean;
   ownerId?: string;
   skillId?: SurvivorSkillId;
+  splashRadius?: number;
+  slowsEnemy?: boolean;
+  poisonsEnemy?: boolean;
+  lifestealPct?: number;
+  knockback?: number;
   colorHex: number;
   trailTimer: number;
   frames: THREE.CanvasTexture[];

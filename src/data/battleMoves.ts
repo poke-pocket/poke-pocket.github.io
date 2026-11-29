@@ -703,7 +703,27 @@ export function computeBattleStats(pet: PetRecord): BattleStats {
   // Held Item modifiers
   if (pet.accessory === 'scarf' || pet.accessory === 'quick_claw') spd = Math.round(spd * 1.15);
   if (pet.accessory === 'focus_band' || pet.accessory === 'crown') def = Math.round(def * 1.12);
+  if (pet.accessory === 'rocky_helmet') def = Math.round(def * 1.14);
+  if (pet.accessory === 'metal_coat') {
+    def = Math.round(def * 1.15);
+    atk = Math.round(atk * 1.08);
+  }
+  if (pet.accessory === 'eviolite') {
+    maxHp = Math.round(maxHp * 1.12);
+    def = Math.round(def * 1.24);
+  }
+  if (pet.accessory === 'assault_vest') {
+    maxHp = Math.round(maxHp * 1.18);
+    def = Math.round(def * 1.18);
+  }
+  if (pet.accessory === 'weakness_policy') {
+    maxHp = Math.round(maxHp * 1.1);
+    atk = Math.round(atk * 1.14);
+  }
+  if (pet.accessory === 'expert_belt') atk = Math.round(atk * 1.14);
   if (pet.accessory === 'life_orb') atk = Math.round(atk * 1.18);
+  if (pet.accessory === 'choice_specs') atk = Math.round(atk * 1.2);
+  if (pet.accessory === 'choice_band') atk = Math.round(atk * 1.22);
 
   return { maxHp, atk, def, spd };
 }
@@ -713,11 +733,15 @@ export function getHeldItemDamageBoost(
   moveElement: PokemonElement,
 ): number {
   if (pet.accessory === 'charcoal' && moveElement === 'fire') return 1.18;
-  if (pet.accessory === 'mystic_water' && moveElement === 'water') return 1.18;
+  if ((pet.accessory === 'mystic_water' || pet.accessory === 'never_melt_ice') && moveElement === 'water') return 1.18;
   if (pet.accessory === 'magnet' && moveElement === 'electric') return 1.18;
   if (pet.accessory === 'sprout' && moveElement === 'grass') return 1.18;
   if (pet.accessory === 'silk_scarf' && moveElement === 'normal') return 1.18;
-  if (pet.accessory === 'shades' && moveElement === 'ghost') return 1.18;
+  if ((pet.accessory === 'shades' || pet.accessory === 'spell_tag') && moveElement === 'ghost') return 1.18;
+  if (pet.accessory === 'twisted_spoon' && moveElement === 'psychic') return 1.18;
+  if (pet.accessory === 'dragon_fang' && moveElement === 'dragon') return 1.18;
+  if (pet.accessory === 'expert_belt') return 1.12;
+  if (pet.accessory === 'choice_specs' || pet.accessory === 'choice_band') return 1.2;
   if (pet.accessory === 'life_orb') return 1.22;
   return 1.0;
 }

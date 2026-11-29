@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { computeBattleStats } from '../data/battleMoves';
 import { ROOM_CATALOG, SPECIES_CATALOG, getGrowthStage, getPokemonCryId, getPokemonWorldScale3D } from '../data/catalog';
-import { DEFAULT_TACTICAL_CONFIG, DIFFICULTIES, MAP_REGIONS, SURVIVOR_SKILLS, WATER_LEVEL_3D, WORLD_SECTOR_SIZE, WORLD_TOWNS_3D, clearTerrainHeightCache3D, getDefaultSkillsForElement, getRawNaturalTerrainHeight3D, getTerrainHeight3D, getUnlockedSkillSlotCount, getUrbanRegions3D, getWalkableSurfaceHeight3D, isNearAnyRoadOrRailForFlora3D, registerActiveTownRoadLayouts3D, setRogueWildernessSeed3D, setWalkableBuildingFloorZones3D, type DifficultyId, type SafeZone3D, type SurvivorSkillId, type SurvivorsGameMode, type TacticalConfig } from '../data/survivorsTactics';
+import { DEFAULT_TACTICAL_CONFIG, DIFFICULTIES, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, WORLD_SECTOR_SIZE, WORLD_TOWNS_3D, clearTerrainHeightCache3D, getDefaultSkillsForElement, getPokemonCombatRole, getRawNaturalTerrainHeight3D, getTerrainHeight3D, getUnlockedSkillSlotCount, getUrbanRegions3D, getWalkableSurfaceHeight3D, isNearAnyRoadOrRailForFlora3D, registerActiveTownRoadLayouts3D, setRogueWildernessSeed3D, setWalkableBuildingFloorZones3D, type DifficultyId, type PokemonCombatRole, type SafeZone3D, type SurvivorSkillId, type SurvivorsGameMode, type TacticalConfig } from '../data/survivorsTactics';
 import { BIOME_PALETTES, createHorizonBackdropMesh, createPixelWaterMaterial, createSculptedTerrainMaterial, getAnimatedGifTextures, getBiomeTextures, getHeroSpriteFrames, syncTerrainGeoUniforms3D, syncUrbanTerrainUniforms3D, type AnimatedSpriteSheet3D, type BiomeId } from '../data/worldTextures3D';
 import { computeInstantKickoffWaypoints3D, createAutoWalkPathJob3D, findForwardSpliceIndex3D, type AutoNavBuildingPortalInfo, type AutoNavWaypoint, type IncrementalAutoPathJob3D } from '../utils/autoPathfinder3D';
 import { CAM_MODE_LIST, CAM_MODE_SPECS, createCameraRigSmoothState, updatePhysicalCameraRig3D } from '../utils/cameraRig3D';
@@ -641,7 +641,18 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     bossMaxHp: number;
     fps: number;
     combo: number;
-    followerVitals: Record<string, { hp: number; maxHp: number; mp: number; maxMp: number }>;
+    followerVitals: Record<
+      string,
+      {
+        hp: number;
+        maxHp: number;
+        mp: number;
+        maxMp: number;
+        role: PokemonCombatRole;
+        fainted: boolean;
+        reviveSec: number;
+      }
+    >;
     actionCds: { ball: number; heal: number; boost: number; salvo: number };
     healCharges: number;
     boostLeft: number;
@@ -649,7 +660,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     hp: 120,
     maxHp: 120,
     xp: 0,
-    xpNeed: 36,
+    xpNeed: 110,
     runLevel: 1,
     kills: 0,
     coins: 0,
@@ -758,6 +769,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       species: SpeciesId;
       name: string;
       level: number;
+      role: PokemonCombatRole;
       sprite: string;
       staticSprite: string;
       skills: SurvivorSkillId[];
@@ -1380,6 +1392,18 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     return { sprite, shadow, animSheet, backAnimSheet, pmdSheet };
   };
 
+  const computeFollowerMaxHp3D = (
+    trainerMaxHp: number,
+    role: PokemonCombatRole,
+    level: number,
+    stage: 'baby' | 'teen' | 'adult',
+  ) => {
+    const roleMeta = POKEMON_COMBAT_ROLES[role];
+    const stageMult = stage === 'adult' ? 1.18 : stage === 'teen' ? 1.08 : 1.0;
+    const base = Math.max(95, Math.round(trainerMaxHp * 0.92));
+    return Math.round(base * roleMeta.hpMult * stageMult * (1 + (Math.max(1, level) - 1) * 0.16));
+  };
+
   const syncFollowersView = () => {
     const sim = simRef.current;
     if (!sim) return;
@@ -1390,6 +1414,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         species: f.species,
         name: f.name,
         level: f.level,
+        role: f.role,
         sprite: SPECIES_CATALOG[f.species].stageSprites[f.stage].animated,
         staticSprite: SPECIES_CATALOG[f.species].stageSprites[f.stage].static,
         skills: [...f.skills],
@@ -1405,6 +1430,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       scene.remove(f.shadow);
       disposeDynamicSpriteShadowMesh(f.shadow);
     }
+    if (f.tauntRing) scene.remove(f.tauntRing);
     if (f.leafMeshes) f.leafMeshes.forEach((m) => scene.remove(m));
 
     const stageAsset = SPECIES_CATALOG[f.species].stageSprites[f.stage];
@@ -1422,6 +1448,24 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     sprite.position.set(f.x, f.y - 0.04, f.z);
     shadow.position.set(f.x, f.y + 0.06, f.z);
     scene.add(sprite, shadow);
+    if (f.role === 'tank') {
+      const tankRing = new THREE.Mesh(
+        new THREE.RingGeometry(Math.max(0.82, worldScale * 0.4), Math.max(1.08, worldScale * 0.54), 24),
+        new THREE.MeshBasicMaterial({
+          color: 0x339af0,
+          transparent: true,
+          opacity: 0.48,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      tankRing.rotation.x = -Math.PI / 2;
+      tankRing.position.set(f.x, f.y + 0.08, f.z);
+      scene.add(tankRing);
+      f.tauntRing = tankRing;
+    } else {
+      f.tauntRing = undefined;
+    }
     f.sprite = sprite;
     f.shadow = shadow;
     f.animSheet = animSheet;
@@ -1438,6 +1482,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       scene.remove(f.shadow);
       disposeDynamicSpriteShadowMesh(f.shadow);
     }
+    if (f.tauntRing) scene.remove(f.tauntRing);
     if (f.leafMeshes) f.leafMeshes.forEach((m) => scene.remove(m));
   };
 
@@ -1454,6 +1499,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const ang = (sim.followers.length * Math.PI * 2) / Math.max(1, sim.followers.length + 1);
     const fx = sim.px + Math.cos(ang) * 2.8;
     const fz = sim.pz + Math.sin(ang) * 2.8;
+    const role = getPokemonCombatRole(species, meta.element);
+    const skills = getDefaultSkillsForElement(meta.element, role);
+    const fMaxHp = computeFollowerMaxHp3D(sim.maxHp, role, 1, stage);
     const f: ActiveFollower = {
       id: sourcePetId ? `box_${sourcePetId}` : `rec_${Date.now()}_${sim.nextId++}`,
       sourcePetId,
@@ -1462,7 +1510,15 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       stage,
       level: 1,
       skin,
-      skills: getDefaultSkillsForElement(meta.element),
+      role,
+      hp: fMaxHp,
+      maxHp: fMaxHp,
+      invuln: 0,
+      hitFlash: 0,
+      fainted: false,
+      reviveTimer: 0,
+      tauntCd: role === 'tank' ? 1.2 : 0,
+      skills,
       x: fx,
       y: getTerrainHeight3D(fx, fz),
       z: fz,
@@ -1587,6 +1643,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         const ang = (idx * Math.PI * 2) / Math.max(1, desiredPets.length);
         const fx = sim.px + Math.cos(ang) * 2.8;
         const fz = sim.pz + Math.sin(ang) * 2.8;
+        const role = getPokemonCombatRole(boxPet.species, spMeta.element);
+        const skills = getDefaultSkillsForElement(spMeta.element, role);
+        const fMaxHp = computeFollowerMaxHp3D(sim.maxHp, role, boxPet.level, stage);
         const fresh: ActiveFollower = {
           id: `box_${boxPet.id}`,
           sourcePetId: boxPet.id,
@@ -1595,7 +1654,15 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           stage,
           level: boxPet.level,
           skin: boxPet.skin,
-          skills: getDefaultSkillsForElement(spMeta.element),
+          role,
+          hp: fMaxHp,
+          maxHp: fMaxHp,
+          invuln: 0,
+          hitFlash: 0,
+          fainted: false,
+          reviveTimer: 0,
+          tauntCd: role === 'tank' ? 1.2 : 0,
+          skills,
           x: fx,
           y: getTerrainHeight3D(fx, fz),
           z: fz,
@@ -2478,8 +2545,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
     const stats = computeBattleStats(pet);
     const petEnhMult = 1 + (pet.enhanceLevel ?? 0) * 0.06;
-    const maxHp = Math.max(115, Math.round(stats.maxHp * 1.25 * petEnhMult + mb.maxHpFlat));
-    const startHp = Math.max(55, Math.round((pet.health / 100) * maxHp));
+    const maxHp = Math.max(125, Math.round(stats.maxHp * 1.25 * petEnhMult + mb.maxHpFlat));
+    // Every fresh adventure/rogue run MUST start at 100% full HP (never carry over 25% defeat health from a previous run!)
+    const startHp = maxHp;
     // Use the currently selected Saved Battle Squad Preset (non-sleeping Pokémon only!)
     const presetIds = activeSquadPreset.petIds;
     const presetAwake = presetIds
@@ -2497,7 +2565,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       const ang = (idx * Math.PI * 2) / squadSource.length + 0.5;
       const fx = Math.cos(ang) * 2.9;
       const fz = Math.sin(ang) * 2.9;
-      const defaults = getDefaultSkillsForElement(metaSp.element);
+      const role = getPokemonCombatRole(p.species, metaSp.element);
+      const defaults = getDefaultSkillsForElement(metaSp.element, role);
       const banned = new Set(p.bannedSkills ?? []);
       const pinned = (p.pinnedSkills ?? []).filter((s): s is SurvivorSkillId => s in SURVIVOR_SKILLS);
       const fallbackPool: SurvivorSkillId[] = ['thunderbolt', 'swift_volley', 'fireball', 'water_pulse', 'heal_bell'];
@@ -2507,6 +2576,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         if (!banned.has(s) && !fourSkills.includes(s)) fourSkills.push(s);
       }
       while (fourSkills.length < 4) fourSkills.push(defaults[fourSkills.length % defaults.length]);
+      const fMaxHp = computeFollowerMaxHp3D(maxHp, role, 1, stage);
       const f: ActiveFollower = {
         id: `box_${p.id}`,
         sourcePetId: p.id,
@@ -2515,6 +2585,14 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         stage,
         level: 1,
         skin: p.skin,
+        role,
+        hp: fMaxHp,
+        maxHp: fMaxHp,
+        invuln: 0,
+        hitFlash: 0,
+        fainted: false,
+        reviveTimer: 0,
+        tauntCd: role === 'tank' ? 1.2 : 0,
         skills: fourSkills,
         x: fx,
         y: getTerrainHeight3D(fx, fz),
@@ -2618,6 +2696,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       f.y = Math.max(WATER_LEVEL_3D + 0.12, getWalkableSurfaceHeight3D(f.x, f.z));
       f.sprite?.position.set(f.x, f.y - 0.04, f.z);
       f.shadow?.position.set(f.x, f.y + 0.06, f.z);
+      f.tauntRing?.position.set(f.x, f.y + 0.08, f.z);
     });
     if (phase === 'playing') {
       updatePhysicalCameraRig3D({
@@ -2654,7 +2733,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       maxHp,
       invuln: 0,
       xp: 0,
-      xpNeed: 36,
+      xpNeed: 110,
       runLevel: 1,
       kills: 0,
       coins: 0,
@@ -2662,8 +2741,17 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       elapsed: 0,
       speedMult: (pet.accessory === 'scarf' || pet.accessory === 'quick_claw' ? 1.15 : 1.0) * mb.speedMult,
       pickupRadius: 4.8 + mb.pickupAdd,
-      cdMult: mb.cdMult,
-      atkMult: (pet.accessory === 'life_orb' ? 1.25 : 1.0) * mb.dmgMult * petEnhMult,
+      cdMult: mb.cdMult * (pet.accessory === 'choice_specs' ? 0.92 : 1.0),
+      atkMult:
+        (pet.accessory === 'life_orb'
+          ? 1.25
+          : pet.accessory === 'choice_band' || pet.accessory === 'choice_specs'
+            ? 1.2
+            : pet.accessory === 'expert_belt' || pet.accessory === 'weakness_policy'
+              ? 1.14
+              : 1.0) *
+        mb.dmgMult *
+        petEnhMult,
       greedMult: (pet.accessory === 'amulet_coin' ? 1.35 : 1.0) * diffMeta.rewardMult * mb.coinMult,
       baseAtk: stats.atk,
       salvoTimer: 1.35,
@@ -2690,6 +2778,41 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       nextId: 1,
       dmgPops: [],
     };
+    const initVitals: Record<
+      string,
+      { hp: number; maxHp: number; mp: number; maxMp: number; role: PokemonCombatRole; fainted: boolean; reviveSec: number }
+    > = {};
+    for (const f of initialFollowers) {
+      initVitals[f.id] = {
+        hp: f.hp,
+        maxHp: f.maxHp,
+        mp: 100,
+        maxMp: 100,
+        role: f.role,
+        fainted: false,
+        reviveSec: 0,
+      };
+    }
+    setHud((prev) => ({
+      ...prev,
+      hp: startHp,
+      maxHp,
+      xp: 0,
+      xpNeed: 110,
+      runLevel: 1,
+      kills: 0,
+      coins: 0,
+      totalDamage: 0,
+      elapsedSec: 0,
+      bossAliveName: '',
+      bossHpPct: 0,
+      bossHp: 0,
+      bossMaxHp: 0,
+      combo: 0,
+      followerVitals: initVitals,
+      healCharges: simRef.current?.healCharges ?? prev.healCharges,
+      boostLeft: 0,
+    }));
     syncFollowersView();
     updateWorldAround(startPx, startPz);
     syncUrbanAt(startPx, startPz, true);
@@ -2845,7 +2968,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     }, { localOnly: true });
     syncSafeZones3D(0, 0);
 
-    const { vfxAtlas, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnSkillProjectile3D, damageEnemy3D, pickTargetForFollower, fireSkill, spawnEnemy3D } = createArenaCombatActions3D({ activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef });
+    const { vfxAtlas, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D } = createArenaCombatActions3D({ activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef });
 
     startStreetDuelRef.current = ({ npcName, npcSprite, species, x, z }) => {
       const curSim = simRef.current;
@@ -4115,7 +4238,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               });
             }
           }
-          stepArenaCombatSimulation3D({ activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnPixelParticles, spawnSkillProjectile3D, spawnSpriteBurst, tacticsRef, vfxAtlas });
+          stepArenaCombatSimulation3D({ activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnLightningBolt3D, spawnPixelParticles, spawnSkillProjectile3D, spawnSpriteBurst, tacticsRef, vfxAtlas });
           // Unified Physical 3D Camera Rig (Spring-Arm Wall Zoom-In + Under-Viaduct Ducking + 1F/2F Room Zoom — ZERO Wall Piercing!)
           const occludeTown =
             activeTownNow ??
@@ -4487,7 +4610,15 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       const f = sim.followers.find((x) => x.id === choice.followerId);
       if (f) {
         const prevSlots = getUnlockedSkillSlotCount(f.level);
+        const prevMaxHp = f.maxHp;
         f.level += 1;
+        f.maxHp = computeFollowerMaxHp3D(sim.maxHp, f.role, f.level, f.stage);
+        const hpGain = Math.max(15, f.maxHp - prevMaxHp + Math.round(f.maxHp * 0.2));
+        if (f.fainted) {
+          f.reviveTimer = Math.max(0.5, f.reviveTimer - 5.0);
+        } else {
+          f.hp = Math.min(f.maxHp, f.hp + hpGain);
+        }
         const nextSlots = getUnlockedSkillSlotCount(f.level);
         if (nextSlots > prevSlots) {
           const unlockedSkill = SURVIVOR_SKILLS[f.skills[nextSlots - 1]];
@@ -4505,6 +4636,13 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       } else if (choice.passiveId === 'vitality') {
         sim.maxHp = Math.round(sim.maxHp * 1.14);
         sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.18));
+        for (const f of sim.followers) {
+          const oldMax = f.maxHp;
+          f.maxHp = Math.round(f.maxHp * 1.14);
+          if (!f.fainted) {
+            f.hp = Math.min(f.maxHp, f.hp + (f.maxHp - oldMax) + Math.round(f.maxHp * 0.16));
+          }
+        }
       } else if (choice.passiveId === 'atk') {
         sim.atkMult += 0.12;
       } else if (choice.passiveId === 'haste') {
@@ -4517,6 +4655,13 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       if (choice.itemId === 'super_potion') {
         sim.healCharges += 1;
         sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.18));
+        for (const f of sim.followers) {
+          if (f.fainted) {
+            f.reviveTimer = Math.max(0.5, f.reviveTimer - 4.0);
+          } else {
+            f.hp = Math.min(f.maxHp, f.hp + Math.round(f.maxHp * 0.25));
+          }
+        }
       } else if (choice.itemId === 'rare_candy_boost') {
         sim.boostTimer = Math.max(sim.boostTimer, 6);
         sim.actionCds.boost = 0;
@@ -4585,6 +4730,14 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const sim = simRef.current;
     if (!sim) return;
     sim.hp = sim.maxHp;
+    for (const f of sim.followers) {
+      f.fainted = false;
+      f.reviveTimer = 0;
+      f.hp = f.maxHp;
+      if (f.sprite) f.sprite.visible = true;
+      if (f.shadow) f.shadow.visible = true;
+      if (f.tauntRing) f.tauntRing.visible = true;
+    }
     onHealParty();
     sound.play('heal_jingle');
     showBanner('乔伊小姐：叮咚叮咚～主角与全队随从已恢复满 HP！');
@@ -4607,9 +4760,23 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     sound.play('coin');
     if (kind === 'potion') {
       sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.45));
+      for (const f of sim.followers) {
+        if (f.fainted) {
+          f.reviveTimer = Math.max(0.5, f.reviveTimer * 0.4);
+        } else {
+          f.hp = Math.min(f.maxHp, f.hp + Math.round(f.maxHp * 0.5));
+        }
+      }
     } else if (kind === 'summon') {
       // Strictly upgrade existing squad Pokémon instead of summoning new ones!
-      sim.followers.forEach((f) => (f.level += 1));
+      sim.followers.forEach((f) => {
+        const oldMax = f.maxHp;
+        f.level += 1;
+        f.maxHp = computeFollowerMaxHp3D(sim.maxHp, f.role, f.level, f.stage);
+        if (!f.fainted) {
+          f.hp = Math.min(f.maxHp, f.hp + Math.max(15, f.maxHp - oldMax) + Math.round(f.maxHp * 0.2));
+        }
+      });
       syncFollowersView();
     } else if (kind === 'tome') {
       sim.atkMult += 0.14;
@@ -4617,6 +4784,13 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     } else if (kind === 'berry') {
       sim.maxHp = Math.round(sim.maxHp * 1.15);
       sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.2));
+      for (const f of sim.followers) {
+        const oldMax = f.maxHp;
+        f.maxHp = Math.round(f.maxHp * 1.15);
+        if (!f.fainted) {
+          f.hp = Math.min(f.maxHp, f.hp + (f.maxHp - oldMax) + Math.round(f.maxHp * 0.2));
+        }
+      }
     }
     setHud((prev) => ({ ...prev, hp: Math.ceil(sim.hp), maxHp: sim.maxHp, coins: sim.coins }));
   };

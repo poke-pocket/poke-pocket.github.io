@@ -153,20 +153,33 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
             const arrows = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'];
             const aIdx = Math.round((((zAng / (Math.PI * 2)) + 1) % 1) * 8) % 8;
             const activeBoss = sim.enemies.find((e) => e.isBoss && e.hp > 0);
-            const squadHpRatio = Math.max(0, Math.min(1, sim.hp / Math.max(1, sim.maxHp)));
-            const followerVitals: Record<string, { hp: number; maxHp: number; mp: number; maxMp: number }> = {};
+            const followerVitals: Record<
+              string,
+              {
+                hp: number;
+                maxHp: number;
+                mp: number;
+                maxMp: number;
+                role: import('../../data/survivorsTactics').PokemonCombatRole;
+                fainted: boolean;
+                reviveSec: number;
+              }
+            > = {};
             for (const f of sim.followers) {
-              const fMaxHp = Math.round(95 + f.level * 28);
-              const fHp = Math.max(1, Math.round(fMaxHp * squadHpRatio));
+              const fMaxHp = Math.max(1, Math.round(f.maxHp));
+              const fHp = f.fainted ? 0 : Math.max(0, Math.ceil(f.hp));
               const skMeta = SURVIVOR_SKILLS[f.skills[0]];
               const maxCd = Math.max(0.25, (skMeta?.baseCd ?? 1.4) * sim.cdMult);
-              const mpRatio = Math.max(0, Math.min(1, 1 - Math.max(0, f.cds[0] ?? 0) / maxCd));
+              const mpRatio = f.fainted ? 0 : Math.max(0, Math.min(1, 1 - Math.max(0, f.cds[0] ?? 0) / maxCd));
               const fMaxMp = 100;
               followerVitals[f.id] = {
                 hp: fHp,
                 maxHp: fMaxHp,
                 mp: Math.round(mpRatio * fMaxMp),
                 maxMp: fMaxMp,
+                role: f.role,
+                fainted: Boolean(f.fainted),
+                reviveSec: f.fainted ? Math.max(1, Math.ceil(f.reviveTimer)) : 0,
               };
             }
 
@@ -226,7 +239,19 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 prev.actionCds.ball === nextHud.actionCds.ball &&
                 prev.actionCds.heal === nextHud.actionCds.heal &&
                 prev.actionCds.boost === nextHud.actionCds.boost &&
-                prev.actionCds.salvo === nextHud.actionCds.salvo
+                prev.actionCds.salvo === nextHud.actionCds.salvo &&
+                Object.keys(nextHud.followerVitals).length === Object.keys(prev.followerVitals ?? {}).length &&
+                Object.entries(nextHud.followerVitals).every(([fid, v]) => {
+                  const pv = prev.followerVitals?.[fid];
+                  return (
+                    pv &&
+                    pv.hp === v.hp &&
+                    pv.maxHp === v.maxHp &&
+                    pv.fainted === v.fainted &&
+                    pv.reviveSec === v.reviveSec &&
+                    Math.abs(pv.mp - v.mp) <= 6
+                  );
+                })
               ) {
                 return prev;
               }

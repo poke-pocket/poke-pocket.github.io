@@ -37,7 +37,23 @@ export type SurvivorSkillId =
   | 'psychic_nova'
   | 'moonblast'
   | 'dark_ruin'
-  | 'solar_beam';
+  | 'solar_beam'
+  | 'flamethrower'
+  | 'hydro_pump'
+  | 'blizzard'
+  | 'iron_defense'
+  | 'giga_drain'
+  | 'draco_meteor'
+  | 'sludge_bomb'
+  | 'stone_edge'
+  | 'flash_cannon'
+  | 'brave_bird'
+  | 'dazzling_gleam'
+  | 'volt_tackle'
+  | 'close_combat'
+  | 'bug_buzz'
+  | 'hyper_beam'
+  | 'protect_barrier';
 
 export interface SurvivorSkillMeta {
   id: SurvivorSkillId;
@@ -228,6 +244,182 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
     baseCd: 1.92,
     powerMult: 1.52,
   },
+  flamethrower: {
+    id: 'flamethrower',
+    name: '喷射火焰',
+    tag: '烈焰',
+    desc: '朝前方扇形倾泻多道灼热火焰柱并附带范围爆燃',
+    color: '#fd7e14',
+    hex: 0xff6b2b,
+    sprite: '/sprites/items/tm-fire.png',
+    baseCd: 1.55,
+    powerMult: 1.18,
+  },
+  hydro_pump: {
+    id: 'hydro_pump',
+    name: '水炮',
+    tag: '激流',
+    desc: '高压喷射超强贯穿水柱，穿透 6 名敌人并强力击退',
+    color: '#1c7ed6',
+    hex: 0x339af0,
+    sprite: '/sprites/items/tm-water.png',
+    baseCd: 1.88,
+    powerMult: 1.46,
+  },
+  blizzard: {
+    id: 'blizzard',
+    name: '暴风雪',
+    tag: '冰封',
+    desc: '席卷 360° 极寒暴雪重创周围敌群并冰冻减速 3.2 秒',
+    color: '#3bc9db',
+    hex: 0x99e9f2,
+    sprite: '/sprites/items/tm-ice.png',
+    baseCd: 2.35,
+    powerMult: 1.32,
+  },
+  iron_defense: {
+    id: 'iron_defense',
+    name: '铁壁护盾',
+    tag: '铁壁',
+    desc: '肉盾招牌技！开启 4.2 秒铁壁减伤、回复 12% 生命并嘲讽震退周围敌人',
+    color: '#4dabf7',
+    hex: 0x74c0fc,
+    sprite: '/sprites/items/tm-steel.png',
+    baseCd: 5.2,
+    powerMult: 0.92,
+  },
+  giga_drain: {
+    id: 'giga_drain',
+    name: '终极吸取',
+    tag: '吸血',
+    desc: '射出翠绿吸取光球，将 28% 伤害转化为自身与主角的生命回复',
+    color: '#37b24d',
+    hex: 0x69db7c,
+    sprite: '/sprites/items/tm-grass.png',
+    baseCd: 1.75,
+    powerMult: 1.12,
+  },
+  draco_meteor: {
+    id: 'draco_meteor',
+    name: '流星群',
+    tag: '天降',
+    desc: '召唤多颗炽热天外流星轰炸敌阵，引发大范围陨石冲击波',
+    color: '#4263eb',
+    hex: 0x748ffc,
+    sprite: '/sprites/items/tm-dragon.png',
+    baseCd: 2.45,
+    powerMult: 1.62,
+  },
+  sludge_bomb: {
+    id: 'sludge_bomb',
+    name: '污泥炸弹',
+    tag: '剧毒',
+    desc: '投掷剧毒污泥爆弹溅射范围敌人，附加 4 秒剧毒持续掉血与减速',
+    color: '#9c36b5',
+    hex: 0xda77f2,
+    sprite: '/sprites/items/tm-poison.png',
+    baseCd: 1.72,
+    powerMult: 1.15,
+  },
+  stone_edge: {
+    id: 'stone_edge',
+    name: '尖石攻击',
+    tag: '暴击',
+    desc: '从敌人脚下突刺锋利岩柱，拥有 45% 高暴击率与强力击退',
+    color: '#b07d3b',
+    hex: 0xd9a05b,
+    sprite: '/sprites/items/tm-rock.png',
+    baseCd: 1.78,
+    powerMult: 1.38,
+  },
+  flash_cannon: {
+    id: 'flash_cannon',
+    name: '加农光炮',
+    tag: '贯通',
+    desc: '凝聚银白钢系光能发射高速贯穿炮，连穿 7 名直线敌人',
+    color: '#868e96',
+    hex: 0xdee2e6,
+    sprite: '/sprites/items/tm-steel.png',
+    baseCd: 1.62,
+    powerMult: 1.34,
+  },
+  brave_bird: {
+    id: 'brave_bird',
+    name: '勇鸟猛攻',
+    tag: '突袭',
+    desc: '化作苍穹烈风高速贯穿敌群并在命中点掀起范围气浪击退',
+    color: '#1098ad',
+    hex: 0x66d9e8,
+    sprite: '/sprites/items/tm-flying.png',
+    baseCd: 1.58,
+    powerMult: 1.42,
+  },
+  dazzling_gleam: {
+    id: 'dazzling_gleam',
+    name: '魔法闪耀',
+    tag: '闪耀',
+    desc: '绽放 360° 粉金魔法强光击退全场敌人，并轻柔恢复附近队友体力',
+    color: '#f06595',
+    hex: 0xffdeeb,
+    sprite: '/sprites/items/tm-fairy.png',
+    baseCd: 2.15,
+    powerMult: 1.16,
+  },
+  volt_tackle: {
+    id: 'volt_tackle',
+    name: '伏特攻击',
+    tag: '雷冲',
+    desc: '全身缠绕高压雷电连锁轰击多体目标，并爆发近身电磁震荡环',
+    color: '#fab005',
+    hex: 0xffec99,
+    sprite: '/sprites/items/tm-electric.png',
+    baseCd: 1.95,
+    powerMult: 1.48,
+  },
+  close_combat: {
+    id: 'close_combat',
+    name: '近身战',
+    tag: '连打',
+    desc: '对近距离目标轰出三连炽烈格斗重击，附带高额击退打断',
+    color: '#c92a2a',
+    hex: 0xff8787,
+    sprite: '/sprites/items/tm-fighting.png',
+    baseCd: 1.48,
+    powerMult: 1.44,
+  },
+  bug_buzz: {
+    id: 'bug_buzz',
+    name: '虫鸣',
+    tag: '声波',
+    desc: '振翅释放双重翠绿共鸣音波环，穿透并震退减速周围敌群',
+    color: '#74b816',
+    hex: 0xa9e34b,
+    sprite: '/sprites/items/tm-bug.png',
+    baseCd: 1.82,
+    powerMult: 1.18,
+  },
+  hyper_beam: {
+    id: 'hyper_beam',
+    name: '破坏光线',
+    tag: '终极',
+    desc: '蓄能轰出毁天灭地的巨型金色破坏光束，贯穿 8 敌并引发爆炸',
+    color: '#e8590c',
+    hex: 0xffa94d,
+    sprite: '/sprites/items/tm-normal.png',
+    baseCd: 2.35,
+    powerMult: 1.72,
+  },
+  protect_barrier: {
+    id: 'protect_barrier',
+    name: '守住光墙',
+    tag: '护墙',
+    desc: '张开绝对守护光墙，瞬间清除 6m 内敌方弹幕、保护全队并回复伤员',
+    color: '#20c997',
+    hex: 0x96f2d7,
+    sprite: '/sprites/items/tm-psychic.png',
+    baseCd: 5.8,
+    powerMult: 0.78,
+  },
 };
 
 export const ALL_SURVIVOR_SKILL_IDS = Object.keys(SURVIVOR_SKILLS) as SurvivorSkillId[];
@@ -253,28 +445,158 @@ export function getRequiredLevelForSkillSlot(slotIdx: number): number {
   return 8;
 }
 
+export type PokemonCombatRole = 'tank' | 'bruiser' | 'dps' | 'support';
+
+export interface PokemonCombatRoleMeta {
+  id: PokemonCombatRole;
+  label: string;
+  shortTag: string;
+  color: string;
+  hex: number;
+  hpMult: number;
+  armorReduction: number;
+  aggroWeight: number;
+  tauntRadius: number;
+}
+
+export const POKEMON_COMBAT_ROLES: Record<PokemonCombatRole, PokemonCombatRoleMeta> = {
+  tank: {
+    id: 'tank',
+    label: '肉盾前排',
+    shortTag: '盾',
+    color: '#339af0',
+    hex: 0x339af0,
+    hpMult: 2.25,
+    armorReduction: 0.38,
+    aggroWeight: 2.9,
+    tauntRadius: 10.5,
+  },
+  bruiser: {
+    id: 'bruiser',
+    label: '突进战士',
+    shortTag: '战',
+    color: '#ff922b',
+    hex: 0xff922b,
+    hpMult: 1.5,
+    armorReduction: 0.2,
+    aggroWeight: 1.7,
+    tauntRadius: 6.2,
+  },
+  support: {
+    id: 'support',
+    label: '辅助守护',
+    shortTag: '辅',
+    color: '#20c997',
+    hex: 0x20c997,
+    hpMult: 1.2,
+    armorReduction: 0.12,
+    aggroWeight: 0.85,
+    tauntRadius: 0,
+  },
+  dps: {
+    id: 'dps',
+    label: '元素输出',
+    shortTag: '攻',
+    color: '#f03e3e',
+    hex: 0xf03e3e,
+    hpMult: 1.0,
+    armorReduction: 0.08,
+    aggroWeight: 0.8,
+    tauntRadius: 0,
+  },
+};
+
+const PURE_TANK_SPECIES = new Set<string>([
+  'munchlax', 'snorlax', 'squirtle', 'bulbasaur', 'onix', 'geodude', 'rhyhorn', 'shellder',
+  'chansey', 'lapras', 'slowpoke', 'kangaskhan', 'sandshrew', 'cubone', 'omanyte', 'kabuto',
+  'lickitung', 'tangela', 'koffing', 'grimer', 'wooper', 'shuckle', 'skarmory', 'wobbuffet',
+  'phanpy', 'pineco', 'slugma', 'swinub', 'miltank', 'aron', 'wailmer', 'torkoal', 'beldum',
+  'nosepass', 'duskull', 'spheal', 'relicanth', 'regirock', 'regice', 'registeel', 'turtwig',
+  'shieldon', 'hippopotas', 'bronzor', 'bonsly', 'roggenrola', 'ferroseed', 'timburr',
+  'tirtouga', 'alolomola', 'druddigon', 'honedge', 'bergmite', 'goomy', 'mareanie', 'mudbray',
+  'wimpod', 'sandygast', 'turtonator', 'guzzlord', 'stakataka', 'rookidee', 'rolycoly',
+  'applin', 'duraludon', 'nacli', 'cetoddle', 'orthworm', 'tinglu', 'wochien', 'lechonk',
+  'fidough', 'klawf', 'greavard', 'dondozo', 'clodsire',
+]);
+
+const BRUISER_SPECIES = new Set<string>([
+  'machop', 'mankey', 'hitmonlee', 'hitmonchan', 'pinsir', 'scyther', 'tauros', 'growlithe',
+  'heracross', 'teddiursa', 'larvitar', 'torchic', 'mudkip', 'makuhita', 'bagon', 'riolu',
+  'gible', 'chimchar', 'croagunk', 'tepig', 'scraggy', 'mienfoo', 'axew', 'pawniard',
+  'pancham', 'tyrunt', 'hawlucha', 'litten', 'jangmoo', 'kubfu', 'grookey', 'charcadet',
+  'mankey', 'fuecoco', 'frigibax', 'chienpao', 'charmander', 'dratini', 'eevee',
+]);
+
+const SUPPORT_SPECIES = new Set<string>([
+  'clefairy', 'jigglypuff', 'togepi', 'marill', 'hoppip', 'ralts', 'swablu', 'audino',
+  'cottonee', 'flabebe', 'sylveon', 'comfey', 'hatenna', 'milcery', 'indeedee', 'tinkatink',
+  'happiny', 'mew', 'celebi', 'jirachi', 'manaphy', 'shaymin', 'victini', 'cresselia',
+  'blissey', 'bellossom', 'chimecho', 'alomomola', 'spritzee', 'swirlix', 'morelull',
+]);
+
+/** Determines authentic combat role (Pure Tank / Bruiser / Support / Ranged DPS) for any of the 1,025 Pokémon! */
+export function getPokemonCombatRole(
+  species: SpeciesId,
+  element: PokemonElement,
+  skills?: SurvivorSkillId[],
+): PokemonCombatRole {
+  const key = String(species);
+  if (PURE_TANK_SPECIES.has(key)) return 'tank';
+  if (SUPPORT_SPECIES.has(key)) return 'support';
+  if (BRUISER_SPECIES.has(key)) return 'bruiser';
+  if (skills?.includes('heal_bell') && element === 'fairy') return 'support';
+  // Deterministic fallback by element & name hash for all 1,025 National Dex species
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (Math.imul(h, 31) + key.charCodeAt(i)) | 0;
+  const mod = Math.abs(h) % 10;
+  if (element === 'normal') return mod < 4 ? 'tank' : mod < 7 ? 'bruiser' : 'dps';
+  if (element === 'water' || element === 'grass') return mod < 3 ? 'tank' : mod < 5 ? 'support' : 'dps';
+  if (element === 'dragon') return mod < 4 ? 'bruiser' : 'dps';
+  if (element === 'fairy') return mod < 5 ? 'support' : 'dps';
+  if (element === 'fire') return mod < 3 ? 'bruiser' : 'dps';
+  return 'dps';
+}
+
 export function getDefaultSkillsForElement(
   element: PokemonElement,
+  role?: PokemonCombatRole,
 ): [SurvivorSkillId, SurvivorSkillId, SurvivorSkillId, SurvivorSkillId] {
+  if (role === 'tank') {
+    switch (element) {
+      case 'water':
+        return ['iron_defense', 'water_pulse', 'blizzard', 'hydro_pump'];
+      case 'grass':
+        return ['iron_defense', 'giga_drain', 'razor_leaf', 'earthquake'];
+      case 'fire':
+        return ['iron_defense', 'flamethrower', 'earthquake', 'stone_edge'];
+      case 'fairy':
+      case 'psychic':
+        return ['protect_barrier', 'dazzling_gleam', 'heal_bell', 'moonblast'];
+      case 'dragon':
+        return ['iron_defense', 'dragon_pulse', 'earthquake', 'draco_meteor'];
+      default:
+        return ['iron_defense', 'earthquake', 'stone_edge', 'protect_barrier'];
+    }
+  }
   switch (element) {
     case 'electric':
-      return ['thunderbolt', 'swift_volley', 'aura_sphere', 'heal_bell'];
+      return ['thunderbolt', 'volt_tackle', 'swift_volley', 'flash_cannon'];
     case 'fire':
-      return ['fireball', 'sacred_fire', 'dragon_pulse', 'earthquake'];
+      return ['flamethrower', 'fireball', 'sacred_fire', 'hyper_beam'];
     case 'grass':
-      return ['razor_leaf', 'solar_beam', 'heal_bell', 'earthquake'];
+      return ['razor_leaf', 'giga_drain', 'sludge_bomb', 'solar_beam'];
     case 'water':
-      return ['water_pulse', 'ice_beam', 'swift_volley', 'heal_bell'];
+      return ['water_pulse', 'hydro_pump', 'ice_beam', 'blizzard'];
     case 'ghost':
-      return ['shadow_star', 'dark_ruin', 'psychic_nova', 'moonblast'];
+      return ['shadow_star', 'sludge_bomb', 'dark_ruin', 'psychic_nova'];
     case 'psychic':
-      return ['psychic_nova', 'aura_sphere', 'moonblast', 'thunderbolt'];
+      return ['psychic_nova', 'protect_barrier', 'aura_sphere', 'dazzling_gleam'];
     case 'fairy':
-      return ['moonblast', 'heal_bell', 'psychic_nova', 'swift_volley'];
+      return ['moonblast', 'dazzling_gleam', 'heal_bell', 'protect_barrier'];
     case 'dragon':
-      return ['dragon_pulse', 'sacred_fire', 'ice_beam', 'earthquake'];
+      return ['dragon_pulse', 'draco_meteor', 'flamethrower', 'hyper_beam'];
     default:
-      return ['aura_sphere', 'swift_volley', 'earthquake', 'heal_bell'];
+      return ['close_combat', 'brave_bird', 'stone_edge', 'hyper_beam'];
   }
 }
 

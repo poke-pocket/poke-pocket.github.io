@@ -1,7 +1,7 @@
-import { MONSTER_QUALITY_META, type ArenaSharedCtx, type Enemy3D } from './arenaTypesAndProps';
+import { MONSTER_QUALITY_META, type ActiveFollower, type ArenaSharedCtx, type Enemy3D } from './arenaTypesAndProps';
 import * as THREE from 'three';
 import { SPECIES_CATALOG, getPokemonCryId, getPokemonWorldScale3D } from '../../data/catalog';
-import { ENEMY_TRAINER_ROSTER, MAP_REGIONS, SURVIVOR_SKILLS, WATER_LEVEL_3D, getTerrainHeight3D, getUnlockedSkillSlotCount, getWalkableSurfaceHeight3D, type SurvivorSkillId } from '../../data/survivorsTactics';
+import { ENEMY_TRAINER_ROSTER, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, getTerrainHeight3D, getUnlockedSkillSlotCount, getWalkableSurfaceHeight3D, type SurvivorSkillId } from '../../data/survivorsTactics';
 import { getNpcWalkSpriteFrames, getSeamlessBiomeAt3D, sampleAnimatedFrame, sampleHumanWalkFrame } from '../../data/worldTextures3D';
 import { pickPmdDirIndex, samplePmd8DirFrame } from '../../data/pmdSprites3D';
 import { type PetSkinId, type SpeciesId } from '../../types/pet';
@@ -16,39 +16,108 @@ import { disposeDynamicSpriteShadowMesh, updateDynamicSpriteShadow3D } from '../
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnPixelParticles, spawnSkillProjectile3D, spawnSpriteBurst, tacticsRef, vfxAtlas } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnLightningBolt3D, spawnPixelParticles, spawnSkillProjectile3D, spawnSpriteBurst, tacticsRef, vfxAtlas } = rawCtx as ArenaSharedCtx;
+          // Unified Trainer damage helper (fair 0.62s i-frames + Focus Sash / Story Respawn / Defeat!)
+          const damageTrainer3D = (rawDmg: number, shakeAmp = 0.24): boolean => {
+            if (sim.invuln > 0 || endedRef.current) return false;
+            const takenDmg = Math.max(1, Math.round(rawDmg * (1 - metaBonusesRef.current.dmgReduction)));
+            sim.hp = Math.max(0, sim.hp - takenDmg);
+            sim.invuln = 0.62;
+            if (shakeAmp > 0 && prefsRef.current.screenShake) {
+              shakeRef.current = Math.max(shakeRef.current, shakeAmp);
+            }
+            sound.play('hit');
+            if (prefsRef.current.showDamageNumbers) {
+              sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.3, wz: sim.pz, text: `-${takenDmg}`, color: '#ff6b6b', life: 0.55 });
+            }
+            if (sim.hp <= 0) {
+              if (sim.revivesLeft > 0) {
+                sim.revivesLeft -= 1;
+                sim.hp = Math.round(sim.maxHp * 0.65);
+                sim.invuln = 2.6;
+                sound.play('levelup');
+                spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 7.0, 0.55);
+                spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.starGlint, 16, 7.5, 0.9, 4.5, 9);
+                for (const e2 of sim.enemies) {
+                  const d2 = Math.hypot(e2.x - sim.px, e2.z - sim.pz);
+                  if (d2 < 8.0 && d2 > 0.1) {
+                    e2.x += ((e2.x - sim.px) / d2) * 5.2;
+                    e2.z += ((e2.z - sim.pz) / d2) * 5.2;
+                  }
+                }
+                showBanner(`⚡ 气势披带发动！原地复活（剩余 ${sim.revivesLeft} 次）！`, 3400);
+              } else if (gameMode === 'story') {
+                sim.px = -22;
+                sim.pz = 12;
+                sim.py = getTerrainHeight3D(-22, 12) + 0.16;
+                sim.hp = sim.maxHp;
+                sim.invuln = 3.0;
+                for (const fl of sim.followers) {
+                  fl.fainted = false;
+                  fl.reviveTimer = 0;
+                  fl.hp = fl.maxHp;
+                  if (fl.sprite) fl.sprite.visible = true;
+                  if (fl.shadow) fl.shadow.visible = true;
+                  if (fl.tauntRing) fl.tauntRing.visible = true;
+                }
+                onHealParty();
+                sound.play('levelup');
+                const geoOrg = getActiveGeoTerrainOrigin();
+                const spawnGeo = worldToGeo(-22, 12);
+                saveWorldCheckpoint({
+                  mode: geoOrg ? 'geo' : 'procedural',
+                  cityId: geoOrg?.startCityId ?? 'shanghai',
+                  cityName: geoOrg?.startCityName,
+                  lat: spawnGeo?.lat,
+                  lng: spawnGeo?.lng,
+                  x: -22,
+                  z: 12,
+                  facingAngle: 0,
+                  updatedAt: Date.now(),
+                });
+                showBanner('🏥 体力与血量耗尽！已紧急护送回出生点休整，全队恢复满血！', 3800);
+                return true;
+              } else {
+                endedRef.current = true;
+                pausedRef.current = true;
+                setResultSummary(buildResultSummary(false));
+                return true;
+              }
+            }
+            return false;
+          };
+
           // 2. Mode-Specific Spawning:
           //    - 'vampire_rogue' (随机冒险模式): Classic Vampire-Survivors monster waves, ring surges, XP gem rain & fast Bosses!
           //    - 'care_world' (默认开始冒险 · 养成实景模式): Peaceful cities + calm, sparse natural wild encounters outside town!
           const isRogueMode = adventureStyleRef.current === 'vampire_rogue';
           const regionIdx = Math.max(0, MAP_REGIONS.findIndex((r) => r.id === selectedBiome));
           const regionMult = 1 + regionIdx * 0.22;
-          // Dynamic squad-aware + quadratic-time scaling: leveling & bringing a bigger team still feels rewarding,
-          // while preventing effortless AFK one-shotting at any pet level or difficulty!
+          // Dynamic squad-aware + smooth quadratic-time scaling: challenging and tactical without frustrating instant deaths!
           const squadPowerFactor = Math.max(
             1.0,
-            0.58 +
-              (sim.baseAtk / 24) * 0.42 +
-              Math.max(0, sim.followers.length - 1) * 0.22 +
-              Math.max(0, sim.runLevel - 1) * 0.14,
+            0.62 +
+              (sim.baseAtk / 26) * 0.38 +
+              Math.max(0, sim.followers.length - 1) * 0.20 +
+              Math.max(0, sim.runLevel - 1) * 0.12,
           );
           const timeCurve = isRogueMode
-            ? 1 + sim.elapsed / 26 + Math.pow(sim.elapsed / 85, 2)
-            : 1 + sim.elapsed / 42 + Math.pow(sim.elapsed / 150, 2);
+            ? 1 + sim.elapsed / 32 + Math.pow(sim.elapsed / 105, 2)
+            : 1 + sim.elapsed / 48 + Math.pow(sim.elapsed / 160, 2);
           sim.timers.spawn -= dt;
           const spawnRate = isRogueMode
             ? Math.max(
-                0.38,
-                (0.88 - sim.elapsed * 0.0042) /
-                  (difficultyId === 'nightmare' ? 1.38 : difficultyId === 'hard' ? 1.2 : 1),
+                0.46,
+                (0.96 - sim.elapsed * 0.0038) /
+                  (difficultyId === 'nightmare' ? 1.32 : difficultyId === 'hard' ? 1.16 : 1),
               )
             : 4.0;
-          const maxWildCap = isRogueMode ? 48 : 8;
+          const maxWildCap = isRogueMode ? 44 : 8;
           const activeWildCount = sim.enemies.filter((e) => !e.knockedOut && !e.isBoss).length;
           if (sim.timers.spawn <= 0 && activeWildCount < maxWildCap) {
             sim.timers.spawn = spawnRate;
-            const isRogueSurge = isRogueMode && sim.elapsed > 15 && Math.floor(sim.elapsed) % 22 === 0;
-            const batch = isRogueSurge ? 7 : isRogueMode ? (sim.elapsed > 35 ? 3 : 2) : 1;
+            const isRogueSurge = isRogueMode && sim.elapsed > 18 && Math.floor(sim.elapsed) % 24 === 0;
+            const batch = isRogueSurge ? 6 : isRogueMode ? (sim.elapsed > 40 ? 3 : 2) : 1;
             const waterPool: SpeciesId[] = [
               'squirtle',
               'psyduck',
@@ -88,14 +157,14 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 : activeWildPool[Math.floor(Math.random() * activeWildPool.length)];
               const hpScale = timeCurve * squadPowerFactor * regionMult * diffMeta.enemyHpMult;
               const dmgBase = isRogueMode
-                ? 16 + sim.elapsed / 13 + (sim.runLevel - 1) * 1.35
-                : 13 + (sim.runLevel - 1) * 0.9;
+                ? 10 + sim.elapsed / 22 + (sim.runLevel - 1) * 0.75
+                : 9 + (sim.runLevel - 1) * 0.6;
               spawnEnemy3D(
                 ex,
                 ez,
                 sp,
-                Math.round((isRogueMode ? 155 : 185) * hpScale),
-                isRogueMode ? 4.6 + Math.min(3.2, sim.elapsed * 0.022) : 3.15,
+                Math.round((isRogueMode ? 132 : 155) * hpScale),
+                isRogueMode ? 3.65 + Math.min(1.85, sim.elapsed * 0.014) : 3.05,
                 Math.round(dmgBase * regionMult * diffMeta.enemyDmgMult),
                 { isAquatic: inWater },
               );
@@ -107,10 +176,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
 
           // 2B. Spawn Enemy Trainers (Active in Vampire-Rogue mode, or far out in deep wilderness in Care mode!)
           if (isRogueMode || !inTownPeaceZone) {
-            sim.timers.trainer -= dt * (isRogueMode ? 1.55 : 0.45);
+            sim.timers.trainer -= dt * (isRogueMode ? 1.45 : 0.45);
           }
           if (sim.timers.trainer <= 0 && (isRogueMode || !inTownPeaceZone)) {
-            sim.timers.trainer = isRogueMode ? (difficultyId === 'nightmare' ? 20 : 26) : 72;
+            sim.timers.trainer = isRogueMode ? (difficultyId === 'nightmare' ? 22 : 28) : 72;
             const tr = ENEMY_TRAINER_ROSTER[sim.trainerWaveIdx % ENEMY_TRAINER_ROSTER.length];
             sim.trainerWaveIdx += 1;
             let tx = 0;
@@ -136,18 +205,18 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
             if (foundDrySpot) {
               const trScale = timeCurve * squadPowerFactor * regionMult * diffMeta.enemyHpMult;
-              const guardHp = Math.round(340 * trScale);
-              const trDmg = Math.round((22 + sim.elapsed / 14 + (sim.runLevel - 1) * 1.5) * regionMult * diffMeta.enemyDmgMult);
+              const guardHp = Math.round(300 * trScale);
+              const trDmg = Math.round((15 + sim.elapsed / 20 + (sim.runLevel - 1) * 0.95) * regionMult * diffMeta.enemyDmgMult);
               spawnEnemy3D(
                 tx,
                 tz,
                 tr.guardSpecies,
-                Math.round(820 * trScale),
-                4.4,
+                Math.round(740 * trScale),
+                3.9,
                 trDmg,
                 { isTrainer: true, trainerSprite: tr.sprite, trainerName: tr.name },
               );
-              spawnEnemy3D(tx + 2.2, tz + 1.4, tr.guardSpecies, guardHp, 4.6, Math.round(trDmg * 0.8));
+              spawnEnemy3D(tx + 2.2, tz + 1.4, tr.guardSpecies, guardHp, 4.1, Math.round(trDmg * 0.8));
               sound.play('confirm');
               showBanner(`！敌方训练师「${tr.name}」出现在附近原野！`);
             }
@@ -184,28 +253,28 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               const curBiomeMeta = MAP_REGIONS.find((r) => r.id === curBiomeNow) ?? regionMeta;
               const pool: SpeciesId[] = [...curBiomeMeta.guardians, curBiomeMeta.bossSpecies];
               const bossSp = pool[(tier - 1) % pool.length];
-              const tierScale = 1 + (tier - 1) * 0.72;
+              const tierScale = 1 + (tier - 1) * 0.65;
               sound.playCry(getPokemonCryId(bossSp, 25));
               if (prefsRef.current.screenShake) shakeRef.current = Math.max(shakeRef.current, 0.5);
               const spawnAng = Math.random() * Math.PI * 2;
               const bx = sim.px + Math.cos(spawnAng) * 18;
               const bz = sim.pz + Math.sin(spawnAng) * 18;
               const guardianHp = Math.round(
-                (3600 + sim.baseAtk * 26 + sim.followers.length * 720) *
+                (3200 + sim.baseAtk * 24 + sim.followers.length * 640) *
                   tierScale *
                   Math.max(1, timeCurve * 0.45) *
                   regionMult *
                   diffMeta.enemyHpMult,
               );
               const guardianDmg = Math.round(
-                (34 + (sim.runLevel - 1) * 2.2) * (1 + (tier - 1) * 0.35) * regionMult * diffMeta.enemyDmgMult,
+                (23 + (sim.runLevel - 1) * 1.4) * (1 + (tier - 1) * 0.32) * regionMult * diffMeta.enemyDmgMult,
               );
               spawnEnemy3D(
                 bx,
                 bz,
                 bossSp,
                 guardianHp,
-                Math.min(6.8, 5.1 + tier * 0.22),
+                Math.min(5.6, 4.35 + tier * 0.2),
                 guardianDmg,
                 { isBoss: true },
               );
@@ -215,9 +284,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   bx + 2.8,
                   bz + 2.2,
                   bossSp,
-                  Math.round((1100 + tier * 380) * squadPowerFactor * regionMult * diffMeta.enemyHpMult),
-                  4.8,
-                  Math.round(guardianDmg * 0.75),
+                  Math.round((980 + tier * 320) * squadPowerFactor * regionMult * diffMeta.enemyHpMult),
+                  4.2,
+                  Math.round(guardianDmg * 0.72),
                   {
                     isTrainer: true,
                     trainerSprite: trInfo.sprite,
@@ -416,14 +485,59 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
           }
 
           const fCount = sim.followers.length;
+          let tankSlotCounter = 0;
           for (let i = 0; i < fCount; i++) {
             const f = sim.followers[i];
             if (f.castAnim > 0) f.castAnim = Math.max(0, f.castAnim - dt);
+            if (f.invuln > 0) f.invuln = Math.max(0, f.invuln - dt);
+            if ((f.shieldTimer ?? 0) > 0) f.shieldTimer = Math.max(0, (f.shieldTimer ?? 0) - dt);
+            if (f.hitFlash > 0) {
+              f.hitFlash = Math.max(0, f.hitFlash - dt);
+              if (f.hitFlash <= 0 && f.sprite) {
+                const skinDef = f.skin ? getSkinDef(f.skin) : undefined;
+                const baseTint = skinDef && skinDef.id !== 'classic' && !skinDef.usesOfficialShiny ? skinDef.tintHex3D : 0xffffff;
+                (f.sprite.material as THREE.MeshBasicMaterial).color.setHex(baseTint);
+              }
+            }
+
+            // Fainted Pokémon recover inside their Pokéball and rejoin automatically after 16s (2.5x faster in Safe Zone / Town)!
+            if (f.fainted) {
+              if (f.sprite) f.sprite.visible = false;
+              if (f.shadow) f.shadow.visible = false;
+              if (f.tauntRing) f.tauntRing.visible = false;
+              if (f.leafMeshes) {
+                for (const bm of f.leafMeshes) bm.visible = false;
+              }
+              f.x = sim.px;
+              f.z = sim.pz;
+              f.y = sim.py;
+              const recoverRate = inTownPeaceZone || activeZone ? 2.5 : 1.0;
+              f.reviveTimer -= dt * recoverRate;
+              if (f.reviveTimer <= 0) {
+                f.fainted = false;
+                f.reviveTimer = 0;
+                f.hp = Math.round(f.maxHp * 0.68);
+                f.invuln = 1.6;
+                const angRev = (i * Math.PI * 2) / Math.max(1, fCount) + 0.5;
+                f.x = sim.px + Math.cos(angRev) * 2.2;
+                f.z = sim.pz + Math.sin(angRev) * 2.2;
+                f.y = Math.max(WATER_LEVEL_3D + 0.1, getWalkableSurfaceHeight3D(f.x, f.z));
+                if (f.sprite) f.sprite.visible = true;
+                if (f.shadow) f.shadow.visible = true;
+                if (f.tauntRing) f.tauntRing.visible = true;
+                spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.healCircleDecal, 2.8, 0.42);
+                spawnPixelParticles(f.x, f.y + 0.6, f.z, vfxAtlas.starGlint, 8, 3.8, 0.72, 3.4, 6.0);
+                sound.play('pokeball');
+                showBanner(`✨ ${f.name} 休整完毕，重返战场！`, 2200);
+              }
+              continue;
+            }
 
             // Peaceful Town Mode: recall extra followers (i > 0) cleanly into Pokéballs, keeping ONLY lead partner!
             if (inTownPeaceZone && i > 0) {
               if (f.sprite) f.sprite.visible = false;
               if (f.shadow) f.shadow.visible = false;
+              if (f.tauntRing) f.tauntRing.visible = false;
               if (f.leafMeshes) {
                 for (const bm of f.leafMeshes) bm.visible = false;
               }
@@ -433,14 +547,19 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
             if (f.sprite) f.sprite.visible = true;
             if (f.shadow) f.shadow.visible = true;
+            if (f.tauntRing) f.tauntRing.visible = true;
             if (f.leafMeshes) {
               for (const bm of f.leafMeshes) bm.visible = !inTownPeaceZone;
             }
 
+            const isTankRole = f.role === 'tank';
+            const myTankIdx = isTankRole ? tankSlotCounter++ : 0;
             const hasCloseSkill = f.skills.some((s) => s === 'razor_leaf' || s === 'water_pulse');
 
             // Authentic Natural AI + Physical Contact Charge/Tackle Attacks (No nervous pacing around Hero!)
             const isMeleeCharger =
+              isTankRole ||
+              f.role === 'bruiser' ||
               f.species === 'munchlax' ||
               f.species === 'eevee' ||
               f.species === 'meowth' ||
@@ -449,7 +568,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               f.species === 'dratini' ||
               hasCloseSkill;
             f.dashCd = Math.max(0, (f.dashCd ?? 1.5) - dt);
-            const leashMax = tac.formation === 'hunt' ? 14.5 : tac.formation === 'vanguard' ? 11.5 : 10.5;
+            const leashMax = isTankRole ? 8.2 : tac.formation === 'hunt' ? 14.5 : tac.formation === 'vanguard' ? 11.5 : 10.5;
             const engageRadius = tac.formation === 'hunt' ? 16.5 : tac.formation === 'vanguard' ? 13.0 : 12.0;
             const distToRed = Math.hypot(f.x - sim.px, f.z - sim.pz);
 
@@ -465,13 +584,43 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 ? undefined
                 : candidates.find((en: Enemy3D) => Math.hypot(en.x - sim.px, en.z - sim.pz) < engageRadius);
 
+            // Pure Tank Taunt Shield Pulse: periodically draws enemy aggro & emits a crisp blue protective pulse!
+            if (isTankRole && !inTownPeaceZone && !activeZone) {
+              f.tauntCd = Math.max(0, f.tauntCd - dt);
+              if (f.tauntCd <= 0) {
+                const tauntR = POKEMON_COMBAT_ROLES.tank.tauntRadius;
+                const nearbyThreats = sim.enemies.filter(
+                  (en: Enemy3D) => en.hp > 0 && !en.knockedOut && Math.hypot(en.x - f.x, en.z - f.z) < tauntR,
+                );
+                if (nearbyThreats.length > 0) {
+                  f.tauntCd = 4.6;
+                  f.castAnim = 0.24;
+                  spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.waterWaveDecal, 4.4, 0.44);
+                  spawnGlowFlash(f.x, f.y, f.z, 0x339af0, 3.0, 0.34);
+                  spawnPixelParticles(f.x, f.y + 0.8, f.z, vfxAtlas.electricSpark, 5, 3.2, 0.6, 2.2, 7.0);
+                  for (const th of nearbyThreats) {
+                    th.aggroed = true;
+                    if (!th.isBoss) {
+                      const td = Math.hypot(f.x - th.x, f.z - th.z) || 1;
+                      if (td > 2.2) {
+                        th.x += ((f.x - th.x) / td) * 0.65;
+                        th.z += ((f.z - th.z) / td) * 0.65;
+                      }
+                    }
+                  }
+                }
+              }
+            }
+
             // Trigger real physical Contact Charge / Body Slam lunge for melee/bruiser Pokémon!
+            // Tanks only perform short guard-slams near the Trainer so they never abandon the frontline!
             if (
               isMeleeCharger &&
               (f.dashTimer ?? 0) <= 0 &&
               (f.dashCd ?? 0) <= 0 &&
               engageTarget &&
-              distToRed < leashMax
+              distToRed < (isTankRole ? 5.6 : leashMax) &&
+              (!isTankRole || Math.hypot(engageTarget.x - sim.px, engageTarget.z - sim.pz) < 7.5)
             ) {
               const dEn = Math.hypot(engageTarget.x - f.x, engageTarget.z - f.z);
               if (dEn > 1.2 && dEn < 9.5) {
@@ -565,6 +714,31 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 goalX = sim.px + Math.cos(backAng) * 3.4;
                 goalZ = sim.pz + Math.sin(backAng) * 3.4;
                 maxSpd = 10.8 * sim.speedMult;
+              } else if (isTankRole && !inTownPeaceZone && engageTarget) {
+                // Pure Tank Frontline Interpose: physically step BETWEEN the Trainer and the incoming enemy wave to block shots & hold aggro!
+                const nearby = sim.enemies
+                  .filter((en: Enemy3D) => en.hp > 0 && !en.knockedOut && Math.hypot(en.x - sim.px, en.z - sim.pz) < 16)
+                  .sort((a: Enemy3D, b: Enemy3D) => Math.hypot(a.x - sim.px, a.z - sim.pz) - Math.hypot(b.x - sim.px, b.z - sim.pz))
+                  .slice(0, 5);
+                let txSum = 0;
+                let tzSum = 0;
+                for (const th of nearby) {
+                  const d = Math.hypot(th.x - sim.px, th.z - sim.pz) || 1;
+                  const w = 1 / Math.max(2.0, d);
+                  txSum += ((th.x - sim.px) / d) * w;
+                  tzSum += ((th.z - sim.pz) / d) * w;
+                }
+                const tLen = Math.hypot(txSum, tzSum) || 1;
+                const baseThreatAng = Math.atan2(tzSum / tLen, txSum / tLen);
+                const fanOffset = myTankIdx === 0 ? 0 : (myTankIdx % 2 === 1 ? 1 : -1) * 0.55 * Math.ceil(myTankIdx / 2);
+                const guardAng = baseThreatAng + fanOffset;
+                const nearestDist = nearby[0] ? Math.hypot(nearby[0].x - sim.px, nearby[0].z - sim.pz) : 5.0;
+                const guardDist = Math.max(2.2, Math.min(4.0, nearestDist * 0.58));
+                goalX = sim.px + Math.cos(guardAng) * guardDist;
+                goalZ = sim.pz + Math.sin(guardAng) * guardDist;
+                f.faceX = Math.cos(baseThreatAng);
+                f.faceZ = Math.sin(baseThreatAng);
+                maxSpd = 9.2 * sim.speedMult;
               } else if (engageTarget) {
                 const idealDist = isMeleeCharger ? 2.2 : tac.formation === 'hunt' ? 5.0 : 6.4;
                 const toEnX = engageTarget.x - f.x;
@@ -754,6 +928,12 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 indoor: Boolean(activeInteriorNow),
               });
             }
+            if (f.tauntRing) {
+              const pulse = 0.94 + Math.sin(sim.elapsed * 3.6 + i) * 0.08 + (f.tauntCd > 4.1 ? 0.25 : 0);
+              f.tauntRing.scale.setScalar(pulse);
+              f.tauntRing.position.set(f.x, f.y + 0.08, f.z);
+              (f.tauntRing.material as THREE.MeshBasicMaterial).opacity = f.tauntCd > 4.1 ? 0.82 : 0.44;
+            }
 
             const hasLeaf = f.skills.includes('razor_leaf');
             if (hasLeaf) {
@@ -857,23 +1037,25 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               const fIdx = Math.floor(p.animTime * 11) % p.frames.length;
               (p.sprite.material as THREE.SpriteMaterial).map = p.frames[fIdx];
             }
-            if (p.skillId === 'swift_volley' || p.skillId === 'shadow_star') {
-              (p.sprite.material as THREE.SpriteMaterial).rotation += dt * 7;
+            if (p.skillId === 'swift_volley' || p.skillId === 'shadow_star' || p.skillId === 'razor_leaf' || p.skillId === 'psychic_nova') {
+              (p.sprite.material as THREE.SpriteMaterial).rotation += dt * 7.5;
             }
-            // Crisp elemental pixel trail puffs behind flying skills
-            if (!p.fromEnemy) {
-              p.trailTimer -= dt;
-              if (p.trailTimer <= 0) {
-                p.trailTimer = p.skillId === 'dragon_pulse' ? 0.045 : 0.065;
-                const trailTex =
-                  p.skillId === 'fireball'
-                    ? vfxAtlas.emberPuff
-                    : p.skillId === 'shadow_star'
-                      ? vfxAtlas.shadowWisp
+            // Crisp elemental pixel trail puffs behind flying skills (player AND wild Pokémon elemental skills!)
+            p.trailTimer -= dt;
+            if (p.trailTimer <= 0) {
+              p.trailTimer = p.fromEnemy ? 0.11 : p.skillId === 'dragon_pulse' ? 0.045 : 0.065;
+              const trailTex =
+                p.skillId === 'fireball'
+                  ? vfxAtlas.emberPuff
+                  : p.skillId === 'shadow_star' || p.skillId === 'psychic_nova'
+                    ? vfxAtlas.shadowWisp
+                    : p.skillId === 'water_pulse'
+                      ? vfxAtlas.waterDrop
                       : p.skillId === 'dragon_pulse'
                         ? vfxAtlas.electricSpark
                         : vfxAtlas.starGlint;
-                spawnPixelParticles(p.x, py - 0.55, p.z, trailTex, 1, 0.8, 0.62, 1.0, 2.5);
+              if (!p.fromEnemy || p.skillId) {
+                spawnPixelParticles(p.x, py - 0.55, p.z, trailTex, 1, 0.8, p.fromEnemy ? 0.52 : 0.62, 1.0, 2.5);
               }
             }
             const removeProj = () => {
@@ -890,76 +1072,92 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 removeProj();
                 continue;
               }
-              if (sim.py - groundY < 1.15 && Math.hypot(p.x - sim.px, p.z - sim.pz) < p.radius + 0.65 && sim.invuln <= 0) {
-                const takenDmg = Math.max(1, Math.round(p.dmg * (1 - metaBonusesRef.current.dmgReduction)));
-                sim.hp = Math.max(0, sim.hp - takenDmg);
-                sim.invuln = 0.42;
-                sound.play('hit');
-                sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.3, wz: sim.pz, text: `-${takenDmg}`, color: '#ff6b6b', life: 0.55 });
-                removeProj();
-                if (sim.hp <= 0) {
-                  if (sim.revivesLeft > 0) {
-                    sim.revivesLeft -= 1;
-                    sim.hp = Math.round(sim.maxHp * 0.65);
-                    sim.invuln = 2.6;
-                    sound.play('levelup');
-                    spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 7.0, 0.55);
-                    spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.starGlint, 16, 7.5, 0.9, 4.5, 9);
-                    for (const e2 of sim.enemies) {
-                      const d2 = Math.hypot(e2.x - sim.px, e2.z - sim.pz);
-                      if (d2 < 8.0 && d2 > 0.1) {
-                        e2.x += ((e2.x - sim.px) / d2) * 5.2;
-                        e2.z += ((e2.z - sim.pz) / d2) * 5.2;
-                      }
-                    }
-                    showBanner(`⚡ 气势披带发动！原地复活（剩余 ${sim.revivesLeft} 次）！`, 3400);
-                  } else if (gameMode === 'story') {
-                    // Open-World Survival Respawn: ONLY death escorts back to Home Spawn with full HP!
-                    sim.px = -22;
-                    sim.pz = 12;
-                    sim.py = getTerrainHeight3D(-22, 12) + 0.16;
-                    sim.hp = sim.maxHp;
-                    sim.invuln = 3.0;
-                    onHealParty();
-                    sound.play('levelup');
-                    const geoOrg = getActiveGeoTerrainOrigin();
-                    const spawnGeo = worldToGeo(-22, 12);
-                    saveWorldCheckpoint({
-                      mode: geoOrg ? 'geo' : 'procedural',
-                      cityId: geoOrg?.startCityId ?? 'shanghai',
-                      cityName: geoOrg?.startCityName,
-                      lat: spawnGeo?.lat,
-                      lng: spawnGeo?.lng,
-                      x: -22,
-                      z: 12,
-                      facingAngle: 0,
-                      updatedAt: Date.now(),
-                    });
-                    showBanner('🏥 体力与血量耗尽！已紧急护送回出生点休整，全队恢复满血！', 3800);
-                  } else {
-                    endedRef.current = true;
-                    pausedRef.current = true;
-                    setResultSummary(buildResultSummary(false));
+              // Body-Blocking & Squad Interception: check living Pokémon FIRST (Pure Tanks have wider shield-intercept radius!)
+              let blockedByFollower = false;
+              const interceptOrder = [...sim.followers].sort(
+                (a: ActiveFollower, b: ActiveFollower) => (a.role === 'tank' ? 0 : 1) - (b.role === 'tank' ? 0 : 1),
+              );
+              for (const fl of interceptOrder) {
+                if (fl.fainted) continue;
+                const blockR = fl.role === 'tank' ? 1.18 : 0.76;
+                if (Math.hypot(p.x - fl.x, p.z - fl.z) < p.radius + blockR) {
+                  if (fl.invuln <= 0) {
+                    damageFollower3D(fl, p.dmg, true);
+                  } else if (fl.role === 'tank') {
+                    // Blocking Tank still intercepts the shot cleanly even during brief i-frames!
+                    spawnGlowFlash(fl.x, fl.y, fl.z, 0x339af0, 1.5, 0.16);
                   }
+                  removeProj();
+                  blockedByFollower = true;
+                  break;
                 }
+              }
+              if (blockedByFollower) continue;
+
+              if (sim.py - groundY < 1.15 && Math.hypot(p.x - sim.px, p.z - sim.pz) < p.radius + 0.65 && sim.invuln <= 0) {
+                removeProj();
+                damageTrainer3D(p.dmg, 0.24);
               }
             } else {
               for (const en of sim.enemies) {
                 if (en.hp > 0 && Math.hypot(en.x - p.x, en.z - p.z) < en.radius + p.radius) {
                   const skColor = p.skillId ? SURVIVOR_SKILLS[p.skillId].color : '#ffe066';
                   damageEnemy3D(en, p.dmg, skColor, p.ownerId);
-                  if (p.skillId === 'fireball') {
-                    spawnSpriteBurst(en.x, en.y + 1.1, en.z, vfxAtlas.explosionBurst, 2.3, 0.3, 0.5);
-                    spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.fireBlastDecal, 2.3, 0.3);
-                    spawnGlowFlash(en.x, en.y, en.z, 0xff6b2b, 2.2, 0.24);
+                  if (p.slowsEnemy) {
+                    en.slowTimer = Math.max(en.slowTimer ?? 0, 2.6);
+                  }
+                  if (p.poisonsEnemy) {
+                    en.poisonTimer = Math.max(en.poisonTimer ?? 0, 4.0);
+                    en.poisonTick = en.poisonTick ?? 0.55;
+                  }
+                  if (p.knockback && !en.isBoss) {
+                    const pSpd = Math.hypot(p.vx, p.vz) || 1;
+                    en.x += (p.vx / pSpd) * p.knockback;
+                    en.z += (p.vz / pSpd) * p.knockback;
+                  }
+                  if (p.lifestealPct && p.lifestealPct > 0) {
+                    const caster = p.ownerId ? sim.followers.find((fl: ActiveFollower) => fl.id === p.ownerId) : undefined;
+                    const drainAmt = Math.max(3, Math.round(p.dmg * p.lifestealPct));
+                    if (caster && !caster.fainted && caster.hp < caster.maxHp) {
+                      caster.hp = Math.min(caster.maxHp, caster.hp + drainAmt);
+                      spawnPixelParticles(caster.x, caster.y + 0.6, caster.z, vfxAtlas.healPlus, 2, 1.8, 0.52, 3.0, 4.0);
+                    }
+                    if (sim.hp < sim.maxHp) {
+                      sim.hp = Math.min(sim.maxHp, sim.hp + Math.max(1, Math.round(drainAmt * 0.45)));
+                    }
+                  }
+                  if (p.splashRadius && p.splashRadius > 0) {
+                    const splashDmg = Math.max(4, Math.round(p.dmg * 0.62));
+                    const splashDecal =
+                      p.skillId === 'flamethrower' || p.skillId === 'hyper_beam'
+                        ? vfxAtlas.fireBlastDecal
+                        : p.skillId === 'sludge_bomb'
+                          ? vfxAtlas.arcaneRingDecal
+                          : vfxAtlas.waterWaveDecal;
+                    spawnGroundDecalWave(en.x, en.y, en.z, splashDecal, p.splashRadius, 0.34);
+                    for (const other of sim.enemies) {
+                      if (other !== en && other.hp > 0 && Math.hypot(other.x - en.x, other.z - en.z) < p.splashRadius) {
+                        damageEnemy3D(other, splashDmg, skColor, p.ownerId);
+                        if (p.slowsEnemy) other.slowTimer = Math.max(other.slowTimer ?? 0, 2.2);
+                        if (p.poisonsEnemy) {
+                          other.poisonTimer = Math.max(other.poisonTimer ?? 0, 3.6);
+                          other.poisonTick = other.poisonTick ?? 0.6;
+                        }
+                      }
+                    }
+                  }
+                  if (p.skillId === 'fireball' || p.skillId === 'flamethrower' || p.skillId === 'hyper_beam') {
+                    spawnSpriteBurst(en.x, en.y + 1.1, en.z, vfxAtlas.explosionBurst, p.skillId === 'hyper_beam' ? 3.2 : 2.3, 0.3, 0.5);
+                    spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.fireBlastDecal, p.skillId === 'hyper_beam' ? 3.2 : 2.3, 0.3);
+                    spawnGlowFlash(en.x, en.y, en.z, p.colorHex, 2.2, 0.24);
                     spawnPixelParticles(en.x, en.y, en.z, vfxAtlas.emberPuff, 5, 4.8, 0.72, 3.6, 10);
-                  } else if (p.skillId === 'dragon_pulse') {
-                    spawnSpriteBurst(en.x, en.y + 1.2, en.z, vfxAtlas.explosionBurst, 2.9, 0.34, 0.4);
-                    spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.arcaneRingDecal, 3.1, 0.34);
-                    spawnGlowFlash(en.x, en.y, en.z, 0x3bc9db, 3.0, 0.28);
-                    spawnPixelParticles(en.x, en.y, en.z, vfxAtlas.electricSpark, 6, 5.4, 0.85, 4.0, 11);
-                  } else if (p.skillId === 'shadow_star') {
-                    spawnPixelParticles(en.x, en.y, en.z, vfxAtlas.shadowWisp, 4, 4.0, 0.72, 2.8, 7);
+                  } else if (p.skillId === 'dragon_pulse' || p.skillId === 'hydro_pump' || p.skillId === 'flash_cannon') {
+                    spawnSpriteBurst(en.x, en.y + 1.2, en.z, vfxAtlas.explosionBurst, 2.7, 0.32, 0.4);
+                    spawnGroundDecalWave(en.x, en.y, en.z, p.skillId === 'hydro_pump' ? vfxAtlas.waterWaveDecal : vfxAtlas.arcaneRingDecal, 3.0, 0.34);
+                    spawnGlowFlash(en.x, en.y, en.z, p.colorHex, 2.8, 0.28);
+                    spawnPixelParticles(en.x, en.y, en.z, p.skillId === 'hydro_pump' ? vfxAtlas.waterDrop : vfxAtlas.electricSpark, 6, 5.4, 0.82, 4.0, 11);
+                  } else if (p.skillId === 'shadow_star' || p.skillId === 'sludge_bomb') {
+                    spawnPixelParticles(en.x, en.y, en.z, vfxAtlas.shadowWisp, 5, 4.2, 0.75, 2.8, 7);
                   } else {
                     spawnPixelParticles(en.x, en.y, en.z, vfxAtlas.starGlint, 4, 4.2, 0.68, 3.0, 9);
                   }
@@ -973,7 +1171,115 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
           }
 
-          // 5. Enemies + Knocked-Out Catchables + Quality/Shiny Auras + Real-Time 3D Capture Sequence!
+          // 5. Enemies + Multi-Target Aggro AI + Wild Pokémon Elemental Skill Casting + Knocked-Out Catchables!
+          const livingFollowers: ActiveFollower[] = sim.followers.filter(
+            (fl: ActiveFollower, idx: number) => !fl.fainted && !(inTownPeaceZone && idx > 0),
+          );
+          let activeEnemyProjCount = sim.projectiles.reduce((acc: number, pr: any) => acc + (pr.fromEnemy ? 1 : 0), 0);
+
+          const pickEnemyCombatTarget = (en: Enemy3D): {
+            kind: 'trainer' | 'follower';
+            follower?: ActiveFollower;
+            x: number;
+            y: number;
+            z: number;
+            dist: number;
+          } => {
+            const distPlayer = Math.hypot(sim.px - en.x, sim.pz - en.z) || 1;
+            let best: {
+              kind: 'trainer' | 'follower';
+              follower?: ActiveFollower;
+              x: number;
+              y: number;
+              z: number;
+              dist: number;
+            } = { kind: 'trainer', x: sim.px, y: sim.py, z: sim.pz, dist: distPlayer };
+            // Trainer base aggro score: higher effective distance means lower priority when a Tank/Bruiser is nearby!
+            let bestScore = distPlayer * (livingFollowers.length > 0 ? 1.18 : 1.0);
+            for (const fl of livingFollowers) {
+              const roleMeta = POKEMON_COMBAT_ROLES[fl.role];
+              const df = Math.hypot(fl.x - en.x, fl.z - en.z) || 0.5;
+              let score = df / roleMeta.aggroWeight;
+              if (fl.role === 'tank' && df < roleMeta.tauntRadius) {
+                score *= 0.75; // Pure Tanks strongly pull & lock aggro inside their Taunt aura!
+              }
+              if (score < bestScore) {
+                bestScore = score;
+                best = { kind: 'follower', follower: fl, x: fl.x, y: fl.y, z: fl.z, dist: df };
+              }
+            }
+            return best;
+          };
+
+          const castWildPokemonSkill = (en: Enemy3D, tx: number, _ty: number, tz: number) => {
+            const el = SPECIES_CATALOG[en.species].element;
+            const baseAng = Math.atan2(tz - en.z, tx - en.x);
+            const shots = en.quality === 'epic' ? 3 : 1;
+            const skillDmg = Math.max(4, Math.round(en.dmg * 0.88));
+
+            // Electric wild Pokémon call down a telegraphed Thunderbolt (ground warning ring -> 0.72s later lightning strike!)
+            if (el === 'electric') {
+              if (!en.skillTelegraph) {
+                const gyT = getTerrainHeight3D(tx, tz);
+                en.skillTelegraph = { x: tx, z: tz, timer: 0.72, dmg: Math.round(en.dmg * 0.95), radius: 1.75 };
+                spawnGroundDecalWave(tx, gyT, tz, vfxAtlas.electricRingDecal, 1.85, 0.72);
+                spawnGlowFlash(en.x, en.y, en.z, 0xffe066, 1.6, 0.25);
+              }
+              return;
+            }
+
+            // Cap active enemy skill projectiles at 22 so battles stay crisp, readable & fun!
+            if (activeEnemyProjCount >= 22) return;
+
+            const styleByElement: Record<
+              string,
+              {
+                skillId: SurvivorSkillId;
+                frames: THREE.CanvasTexture[];
+                colorHex: number;
+                speed: number;
+                scale: number;
+                castGlowHex: number;
+              }
+            > = {
+              fire: { skillId: 'fireball', frames: vfxAtlas.fireball, colorHex: 0xff5924, speed: 8.8, scale: 1.32, castGlowHex: 0xff6b2b },
+              water: { skillId: 'water_pulse', frames: vfxAtlas.dragonPulse, colorHex: 0x339af0, speed: 8.6, scale: 1.32, castGlowHex: 0x339af0 },
+              grass: { skillId: 'razor_leaf', frames: vfxAtlas.razorLeaf, colorHex: 0x40c057, speed: 9.2, scale: 1.24, castGlowHex: 0x40c057 },
+              ghost: { skillId: 'shadow_star', frames: vfxAtlas.shadowStar, colorHex: 0xae3ec9, speed: 8.4, scale: 1.3, castGlowHex: 0xae3ec9 },
+              psychic: { skillId: 'psychic_nova', frames: vfxAtlas.shadowStar, colorHex: 0xe64980, speed: 9.0, scale: 1.3, castGlowHex: 0xe64980 },
+              dragon: { skillId: 'dragon_pulse', frames: vfxAtlas.dragonPulse, colorHex: 0x5c7cfa, speed: 9.5, scale: 1.48, castGlowHex: 0x5c7cfa },
+              fairy: { skillId: 'moonblast', frames: vfxAtlas.swiftStar, colorHex: 0xe599f7, speed: 8.8, scale: 1.32, castGlowHex: 0xe599f7 },
+              normal: { skillId: 'swift_volley', frames: vfxAtlas.swiftStar, colorHex: 0xffa94d, speed: 9.2, scale: 1.2, castGlowHex: 0xffa94d },
+            };
+            const st = styleByElement[el] ?? styleByElement.normal;
+            spawnGlowFlash(en.x, en.y, en.z, st.castGlowHex, 1.5, 0.22);
+            if (el === 'water') {
+              spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.waterWaveDecal, 2.2, 0.28);
+            }
+            const spdMult = en.quality === 'epic' ? 1.12 : en.quality === 'elite' ? 1.06 : 1.0;
+            for (let k = 0; k < shots; k++) {
+              if (activeEnemyProjCount >= 22) break;
+              const a = baseAng + (k - (shots - 1) / 2) * 0.24;
+              spawnSkillProjectile3D({
+                x: en.x,
+                y: en.y + 0.95,
+                z: en.z,
+                vx: Math.cos(a) * st.speed * spdMult,
+                vz: Math.sin(a) * st.speed * spdMult,
+                dmg: skillDmg,
+                radius: 0.42,
+                pierce: 1,
+                life: 2.0,
+                colorHex: st.colorHex,
+                scale: en.quality === 'epic' ? st.scale * 1.14 : st.scale,
+                frames: st.frames,
+                skillId: st.skillId,
+                fromEnemy: true,
+              });
+              activeEnemyProjCount += 1;
+            }
+          };
+
           for (let i = sim.enemies.length - 1; i >= 0; i--) {
             const en = sim.enemies[i];
             if (en.beingCaptured) continue;
@@ -1013,16 +1319,62 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               continue;
             }
             en.animTime += dt;
-            if (en.hitFlash > 0) {
-              en.hitFlash -= dt;
-              if (en.sprite) {
-                const baseTint = en.regionalSkin ? getSkinDef(en.regionalSkin).tintHex3D : 0xffffff;
-                (en.sprite.material as THREE.MeshBasicMaterial).color.setHex(en.hitFlash > 0 ? 0xff9999 : baseTint);
+            if ((en.slowTimer ?? 0) > 0) en.slowTimer = Math.max(0, (en.slowTimer ?? 0) - dt);
+            if ((en.poisonTimer ?? 0) > 0) {
+              en.poisonTimer = Math.max(0, (en.poisonTimer ?? 0) - dt);
+              en.poisonTick = (en.poisonTick ?? 0.75) - dt;
+              if (en.poisonTick <= 0 && en.hp > 0) {
+                en.poisonTick = 0.75;
+                const pDmg = Math.max(5, Math.round(en.maxHp * 0.045));
+                damageEnemy3D(en, pDmg, '#da77f2');
+                spawnPixelParticles(en.x, en.y + 0.8, en.z, vfxAtlas.shadowWisp, 2, 1.8, 0.55, 2.2, 4.0);
               }
             }
-            const dx = sim.px - en.x;
-            const dz = sim.pz - en.z;
-            const dist = Math.hypot(dx, dz) || 1;
+            if (en.hitFlash > 0) {
+              en.hitFlash -= dt;
+            }
+            if (en.sprite) {
+              const baseTint = en.regionalSkin ? getSkinDef(en.regionalSkin).tintHex3D : 0xffffff;
+              const statusTint =
+                en.hitFlash > 0
+                  ? 0xff9999
+                  : (en.slowTimer ?? 0) > 0
+                    ? 0x99e9f2
+                    : (en.poisonTimer ?? 0) > 0
+                      ? 0xd0bfff
+                      : baseTint;
+              (en.sprite.material as THREE.MeshBasicMaterial).color.setHex(statusTint);
+            }
+            const effEnSpeed = en.speed * ((en.slowTimer ?? 0) > 0 ? 0.52 : 1.0);
+            // Resolve telegraphed Electric Thunderbolt strike for wild Electric Pokémon!
+            if (en.skillTelegraph) {
+              en.skillTelegraph.timer -= dt;
+              if (en.skillTelegraph.timer <= 0) {
+                const tg = en.skillTelegraph;
+                en.skillTelegraph = undefined;
+                if (!inTownPeaceZone && !activeZone) {
+                  const gyStrike = getTerrainHeight3D(tg.x, tg.z);
+                  spawnLightningBolt3D(tg.x, gyStrike, tg.z, 0xffe066);
+                  sound.play('thunder');
+                  let hitAnyFollower = false;
+                  for (const fl of livingFollowers) {
+                    if (!fl.fainted && Math.hypot(fl.x - tg.x, fl.z - tg.z) < tg.radius + 0.45) {
+                      damageFollower3D(fl, tg.dmg, true);
+                      hitAnyFollower = true;
+                    }
+                  }
+                  if (!hitAnyFollower && Math.hypot(sim.px - tg.x, sim.pz - tg.z) < tg.radius + 0.35 && sim.py - groundY < 1.2) {
+                    damageTrainer3D(tg.dmg, 0.28);
+                  }
+                }
+              }
+            }
+
+            const distToPlayer = Math.hypot(sim.px - en.x, sim.pz - en.z) || 1;
+            const combatTarget = pickEnemyCombatTarget(en);
+            const dx = combatTarget.x - en.x;
+            const dz = combatTarget.z - en.z;
+            const dist = combatTarget.dist;
             // Species Temperament AI: Docile/Territorial wild Pokémon rest or patrol peacefully until approached or provoked!
             const aggroRange =
               en.temperament === 'docile'
@@ -1030,7 +1382,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 : en.temperament === 'territorial'
                   ? 11.5
                   : 26.0;
-            if (!en.aggroed && !inTownPeaceZone && dist < aggroRange) {
+            if (!en.aggroed && !inTownPeaceZone && Math.min(distToPlayer, dist) < aggroRange) {
               en.aggroed = true;
             }
             if (inTownPeaceZone && !en.isBoss && !en.isStreetDuel) {
@@ -1049,9 +1401,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   spawnPixelParticles(en.x, WATER_LEVEL_3D + 0.15, en.z, vfxAtlas.starGlint, 5, 3.6, 0.55, 4.2, 10);
                 }
               }
-              const swimSpeed = en.aggroed ? en.speed * 0.96 : en.speed * 0.48;
-              const targetX = en.aggroed ? sim.px : (en.homeX ?? en.x) + Math.sin(en.animTime * 0.7) * 4.0;
-              const targetZ = en.aggroed ? sim.pz : (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.6) * 4.0;
+              const swimSpeed = en.aggroed ? effEnSpeed * 0.96 : effEnSpeed * 0.48;
+              const targetX = en.aggroed ? combatTarget.x : (en.homeX ?? en.x) + Math.sin(en.animTime * 0.7) * 4.0;
+              const targetZ = en.aggroed ? combatTarget.z : (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.6) * 4.0;
               const sdx = targetX - en.x;
               const sdz = targetZ - en.z;
               const sDist = Math.hypot(sdx, sdz) || 1;
@@ -1060,8 +1412,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 en.z += (sdz / sDist) * swimSpeed * dt;
               }
             } else if (en.aggroed) {
-              const candX = en.x + (dx / dist) * en.speed * dt;
-              const candZ = en.z + (dz / dist) * en.speed * dt;
+              const candX = en.x + (dx / dist) * effEnSpeed * dt;
+              const candZ = en.z + (dz / dist) * effEnSpeed * dt;
               const candY = getWalkableSurfaceHeight3D(candX, candZ);
               const isWaterOrFlyEn =
                 SPECIES_CATALOG[en.species].element === 'water' ||
@@ -1071,8 +1423,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               // Land wild Pokémon dislike wading into water (reluctantly slow down in water & prefer dry banks unless chasing closely!)
               const wadeFactor = !isWaterOrFlyEn && candY < WATER_LEVEL_3D - 0.08 ? 0.45 : 1.0;
               if (isWaterOrFlyEn || en.isBoss || candY >= WATER_LEVEL_3D - 0.08 || dist < 7.5) {
-                en.x += (dx / dist) * en.speed * wadeFactor * dt;
-                en.z += (dz / dist) * en.speed * wadeFactor * dt;
+                en.x += (dx / dist) * effEnSpeed * wadeFactor * dt;
+                en.z += (dz / dist) * effEnSpeed * wadeFactor * dt;
               }
             } else if (en.isTrainer || en.temperament === 'territorial') {
               // Trainers & territorial Pokémon stroll naturally along their patrol route (avoids water & buildings!)
@@ -1228,11 +1580,11 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             if ((en.isTrainer || en.isBoss) && !activeZone && !inTownPeaceZone) {
               en.shootCd -= dt;
               if (en.shootCd <= 0 && dist < 24) {
-                const baseAng = Math.atan2(sim.pz - en.z, sim.px - en.x);
+                const baseAng = Math.atan2(combatTarget.z - en.z, combatTarget.x - en.x);
                 en.attackCount = (en.attackCount ?? 0) + 1;
                 if (en.isBoss) {
                   const p2 = Boolean(en.bossPhase2);
-                  en.shootCd = p2 ? 1.12 : 1.52;
+                  en.shootCd = p2 ? 1.25 : 1.68;
                   if (en.attackCount % 2 === 1) {
                     // Pattern A: Aimed Multi-Orb Fan Spread (5 orbs P1 / 7 fast orbs P2)
                     const count = p2 ? 7 : 5;
@@ -1243,8 +1595,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                         x: en.x,
                         y: en.y + 1.15,
                         z: en.z,
-                        vx: Math.cos(a) * (p2 ? 13.4 : 11.8),
-                        vz: Math.sin(a) * (p2 ? 13.4 : 11.8),
+                        vx: Math.cos(a) * (p2 ? 12.2 : 10.6),
+                        vz: Math.sin(a) * (p2 ? 12.2 : 10.6),
                         dmg: en.dmg,
                         radius: 0.52,
                         pierce: 1,
@@ -1265,9 +1617,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                         x: en.x,
                         y: en.y + 1.15,
                         z: en.z,
-                        vx: Math.cos(a) * (p2 ? 11.4 : 9.8),
-                        vz: Math.sin(a) * (p2 ? 11.4 : 9.8),
-                        dmg: Math.round(en.dmg * 0.92),
+                        vx: Math.cos(a) * (p2 ? 10.6 : 9.2),
+                        vz: Math.sin(a) * (p2 ? 10.6 : 9.2),
+                        dmg: Math.round(en.dmg * 0.9),
                         radius: 0.48,
                         pierce: 1,
                         life: 2.6,
@@ -1280,16 +1632,16 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   }
                 } else {
                   // Enemy Trainer: 3-orb (or 5-orb late) tactical spread volley
-                  en.shootCd = 1.75;
-                  const halfSpread = sim.elapsed > 90 ? 2 : 1;
+                  en.shootCd = 1.95;
+                  const halfSpread = sim.elapsed > 110 ? 2 : 1;
                   for (let k = -halfSpread; k <= halfSpread; k++) {
                     const a = baseAng + k * 0.22;
                     spawnSkillProjectile3D({
                       x: en.x,
                       y: en.y + 1.05,
                       z: en.z,
-                      vx: Math.cos(a) * 12.2,
-                      vz: Math.sin(a) * 12.2,
+                      vx: Math.cos(a) * 11.2,
+                      vz: Math.sin(a) * 11.2,
                       dmg: en.dmg,
                       radius: 0.48,
                       pierce: 1,
@@ -1303,100 +1655,34 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 }
               }
             } else if (en.aggroed && !activeZone && !inTownPeaceZone) {
-              // Ranged Elemental & Elite/Epic Wild Pokémon fire aimed elemental projectiles — requires active dodging!
-              const el = SPECIES_CATALOG[en.species].element;
-              const isRangedWild =
-                en.quality === 'epic' ||
-                en.quality === 'elite' ||
-                (en.quality === 'uncommon' &&
-                  (el === 'fire' || el === 'electric' || el === 'psychic' || el === 'ghost' || el === 'dragon' || el === 'water')) ||
-                (isRogueMode &&
-                  sim.elapsed > 45 &&
-                  (el === 'electric' || el === 'psychic' || el === 'fire' || el === 'ghost' || el === 'dragon'));
-              if (isRangedWild) {
-                en.shootCd -= dt;
-                if (en.shootCd <= 0 && dist > 3.2 && dist < 17.5) {
-                  en.shootCd =
-                    en.quality === 'epic' ? 2.1 : en.quality === 'elite' ? 2.65 : 3.45;
-                  const baseAng = Math.atan2(sim.pz - en.z, sim.px - en.x);
-                  const shots = en.quality === 'epic' ? 3 : 1;
-                  for (let k = 0; k < shots; k++) {
-                    const a = baseAng + (k - (shots - 1) / 2) * 0.24;
-                    const orbSpd = en.quality === 'epic' ? 11.8 : 10.4;
-                    spawnSkillProjectile3D({
-                      x: en.x,
-                      y: en.y + 0.95,
-                      z: en.z,
-                      vx: Math.cos(a) * orbSpd,
-                      vz: Math.sin(a) * orbSpd,
-                      dmg: Math.round(en.dmg * 0.85),
-                      radius: 0.42,
-                      pierce: 1,
-                      life: 1.9,
-                      colorHex: en.quality === 'epic' ? 0xf76707 : 0xfa5252,
-                      scale: en.quality === 'epic' ? 1.24 : 1.05,
-                      frames: vfxAtlas.enemyOrb,
-                      fromEnemy: true,
-                    });
-                  }
-                }
+              // Authentic Wild Pokémon Skill Casting! EVERY wild Pokémon casts an elemental skill matching its species!
+              en.shootCd -= dt;
+              if (en.shootCd <= 0 && dist > 2.3 && dist < 16.5) {
+                en.shootCd =
+                  en.quality === 'epic'
+                    ? 2.45
+                    : en.quality === 'elite'
+                      ? 3.1
+                      : en.quality === 'uncommon'
+                        ? 3.75
+                        : 4.35 + Math.random() * 1.15;
+                castWildPokemonSkill(en, combatTarget.x, combatTarget.y, combatTarget.z);
               }
             }
 
-            if (!activeZone && !inTownPeaceZone && dist < en.radius + 0.65 && sim.py - groundY < 1.15 && sim.invuln <= 0) {
-              const takenDmg = Math.max(1, Math.round(en.dmg * (1 - metaBonusesRef.current.dmgReduction)));
-              sim.hp = Math.max(0, sim.hp - takenDmg);
-              sim.invuln = 0.42;
-              if (prefsRef.current.screenShake) shakeRef.current = Math.max(shakeRef.current, 0.32);
-              sound.play('hit');
-              if (prefsRef.current.showDamageNumbers) {
-                sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.3, wz: sim.pz, text: `-${takenDmg}`, color: '#ff6b6b', life: 0.55 });
-              }
-              if (sim.hp <= 0) {
-                if (sim.revivesLeft > 0) {
-                  sim.revivesLeft -= 1;
-                  sim.hp = Math.round(sim.maxHp * 0.65);
-                  sim.invuln = 2.6;
-                  sound.play('levelup');
-                  spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 7.0, 0.55);
-                  spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.starGlint, 16, 7.5, 0.9, 4.5, 9);
-                  for (const e2 of sim.enemies) {
-                    const d2 = Math.hypot(e2.x - sim.px, e2.z - sim.pz);
-                    if (d2 < 8.0 && d2 > 0.1) {
-                      e2.x += ((e2.x - sim.px) / d2) * 5.2;
-                      e2.z += ((e2.z - sim.pz) / d2) * 5.2;
-                    }
-                  }
-                  showBanner(`⚡ 气势披带发动！原地复活（剩余 ${sim.revivesLeft} 次）！`, 3400);
-                } else if (gameMode === 'story') {
-                  sim.px = -22;
-                  sim.pz = 12;
-                  sim.py = getTerrainHeight3D(-22, 12) + 0.16;
-                  sim.hp = sim.maxHp;
-                  sim.invuln = 3.0;
-                  onHealParty();
-                  sound.play('levelup');
-                  const geoOrg = getActiveGeoTerrainOrigin();
-                  const spawnGeo = worldToGeo(-22, 12);
-                  saveWorldCheckpoint({
-                    mode: geoOrg ? 'geo' : 'procedural',
-                    cityId: geoOrg?.startCityId ?? 'shanghai',
-                    cityName: geoOrg?.startCityName,
-                    lat: spawnGeo?.lat,
-                    lng: spawnGeo?.lng,
-                    x: -22,
-                    z: 12,
-                    facingAngle: 0,
-                    updatedAt: Date.now(),
-                  });
-                  showBanner('🏥 体力与血量耗尽！已紧急护送回出生点休整，全队恢复满血！', 3800);
-                  break;
-                } else {
-                  endedRef.current = true;
-                  pausedRef.current = true;
-                  setResultSummary(buildResultSummary(false));
+            // Melee Contact Check: living squad Pokémon (especially frontline Tanks!) take melee hits FIRST!
+            if (!activeZone && !inTownPeaceZone) {
+              for (const fl of livingFollowers) {
+                if (fl.fainted || fl.invuln > 0) continue;
+                const flHitR = fl.role === 'tank' ? 1.05 : 0.72;
+                if (Math.hypot(fl.x - en.x, fl.z - en.z) < en.radius + flHitR) {
+                  damageFollower3D(fl, en.dmg, false, en);
                   break;
                 }
+              }
+              if (distToPlayer < en.radius + 0.65 && sim.py - groundY < 1.15 && sim.invuln <= 0) {
+                const endedNow = damageTrainer3D(en.dmg, 0.3);
+                if (endedNow) break;
               }
             }
           }
@@ -1545,7 +1831,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 if (sim.xp >= sim.xpNeed) {
                   sim.xp -= sim.xpNeed;
                   sim.runLevel += 1;
-                  sim.xpNeed = Math.round(sim.xpNeed * 1.44 + 18);
+                  sim.xpNeed = Math.round(sim.xpNeed * 1.48 + 55);
                   pausedRef.current = true;
                   sound.play('levelup');
                   setLevelChoices(buildLevelChoices());
@@ -1555,6 +1841,13 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 sound.play('coin');
               } else if (g.kind === 'berry') {
                 sim.hp = Math.min(sim.maxHp, sim.hp + g.value);
+                for (const fl of sim.followers) {
+                  if (fl.fainted) {
+                    fl.reviveTimer = Math.max(0.5, fl.reviveTimer - 3.0);
+                  } else {
+                    fl.hp = Math.min(fl.maxHp, fl.hp + Math.round(fl.maxHp * 0.22));
+                  }
+                }
                 sound.play('eat');
               } else if (g.kind === 'magnet') {
                 for (const o of sim.loots) {

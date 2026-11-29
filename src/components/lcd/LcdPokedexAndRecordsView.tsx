@@ -1,13 +1,13 @@
 import type { LcdSharedCtx } from './lcdViewTypes';
 import React, { useMemo, useState } from 'react';
 import { ACCESSORY_CATALOG, ACHIEVEMENTS, FOOD_CATALOG, POKEDEX_ORDER, ROOM_CATALOG, SPECIES_CATALOG, getDexGenerationByNo, getGrowthStage, getIvRank, getPokemonCryId } from '../../data/catalog';
-import { ensureFreshMetaProgress } from '../../data/metaProgression';
+import { GYM_BADGE_CATALOG, POKEMON_SKIN_CATALOG, ensureFreshMetaProgress } from '../../data/metaProgression';
 import { resolveBadgeIconName } from '../../data/pixelIcons';
-import { ALL_SURVIVOR_SKILL_IDS, DIFFICULTIES, MAP_REGIONS, SURVIVOR_SKILLS } from '../../data/survivorsTactics';
+import { ALL_SURVIVOR_SKILL_IDS, DIFFICULTIES, SURVIVOR_SKILLS } from '../../data/survivorsTactics';
 import type { SpeciesId } from '../../types/pet';
 import { getAccessoryAvailability, getBallAvailability, getPetIVs } from '../../utils/petEngine';
 import { sound } from '../../utils/sound';
-import { PixelIcon, PixelItemImg, PixelPetIcon, PixelPetPortrait, PixelPetSprite } from '../PixelSprite';
+import { PixelIcon, PixelItemImg, PixelPetPortrait, PixelPetSprite } from '../PixelSprite';
 
 const DEX_GEN_TABS: { gen: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9; label: string }[] = [
   { gen: 0, label: '全部' },
@@ -86,11 +86,19 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
           const ownedRoomsCount = ROOM_CATALOG.filter(
             (r) => r.id === 'pokeball_room' || save.unlockedRooms.includes(r.id) || getBallAvailability(save, r.id).total > 0,
           ).length;
-          const itemsOwned = ownedFoodsCount + ownedAccCount + ownedRoomsCount;
-          const itemsTotal = FOOD_CATALOG.length + realAccessories.length + ROOM_CATALOG.length;
+          const collectibleSkins = POKEMON_SKIN_CATALOG.filter((sk) => sk.id !== 'classic');
+          const ownedSkinsCount = collectibleSkins.filter(
+            (sk) => (meta.unlockedSkins ?? []).includes(sk.id) || save.pets.some((p) => p.skin === sk.id),
+          ).length;
+          const itemsOwned = ownedFoodsCount + ownedAccCount + ownedRoomsCount + ownedSkinsCount;
+          const itemsTotal =
+            FOOD_CATALOG.length + realAccessories.length + ROOM_CATALOG.length + collectibleSkins.length;
 
-          const journeyOwned = save.unlockedAchievements.length + meta.clearedBiomes.length;
-          const journeyTotal = ACHIEVEMENTS.length + MAP_REGIONS.length;
+          const earnedBadgesCount = (meta.unlockedBadges ?? []).length;
+          const journeyOwned =
+            save.unlockedAchievements.length + meta.clearedDifficulties.length + earnedBadgesCount;
+          const journeyTotal =
+            ACHIEVEMENTS.length + DIFFICULTIES.length + GYM_BADGE_CATALOG.length;
 
           const totalCollected = pokeOwned + skillsOwned + itemsOwned + journeyOwned;
           const totalPossible = Math.max(1, pokeTotal + skillsTotal + itemsTotal + journeyTotal);
@@ -481,40 +489,50 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                       );
                     })}
                   </div>
+
+                  <div className="dex-section-bar">
+                    <span>精灵外观涂装</span>
+                    <em>
+                      {ownedSkinsCount}/{collectibleSkins.length}
+                    </em>
+                  </div>
+                  <div className="dex-item-grid">
+                    {collectibleSkins.map((sk) => {
+                      const owned =
+                        (meta.unlockedSkins ?? []).includes(sk.id) ||
+                        save.pets.some((p) => p.skin === sk.id);
+                      return (
+                        <div
+                          key={sk.id}
+                          className={`dex-item-card ${owned ? 'is-owned' : 'is-missing'}`}
+                          title={`${sk.name} (${sk.rarityLabel}) · ${sk.desc}`}
+                        >
+                          <div
+                            className={`dex-item-ico ${owned ? '' : 'is-dim'}`}
+                            style={{ filter: owned ? sk.cssFilter : undefined }}
+                          >
+                            <PixelPetSprite
+                              species={sk.showcaseSpecies}
+                              stage={sk.showcaseStage}
+                              size={30}
+                              pose="idle0"
+                              useStatic
+                            />
+                          </div>
+                          <strong>{sk.name}</strong>
+                          <em className={`dex-item-state ${owned ? 'is-owned' : ''}`}>
+                            {owned ? '已收录' : '未获得'}
+                          </em>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
               {/* TAB 5: JOURNEY */}
               {dexTab === 'journey' && (
                 <div className="dex-journey-wrap scroll-y">
-                  <div className="dex-section-bar">
-                    <span>关都区域通关勋章</span>
-                    <em>
-                      {meta.clearedBiomes.length}/{MAP_REGIONS.length}
-                    </em>
-                  </div>
-                  <div className="dex-medal-row">
-                    {MAP_REGIONS.map((reg) => {
-                      const cleared = meta.clearedBiomes.includes(reg.id);
-                      return (
-                        <div
-                          key={reg.id}
-                          className={`dex-medal-card ${cleared ? 'is-cleared' : 'is-unexplored'}`}
-                          style={{ borderTopColor: reg.headerColor }}
-                          title={`${reg.name} · ${reg.bossName}`}
-                        >
-                          <div className={cleared ? '' : 'silhouette-wrap'}>
-                            <PixelPetIcon species={reg.bossSpecies} stage="baby" width={24} />
-                          </div>
-                          <strong>{reg.name}</strong>
-                          <em className={`dex-medal-state ${cleared ? 'is-cleared' : ''}`}>
-                            {cleared ? '已通关' : '未探索'}
-                          </em>
-                        </div>
-                      );
-                    })}
-                  </div>
-
                   <div className="dex-section-bar">
                     <span>难度制霸印记</span>
                     <em>
@@ -533,6 +551,34 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                           <PixelIcon name={cleared ? 'trophy' : 'lock'} size={13} />
                           <strong>{diff.label}</strong>
                           <small>{cleared ? '已通关' : '未征服'}</small>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="dex-section-bar">
+                    <span>联盟道馆徽章</span>
+                    <em>
+                      {earnedBadgesCount}/{GYM_BADGE_CATALOG.length}
+                    </em>
+                  </div>
+                  <div className="dex-medal-row">
+                    {GYM_BADGE_CATALOG.map((badge) => {
+                      const earned = (meta.unlockedBadges ?? []).includes(badge.id);
+                      return (
+                        <div
+                          key={badge.id}
+                          className={`dex-medal-card ${earned ? 'is-cleared' : 'is-unexplored'}`}
+                          style={{ borderTopColor: badge.color }}
+                          title={`${badge.name} · ${badge.perkText}`}
+                        >
+                          <div className={earned ? '' : 'silhouette-wrap'}>
+                            <PixelItemImg src={badge.icon} size={22} />
+                          </div>
+                          <strong>{badge.name}</strong>
+                          <em className={`dex-medal-state ${earned ? 'is-cleared' : ''}`}>
+                            {earned ? '已获得' : '未挑战'}
+                          </em>
                         </div>
                       );
                     })}

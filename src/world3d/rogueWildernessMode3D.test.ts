@@ -6,8 +6,12 @@ import {
   setActiveGeoTerrainOrigin,
 } from '../data/geoTerrain3D';
 import {
+  ALL_SURVIVOR_SKILL_IDS,
+  POKEMON_COMBAT_ROLES,
   SURVIVOR_SKILLS,
   WATER_LEVEL_3D,
+  getDefaultSkillsForElement,
+  getPokemonCombatRole,
   getTerrainHeight3D,
   getUnlockedSkillSlotCount,
   isNearAnyRoadOrRailForFlora3D,
@@ -21,7 +25,15 @@ import {
   sampleRogueGeography3D,
   sampleRogueHeight3D,
 } from './rogueWorldGen3D';
-import { getXpForNextLevel } from '../data/catalog';
+import {
+  ACCESSORY_CATALOG,
+  FOOD_CATALOG,
+  POKEBALL_CATCH_STATS,
+  ROOM_CATALOG,
+  SHELL_THEMES,
+  SPECIES_CATALOG,
+  getXpForNextLevel,
+} from '../data/catalog';
 import { computeBattleStats, generateWildOpponent } from '../data/battleMoves';
 import type { PetRecord } from '../types/pet';
 
@@ -162,5 +174,42 @@ describe('Random Adventure Mode physical geography & combat balance', () => {
     const trainer = generateWildOpponent(15, true);
     expect(wild.maxHp).toBeGreaterThanOrEqual(Math.round(pStats.maxHp * 0.85));
     expect(trainer.maxHp).toBeGreaterThan(pStats.maxHp);
+  });
+
+  it('assigns authentic Pokémon tank roles, expanded 32 moves, and complete item/Poké Ball catalogs', () => {
+    // Pure tank species draw high aggro and have >2x HP scaling
+    const iconicTanks = ['munchlax', 'squirtle', 'onix', 'lapras', 'chansey', 'bulbasaur', 'tinglu'] as const;
+    for (const sp of iconicTanks) {
+      const role = getPokemonCombatRole(sp, SPECIES_CATALOG[sp].element);
+      expect(role).toBe('tank');
+    }
+    expect(POKEMON_COMBAT_ROLES.tank.hpMult).toBeGreaterThanOrEqual(2.0);
+    expect(POKEMON_COMBAT_ROLES.tank.aggroWeight).toBeGreaterThan(2.0);
+    expect(getDefaultSkillsForElement('water', 'tank')).toContain('iron_defense');
+    expect(getDefaultSkillsForElement('fairy', 'tank')).toContain('protect_barrier');
+
+    // Expanded 32 authentic Pokémon moves
+    expect(ALL_SURVIVOR_SKILL_IDS.length).toBeGreaterThanOrEqual(32);
+    for (const sid of ALL_SURVIVOR_SKILL_IDS) {
+      const sk = SURVIVOR_SKILLS[sid];
+      expect(sk.name.length).toBeGreaterThan(0);
+      expect(sk.baseCd).toBeGreaterThan(0);
+      expect(sk.powerMult).toBeGreaterThan(0);
+      expect(sk.sprite.startsWith('/sprites/')).toBe(true);
+    }
+
+    // Expanded foods (24), held items (36 + none = 37), Poké Balls (16), and shells (8)
+    expect(FOOD_CATALOG.length).toBeGreaterThanOrEqual(24);
+    expect(ACCESSORY_CATALOG.length).toBeGreaterThanOrEqual(37);
+    expect(ROOM_CATALOG.length).toBeGreaterThanOrEqual(16);
+    expect(Object.keys(SHELL_THEMES).length).toBeGreaterThanOrEqual(8);
+    for (const rm of ROOM_CATALOG) {
+      expect(POKEBALL_CATCH_STATS[rm.id]).toBeDefined();
+    }
+
+    // Steeper permanent XP curve requires genuine effort
+    expect(getXpForNextLevel(5)).toBeGreaterThan(750);
+    expect(getXpForNextLevel(10)).toBeGreaterThan(1500);
+    expect(getXpForNextLevel(20)).toBeGreaterThan(4500);
   });
 });

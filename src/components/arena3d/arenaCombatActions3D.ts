@@ -1,7 +1,7 @@
 import type { ArenaSharedCtx } from './arenaTypesAndProps';
 import * as THREE from 'three';
 import { POKEBALL_CATCH_STATS, ROOM_CATALOG, SPECIES_CATALOG, getPokemonPhysicalMetrics, getPokemonWorldScale3D } from '../../data/catalog';
-import { SURVIVOR_SKILLS, getTerrainHeight3D, type SurvivorSkillId, type TargetPriority } from '../../data/survivorsTactics';
+import { POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, getTerrainHeight3D, type SurvivorSkillId, type TargetPriority } from '../../data/survivorsTactics';
 import { MAX_PET_SLOTS } from '../../utils/petEngine';
 import { getSkillVfxAtlas } from '../../data/skillVfx3D';
 import { type PetSkinId, type SpeciesId } from '../../types/pet';
@@ -224,12 +224,18 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       ownerId?: string;
       skillId?: SurvivorSkillId;
       fromEnemy?: boolean;
+      splashRadius?: number;
+      slowsEnemy?: boolean;
+      poisonsEnemy?: boolean;
+      lifestealPct?: number;
+      knockback?: number;
     }) => {
       const sim = simRef.current;
       if (!sim) return;
       const sprite = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: opts.frames[0],
+          color: opts.skillId && !opts.fromEnemy && (opts.skillId === 'hydro_pump' || opts.skillId === 'flash_cannon' || opts.skillId === 'sludge_bomb' || opts.skillId === 'giga_drain' || opts.skillId === 'brave_bird' || opts.skillId === 'hyper_beam') ? opts.colorHex : 0xffffff,
           transparent: true,
           opacity: 1,
           depthWrite: false,
@@ -271,6 +277,11 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         fromEnemy: opts.fromEnemy,
         ownerId: opts.ownerId,
         skillId: opts.skillId,
+        splashRadius: opts.splashRadius,
+        slowsEnemy: opts.slowsEnemy,
+        poisonsEnemy: opts.poisonsEnemy,
+        lifestealPct: opts.lifestealPct,
+        knockback: opts.knockback,
         colorHex: opts.colorHex,
         trailTimer: 0.04,
         frames: opts.frames,
@@ -322,7 +333,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         if (en.isTrainer) sim.trainersDefeated += 1;
         if (en.isStreetDuel) {
           sim.coins += 95;
-          sim.xp += 45;
+          sim.xp += 20;
           sound.play('levelup');
           showBanner(`🏆 街头切磋获胜！赢得 ${en.trainerName ?? '对手'} 的赞赏与 +95 金币对战奖金！`, 3400);
         }
@@ -353,7 +364,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           en.x,
           en.z,
           'xp',
-          Math.round((en.isBoss ? 48 : en.isTrainer ? 20 : 5 + Math.floor(sim.elapsed / 35)) * lootMult),
+          Math.round((en.isBoss ? 55 : en.isTrainer ? 18 : 3 + Math.floor(sim.elapsed / 75)) * lootMult),
         );
         if (en.isBoss || en.isTrainer || en.quality !== 'normal' || en.isShiny || Math.random() < 0.36) {
           spawnLoot3D(
@@ -450,6 +461,68 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
     };
 
+    const damageFollower3D = (f: ActiveFollower, rawDmg: number, isProjectile = false, attacker?: Enemy3D) => {
+      const sim = simRef.current;
+      if (!sim || f.fainted || f.invuln > 0) return;
+      const roleMeta = POKEMON_COMBAT_ROLES[f.role];
+      const shieldBonus = (f.shieldTimer ?? 0) > 0 ? 0.28 : 0;
+      const srcPet = f.sourcePetId ? save.pets.find((p: any) => p.id === f.sourcePetId) : undefined;
+      const itemArmorBonus =
+        srcPet?.accessory === 'assault_vest' || srcPet?.accessory === 'eviolite'
+          ? 0.12
+          : srcPet?.accessory === 'metal_coat' || srcPet?.accessory === 'rocky_helmet'
+            ? 0.08
+            : 0;
+      const totalMitigation = Math.min(0.76, roleMeta.armorReduction + shieldBonus + itemArmorBonus + metaBonusesRef.current.dmgReduction * 0.5);
+      const takenDmg = Math.max(1, Math.round(rawDmg * (1 - totalMitigation)));
+      // Rocky Helmet melee thorns reflect!
+      if (!isProjectile && attacker && attacker.hp > 0 && srcPet?.accessory === 'rocky_helmet') {
+        const reflectDmg = Math.max(4, Math.round(rawDmg * 0.45));
+        damageEnemy3D(attacker, reflectDmg, '#adb5bd', f.id);
+      }
+      f.hp = Math.max(0, f.hp - takenDmg);
+      f.invuln = f.role === 'tank' ? 0.56 : 0.44;
+      f.hitFlash = 0.18;
+      if (f.sprite) {
+        (f.sprite.material as THREE.MeshBasicMaterial).color.setHex(f.role === 'tank' ? 0x74c0fc : 0xff9999);
+      }
+      if (f.role === 'tank') {
+        if (isProjectile) {
+          spawnGlowFlash(f.x, f.y, f.z, 0x339af0, 1.9, 0.22);
+        }
+        spawnPixelParticles(f.x, f.y + 0.85, f.z, vfxAtlas.electricSpark, 3, 2.8, 0.54, 2.0, 8.0);
+      }
+      sound.play('impact');
+      if (prefsRef.current.showDamageNumbers) {
+        sim.dmgPops.push({
+          id: sim.nextId++,
+          wx: f.x + (Math.random() - 0.5) * 0.45,
+          wy: f.y + 1.85,
+          wz: f.z,
+          text: f.role === 'tank' ? `🛡️-${takenDmg}` : `-${takenDmg}`,
+          color: f.role === 'tank' ? '#74c0fc' : '#ffa94d',
+          life: 0.52,
+        });
+      }
+      if (f.hp <= 0) {
+        f.fainted = true;
+        f.reviveTimer = 16.0;
+        f.vx = 0;
+        f.vz = 0;
+        f.dashTimer = 0;
+        if (f.sprite) f.sprite.visible = false;
+        if (f.shadow) f.shadow.visible = false;
+        if (f.tauntRing) f.tauntRing.visible = false;
+        if (f.leafMeshes) {
+          for (const bm of f.leafMeshes) bm.visible = false;
+        }
+        spawnSpriteBurst(f.x, f.y + 1.0, f.z, vfxAtlas.explosionBurst, 2.2, 0.3, 0.4);
+        spawnPixelParticles(f.x, f.y + 0.4, f.z, vfxAtlas.koPuff, 8, 4.2, 0.8, 3.0, 7.5);
+        sound.play('ko');
+        showBanner(`💫 ${f.name} 体力耗尽，返回精灵球休整（16秒后重返战场）！`, 2800);
+      }
+    };
+
     const pickTargetForFollower = (f: ActiveFollower, enemies: Enemy3D[], priority: TargetPriority): Enemy3D[] => {
       const alive = enemies.filter((e) => e.hp > 0 && Math.hypot(e.x - f.x, e.z - f.z) < 23);
       if (alive.length === 0) return [];
@@ -489,33 +562,50 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
 
       if (skillId === 'heal_bell') {
         const missingHp = Math.max(0, Math.round(sim.maxHp - sim.hp));
+        const injuredFollowers = sim.followers.filter((fl) => !fl.fainted && fl.hp < fl.maxHp);
+        const faintedFollowers = sim.followers.filter((fl) => fl.fainted);
         const rad = 4.8 + f.level * 0.65;
         const nearbyEnemies = sim.enemies.filter((en) => en.hp > 0 && Math.hypot(en.x - sim.px, en.z - sim.pz) < rad);
-        // Never spam bell icon / green +++ / fake +HP text when already at full HP and no enemy is in range!
-        if (missingHp <= 0 && nearbyEnemies.length === 0) {
+        // Never spam bell icon / green +++ / fake +HP text when everyone is full HP and no enemy is in range!
+        if (missingHp <= 0 && injuredFollowers.length === 0 && faintedFollowers.length === 0 && nearbyEnemies.length === 0) {
           return;
         }
-        const rawHeal = Math.round(sim.maxHp * Math.min(0.07, 0.032 + f.level * 0.006));
+        const rawHeal = Math.round(sim.maxHp * Math.min(0.08, 0.036 + f.level * 0.007));
         const actualHeal = Math.min(missingHp, rawHeal);
         if (actualHeal > 0) {
           sim.hp = Math.min(sim.maxHp, sim.hp + actualHeal);
+        }
+        let squadHealedTotal = 0;
+        const fHealPct = Math.min(0.16, 0.08 + f.level * 0.015);
+        for (const fl of injuredFollowers) {
+          const fAmt = Math.min(fl.maxHp - fl.hp, Math.max(4, Math.round(fl.maxHp * fHealPct)));
+          if (fAmt > 0) {
+            fl.hp = Math.min(fl.maxHp, fl.hp + fAmt);
+            squadHealedTotal += fAmt;
+            spawnPixelParticles(fl.x, fl.y + 0.5, fl.z, vfxAtlas.healPlus, 3, 1.8, 0.55, 3.6, 3.8);
+          }
+        }
+        for (const fl of faintedFollowers) {
+          fl.reviveTimer = Math.max(0.5, fl.reviveTimer - 2.5);
         }
         f.casts += 1;
         f.castAnim = 0.28;
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.healCircleDecal, rad, 0.5);
         spawnGlowFlash(sim.px, sim.py, sim.pz, 0x69db7c, rad * 0.62, 0.38);
-        if (actualHeal > 0) {
+        if (actualHeal > 0 || squadHealedTotal > 0) {
           spawnSpriteBurst(sim.px, sim.py + 2.75, sim.pz, vfxAtlas.healBell, 0.72, 0.42, 0.85);
           spawnPixelParticles(sim.px, sim.py + 0.5, sim.pz, vfxAtlas.healPlus, 5, 2.2, 0.65, 4.4, 3.8);
-          sim.dmgPops.push({
-            id: sim.nextId++,
-            wx: sim.px,
-            wy: sim.py + 2.6,
-            wz: sim.pz,
-            text: `+${actualHeal} HP`,
-            color: '#69db7c',
-            life: 0.72,
-          });
+          if (actualHeal > 0) {
+            sim.dmgPops.push({
+              id: sim.nextId++,
+              wx: sim.px,
+              wy: sim.py + 2.6,
+              wz: sim.pz,
+              text: `+${actualHeal} HP`,
+              color: '#69db7c',
+              life: 0.72,
+            });
+          }
           sound.play('happy');
         }
         for (const en of nearbyEnemies) {
@@ -524,6 +614,96 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           if (!en.isBoss && d > 0.1) {
             en.x += ((en.x - sim.px) / d) * 2.4;
             en.z += ((en.z - sim.pz) / d) * 2.4;
+          }
+        }
+        return;
+      }
+
+      if (skillId === 'iron_defense') {
+        const nearbyEnemies = sim.enemies.filter((en) => en.hp > 0 && Math.hypot(en.x - f.x, en.z - f.z) < 9.5);
+        if (nearbyEnemies.length === 0 && f.hp >= f.maxHp) return;
+        f.casts += 1;
+        f.castAnim = 0.28;
+        f.shieldTimer = Math.max(f.shieldTimer ?? 0, 4.2);
+        f.invuln = Math.max(f.invuln, 0.85);
+        const selfHeal = Math.max(8, Math.round(f.maxHp * 0.12));
+        f.hp = Math.min(f.maxHp, f.hp + selfHeal);
+        spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.waterWaveDecal, 5.2, 0.48);
+        spawnGroundDecalWave(f.x, f.y + 0.08, f.z, vfxAtlas.arcaneRingDecal, 3.8, 0.42);
+        spawnGlowFlash(f.x, f.y, f.z, 0x4dabf7, 3.6, 0.36);
+        spawnPixelParticles(f.x, f.y + 0.7, f.z, vfxAtlas.electricSpark, 8, 4.0, 0.68, 3.2, 8.0);
+        if (prefsRef.current.showDamageNumbers) {
+          sim.dmgPops.push({ id: sim.nextId++, wx: f.x, wy: f.y + 2.3, wz: f.z, text: `🛡️铁壁 +${selfHeal}`, color: '#74c0fc', life: 0.7 });
+        }
+        sound.play('confirm');
+        for (const en of nearbyEnemies) {
+          en.aggroed = true;
+          const d = Math.hypot(en.x - f.x, en.z - f.z);
+          if (d < 4.8) {
+            damageEnemy3D(en, dmg, meta.color, f.id);
+            if (!en.isBoss && d > 0.1) {
+              en.x += ((en.x - f.x) / d) * 2.2;
+              en.z += ((en.z - f.z) / d) * 2.2;
+            }
+          }
+        }
+        return;
+      }
+
+      if (skillId === 'protect_barrier') {
+        const enemyProjsNear = sim.projectiles.filter(
+          (pr) => pr.fromEnemy && (Math.hypot(pr.x - f.x, pr.z - f.z) < 6.4 || Math.hypot(pr.x - sim.px, pr.z - sim.pz) < 6.4),
+        );
+        const nearbyEnemies = sim.enemies.filter((en) => en.hp > 0 && Math.hypot(en.x - sim.px, en.z - sim.pz) < 6.2);
+        const anyHurt = sim.hp < sim.maxHp || sim.followers.some((fl) => !fl.fainted && fl.hp < fl.maxHp);
+        if (enemyProjsNear.length === 0 && nearbyEnemies.length === 0 && !anyHurt) return;
+        f.casts += 1;
+        f.castAnim = 0.28;
+        f.shieldTimer = Math.max(f.shieldTimer ?? 0, 3.5);
+        sim.invuln = Math.max(sim.invuln, 0.85);
+        let clearedShots = 0;
+        for (let pi = sim.projectiles.length - 1; pi >= 0; pi--) {
+          const pr = sim.projectiles[pi];
+          if (
+            pr.fromEnemy &&
+            (Math.hypot(pr.x - f.x, pr.z - f.z) < 6.4 || Math.hypot(pr.x - sim.px, pr.z - sim.pz) < 6.4)
+          ) {
+            spawnPixelParticles(pr.x, pr.y, pr.z, vfxAtlas.starGlint, 3, 2.6, 0.55, 2.2, 6.0);
+            scene.remove(pr.sprite);
+            scene.remove(pr.glow);
+            sim.projectiles.splice(pi, 1);
+            clearedShots += 1;
+          }
+        }
+        const lowestAlly = sim.followers
+          .filter((fl) => !fl.fainted && fl.hp < fl.maxHp)
+          .sort((a, b) => a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp))[0];
+        if (lowestAlly) {
+          lowestAlly.hp = Math.min(lowestAlly.maxHp, lowestAlly.hp + Math.max(6, Math.round(lowestAlly.maxHp * 0.1)));
+          spawnPixelParticles(lowestAlly.x, lowestAlly.y + 0.6, lowestAlly.z, vfxAtlas.healPlus, 4, 2.0, 0.6, 3.6, 4.0);
+        }
+        spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 6.0, 0.52);
+        spawnGlowFlash(sim.px, sim.py, sim.pz, 0x20c997, 4.8, 0.42);
+        if (prefsRef.current.showDamageNumbers) {
+          sim.dmgPops.push({
+            id: sim.nextId++,
+            wx: sim.px,
+            wy: sim.py + 2.5,
+            wz: sim.pz,
+            text: clearedShots > 0 ? `🛡️守住 挡弹×${clearedShots}` : '🛡️守住光墙',
+            color: '#63e6be',
+            life: 0.72,
+          });
+        }
+        sound.play('happy');
+        for (const en of nearbyEnemies) {
+          const d = Math.hypot(en.x - sim.px, en.z - sim.pz);
+          if (d < 4.8) {
+            damageEnemy3D(en, dmg, meta.color, f.id);
+            if (!en.isBoss && d > 0.1) {
+              en.x += ((en.x - sim.px) / d) * 2.8;
+              en.z += ((en.z - sim.pz) / d) * 2.8;
+            }
           }
         }
         return;
@@ -667,37 +847,237 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           skillId,
         });
         if (sim.hp < sim.maxHp) {
-          sim.hp = Math.min(sim.maxHp, sim.hp + Math.max(1, Math.round(sim.maxHp * 0.008)));
+          sim.hp = Math.min(sim.maxHp, sim.hp + Math.max(1, Math.round(sim.maxHp * 0.012)));
+        }
+        const lowestAlly = sim.followers
+          .filter((fl) => !fl.fainted && fl.hp < fl.maxHp)
+          .sort((a, b) => a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp))[0];
+        if (lowestAlly) {
+          lowestAlly.hp = Math.min(lowestAlly.maxHp, lowestAlly.hp + Math.max(3, Math.round(lowestAlly.maxHp * 0.03)));
         }
         spawnGlowFlash(f.x, f.y, f.z, meta.hex, 1.7, 0.26);
         sound.play('happy');
+      } else if (skillId === 'blizzard') {
+        const rad = (6.2 + f.level * 0.85) * (tac.castMode === 'charged' ? 1.25 : 1.0);
+        spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.waterWaveDecal, rad, 0.52);
+        spawnGroundDecalWave(f.x, f.y + 0.08, f.z, vfxAtlas.arcaneRingDecal, rad * 0.78, 0.42);
+        spawnGlowFlash(f.x, f.y, f.z, 0x99e9f2, rad * 0.72, 0.42);
+        spawnPixelParticles(f.x, f.y + 0.4, f.z, vfxAtlas.starGlint, 14, 6.8, 0.82, 4.6, 8.5);
+        for (const en of sim.enemies) {
+          const d = Math.hypot(en.x - f.x, en.z - f.z);
+          if (d < rad && en.hp > 0) {
+            damageEnemy3D(en, dmg, meta.color, f.id);
+            en.slowTimer = Math.max(en.slowTimer ?? 0, 3.2);
+            if (!en.isBoss && d > 0.1) {
+              en.x += ((en.x - f.x) / d) * 1.6;
+              en.z += ((en.z - f.z) / d) * 1.6;
+            }
+          }
+        }
+        sound.play('water');
+      } else if (skillId === 'dazzling_gleam') {
+        const rad = (6.5 + f.level * 0.75) * (tac.castMode === 'charged' ? 1.25 : 1.0);
+        spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.arcaneRingDecal, rad, 0.48);
+        spawnGlowFlash(f.x, f.y, f.z, 0xf06595, rad * 0.75, 0.38);
+        spawnPixelParticles(f.x, f.y + 0.7, f.z, vfxAtlas.starGlint, 14, 7.2, 0.88, 4.2, 6.5);
+        for (const en of sim.enemies) {
+          const d = Math.hypot(en.x - f.x, en.z - f.z);
+          if (d < rad && en.hp > 0) {
+            damageEnemy3D(en, dmg, meta.color, f.id);
+            if (!en.isBoss && d > 0.1) {
+              en.x += ((en.x - f.x) / d) * 2.5;
+              en.z += ((en.z - f.z) / d) * 2.5;
+            }
+          }
+        }
+        for (const fl of sim.followers) {
+          if (!fl.fainted && fl.hp < fl.maxHp && Math.hypot(fl.x - f.x, fl.z - f.z) < 7.5) {
+            fl.hp = Math.min(fl.maxHp, fl.hp + Math.max(3, Math.round(fl.maxHp * 0.045)));
+          }
+        }
+        sound.play('happy');
+      } else if (skillId === 'bug_buzz') {
+        const rad = (5.8 + f.level * 0.8) * (tac.castMode === 'charged' ? 1.25 : 1.0);
+        spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.healCircleDecal, rad, 0.46);
+        spawnGroundDecalWave(f.x, f.y + 0.08, f.z, vfxAtlas.waterWaveDecal, rad * 0.68, 0.34);
+        spawnGlowFlash(f.x, f.y, f.z, 0x94d82d, rad * 0.65, 0.36);
+        spawnPixelParticles(f.x, f.y + 0.5, f.z, vfxAtlas.electricSpark, 10, 6.4, 0.72, 3.6, 8.0);
+        for (const en of sim.enemies) {
+          const d = Math.hypot(en.x - f.x, en.z - f.z);
+          if (d < rad && en.hp > 0) {
+            damageEnemy3D(en, dmg, meta.color, f.id);
+            en.slowTimer = Math.max(en.slowTimer ?? 0, 1.6);
+            if (!en.isBoss && d > 0.1) {
+              en.x += ((en.x - f.x) / d) * 2.2;
+              en.z += ((en.z - f.z) / d) * 2.2;
+            }
+          }
+        }
+        sound.play('thunder');
+      } else if (skillId === 'draco_meteor') {
+        const count = Math.min(targets.length, 2 + Math.min(3, Math.floor((f.level + 1) / 2)));
+        for (let i = 0; i < count; i++) {
+          const t = targets[i];
+          spawnSpriteBurst(t.x, t.y + 1.5, t.z, vfxAtlas.explosionBurst, 3.4, 0.38, 0.45);
+          spawnGroundDecalWave(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 3.8, 0.46);
+          spawnGlowFlash(t.x, t.y, t.z, 0x748ffc, 3.8, 0.38);
+          spawnPixelParticles(t.x, t.y + 1.2, t.z, vfxAtlas.emberPuff, 10, 6.2, 0.9, 5.2, 11.5);
+          for (const en of sim.enemies) {
+            if (en.hp > 0 && Math.hypot(en.x - t.x, en.z - t.z) < 3.6) {
+              damageEnemy3D(en, en === t ? dmg : Math.round(dmg * 0.68), meta.color, f.id);
+            }
+          }
+        }
+        if (prefsRef.current.screenShake) shakeRef.current = Math.max(shakeRef.current, 0.22);
+        sound.play('fireball');
+      } else if (skillId === 'stone_edge') {
+        const count = Math.min(targets.length, 2 + Math.floor(f.level / 2));
+        for (let i = 0; i < count; i++) {
+          const t = targets[i];
+          const isCrit = Math.random() < 0.45;
+          const hitDmg = isCrit ? Math.round(dmg * 1.55) : dmg;
+          spawnSpriteBurst(t.x, t.y + 1.0, t.z, vfxAtlas.slashSpark, isCrit ? 2.6 : 2.0, 0.28);
+          spawnGroundDecalWave(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 2.4, 0.32);
+          spawnPixelParticles(t.x, t.y + 0.5, t.z, vfxAtlas.koPuff, 7, 5.0, 0.78, 4.6, 13.0);
+          damageEnemy3D(t, hitDmg, isCrit ? '#ffe066' : meta.color, f.id);
+          if (isCrit && prefsRef.current.showDamageNumbers) {
+            sim.dmgPops.push({ id: sim.nextId++, wx: t.x, wy: t.y + 2.4, wz: t.z, text: '💥要害!', color: '#ffe066', life: 0.55 });
+          }
+          if (!t.isBoss) {
+            const kd = Math.hypot(t.x - f.x, t.z - f.z) || 1;
+            t.x += ((t.x - f.x) / kd) * 2.1;
+            t.z += ((t.z - f.z) / kd) * 2.1;
+          }
+        }
+        sound.play('hit');
+      } else if (skillId === 'volt_tackle') {
+        const count = Math.min(targets.length, 2 + Math.min(4, f.level));
+        for (let i = 0; i < count; i++) {
+          const t = targets[i];
+          spawnLightningBolt3D(t.x, t.y, t.z, 0xffec99);
+          damageEnemy3D(t, dmg, meta.color, f.id);
+        }
+        spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.electricRingDecal, 4.6, 0.38);
+        spawnGlowFlash(f.x, f.y, f.z, 0xfab005, 3.6, 0.32);
+        for (const en of sim.enemies) {
+          const d = Math.hypot(en.x - f.x, en.z - f.z);
+          if (en.hp > 0 && d < 4.6) {
+            damageEnemy3D(en, Math.round(dmg * 0.6), meta.color, f.id);
+          }
+        }
+        sound.play('thunder');
+      } else if (skillId === 'close_combat') {
+        const t = targets[0];
+        const hitDmg = Math.round(dmg * 0.42);
+        for (let h = 0; h < 3; h++) {
+          const ox = (Math.random() - 0.5) * 1.1;
+          const oz = (Math.random() - 0.5) * 1.1;
+          spawnSpriteBurst(t.x + ox, t.y + 0.9 + h * 0.25, t.z + oz, vfxAtlas.slashSpark, 1.9, 0.24);
+          if (t.hp > 0) damageEnemy3D(t, hitDmg, meta.color, f.id);
+        }
+        spawnGroundDecalWave(t.x, t.y, t.z, vfxAtlas.fireBlastDecal, 3.2, 0.34);
+        for (const en of sim.enemies) {
+          const d = Math.hypot(en.x - t.x, en.z - t.z);
+          if (en !== t && en.hp > 0 && d < 3.2) {
+            damageEnemy3D(en, Math.round(dmg * 0.55), meta.color, f.id);
+            if (!en.isBoss && d > 0.1) {
+              en.x += ((en.x - f.x) / d) * 2.5;
+              en.z += ((en.z - f.z) / d) * 2.5;
+            }
+          }
+        }
+        if (!t.isBoss) {
+          const kd = Math.hypot(t.x - f.x, t.z - f.z) || 1;
+          t.x += ((t.x - f.x) / kd) * 3.0;
+          t.z += ((t.z - f.z) / kd) * 3.0;
+        }
+        sound.play('hit');
+      } else if (skillId === 'flamethrower') {
+        const t = targets[0];
+        const baseAng = Math.atan2(t.z - f.z, t.x - f.x);
+        const jets = 4 + Math.min(3, Math.floor(f.level / 2));
+        for (let i = 0; i < jets; i++) {
+          const offset = (i - (jets - 1) / 2) * 0.16;
+          const a = baseAng + offset;
+          spawnSkillProjectile3D({
+            x: f.x,
+            y: f.y + 1.0,
+            z: f.z,
+            vx: Math.cos(a) * 15.8,
+            vz: Math.sin(a) * 15.8,
+            dmg: Math.round(dmg * 0.72),
+            radius: 0.72,
+            pierce: 2,
+            life: 0.95,
+            colorHex: meta.hex,
+            scale: 1.65,
+            frames: vfxAtlas.fireball,
+            ownerId: f.id,
+            skillId,
+            splashRadius: 1.4,
+          });
+        }
+        spawnGlowFlash(f.x, f.y, f.z, 0xff6b2b, 2.0, 0.25);
+        spawnPixelParticles(f.x, f.y + 0.8, f.z, vfxAtlas.emberPuff, 6, 4.4, 0.72, 2.4, 7.0);
+        sound.play('fireball');
       } else {
         const count =
-          skillId === 'swift_volley'
+          skillId === 'swift_volley' || skillId === 'giga_drain'
             ? Math.min(targets.length, 2 + Math.floor(f.level / 2))
-            : Math.min(targets.length, 1 + Math.floor((f.level + 1) / 2));
+            : skillId === 'hyper_beam' || skillId === 'hydro_pump' || skillId === 'flash_cannon'
+              ? Math.min(targets.length, 1 + Math.floor(f.level / 4))
+              : Math.min(targets.length, 1 + Math.floor((f.level + 1) / 2));
         const speed =
-          skillId === 'swift_volley' || skillId === 'solar_beam'
-            ? 21.0
-            : skillId === 'ice_beam' || skillId === 'aura_sphere'
-              ? 18.0
-              : skillId === 'dragon_pulse'
-                ? 14.2
-                : 16.2;
+          skillId === 'flash_cannon' || skillId === 'brave_bird'
+            ? 24.0
+            : skillId === 'hyper_beam' || skillId === 'hydro_pump'
+              ? 22.5
+              : skillId === 'swift_volley' || skillId === 'solar_beam'
+                ? 21.0
+                : skillId === 'ice_beam' || skillId === 'aura_sphere'
+                  ? 18.0
+                  : skillId === 'sludge_bomb' || skillId === 'giga_drain'
+                    ? 14.5
+                    : skillId === 'dragon_pulse'
+                      ? 14.2
+                      : 16.2;
         const sc =
-          (skillId === 'dragon_pulse' || skillId === 'solar_beam'
-            ? 2.45
-            : skillId === 'aura_sphere' || skillId === 'ice_beam'
-              ? 1.95
-              : skillId === 'fireball'
-                ? 1.7
-                : 1.35) * (tac.castMode === 'charged' ? 1.28 : 1.0);
+          (skillId === 'hyper_beam'
+            ? 2.85
+            : skillId === 'dragon_pulse' || skillId === 'solar_beam' || skillId === 'hydro_pump'
+              ? 2.4
+              : skillId === 'flash_cannon' || skillId === 'brave_bird' || skillId === 'aura_sphere' || skillId === 'ice_beam'
+                ? 2.0
+                : skillId === 'fireball' || skillId === 'sludge_bomb'
+                  ? 1.72
+                  : 1.42) * (tac.castMode === 'charged' ? 1.28 : 1.0);
         const frames =
-          skillId === 'dragon_pulse' || skillId === 'solar_beam' || skillId === 'ice_beam'
+          skillId === 'dragon_pulse' ||
+          skillId === 'solar_beam' ||
+          skillId === 'ice_beam' ||
+          skillId === 'hydro_pump' ||
+          skillId === 'flash_cannon' ||
+          skillId === 'hyper_beam'
             ? vfxAtlas.dragonPulse
             : skillId === 'fireball'
               ? vfxAtlas.fireball
-              : vfxAtlas.swiftStar;
+              : skillId === 'sludge_bomb'
+                ? vfxAtlas.shadowStar
+                : skillId === 'giga_drain'
+                  ? vfxAtlas.razorLeaf
+                  : vfxAtlas.swiftStar;
+        const pierceCount =
+          skillId === 'hyper_beam'
+            ? 8
+            : skillId === 'flash_cannon'
+              ? 7
+              : skillId === 'hydro_pump'
+                ? 6
+                : skillId === 'dragon_pulse' || skillId === 'solar_beam' || skillId === 'ice_beam' || skillId === 'brave_bird'
+                  ? 5
+                  : f.level >= 3
+                    ? 2
+                    : 1;
         for (let i = 0; i < count; i++) {
           const t = targets[i];
           const dx = t.x - f.x;
@@ -713,22 +1093,43 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             vz: (dz / d3) * speed,
             dmg,
             radius: sc * 0.42,
-            pierce:
-              skillId === 'dragon_pulse' || skillId === 'solar_beam' || skillId === 'ice_beam'
-                ? 5
-                : f.level >= 3
-                  ? 2
-                  : 1,
+            pierce: pierceCount,
             life: 1.45,
             colorHex: meta.hex,
             scale: sc,
             frames,
             ownerId: f.id,
             skillId,
+            slowsEnemy: skillId === 'ice_beam' || skillId === 'sludge_bomb',
+            poisonsEnemy: skillId === 'sludge_bomb',
+            lifestealPct: skillId === 'giga_drain' ? 0.28 : undefined,
+            splashRadius:
+              skillId === 'sludge_bomb'
+                ? 2.8
+                : skillId === 'brave_bird'
+                  ? 2.6
+                  : skillId === 'hyper_beam'
+                    ? 2.2
+                    : undefined,
+            knockback:
+              skillId === 'hyper_beam'
+                ? 3.0
+                : skillId === 'hydro_pump'
+                  ? 2.8
+                  : skillId === 'brave_bird'
+                    ? 2.4
+                    : skillId === 'flash_cannon'
+                      ? 1.6
+                      : undefined,
           });
         }
-        spawnGlowFlash(f.x, f.y, f.z, meta.hex, 1.4, 0.2);
-        sound.play(skillId === 'ice_beam' ? 'water' : 'fireball');
+        if (skillId === 'hydro_pump') {
+          spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.waterWaveDecal, 3.2, 0.32);
+        } else if (skillId === 'hyper_beam' && prefsRef.current.screenShake) {
+          shakeRef.current = Math.max(shakeRef.current, 0.2);
+        }
+        spawnGlowFlash(f.x, f.y, f.z, meta.hex, 1.6, 0.22);
+        sound.play(skillId === 'ice_beam' || skillId === 'hydro_pump' ? 'water' : skillId === 'giga_drain' ? 'happy' : 'fireball');
       }
     };
 
@@ -869,7 +1270,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         isStreetDuel,
         trainerSprite: opts?.trainerSprite,
         trainerName: opts?.trainerName,
-        shootCd: 1.8,
+        shootCd: isBoss || isTrainer ? 1.8 : 1.7 + Math.random() * 2.4,
         hitFlash: 0,
         dmg: finalDmg,
         hopPhase: Math.random() * 6,
@@ -930,13 +1331,28 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       let situationalBallBonus = 0;
       if (selectedBallMeta.id === 'diveball_room' && (target.isAquatic || spMeta.element === 'water')) {
         situationalBallBonus = 0.14;
+      } else if (selectedBallMeta.id === 'netball_room' && (target.isAquatic || spMeta.element === 'water' || spMeta.element === 'grass')) {
+        situationalBallBonus = 0.14;
       } else if (
         selectedBallMeta.id === 'duskball_room' &&
         (solarInfoRef.current.phase === 'night' || solarInfoRef.current.phase === 'dusk')
       ) {
         situationalBallBonus = 0.12;
+      } else if (
+        selectedBallMeta.id === 'moonball_room' &&
+        (solarInfoRef.current.phase === 'night' || spMeta.element === 'fairy' || spMeta.element === 'ghost' || spMeta.element === 'psychic')
+      ) {
+        situationalBallBonus = 0.15;
       } else if (selectedBallMeta.id === 'nestball_room' && target.stage === 'baby') {
         situationalBallBonus = 0.1;
+      } else if (selectedBallMeta.id === 'premierball_room' && target.isShiny) {
+        situationalBallBonus = 0.14;
+      } else if (selectedBallMeta.id === 'repeatball_room' && save.discoveredSpecies.includes(target.species)) {
+        situationalBallBonus = 0.18;
+      } else if (selectedBallMeta.id === 'quickball_room' && hpFrac >= 0.72) {
+        situationalBallBonus = 0.18;
+      } else if (selectedBallMeta.id === 'timerball_room') {
+        situationalBallBonus = Math.min(0.18, sim.elapsed / 320);
       }
       const catchChance = Math.min(
         0.99,
@@ -1108,6 +1524,24 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         sim.actionCds.heal = 14;
         const healAmt = Math.round(sim.maxHp * 0.35);
         sim.hp = Math.min(sim.maxHp, sim.hp + healAmt);
+        for (const fl of sim.followers) {
+          if (fl.fainted) {
+            fl.reviveTimer = Math.max(0, fl.reviveTimer - 8.0);
+            if (fl.reviveTimer <= 0) {
+              fl.fainted = false;
+              fl.hp = Math.round(fl.maxHp * 0.55);
+              fl.x = sim.px + (Math.random() - 0.5) * 2.2;
+              fl.z = sim.pz + (Math.random() - 0.5) * 2.2;
+              fl.y = sim.py;
+              if (fl.sprite) fl.sprite.visible = true;
+              if (fl.shadow) fl.shadow.visible = true;
+              if (fl.tauntRing) fl.tauntRing.visible = true;
+            }
+          } else {
+            fl.hp = Math.min(fl.maxHp, fl.hp + Math.round(fl.maxHp * 0.48));
+            spawnPixelParticles(fl.x, fl.y + 0.5, fl.z, vfxAtlas.healPlus, 4, 2.2, 0.62, 4.2, 4.0);
+          }
+        }
         sound.play('heal_jingle');
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.healCircleDecal, 5.2, 0.55);
         spawnGlowFlash(sim.px, sim.py, sim.pz, 0x51cf66, 4.2, 0.42);
@@ -1121,7 +1555,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           color: '#69db7c',
           life: 0.78,
         });
-        showBanner(`使用好伤药！全队恢复 +${healAmt} HP（剩余 ${sim.healCharges} 瓶）`, 2000);
+        showBanner(`使用好伤药！主角 +${healAmt} HP，全队宝可梦同步恢复（剩余 ${sim.healCharges} 瓶）`, 2200);
         return;
       }
 
@@ -1151,6 +1585,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 6.8, 0.56);
         spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.starGlint, 16, 6.4, 0.9, 5.2, 8.0);
         for (const f of sim.followers) {
+          if (f.fainted) continue;
           f.cds = f.cds.map(() => 0);
           fireSkill(f, f.skills[0], true);
           if (f.sprite) {
@@ -1162,5 +1597,5 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
     };
 
-  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnSkillProjectile3D, damageEnemy3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D };
+  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D };
 }

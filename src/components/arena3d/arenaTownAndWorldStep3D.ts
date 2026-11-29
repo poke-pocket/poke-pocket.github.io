@@ -943,11 +943,11 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           const wSummary = wInfo ? `${wInfo.label}（${Math.round(wInfo.tempC)}°C）` : '晴朗微风';
           if (!onCooldown) {
             setCd(60);
-            sim.xp += 35;
+            sim.xp += 8;
             sim.coins += 25;
             sound.play('levelup');
             spawnPixelParticles(sim.px, sim.py + 1.2, sim.pz, vfxAtlas.starGlint, 10, 3.0, 0.7, 4.4, 5.5);
-            showBanner(`🔬 「${shortSpeaker}」完成生态与队伍鉴定：+35 EXP、+25 金币！`, 2800);
+            showBanner(`🔬 「${shortSpeaker}」完成生态与队伍鉴定：+8 EXP、+25 金币！`, 2800);
           } else {
             sound.play('cursor');
           }
@@ -1010,10 +1010,10 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
             msg = '请签收联盟神秘快递！内含高浓缩应急伤药 ×2，野外探险更有底气啦！';
             showBanner('📦 签收联盟神秘快递：获得 伤药 ×2！', 2600);
           } else {
-            sim.xp += 55;
-            sim.boostTimer = Math.max(sim.boostTimer, 22);
-            msg = '请签收联盟神秘快递！打开是闪亮特训星沙（+55 EXP）与 22 秒斗志加成！';
-            showBanner('📦 签收联盟神秘快递：获得 +55 EXP 与 22 秒斗志！', 2600);
+            sim.xp += 12;
+            sim.boostTimer = Math.max(sim.boostTimer, 14);
+            msg = '请签收联盟神秘快递！打开是闪亮特训星沙（+12 EXP）与 14 秒斗志加成！';
+            showBanner('📦 签收联盟神秘快递：获得 +12 EXP 与 14 秒斗志！', 2600);
           }
           sound.play('coin');
           spawnPixelParticles(sim.px, sim.py + 1.2, sim.pz, vfxAtlas.starGlint, 14, 3.4, 0.8, 4.8, 6.0);
@@ -1149,10 +1149,10 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
             setCd(120);
             const bonus = 25 + Math.min(60, visitedCount * 8);
             sim.coins += bonus;
-            sim.xp += 30;
+            sim.xp += 8;
             sound.play('levelup');
             spawnPixelParticles(sim.px, sim.py + 1.2, sim.pz, vfxAtlas.starGlint, 14, 3.4, 0.8, 4.8, 6.0);
-            showBanner(`🌐 联机沙龙打卡成功（已访 ${visitedCount} 城）：+${bonus}G、+30 EXP！`, 2800);
+            showBanner(`🌐 联机沙龙打卡成功（已访 ${visitedCount} 城）：+${bonus}G、+8 EXP！`, 2800);
             pushWorldSpeechBubble(bubblesList, {
               speakerId: tp.id,
               speakerName: shortSpeaker,
@@ -1237,7 +1237,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
         const healAmt = Math.min(Math.round(sim.maxHp - sim.hp), Math.round(sim.maxHp * 0.14));
         if (healAmt > 0) sim.hp = Math.min(sim.maxHp, sim.hp + healAmt);
         sim.coins += 22;
-        sim.xp += 20;
+        sim.xp += 4;
         sound.play('confirm');
         spawnPixelParticles(target.x, target.y + 0.4, target.z, vfxAtlas.starGlint, 8, 2.4, 0.55, 4.2, 5.0);
         sim.dmgPops.push({
@@ -1245,7 +1245,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           wx: target.x,
           wy: target.y + 1.4,
           wz: target.z,
-          text: healAmt > 0 ? `+22G +${healAmt}HP` : '+22G +20EXP',
+          text: healAmt > 0 ? `+22G +${healAmt}HP` : '+22G +4EXP',
           color: '#ffe066',
           life: 0.85,
         });
@@ -1258,7 +1258,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
         if (target.extraMesh) target.extraMesh.visible = false;
         sim.healCharges = Math.min(9, sim.healCharges + 1);
         sim.coins += 26;
-        sim.xp += 28;
+        sim.xp += 6;
         sound.play('happy');
         spawnPixelParticles(target.x, target.y + 2.1, target.z, vfxAtlas.starGlint, 10, 3.0, 0.72, 4.5, 6.2);
         sim.dmgPops.push({
@@ -1278,7 +1278,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
         target.mesh.visible = false;
         sim.healCharges = Math.min(9, sim.healCharges + 1);
         sim.coins += 45;
-        sim.xp += 35;
+        sim.xp += 10;
         onUpdateMeta?.((prev) => ({ ...prev, stardust: prev.stardust + 8 }));
         sound.play('levelup');
         spawnPixelParticles(target.x, target.y + 0.85, target.z, vfxAtlas.starGlint, 14, 3.4, 0.72, 5.2, 6.4);
@@ -1315,7 +1315,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           target.cooldown = 65;
           target.mesh.visible = false;
           sim.coins += 55;
-          sim.xp += 42;
+          sim.xp += 12;
           onUpdateMeta?.((prev) => ({ ...prev, stardust: prev.stardust + 10 }));
           sound.play('levelup');
           spawnPixelParticles(target.x, target.y + 0.7, target.z, vfxAtlas.starGlint, 14, 3.8, 0.75, 5.8, 7.0);

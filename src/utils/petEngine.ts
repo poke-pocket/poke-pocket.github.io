@@ -160,12 +160,12 @@ export function recordBattleOutcome(
       (payload.isTrainer ? 42 : 24) +
       payload.enemyLevel * (payload.isTrainer ? 3 : 2) +
       (payload.bonusCoinsFromMoves ?? 0);
-    const rawXp = (payload.isTrainer ? 130 : 95) + payload.enemyLevel * 12;
+    const rawXp = (payload.isTrainer ? 75 : 48) + payload.enemyLevel * 6;
     coinGain = Math.round(rawCoins * itemCoinMult);
     xpGain = Math.round(rawXp * itemXpMult);
   } else if (payload.result === 'lose') {
     coinGain = 8;
-    xpGain = 35;
+    xpGain = 15;
   }
 
   let pets = save.pets.map((p) => {
@@ -269,7 +269,7 @@ export function recordSurvivorsOutcome(
     (payload.coinsCollected + payload.kills * 2 + (payload.cleared ? 60 : 12)) * itemCoinMult,
   );
   const xpGain = Math.round(
-    (30 + Math.round(payload.kills * 2.4) + Math.round(payload.survivedSec * 1.1) + (payload.cleared ? 110 : 0)) *
+    (15 + Math.round(payload.kills * 1.15) + Math.round(payload.survivedSec * 0.5) + (payload.cleared ? 85 : 0)) *
       itemXpMult,
   );
   const nextHealth = Math.max(25, Math.min(100, Math.round(payload.remainingHpPct)));
@@ -555,11 +555,18 @@ export function createPet(
 function createInitialBallStock(): Record<RoomThemeId, number> {
   return {
     pokeball_room: 99,
+    premierball_room: 0,
     healball_room: 0,
     greatball_room: 0,
+    netball_room: 0,
     nestball_room: 0,
     diveball_room: 0,
+    repeatball_room: 0,
+    timerball_room: 0,
+    quickball_room: 0,
     ultraball_room: 0,
+    moonball_room: 0,
+    friendball_room: 0,
     duskball_room: 0,
     luxuryball_room: 0,
     masterball_room: 0,
@@ -593,6 +600,18 @@ function createInitialAccessoryStock(): Record<AccessoryId, number> {
     exp_share: 0,
     amulet_coin: 0,
     lucky_egg: 0,
+    assault_vest: 0,
+    eviolite: 0,
+    choice_band: 0,
+    choice_specs: 0,
+    rocky_helmet: 0,
+    expert_belt: 0,
+    weakness_policy: 0,
+    dragon_fang: 0,
+    spell_tag: 0,
+    twisted_spoon: 0,
+    never_melt_ice: 0,
+    metal_coat: 0,
   };
 }
 
@@ -611,13 +630,25 @@ export function createInitialSave(now = Date.now()): GameSave {
       pecha_berry: 2,
       cheri_berry: 1,
       chesto_berry: 1,
+      rawst_berry: 1,
+      aspear_berry: 1,
+      razz_berry: 1,
+      leppa_berry: 1,
       sitrus_berry: 2,
+      pinap_berry: 0,
+      fresh_water: 2,
+      soda_pop: 1,
       moomoo_milk: 2,
+      lemonade: 0,
       lum_berry: 1,
       pokepuff: 1,
+      old_gateau: 0,
       casteliacone: 0,
       curry: 0,
+      lumiose_galette: 0,
+      big_malasada: 0,
       rage_candy: 0,
+      max_honey: 0,
       rare_candy: 1,
     },
     unlockedAccessories: ['none'],
@@ -740,6 +771,10 @@ export function normalizeGameSave(rawInput: unknown, now = Date.now()): GameSave
       pokeball_red: 1,
       crystal_blue: 1,
       gengar_purple: 1,
+      charizard_flame: 1,
+      bulbasaur_mint: 1,
+      mew_sakura: 1,
+      rayquaza_emerald: 1,
     }
       ? (rawShell as ShellThemeId)
       : base.shellTheme);
@@ -751,13 +786,25 @@ export function normalizeGameSave(rawInput: unknown, now = Date.now()): GameSave
     pecha_berry: rawInv.pecha_berry ?? base.inventory.pecha_berry,
     cheri_berry: rawInv.cheri_berry ?? base.inventory.cheri_berry,
     chesto_berry: rawInv.chesto_berry ?? base.inventory.chesto_berry,
+    rawst_berry: rawInv.rawst_berry ?? base.inventory.rawst_berry,
+    aspear_berry: rawInv.aspear_berry ?? base.inventory.aspear_berry,
+    razz_berry: rawInv.razz_berry ?? base.inventory.razz_berry,
+    leppa_berry: rawInv.leppa_berry ?? base.inventory.leppa_berry,
     sitrus_berry: rawInv.sitrus_berry ?? rawInv.fish ?? base.inventory.sitrus_berry,
+    pinap_berry: rawInv.pinap_berry ?? base.inventory.pinap_berry,
+    fresh_water: rawInv.fresh_water ?? base.inventory.fresh_water,
+    soda_pop: rawInv.soda_pop ?? base.inventory.soda_pop,
     moomoo_milk: rawInv.moomoo_milk ?? rawInv.energy_jelly ?? base.inventory.moomoo_milk,
+    lemonade: rawInv.lemonade ?? base.inventory.lemonade,
     lum_berry: rawInv.lum_berry ?? base.inventory.lum_berry,
     pokepuff: rawInv.pokepuff ?? rawInv.cake ?? base.inventory.pokepuff,
+    old_gateau: rawInv.old_gateau ?? base.inventory.old_gateau,
     casteliacone: rawInv.casteliacone ?? base.inventory.casteliacone,
     curry: rawInv.curry ?? rawInv.bento ?? base.inventory.curry,
+    lumiose_galette: rawInv.lumiose_galette ?? base.inventory.lumiose_galette,
+    big_malasada: rawInv.big_malasada ?? base.inventory.big_malasada,
     rage_candy: rawInv.rage_candy ?? base.inventory.rage_candy,
+    max_honey: rawInv.max_honey ?? base.inventory.max_honey,
     rare_candy: rawInv.rare_candy ?? base.inventory.rare_candy,
   };
 
@@ -1269,7 +1316,7 @@ export interface GachaTenOutcome extends ActionOutcome {
 export function getReleaseReward(pet: PetRecord): { coins: number; xp: number } {
   const rarity = SPECIES_CATALOG[pet.species].rarity;
   const baseCoins = rarity === 'SSR' ? 110 : rarity === 'SR' ? 65 : 35;
-  const baseXp = rarity === 'SSR' ? 220 : rarity === 'SR' ? 140 : 80;
+  const baseXp = rarity === 'SSR' ? 90 : rarity === 'SR' ? 55 : 30;
   const ivRank = getIvRank(getPetIVs(pet));
   const rankMult = ivRank === 'SS' ? 1.4 : ivRank === 'S' ? 1.2 : 1;
   const lvBonus = Math.max(0, pet.level - 5) * 6;
@@ -1445,7 +1492,7 @@ export function pullGachaBox(
     return { ok: false, save, message: '无法接收宝可梦' };
   }
   const refundCoins = Math.round(box.price * 0.4);
-  const dupXp = 180;
+  const dupXp = 60;
   const diary = addDiary(
     paidSave,
     targetPet,
@@ -1547,7 +1594,7 @@ export function pullGachaTen(
   }
 
   const dupUnitRefund = Math.round((box.tenPrice / 10) * 0.35);
-  const totalBonusXp = dupCount * 180;
+  const totalBonusXp = dupCount * 60;
   const totalRefundCoins = dupCount * dupUnitRefund;
 
   const anchorPet = latestNewPet ?? getActivePet({ ...save, pets });
@@ -1649,7 +1696,7 @@ export function feedPet(
   const happinessGain = Math.round((food.happiness + (isFavorite ? 10 : 0)) * gourmetMult);
   const xpGain = food.levelUp
     ? Math.max(1, getXpForNextLevel(pet.level) - pet.xp)
-    : food.xp + (isFavorite ? 15 : 0);
+    : food.xp + (isFavorite ? 5 : 0);
   const coinGain = isFavorite ? 8 : 3;
   const shouldPoop = (pet.totalFeeds + 1) % 3 === 0 && pet.poopCount < 3;
 
@@ -1736,7 +1783,7 @@ export function patPet(
   const talent = getPetTalent(pet);
   const patHappy = talent === 'sweetheart' ? 12 : 8;
   const patBond = talent === 'sweetheart' ? 28 : 20;
-  const patXp = talent === 'sweetheart' ? 20 : 15;
+  const patXp = talent === 'sweetheart' ? 6 : 4;
   let bondLeveledUpTo: number | null = null;
   const pets = save.pets.map((p) => {
     if (p.id !== petId) return p;
@@ -1807,7 +1854,7 @@ export function bathPet(
   const progressed = grantXpAndCoins(
     { ...save, pets, diary },
     petId,
-    45,
+    10,
     coinGain,
     now,
   );
@@ -1815,7 +1862,7 @@ export function bathPet(
     ok: true,
     ...progressed,
     coinsEarned: coinGain,
-    xpEarned: 45,
+    xpEarned: 10,
     message: `${pet.name} 像闪光宝可梦一样干净发亮！`,
   };
 }
@@ -1850,7 +1897,7 @@ export function cleanPoop(
   const progressed = grantXpAndCoins(
     { ...save, pets },
     petId,
-    cleared * 30,
+    cleared * 6,
     coinGain,
     now,
   );
@@ -1858,7 +1905,7 @@ export function cleanPoop(
     ok: true,
     ...progressed,
     coinsEarned: coinGain,
-    xpEarned: cleared * 30,
+    xpEarned: cleared * 6,
     message: `打扫干净了场地，获得 +${coinGain} 金币！`,
   };
 }
@@ -1915,12 +1962,12 @@ export function healPet(
       : p,
   );
   const diary = addDiary(save, pet, 'pill', '使用伤药治疗，HP 完全恢复！', now);
-  const progressed = grantXpAndCoins({ ...save, pets, diary }, petId, 40, 8, now);
+  const progressed = grantXpAndCoins({ ...save, pets, diary }, petId, 6, 8, now);
   return {
     ok: true,
     ...progressed,
     coinsEarned: 8,
-    xpEarned: 40,
+    xpEarned: 6,
     message: `叮咚叮咚～${pet.name} 已恢复全部健康！`,
   };
 }
@@ -2001,7 +2048,7 @@ export function recordMiniGameResult(
   if (!pet) return { ok: false, save, message: '未找到宝可梦' };
 
   const coinGain = Math.max(18, Math.min(95, score * 3 + (won ? 25 : 8)));
-  const xpGain = Math.max(90, Math.min(340, 80 + score * 12 + (won ? 60 : 0)));
+  const xpGain = Math.max(35, Math.min(130, 30 + score * 5 + (won ? 25 : 0)));
   const moodGain = won ? 22 : 12;
 
   const pets = save.pets.map((p) =>

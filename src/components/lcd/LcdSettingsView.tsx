@@ -740,6 +740,10 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                           ['pokeball_red', '精灵红'],
                           ['crystal_blue', '水晶蓝'],
                           ['gengar_purple', '耿鬼紫'],
+                          ['charizard_flame', '喷火橙'],
+                          ['bulbasaur_mint', '妙蛙绿'],
+                          ['mew_sakura', '梦幻粉'],
+                          ['rayquaza_emerald', '碧玉黑'],
                         ] as [ShellThemeId, string][]
                       ).map(([id, shortLabel]) => {
                         const th = SHELL_THEMES[id];

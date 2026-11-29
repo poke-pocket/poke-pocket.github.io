@@ -2,7 +2,7 @@ import { MONSTER_QUALITY_META } from './arenaTypesAndProps';
 import type { ArenaSharedCtx } from './arenaTypesAndProps';
 import React, { useEffect, useRef } from 'react';
 import { POKEBALL_CATCH_STATS, ROOM_CATALOG } from '../../data/catalog';
-import { SURVIVOR_SKILLS, WORLD_TOWNS_3D } from '../../data/survivorsTactics';
+import { POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WORLD_TOWNS_3D, type PokemonCombatRole } from '../../data/survivorsTactics';
 import { GYM_BADGE_CATALOG, getActiveTrainerTagDef, getShowcaseBadgeIds } from '../../data/metaProgression';
 import type { RoomThemeId } from '../../types/pet';
 import { getBallAvailability } from '../../utils/petEngine';
@@ -681,19 +681,23 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     <div className="surv-party-compact-row">
                       {followersView.map((f, fIdx) => {
                         const vitals = hud.followerVitals[f.id] ?? {
-                          hp: Math.round((95 + f.level * 28) * (hpPct / 100)),
-                          maxHp: 95 + f.level * 28,
+                          hp: Math.round(120 + f.level * 28),
+                          maxHp: 120 + f.level * 28,
                           mp: 100,
                           maxMp: 100,
+                          role: f.role ?? 'dps',
+                          fainted: false,
+                          reviveSec: 0,
                         };
-                        const fHpPct = Math.max(
-                          0,
-                          Math.min(100, Math.round((vitals.hp / Math.max(1, vitals.maxHp)) * 100)),
-                        );
-                        const fMpPct = Math.max(
-                          0,
-                          Math.min(100, Math.round((vitals.mp / Math.max(1, vitals.maxMp)) * 100)),
-                        );
+                        const roleKey = (vitals.role ?? f.role ?? 'dps') as PokemonCombatRole;
+                        const roleInfo = POKEMON_COMBAT_ROLES[roleKey] ?? POKEMON_COMBAT_ROLES.dps;
+                        const isFainted = Boolean(vitals.fainted);
+                        const fHpPct = isFainted
+                          ? 0
+                          : Math.max(0, Math.min(100, Math.round((vitals.hp / Math.max(1, vitals.maxHp)) * 100)));
+                        const fMpPct = isFainted
+                          ? 0
+                          : Math.max(0, Math.min(100, Math.round((vitals.mp / Math.max(1, vitals.maxMp)) * 100)));
                         return (
                           <button
                             key={f.id}
@@ -725,7 +729,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                               setDragOverFollowerIdx(null);
                             }}
                             className={`party-ball-slot ${dragOverFollowerIdx === fIdx ? 'is-drag-over' : ''}`}
-                            title={`${f.name} Lv.${f.level} · HP ${vitals.hp}/${vitals.maxHp}（点击查看详情与技能）`}
+                            style={{ opacity: isFainted ? 0.56 : 1 }}
+                            title={`${f.name} [${roleInfo.label}] Lv.${f.level} · ${isFainted ? `球内休整中 (${vitals.reviveSec}s)` : `HP ${vitals.hp}/${vitals.maxHp}`}（点击查看详情与技能）`}
                             onClick={() => {
                               if (f.sourcePetId) {
                                 onOpenPokemonManager('party_detail', true, f.sourcePetId);
@@ -734,8 +739,11 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                               }
                             }}
                           >
-                            <span className="party-ball-avatar-wrap">
-                              <span className="party-ball-well">
+                            <span className="party-ball-avatar-wrap" style={{ position: 'relative' }}>
+                              <span
+                                className="party-ball-well"
+                                style={{ filter: isFainted ? 'grayscale(0.95)' : undefined }}
+                              >
                                 <TrimmedSpriteImg
                                   src={f.staticSprite ?? f.sprite}
                                   alt={f.name}
@@ -749,6 +757,25 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                 size={46}
                                 className="party-ball-ring-svg"
                               />
+                              <span
+                                style={{
+                                  position: 'absolute',
+                                  right: -2,
+                                  top: -2,
+                                  fontSize: 9,
+                                  lineHeight: '13px',
+                                  padding: '0 3px',
+                                  borderRadius: 3,
+                                  fontWeight: 800,
+                                  background: isFainted ? '#495057' : roleInfo.color,
+                                  color: '#ffffff',
+                                  border: '1px solid #141522',
+                                  zIndex: 4,
+                                  pointerEvents: 'none',
+                                }}
+                              >
+                                {isFainted ? `${vitals.reviveSec}s` : roleInfo.shortTag}
+                              </span>
                             </span>
                             <span className="party-ball-bars">
                               <span className="party-ball-bar-track is-hp">
@@ -802,21 +829,25 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                       <div className="surv-party-cards-wrap">
                         {followersView.map((f, fIdx) => {
                           const vitals = hud.followerVitals[f.id] ?? {
-                            hp: Math.round((95 + f.level * 28) * (hpPct / 100)),
-                            maxHp: 95 + f.level * 28,
+                            hp: Math.round(120 + f.level * 28),
+                            maxHp: 120 + f.level * 28,
                             mp: 100,
                             maxMp: 100,
+                            role: f.role ?? 'dps',
+                            fainted: false,
+                            reviveSec: 0,
                           };
-                          const fHpPct = Math.max(
-                            0,
-                            Math.min(100, Math.round((vitals.hp / Math.max(1, vitals.maxHp)) * 100)),
-                          );
-                          const fMpPct = Math.max(
-                            0,
-                            Math.min(100, Math.round((vitals.mp / Math.max(1, vitals.maxMp)) * 100)),
-                          );
+                          const roleKey = (vitals.role ?? f.role ?? 'dps') as PokemonCombatRole;
+                        const roleInfo = POKEMON_COMBAT_ROLES[roleKey] ?? POKEMON_COMBAT_ROLES.dps;
+                          const isFainted = Boolean(vitals.fainted);
+                          const fHpPct = isFainted
+                            ? 0
+                            : Math.max(0, Math.min(100, Math.round((vitals.hp / Math.max(1, vitals.maxHp)) * 100)));
+                          const fMpPct = isFainted
+                            ? 0
+                            : Math.max(0, Math.min(100, Math.round((vitals.mp / Math.max(1, vitals.maxMp)) * 100)));
                           const uniqueSkills = Array.from(new Set(f.skills)).slice(0, 4);
-                          const accentCol = SURVIVOR_SKILLS[f.skills[0]]?.color ?? '#ffe066';
+                          const accentCol = roleInfo.color;
                           return (
                             <div
                               key={f.id}
@@ -847,8 +878,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                 setDragOverFollowerIdx(null);
                               }}
                               className={`surv-party-card ${dragOverFollowerIdx === fIdx ? 'is-drag-over' : ''}`}
-                              style={{ '--unit-accent': accentCol } as React.CSSProperties}
-                              title={`${f.name} Lv.${f.level} · HP ${vitals.hp}/${vitals.maxHp} · 右侧可调序或移出队伍`}
+                              style={{ '--unit-accent': accentCol, opacity: isFainted ? 0.62 : 1 } as React.CSSProperties}
+                              title={`${f.name} [${roleInfo.label}] Lv.${f.level} · ${isFainted ? `休整中 (${vitals.reviveSec}s)` : `HP ${vitals.hp}/${vitals.maxHp}`} · 右侧可调序或移出队伍`}
                               onClick={() => {
                                 if (f.sourcePetId) {
                                   onOpenPokemonManager('party_detail', true, f.sourcePetId);
@@ -857,7 +888,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                 }
                               }}
                             >
-                              <div className="party-portrait">
+                              <div className="party-portrait" style={{ filter: isFainted ? 'grayscale(0.95)' : undefined }}>
                                 <TrimmedSpriteImg
                                   src={f.sprite}
                                   alt={f.name}
@@ -868,7 +899,22 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                               </div>
                               <div className="party-info">
                                 <div className="party-head-line">
-                                  <strong>{f.name}</strong>
+                                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                    <span>{f.name}</span>
+                                    <span
+                                      style={{
+                                        fontSize: 10,
+                                        lineHeight: '14px',
+                                        padding: '0 4px',
+                                        borderRadius: 3,
+                                        background: isFainted ? '#495057' : roleInfo.color,
+                                        color: '#ffffff',
+                                        fontWeight: 800,
+                                      }}
+                                    >
+                                      {isFainted ? `休整 ${vitals.reviveSec}s` : roleInfo.label}
+                                    </span>
+                                  </strong>
                                   <div className="party-skill-icons">
                                     {uniqueSkills.map((sid) => {
                                       const sk = SURVIVOR_SKILLS[sid];

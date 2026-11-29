@@ -1270,6 +1270,102 @@ export const PokeballRoomBg: React.FC<PokeballRoomBgProps> = ({ roomId, isNight 
     );
   }
 
+  // 8B. SPECIALTY POKE BALL CAPSULES (Premier / Net / Repeat / Timer / Quick / Moon / Friend)
+  const SPECIALTY_THEMES: Partial<
+    Record<
+      RoomThemeId,
+      {
+        wallDay: string;
+        wallNight: string;
+        stripeDay: string;
+        stripeNight: string;
+        dome: string;
+        domeHi: string;
+        belt: string;
+        trim: string;
+        core: string;
+        floor1: string;
+        floor2: string;
+        rugOuter: string;
+        rugInner: string;
+      }
+    >
+  > = {
+    premierball_room: {
+      wallDay: '#f8f9fa', wallNight: '#1c2026', stripeDay: '#eef1f5', stripeNight: '#161a20',
+      dome: '#f1f3f5', domeHi: '#ffffff', belt: '#c92a2a', trim: '#e03131', core: '#ffffff',
+      floor1: '#e9ecef', floor2: '#dee2e6', rugOuter: '#c92a2a', rugInner: '#f1f3f5',
+    },
+    netball_room: {
+      wallDay: '#dcf5f7', wallNight: '#0f242b', stripeDay: '#c7edf0', stripeNight: '#0b1d23',
+      dome: '#15aabf', domeHi: '#3bc9db', belt: '#18242b', trim: '#0c8599', core: '#e3fafc',
+      floor1: '#a5dce2', floor2: '#8fd0d8', rugOuter: '#0b7285', rugInner: '#3bc9db',
+    },
+    repeatball_room: {
+      wallDay: '#fff2e6', wallNight: '#2b1912', stripeDay: '#ffe4cc', stripeNight: '#21130e',
+      dome: '#e8590c', domeHi: '#fd7e14', belt: '#1c1816', trim: '#ffd43b', core: '#fff4e6',
+      floor1: '#f0cbb0', floor2: '#e4b898', rugOuter: '#d9480f', rugInner: '#ffd43b',
+    },
+    timerball_room: {
+      wallDay: '#f3f1eb', wallNight: '#1e1d24', stripeDay: '#e6e2d8', stripeNight: '#17161c',
+      dome: '#f1efe8', domeHi: '#ffffff', belt: '#212529', trim: '#e03131', core: '#ffd43b',
+      floor1: '#d9d3c5', floor2: '#cbc3b2', rugOuter: '#c92a2a', rugInner: '#f8f9fa',
+    },
+    quickball_room: {
+      wallDay: '#e6f4ff', wallNight: '#112038', stripeDay: '#d0e8ff', stripeNight: '#0c182c',
+      dome: '#1c7ed6', domeHi: '#4dabf7', belt: '#ffd43b', trim: '#fab005', core: '#fff9db',
+      floor1: '#bedeff', floor2: '#a8d1fc', rugOuter: '#1971c2', rugInner: '#ffd43b',
+    },
+    moonball_room: {
+      wallDay: '#222b45', wallNight: '#0f1426', stripeDay: '#1c243b', stripeNight: '#0b0f1e',
+      dome: '#1e2742', domeHi: '#364fc7', belt: '#121624', trim: '#ffd43b', core: '#ffe066',
+      floor1: '#2f3c61', floor2: '#25304f', rugOuter: '#1b233b', rugInner: '#ffd43b',
+    },
+    friendball_room: {
+      wallDay: '#e8f7e4', wallNight: '#152918', stripeDay: '#d6f0d0', stripeNight: '#102113',
+      dome: '#2f9e44', domeHi: '#51cf66', belt: '#1b2b1e', trim: '#e03131', core: '#ffd43b',
+      floor1: '#c6e5be', floor2: '#b2d9a8', rugOuter: '#2b8a3e', rugInner: '#ffd43b',
+    },
+  };
+  const spTheme = SPECIALTY_THEMES[roomId];
+  if (spTheme) {
+    return (
+      <svg className="pokeball-bg-svg" viewBox="0 0 160 112" preserveAspectRatio="none" shapeRendering="crispEdges" aria-hidden="true">
+        <rect x="0" y="0" width="160" height="78" fill={isNight ? spTheme.wallNight : spTheme.wallDay} />
+        {Array.from({ length: 16 }).map((_, i) => (
+          <rect key={i} x={i * 10} y="37" width="5" height="41" fill={isNight ? spTheme.stripeNight : spTheme.stripeDay} />
+        ))}
+        <rect x="0" y="0" width="160" height="23" fill={spTheme.dome} />
+        <rect x="0" y="0" width="160" height="7" fill={spTheme.domeHi} />
+        <rect x="0" y="23" width="20" height="11" fill={spTheme.dome} />
+        <rect x="140" y="23" width="20" height="11" fill={spTheme.dome} />
+        <PokeballBeltAndClasp beltColor={spTheme.belt} trimColor={spTheme.trim} coreColor={spTheme.core} glowColor="#ffe066" />
+        {/* Window + Cozy Side Decor */}
+        <rect x="64" y="42" width="32" height="22" fill={INK} />
+        <rect x="65" y="43" width="30" height="20" fill={isNight ? '#151b33' : '#99d9ff'} />
+        <rect x="79" y="43" width="2" height="20" fill={INK} />
+        <rect x="65" y="52" width="30" height="2" fill={INK} />
+        <PixelTileFloor
+          yStart={78}
+          c1={isNight ? spTheme.stripeNight : spTheme.floor1}
+          c2={isNight ? spTheme.wallNight : spTheme.floor2}
+          hi={spTheme.domeHi}
+          grout={INK}
+        />
+        <PixelRug
+          x={32}
+          y={82}
+          w={96}
+          h={19}
+          outer={spTheme.rugOuter}
+          inner={spTheme.rugInner}
+          stripe={spTheme.trim}
+          fringe={spTheme.core}
+        />
+      </svg>
+    );
+  }
+
   // 9. MASTER BALL ROOM (紫金星云殿)
   const wall = isNight ? '#160d29' : '#2e1a52';
   const stripe = isNight ? '#120a21' : '#261545';

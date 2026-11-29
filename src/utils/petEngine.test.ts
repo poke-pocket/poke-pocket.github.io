@@ -17,6 +17,7 @@ import {
   SPECIES_RANDOM_NAMES,
   getGrowthStage,
   getPokemonStageName,
+  getXpForNextLevel,
   pickRandomPetName,
 } from '../data/catalog';
 import {
@@ -140,7 +141,7 @@ describe('Pokemon pocket engine simulation', () => {
     // Leveling via mini-games + Rare Candy unlocks teen stage at Lv.16
     save = {
       ...save,
-      pets: [{ ...save.pets[0], level: 15, xp: 600 }],
+      pets: [{ ...save.pets[0], level: 15, xp: getXpForNextLevel(15) - 20 }],
     };
     const res = recordMiniGameResult(save, petId, '接树果', 20, true, now + 5000);
     expect(res.save.pets[0].level).toBe(16);
