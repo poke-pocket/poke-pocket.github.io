@@ -23,6 +23,7 @@ import { LcdSquadAndPartyView } from './lcd/LcdSquadAndPartyView';
 import { LcdPartyDetailView } from './lcd/LcdPartyDetailView';
 import { LcdPokedexAndRecordsView } from './lcd/LcdPokedexAndRecordsView';
 import { LcdSaveManagerView } from './lcd/LcdSaveManagerView';
+import { SkillDetailModal } from './lcd/SkillDetailModal';
 export type HomeIconActionId = 'clean' | 'light' | 'play' | 'recall';
 
 // Bottom Dock: 4 direct Pet Actions (Bag, Shop Coin, and Menu are all Level-1 top-right buttons!)
@@ -323,6 +324,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
   const [tacticsSkillSearch, setTacticsSkillSearch] = useState('');
   const [tacticsSkillCat, setTacticsSkillCat] = useState<'all' | 'attack' | 'support'>('all');
   const [tacticsSkillLimit, setTacticsSkillLimit] = useState(32);
+  const [tacticsDetailSkillId, setTacticsDetailSkillId] = useState<SurvivorSkillId | null>(null);
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackSent, setFeedbackSent] = useState(false);
   const [selectedNewsEditionId, setSelectedNewsEditionId] = useState<string | null>(null);
@@ -1007,7 +1009,18 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                           </div>
                           <small>{activeSk.desc}</small>
                         </div>
-                        <div className="sk-insp-actions">
+                        <div className="sk-insp-actions" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="train-op-btn is-info"
+                            style={{ padding: '4px 7px', fontSize: 10 }}
+                            onClick={() => {
+                              sound.play('cursor');
+                              setTacticsDetailSkillId(activeSk.id);
+                            }}
+                          >
+                            详情
+                          </button>
                           <button
                             type="button"
                             className={`sk-assign-btn ${fourIds[selectedSkillSlot] === activeSk.id ? 'is-on' : ''}`}
@@ -1019,6 +1032,27 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                           </button>
                         </div>
                       </div>
+                      {tacticsDetailSkillId && SURVIVOR_SKILLS[tacticsDetailSkillId] && (
+                        <SkillDetailModal
+                          skillId={tacticsDetailSkillId}
+                          onClose={() => setTacticsDetailSkillId(null)}
+                          ownedSpeciesSet={
+                            new Set<SpeciesId>([
+                              ...save.pets.map((x) => x.species),
+                              ...(save.storedPets ?? []).map((x) => x.species),
+                            ])
+                          }
+                          tacticsContext={{
+                            slotIndex: selectedSkillSlot,
+                            isEquippedInSlot: fourIds[selectedSkillSlot] === tacticsDetailSkillId,
+                            estDmg: Math.round(
+                              (18 + curF.level * 5.2) * SURVIVOR_SKILLS[tacticsDetailSkillId].powerMult,
+                            ),
+                            onEquip: () =>
+                              tacticsBridge.onSetFollowerSkill(curF.id, selectedSkillSlot, tacticsDetailSkillId),
+                          }}
+                        />
+                      )}
                     </>
                   ) : (
                     /* Dedicated Held Equipment / Gear Tab (Cleanly separated from Skills!) */

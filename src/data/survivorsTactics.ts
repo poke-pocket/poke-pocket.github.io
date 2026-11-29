@@ -1251,6 +1251,53 @@ export function isOmniLearnPokemon(species: SpeciesId): boolean {
   return OMNI_LEARN_SPECIES.has(String(species));
 }
 
+let reverseSkillToSpeciesCache: Map<SurvivorSkillId, SpeciesId[]> | null = null;
+
+/** Fast lazy-cached reverse index: which Pokémon species in our Pokédex can learn a given move. */
+export function getSpeciesLearningSkill(skillId: SurvivorSkillId): SpeciesId[] {
+  if (!reverseSkillToSpeciesCache) {
+    const rev = new Map<SurvivorSkillId, SpeciesId[]>();
+    const allSpecies = Object.keys(SPECIES_CATALOG) as SpeciesId[];
+    for (const sp of allSpecies) {
+      if (OMNI_LEARN_SPECIES.has(String(sp))) continue;
+      const meta = SPECIES_CATALOG[sp];
+      const stageIds = new Set<number>([
+        parseDexNoInt(meta.dexNo),
+        parseDexNoInt(meta.stageDexNos?.baby),
+        parseDexNoInt(meta.stageDexNos?.teen),
+        parseDexNoInt(meta.stageDexNos?.adult),
+      ]);
+      const seenForSp = new Set<string>();
+      for (const dexId of stageIds) {
+        if (dexId <= 0) continue;
+        for (const mid of getOfficialMoveIdsForDexNo(dexId)) {
+          if (seenForSp.has(mid)) continue;
+          seenForSp.add(mid);
+          let arr = rev.get(mid);
+          if (!arr) {
+            arr = [];
+            rev.set(mid, arr);
+          }
+          arr.push(sp);
+        }
+      }
+    }
+    // Always append Mew (omni-learner) at the end if present in catalog
+    if (SPECIES_CATALOG.mew) {
+      for (const sid of ALL_SURVIVOR_SKILL_IDS) {
+        let arr = rev.get(sid);
+        if (!arr) {
+          arr = [];
+          rev.set(sid, arr);
+        }
+        if (!arr.includes('mew')) arr.push('mew');
+      }
+    }
+    reverseSkillToSpeciesCache = rev;
+  }
+  return reverseSkillToSpeciesCache.get(skillId) ?? [];
+}
+
 export function getDefaultSkillsForElement(
   element: PokemonElement,
   role?: PokemonCombatRole,

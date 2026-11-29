@@ -2,19 +2,25 @@ import type { LcdSharedCtx } from './lcdViewTypes';
 import React, { useState } from 'react';
 import { ACCESSORY_CATALOG, FOOD_CATALOG, NATURE_CATALOG, ROOM_CATALOG, SPECIES_CATALOG, TALENT_CATALOG, getGrowthStage, getIvRank, getNextEvolutionHint, getPokemonCryId, getPokemonDexNo, getPokemonStageName, getXpForNextLevel } from '../../data/catalog';
 import { BOND_MILESTONES, POKEMON_SKIN_CATALOG, SPECIES_MEGA_FORMS, computePetBondBonuses, ensureFreshMetaProgress, getSkinDef } from '../../data/metaProgression';
-import { ALL_SURVIVOR_SKILL_IDS, SURVIVOR_SKILLS, getLearnableSkillsForPokemon, getPokemonCombatRole, isOmniLearnPokemon, type SurvivorSkillId } from '../../data/survivorsTactics';
+import { ALL_SURVIVOR_SKILL_IDS, POKEMON_TYPE_18_META, SURVIVOR_SKILLS, TYPE_ID_ORDER, getLearnableSkillsForPokemon, getPokemonCombatRole, isOmniLearnPokemon, type PokemonType18, type SurvivorSkillId } from '../../data/survivorsTactics';
+import { POKEMON_TYPE_PIXEL_GRIDS, getPokemonTypePixelPalette } from '../../data/pokemonTypeIcons';
+import type { SpeciesId } from '../../types/pet';
 import { isDevVirtualPetId } from '../../utils/devMode';
 import { MAX_BOND_LEVEL, MAX_PET_SLOTS, getAccessoryAvailability, getBallAvailability, getPetBondInfo, getPetIVs, getPetNature, getPetTalent, getReleaseReward } from '../../utils/petEngine';
 import { sound } from '../../utils/sound';
-import { PixelIcon, PixelItemImg, PixelPetPortrait } from '../PixelSprite';
+import { PixelGrid, PixelIcon, PixelItemImg, PixelPetPortrait } from '../PixelSprite';
+import { SkillDetailModal } from './SkillDetailModal';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
   const { STAT_BAR_ROWS, confirmReleaseId, mode, onAssignPetRoom, onDepositPet, onEquipAccessory, onGoBack, onHealPet, onNavigateMode, onQuickCarePet, onReleasePet, onReleaseStoredPet, onSwitchPet, onUpdatePetConfig, onWithdrawPet, openedFromBattle, partyDetailIsStored, partyDetailPet, partyDetailTab, pet, petActionMenuOpen, save, setConfirmReleaseId, setPartyDetailTab, setPetActionMenuOpen } = ctx;
   const [quickFeedOpen, setQuickFeedOpen] = useState(false);
   const [skillPoolFilter, setSkillPoolFilter] = useState<'all' | 'attack' | 'support'>('all');
+  const [skillPoolType, setSkillPoolType] = useState<'all' | PokemonType18>('all');
+  const [skillPoolSort, setSkillPoolSort] = useState<'default' | 'power' | 'cd' | 'stab'>('default');
   const [skillPoolSearch, setSkillPoolSearch] = useState('');
   const [skillPoolLimit, setSkillPoolLimit] = useState(36);
+  const [selectedPoolSkillId, setSelectedPoolSkillId] = useState<SurvivorSkillId | null>(null);
   return (
     <>
         {/* PARTY 2ND-LEVEL DETAIL (Actions moved cleanly to top-right with icons + secondary dropdown!) */}
@@ -763,11 +769,17 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                           const learnableSkills = getLearnableSkillsForPokemon(p.species, meta.element, petRole);
                           const supportCount = learnableSkills.filter((sid) => SURVIVOR_SKILLS[sid].category === 'support').length;
                           const attackCount = learnableSkills.length - supportCount;
+                          const availableTypes = TYPE_ID_ORDER.filter(
+                            (tk) => tk !== 'stellar' && learnableSkills.some((sid) => SURVIVOR_SKILLS[sid].pokemonType === tk),
+                          );
+                          const effPoolType: 'all' | PokemonType18 =
+                            skillPoolType === 'all' || availableTypes.includes(skillPoolType) ? skillPoolType : 'all';
                           const sq = skillPoolSearch.trim().toLowerCase();
                           const filteredSkills = learnableSkills
                             .filter((sid) => {
                               const sk = SURVIVOR_SKILLS[sid];
                               if (skillPoolFilter !== 'all' && sk.category !== skillPoolFilter) return false;
+                              if (effPoolType !== 'all' && sk.pokemonType !== effPoolType) return false;
                               if (!sq) return true;
                               return (
                                 sk.name.toLowerCase().includes(sq) ||
@@ -777,13 +789,38 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                               );
                             })
                             .sort((a, b) => {
+                              const sa = SURVIVOR_SKILLS[a];
+                              const sb = SURVIVOR_SKILLS[b];
                               const ap = pinnedSkills.includes(a) ? 0 : 1;
                               const bp = pinnedSkills.includes(b) ? 0 : 1;
-                              return ap - bp;
+                              if (skillPoolSort === 'default') {
+                                return ap - bp;
+                              }
+                              if (skillPoolSort === 'power') {
+                                const pa = sa.rawPower > 0 ? sa.rawPower : sa.category === 'support' ? -1 : 0;
+                                const pb = sb.rawPower > 0 ? sb.rawPower : sb.category === 'support' ? -1 : 0;
+                                if (pb !== pa) return pb - pa;
+                                return sb.powerMult - sa.powerMult;
+                              }
+                              if (skillPoolSort === 'cd') {
+                                if (sa.baseCd !== sb.baseCd) return sa.baseCd - sb.baseCd;
+                                return ap - bp;
+                              }
+                              // stab
+                              const ast = sa.element === meta.element ? 0 : 1;
+                              const bst = sb.element === meta.element ? 0 : 1;
+                              if (ast !== bst) return ast - bst;
+                              if (ap !== bp) return ap - bp;
+                              return sb.rawPower - sa.rawPower;
                             });
                           const visibleSkills = filteredSkills.slice(0, skillPoolLimit);
                           const morePoolCount = Math.max(0, filteredSkills.length - visibleSkills.length);
                           const isOmni = isOmniLearnPokemon(p.species);
+                          const activePoolIdx = selectedPoolSkillId ? filteredSkills.indexOf(selectedPoolSkillId) : -1;
+                          const ownedSpeciesSet = new Set<SpeciesId>([
+                            ...save.pets.map((x) => x.species),
+                            ...(save.storedPets ?? []).map((x) => x.species),
+                          ]);
                           return (
                             <>
                               <div className="train-pool-head">
@@ -799,7 +836,46 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                   已锁定 {pinnedSkills.length}/{maxPins} · 已屏蔽 {bannedSkills.length}/{maxBans}
                                 </small>
                               </div>
-                              <div className="party-tool-bar" style={{ marginBottom: 5 }}>
+                              {/* Active Pinned Skills Summary Strip */}
+                              {pinnedSkills.length > 0 && (
+                                <div className="train-pinned-strip">
+                                  <span className="train-pinned-label">必带招式：</span>
+                                  {pinnedSkills.map((psid) => {
+                                    const psk = SURVIVOR_SKILLS[psid];
+                                    if (!psk) return null;
+                                    return (
+                                      <span
+                                        key={psid}
+                                        className="train-pinned-chip"
+                                        style={{ borderColor: psk.color }}
+                                      >
+                                        <button
+                                          type="button"
+                                          className="train-pinned-chip-open"
+                                          onClick={() => {
+                                            sound.play('cursor');
+                                            setSelectedPoolSkillId(psid);
+                                          }}
+                                        >
+                                          <PixelItemImg src={psk.sprite} size={14} />
+                                          <span>{psk.name}</span>
+                                        </button>
+                                        {onUpdatePetConfig && (
+                                          <button
+                                            type="button"
+                                            className="train-pinned-chip-x"
+                                            aria-label={`取消锁定 ${psk.name}`}
+                                            onClick={() => handleTogglePin(psid)}
+                                          >
+                                            ×
+                                          </button>
+                                        )}
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                              <div className="party-tool-bar" style={{ marginBottom: 4 }}>
                                 <div className="party-search-wrap">
                                   <input
                                     type="text"
@@ -846,78 +922,195 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                   ))}
                                 </div>
                               </div>
-                              <div className="train-skill-grid">
-                                {visibleSkills.map((sid) => {
-                                  const sk = SURVIVOR_SKILLS[sid];
-                                  const isStab = sk.element === meta.element;
-                                  const isSupport = sk.category === 'support';
-                                  const isPinned = pinnedSkills.includes(sid);
-                                  const isBanned = bannedSkills.includes(sid);
-                                  const pinDisabled = !onUpdatePetConfig || (!isPinned && pinnedSkills.length >= maxPins);
-                                  const banDisabled = !onUpdatePetConfig || (!isBanned && bannedSkills.length >= maxBans);
-                                  return (
-                                    <div
-                                      key={sid}
-                                      className={`train-skill-row ${isPinned ? 'is-pinned' : ''} ${isBanned ? 'is-banned' : ''}`}
-                                      style={{ borderLeftColor: sk.color }}
-                                      title={`${sk.name}（${sk.typeLabel} · ${isSupport ? '变化辅助' : sk.damageClass === 'physical' ? '物理' : '特殊'} · ${sk.rawPower > 0 ? `威力${sk.rawPower}` : '辅助技'} · 冷却${sk.baseCd}s）\n${sk.desc}`}
+                              {/* Compact Type Pixel Filter & Sort Strip */}
+                              {availableTypes.length > 1 && (
+                                <div className="train-type-sort-row">
+                                  <div className="train-type-icons">
+                                    <button
+                                      type="button"
+                                      title="全部属性"
+                                      className={`train-type-btn ${effPoolType === 'all' ? 'active' : ''}`}
+                                      style={{ backgroundColor: effPoolType === 'all' ? '#ffe066' : '#f4f0e4' }}
+                                      onClick={() => {
+                                        sound.play('cursor');
+                                        setSkillPoolType('all');
+                                        setSkillPoolLimit(36);
+                                      }}
                                     >
-                                      <div className="train-skill-meta">
-                                        <PixelItemImg src={sk.sprite} size={22} />
-                                        <div className="train-skill-txt">
-                                          <strong>{sk.name}</strong>
-                                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexWrap: 'wrap' }}>
-                                            <span className="sk-tag" style={{ backgroundColor: sk.color }}>
-                                              {sk.typeLabel}
+                                      <PixelGrid
+                                        grid={POKEMON_TYPE_PIXEL_GRIDS.all}
+                                        palette={getPokemonTypePixelPalette('all', '#ffe066', effPoolType === 'all')}
+                                        size={12}
+                                      />
+                                    </button>
+                                    {availableTypes.map((tk) => {
+                                      const tm = POKEMON_TYPE_18_META[tk];
+                                      const isAct = effPoolType === tk;
+                                      return (
+                                        <button
+                                          key={tk}
+                                          type="button"
+                                          title={`${tm.label}系`}
+                                          className={`train-type-btn ${isAct ? 'active' : ''}`}
+                                          style={{ backgroundColor: isAct ? tm.color : '#f4f0e4' }}
+                                          onClick={() => {
+                                            sound.play('cursor');
+                                            setSkillPoolType(tk);
+                                            setSkillPoolLimit(36);
+                                          }}
+                                        >
+                                          <PixelGrid
+                                            grid={POKEMON_TYPE_PIXEL_GRIDS[tk]}
+                                            palette={getPokemonTypePixelPalette(tk, tm.color, isAct)}
+                                            size={12}
+                                          />
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                  <div className="skill-sort-pills">
+                                    {([
+                                      ['default', '默认'],
+                                      ['stab', '本系'],
+                                      ['power', '威力↓'],
+                                      ['cd', '冷却↑'],
+                                    ] as const).map(([sKey, sLab]) => (
+                                      <button
+                                        key={sKey}
+                                        type="button"
+                                        className={`skill-sort-pill ${skillPoolSort === sKey ? 'active' : ''}`}
+                                        onClick={() => {
+                                          sound.play('cursor');
+                                          setSkillPoolSort(sKey);
+                                          setSkillPoolLimit(36);
+                                        }}
+                                      >
+                                        {sLab}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                              <div className="train-skill-grid">
+                                {visibleSkills.length === 0 ? (
+                                  <div className="party-empty-hint" style={{ gridColumn: '1 / -1' }}>
+                                    没有匹配的招式，试试清空筛选条件
+                                  </div>
+                                ) : (
+                                  visibleSkills.map((sid) => {
+                                    const sk = SURVIVOR_SKILLS[sid];
+                                    const isStab = sk.element === meta.element;
+                                    const isSupport = sk.category === 'support';
+                                    const isPinned = pinnedSkills.includes(sid);
+                                    const isBanned = bannedSkills.includes(sid);
+                                    const pinDisabled = !onUpdatePetConfig || (!isPinned && pinnedSkills.length >= maxPins);
+                                    const banDisabled = !onUpdatePetConfig || (!isBanned && bannedSkills.length >= maxBans);
+                                    return (
+                                      <div
+                                        key={sid}
+                                        className={`train-skill-row ${isPinned ? 'is-pinned' : ''} ${isBanned ? 'is-banned' : ''}`}
+                                        style={{ borderLeftColor: sk.color }}
+                                      >
+                                        <div
+                                          className="train-skill-meta is-clickable"
+                                          role="button"
+                                          tabIndex={0}
+                                          title={`点击查看「${sk.name}」招式详情`}
+                                          onClick={() => {
+                                            sound.play('cursor');
+                                            setSelectedPoolSkillId(sid);
+                                          }}
+                                          onKeyDown={(e) => {
+                                            if (e.key === 'Enter' || e.key === ' ') {
+                                              e.preventDefault();
+                                              sound.play('cursor');
+                                              setSelectedPoolSkillId(sid);
+                                            }
+                                          }}
+                                        >
+                                          <div
+                                            className="train-skill-ico-well"
+                                            style={{ borderColor: sk.color, background: `${sk.color}18` }}
+                                          >
+                                            <PixelItemImg src={sk.sprite} size={22} />
+                                          </div>
+                                          <div className="train-skill-txt">
+                                            <div className="train-skill-name-row">
+                                              <strong>{sk.name}</strong>
+                                              <span className="train-skill-stat-mini">
+                                                {isSupport && sk.powerMult === 0
+                                                  ? `辅助 · ${sk.baseCd}s`
+                                                  : `威${sk.rawPower > 0 ? sk.rawPower : '变'} · ${sk.baseCd}s`}
+                                              </span>
+                                            </div>
+                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexWrap: 'wrap' }}>
+                                              <span className="sk-tag skill-type-pill" style={{ backgroundColor: sk.color }}>
+                                                <PixelGrid
+                                                  grid={POKEMON_TYPE_PIXEL_GRIDS[sk.pokemonType]}
+                                                  palette={getPokemonTypePixelPalette(sk.pokemonType, sk.color, true)}
+                                                  size={8}
+                                                />
+                                                <span>{sk.typeLabel}</span>
+                                              </span>
+                                              <span
+                                                className="sk-tag"
+                                                style={{
+                                                  backgroundColor: isSupport
+                                                    ? '#12b886'
+                                                    : sk.damageClass === 'physical'
+                                                      ? '#e8590c'
+                                                      : '#3b5bdb',
+                                                  fontSize: 8.5,
+                                                }}
+                                              >
+                                                {isSupport ? '辅助' : sk.tag}
+                                              </span>
+                                              {isStab && (
+                                                <span
+                                                  className="sk-tag"
+                                                  style={{ backgroundColor: '#f59f00', color: '#161420', fontSize: 8.5 }}
+                                                >
+                                                  本系
+                                                </span>
+                                              )}
                                             </span>
-                                            <span
-                                              className="sk-tag"
-                                              style={{
-                                                backgroundColor: isSupport
-                                                  ? '#12b886'
-                                                  : sk.damageClass === 'physical'
-                                                    ? '#e8590c'
-                                                    : '#3b5bdb',
-                                                fontSize: 9,
-                                              }}
-                                            >
-                                              {isSupport ? '辅助' : sk.tag}
-                                            </span>
-                                            <span
-                                              className="sk-tag"
-                                              style={{
-                                                backgroundColor: isStab ? '#f59f00' : '#495057',
-                                                fontSize: 9,
-                                              }}
-                                            >
-                                              {isStab ? '本系' : 'TM'}
-                                            </span>
-                                          </span>
+                                          </div>
+                                        </div>
+                                        <div className="train-skill-ops">
+                                          <button
+                                            type="button"
+                                            className="train-op-btn is-info"
+                                            onClick={() => {
+                                              sound.play('cursor');
+                                              setSelectedPoolSkillId(sid);
+                                            }}
+                                            title={`查看 ${sk.name} 详情`}
+                                          >
+                                            详
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className={`train-op-btn is-pin ${isPinned ? 'active' : ''}`}
+                                            disabled={pinDisabled}
+                                            onClick={() => handleTogglePin(sid)}
+                                            title={isPinned ? '取消锁定' : '锁定招式（3D 冒险必定携带）'}
+                                          >
+                                            {isPinned ? '已锁' : '锁'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className={`train-op-btn is-ban ${isBanned ? 'active' : ''}`}
+                                            disabled={banDisabled}
+                                            onClick={() => handleToggleBan(sid)}
+                                            title={isBanned ? '取消屏蔽' : '屏蔽招式（排除出 3D 招式池）'}
+                                          >
+                                            {isBanned ? '已蔽' : '蔽'}
+                                          </button>
                                         </div>
                                       </div>
-                                      <div className="train-skill-ops">
-                                        <button
-                                          type="button"
-                                          className={`train-op-btn is-pin ${isPinned ? 'active' : ''}`}
-                                          disabled={pinDisabled}
-                                          onClick={() => handleTogglePin(sid)}
-                                          title={isPinned ? '取消锁定' : '锁定招式（3D 冒险必定携带）'}
-                                        >
-                                          {isPinned ? '已锁定' : '锁定'}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className={`train-op-btn is-ban ${isBanned ? 'active' : ''}`}
-                                          disabled={banDisabled}
-                                          onClick={() => handleToggleBan(sid)}
-                                          title={isBanned ? '取消屏蔽' : '屏蔽招式（排除出 3D 招式池）'}
-                                        >
-                                          {isBanned ? '已屏蔽' : '屏蔽'}
-                                        </button>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
+                                    );
+                                  })
+                                )}
                                 {morePoolCount > 0 && (
                                   <button
                                     type="button"
@@ -932,6 +1125,43 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                   </button>
                                 )}
                               </div>
+                              {selectedPoolSkillId && SURVIVOR_SKILLS[selectedPoolSkillId] && (
+                                <SkillDetailModal
+                                  skillId={selectedPoolSkillId}
+                                  onClose={() => setSelectedPoolSkillId(null)}
+                                  onPrev={
+                                    activePoolIdx > 0
+                                      ? () => setSelectedPoolSkillId(filteredSkills[activePoolIdx - 1])
+                                      : undefined
+                                  }
+                                  onNext={
+                                    activePoolIdx >= 0 && activePoolIdx < filteredSkills.length - 1
+                                      ? () => setSelectedPoolSkillId(filteredSkills[activePoolIdx + 1])
+                                      : undefined
+                                  }
+                                  positionLabel={
+                                    activePoolIdx >= 0
+                                      ? `${activePoolIdx + 1} / ${filteredSkills.length}`
+                                      : undefined
+                                  }
+                                  ownedSpeciesSet={ownedSpeciesSet}
+                                  petContext={{
+                                    name: p.name,
+                                    species: p.species,
+                                    element: meta.element,
+                                    isPinned: pinnedSkills.includes(selectedPoolSkillId),
+                                    isBanned: bannedSkills.includes(selectedPoolSkillId),
+                                    pinDisabled:
+                                      !onUpdatePetConfig ||
+                                      (!pinnedSkills.includes(selectedPoolSkillId) && pinnedSkills.length >= maxPins),
+                                    banDisabled:
+                                      !onUpdatePetConfig ||
+                                      (!bannedSkills.includes(selectedPoolSkillId) && bannedSkills.length >= maxBans),
+                                    onTogglePin: () => handleTogglePin(selectedPoolSkillId),
+                                    onToggleBan: () => handleToggleBan(selectedPoolSkillId),
+                                  }}
+                                />
+                              )}
                             </>
                           );
                         })()}

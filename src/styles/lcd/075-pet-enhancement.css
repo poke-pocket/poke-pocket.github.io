@@ -50,6 +50,94 @@
   color: #3b5bdb;
 }
 
+.train-pinned-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 4px 6px;
+  margin-bottom: 4px;
+  background: #ebfbee;
+  border: 1.5px solid #2b8a3e;
+}
+
+.train-pinned-label {
+  font-size: 9px;
+  font-weight: 900;
+  color: #2b8a3e;
+}
+
+.train-pinned-chip {
+  display: inline-flex;
+  align-items: center;
+  background: #fffdf4;
+  border: 1.5px solid #161420;
+}
+
+.train-pinned-chip-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 4px;
+  background: transparent;
+  border: none;
+  font-size: 9px;
+  font-weight: 800;
+  color: #161420;
+  cursor: pointer;
+}
+
+.train-pinned-chip-open:hover {
+  background: #fff3bf;
+}
+
+.train-pinned-chip-x {
+  padding: 1px 4px;
+  background: #ffe3e3;
+  color: #c92a2a;
+  border: none;
+  border-left: 1px solid #161420;
+  font-size: 10px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.train-type-sort-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 5px;
+}
+
+.train-type-icons {
+  display: flex;
+  align-items: center;
+  gap: 2.5px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.train-type-btn {
+  flex: 0 0 21px;
+  width: 21px;
+  height: 21px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #161420;
+  box-shadow: 1px 1px 0 #161420;
+  cursor: pointer;
+}
+
+.train-type-btn.active {
+  box-shadow: 0 0 0 #161420;
+  transform: translate(1px, 1px);
+}
+
 .train-skill-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -64,6 +152,21 @@
   gap: 4px;
   background: #fffdf4;
   border: 1.5px solid #161420;
+  border-left-width: 4px;
+  transition: background-color 0.08s ease;
+}
+
+.train-skill-row:hover {
+  background: #fff9db;
+}
+
+.train-skill-row.is-pinned {
+  background: #ebfbee;
+}
+
+.train-skill-row.is-banned {
+  background: #f8f9fa;
+  opacity: 0.7;
 }
 
 .train-skill-meta {
@@ -71,26 +174,77 @@
   align-items: center;
   gap: 5px;
   min-width: 0;
+  flex: 1;
+}
+
+.train-skill-meta.is-clickable {
+  cursor: pointer;
+}
+
+.train-skill-ico-well {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border: 1.5px solid #161420;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.train-skill-txt {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.train-skill-name-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
 }
 
 .train-skill-txt strong {
   display: block;
   font-size: 10px;
+  color: #161420;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.train-skill-stat-mini {
+  font-size: 8px;
+  font-weight: 800;
+  color: #495057;
+  flex-shrink: 0;
 }
 
 .train-skill-ops {
   display: flex;
-  gap: 3px;
+  gap: 2.5px;
+  flex-shrink: 0;
 }
 
 .train-op-btn {
-  padding: 2px 5px;
-  font-size: 9px;
+  padding: 2px 4px;
+  font-size: 8.5px;
   font-weight: 800;
   background: #f1f3f5;
   color: #161420;
   border: 1.5px solid #161420;
   cursor: pointer;
+}
+
+.train-op-btn.is-info {
+  background: #edf2ff;
+  color: #364fc7;
+}
+
+.train-op-btn.is-info:hover {
+  background: #dbe4ff;
 }
 
 .train-op-btn.is-pin.active {

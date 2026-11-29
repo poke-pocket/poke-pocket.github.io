@@ -3,12 +3,13 @@ import React, { useMemo, useState } from 'react';
 import { ACCESSORY_CATALOG, ACHIEVEMENTS, FOOD_CATALOG, POKEDEX_ORDER, ROOM_CATALOG, SPECIES_CATALOG, getDexGenerationByNo, getGrowthStage, getIvRank, getPokemonCryId } from '../../data/catalog';
 import { GYM_BADGE_CATALOG, POKEMON_SKIN_CATALOG, ensureFreshMetaProgress } from '../../data/metaProgression';
 import { resolveBadgeIconName } from '../../data/pixelIcons';
-import { ALL_SURVIVOR_SKILL_IDS, DIFFICULTIES, POKEMON_TYPE_18_META, SURVIVOR_SKILLS, TYPE_ID_ORDER, type PokemonType18 } from '../../data/survivorsTactics';
+import { ALL_SURVIVOR_SKILL_IDS, DIFFICULTIES, POKEMON_TYPE_18_META, SURVIVOR_SKILLS, TYPE_ID_ORDER, type PokemonType18, type SurvivorSkillId } from '../../data/survivorsTactics';
 import { POKEMON_TYPE_PIXEL_GRIDS, getPokemonTypePixelPalette } from '../../data/pokemonTypeIcons';
 import type { SpeciesId } from '../../types/pet';
 import { getAccessoryAvailability, getBallAvailability, getPetIVs } from '../../utils/petEngine';
 import { sound } from '../../utils/sound';
 import { PixelGrid, PixelIcon, PixelItemImg, PixelPetPortrait, PixelPetSprite } from '../PixelSprite';
+import { SkillDetailModal } from './SkillDetailModal';
 
 const DEX_GEN_TABS: { gen: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9; label: string }[] = [
   { gen: 0, label: '全部' },
@@ -31,9 +32,18 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
   const [dexSkillFilter, setDexSkillFilter] = useState<'all' | 'physical' | 'special' | 'status'>('all');
   const [dexSkillType, setDexSkillType] = useState<'all' | PokemonType18>('all');
   const [dexSkillSearch, setDexSkillSearch] = useState('');
+  const [dexSkillSort, setDexSkillSort] = useState<'dex' | 'power' | 'cd' | 'unlocked'>('dex');
+  const [dexSkillOnlySeen, setDexSkillOnlySeen] = useState(false);
   const [dexSkillLimit, setDexSkillLimit] = useState(48);
+  const [selectedSkillId, setSelectedSkillId] = useState<SurvivorSkillId | null>(null);
 
   const discoveredSet = useMemo(() => new Set(save.discoveredSpecies), [save.discoveredSpecies]);
+  const ownedSpeciesSet = useMemo(() => {
+    const set = new Set<SpeciesId>();
+    for (const p of save.pets) set.add(p.species);
+    for (const p of save.storedPets ?? []) set.add(p.species);
+    return set;
+  }, [save.pets, save.storedPets]);
   const ownedCountBySpecies = useMemo(() => {
     const map = new Map<SpeciesId, number>();
     for (const p of save.pets) {
@@ -373,6 +383,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                   const sk = SURVIVOR_SKILLS[id];
                   if (dexSkillFilter !== 'all' && sk.damageClass !== dexSkillFilter) return false;
                   if (dexSkillType !== 'all' && sk.pokemonType !== dexSkillType) return false;
+                  if (dexSkillOnlySeen && !seenSkillsSet.has(id)) return false;
                   if (!sq) return true;
                   return (
                     sk.name.toLowerCase().includes(sq) ||
@@ -381,9 +392,31 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     sk.tag.toLowerCase().includes(sq) ||
                     String(sk.moveNo).includes(sq)
                   );
+                }).sort((a, b) => {
+                  const sa = SURVIVOR_SKILLS[a];
+                  const sb = SURVIVOR_SKILLS[b];
+                  if (dexSkillSort === 'power') {
+                    const pa = sa.rawPower > 0 ? sa.rawPower : sa.category === 'support' ? -1 : 0;
+                    const pb = sb.rawPower > 0 ? sb.rawPower : sb.category === 'support' ? -1 : 0;
+                    if (pb !== pa) return pb - pa;
+                    return sb.powerMult - sa.powerMult;
+                  }
+                  if (dexSkillSort === 'cd') {
+                    if (sa.baseCd !== sb.baseCd) return sa.baseCd - sb.baseCd;
+                    return sa.moveNo - sb.moveNo;
+                  }
+                  if (dexSkillSort === 'unlocked') {
+                    const ra = maxedSkillsSet.has(a) ? 0 : seenSkillsSet.has(a) ? 1 : 2;
+                    const rb = maxedSkillsSet.has(b) ? 0 : seenSkillsSet.has(b) ? 1 : 2;
+                    if (ra !== rb) return ra - rb;
+                    return sa.moveNo - sb.moveNo;
+                  }
+                  return sa.moveNo - sb.moveNo;
                 });
+                const seenInFiltered = filteredSkillIds.filter((id) => seenSkillsSet.has(id)).length;
                 const visibleSkillIds = filteredSkillIds.slice(0, dexSkillLimit);
                 const remainingSkills = Math.max(0, filteredSkillIds.length - visibleSkillIds.length);
+                const activeSkillIdx = selectedSkillId ? filteredSkillIds.indexOf(selectedSkillId) : -1;
                 return (
                   <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 5 }}>
                     <div className="party-tool-bar" style={{ marginBottom: 0 }}>
@@ -417,7 +450,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                           ['all', `全部 ${ALL_SURVIVOR_SKILL_IDS.length}`],
                           ['physical', `物理 ${physTotal}`],
                           ['special', `特殊 ${specTotal}`],
-                          ['status', `变化辅助 ${statusTotal}`],
+                          ['status', `变化 ${statusTotal}`],
                         ] as const).map(([cat, label]) => (
                           <button
                             key={cat}
@@ -516,6 +549,45 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                         );
                       })}
                     </div>
+                    {/* Compact Summary & Sort Strip */}
+                    <div className="skill-list-subbar">
+                      <span className="skill-list-count">
+                        共 <strong>{filteredSkillIds.length}</strong> 招 · 已收录 {seenInFiltered}
+                        {dexSkillType !== 'all' && ` · ${POKEMON_TYPE_18_META[dexSkillType].label}系`}
+                      </span>
+                      <div className="skill-sort-pills">
+                        {([
+                          ['dex', '编号'],
+                          ['power', '威力↓'],
+                          ['cd', '冷却↑'],
+                          ['unlocked', '已收录'],
+                        ] as const).map(([sKey, sLab]) => (
+                          <button
+                            key={sKey}
+                            type="button"
+                            className={`skill-sort-pill ${dexSkillSort === sKey ? 'active' : ''}`}
+                            onClick={() => {
+                              sound.play('cursor');
+                              setDexSkillSort(sKey);
+                              setDexSkillLimit(48);
+                            }}
+                          >
+                            {sLab}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          className={`skill-sort-pill is-filter ${dexSkillOnlySeen ? 'active' : ''}`}
+                          onClick={() => {
+                            sound.play('cursor');
+                            setDexSkillOnlySeen((v) => !v);
+                            setDexSkillLimit(48);
+                          }}
+                        >
+                          仅已解锁
+                        </button>
+                      </div>
+                    </div>
                     <div className="dex-skill-grid scroll-y">
                       {visibleSkillIds.length === 0 ? (
                         <div className="party-empty-hint" style={{ gridColumn: '1 / -1' }}>
@@ -543,56 +615,76 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                             return (
                               <div
                                 key={sid}
+                                role="button"
+                                tabIndex={0}
                                 className={`dex-skill-card ${isMaxed ? 'is-maxed' : isSeen ? 'is-unlocked' : 'is-locked'}`}
                                 style={{ borderLeftColor: sk.color }}
+                                onClick={() => {
+                                  sound.play('cursor');
+                                  setSelectedSkillId(sid);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    sound.play('cursor');
+                                    setSelectedSkillId(sid);
+                                  }
+                                }}
                               >
                                 <div className="dex-skill-top">
-                                  <div className="dex-skill-ico">
+                                  <div
+                                    className="dex-skill-ico"
+                                    style={{
+                                      borderColor: sk.color,
+                                      background: `${sk.color}18`,
+                                    }}
+                                  >
                                     <PixelItemImg src={sk.sprite} size={28} />
                                   </div>
                                   <div className="dex-skill-head-meta">
-                                    <div className="inline-icon-row" style={{ flexWrap: 'wrap', gap: 3 }}>
+                                    <div className="dex-skill-name-line">
                                       <strong>{sk.name}</strong>
+                                      <span className="dex-skill-no">#{String(sk.moveNo).padStart(3, '0')}</span>
+                                      <em
+                                        className={`dex-mastery-badge ${
+                                          isMaxed ? 'is-maxed' : isSeen ? 'is-seen' : 'is-unseen'
+                                        }`}
+                                      >
+                                        {isMaxed ? '★满级' : isSeen ? '已解锁' : '未收录'}
+                                      </em>
+                                    </div>
+                                    <div className="dex-skill-chip-line">
                                       <span
-                                        className="sk-tag"
-                                        style={{
-                                          backgroundColor: sk.color,
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: 2,
-                                        }}
+                                        className="sk-tag skill-type-pill"
+                                        style={{ backgroundColor: sk.color }}
                                       >
                                         <PixelGrid
                                           grid={POKEMON_TYPE_PIXEL_GRIDS[sk.pokemonType]}
                                           palette={getPokemonTypePixelPalette(sk.pokemonType, sk.color, true)}
-                                          size={10}
+                                          size={9}
                                         />
                                         <span>{sk.typeLabel}</span>
                                       </span>
                                       <span className="sk-tag" style={{ backgroundColor: clsBg, fontSize: 9 }}>
                                         {clsLabel}
                                       </span>
-                                      <span className="sk-tag" style={{ backgroundColor: '#495057', fontSize: 9 }}>
-                                        {sk.tag}
+                                      <span className="dex-skill-stat-chip">
+                                        {isSupport && sk.powerMult === 0
+                                          ? `辅助 · ${sk.baseCd}s`
+                                          : `威${sk.rawPower > 0 ? sk.rawPower : '变'} · ${sk.baseCd}s`}
                                       </span>
+                                      {sk.priority > 0 && (
+                                        <span className="sk-tag" style={{ backgroundColor: '#f59f00', color: '#161420', fontSize: 8 }}>
+                                          先+{sk.priority}
+                                        </span>
+                                      )}
                                     </div>
-                                    <small className="dex-skill-stats">
-                                      #{String(sk.moveNo).padStart(3, '0')} ·{' '}
-                                      {isSupport && sk.powerMult === 0
-                                        ? `辅助变化 · 冷却 ${sk.baseCd}s · PP ${sk.pp}`
-                                        : `威力 ${sk.rawPower > 0 ? sk.rawPower : '变动'} · ×${sk.powerMult.toFixed(2)} · ${sk.baseCd}s`}
-                                      {sk.priority > 0 ? ` · 先制+${sk.priority}` : ''}
-                                    </small>
                                   </div>
-                                  <em
-                                    className={`dex-mastery-badge ${
-                                      isMaxed ? 'is-maxed' : isSeen ? 'is-seen' : 'is-unseen'
-                                    }`}
-                                  >
-                                    {isMaxed ? '已满级' : isSeen ? '已解锁' : '未收录'}
-                                  </em>
                                 </div>
-                                <p className="dex-skill-desc">{sk.desc}</p>
+                                <div className="dex-skill-foot">
+                                  <p className="dex-skill-desc">{sk.desc}</p>
+                                  <span className="dex-skill-more-cue">详情 ›</span>
+                                </div>
                               </div>
                             );
                           })}
@@ -612,6 +704,41 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                         </>
                       )}
                     </div>
+                    {selectedSkillId && SURVIVOR_SKILLS[selectedSkillId] && (
+                      <SkillDetailModal
+                        skillId={selectedSkillId}
+                        onClose={() => setSelectedSkillId(null)}
+                        onPrev={
+                          activeSkillIdx > 0
+                            ? () => setSelectedSkillId(filteredSkillIds[activeSkillIdx - 1])
+                            : undefined
+                        }
+                        onNext={
+                          activeSkillIdx >= 0 && activeSkillIdx < filteredSkillIds.length - 1
+                            ? () => setSelectedSkillId(filteredSkillIds[activeSkillIdx + 1])
+                            : undefined
+                        }
+                        positionLabel={
+                          activeSkillIdx >= 0
+                            ? `${activeSkillIdx + 1} / ${filteredSkillIds.length}`
+                            : undefined
+                        }
+                        masteryState={
+                          maxedSkillsSet.has(selectedSkillId)
+                            ? 'maxed'
+                            : seenSkillsSet.has(selectedSkillId)
+                              ? 'seen'
+                              : 'unseen'
+                        }
+                        ownedSpeciesSet={ownedSpeciesSet}
+                        onSelectSpecies={(sp) => {
+                          setSelectedSkillId(null);
+                          setSelectedDexSpecies(sp);
+                          setDexDetailTab('evo');
+                          onNavigateMode('dex_detail');
+                        }}
+                      />
+                    )}
                   </div>
                 );
               })()}

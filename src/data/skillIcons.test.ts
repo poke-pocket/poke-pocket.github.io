@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ALL_SURVIVOR_SKILL_IDS, SURVIVOR_SKILLS } from './survivorsTactics';
+import { ALL_SURVIVOR_SKILL_IDS, SURVIVOR_SKILLS, getSpeciesLearningSkill } from './survivorsTactics';
 
 describe('National Move Dex pixel-art skill icons', () => {
   it('assigns every single skill across all 865 moves a real existing 32x32 PNG in /sprites/skills/', () => {
@@ -26,5 +26,13 @@ describe('National Move Dex pixel-art skill icons', () => {
     expect(nonSkillSprite).toEqual([]);
     expect(missing).toEqual([]);
     expect(uniqueIcons.size).toBeGreaterThanOrEqual(150);
+  });
+
+  it('resolves reverse learnset species lists for skill detail modals', () => {
+    const tboltLearners = getSpeciesLearningSkill('thunderbolt');
+    expect(tboltLearners).toContain('pikachu');
+    expect(tboltLearners).toContain('mew');
+    const eqLearners = getSpeciesLearningSkill('earthquake');
+    expect(eqLearners.length).toBeGreaterThan(20);
   });
 });
