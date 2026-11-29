@@ -1,7 +1,7 @@
 import type { ArenaSharedCtx } from './arenaTypesAndProps';
 import * as THREE from 'three';
 import { POKEBALL_CATCH_STATS, ROOM_CATALOG, SPECIES_CATALOG, getPokemonPhysicalMetrics, getPokemonWorldScale3D } from '../../data/catalog';
-import { POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, getTerrainHeight3D, type SurvivorSkillId, type TargetPriority } from '../../data/survivorsTactics';
+import { HANDCRAFTED_SKILL_IDS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, getTerrainHeight3D, type PokemonType18, type SkillAilmentKind, type SurvivorSkillId, type SurvivorSkillMeta, type TargetPriority } from '../../data/survivorsTactics';
 import { MAX_PET_SLOTS } from '../../utils/petEngine';
 import { getSkillVfxAtlas } from '../../data/skillVfx3D';
 import { type PetSkinId, type SpeciesId } from '../../types/pet';
@@ -229,15 +229,28 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       slowsEnemy?: boolean;
       poisonsEnemy?: boolean;
       burnsEnemy?: boolean;
+      ailment?: SkillAilmentKind;
+      ailmentChance?: number;
       lifestealPct?: number;
       knockback?: number;
     }) => {
       const sim = simRef.current;
       if (!sim) return;
+      const shouldTintProj =
+        Boolean(opts.skillId) &&
+        !opts.fromEnemy &&
+        (!HANDCRAFTED_SKILL_IDS.has(opts.skillId!) ||
+          opts.skillId === 'hydro_pump' ||
+          opts.skillId === 'flash_cannon' ||
+          opts.skillId === 'sludge_bomb' ||
+          opts.skillId === 'giga_drain' ||
+          opts.skillId === 'brave_bird' ||
+          opts.skillId === 'hyper_beam' ||
+          opts.skillId === 'will_o_wisp');
       const sprite = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: opts.frames[0],
-          color: opts.skillId && !opts.fromEnemy && (opts.skillId === 'hydro_pump' || opts.skillId === 'flash_cannon' || opts.skillId === 'sludge_bomb' || opts.skillId === 'giga_drain' || opts.skillId === 'brave_bird' || opts.skillId === 'hyper_beam' || opts.skillId === 'will_o_wisp') ? opts.colorHex : 0xffffff,
+          color: shouldTintProj ? opts.colorHex : 0xffffff,
           transparent: true,
           opacity: 1,
           depthWrite: false,
@@ -283,6 +296,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         slowsEnemy: opts.slowsEnemy,
         poisonsEnemy: opts.poisonsEnemy,
         burnsEnemy: opts.burnsEnemy,
+        ailment: opts.ailment,
+        ailmentChance: opts.ailmentChance,
         lifestealPct: opts.lifestealPct,
         knockback: opts.knockback,
         colorHex: opts.colorHex,
@@ -301,9 +316,11 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
     ) => {
       const sim = simRef.current;
       if (!sim || en.hp <= 0) return;
+      const vulnMult = (en.vulnerableTimer ?? 0) > 0 ? 1.28 : 1.0;
+      const scaledAmount = Math.max(1, Math.round(rawAmount * vulnMult));
       const amount = isDevCheatActive('oneHitKill')
-        ? Math.max(rawAmount * 99, Math.ceil(en.hp) + 999)
-        : rawAmount;
+        ? Math.max(scaledAmount * 99, Math.ceil(en.hp) + 999)
+        : scaledAmount;
       const actualDmg = Math.min(en.hp, amount);
       en.hp -= amount;
       en.aggroed = true;
@@ -563,6 +580,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const sim = simRef.current;
       if (!sim) return;
       const meta = SURVIVOR_SKILLS[skillId];
+      if (!meta) return;
       const tac = tacticsRef.current;
       const modeMult =
         (tac.castMode === 'charged' ? 1.32 : salvoBonus && tac.castMode === 'salvo' ? 1.2 : 1.0) *
@@ -578,7 +596,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         liveWeatherRef.current.tempC,
       );
       const stabMult = meta.element === SPECIES_CATALOG[f.species].element ? 1.12 : 1.0;
-      const isCrit = (sim.atkBuffTimer ?? 0) > 0 && Math.random() < 0.25;
+      const critChance = ((sim.atkBuffTimer ?? 0) > 0 ? 0.25 : 0) + (meta.critBonus ?? 0);
+      const isCrit = critChance > 0 && Math.random() < Math.min(0.75, critChance);
       const dmg = Math.round(
         sim.baseAtk *
           sim.atkMult *
@@ -1049,12 +1068,388 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         return;
       }
 
+      // === Unified Data-Driven 3D Engine for ALL 821 Migrated Official National Dex Moves ===
+      const pickTypeVfx = (pt: PokemonType18) => {
+        if (pt === 'electric') {
+          return { frames: vfxAtlas.swiftStar, decal: vfxAtlas.electricRingDecal, particle: vfxAtlas.electricSpark, sfx: 'thunder' as const };
+        }
+        if (pt === 'fire') {
+          return { frames: vfxAtlas.fireball, decal: vfxAtlas.fireBlastDecal, particle: vfxAtlas.emberPuff, sfx: 'fireball' as const };
+        }
+        if (pt === 'water' || pt === 'ice') {
+          return { frames: vfxAtlas.dragonPulse, decal: vfxAtlas.waterWaveDecal, particle: vfxAtlas.waterDrop, sfx: 'water' as const };
+        }
+        if (pt === 'grass' || pt === 'bug') {
+          return { frames: vfxAtlas.razorLeaf, decal: vfxAtlas.healCircleDecal, particle: vfxAtlas.starGlint, sfx: 'happy' as const };
+        }
+        if (pt === 'ghost' || pt === 'dark' || pt === 'poison') {
+          return { frames: vfxAtlas.shadowStar, decal: vfxAtlas.arcaneRingDecal, particle: vfxAtlas.shadowWisp, sfx: 'fireball' as const };
+        }
+        if (pt === 'dragon' || pt === 'psychic' || pt === 'steel' || pt === 'stellar') {
+          return { frames: vfxAtlas.dragonPulse, decal: vfxAtlas.arcaneRingDecal, particle: vfxAtlas.electricSpark, sfx: 'fireball' as const };
+        }
+        if (pt === 'fairy') {
+          return { frames: vfxAtlas.swiftStar, decal: vfxAtlas.arcaneRingDecal, particle: vfxAtlas.starGlint, sfx: 'happy' as const };
+        }
+        return { frames: vfxAtlas.swiftStar, decal: vfxAtlas.fireBlastDecal, particle: vfxAtlas.starGlint, sfx: 'hit' as const };
+      };
+
+      const applyEnemyAilment3D = (en: Enemy3D, ail: SkillAilmentKind | undefined, chancePct = 100, srcX = f.x, srcZ = f.z) => {
+        if (!ail || en.hp <= 0) return;
+        if (chancePct < 100 && Math.random() * 100 > chancePct) return;
+        if (ail === 'paralyze') {
+          en.paralyzeTimer = Math.max(en.paralyzeTimer ?? 0, en.isBoss ? 1.8 : 3.4);
+          en.shootCd = Math.max(en.shootCd, 0) + (en.isBoss ? 0.5 : 1.2);
+          if (prefsRef.current.showDamageNumbers) {
+            sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.0, wz: en.z, text: '⚡麻痹', color: '#ffe066', life: 0.62 });
+          }
+        } else if (ail === 'burn') {
+          en.burnTimer = Math.max(en.burnTimer ?? 0, 4.8);
+          en.burnTick = en.burnTick ?? 0.7;
+          if (prefsRef.current.showDamageNumbers) {
+            sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.0, wz: en.z, text: '🔥灼伤', color: '#ff922b', life: 0.62 });
+          }
+        } else if (ail === 'poison') {
+          en.poisonTimer = Math.max(en.poisonTimer ?? 0, 4.5);
+          en.poisonTick = en.poisonTick ?? 0.65;
+          if (prefsRef.current.showDamageNumbers) {
+            sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.0, wz: en.z, text: '☠️中毒', color: '#da77f2', life: 0.62 });
+          }
+        } else if (ail === 'sleep') {
+          if (en.isBoss) {
+            en.slowTimer = Math.max(en.slowTimer ?? 0, 2.2);
+          } else {
+            en.sleepTimer = Math.max(en.sleepTimer ?? 0, 3.0);
+          }
+          if (prefsRef.current.showDamageNumbers) {
+            sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.0, wz: en.z, text: en.isBoss ? '💤减速' : '💤沉睡', color: '#c5b3ff', life: 0.65 });
+          }
+        } else if (ail === 'freeze') {
+          en.slowTimer = Math.max(en.slowTimer ?? 0, 3.2);
+          if (prefsRef.current.showDamageNumbers) {
+            sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.0, wz: en.z, text: '❄️冰冻减速', color: '#99e9f2', life: 0.62 });
+          }
+        } else if (ail === 'weaken') {
+          en.vulnerableTimer = Math.max(en.vulnerableTimer ?? 0, 5.2);
+          en.slowTimer = Math.max(en.slowTimer ?? 0, 2.4);
+          if (prefsRef.current.showDamageNumbers) {
+            sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.0, wz: en.z, text: '🔻破防+28%', color: '#ffa94d', life: 0.64 });
+          }
+        } else if (ail === 'flinch' || ail === 'confuse') {
+          en.slowTimer = Math.max(en.slowTimer ?? 0, 2.0);
+          if (!en.isBoss) {
+            const d = Math.hypot(en.x - srcX, en.z - srcZ) || 1;
+            en.x += ((en.x - srcX) / d) * 2.2;
+            en.z += ((en.z - srcZ) / d) * 2.2;
+          }
+        }
+      };
+
+      const executeNationalSupportSkill3D = (m: SurvivorSkillMeta) => {
+        const tv = pickTypeVfx(m.pokemonType);
+        const nearbyEnemies = sim.enemies.filter((en) => en.hp > 0 && Math.hypot(en.x - sim.px, en.z - sim.pz) < 20);
+        const missingHp = Math.max(0, Math.round(sim.maxHp - sim.hp));
+        const injuredFollowers = sim.followers.filter((fl) => !fl.fainted && fl.hp < fl.maxHp);
+
+        if (m.behavior === 'team_heal') {
+          if (missingHp <= 0 && injuredFollowers.length === 0 && nearbyEnemies.length === 0) return;
+          f.casts += 1;
+          f.castAnim = 0.28;
+          const pct = m.healPct ?? 0.12;
+          const pHeal = Math.min(missingHp, Math.max(5, Math.round(sim.maxHp * pct * 0.65)));
+          if (pHeal > 0) sim.hp = Math.min(sim.maxHp, sim.hp + pHeal);
+          for (const fl of injuredFollowers) {
+            fl.hp = Math.min(fl.maxHp, fl.hp + Math.max(6, Math.round(fl.maxHp * pct)));
+            spawnPixelParticles(fl.x, fl.y + 0.5, fl.z, vfxAtlas.healPlus, 3, 1.8, 0.55, 3.4, 3.8);
+          }
+          sim.regenTimer = Math.max(sim.regenTimer ?? 0, 4.5);
+          spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.healCircleDecal, 5.4, 0.48);
+          spawnGlowFlash(sim.px, sim.py, sim.pz, m.hex, 4.2, 0.38);
+          spawnPixelParticles(sim.px, sim.py + 0.6, sim.pz, vfxAtlas.healPlus, 5, 2.2, 0.64, 4.2, 3.6);
+          if (prefsRef.current.showDamageNumbers) {
+            sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.5, wz: sim.pz, text: `🌿${m.name} 回复`, color: '#69db7c', life: 0.76 });
+          }
+          sound.play('happy');
+          return;
+        }
+        if (m.behavior === 'team_atk_buff') {
+          if (nearbyEnemies.length === 0) return;
+          f.casts += 1;
+          f.castAnim = 0.28;
+          sim.atkBuffTimer = Math.max(sim.atkBuffTimer ?? 0, 5.4);
+          spawnGroundDecalWave(f.x, f.y, f.z, tv.decal, 4.8, 0.44);
+          spawnGlowFlash(f.x, f.y, f.z, m.hex, 3.8, 0.36);
+          spawnPixelParticles(f.x, f.y + 0.7, f.z, tv.particle, 8, 4.8, 0.7, 4.2, 6.5);
+          if (prefsRef.current.showDamageNumbers) {
+            sim.dmgPops.push({ id: sim.nextId++, wx: f.x, wy: f.y + 2.4, wz: f.z, text: `⚔️${m.name} 攻↑`, color: m.color, life: 0.76 });
+          }
+          sound.play('levelup');
+          return;
+        }
+        if (m.behavior === 'team_speed_buff') {
+          if (nearbyEnemies.length === 0 && (sim.tailwindTimer ?? 0) > 1.0) return;
+          f.casts += 1;
+          f.castAnim = 0.28;
+          sim.tailwindTimer = Math.max(sim.tailwindTimer ?? 0, 5.2);
+          spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.waterWaveDecal, 5.6, 0.46);
+          spawnGlowFlash(sim.px, sim.py, sim.pz, m.hex, 4.0, 0.36);
+          spawnPixelParticles(sim.px, sim.py + 0.6, sim.pz, vfxAtlas.starGlint, 8, 5.4, 0.68, 4.0, 6.0);
+          if (prefsRef.current.showDamageNumbers) {
+            sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.5, wz: sim.pz, text: `💨${m.name} 速↑`, color: m.color, life: 0.76 });
+          }
+          sound.play('confirm');
+          return;
+        }
+        if (m.behavior === 'team_def_screen') {
+          if (nearbyEnemies.length === 0 && missingHp <= 0) return;
+          f.casts += 1;
+          f.castAnim = 0.28;
+          sim.screenTimer = Math.max(sim.screenTimer ?? 0, 5.8);
+          for (const fl of sim.followers) {
+            if (!fl.fainted) fl.shieldTimer = Math.max(fl.shieldTimer ?? 0, 4.2);
+          }
+          for (let pi = sim.projectiles.length - 1; pi >= 0; pi--) {
+            const pr = sim.projectiles[pi];
+            if (pr.fromEnemy && Math.hypot(pr.x - sim.px, pr.z - sim.pz) < 5.5) {
+              scene.remove(pr.sprite);
+              scene.remove(pr.glow);
+              sim.projectiles.splice(pi, 1);
+            }
+          }
+          spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 5.8, 0.48);
+          spawnGlowFlash(sim.px, sim.py, sim.pz, m.hex, 4.5, 0.4);
+          if (prefsRef.current.showDamageNumbers) {
+            sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.5, wz: sim.pz, text: `🛡️${m.name} 减伤`, color: m.color, life: 0.76 });
+          }
+          sound.play('confirm');
+          return;
+        }
+        if (m.behavior === 'taunt_guard') {
+          const nearF = sim.enemies.filter((en) => en.hp > 0 && Math.hypot(en.x - f.x, en.z - f.z) < 11.5);
+          if (nearF.length === 0) return;
+          f.casts += 1;
+          f.castAnim = 0.28;
+          f.shieldTimer = Math.max(f.shieldTimer ?? 0, 4.5);
+          f.invuln = Math.max(f.invuln, 1.0);
+          f.hp = Math.min(f.maxHp, f.hp + Math.max(6, Math.round(f.maxHp * 0.14)));
+          for (const en of nearF) {
+            en.aggroed = true;
+            en.forcedTargetId = f.id;
+            en.forcedTargetTimer = 4.2;
+          }
+          spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.arcaneRingDecal, 6.8, 0.48);
+          spawnGlowFlash(f.x, f.y, f.z, m.hex, 4.4, 0.38);
+          if (prefsRef.current.showDamageNumbers) {
+            sim.dmgPops.push({ id: sim.nextId++, wx: f.x, wy: f.y + 2.4, wz: f.z, text: `🎯${m.name} ×${nearF.length}`, color: m.color, life: 0.78 });
+          }
+          sound.play('confirm');
+          return;
+        }
+        if (m.behavior === 'status_control') {
+          const cluster = sim.enemies
+            .filter((en) => en.hp > 0 && Math.hypot(en.x - f.x, en.z - f.z) < 8.5)
+            .sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z))
+            .slice(0, 5);
+          if (cluster.length === 0) return;
+          f.casts += 1;
+          f.castAnim = 0.26;
+          spawnGroundDecalWave(f.x, f.y, f.z, tv.decal, 7.6, 0.46);
+          spawnGlowFlash(f.x, f.y, f.z, m.hex, 4.2, 0.36);
+          for (const en of cluster) {
+            applyEnemyAilment3D(en, m.ailment ?? 'weaken', 100, f.x, f.z);
+            spawnPixelParticles(en.x, en.y + 0.8, en.z, tv.particle, 4, 3.2, 0.62, 2.8, 7.0);
+          }
+          sound.play(tv.sfx);
+          return;
+        }
+        if (m.behavior === 'debuff_wave') {
+          const affected = sim.enemies.filter((en) => en.hp > 0 && Math.hypot(en.x - f.x, en.z - f.z) < 8.6);
+          if (affected.length === 0) return;
+          f.casts += 1;
+          f.castAnim = 0.26;
+          spawnGroundDecalWave(f.x, f.y, f.z, tv.decal, 8.2, 0.46);
+          spawnGlowFlash(f.x, f.y, f.z, m.hex, 4.6, 0.36);
+          for (const en of affected) {
+            en.vulnerableTimer = Math.max(en.vulnerableTimer ?? 0, 5.5);
+            en.slowTimer = Math.max(en.slowTimer ?? 0, 2.8);
+            if (m.ailment) applyEnemyAilment3D(en, m.ailment, 65, f.x, f.z);
+          }
+          if (prefsRef.current.showDamageNumbers) {
+            sim.dmgPops.push({ id: sim.nextId++, wx: f.x, wy: f.y + 2.4, wz: f.z, text: `🔻${m.name} 削弱×${affected.length}`, color: m.color, life: 0.76 });
+          }
+          sound.play('confirm');
+          return;
+        }
+        // ally_boost (Terrains, Weathers, Room, Ally cheer)
+        if (nearbyEnemies.length === 0) return;
+        f.casts += 1;
+        f.castAnim = 0.28;
+        sim.calmMindTimer = Math.max(sim.calmMindTimer ?? 0, 5.0);
+        sim.helpingHandTimer = Math.max(sim.helpingHandTimer ?? 0, 4.0);
+        for (const fl of sim.followers) {
+          if (fl.id !== f.id && !fl.fainted) {
+            fl.cds = fl.cds.map((cd) => cd * 0.62);
+            spawnPixelParticles(fl.x, fl.y + 0.6, fl.z, vfxAtlas.starGlint, 3, 2.8, 0.55, 3.2, 5.0);
+          }
+        }
+        spawnGroundDecalWave(sim.px, sim.py, sim.pz, tv.decal, 6.4, 0.5);
+        spawnGlowFlash(sim.px, sim.py, sim.pz, m.hex, 4.8, 0.4);
+        if (prefsRef.current.showDamageNumbers) {
+          sim.dmgPops.push({ id: sim.nextId++, wx: sim.px, wy: sim.py + 2.55, wz: sim.pz, text: `✨${m.name} 全队增幅`, color: m.color, life: 0.78 });
+        }
+        sound.play('happy');
+      };
+
+      if (!HANDCRAFTED_SKILL_IDS.has(skillId) && meta.category === 'support') {
+        executeNationalSupportSkill3D(meta);
+        return;
+      }
+
       if (targets.length === 0) return;
 
       // Face primary target & trigger lively cast bounce!
       f.facingLeft = targets[0].x < f.x;
       f.castAnim = 0.24;
       f.casts += 1;
+
+      if (!HANDCRAFTED_SKILL_IDS.has(skillId)) {
+        const tv = pickTypeVfx(meta.pokemonType);
+        const charged = tac.castMode === 'charged';
+        const beh = meta.behavior;
+
+        if (beh === 'sky_strike') {
+          const strikeCount = Math.min(targets.length, 1 + Math.floor(f.level / 2) + (charged ? 1 : 0));
+          for (let i = 0; i < strikeCount; i++) {
+            const t = targets[i];
+            if (meta.pokemonType === 'electric' || meta.pokemonType === 'flying' || meta.pokemonType === 'stellar') {
+              spawnLightningBolt3D(t.x, t.y, t.z, meta.hex);
+            } else {
+              spawnSpriteBurst(t.x, t.y + 1.5, t.z, vfxAtlas.explosionBurst, charged ? 3.2 : 2.5, 0.34, 0.45);
+              spawnGroundDecalWave(t.x, t.y, t.z, tv.decal, 3.1, 0.4);
+              spawnGlowFlash(t.x, t.y, t.z, meta.hex, 2.8, 0.3);
+              spawnPixelParticles(t.x, t.y + 0.6, t.z, tv.particle, 6, 4.8, 0.74, 3.8, 10);
+            }
+            damageEnemy3D(t, dmg, meta.color, f.id);
+            applyEnemyAilment3D(t, meta.ailment, meta.ailmentChance ?? 25, t.x, t.z);
+          }
+          sound.play(tv.sfx);
+          return;
+        }
+        if (beh === 'nova_ring' || beh === 'orbit_guard') {
+          const rad = (beh === 'orbit_guard' ? 4.8 : 5.6 + f.level * 0.65) * (charged ? 1.22 : 1.0);
+          spawnGroundDecalWave(f.x, f.y, f.z, tv.decal, rad, 0.46);
+          spawnGroundDecalWave(f.x, f.y + 0.08, f.z, tv.decal, rad * 0.68, 0.34);
+          spawnGlowFlash(f.x, f.y, f.z, meta.hex, rad * 0.65, 0.36);
+          spawnPixelParticles(f.x, f.y + 0.5, f.z, tv.particle, 9, 5.4, 0.74, 4.0, 10.5);
+          for (const en of sim.enemies) {
+            const d = Math.hypot(en.x - f.x, en.z - f.z);
+            if (d < rad && en.hp > 0) {
+              damageEnemy3D(en, dmg, meta.color, f.id);
+              applyEnemyAilment3D(en, meta.ailment, meta.ailmentChance ?? 25, f.x, f.z);
+              if (!en.isBoss && d > 0.1) {
+                en.x += ((en.x - f.x) / d) * 2.1;
+                en.z += ((en.z - f.z) / d) * 2.1;
+              }
+            }
+          }
+          if (beh === 'orbit_guard') {
+            for (let k = 0; k < 4; k++) {
+              const a = (k * Math.PI) / 2 + sim.elapsed * 2.5;
+              spawnSkillProjectile3D({
+                x: f.x, y: f.y + 1.0, z: f.z,
+                vx: Math.cos(a) * 14.5, vz: Math.sin(a) * 14.5,
+                dmg: Math.max(4, Math.round(dmg * 0.55)),
+                radius: 0.52, pierce: 2, life: 0.75,
+                colorHex: meta.hex, scale: 1.25, frames: tv.frames,
+                ownerId: f.id, skillId,
+                ailment: meta.ailment, ailmentChance: meta.ailmentChance,
+              });
+            }
+          }
+          sound.play(tv.sfx);
+          return;
+        }
+        if (beh === 'dash_strike') {
+          const t = targets[0];
+          const distT = Math.hypot(t.x - f.x, t.z - f.z);
+          if (distT < 4.8) {
+            spawnSpriteBurst(t.x, t.y + 1.0, t.z, vfxAtlas.explosionBurst, 2.1, 0.28, 0.35);
+            spawnGroundDecalWave(t.x, t.y, t.z, tv.decal, 2.6, 0.32);
+            spawnPixelParticles(t.x, t.y + 0.6, t.z, tv.particle, 6, 4.6, 0.68, 3.2, 9.5);
+            damageEnemy3D(t, dmg, meta.color, f.id);
+            applyEnemyAilment3D(t, meta.ailment, meta.ailmentChance ?? 25, f.x, f.z);
+            if (!t.isBoss && distT > 0.1) {
+              t.x += ((t.x - f.x) / distT) * 2.4;
+              t.z += ((t.z - f.z) / distT) * 2.4;
+            }
+          } else {
+            const a = Math.atan2(t.z - f.z, t.x - f.x);
+            const spd = meta.priority > 0 ? 25.0 : 20.5;
+            spawnSkillProjectile3D({
+              x: f.x, y: f.y + 1.05, z: f.z,
+              vx: Math.cos(a) * spd, vz: Math.sin(a) * spd,
+              dmg, radius: 0.65, pierce: meta.rawPower >= 100 ? 3 : 2, life: 1.1,
+              colorHex: meta.hex, scale: meta.rawPower >= 100 ? 1.85 : 1.48, frames: tv.frames,
+              ownerId: f.id, skillId, knockback: 2.2,
+              ailment: meta.ailment, ailmentChance: meta.ailmentChance,
+              lifestealPct: meta.drainPct,
+            });
+          }
+          sound.play(tv.sfx);
+          return;
+        }
+        if (beh === 'multi_hit_burst' || beh === 'fan_cone') {
+          const t0 = targets[0];
+          const baseAng = Math.atan2(t0.z - f.z, t0.x - f.x);
+          const shots = beh === 'multi_hit_burst' ? Math.min(5, Math.max(2, meta.hitCount ?? 3)) : charged ? 5 : 3;
+          const spread = beh === 'multi_hit_burst' ? 0.12 : 0.22;
+          const perShotDmg = Math.max(4, Math.round(dmg / (shots * 0.52)));
+          for (let k = 0; k < shots; k++) {
+            const a = baseAng + (k - (shots - 1) / 2) * spread;
+            spawnSkillProjectile3D({
+              x: f.x, y: f.y + 1.02, z: f.z,
+              vx: Math.cos(a) * 18.2, vz: Math.sin(a) * 18.2,
+              dmg: perShotDmg, radius: 0.5, pierce: 2, life: 1.25,
+              colorHex: meta.hex, scale: 1.32, frames: tv.frames,
+              ownerId: f.id, skillId,
+              ailment: meta.ailment, ailmentChance: meta.ailmentChance,
+              lifestealPct: meta.drainPct,
+            });
+          }
+          spawnGlowFlash(f.x, f.y, f.z, meta.hex, 1.8, 0.22);
+          sound.play(tv.sfx);
+          return;
+        }
+        // piercing_beam / drain_siphon / splash_bomb / homing_orb
+        const isBeam = beh === 'piercing_beam';
+        const isBomb = beh === 'splash_bomb';
+        const isDrain = beh === 'drain_siphon';
+        const count = Math.min(targets.length, isBeam || isBomb ? 1 + Math.floor(f.level / 4) : 1 + Math.floor(f.level / 2));
+        for (let i = 0; i < count; i++) {
+          const t = targets[i];
+          const dx = t.x - f.x;
+          const dy = t.y - f.y;
+          const dz = t.z - f.z;
+          const d3 = Math.hypot(dx, dy, dz) || 1;
+          const spd = isBeam ? 23.0 : isBomb ? 15.0 : 19.2;
+          const sc = (isBeam ? 2.2 : isBomb ? 1.8 : 1.48) * (charged ? 1.24 : 1.0);
+          spawnSkillProjectile3D({
+            x: f.x, y: f.y + 1.05, z: f.z,
+            vx: (dx / d3) * spd, vy: (dy / d3) * spd, vz: (dz / d3) * spd,
+            dmg, radius: sc * 0.42,
+            pierce: isBeam ? 6 : isDrain ? 3 : 2,
+            life: 1.45, colorHex: meta.hex, scale: sc, frames: tv.frames,
+            ownerId: f.id, skillId,
+            splashRadius: isBomb ? 2.6 : undefined,
+            lifestealPct: isDrain ? (meta.drainPct ?? 0.28) : meta.drainPct,
+            knockback: isBeam ? 2.2 : isBomb ? 1.8 : undefined,
+            ailment: meta.ailment, ailmentChance: meta.ailmentChance,
+          });
+        }
+        spawnGlowFlash(f.x, f.y, f.z, meta.hex, 1.7, 0.22);
+        sound.play(tv.sfx);
+        return;
+      }
 
       if (skillId === 'thunderbolt') {
         const count = Math.min(targets.length, f.level + (tac.castMode === 'charged' ? 2 : 1));

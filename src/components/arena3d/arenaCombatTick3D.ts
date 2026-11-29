@@ -1184,6 +1184,26 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                       sim.dmgPops.push({ id: sim.nextId++, wx: en.x, wy: en.y + 2.1, wz: en.z, text: '🔥灼伤 -40%攻', color: '#ff922b', life: 0.68 });
                     }
                   }
+                  if (p.ailment && Math.random() * 100 <= (p.ailmentChance ?? 25)) {
+                    if (p.ailment === 'paralyze') {
+                      en.paralyzeTimer = Math.max(en.paralyzeTimer ?? 0, en.isBoss ? 1.8 : 3.2);
+                    } else if (p.ailment === 'burn') {
+                      en.burnTimer = Math.max(en.burnTimer ?? 0, 4.5);
+                      en.burnTick = en.burnTick ?? 0.7;
+                    } else if (p.ailment === 'poison') {
+                      en.poisonTimer = Math.max(en.poisonTimer ?? 0, 4.2);
+                      en.poisonTick = en.poisonTick ?? 0.65;
+                    } else if (p.ailment === 'sleep') {
+                      if (en.isBoss) en.slowTimer = Math.max(en.slowTimer ?? 0, 2.0);
+                      else en.sleepTimer = Math.max(en.sleepTimer ?? 0, 2.8);
+                    } else if (p.ailment === 'freeze') {
+                      en.slowTimer = Math.max(en.slowTimer ?? 0, 3.0);
+                    } else if (p.ailment === 'weaken') {
+                      en.vulnerableTimer = Math.max(en.vulnerableTimer ?? 0, 5.0);
+                    } else if (p.ailment === 'flinch' || p.ailment === 'confuse') {
+                      en.slowTimer = Math.max(en.slowTimer ?? 0, 1.8);
+                    }
+                  }
                   if (p.knockback && !en.isBoss) {
                     const pSpd = Math.hypot(p.vx, p.vz) || 1;
                     en.x += (p.vx / pSpd) * p.knockback;
@@ -1410,6 +1430,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             if ((en.slowTimer ?? 0) > 0) en.slowTimer = Math.max(0, (en.slowTimer ?? 0) - dt);
             if ((en.paralyzeTimer ?? 0) > 0) en.paralyzeTimer = Math.max(0, (en.paralyzeTimer ?? 0) - dt);
             if ((en.sleepTimer ?? 0) > 0) en.sleepTimer = Math.max(0, (en.sleepTimer ?? 0) - dt);
+            if ((en.vulnerableTimer ?? 0) > 0) en.vulnerableTimer = Math.max(0, (en.vulnerableTimer ?? 0) - dt);
             if ((en.forcedTargetTimer ?? 0) > 0) {
               en.forcedTargetTimer = Math.max(0, (en.forcedTargetTimer ?? 0) - dt);
               if (en.forcedTargetTimer <= 0) en.forcedTargetId = undefined;

@@ -171,6 +171,7 @@ export interface Enemy3D {
   burnTimer?: number;
   burnTick?: number;
   sleepTimer?: number;
+  vulnerableTimer?: number;
   forcedTargetId?: string;
   forcedTargetTimer?: number;
   hitFlash: number;
@@ -236,6 +237,8 @@ export interface Projectile3D {
   slowsEnemy?: boolean;
   poisonsEnemy?: boolean;
   burnsEnemy?: boolean;
+  ailment?: import('../../data/survivorsTactics').SkillAilmentKind;
+  ailmentChance?: number;
   lifestealPct?: number;
   knockback?: number;
   colorHex: number;

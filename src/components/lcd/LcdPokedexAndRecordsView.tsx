@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { ACCESSORY_CATALOG, ACHIEVEMENTS, FOOD_CATALOG, POKEDEX_ORDER, ROOM_CATALOG, SPECIES_CATALOG, getDexGenerationByNo, getGrowthStage, getIvRank, getPokemonCryId } from '../../data/catalog';
 import { GYM_BADGE_CATALOG, POKEMON_SKIN_CATALOG, ensureFreshMetaProgress } from '../../data/metaProgression';
 import { resolveBadgeIconName } from '../../data/pixelIcons';
-import { ALL_SURVIVOR_SKILL_IDS, DIFFICULTIES, SURVIVOR_SKILLS } from '../../data/survivorsTactics';
+import { ALL_SURVIVOR_SKILL_IDS, DIFFICULTIES, POKEMON_TYPE_18_META, SURVIVOR_SKILLS, TYPE_ID_ORDER, type PokemonType18 } from '../../data/survivorsTactics';
 import type { SpeciesId } from '../../types/pet';
 import { getAccessoryAvailability, getBallAvailability, getPetIVs } from '../../utils/petEngine';
 import { sound } from '../../utils/sound';
@@ -27,7 +27,10 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
   const { achCategory, confirmReset, dexCardOpen, dexCardStage, dexDetailTab, dexDiscovered, dexSpeciesMeta, dexTab, menuCursor, mode, onExitMode, onGoBack, onNavigateMode, onResetSave, onStartGame, onToggleDexCard, pet, save, selectedDexSpecies, setAchCategory, setConfirmReleaseId, setConfirmReset, setDetailReturnMode, setDexDetailTab, setDexTab, setPartyDetailTab, setPetActionMenuOpen, setSelectedDexSpecies, setSelectedPartyPetId } = ctx;
   const [dexGenFilter, setDexGenFilter] = useState<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>(0);
   const [dexSearch, setDexSearch] = useState('');
-  const [dexSkillFilter, setDexSkillFilter] = useState<'all' | 'attack' | 'support'>('all');
+  const [dexSkillFilter, setDexSkillFilter] = useState<'all' | 'physical' | 'special' | 'status'>('all');
+  const [dexSkillType, setDexSkillType] = useState<'all' | PokemonType18>('all');
+  const [dexSkillSearch, setDexSkillSearch] = useState('');
+  const [dexSkillLimit, setDexSkillLimit] = useState(48);
 
   const discoveredSet = useMemo(() => new Set(save.discoveredSpecies), [save.discoveredSpecies]);
   const ownedCountBySpecies = useMemo(() => {
@@ -359,81 +362,203 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                 </div>
               )}
 
-              {/* TAB 3: SKILLS */}
+              {/* TAB 3: SKILLS (Full National Move Dex — 865 Official Gen 1–Gen 9 Moves!) */}
               {dexTab === 'skills' && (() => {
-                const supportTotal = ALL_SURVIVOR_SKILL_IDS.filter((id) => SURVIVOR_SKILLS[id].category === 'support').length;
-                const attackTotal = ALL_SURVIVOR_SKILL_IDS.length - supportTotal;
-                const filteredSkillIds =
-                  dexSkillFilter === 'all'
-                    ? ALL_SURVIVOR_SKILL_IDS
-                    : ALL_SURVIVOR_SKILL_IDS.filter((id) => SURVIVOR_SKILLS[id].category === dexSkillFilter);
+                const physTotal = ALL_SURVIVOR_SKILL_IDS.filter((id) => SURVIVOR_SKILLS[id].damageClass === 'physical').length;
+                const specTotal = ALL_SURVIVOR_SKILL_IDS.filter((id) => SURVIVOR_SKILLS[id].damageClass === 'special').length;
+                const statusTotal = ALL_SURVIVOR_SKILL_IDS.filter((id) => SURVIVOR_SKILLS[id].damageClass === 'status').length;
+                const sq = dexSkillSearch.trim().toLowerCase();
+                const filteredSkillIds = ALL_SURVIVOR_SKILL_IDS.filter((id) => {
+                  const sk = SURVIVOR_SKILLS[id];
+                  if (dexSkillFilter !== 'all' && sk.damageClass !== dexSkillFilter) return false;
+                  if (dexSkillType !== 'all' && sk.pokemonType !== dexSkillType) return false;
+                  if (!sq) return true;
+                  return (
+                    sk.name.toLowerCase().includes(sq) ||
+                    sk.desc.toLowerCase().includes(sq) ||
+                    sk.typeLabel.toLowerCase().includes(sq) ||
+                    sk.tag.toLowerCase().includes(sq) ||
+                    String(sk.moveNo).includes(sq)
+                  );
+                });
+                const visibleSkillIds = filteredSkillIds.slice(0, dexSkillLimit);
+                const remainingSkills = Math.max(0, filteredSkillIds.length - visibleSkillIds.length);
                 return (
-                  <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 6 }}>
-                    <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
-                      {([
-                        ['all', `全部招式 (${ALL_SURVIVOR_SKILL_IDS.length})`],
-                        ['attack', `攻击招式 (${attackTotal})`],
-                        ['support', `变化辅助 (${supportTotal})`],
-                      ] as const).map(([cat, label]) => (
-                        <button
-                          key={cat}
-                          type="button"
-                          className={`party-mini-pill ${dexSkillFilter === cat ? 'active' : ''}`}
-                          onClick={() => {
-                            sound.play('cursor');
-                            setDexSkillFilter(cat);
+                  <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 5 }}>
+                    <div className="party-tool-bar" style={{ marginBottom: 0 }}>
+                      <div className="party-search-wrap">
+                        <input
+                          type="text"
+                          className="party-search-input"
+                          placeholder="搜索 865 招式名 / 属性 / 编号 / 效果..."
+                          value={dexSkillSearch}
+                          onChange={(e) => {
+                            setDexSkillSearch(e.target.value);
+                            setDexSkillLimit(48);
                           }}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="dex-skill-grid scroll-y">
-                      {filteredSkillIds.map((sid) => {
-                        const sk = SURVIVOR_SKILLS[sid];
-                        const isSeen = seenSkillsSet.has(sid);
-                        const isMaxed = maxedSkillsSet.has(sid);
-                        const isSupport = sk.category === 'support';
-                        return (
-                          <div
-                            key={sid}
-                            className={`dex-skill-card ${isMaxed ? 'is-maxed' : isSeen ? 'is-unlocked' : 'is-locked'}`}
-                            style={{ borderLeftColor: sk.color }}
+                        />
+                        {dexSkillSearch && (
+                          <button
+                            type="button"
+                            className="party-search-clear"
+                            aria-label="清空招式搜索"
+                            onClick={() => {
+                              setDexSkillSearch('');
+                              setDexSkillLimit(48);
+                            }}
                           >
-                            <div className="dex-skill-top">
-                              <div className="dex-skill-ico">
-                                <PixelItemImg src={sk.sprite} size={28} />
-                              </div>
-                              <div className="dex-skill-head-meta">
-                                <div className="inline-icon-row">
-                                  <strong>{sk.name}</strong>
-                                  <span className="sk-tag" style={{ backgroundColor: sk.color }}>
-                                    {sk.tag}
-                                  </span>
-                                  {isSupport && (
-                                    <span className="sk-tag" style={{ backgroundColor: '#12b886', fontSize: 9 }}>
-                                      辅助
-                                    </span>
-                                  )}
-                                </div>
-                                <small className="dex-skill-stats">
-                                  {isSupport && sk.powerMult === 0
-                                    ? `变化辅助 · 冷却 ${sk.baseCd}s`
-                                    : `${isSupport ? '辅助' : '倍率'} ×${sk.powerMult.toFixed(2)} · 冷却 ${sk.baseCd}s`}
-                                </small>
-                              </div>
-                              <em
-                                className={`dex-mastery-badge ${
-                                  isMaxed ? 'is-maxed' : isSeen ? 'is-seen' : 'is-unseen'
-                                }`}
-                              >
-                                {isMaxed ? '已满级' : isSeen ? '已解锁' : '未收录'}
-                              </em>
-                            </div>
-                            <p className="dex-skill-desc">{sk.desc}</p>
-                          </div>
+                            ×
+                          </button>
+                        )}
+                      </div>
+                      <div className="party-filter-pills">
+                        {([
+                          ['all', `全部 ${ALL_SURVIVOR_SKILL_IDS.length}`],
+                          ['physical', `物理 ${physTotal}`],
+                          ['special', `特殊 ${specTotal}`],
+                          ['status', `变化辅助 ${statusTotal}`],
+                        ] as const).map(([cat, label]) => (
+                          <button
+                            key={cat}
+                            type="button"
+                            className={`party-mini-pill ${dexSkillFilter === cat ? 'active' : ''}`}
+                            onClick={() => {
+                              sound.play('cursor');
+                              setDexSkillFilter(cat);
+                              setDexSkillLimit(48);
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        gap: 4,
+                        overflowX: 'auto',
+                        flexShrink: 0,
+                        paddingBottom: 2,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className={`party-mini-pill ${dexSkillType === 'all' ? 'active' : ''}`}
+                        onClick={() => {
+                          sound.play('cursor');
+                          setDexSkillType('all');
+                          setDexSkillLimit(48);
+                        }}
+                      >
+                        全属性
+                      </button>
+                      {TYPE_ID_ORDER.filter((t) => t !== 'stellar').map((tKey) => {
+                        const tm = POKEMON_TYPE_18_META[tKey];
+                        const isAct = dexSkillType === tKey;
+                        return (
+                          <button
+                            key={tKey}
+                            type="button"
+                            className={`party-mini-pill ${isAct ? 'active' : ''}`}
+                            style={
+                              isAct
+                                ? { backgroundColor: tm.color, color: '#fff', borderColor: '#161420' }
+                                : undefined
+                            }
+                            onClick={() => {
+                              sound.play('cursor');
+                              setDexSkillType(tKey);
+                              setDexSkillLimit(48);
+                            }}
+                          >
+                            {tm.label}
+                          </button>
                         );
                       })}
+                    </div>
+                    <div className="dex-skill-grid scroll-y">
+                      {visibleSkillIds.length === 0 ? (
+                        <div className="party-empty-hint" style={{ gridColumn: '1 / -1' }}>
+                          未找到匹配的招式，试试更换关键词或属性筛选
+                        </div>
+                      ) : (
+                        <>
+                          {visibleSkillIds.map((sid) => {
+                            const sk = SURVIVOR_SKILLS[sid];
+                            const isSeen = seenSkillsSet.has(sid);
+                            const isMaxed = maxedSkillsSet.has(sid);
+                            const isSupport = sk.category === 'support';
+                            const clsLabel =
+                              sk.damageClass === 'status'
+                                ? '变化'
+                                : sk.damageClass === 'physical'
+                                  ? '物理'
+                                  : '特殊';
+                            const clsBg =
+                              sk.damageClass === 'status'
+                                ? '#12b886'
+                                : sk.damageClass === 'physical'
+                                  ? '#e8590c'
+                                  : '#3b5bdb';
+                            return (
+                              <div
+                                key={sid}
+                                className={`dex-skill-card ${isMaxed ? 'is-maxed' : isSeen ? 'is-unlocked' : 'is-locked'}`}
+                                style={{ borderLeftColor: sk.color }}
+                              >
+                                <div className="dex-skill-top">
+                                  <div className="dex-skill-ico">
+                                    <PixelItemImg src={sk.sprite} size={28} />
+                                  </div>
+                                  <div className="dex-skill-head-meta">
+                                    <div className="inline-icon-row" style={{ flexWrap: 'wrap', gap: 3 }}>
+                                      <strong>{sk.name}</strong>
+                                      <span className="sk-tag" style={{ backgroundColor: sk.color }}>
+                                        {sk.typeLabel}
+                                      </span>
+                                      <span className="sk-tag" style={{ backgroundColor: clsBg, fontSize: 9 }}>
+                                        {clsLabel}
+                                      </span>
+                                      <span className="sk-tag" style={{ backgroundColor: '#495057', fontSize: 9 }}>
+                                        {sk.tag}
+                                      </span>
+                                    </div>
+                                    <small className="dex-skill-stats">
+                                      #{String(sk.moveNo).padStart(3, '0')} ·{' '}
+                                      {isSupport && sk.powerMult === 0
+                                        ? `辅助变化 · 冷却 ${sk.baseCd}s · PP ${sk.pp}`
+                                        : `威力 ${sk.rawPower > 0 ? sk.rawPower : '变动'} · ×${sk.powerMult.toFixed(2)} · ${sk.baseCd}s`}
+                                      {sk.priority > 0 ? ` · 先制+${sk.priority}` : ''}
+                                    </small>
+                                  </div>
+                                  <em
+                                    className={`dex-mastery-badge ${
+                                      isMaxed ? 'is-maxed' : isSeen ? 'is-seen' : 'is-unseen'
+                                    }`}
+                                  >
+                                    {isMaxed ? '已满级' : isSeen ? '已解锁' : '未收录'}
+                                  </em>
+                                </div>
+                                <p className="dex-skill-desc">{sk.desc}</p>
+                              </div>
+                            );
+                          })}
+                          {remainingSkills > 0 && (
+                            <button
+                              type="button"
+                              className="squad-quick-btn is-auto"
+                              style={{ gridColumn: '1 / -1', height: 30 }}
+                              onClick={() => {
+                                sound.play('cursor');
+                                setDexSkillLimit((n) => n + 60);
+                              }}
+                            >
+                              加载更多招式（已显示 {visibleSkillIds.length}/{filteredSkillIds.length}，还有 {remainingSkills} 招）
+                            </button>
+                          )}
+                        </>
+                      )}
                     </div>
                   </div>
                 );

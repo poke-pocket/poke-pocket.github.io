@@ -193,14 +193,24 @@ describe('Random Adventure Mode physical geography & combat balance', () => {
     expect(getDefaultSkillsForElement('water', 'tank')).toContain('iron_defense');
     expect(getDefaultSkillsForElement('fairy', 'tank')).toContain('protect_barrier');
 
-    // Expanded 44 authentic Pokémon moves (29 attacks + 15 support/status moves)
-    expect(ALL_SURVIVOR_SKILL_IDS.length).toBeGreaterThanOrEqual(44);
+    // Complete National Move Dex: all 865 distinct official Gen 1–Gen 9 Pokémon moves (Physical / Special / Status)!
+    expect(ALL_SURVIVOR_SKILL_IDS.length).toBeGreaterThanOrEqual(865);
+    const physMoves = ALL_SURVIVOR_SKILL_IDS.filter((id) => SURVIVOR_SKILLS[id].damageClass === 'physical');
+    const specMoves = ALL_SURVIVOR_SKILL_IDS.filter((id) => SURVIVOR_SKILLS[id].damageClass === 'special');
     const supportSkills = ALL_SURVIVOR_SKILL_IDS.filter((id) => SURVIVOR_SKILLS[id].category === 'support');
-    expect(supportSkills.length).toBeGreaterThanOrEqual(15);
+    expect(physMoves.length).toBeGreaterThanOrEqual(350);
+    expect(specMoves.length).toBeGreaterThanOrEqual(240);
+    expect(supportSkills.length).toBeGreaterThanOrEqual(270);
+    const seenNames = new Set<string>();
     for (const sid of ALL_SURVIVOR_SKILL_IDS) {
       const sk = SURVIVOR_SKILLS[sid];
       expect(sk.name.length).toBeGreaterThan(0);
+      expect(seenNames.has(sk.name)).toBe(false);
+      seenNames.add(sk.name);
+      expect(sk.desc.length).toBeGreaterThan(0);
       expect(sk.baseCd).toBeGreaterThan(0);
+      expect(sk.behavior).toBeTruthy();
+      expect(sk.typeLabel.length).toBeGreaterThan(0);
       if (sk.category === 'attack') {
         expect(sk.powerMult).toBeGreaterThan(0);
       } else {
@@ -303,21 +313,37 @@ describe('Random Adventure Mode physical geography & combat balance', () => {
     const mewPool = getLearnableSkillsForPokemon('mew', 'psychic');
     expect(mewPool.length).toBe(ALL_SURVIVOR_SKILL_IDS.length);
 
-    // Every Pokémon element gets multiple authentic support/status skills alongside attacks!
+    // Every Pokémon gets its authentic official Gen 1–Gen 9 evolutionary learnset (attacks + support + iconic moves!)
     expect(pikachuPool).toContain('thunder_wave');
-    expect(pikachuPool).toContain('tailwind');
+    expect(pikachuPool).toContain('agility');
+    expect(pikachuPool).toContain('iron_tail');
+    expect(pikachuPool).toContain('nasty_plot');
+    expect(pikachuPool).toContain('m_10_000_000_volt_thunderbolt');
     expect(charmanderPool).toContain('will_o_wisp');
     expect(charmanderPool).toContain('swords_dance');
+    expect(charmanderPool).toContain('fire_blast');
+    expect(charmanderPool).toContain('dragon_dance');
+    expect(charmanderPool).toContain('roost');
     expect(bulbasaurPool).toContain('synthesis');
     expect(bulbasaurPool).toContain('sleep_powder');
+    expect(bulbasaurPool).toContain('leech_seed');
+    expect(bulbasaurPool).toContain('frenzy_plant');
+    const snorlaxPool = getLearnableSkillsForPokemon('munchlax', 'normal', 'tank');
+    expect(snorlaxPool).toContain('body_slam');
+    expect(snorlaxPool).toContain('belly_drum');
+    expect(snorlaxPool).toContain('rest');
+    expect(snorlaxPool).toContain('pulverizing_pancake');
     const squirtlePool = getLearnableSkillsForPokemon('squirtle', 'water', 'tank');
     expect(squirtlePool).toContain('aqua_ring');
     expect(squirtlePool).toContain('follow_me');
+    expect(squirtlePool).toContain('shell_smash');
     const clefairyPool = getLearnableSkillsForPokemon('clefairy', 'fairy', 'support');
     expect(clefairyPool).toContain('heal_bell');
     expect(clefairyPool).toContain('helping_hand');
     expect(clefairyPool).toContain('reflect_screen');
+    expect(clefairyPool).toContain('cosmic_power');
     const dratiniPool = getLearnableSkillsForPokemon('dratini', 'dragon');
     expect(dratiniPool).toContain('dragon_dance');
+    expect(dratiniPool).toContain('extreme_speed');
   });
 });

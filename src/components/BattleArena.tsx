@@ -5,7 +5,7 @@ import {
   computeBattleStats,
   generateWildOpponent,
   getHeldItemDamageBoost,
-  getSpeciesMoves,
+  getPetBattleMoves,
   getTypeMultiplier,
   type BattleMove,
   type WildEnemy,
@@ -145,7 +145,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const fighterStats = computeBattleStats(fighter);
   const fighterMeta = SPECIES_CATALOG[fighter.species];
   const fighterStage = getGrowthStage(fighter.level, fighter.species);
-  const fighterMoves = getSpeciesMoves(fighter.species);
+  const fighterMoves = getPetBattleMoves(fighter);
 
   const [hpMap, setHpMap] = useState<Record<string, number>>(() => {
     const map: Record<string, number> = {};
@@ -537,7 +537,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     setSashUsed(false);
     setPpMap((prev) => {
       const next = { ...prev };
-      for (const m of getSpeciesMoves(nextPet.species)) {
+      for (const m of getPetBattleMoves(nextPet)) {
         if (next[m.id] === undefined) next[m.id] = m.maxPp;
       }
       return next;

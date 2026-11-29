@@ -13,6 +13,8 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
   const { STAT_BAR_ROWS, confirmReleaseId, mode, onAssignPetRoom, onDepositPet, onEquipAccessory, onGoBack, onHealPet, onNavigateMode, onQuickCarePet, onReleasePet, onReleaseStoredPet, onSwitchPet, onUpdatePetConfig, onWithdrawPet, openedFromBattle, partyDetailIsStored, partyDetailPet, partyDetailTab, pet, petActionMenuOpen, save, setConfirmReleaseId, setPartyDetailTab, setPetActionMenuOpen } = ctx;
   const [quickFeedOpen, setQuickFeedOpen] = useState(false);
   const [skillPoolFilter, setSkillPoolFilter] = useState<'all' | 'attack' | 'support'>('all');
+  const [skillPoolSearch, setSkillPoolSearch] = useState('');
+  const [skillPoolLimit, setSkillPoolLimit] = useState(36);
   return (
     <>
         {/* PARTY 2ND-LEVEL DETAIL (Actions moved cleanly to top-right with icons + secondary dropdown!) */}
@@ -755,16 +757,32 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                           </button>
                         </div>
 
-                        {/* 2. Skill Loadout Pool (Canonical Element + Compatible TM & Support Learnset!) */}
+                        {/* 2. Skill Loadout Pool (Official National Dex Per-Species Learnset!) */}
                         {(() => {
                           const petRole = getPokemonCombatRole(p.species, meta.element);
                           const learnableSkills = getLearnableSkillsForPokemon(p.species, meta.element, petRole);
                           const supportCount = learnableSkills.filter((sid) => SURVIVOR_SKILLS[sid].category === 'support').length;
                           const attackCount = learnableSkills.length - supportCount;
-                          const visibleSkills =
-                            skillPoolFilter === 'all'
-                              ? learnableSkills
-                              : learnableSkills.filter((sid) => SURVIVOR_SKILLS[sid].category === skillPoolFilter);
+                          const sq = skillPoolSearch.trim().toLowerCase();
+                          const filteredSkills = learnableSkills
+                            .filter((sid) => {
+                              const sk = SURVIVOR_SKILLS[sid];
+                              if (skillPoolFilter !== 'all' && sk.category !== skillPoolFilter) return false;
+                              if (!sq) return true;
+                              return (
+                                sk.name.toLowerCase().includes(sq) ||
+                                sk.typeLabel.toLowerCase().includes(sq) ||
+                                sk.tag.toLowerCase().includes(sq) ||
+                                sk.desc.toLowerCase().includes(sq)
+                              );
+                            })
+                            .sort((a, b) => {
+                              const ap = pinnedSkills.includes(a) ? 0 : 1;
+                              const bp = pinnedSkills.includes(b) ? 0 : 1;
+                              return ap - bp;
+                            });
+                          const visibleSkills = filteredSkills.slice(0, skillPoolLimit);
+                          const morePoolCount = Math.max(0, filteredSkills.length - visibleSkills.length);
                           const isOmni = isOmniLearnPokemon(p.species);
                           return (
                             <>
@@ -774,31 +792,59 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                   <strong>
                                     {isOmni
                                       ? `全招式兼容 (${learnableSkills.length})`
-                                      : `可习得招式 (${learnableSkills.length}/${ALL_SURVIVOR_SKILL_IDS.length})`}
+                                      : `原作可习得招式 (${learnableSkills.length}/${ALL_SURVIVOR_SKILL_IDS.length})`}
                                   </strong>
                                 </span>
                                 <small className="train-pool-quota">
                                   已锁定 {pinnedSkills.length}/{maxPins} · 已屏蔽 {bannedSkills.length}/{maxBans}
                                 </small>
                               </div>
-                              <div style={{ display: 'flex', gap: 4, marginBottom: 5 }}>
-                                {([
-                                  ['all', `全部 (${learnableSkills.length})`],
-                                  ['attack', `攻击 (${attackCount})`],
-                                  ['support', `辅助 (${supportCount})`],
-                                ] as const).map(([cat, label]) => (
-                                  <button
-                                    key={cat}
-                                    type="button"
-                                    className={`party-mini-pill ${skillPoolFilter === cat ? 'active' : ''}`}
-                                    onClick={() => {
-                                      sound.play('cursor');
-                                      setSkillPoolFilter(cat);
+                              <div className="party-tool-bar" style={{ marginBottom: 5 }}>
+                                <div className="party-search-wrap">
+                                  <input
+                                    type="text"
+                                    className="party-search-input"
+                                    placeholder="搜索本精灵可学招式名 / 属性 / 效果..."
+                                    value={skillPoolSearch}
+                                    onChange={(e) => {
+                                      setSkillPoolSearch(e.target.value);
+                                      setSkillPoolLimit(36);
                                     }}
-                                  >
-                                    {label}
-                                  </button>
-                                ))}
+                                  />
+                                  {skillPoolSearch && (
+                                    <button
+                                      type="button"
+                                      className="party-search-clear"
+                                      aria-label="清空招式搜索"
+                                      onClick={() => {
+                                        setSkillPoolSearch('');
+                                        setSkillPoolLimit(36);
+                                      }}
+                                    >
+                                      ×
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="party-filter-pills">
+                                  {([
+                                    ['all', `全部 ${learnableSkills.length}`],
+                                    ['attack', `攻击 ${attackCount}`],
+                                    ['support', `辅助 ${supportCount}`],
+                                  ] as const).map(([cat, label]) => (
+                                    <button
+                                      key={cat}
+                                      type="button"
+                                      className={`party-mini-pill ${skillPoolFilter === cat ? 'active' : ''}`}
+                                      onClick={() => {
+                                        sound.play('cursor');
+                                        setSkillPoolFilter(cat);
+                                        setSkillPoolLimit(36);
+                                      }}
+                                    >
+                                      {label}
+                                    </button>
+                                  ))}
+                                </div>
                               </div>
                               <div className="train-skill-grid">
                                 {visibleSkills.map((sid) => {
@@ -814,7 +860,7 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                       key={sid}
                                       className={`train-skill-row ${isPinned ? 'is-pinned' : ''} ${isBanned ? 'is-banned' : ''}`}
                                       style={{ borderLeftColor: sk.color }}
-                                      title={`${sk.name}（${isSupport ? '变化辅助' : '攻击招式'} · ${sk.tag} · ${isStab ? '本系' : 'TM'}）· ${sk.desc}`}
+                                      title={`${sk.name}（${sk.typeLabel} · ${isSupport ? '变化辅助' : sk.damageClass === 'physical' ? '物理' : '特殊'} · ${sk.rawPower > 0 ? `威力${sk.rawPower}` : '辅助技'} · 冷却${sk.baseCd}s）\n${sk.desc}`}
                                     >
                                       <div className="train-skill-meta">
                                         <PixelItemImg src={sk.sprite} size={22} />
@@ -822,16 +868,21 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                           <strong>{sk.name}</strong>
                                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexWrap: 'wrap' }}>
                                             <span className="sk-tag" style={{ backgroundColor: sk.color }}>
-                                              {sk.tag}
+                                              {sk.typeLabel}
                                             </span>
-                                            {isSupport && (
-                                              <span
-                                                className="sk-tag"
-                                                style={{ backgroundColor: '#12b886', fontSize: 9 }}
-                                              >
-                                                辅助
-                                              </span>
-                                            )}
+                                            <span
+                                              className="sk-tag"
+                                              style={{
+                                                backgroundColor: isSupport
+                                                  ? '#12b886'
+                                                  : sk.damageClass === 'physical'
+                                                    ? '#e8590c'
+                                                    : '#3b5bdb',
+                                                fontSize: 9,
+                                              }}
+                                            >
+                                              {isSupport ? '辅助' : sk.tag}
+                                            </span>
                                             <span
                                               className="sk-tag"
                                               style={{
@@ -867,6 +918,19 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                     </div>
                                   );
                                 })}
+                                {morePoolCount > 0 && (
+                                  <button
+                                    type="button"
+                                    className="squad-quick-btn is-auto"
+                                    style={{ gridColumn: '1 / -1', height: 28 }}
+                                    onClick={() => {
+                                      sound.play('cursor');
+                                      setSkillPoolLimit((n) => n + 48);
+                                    }}
+                                  >
+                                    展开更多招式（已显示 {visibleSkills.length}/{filteredSkills.length}，还有 {morePoolCount} 招）
+                                  </button>
+                                )}
                               </div>
                             </>
                           );

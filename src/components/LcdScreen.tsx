@@ -320,6 +320,9 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
   const [confirmBatchWithdraw, setConfirmBatchWithdraw] = useState(false);
   const [batchFeedback, setBatchFeedback] = useState<string | null>(null);
   const [squadPickerSlot, setSquadPickerSlot] = useState<number | null>(null);
+  const [tacticsSkillSearch, setTacticsSkillSearch] = useState('');
+  const [tacticsSkillCat, setTacticsSkillCat] = useState<'all' | 'attack' | 'support'>('all');
+  const [tacticsSkillLimit, setTacticsSkillLimit] = useState(32);
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackSent, setFeedbackSent] = useState(false);
   const [selectedNewsEditionId, setSelectedNewsEditionId] = useState<string | null>(null);
@@ -847,66 +850,148 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                         })}
                       </div>
 
-                      {/* Authentic Species-Compatible Skill Pixel-Art Icon Grid */}
-                      <div className="skill-icon-grid">
-                        {getLearnableSkillsForPokemon(
+                      {/* Authentic Species-Compatible Official Skill Search + Filter + Pixel-Art Icon Grid */}
+                      {(() => {
+                        const allLearnable = getLearnableSkillsForPokemon(
                           curF.species,
                           SPECIES_CATALOG[curF.species].element,
                           getPokemonCombatRole(curF.species, SPECIES_CATALOG[curF.species].element),
-                        ).map((sid) => {
+                        );
+                        const tq = tacticsSkillSearch.trim().toLowerCase();
+                        const filtered = allLearnable.filter((sid) => {
                           const sk = SURVIVOR_SKILLS[sid];
-                          const equippedIdx = fourIds.indexOf(sid);
-                          const isEquipped = equippedIdx !== -1;
-                          const isInSelectedSlot = fourIds[selectedSkillSlot] === sid;
-                          const isInsp = inspectedSkillId === sid;
+                          if (!sk) return false;
+                          if (tacticsSkillCat !== 'all' && sk.category !== tacticsSkillCat) return false;
+                          if (!tq) return true;
                           return (
-                            <div
-                              key={sid}
-                              role="button"
-                              tabIndex={0}
-                              className={`skill-icon-tile ${isInsp ? 'is-inspected' : ''} ${isEquipped ? 'is-equipped' : ''}`}
-                              style={{ '--sk-color': sk.color } as React.CSSProperties}
-                              onMouseEnter={() => setInspectedSkillId(sid)}
-                              onClick={() => {
-                                setInspectedSkillId(sid);
-                                tacticsBridge.onSetFollowerSkill(curF.id, selectedSkillSlot, sid);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                  e.preventDefault();
-                                  setInspectedSkillId(sid);
-                                  tacticsBridge.onSetFollowerSkill(curF.id, selectedSkillSlot, sid);
-                                }
-                              }}
-                              title={`${sk.name} (${sk.tag}) · 点击装入招式 ${selectedSkillSlot + 1}`}
-                            >
-                              <span className="sk-corner-tag" style={{ backgroundColor: sk.color }}>
-                                {sk.tag}
-                              </span>
-                              {isEquipped && (
-                                <em className="sk-corner-eq">槽{equippedIdx + 1}</em>
-                              )}
-                              <div className="sk-hero-ico">
-                                <PixelItemImg src={sk.sprite} size={30} />
-                              </div>
-                              <span className="sk-corner-name">{sk.name}</span>
-
-                              <div className="sk-hover-ops">
-                                <button
-                                  type="button"
-                                  className={`sk-op-mini ${isInSelectedSlot ? 'is-on' : ''}`}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    tacticsBridge.onSetFollowerSkill(curF.id, selectedSkillSlot, sid);
+                            sk.name.toLowerCase().includes(tq) ||
+                            sk.typeLabel.toLowerCase().includes(tq) ||
+                            sk.tag.toLowerCase().includes(tq) ||
+                            sk.desc.toLowerCase().includes(tq)
+                          );
+                        });
+                        const visible = filtered.slice(0, tacticsSkillLimit);
+                        const moreCnt = Math.max(0, filtered.length - visible.length);
+                        return (
+                          <>
+                            <div className="party-tool-bar" style={{ marginBottom: 4 }}>
+                              <div className="party-search-wrap">
+                                <input
+                                  type="text"
+                                  className="party-search-input"
+                                  placeholder={`搜索可学招式 (${allLearnable.length})...`}
+                                  value={tacticsSkillSearch}
+                                  onChange={(e) => {
+                                    setTacticsSkillSearch(e.target.value);
+                                    setTacticsSkillLimit(32);
                                   }}
-                                >
-                                  {isInSelectedSlot ? `槽${selectedSkillSlot + 1}✓` : `装槽${selectedSkillSlot + 1}`}
-                                </button>
+                                />
+                                {tacticsSkillSearch && (
+                                  <button
+                                    type="button"
+                                    className="party-search-clear"
+                                    aria-label="清空搜索"
+                                    onClick={() => {
+                                      setTacticsSkillSearch('');
+                                      setTacticsSkillLimit(32);
+                                    }}
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </div>
+                              <div className="party-filter-pills">
+                                {([
+                                  ['all', '全部'],
+                                  ['attack', '攻击'],
+                                  ['support', '辅助'],
+                                ] as const).map(([cat, lbl]) => (
+                                  <button
+                                    key={cat}
+                                    type="button"
+                                    className={`party-mini-pill ${tacticsSkillCat === cat ? 'active' : ''}`}
+                                    onClick={() => {
+                                      sound.play('cursor');
+                                      setTacticsSkillCat(cat);
+                                      setTacticsSkillLimit(32);
+                                    }}
+                                  >
+                                    {lbl}
+                                  </button>
+                                ))}
                               </div>
                             </div>
-                          );
-                        })}
-                      </div>
+                            <div className="skill-icon-grid">
+                              {visible.map((sid) => {
+                                const sk = SURVIVOR_SKILLS[sid];
+                                const equippedIdx = fourIds.indexOf(sid);
+                                const isEquipped = equippedIdx !== -1;
+                                const isInSelectedSlot = fourIds[selectedSkillSlot] === sid;
+                                const isInsp = inspectedSkillId === sid;
+                                return (
+                                  <div
+                                    key={sid}
+                                    role="button"
+                                    tabIndex={0}
+                                    className={`skill-icon-tile ${isInsp ? 'is-inspected' : ''} ${isEquipped ? 'is-equipped' : ''}`}
+                                    style={{ '--sk-color': sk.color } as React.CSSProperties}
+                                    onMouseEnter={() => setInspectedSkillId(sid)}
+                                    onClick={() => {
+                                      setInspectedSkillId(sid);
+                                      tacticsBridge.onSetFollowerSkill(curF.id, selectedSkillSlot, sid);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        setInspectedSkillId(sid);
+                                        tacticsBridge.onSetFollowerSkill(curF.id, selectedSkillSlot, sid);
+                                      }
+                                    }}
+                                    title={`${sk.name} (${sk.typeLabel} · ${sk.tag}) · 点击装入招式 ${selectedSkillSlot + 1}`}
+                                  >
+                                    <span className="sk-corner-tag" style={{ backgroundColor: sk.color }}>
+                                      {sk.category === 'support' ? '辅' : sk.typeLabel}
+                                    </span>
+                                    {isEquipped && (
+                                      <em className="sk-corner-eq">槽{equippedIdx + 1}</em>
+                                    )}
+                                    <div className="sk-hero-ico">
+                                      <PixelItemImg src={sk.sprite} size={30} />
+                                    </div>
+                                    <span className="sk-corner-name">{sk.name}</span>
+
+                                    <div className="sk-hover-ops">
+                                      <button
+                                        type="button"
+                                        className={`sk-op-mini ${isInSelectedSlot ? 'is-on' : ''}`}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          tacticsBridge.onSetFollowerSkill(curF.id, selectedSkillSlot, sid);
+                                        }}
+                                      >
+                                        {isInSelectedSlot ? `槽${selectedSkillSlot + 1}✓` : `装槽${selectedSkillSlot + 1}`}
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                              {moreCnt > 0 && (
+                                <button
+                                  type="button"
+                                  className="squad-quick-btn is-auto"
+                                  style={{ gridColumn: '1 / -1', height: 26 }}
+                                  onClick={() => {
+                                    sound.play('cursor');
+                                    setTacticsSkillLimit((n) => n + 40);
+                                  }}
+                                >
+                                  展开更多 (+{Math.min(40, moreCnt)} / 剩余 {moreCnt} 招)
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        );
+                      })()}
 
                       {/* Live Selected / Hovered Skill Inspector & Action Bar */}
                       <div className="skill-inspector-bar" style={{ borderLeftColor: activeSk.color }}>

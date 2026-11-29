@@ -1,6 +1,21 @@
 import type { PokemonElement, SpeciesId } from '../types/pet';
+import { SPECIES_CATALOG } from './catalog';
 import { EXPANSION_BIOME_POOLS } from './catalog/speciesExpansion';
 import { NATIONAL_DEX_BIOME_POOLS } from './catalog/speciesNationalDex';
+import {
+  AILMENT_ORDER,
+  BEHAVIOR_ORDER,
+  NATIONAL_MOVE_TUPLES,
+  POKEMON_TYPE_18_META,
+  TYPE_ID_ORDER,
+  type PokemonType18,
+  type SkillAilmentKind,
+  type SkillBehavior3D,
+  type SkillDamageClass,
+} from './nationalMovesCatalog';
+import { getOfficialMoveIdsForDexNo } from './nationalMoveLearnsets';
+export { POKEMON_TYPE_18_META, TYPE_ID_ORDER };
+export type { PokemonType18, SkillAilmentKind, SkillBehavior3D, SkillDamageClass };
 import { getActiveGeoTerrainOrigin, sampleGeoTerrainHeight3D, subscribeGeoDemLoaded } from './geoTerrain3D';
 import {
   HIGHWAY_ROAD_WIDTH_3D,
@@ -21,56 +36,42 @@ import {
   setActiveRogueWorldMap3D,
 } from '../world3d/rogueWorldGen3D';
 
-export type SurvivorSkillId =
-  | 'thunderbolt'
-  | 'fireball'
-  | 'razor_leaf'
-  | 'water_pulse'
-  | 'shadow_star'
-  | 'dragon_pulse'
-  | 'swift_volley'
-  | 'heal_bell'
-  | 'ice_beam'
-  | 'aura_sphere'
-  | 'sacred_fire'
-  | 'earthquake'
-  | 'psychic_nova'
-  | 'moonblast'
-  | 'dark_ruin'
-  | 'solar_beam'
-  | 'flamethrower'
-  | 'hydro_pump'
-  | 'blizzard'
-  | 'iron_defense'
-  | 'giga_drain'
-  | 'draco_meteor'
-  | 'sludge_bomb'
-  | 'stone_edge'
-  | 'flash_cannon'
-  | 'brave_bird'
-  | 'dazzling_gleam'
-  | 'volt_tackle'
-  | 'close_combat'
-  | 'bug_buzz'
-  | 'hyper_beam'
-  | 'protect_barrier'
-  | 'thunder_wave'
-  | 'tailwind'
-  | 'swords_dance'
-  | 'calm_mind'
-  | 'will_o_wisp'
-  | 'synthesis'
-  | 'aqua_ring'
-  | 'reflect_screen'
-  | 'sleep_powder'
-  | 'helping_hand'
-  | 'dragon_dance'
-  | 'follow_me';
+export type SurvivorSkillId = string;
 
 export type SurvivorSkillCategory = 'attack' | 'support';
 
 export interface SurvivorSkillMeta {
   id: SurvivorSkillId;
+  moveNo: number;
+  name: string;
+  element: PokemonElement;
+  pokemonType: PokemonType18;
+  typeLabel: string;
+  damageClass: SkillDamageClass;
+  category: SurvivorSkillCategory;
+  behavior: SkillBehavior3D;
+  tag: string;
+  desc: string;
+  color: string;
+  hex: number;
+  sprite: string;
+  baseCd: number;
+  powerMult: number;
+  rawPower: number;
+  accuracy: number;
+  pp: number;
+  priority: number;
+  generation: number;
+  ailment?: SkillAilmentKind;
+  ailmentChance?: number;
+  drainPct?: number;
+  healPct?: number;
+  critBonus?: number;
+  hitCount?: number;
+}
+
+type HandcraftedSkillOverride = {
+  id: string;
   name: string;
   element: PokemonElement;
   category: SurvivorSkillCategory;
@@ -81,9 +82,9 @@ export interface SurvivorSkillMeta {
   sprite: string;
   baseCd: number;
   powerMult: number;
-}
+};
 
-export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
+const HANDCRAFTED_SKILL_OVERRIDES: Record<string, HandcraftedSkillOverride> = {
   thunderbolt: {
     id: 'thunderbolt',
     name: '十万伏特',
@@ -659,6 +660,61 @@ export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = {
   },
 };
 
+export const HANDCRAFTED_SKILL_IDS = new Set<string>(Object.keys(HANDCRAFTED_SKILL_OVERRIDES));
+
+const CLS_TO_DAMAGE_CLASS: Record<1 | 2 | 3, SkillDamageClass> = {
+  1: 'status',
+  2: 'physical',
+  3: 'special',
+};
+
+/** Complete National Dex Move Catalog (all 865 official Gen 1–Gen 9 Pokémon moves, Physical / Special / Status!) */
+export const SURVIVOR_SKILLS: Record<SurvivorSkillId, SurvivorSkillMeta> = (() => {
+  const map: Record<SurvivorSkillId, SurvivorSkillMeta> = {};
+  for (const row of NATIONAL_MOVE_TUPLES) {
+    const [
+      id, moveNo, name, typeId, cls, behIdx,
+      rawPower, accuracy, pp, priority, generation,
+      cd, mult, ailCode, ailChance, drain, heal, crit, hits, tag, desc,
+    ] = row;
+    const pType = TYPE_ID_ORDER[typeId - 1] ?? 'normal';
+    const tMeta = POKEMON_TYPE_18_META[pType];
+    const damageClass = CLS_TO_DAMAGE_CLASS[cls] ?? 'physical';
+    const baseCategory: SurvivorSkillCategory = damageClass === 'status' ? 'support' : 'attack';
+    const ov = HANDCRAFTED_SKILL_OVERRIDES[id];
+    map[id] = {
+      id,
+      moveNo,
+      name: ov ? ov.name : name,
+      element: ov ? ov.element : tMeta.element,
+      pokemonType: pType,
+      typeLabel: tMeta.label,
+      damageClass,
+      category: ov ? ov.category : baseCategory,
+      behavior: BEHAVIOR_ORDER[behIdx] ?? (baseCategory === 'support' ? 'ally_boost' : 'homing_orb'),
+      tag: ov ? ov.tag : tag,
+      desc: ov ? ov.desc : desc,
+      color: ov ? ov.color : tMeta.color,
+      hex: ov ? ov.hex : tMeta.hex,
+      sprite: ov ? ov.sprite : tMeta.sprite,
+      baseCd: ov ? ov.baseCd : cd,
+      powerMult: ov ? ov.powerMult : mult,
+      rawPower,
+      accuracy,
+      pp,
+      priority,
+      generation,
+      ailment: AILMENT_ORDER[ailCode],
+      ailmentChance: ailChance > 0 ? ailChance : undefined,
+      drainPct: drain > 0 ? Math.min(0.45, Math.max(0.18, drain / 180)) : undefined,
+      healPct: heal > 0 ? Math.min(0.24, Math.max(0.1, heal / 320)) : undefined,
+      critBonus: crit > 0 ? Math.min(0.5, 0.25 + crit * 0.15) : undefined,
+      hitCount: hits >= 2 ? hits : undefined,
+    };
+  }
+  return map;
+})();
+
 export const ALL_SURVIVOR_SKILL_IDS = Object.keys(SURVIVOR_SKILLS) as SurvivorSkillId[];
 
 /**
@@ -847,13 +903,20 @@ const ELEMENT_LEARNSET_MAP: Record<PokemonElement, SurvivorSkillId[]> = {
   ],
 };
 
+const learnableSkillCache = new Map<string, SurvivorSkillId[]>();
+
+function parseDexNoInt(dexStr: string | undefined): number {
+  if (!dexStr) return 0;
+  const n = parseInt(dexStr.replace(/[^0-9]/g, ''), 10);
+  return Number.isFinite(n) ? n : 0;
+}
+
 /**
- * Returns the authentic Pokémon learnable skill pool for a species:
- * - Own-element STAB moves first (+12% damage bonus in 3D combat!)
- * - Canonical main-series TM & Status/Support moves for that element
- * - Tank species automatically gain `iron_defense`, `protect_barrier`, `follow_me`, `reflect_screen`
- * - Support species automatically gain `heal_bell`, `protect_barrier`, `helping_hand`, `reflect_screen`, `follow_me`, `calm_mind`
- * - Mythical omni-learners (`mew` / `arceus` / `smeargle` / `mewtwo`) can learn all moves!
+ * Returns the authentic official Pokémon learnable skill pool for any of the 1,025 species:
+ * - Unions official Gen 1–Gen 9 learnsets across the species' evolutionary line (baby / teen / adult stageDexNos)
+ * - Own-element STAB moves & signature handcrafted moves appear first (+12% STAB damage bonus in 3D combat!)
+ * - Mythical omni-learners (`mew` / `arceus` / `smeargle` / `mewtwo`) can learn all 865 moves!
+ * - Results are cached per (species, role) for O(1) runtime lookups.
  */
 export function getLearnableSkillsForPokemon(
   species: SpeciesId,
@@ -861,38 +924,76 @@ export function getLearnableSkillsForPokemon(
   role?: PokemonCombatRole,
 ): SurvivorSkillId[] {
   const key = String(species);
-  if (OMNI_LEARN_SPECIES.has(key)) {
-    return [...ALL_SURVIVOR_SKILL_IDS].sort((a, b) => {
-      const aStab = SURVIVOR_SKILLS[a].element === element ? 0 : 1;
-      const bStab = SURVIVOR_SKILLS[b].element === element ? 0 : 1;
-      return aStab - bStab;
-    });
-  }
-  const base = ELEMENT_LEARNSET_MAP[element] ?? ELEMENT_LEARNSET_MAP.normal;
   const effRole = role ?? getPokemonCombatRole(species, element);
-  const combined = new Set<SurvivorSkillId>(base);
+  const cacheKey = `${key}:${effRole}`;
+  const cached = learnableSkillCache.get(cacheKey);
+  if (cached) return cached;
+
+  const sortSkills = (list: SurvivorSkillId[]) =>
+    list.sort((a, b) => {
+      const sa = SURVIVOR_SKILLS[a];
+      const sb = SURVIVOR_SKILLS[b];
+      const aStab = sa.element === element ? 0 : 1;
+      const bStab = sb.element === element ? 0 : 1;
+      if (aStab !== bStab) return aStab - bStab;
+      const aHand = HANDCRAFTED_SKILL_IDS.has(a) ? 0 : 1;
+      const bHand = HANDCRAFTED_SKILL_IDS.has(b) ? 0 : 1;
+      if (aHand !== bHand) return aHand - bHand;
+      const aScore = sa.category === 'support' ? 85 : sa.rawPower;
+      const bScore = sb.category === 'support' ? 85 : sb.rawPower;
+      if (bScore !== aScore) return bScore - aScore;
+      return sa.moveNo - sb.moveNo;
+    });
+
+  if (OMNI_LEARN_SPECIES.has(key)) {
+    const allSorted = sortSkills([...ALL_SURVIVOR_SKILL_IDS]);
+    learnableSkillCache.set(cacheKey, allSorted);
+    return allSorted;
+  }
+
+  const spMeta = SPECIES_CATALOG[species];
+  const combined = new Set<SurvivorSkillId>();
+
+  if (spMeta) {
+    const stageIds = new Set<number>([
+      parseDexNoInt(spMeta.dexNo),
+      parseDexNoInt(spMeta.stageDexNos?.baby),
+      parseDexNoInt(spMeta.stageDexNos?.teen),
+      parseDexNoInt(spMeta.stageDexNos?.adult),
+    ]);
+    for (const dexId of stageIds) {
+      if (dexId > 0) {
+        for (const mid of getOfficialMoveIdsForDexNo(dexId)) {
+          if (SURVIVOR_SKILLS[mid]) combined.add(mid);
+        }
+      }
+    }
+  }
+
+  // Fallback for any species without decoded entries
+  if (combined.size < 4) {
+    for (const sid of ELEMENT_LEARNSET_MAP[element] ?? ELEMENT_LEARNSET_MAP.normal) {
+      combined.add(sid);
+    }
+  }
+
+  // Ensure role-based defensive/support essentials & default 4-skill loadout are always learnable
   if (effRole === 'tank') {
     combined.add('iron_defense');
     combined.add('protect_barrier');
     combined.add('follow_me');
-    combined.add('reflect_screen');
   } else if (effRole === 'support') {
     combined.add('heal_bell');
     combined.add('protect_barrier');
     combined.add('helping_hand');
-    combined.add('reflect_screen');
-    combined.add('follow_me');
-    combined.add('calm_mind');
   }
-  // Ensure default skills for this element+role are always inside the learnable set
   for (const d of getDefaultSkillsForElement(element, effRole)) {
     combined.add(d);
   }
-  return Array.from(combined).sort((a, b) => {
-    const aStab = SURVIVOR_SKILLS[a].element === element ? 0 : UNIVERSAL_TM_SKILLS.includes(a) ? 2 : 1;
-    const bStab = SURVIVOR_SKILLS[b].element === element ? 0 : UNIVERSAL_TM_SKILLS.includes(b) ? 2 : 1;
-    return aStab - bStab;
-  });
+
+  const sorted = sortSkills(Array.from(combined));
+  learnableSkillCache.set(cacheKey, sorted);
+  return sorted;
 }
 
 export function isOmniLearnPokemon(species: SpeciesId): boolean {

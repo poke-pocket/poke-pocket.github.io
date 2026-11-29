@@ -2,6 +2,7 @@ import type { PetRecord, PokemonElement, SpeciesId } from '../types/pet';
 import { SPECIES_CATALOG, getGrowthStage } from './catalog';
 import { EXPANSION_BATTLE_MOVES, EXPANSION_WILD_POOL } from './catalog/speciesExpansion';
 import { NATIONAL_DEX_MOVES, NATIONAL_DEX_WILD_POOL } from './catalog/speciesNationalDex';
+import { SURVIVOR_SKILLS } from './survivorsTactics';
 import { getPetIVs, getPetNature, getPetTalent } from '../utils/petEngine';
 
 export interface BattleMove {
@@ -666,6 +667,54 @@ const SPECIES_MOVES = {
 
 export function getSpeciesMoves(species: SpeciesId): BattleMove[] {
   return SPECIES_MOVES[species] ?? SPECIES_MOVES.pikachu;
+}
+
+/**
+ * Converts any move from our 865-move National Dex catalog into a 2D Turn-Based BattleMove,
+ * letting players bring their pinned/custom moves into Pokéball Turn-Based Battles too!
+ */
+export function getPetBattleMoves(pet: PetRecord): BattleMove[] {
+  const base = getSpeciesMoves(pet.species);
+  const pinned = pet.pinnedSkills ?? [];
+  if (pinned.length === 0) return base;
+  const result: BattleMove[] = [];
+  const usedNames = new Set<string>();
+  for (const sid of pinned) {
+    const sk = SURVIVOR_SKILLS[sid];
+    if (!sk || usedNames.has(sk.name)) continue;
+    usedNames.add(sk.name);
+    const kind: BattleMove['kind'] =
+      sk.category === 'support'
+        ? sk.behavior === 'team_heal'
+          ? 'heal'
+          : sk.behavior === 'team_def_screen' || sk.behavior === 'taunt_guard'
+            ? 'buff_def'
+            : 'buff_atk'
+        : 'damage';
+    const power =
+      kind === 'damage'
+        ? Math.max(35, Math.min(110, Math.round((sk.rawPower > 0 ? sk.rawPower : 70) * 0.72)))
+        : 0;
+    result.push({
+      id: `nat_${sk.id}`,
+      name: sk.name,
+      element: sk.element,
+      power,
+      maxPp: Math.max(4, Math.min(25, Math.round(sk.pp * 0.65))),
+      kind,
+      bonusCoins: sk.id === 'pay_day' || sk.id === 'make_it_rain' || sk.id === 'happy_hour',
+      description: sk.desc,
+    });
+    if (result.length >= 4) break;
+  }
+  for (const bm of base) {
+    if (result.length >= 4) break;
+    if (!usedNames.has(bm.name)) {
+      usedNames.add(bm.name);
+      result.push(bm);
+    }
+  }
+  return result;
 }
 
 export function computeBattleStats(pet: PetRecord): BattleStats {
