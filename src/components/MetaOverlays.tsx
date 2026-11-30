@@ -24,6 +24,7 @@ import { PixelIcon, PixelItemImg } from './PixelSprite';
 import { sound } from '../utils/sound';
 import {
   DEFAULT_ANNOUNCEMENTS,
+  LATEST_TICKER_ANNOUNCEMENTS,
   NEWS_EDITIONS,
   type NewsCardLayout,
   type NewsEdition,
@@ -33,6 +34,7 @@ import {
 
 export {
   DEFAULT_ANNOUNCEMENTS,
+  LATEST_TICKER_ANNOUNCEMENTS,
   NEWS_EDITIONS,
   type NewsCardLayout,
   type NewsEdition,

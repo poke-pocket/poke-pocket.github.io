@@ -7,7 +7,7 @@ import { WorldMapOverlay } from '../WorldMapOverlay';
 import { DEFAULT_TRAINER_PROFILE, type PetRecord } from '../../types/pet';
 import { type TrainerTagId } from '../../data/metaProgression';
 import { LANG_LABELS, tr } from '../../data/i18n';
-import { BountiesOverlay, DEFAULT_ANNOUNCEMENTS, HubInfoModal, LabOverlay } from '../MetaOverlays';
+import { BountiesOverlay, HubInfoModal, LATEST_TICKER_ANNOUNCEMENTS, LabOverlay } from '../MetaOverlays';
 import { ShopOverlay } from '../ShopOverlay';
 import { sound } from '../../utils/sound';
 import { TimeEcologyModal } from '../TimeEcologyModal';
@@ -496,12 +496,12 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                         <PixelItemImg src="/sprites/items/poke-newspaper.png" size={16} />
                         <span className="pkb-news-pill">
                           {lang === 'zh'
-                            ? DEFAULT_ANNOUNCEMENTS[newsTickerIdx % DEFAULT_ANNOUNCEMENTS.length]?.tag ?? tr(lang, 'newsTag')
+                            ? LATEST_TICKER_ANNOUNCEMENTS[newsTickerIdx % LATEST_TICKER_ANNOUNCEMENTS.length]?.tag ?? tr(lang, 'newsTag')
                             : tr(lang, 'newsTag')}
                         </span>
                         <span className="pkb-news-text">
                           {lang === 'zh'
-                            ? `${DEFAULT_ANNOUNCEMENTS[newsTickerIdx % DEFAULT_ANNOUNCEMENTS.length]?.title ?? tr(lang, 'newsHeadline')}`
+                            ? `${LATEST_TICKER_ANNOUNCEMENTS[newsTickerIdx % LATEST_TICKER_ANNOUNCEMENTS.length]?.title ?? tr(lang, 'newsHeadline')}`
                             : tr(lang, 'newsHeadline')}
                         </span>
                         <em>→</em>

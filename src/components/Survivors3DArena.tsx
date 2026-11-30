@@ -23,7 +23,7 @@ import { DEFAULT_GAME_PREFS, DEFAULT_TRAINER_PROFILE, type CameraFollowMode, typ
 import { canAccessOpenWorldAdventure, getDevGrants, isDevCheatActive, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
 import { HERO_ROSTER, LAB_UPGRADES, computeMetaCombatBonuses, countClaimableBounties, ensureFreshMetaProgress, getHeroDef, getLabUpgradeCost, getSkinDef, rerollBountySlot, type HeroId, type LabUpgradeId, type MetaProgressState } from '../data/metaProgression';
 import { type AppLang } from '../data/i18n';
-import { DEFAULT_ANNOUNCEMENTS } from './MetaOverlays';
+import { LATEST_TICKER_ANNOUNCEMENTS } from './MetaOverlays';
 import { PokeballShutterOverlay, dismissInitialBootPokeballCurtain, setBootCurtainProgress, type PokeballShutterState } from './PokeballShutterOverlay';
 import { type LiveMapSnapshot, type ScenicMountainSpot } from './WorldMapHud';
 import type { SurvivorsResultPayload } from '../utils/petEngine';
@@ -1803,11 +1803,11 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       sound.setTrack('town');
     }
   }, [phase]);
-  // Hub announcement marquee rotation (cycles across all rolling Kanto Daily editions!)
+  // Hub announcement marquee rotation (cycles across the latest Pokémon Center Daily editions!)
   useEffect(() => {
     if (phase !== 'hub') return;
     const timer = window.setInterval(() => {
-      setNewsTickerIdx((i) => (i + 1) % DEFAULT_ANNOUNCEMENTS.length);
+      setNewsTickerIdx((i) => (i + 1) % LATEST_TICKER_ANNOUNCEMENTS.length);
     }, 4600);
     return () => window.clearInterval(timer);
   }, [phase]);
