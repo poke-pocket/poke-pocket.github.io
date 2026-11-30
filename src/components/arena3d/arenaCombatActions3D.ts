@@ -13,6 +13,7 @@ import { BILLBOARD_PITCH_TILT, SHARED_ENTITY_SHADOW_MAT, UNIT_SHADOW_GEO, rollMo
 import { disposeDynamicSpriteShadowMesh, updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
 import { isDevCheatActive } from '../../utils/devMode';
 import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
+import { resolveKoChoreography3D, type KoHitContext } from '../../data/koEffects3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
@@ -1659,6 +1660,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       rawAmount: number,
       color = '#ffe066',
       sourceFollowerId?: string,
+      koCtx?: KoHitContext,
     ) => {
       const sim = simRef.current;
       if (!sim || en.hp <= 0) return;
@@ -1679,7 +1681,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
       en.hitFlash = 0.14;
       en.hitFlashHex = blendHitFlashHex(color);
-      if (actualDmg >= en.maxHp * 0.28 || color === '#ffe066') {
+      const isHeavyCritHit = Boolean(koCtx?.isCrit) || actualDmg >= en.maxHp * 0.28 || color === '#ffe066';
+      if (isHeavyCritHit) {
         spawnCritStar3D(en.x, en.y, en.z, en.hitFlashHex, en.isBoss ? 2.5 : 1.75, 0.22);
         sound.play('crit');
       } else {
@@ -1701,10 +1704,6 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         sim.kills += 1;
         comboRef.current.count += 1;
         comboRef.current.timer = 4.2;
-        if (en.isBoss && prefsRef.current.screenShake) {
-          shakeRef.current = Math.max(shakeRef.current, 0.55);
-          triggerFovPunch(-3.4);
-        }
         if (srcFollower) srcFollower.kills += 1;
         if (en.isTrainer) sim.trainersDefeated += 1;
         if (en.isStreetDuel) {
@@ -1716,25 +1715,107 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
 
         const qMeta = MONSTER_QUALITY_META[en.quality];
         const lootMult = qMeta.lootMult * (en.isShiny ? 2.2 : 1.0);
+        const isEliteOrEpic = en.quality === 'elite' || en.quality === 'epic';
+        const isSpecialTarget = en.isBoss || en.isShiny || isEliteOrEpic;
+        const ko = resolveKoChoreography3D({
+          koCtx: { ...koCtx, isCrit: Boolean(koCtx?.isCrit) || color === '#ffe066' },
+          targetElement: SPECIES_CATALOG[en.species]?.element,
+          isBoss: en.isBoss,
+          isShiny: en.isShiny,
+          isEliteOrEpic,
+          isOverkill: amount >= en.maxHp * 0.72,
+        });
+
+        // Brief arcade slow-mo hitstop + camera punch on Boss / Elite / Shiny / Crit finishers (throttled so crowds never stutter!)
+        if (ko.hitstopSec > 0 && (sim.hitstopCooldown ?? 0) <= 0) {
+          sim.hitstopTimer = Math.max(sim.hitstopTimer ?? 0, ko.hitstopSec);
+          sim.hitstopCooldown = en.isBoss ? 0.25 : 0.42;
+        }
+        if (en.isBoss && prefsRef.current.screenShake) {
+          shakeRef.current = Math.max(shakeRef.current, 0.55);
+          triggerFovPunch(-3.4);
+        } else if ((en.isShiny || isEliteOrEpic) && prefsRef.current.screenShake) {
+          shakeRef.current = Math.max(shakeRef.current, 0.24);
+          triggerFovPunch(-1.8);
+        }
+
+        const koScale = en.isBoss ? 1.55 : Math.max(0.95, Math.min(1.65, en.worldScale * 0.48));
+        const burstFrames = ko.useSlashBurst ? vfxAtlas.slashSpark : vfxAtlas.explosionBurst;
+        const primaryParticleTex = vfxAtlas[ko.primaryParticle];
+        const secondaryParticleTex = vfxAtlas[ko.secondaryParticle];
+        const decalTex = vfxAtlas[ko.decalKey];
+
+        // 1. Layered Elemental KO Impact Burst + Ground Decal + Dynamic Flash/Light
         spawnSpriteBurst(
           en.x,
-          en.y + en.worldScale * 0.55,
+          en.y + en.worldScale * 0.52,
           en.z,
-          vfxAtlas.explosionBurst,
-          en.isBoss ? 4.2 : Math.max(1.9, en.worldScale * 0.95),
-          0.32,
-          0.6,
+          burstFrames,
+          en.isBoss ? 4.4 : Math.max(2.0, en.worldScale * 0.92),
+          0.34,
+          0.55,
+        );
+        spawnGroundDecalWave(en.x, en.y, en.z, decalTex, 2.5 * koScale, 0.44);
+        spawnGlowFlash(en.x, en.y, en.z, ko.primaryHex, 2.4 * koScale, 0.36);
+        if (isSpecialTarget || sim.vfxs.length < 130) {
+          spawnVfxLight3D(en.x, en.y + 0.6, en.z, ko.primaryHex, isSpecialTarget ? 3.2 : 1.9, 13 * koScale, 0.34);
+        }
+
+        // 2. Signature Elemental 3D Geometry (Shockwave / Vortex / Electric Mini-Arcs / Shattering Ice / Ascending Aura Column!)
+        if (ko.useShockwave) {
+          spawnShockwaveTorus3D(en.x, en.y + 0.12, en.z, ko.primaryHex, 2.8 * koScale, 0.38);
+        }
+        if (ko.useVortex) {
+          spawnVortex3D(en.x, en.y, en.z, ko.primaryHex, 1.85 * koScale, 2.4 * koScale, 0.44, Math.random() < 0.5 ? 1 : -1);
+        }
+        if (ko.useMiniArcs && sim.vfxs.length < 165) {
+          for (let ai = 0; ai < (isSpecialTarget ? 4 : 2); ai++) {
+            const ang = (ai / (isSpecialTarget ? 4 : 2)) * Math.PI * 2 + Math.random() * 0.9;
+            const dist = (1.8 + Math.random() * 1.4) * koScale;
+            const tx = en.x + Math.cos(ang) * dist;
+            const tz = en.z + Math.sin(ang) * dist;
+            spawnChainArc3D(en.x, en.y + en.worldScale * 0.45, en.z, tx, getTerrainHeight3D(tx, tz) + 0.35, tz, ko.accentHex, 0.28);
+          }
+        }
+        if (ko.useIceShards && sim.vfxs.length < 165) {
+          for (let ii = 0; ii < (isSpecialTarget ? 3 : 2); ii++) {
+            const ang = ii * 2.2 + Math.random() * 0.8;
+            const dist = 0.75 * koScale;
+            const sx = en.x + Math.cos(ang) * dist;
+            const sz = en.z + Math.sin(ang) * dist;
+            spawnGroundPillar3D(sx, getTerrainHeight3D(sx, sz), sz, ko.primaryHex, 0.34 * koScale, 1.75 * koScale, 0.36);
+          }
+        }
+        if (ko.useAuraColumn) {
+          spawnAuraColumn3D(en.x, en.y, en.z, ko.primaryHex, (en.isBoss ? 1.55 : 0.92) * koScale, (en.isBoss ? 5.6 : 3.6) * koScale, isSpecialTarget ? 0.56 : 0.42);
+        }
+        if (isSpecialTarget) {
+          spawnCritStar3D(en.x, en.y + en.worldScale * 0.4, en.z, 0xffe066, en.isBoss ? 3.2 : 2.3, 0.36);
+          spawnShockwaveTorus3D(en.x, en.y + 0.28, en.z, 0xffe066, 3.6 * koScale, 0.46);
+        }
+
+        // 3. Layered Elemental Pixel Particles (primary elemental motes + secondary glints!)
+        spawnPixelParticles(
+          en.x,
+          en.y + en.worldScale * 0.28,
+          en.z,
+          primaryParticleTex,
+          ko.particleCount,
+          (en.isBoss ? 6.4 : 4.6) * Math.min(1.35, koScale),
+          en.isBoss ? 1.05 : 0.84,
+          4.2,
+          9.2,
         );
         spawnPixelParticles(
           en.x,
-          en.y,
+          en.y + en.worldScale * 0.35,
           en.z,
-          en.isBoss || en.isShiny || en.quality === 'epic' ? vfxAtlas.starGlint : vfxAtlas.koPuff,
-          en.isBoss ? 12 : en.isShiny ? 10 : 5,
-          en.isBoss ? 6.2 : 3.8,
-          en.isBoss ? 1.1 : 0.8,
-          3.4,
-          7.5,
+          secondaryParticleTex,
+          Math.max(3, Math.round(ko.particleCount * 0.5)),
+          (en.isBoss ? 5.4 : 3.6) * Math.min(1.25, koScale),
+          en.isBoss ? 0.92 : 0.68,
+          5.2,
+          6.8,
         );
         spawnLoot3D(
           en.x,
@@ -1830,28 +1911,86 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           const tagPrefix = en.isShiny ? '★异色 ' : rSkinTag || (qMeta.label ? `[${qMeta.label}] ` : '');
           showBanner(`✨ ${tagPrefix}${spTitle} 倒地昏迷！走近它即可投掷精灵球收服！`, 3600);
         } else {
-          // Crisp 0.30s pixel KO pop-out ghost instead of 1-frame instant vanish!
+          // Expressive 5-style anime/GBA defeat exit choreography (launch tumble / Team-Rocket sky star / electric-ice jolt shatter / elemental dissolve / dizzy bounce!)
           if (en.sprite) {
             const srcMap = (en.sprite.material as THREE.MeshBasicMaterial)?.map;
-            if (srcMap && sim.vfxs.length <= 180) {
+            if (srcMap && sim.vfxs.length <= 185) {
               const koGhost = new THREE.Sprite(
                 new THREE.SpriteMaterial({
                   map: srcMap,
                   color: 0xffffff,
                   transparent: true,
-                  opacity: 0.96,
+                  opacity: 0.98,
                   depthWrite: false,
                 }),
               );
-              koGhost.position.set(en.x, en.y + en.worldScale * 0.48, en.z);
+              const startY = en.y + en.worldScale * 0.48;
+              koGhost.position.set(en.x, startY, en.z);
               koGhost.scale.set(en.worldScale, en.worldScale, 1);
               scene.add(koGhost);
+
+              // Compute outward knockback direction from hit context -> follower -> trainer
+              const rawKbX =
+                koCtx?.kbDirX !== undefined
+                  ? koCtx.kbDirX
+                  : srcFollower
+                    ? en.x - srcFollower.x
+                    : en.x - sim.px;
+              const rawKbZ =
+                koCtx?.kbDirZ !== undefined
+                  ? koCtx.kbDirZ
+                  : srcFollower
+                    ? en.z - srcFollower.z
+                    : en.z - sim.pz;
+              const kbLen = Math.hypot(rawKbX, rawKbZ);
+              const randAng = Math.random() * Math.PI * 2;
+              const dirX = kbLen > 0.05 ? rawKbX / kbLen : Math.cos(randAng);
+              const dirZ = kbLen > 0.05 ? rawKbZ / kbLen : Math.sin(randAng);
+
+              let kvx = 0;
+              let kvy = 0;
+              let kvz = 0;
+              let kGrav = 0;
+              if (ko.exitStyle === 'launch_tumble') {
+                const hSpd = 8.6 + Math.random() * 3.8;
+                kvx = dirX * hSpd;
+                kvz = dirZ * hSpd;
+                kvy = 6.8 + Math.random() * 2.2;
+                kGrav = 22.5;
+              } else if (ko.exitStyle === 'team_rocket_blast') {
+                const hSpd = 7.4 + Math.random() * 4.0;
+                kvx = dirX * hSpd;
+                kvz = dirZ * hSpd;
+                kvy = 14.5 + Math.random() * 3.5;
+                kGrav = 4.2;
+              } else if (ko.exitStyle === 'elemental_dissolve') {
+                kvx = dirX * 1.4;
+                kvz = dirZ * 1.4;
+                kvy = 3.2;
+              } else if (ko.exitStyle === 'dizzy_bounce') {
+                kvx = dirX * 2.8;
+                kvz = dirZ * 2.8;
+              }
+
               sim.vfxs.push({
                 kind: 'ko_pop_3d',
-                life: 0.3,
-                maxLife: 0.3,
+                life: ko.exitDuration,
+                maxLife: ko.exitDuration,
                 baseScale: en.worldScale,
-                startY: en.y + en.worldScale * 0.48,
+                startX: en.x,
+                startY,
+                startZ: en.z,
+                vx: kvx,
+                vy: kvy,
+                vz: kvz,
+                gravity: kGrav,
+                spinSign: Math.random() < 0.5 ? 1 : -1,
+                colorHex: ko.primaryHex,
+                koAccentHex: ko.accentHex,
+                koStyle: ko.exitStyle,
+                koFloorY: en.y + en.worldScale * 0.36,
+                particleTex: primaryParticleTex,
+                tickAccum: 0.05,
                 mesh: koGhost,
               });
             }
@@ -1999,8 +2138,14 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
               ? 1.55 * skAreaMult
               : undefined,
         });
-      const damageEnemy3D: typeof rawDamageEnemy3D = (en, rawAmount, color, sourceFollowerId) => {
-        rawDamageEnemy3D(en, rawAmount, color, sourceFollowerId);
+      const damageEnemy3D: typeof rawDamageEnemy3D = (en, rawAmount, color, sourceFollowerId, koCtx) => {
+        rawDamageEnemy3D(en, rawAmount, color, sourceFollowerId, {
+          skillId,
+          isPhysical: meta.damageClass === 'physical',
+          kbDirX: en.x - f.x,
+          kbDirZ: en.z - f.z,
+          ...koCtx,
+        });
         if (skUp.lifestealBonus > 0 && rawAmount > 0 && !f.fainted) {
           const drain = Math.max(1, Math.round(rawAmount * skUp.lifestealBonus));
           f.hp = Math.min(f.maxHp, f.hp + drain);

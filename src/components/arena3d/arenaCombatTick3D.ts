@@ -21,7 +21,7 @@ const TAIL_DIR_VEC = new THREE.Vector3();
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnAuraColumn3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
 
           // 0. Dynamic Pooled 3D Skill Impact Lights + Frame-Synchronized Rhythmic Combat Beat Queue!
           tickVfxLights3D?.(dt);
@@ -802,7 +802,12 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   const slamDmg = Math.round(
                     sim.baseAtk * sim.atkMult * syn.atkMult * wMod.atkMult * (f.species === 'munchlax' ? 1.35 : 1.0) * (0.82 + f.level * 0.14),
                   );
-                  damageEnemy3D(en, slamDmg, f.species === 'munchlax' ? '#ffd43b' : '#ffa94d', f.id);
+                  damageEnemy3D(en, slamDmg, f.species === 'munchlax' ? '#ffd43b' : '#ffa94d', f.id, {
+                    hitType: 'fighting',
+                    isPhysical: true,
+                    kbDirX: en.x - f.x,
+                    kbDirZ: en.z - f.z,
+                  });
                   spawnSpriteBurst(en.x, en.y + 1.0, en.z, vfxAtlas.explosionBurst, f.species === 'munchlax' ? 2.4 : 1.65, 0.26);
                   if (f.species === 'munchlax') {
                     spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.fireBlastDecal, 3.2, 0.34);
@@ -1120,7 +1125,12 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                         (1 + leafUp.dmgBonus) *
                         (isLeafCrit ? 1.48 : 1.0),
                     );
-                    damageEnemy3D(en, leafDmg, isLeafCrit ? '#ffe066' : '#69db7c', f.id);
+                    damageEnemy3D(en, leafDmg, isLeafCrit ? '#ffe066' : '#69db7c', f.id, {
+                      skillId: 'razor_leaf',
+                      isCrit: isLeafCrit,
+                      kbDirX: en.x - f.x,
+                      kbDirZ: en.z - f.z,
+                    });
                     if (leafUp.lifestealBonus > 0 && !f.fainted) {
                       const drain = Math.max(1, Math.round(leafDmg * leafUp.lifestealBonus));
                       f.hp = Math.min(f.maxHp, f.hp + drain);
@@ -1366,7 +1376,11 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 for (const en of sim.enemies) {
                   const dLob = Math.hypot(en.x - p.x, en.z - p.z);
                   if (en.hp > 0 && dLob < p.splashRadius) {
-                    damageEnemy3D(en, Math.max(4, Math.round(p.dmg * 0.78)), pSkillMeta?.color ?? '#ffe066', p.ownerId);
+                    damageEnemy3D(en, Math.max(4, Math.round(p.dmg * 0.78)), pSkillMeta?.color ?? '#ffe066', p.ownerId, {
+                      skillId: p.skillId,
+                      kbDirX: en.x - p.x,
+                      kbDirZ: en.z - p.z,
+                    });
                     if (!en.isBoss && dLob > 0.08) {
                       const nx = (en.x - p.x) / dLob;
                       const nz = (en.z - p.z) / dLob;
@@ -1453,7 +1467,11 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               for (const en of sim.enemies) {
                 if (en.hp > 0 && Math.hypot(en.x - p.x, en.z - p.z) < en.radius + p.radius) {
                   const skColor = p.skillId ? SURVIVOR_SKILLS[p.skillId].color : '#ffe066';
-                  damageEnemy3D(en, p.dmg, skColor, p.ownerId);
+                  damageEnemy3D(en, p.dmg, skColor, p.ownerId, {
+                    skillId: p.skillId,
+                    kbDirX: p.vx,
+                    kbDirZ: p.vz,
+                  });
                   if (p.slowsEnemy) {
                     en.slowTimer = Math.max(en.slowTimer ?? 0, 2.6);
                   }
@@ -1591,7 +1609,11 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     }
                     for (const other of sim.enemies) {
                       if (other !== en && other.hp > 0 && Math.hypot(other.x - en.x, other.z - en.z) < p.splashRadius) {
-                        damageEnemy3D(other, splashDmg, skColor, p.ownerId);
+                        damageEnemy3D(other, splashDmg, skColor, p.ownerId, {
+                          skillId: p.skillId,
+                          kbDirX: other.x - en.x,
+                          kbDirZ: other.z - en.z,
+                        });
                         if (p.slowsEnemy) other.slowTimer = Math.max(other.slowTimer ?? 0, 2.2);
                         if (p.poisonsEnemy) {
                           other.poisonTimer = Math.max(other.poisonTimer ?? 0, 3.6);
@@ -1850,7 +1872,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               if (en.poisonTick <= 0 && en.hp > 0) {
                 en.poisonTick = 0.75;
                 const pDmg = Math.max(5, Math.round(en.maxHp * 0.045));
-                damageEnemy3D(en, pDmg, '#da77f2');
+                damageEnemy3D(en, pDmg, '#da77f2', undefined, { hitType: 'poison' });
                 spawnPixelParticles(en.x, en.y + 0.8, en.z, vfxAtlas.shadowWisp, 2, 1.8, 0.55, 2.2, 4.0);
               }
             }
@@ -1860,7 +1882,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               if (en.burnTick <= 0 && en.hp > 0) {
                 en.burnTick = 0.8;
                 const bDmg = Math.max(5, Math.round(en.maxHp * 0.045));
-                damageEnemy3D(en, bDmg, '#ff922b');
+                damageEnemy3D(en, bDmg, '#ff922b', undefined, { hitType: 'fire' });
                 spawnPixelParticles(en.x, en.y + 0.85, en.z, vfxAtlas.emberPuff, 2, 2.2, 0.54, 2.8, 5.5);
               }
             }
@@ -2745,14 +2767,161 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   mat.opacity = (ci % 2 === 0 ? 0.72 : 0.92) * env * vfxAlphaPref;
                 });
               } else if (v.kind === 'ko_pop_3d') {
-                // Crisp upward spin & shrink pixel defeat pop-out!
+                // 5 Distinct Anime / GBA-Style Defeat Exit Animations!
                 const sp = v.mesh as THREE.Sprite;
-                const scNow = (v.baseScale ?? 1.8) * Math.max(0.06, Math.pow(ratio, 0.85));
-                sp.position.y = (v.startY ?? sp.position.y) + Math.sin(prog * Math.PI * 0.85) * 1.15;
-                sp.scale.set(scNow, scNow, 1);
                 const mat = sp.material as THREE.SpriteMaterial;
-                mat.rotation = prog * Math.PI * 1.25;
-                mat.opacity = Math.min(1, ratio * 1.6);
+                const baseSc = v.baseScale ?? 1.8;
+                const style = v.koStyle ?? 'dizzy_bounce';
+                const spinDir = v.spinSign ?? 1;
+                const accentHex = v.koAccentHex ?? v.colorHex ?? 0xffe066;
+
+                if (style === 'launch_tumble') {
+                  // Parabolic knockback launch + tumbling spin + elastic ground bounce + star pop!
+                  sp.position.x += (v.vx ?? 0) * dt;
+                  sp.position.y += (v.vy ?? 0) * dt;
+                  sp.position.z += (v.vz ?? 0) * dt;
+                  v.vy = (v.vy ?? 0) - (v.gravity ?? 22.5) * dt;
+                  const floorY = v.koFloorY ?? getTerrainHeight3D(sp.position.x, sp.position.z) + baseSc * 0.35;
+                  if (sp.position.y < floorY && (v.vy ?? 0) < 0) {
+                    sp.position.y = floorY;
+                    v.vy = -(v.vy ?? 0) * 0.44;
+                    v.vx = (v.vx ?? 0) * 0.62;
+                    v.vz = (v.vz ?? 0) * 0.62;
+                    if (!v.koBounceDone) {
+                      v.koBounceDone = true;
+                      spawnPixelParticles(
+                        sp.position.x,
+                        floorY - baseSc * 0.2,
+                        sp.position.z,
+                        v.particleTex ?? vfxAtlas.koPuff,
+                        4,
+                        3.2,
+                        0.48,
+                        2.6,
+                        8.5,
+                      );
+                    }
+                  }
+                  const fadeSc = baseSc * (prog < 0.72 ? 1.0 - prog * 0.25 : Math.max(0.08, (1 - prog) * 2.9));
+                  sp.scale.set(fadeSc, fadeSc, 1);
+                  mat.rotation += dt * 11.5 * spinDir;
+                  mat.color.setHex(prog < 0.14 ? accentHex : 0xffffff);
+                  mat.opacity = Math.min(1, ratio * 2.4) * vfxAlphaPref;
+                  if (!v.koPeakBurstDone && prog >= 0.84) {
+                    v.koPeakBurstDone = true;
+                    spawnPixelParticles(sp.position.x, sp.position.y, sp.position.z, vfxAtlas.starGlint, 4, 3.0, 0.5, 3.0, 5.5);
+                  }
+                } else if (style === 'team_rocket_blast') {
+                  // Iconic Pokémon skyward blasting-off spiral + twinkling star flash at the peak!
+                  sp.position.x += (v.vx ?? 0) * dt;
+                  sp.position.y += (v.vy ?? 0) * dt;
+                  sp.position.z += (v.vz ?? 0) * dt;
+                  v.vy = (v.vy ?? 0) - (v.gravity ?? 4.2) * dt;
+                  const shrink = Math.max(0.05, Math.pow(Math.max(0, 1 - prog), 1.35));
+                  sp.scale.set(baseSc * shrink, baseSc * shrink, 1);
+                  mat.rotation += dt * 16.5 * spinDir;
+                  mat.color.setHex(prog > 0.7 ? 0xffe066 : 0xffffff);
+                  mat.opacity = Math.min(1, ratio * 3.0) * vfxAlphaPref;
+                  v.tickAccum = (v.tickAccum ?? 0.05) - dt;
+                  if (v.tickAccum <= 0 && prog < 0.78) {
+                    v.tickAccum = 0.085;
+                    spawnPixelParticles(
+                      sp.position.x,
+                      sp.position.y,
+                      sp.position.z,
+                      v.particleTex ?? vfxAtlas.starGlint,
+                      1,
+                      1.4,
+                      0.38,
+                      1.2,
+                      3.5,
+                    );
+                  }
+                  if (!v.koPeakBurstDone && prog >= 0.8) {
+                    v.koPeakBurstDone = true;
+                    spawnCritStar3D?.(sp.position.x, sp.position.y, sp.position.z, 0xffe066, Math.max(1.8, baseSc * 0.85), 0.34);
+                    spawnPixelParticles(sp.position.x, sp.position.y, sp.position.z, vfxAtlas.starGlint, 5, 3.2, 0.52, 2.2, 4.0);
+                  }
+                } else if (style === 'shock_jolt_pop') {
+                  // Electric jolt / Glacial freeze comedic tremble -> sudden elemental shatter pop!
+                  const sx0 = v.startX ?? sp.position.x;
+                  const sy0 = v.startY ?? sp.position.y;
+                  const sz0 = v.startZ ?? sp.position.z;
+                  if (prog < 0.42) {
+                    const jitter = Math.sin(prog * 95) * 0.22;
+                    sp.position.set(sx0 + jitter, sy0 + Math.abs(jitter) * 0.45, sz0 - jitter * 0.7);
+                    const pulse = 1 + Math.sin(prog * 60) * 0.08;
+                    sp.scale.set(baseSc * pulse, baseSc * (2 - pulse), 1);
+                    mat.color.setHex(Math.floor(prog * 34) % 2 === 0 ? accentHex : v.colorHex ?? 0x66d9e8);
+                    mat.rotation = Math.sin(prog * 75) * 0.14;
+                    mat.opacity = 0.98 * vfxAlphaPref;
+                  } else {
+                    if (!v.koPeakBurstDone) {
+                      v.koPeakBurstDone = true;
+                      spawnPixelParticles(
+                        sx0,
+                        sy0,
+                        sz0,
+                        v.particleTex ?? vfxAtlas.electricSpark,
+                        7,
+                        5.2,
+                        0.68,
+                        4.2,
+                        9.5,
+                      );
+                      spawnGlowFlash(sx0, sy0 - baseSc * 0.3, sz0, v.colorHex ?? 0xffd43b, baseSc * 1.15, 0.24);
+                    }
+                    const p2 = (prog - 0.42) / 0.58;
+                    const popSc = baseSc * (1.28 - p2 * 1.2);
+                    sp.position.set(sx0, sy0 + p2 * 0.9, sz0);
+                    sp.scale.set(Math.max(0.06, popSc), Math.max(0.06, popSc), 1);
+                    mat.color.setHex(accentHex);
+                    mat.opacity = Math.max(0, (1 - p2) * 1.15) * vfxAlphaPref;
+                  }
+                } else if (style === 'elemental_dissolve') {
+                  // Glowing upward spectral / elemental aura stretch & particle dissolution!
+                  sp.position.x += (v.vx ?? 0) * dt;
+                  sp.position.y += (v.vy ?? 3.2) * dt;
+                  sp.position.z += (v.vz ?? 0) * dt;
+                  const stretchX = Math.max(0.12, 1.0 - prog * 0.78);
+                  const stretchY = 1.0 + prog * 0.65;
+                  sp.scale.set(baseSc * stretchX, baseSc * stretchY, 1);
+                  mat.rotation = Math.sin(prog * Math.PI * 2.5) * 0.16 * spinDir;
+                  mat.color.setHex(prog < 0.25 ? 0xffffff : (v.colorHex ?? 0x9775fa));
+                  mat.opacity = Math.pow(Math.max(0, ratio), 1.15) * vfxAlphaPref;
+                  v.tickAccum = (v.tickAccum ?? 0.06) - dt;
+                  if (v.tickAccum <= 0 && prog < 0.85) {
+                    v.tickAccum = 0.08;
+                    spawnPixelParticles(
+                      sp.position.x,
+                      sp.position.y,
+                      sp.position.z,
+                      v.particleTex ?? vfxAtlas.starGlint,
+                      2,
+                      2.0,
+                      0.55,
+                      2.8,
+                      2.5,
+                    );
+                  }
+                } else {
+                  // 'dizzy_bounce': Classic playful GBA/PMD rubbery double hop + dizzy wobble + pop!
+                  sp.position.x += (v.vx ?? 0) * dt;
+                  sp.position.z += (v.vz ?? 0) * dt;
+                  const hopWave = Math.abs(Math.sin(prog * Math.PI * 2.0));
+                  const hopHeight = (1.15 * (1 - prog * 0.35)) * hopWave;
+                  sp.position.y = (v.startY ?? sp.position.y) + hopHeight;
+                  const squash = hopWave < 0.18 ? 1.2 : 0.94;
+                  const shrink = prog < 0.72 ? 1.0 : Math.max(0.06, (1 - prog) / 0.28);
+                  sp.scale.set(baseSc * squash * shrink, baseSc * (2 - squash) * shrink, 1);
+                  mat.rotation = Math.sin(prog * Math.PI * 4.5) * 0.42 * spinDir;
+                  mat.color.setHex(prog > 0.78 ? accentHex : 0xffffff);
+                  mat.opacity = Math.min(1, ratio * 2.6) * vfxAlphaPref;
+                  if (!v.koPeakBurstDone && prog >= 0.84) {
+                    v.koPeakBurstDone = true;
+                    spawnPixelParticles(sp.position.x, sp.position.y, sp.position.z, vfxAtlas.starGlint, 4, 2.8, 0.5, 3.0, 5.5);
+                  }
+                }
               } else if (v.kind === 'orbit_blades_3d') {
                 // Iconic Pokémon Swords Dance / Dragon Dance orbiting ascending energy blades!
                 const ease = 1 - Math.pow(1 - prog, 2.0);

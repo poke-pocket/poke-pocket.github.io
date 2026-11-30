@@ -5,6 +5,7 @@ import type { MetaProgressState } from '../../data/metaProgression';
 import type { Pmd8DirSheet3D } from '../../data/pmdSprites3D';
 import type { LiveRunTacticsBridge, PokemonCombatRole, SafeZone3D, SurvivorSkillId } from '../../data/survivorsTactics';
 import type { DynamicLevelChoice, SkillUpgradeState } from '../../data/runSkillUpgrades3D';
+import type { KoExitStyle } from '../../data/koEffects3D';
 import type { AnimatedSpriteSheet3D, BiomeId } from '../../data/worldTextures3D';
 import type { AccessoryId, FoodId, GachaBoxId, GamePrefs, GameSave, LcdMode, PetRecord, PetSkinId, RoomThemeId, SpeciesId, TrainerProfile } from '../../types/pet';
 import type { GachaOutcome, GachaTenOutcome, SurvivorsResultPayload } from '../../utils/petEngine';
@@ -323,6 +324,11 @@ export interface Vfx3D {
   targetY?: number;
   targetZ?: number;
   colorHex?: number;
+  koStyle?: KoExitStyle;
+  koAccentHex?: number;
+  koFloorY?: number;
+  koBounceDone?: boolean;
+  koPeakBurstDone?: boolean;
   frames?: THREE.CanvasTexture[];
   mesh: THREE.Object3D;
 }
@@ -544,6 +550,8 @@ export interface ArenaSimState3D {
   activeCaptures: ActiveCapture3D[];
   dmgPops: { id: number; wx: number; wy: number; wz: number; text: string; color: string; life: number }[];
   timers: Record<string, number>;
+  hitstopTimer?: number;
+  hitstopCooldown?: number;
   lastSeamlessBiome?: string;
   [key: string]: any;
 }
