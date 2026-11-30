@@ -485,7 +485,11 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
         } else {
           node.mesh.visible = true;
           if (node.kind === 'ore_rock' || node.kind === 'road_supply' || node.kind === 'signpost') {
-            node.mesh.scale.setScalar(node.baseScaleX);
+            node.mesh.scale.set(
+              node.baseScaleX,
+              node.baseScaleY,
+              node.baseScaleZ ?? node.baseScaleX,
+            );
           } else {
             node.mesh.scale.set(node.baseScaleX, node.baseScaleY, 1);
           }
@@ -1257,11 +1261,12 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
         sim.coins += 26;
         sim.xp += 6;
         sound.play('happy');
-        spawnPixelParticles(target.x, target.y + 2.1, target.z, vfxAtlas.starGlint, 10, 3.0, 0.72, 4.5, 6.2);
+        const canopyY = target.extraMesh ? target.extraMesh.position.y : target.y + 2.1;
+        spawnPixelParticles(target.x, canopyY, target.z, vfxAtlas.starGlint, 10, 3.0, 0.72, 4.5, 6.2);
         sim.dmgPops.push({
           id: sim.nextId++,
           wx: target.x,
-          wy: target.y + 2.2,
+          wy: Math.min(canopyY + 0.3, target.y + 4.2),
           wz: target.z,
           text: '+1 树果伤药 +26G',
           color: '#69db7c',
@@ -1298,7 +1303,11 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
         spawnPixelParticles(target.x, target.y + 0.6, target.z, vfxAtlas.starGlint, 7, 2.6, 0.5, 4.8, 6.0);
         if (target.hp > 0) {
           const shrink = 0.82 + (target.hp / target.maxHp) * 0.18;
-          target.mesh.scale.setScalar(target.baseScaleX * shrink);
+          target.mesh.scale.set(
+            target.baseScaleX * shrink,
+            target.baseScaleY * shrink,
+            (target.baseScaleZ ?? target.baseScaleX) * shrink,
+          );
           sim.dmgPops.push({
             id: sim.nextId++,
             wx: target.x,

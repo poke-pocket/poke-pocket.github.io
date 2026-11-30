@@ -469,32 +469,66 @@ export function createLushTreeSprite3D(
   treeMat: THREE.Material,
   variantIdx: number,
   flipX: boolean,
-): { group: THREE.Group; billboard: THREE.Mesh } {
+  biome?: BiomeId,
+): { group: THREE.Group; billboard: THREE.Mesh; baseW: number; baseH: number } {
   const g = new THREE.Group();
   const billboard = new THREE.Mesh(UPRIGHT_QUAD_GEO, treeMat);
   billboard.rotation.order = 'YXZ';
-  // Distinct proportions per tree species (Oak, Tall Pine, Berry Canopy, Wide Elder, Compact Sapling, Cherry Blossom)
-  const dims: [number, number][] = [
-    [5.0, 6.2], // Oak
-    [4.4, 6.8], // Tall Pine
-    [5.3, 6.2], // Berry Tree
-    [5.6, 6.4], // Wide Twin Elder
-    [3.8, 4.7], // Compact Sapling
-    [5.2, 6.1], // Cherry Blossom
-    [5.4, 6.4], // Autumn Maple
-    [5.5, 6.5], // Weeping Willow
-    [4.2, 6.9], // Tall Silver Birch
-    [5.6, 6.3], // Lavender Wisteria
-  ];
+  // Distinct proportions tailored per biome & species silhouette
+  const dimsByBiome: Record<BiomeId, [number, number][]> = {
+    verdant_forest: [
+      [5.2, 6.4], // Oak
+      [4.5, 7.2], // Tall Pine
+      [5.4, 6.4], // Berry Tree
+      [6.0, 6.9], // Wide Twin Elder
+      [3.5, 4.4], // Compact Sapling
+      [5.4, 6.3], // Cherry Blossom
+      [5.6, 6.7], // Autumn Maple
+      [5.9, 6.8], // Weeping Willow
+      [4.3, 7.3], // Tall Silver Birch
+      [5.8, 6.5], // Lavender Wisteria
+    ],
+    rocky_desert: [
+      [4.4, 6.2], // Tall Saguaro Cactus
+      [4.9, 5.6], // Wide Multi-Arm Cactus
+      [5.2, 6.2], // Dryland Maple
+      [4.1, 5.8], // Slender Saguaro
+      [3.4, 4.3], // Desert Scrub Sapling
+    ],
+    storm_coast: [
+      [5.1, 7.4], // Leaning Coastal Palm R
+      [5.1, 7.1], // Leaning Coastal Palm L
+      [5.8, 6.7], // Coastal Weeping Willow
+      [4.8, 7.6], // Towering Coconut Palm
+      [4.5, 7.0], // Sea Pine
+      [4.3, 7.1], // Wind-Swept Birch
+    ],
+    sky_glacier: [
+      [4.6, 7.4], // Alpine Frost Pine
+      [4.7, 7.2], // Tall Ice Crystal Spire
+      [4.2, 6.9], // Frost Silver Birch
+      [5.2, 6.5], // Broad Crystal Cluster
+      [4.4, 7.1], // Snow Spruce
+      [3.4, 4.4], // Hardy Alpine Sapling
+    ],
+    cinnabar_isle: [
+      [5.1, 7.2], // Magma Basalt Spire
+      [5.5, 6.6], // Obsidian Monolith
+      [5.4, 6.5], // Ashland Maple
+      [5.2, 6.1], // Ember Blossom
+      [4.8, 7.4], // Towering Lava Spire
+    ],
+  };
+  const dims = biome ? dimsByBiome[biome] : dimsByBiome.verdant_forest;
   const [w, h] = dims[variantIdx % dims.length];
   billboard.scale.set(flipX ? -w : w, h, 1);
   billboard.position.y = -0.06;
   const shadow = new THREE.Mesh(UNIT_SHADOW_GEO, SHARED_TREE_SHADOW_MAT);
   shadow.rotation.x = -Math.PI / 2;
-  shadow.scale.setScalar(w * 0.34);
+  shadow.scale.setScalar(w * 0.36);
   shadow.position.y = 0.06;
   g.add(shadow, billboard);
-  return { group: g, billboard };
+  return { group: g, billboard, baseW: w, baseH: h };
 }
 
 

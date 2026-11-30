@@ -9,6 +9,7 @@ import { buildStreetCitizenProfile, isStandingOnlyArchetype } from '../data/npcD
 import { buildVilla3D } from '../world3d/villa3D';
 import { getActiveGeoTerrainOrigin } from '../data/geoTerrain3D';
 import { createWeatherFloraMaterial3D } from '../world3d/weatherFloraMaterial3D';
+import { computeParkGreenerySize3D } from '../world3d/floraSizing3D';
 import {
   getModernCbdTowerInstanceSpec,
   getSharedCbdCanopyMaterial,
@@ -231,7 +232,8 @@ export function buildProceduralTown3D(
     polygonOffsetUnits: -1,
   });
 
-  for (const pk of layout.parks) {
+  for (let parkIdx = 0; parkIdx < layout.parks.length; parkIdx++) {
+    const pk = layout.parks[parkIdx];
     const px = pk.x - centerX;
     const pz = pk.z - centerZ;
     const py = localGroundY(pk.x, pk.z);
@@ -297,10 +299,21 @@ export function buildProceduralTown3D(
 
       const tx = px + sx * (pk.w * 0.36);
       const tz = pz + sz * (pk.d * 0.34);
-      const pTreeTex = floraTex.treeSprites[(qi + styleIdx) % floraTex.treeSprites.length] ?? floraTex.treeSprite;
-      spawnPixelGreenery(pTreeTex, tx, py + 0.14, tz, 6.4, 7.6);
-      const flTex = floraTex.flowers[qi % floraTex.flowers.length] ?? floraTex.flower;
-      spawnPixelGreenery(flTex, tx - sx * 2.2, py + 0.14, tz - sz * 1.4, 1.9, 1.7);
+      const parkSizes = computeParkGreenerySize3D({
+        parkIndex: parkIdx,
+        cornerIndex: qi,
+        styleIdx,
+        parkWidth: pk.w,
+        parkDepth: pk.d,
+      });
+      const pTreeTex = floraTex.treeSprites[(qi + parkIdx * 3 + styleIdx) % floraTex.treeSprites.length] ?? floraTex.treeSprite;
+      spawnPixelGreenery(pTreeTex, tx, py + 0.14, tz, parkSizes.treeW, parkSizes.treeH);
+      const flTex = floraTex.flowers[(qi + parkIdx) % floraTex.flowers.length] ?? floraTex.flower;
+      spawnPixelGreenery(flTex, tx - sx * 2.2, py + 0.14, tz - sz * 1.4, parkSizes.flowerW, parkSizes.flowerH);
+      if (parkSizes.showCompanionBush && floraTex.bushes.length > 0) {
+        const bushTex = floraTex.bushes[(qi + parkIdx + styleIdx) % floraTex.bushes.length];
+        spawnPixelGreenery(bushTex, tx - sx * 1.4, py + 0.14, tz + sz * 1.35, parkSizes.bushW, parkSizes.bushH);
+      }
     }
   }
 
