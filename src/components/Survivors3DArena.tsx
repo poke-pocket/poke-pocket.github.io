@@ -2869,7 +2869,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       regenTimer: 0,
       regenTick: 0.9,
       helpingHandTimer: 0,
-      timers: { spawn: 0.55, trainer: 20, safeHealCd: 0, hudSync: 0 },
+      timers: { spawn: 0.55, trainer: 52, safeHealCd: 0, hudSync: 0 },
       trainerWaveIdx: 0,
       trainersDefeated: 0,
       capturedBoss: null,

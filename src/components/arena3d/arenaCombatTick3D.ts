@@ -231,12 +231,21 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
           }
 
-          // 2B. Spawn Enemy Trainers (Active in Vampire-Rogue mode, or far out in deep wilderness in Care mode!)
-          if (isRogueMode || !inTownPeaceZone) {
-            sim.timers.trainer -= dt * (isRogueMode ? 1.45 : 0.45);
+          // 2B. Spawn Enemy Trainers (At most 1 active trainer at a time; next cooldown starts only after defeating or leaving them!)
+          const activeTrainerCount = sim.enemies.filter(
+            (e: Enemy3D) => e.isTrainer && e.hp > 0 && !e.trainerConceding,
+          ).length;
+          if ((isRogueMode || !inTownPeaceZone) && activeTrainerCount === 0) {
+            sim.timers.trainer -= dt * (isRogueMode ? 1.0 : 0.65);
           }
-          if (sim.timers.trainer <= 0 && (isRogueMode || !inTownPeaceZone)) {
-            sim.timers.trainer = isRogueMode ? (difficultyId === 'nightmare' ? 22 : 28) : 72;
+          if (sim.timers.trainer <= 0 && activeTrainerCount === 0 && (isRogueMode || !inTownPeaceZone)) {
+            sim.timers.trainer = isRogueMode
+              ? difficultyId === 'nightmare'
+                ? 62
+                : difficultyId === 'hard'
+                  ? 75
+                  : 88
+              : 140;
             const tr = ENEMY_TRAINER_ROSTER[sim.trainerWaveIdx % ENEMY_TRAINER_ROSTER.length];
             sim.trainerWaveIdx += 1;
             let tx = 0;
@@ -350,30 +359,6 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               spawnVortex3D?.(bx, bossGy, bz, 0xff5924, 3.8, 5.4, 0.78, 1);
               spawnVfxLight3D?.(bx, bossGy, bz, 0xe03131, 4.0, 22, 0.6);
               spawnPixelParticles(bx, bossGy + 1.0, bz, vfxAtlas.starGlint, 14, 6.4, 0.96, 5.2, 7.0);
-              const trInfo = ENEMY_TRAINER_ROSTER[tier % ENEMY_TRAINER_ROSTER.length];
-              if (trInfo) {
-                const waveSquad = trInfo.squad.slice(0, 2);
-                const waveUnitHp = Math.round((440 + tier * 150) * squadPowerFactor * regionMult * diffMeta.enemyHpMult);
-                spawnEnemy3D(
-                  bx + 3.4,
-                  bz + 2.8,
-                  trInfo.guardSpecies,
-                  waveUnitHp * waveSquad.length,
-                  4.2,
-                  Math.round(guardianDmg * 0.72),
-                  {
-                    isTrainer: true,
-                    trainerSprite: trInfo.sprite,
-                    trainerName: trInfo.name,
-                    trainerSquad: waveSquad,
-                    trainerMaxActive: 1,
-                    trainerUnitHp: waveUnitHp,
-                    trainerUnitDmg: Math.round(guardianDmg * 0.72),
-                    trainerSendOutQuote: trInfo.sendOutQuote,
-                    trainerDefeatQuote: trInfo.defeatQuote,
-                  },
-                );
-              }
               const nextMins = Math.round(
                 GUARDIAN_WAIT_SCHEDULE_SEC[Math.min(tier, GUARDIAN_WAIT_SCHEDULE_SEC.length - 1)] / 60,
               );
@@ -2643,6 +2628,24 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
 
             // NPC Trainer Summoning & Defeat Management (Throws 3D Poké Balls instead of firing orbs!)
             if (en.isTrainer) {
+              // If player travels far away from an undefeated trainer, cleanly despawn them & their pets so future encounters stay fresh
+              if (distToPlayer > 72) {
+                for (let pi = sim.enemies.length - 1; pi >= 0; pi--) {
+                  const pEn = sim.enemies[pi];
+                  if (pEn.ownerTrainerId === en.id) {
+                    if (pEn.sprite) scene.remove(pEn.sprite);
+                    if (pEn.shadow) { scene.remove(pEn.shadow); disposeDynamicSpriteShadowMesh(pEn.shadow); }
+                    if (pEn.auraRing) scene.remove(pEn.auraRing);
+                    pEn.hp = 0;
+                  }
+                }
+                if (en.sprite) scene.remove(en.sprite);
+                if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
+                if (en.auraRing) scene.remove(en.auraRing);
+                en.hp = 0;
+                sim.enemies.splice(i, 1);
+                continue;
+              }
               const activePets = sim.enemies.filter(
                 (pEn: Enemy3D) => pEn.ownerTrainerId === en.id && pEn.hp > 0 && !pEn.knockedOut,
               );
