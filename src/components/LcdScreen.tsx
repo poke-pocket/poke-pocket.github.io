@@ -773,8 +773,16 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
               }
 
               // LEVEL 2: Dedicated Pokémon Loadout Page with Clean 2-Tab Switcher (招式配置 4槽 | 携带装备)
-              const fourIds = [0, 1, 2, 3].map((idx) => curF.skills[idx] ?? curF.skills[0] ?? 'swift_volley');
-              const activeSk = SURVIVOR_SKILLS[inspectedSkillId] ?? SURVIVOR_SKILLS[fourIds[0]];
+              const safeSlotIdx = Math.max(0, Math.min(selectedSkillSlot, Math.max(0, curF.skills.length - 1)));
+              const fourIds = curF.skills;
+              const unlockedSet = new Set<SurvivorSkillId>(
+                curF.unlockedSkills && curF.unlockedSkills.length > 0 ? curF.unlockedSkills : curF.skills,
+              );
+              const canInspectId =
+                !tacticsBridge.restrictSkillsToUnlocked || unlockedSet.has(inspectedSkillId);
+              const activeSk =
+                (canInspectId ? SURVIVOR_SKILLS[inspectedSkillId] : undefined) ??
+                SURVIVOR_SKILLS[curF.skills[safeSlotIdx] ?? curF.skills[0] ?? 'swift_volley'];
               const activeEstDmg = Math.round(
                 tacticsBridge.baseAtk *
                   tacticsBridge.atkMult *
@@ -884,11 +892,16 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
 
                       {/* Authentic Species-Compatible Official Skill Search + Filter + Pixel-Art Icon Grid */}
                       {(() => {
-                        const allLearnable = getLearnableSkillsForPokemon(
-                          curF.species,
-                          SPECIES_CATALOG[curF.species].element,
-                          getPokemonCombatRole(curF.species, SPECIES_CATALOG[curF.species].element),
-                        );
+                        const isRogueRestricted = Boolean(tacticsBridge.restrictSkillsToUnlocked);
+                        const allLearnable = isRogueRestricted
+                          ? (curF.unlockedSkills && curF.unlockedSkills.length > 0
+                              ? curF.unlockedSkills
+                              : curF.skills)
+                          : getLearnableSkillsForPokemon(
+                              curF.species,
+                              SPECIES_CATALOG[curF.species].element,
+                              getPokemonCombatRole(curF.species, SPECIES_CATALOG[curF.species].element),
+                            );
                         const tq = tacticsSkillSearch.trim().toLowerCase();
                         const filtered = allLearnable.filter((sid) => {
                           const sk = SURVIVOR_SKILLS[sid];
@@ -906,53 +919,71 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                         const moreCnt = Math.max(0, filtered.length - visible.length);
                         return (
                           <>
-                            <div className="party-tool-bar" style={{ marginBottom: 4 }}>
-                              <div className="party-search-wrap">
-                                <input
-                                  type="text"
-                                  className="party-search-input"
-                                  placeholder={`搜索可学招式 (${allLearnable.length})...`}
-                                  value={tacticsSkillSearch}
-                                  onChange={(e) => {
-                                    setTacticsSkillSearch(e.target.value);
-                                    setTacticsSkillLimit(32);
-                                  }}
-                                />
-                                {tacticsSkillSearch && (
-                                  <button
-                                    type="button"
-                                    className="party-search-clear"
-                                    aria-label="清空搜索"
-                                    onClick={() => {
-                                      setTacticsSkillSearch('');
+                            {isRogueRestricted && (
+                              <div
+                                style={{
+                                  fontSize: 10,
+                                  padding: '4px 7px',
+                                  marginBottom: 4,
+                                  borderRadius: 4,
+                                  background: 'rgba(255, 224, 102, 0.14)',
+                                  border: '1px solid rgba(255, 212, 59, 0.45)',
+                                  color: '#5c3d00',
+                                  lineHeight: 1.35,
+                                }}
+                              >
+                                🎲 随机冒险本局招式库（已领悟 {allLearnable.length} 招）：仅可装配本局升级随机奖励获得的招式。
+                              </div>
+                            )}
+                            {(!isRogueRestricted || allLearnable.length > 6) && (
+                              <div className="party-tool-bar" style={{ marginBottom: 4 }}>
+                                <div className="party-search-wrap">
+                                  <input
+                                    type="text"
+                                    className="party-search-input"
+                                    placeholder={`搜索可学招式 (${allLearnable.length})...`}
+                                    value={tacticsSkillSearch}
+                                    onChange={(e) => {
+                                      setTacticsSkillSearch(e.target.value);
                                       setTacticsSkillLimit(32);
                                     }}
-                                  >
-                                    ×
-                                  </button>
-                                )}
+                                  />
+                                  {tacticsSkillSearch && (
+                                    <button
+                                      type="button"
+                                      className="party-search-clear"
+                                      aria-label="清空搜索"
+                                      onClick={() => {
+                                        setTacticsSkillSearch('');
+                                        setTacticsSkillLimit(32);
+                                      }}
+                                    >
+                                      ×
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="party-filter-pills">
+                                  {([
+                                    ['all', '全部'],
+                                    ['attack', '攻击'],
+                                    ['support', '辅助'],
+                                  ] as const).map(([cat, lbl]) => (
+                                    <button
+                                      key={cat}
+                                      type="button"
+                                      className={`party-mini-pill ${tacticsSkillCat === cat ? 'active' : ''}`}
+                                      onClick={() => {
+                                        sound.play('cursor');
+                                        setTacticsSkillCat(cat);
+                                        setTacticsSkillLimit(32);
+                                      }}
+                                    >
+                                      {lbl}
+                                    </button>
+                                  ))}
+                                </div>
                               </div>
-                              <div className="party-filter-pills">
-                                {([
-                                  ['all', '全部'],
-                                  ['attack', '攻击'],
-                                  ['support', '辅助'],
-                                ] as const).map(([cat, lbl]) => (
-                                  <button
-                                    key={cat}
-                                    type="button"
-                                    className={`party-mini-pill ${tacticsSkillCat === cat ? 'active' : ''}`}
-                                    onClick={() => {
-                                      sound.play('cursor');
-                                      setTacticsSkillCat(cat);
-                                      setTacticsSkillLimit(32);
-                                    }}
-                                  >
-                                    {lbl}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
+                            )}
                             <div className="skill-icon-grid">
                               {visible.map((sid) => {
                                 const sk = SURVIVOR_SKILLS[sid];
@@ -1019,6 +1050,21 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                                 >
                                   展开更多 (+{Math.min(40, moreCnt)} / 剩余 {moreCnt} 招)
                                 </button>
+                              )}
+                              {isRogueRestricted && allLearnable.length <= curF.skills.length && (
+                                <div
+                                  style={{
+                                    gridColumn: '1 / -1',
+                                    fontSize: 10,
+                                    color: '#5c6670',
+                                    textAlign: 'center',
+                                    padding: '6px 4px',
+                                    border: '1px dashed rgba(92,102,112,0.35)',
+                                    borderRadius: 4,
+                                  }}
+                                >
+                                  升级随机选到「领悟新招」后，新招式会自动解锁并加入此处招式库！
+                                </div>
                               )}
                             </div>
                           </>

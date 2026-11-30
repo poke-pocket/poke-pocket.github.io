@@ -2438,11 +2438,15 @@ export interface LiveFollowerSummary {
   level: number;
   sprite: string;
   skills: SurvivorSkillId[];
+  /** Moves unlocked via starter / level-up rewards during the current run */
+  unlockedSkills?: SurvivorSkillId[];
   skillUpgrades?: Partial<Record<SurvivorSkillId, { level: number; summary: string }>>;
 }
 
 export interface LiveRunTacticsBridge {
   inBattle: boolean;
+  /** When true (Random Adventure without all-moves cheat), Tactics only allows equipping moves rewarded in this run */
+  restrictSkillsToUnlocked?: boolean;
   regionName: string;
   diffLabel: string;
   hp: number;

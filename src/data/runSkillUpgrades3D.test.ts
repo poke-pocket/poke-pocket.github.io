@@ -66,6 +66,26 @@ describe('Progressive skill unlocking & multi-aspect single-skill upgrades', () 
     }
     expect(follower.skills).toHaveLength(4);
     expect(pickNewLearnableSkillForFollower(follower, new Set(), rng)).toBeNull();
+
+    // When reserve unlocking is enabled (e.g. Random Adventure reserve pool), up to 8 total moves can be unlocked without duplicates
+    follower.unlockedSkills = [...follower.skills];
+    const reserveMove = pickNewLearnableSkillForFollower(follower, new Set(), rng, true);
+    expect(reserveMove).not.toBeNull();
+    expect(follower.unlockedSkills).not.toContain(reserveMove);
+
+    // Randomized starter rolls varied STAB attacks across runs when not pinned
+    const rolledStarters = new Set<SurvivorSkillId>();
+    for (let i = 0; i < 20; i++) {
+      rolledStarters.add(
+        getStarterSkillForFollower({
+          species: 'pikachu',
+          role: 'dps',
+          randomize: true,
+          rng: makeSeededRng(100 + i * 7919),
+        }),
+      );
+    }
+    expect(rolledStarters.size).toBeGreaterThanOrEqual(2);
   });
 
   it('applies distinct single-skill upgrade aspects independently (power, haste, multishot, area, pierce, crit, homing, vamp)', () => {

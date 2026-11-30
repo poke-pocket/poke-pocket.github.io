@@ -1485,6 +1485,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           sprite: SPECIES_CATALOG[f.species].stageSprites[f.stage].animated,
           staticSprite: SPECIES_CATALOG[f.species].stageSprites[f.stage].static,
           skills: [...f.skills],
+          unlockedSkills: [...(f.unlockedSkills ?? f.skills)],
           skillUpgrades: upSummary,
         };
       }),
@@ -1575,6 +1576,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       role,
       pinnedSkills: boxSrc?.pinnedSkills as SurvivorSkillId[] | undefined,
       bannedSkills: boxSrc?.bannedSkills as SurvivorSkillId[] | undefined,
+      randomize: adventureStyleRef.current === 'vampire_rogue',
     });
     const fMaxHp = computeFollowerMaxHp3D(sim.maxHp, role, 1, stage);
     const f: ActiveFollower = {
@@ -1594,6 +1596,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       reviveTimer: 0,
       tauntCd: role === 'tank' ? 1.2 : 0,
       skills: [starterSkill],
+      unlockedSkills: [starterSkill],
       skillUpgrades: { [starterSkill]: createInitialSkillUpgradeState() },
       x: fx,
       y: getTerrainHeight3D(fx, fz),
@@ -1664,6 +1667,14 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       showBanner('该招式槽尚未解锁，升级时可随机领悟新招式！', 2200);
       return;
     }
+    const restrictToUnlocked =
+      adventureStyleRef.current === 'vampire_rogue' && !isDevCheatActive('allSkillsUnlocked');
+    const unlockedPool = target.unlockedSkills ?? target.skills;
+    if (restrictToUnlocked && !unlockedPool.includes(skillId)) {
+      sound.play('error');
+      showBanner('随机冒险模式仅可装配本局升级随机领悟的招式！', 2200);
+      return;
+    }
     const spEl = SPECIES_CATALOG[target.species]?.element ?? 'normal';
     const learnable = getLearnableSkillsForPokemon(target.species, spEl, target.role);
     if (!learnable.includes(skillId)) {
@@ -1673,12 +1684,20 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     sound.play('confirm');
     const prevSkillId = target.skills[slot];
     const nextSkills = [...target.skills];
+    const existingIdx = nextSkills.indexOf(skillId);
+    if (existingIdx !== -1 && existingIdx !== slot && prevSkillId) {
+      // Swap two already-equipped slots cleanly instead of duplicating!
+      nextSkills[existingIdx] = prevSkillId;
+    }
     nextSkills[slot] = skillId;
     if (!nextSkills.includes('razor_leaf') && target.leafMeshes && sceneRef.current) {
       target.leafMeshes.forEach((m) => sceneRef.current?.remove(m));
       target.leafMeshes = [];
     }
     target.skills = nextSkills;
+    if (!target.unlockedSkills.includes(skillId)) {
+      target.unlockedSkills = [...target.unlockedSkills, skillId];
+    }
     if (!target.skillUpgrades[skillId]) {
       target.skillUpgrades[skillId] = prevSkillId && target.skillUpgrades[prevSkillId]
         ? { ...target.skillUpgrades[prevSkillId] }
@@ -1741,6 +1760,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           role,
           pinnedSkills: boxPet.pinnedSkills as SurvivorSkillId[] | undefined,
           bannedSkills: boxPet.bannedSkills as SurvivorSkillId[] | undefined,
+          randomize: adventureStyleRef.current === 'vampire_rogue',
         });
         const fMaxHp = computeFollowerMaxHp3D(sim.maxHp, role, 1, stage);
         const fresh: ActiveFollower = {
@@ -1760,6 +1780,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           reviveTimer: 0,
           tauntCd: role === 'tank' ? 1.2 : 0,
           skills: [starterSkill],
+          unlockedSkills: [starterSkill],
           skillUpgrades: { [starterSkill]: createInitialSkillUpgradeState() },
           x: fx,
           y: getTerrainHeight3D(fx, fz),
@@ -2672,6 +2693,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         role,
         pinnedSkills: p.pinnedSkills as SurvivorSkillId[] | undefined,
         bannedSkills: p.bannedSkills as SurvivorSkillId[] | undefined,
+        randomize: adventureStyleRef.current === 'vampire_rogue',
       });
       const fMaxHp = computeFollowerMaxHp3D(maxHp, role, 1, stage);
       const f: ActiveFollower = {
@@ -2691,6 +2713,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         reviveTimer: 0,
         tauntCd: role === 'tank' ? 1.2 : 0,
         skills: [starterSkill],
+        unlockedSkills: [starterSkill],
         skillUpgrades: { [starterSkill]: createInitialSkillUpgradeState() },
         x: fx,
         y: getTerrainHeight3D(fx, fz),
@@ -3436,6 +3459,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             level: f.level,
             role: f.role,
             skills: f.skills,
+            unlockedSkills: f.unlockedSkills,
             skillUpgrades: f.skillUpgrades,
             pinnedSkills: srcPet?.pinnedSkills as SurvivorSkillId[] | undefined,
             bannedSkills: srcPet?.bannedSkills as SurvivorSkillId[] | undefined,
@@ -3443,6 +3467,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         }),
         passiveLevels: passiveLevelsRef.current,
         banishedIds: banishedIdsRef.current,
+        allowReserveLearn: adventureStyleRef.current === 'vampire_rogue',
       });
     };
     rebuildChoicesRef.current = buildLevelChoices;
@@ -4713,7 +4738,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     sound.play('confirm');
     if (choice.kind === 'learn_skill' && choice.followerId && choice.skillId) {
       const f = sim.followers.find((x) => x.id === choice.followerId);
-      if (f && f.skills.length < MAX_FOLLOWER_SKILLS && !f.skills.includes(choice.skillId)) {
+      if (f && !(f.unlockedSkills ?? f.skills).includes(choice.skillId)) {
         const prevMaxHp = f.maxHp;
         f.level += 1;
         f.maxHp = computeFollowerMaxHp3D(sim.maxHp, f.role, f.level, f.stage);
@@ -4723,14 +4748,22 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         } else {
           f.hp = Math.min(f.maxHp, f.hp + hpGain);
         }
-        f.skills = [...f.skills, choice.skillId];
+        f.unlockedSkills = [...(f.unlockedSkills ?? f.skills), choice.skillId];
         f.skillUpgrades[choice.skillId] = createInitialSkillUpgradeState();
-        f.cds.push(0.2);
         const learned = SURVIVOR_SKILLS[choice.skillId];
-        if (learned) {
+        if (f.skills.length < MAX_FOLLOWER_SKILLS) {
+          f.skills = [...f.skills, choice.skillId];
+          f.cds.push(0.2);
+          if (learned) {
+            showBanner(
+              `✨ ${f.name} 领悟第 ${f.skills.length} 个新招式【${learned.name}】（${learned.typeLabel}）！`,
+              3400,
+            );
+          }
+        } else if (learned) {
           showBanner(
-            `✨ ${f.name} 领悟第 ${f.skills.length} 个新招式【${learned.name}】（${learned.typeLabel}）！`,
-            3400,
+            `✨ ${f.name} 领悟【${learned.name}】并收入本局招式库（可在掌机战术面板自由替换）！`,
+            3600,
           );
         }
         syncFollowersView();
@@ -5002,6 +5035,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     if (!externalPaused) return;
     onSyncTacticsBridge({
       inBattle: true,
+      restrictSkillsToUnlocked:
+        adventureStyleRef.current === 'vampire_rogue' && !isDevCheatActive('allSkillsUnlocked'),
       regionName: regionMeta.name,
       diffLabel: diffMeta.label,
       hp: hud.hp,

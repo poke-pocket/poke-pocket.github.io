@@ -46,6 +46,7 @@ export interface DraftFollowerInput {
   level: number;
   role: PokemonCombatRole;
   skills: SurvivorSkillId[];
+  unlockedSkills?: SurvivorSkillId[];
   skillUpgrades?: Partial<Record<SurvivorSkillId, SkillUpgradeState>>;
   pinnedSkills?: SurvivorSkillId[];
   bannedSkills?: SurvivorSkillId[];
@@ -69,6 +70,7 @@ export interface DynamicLevelChoice {
 }
 
 export const MAX_FOLLOWER_SKILLS = 4;
+export const MAX_RUN_UNLOCKED_SKILLS = 8;
 
 export function createInitialSkillUpgradeState(): SkillUpgradeState {
   return {
@@ -98,15 +100,18 @@ export function getSkillUpgradeState(
 
 /**
  * Picks the single authentic starter move a Pokémon begins a run with.
- * Respects player-pinned moves first, otherwise picks the species' signature STAB / default opener.
+ * Respects player-pinned moves first; when `randomize` is true (Random Adventure Mode),
+ * rolls randomly from the species' top STAB attack pool so every run starts fresh!
  */
 export function getStarterSkillForFollower(params: {
   species: SpeciesId;
   role: PokemonCombatRole;
   pinnedSkills?: SurvivorSkillId[];
   bannedSkills?: SurvivorSkillId[];
+  randomize?: boolean;
+  rng?: () => number;
 }): SurvivorSkillId {
-  const { species, role, pinnedSkills = [], bannedSkills = [] } = params;
+  const { species, role, pinnedSkills = [], bannedSkills = [], randomize = false, rng = Math.random } = params;
   const metaSp = SPECIES_CATALOG[species];
   const element = metaSp?.element ?? 'normal';
   const defaults = getDefaultSkillsForElement(element, role);
@@ -117,6 +122,22 @@ export function getStarterSkillForFollower(params: {
   for (const s of pinnedSkills) {
     if (s in SURVIVOR_SKILLS && learnableSet.has(s) && !bannedSet.has(s)) {
       return s;
+    }
+  }
+  if (randomize) {
+    const starterPool: SurvivorSkillId[] = [];
+    const seen = new Set<SurvivorSkillId>();
+    for (const s of [...defaults, ...learnable]) {
+      const sk = SURVIVOR_SKILLS[s];
+      if (!sk || bannedSet.has(s) || seen.has(s) || sk.category !== 'attack') continue;
+      if (sk.element === element || defaults.includes(s)) {
+        seen.add(s);
+        starterPool.push(s);
+        if (starterPool.length >= 8) break;
+      }
+    }
+    if (starterPool.length > 0) {
+      return starterPool[Math.floor(rng() * starterPool.length)];
     }
   }
   for (const s of defaults) {
@@ -478,13 +499,19 @@ export function pickNewLearnableSkillForFollower(
   follower: DraftFollowerInput,
   excludeSkills: Set<SurvivorSkillId>,
   rng: () => number = Math.random,
+  allowReserve = false,
 ): SurvivorSkillId | null {
-  if (follower.skills.length >= MAX_FOLLOWER_SKILLS) return null;
+  const totalUnlocked = new Set<SurvivorSkillId>([
+    ...follower.skills,
+    ...(follower.unlockedSkills ?? []),
+  ]);
+  if (!allowReserve && follower.skills.length >= MAX_FOLLOWER_SKILLS) return null;
+  if (allowReserve && totalUnlocked.size >= MAX_RUN_UNLOCKED_SKILLS) return null;
   const spMeta = SPECIES_CATALOG[follower.species];
   const element = spMeta?.element ?? 'normal';
   const defaults = getDefaultSkillsForElement(element, follower.role);
   const learnable = getLearnableSkillsForPokemon(follower.species, element, follower.role);
-  const known = new Set<SurvivorSkillId>([...follower.skills, ...excludeSkills]);
+  const known = new Set<SurvivorSkillId>([...totalUnlocked, ...excludeSkills]);
   const banned = new Set<SurvivorSkillId>(follower.bannedSkills ?? []);
   const pinned = (follower.pinnedSkills ?? []).filter((s) => s in SURVIVOR_SKILLS);
 
@@ -558,6 +585,7 @@ function buildLearnSkillChoice(
 ): DynamicLevelChoice {
   const sk = SURVIVOR_SKILLS[skillId];
   const spSprite = SPECIES_CATALOG[f.species].stageSprites[f.stage].static;
+  const isReserveLearn = f.skills.length >= MAX_FOLLOWER_SKILLS;
   const nextSlotNum = f.skills.length + 1;
   const catLabel =
     sk.category === 'support'
@@ -569,11 +597,13 @@ function buildLearnSkillChoice(
     kind: 'learn_skill',
     id: `learn_${f.id}_${skillId}`,
     title: `${f.name} 领悟【${sk.name}】`,
-    desc: `解锁第 ${nextSlotNum} 个招式（${sk.typeLabel}·${catLabel}）：${sk.desc}`,
+    desc: isReserveLearn
+      ? `收入本局招式库（${sk.typeLabel}·${catLabel}），可在战术面板随时替换装配：${sk.desc}`
+      : `解锁第 ${nextSlotNum} 个招式（${sk.typeLabel}·${catLabel}）：${sk.desc}`,
     sprite: spSprite,
     skillSprite: sk.sprite,
-    kindTag: '领悟新招',
-    badge: `新招式 ${nextSlotNum}/${MAX_FOLLOWER_SKILLS}`,
+    kindTag: isReserveLearn ? '新招入库' : '领悟新招',
+    badge: isReserveLearn ? '招式库 +1' : `新招式 ${nextSlotNum}/${MAX_FOLLOWER_SKILLS}`,
     color: sk.color,
     followerId: f.id,
     skillId,
@@ -616,19 +646,26 @@ export function buildDynamicLevelChoices(params: {
   followers: DraftFollowerInput[];
   passiveLevels: Record<string, number>;
   banishedIds: Set<string>;
+  allowReserveLearn?: boolean;
   rng?: () => number;
 }): DynamicLevelChoice[] {
-  const { followers, passiveLevels, banishedIds, rng = Math.random } = params;
+  const { followers, passiveLevels, banishedIds, allowReserveLearn = false, rng = Math.random } = params;
 
   const learnCandidates: DynamicLevelChoice[] = [];
   const upgradeCandidates: DynamicLevelChoice[] = [];
   const bodyCandidates: DynamicLevelChoice[] = [];
 
   for (const f of followers) {
-    // A. Chance to unlock a brand-new move if this Pokémon still has empty move slots (< 4)
-    if (f.skills.length < MAX_FOLLOWER_SKILLS) {
+    // A. Chance to unlock a brand-new move (direct slot when < 4, or reserve pool up to 8 when `allowReserveLearn` is active!)
+    const unlockedCount = new Set<SurvivorSkillId>([...f.skills, ...(f.unlockedSkills ?? [])]).size;
+    const canUnlockReserve =
+      allowReserveLearn &&
+      f.skills.length >= MAX_FOLLOWER_SKILLS &&
+      unlockedCount < MAX_RUN_UNLOCKED_SKILLS &&
+      rng() < 0.38;
+    if (f.skills.length < MAX_FOLLOWER_SKILLS || canUnlockReserve) {
       const picked = new Set<SurvivorSkillId>();
-      const newSkill = pickNewLearnableSkillForFollower(f, picked, rng);
+      const newSkill = pickNewLearnableSkillForFollower(f, picked, rng, canUnlockReserve);
       if (newSkill) {
         const card = buildLearnSkillChoice(f, newSkill);
         if (!banishedIds.has(card.id)) {

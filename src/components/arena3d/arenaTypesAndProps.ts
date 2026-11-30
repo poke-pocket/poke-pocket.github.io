@@ -113,6 +113,8 @@ export interface ActiveFollower {
   shieldTimer?: number;
   tauntRing?: THREE.Mesh;
   skills: SurvivorSkillId[];
+  /** Skills actually unlocked during this run (starter + level-up rewards); restricts Tactics pool in Random Adventure */
+  unlockedSkills: SurvivorSkillId[];
   skillUpgrades: Partial<Record<SurvivorSkillId, SkillUpgradeState>>;
   x: number;
   y: number;
