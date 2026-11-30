@@ -159,6 +159,21 @@ export interface SkillVfxAtlas {
   leafPetal: THREE.CanvasTexture;
   heartSpark: THREE.CanvasTexture;
   sleepZzz: THREE.CanvasTexture;
+
+  // HD-2D Pixel-Art 3D Attack VFX Textures — organic 3-variant / animated sets (ZERO copy-paste stamp look!)
+  pixelShockwaveRings: THREE.CanvasTexture[];
+  pixelSlashArcs: THREE.CanvasTexture[];
+  pixelVortexSwirls: THREE.CanvasTexture[];
+  pixelRuneRings: THREE.CanvasTexture[];
+  pixelReticleRing: THREE.CanvasTexture;
+  pixelBeamRibbons: THREE.CanvasTexture[];
+  pixelCometTails: THREE.CanvasTexture[];
+  pixelLightningSegs: THREE.CanvasTexture[];
+  pixelAuraColumns: THREE.CanvasTexture[];
+  pixelBarrierDome: THREE.CanvasTexture;
+  pixelCritStars: THREE.CanvasTexture[];
+  pixelChargeOrbs: THREE.CanvasTexture[];
+  pixelEnergyBlades: THREE.CanvasTexture[];
 }
 
 let cachedAtlas: SkillVfxAtlas | null = null;
@@ -820,6 +835,511 @@ export function getSkillVfxAtlas(): SkillVfxAtlas {
     ctx.fillRect(5, 4, 6, 1);
   });
 
+  // 15. HD-2D ORGANIC MULTI-VARIANT PIXEL-ART 3D ATTACK VFX TEXTURES
+  // Uses deterministic per-pixel irregular hash noise + 4x4 Bayer dithering + 3 distinct sculpted
+  // variants/frames per effect so attacks flicker organically with ZERO copy-paste stamp feel!
+  const BAYER4 = [
+    [0, 8, 2, 10],
+    [12, 4, 14, 6],
+    [3, 11, 1, 9],
+    [15, 7, 13, 5],
+  ];
+  const pxHash = (x: number, y: number, seed: number): number => {
+    let h = (Math.imul(x + 17, 374761393) + Math.imul(y + 31, 668265263) + Math.imul(seed + 7, 1442695041)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  const organicPixelPass = (x: number, y: number, strength: number, seed: number): boolean => {
+    const bayer = BAYER4[y & 3][x & 3] / 16;
+    const jitter = (pxHash(x, y, seed) - 0.5) * 0.42;
+    return strength + jitter > bayer;
+  };
+
+  // 15A. 3 Organic Jagged Pixel Shockwave Rings (32x32) — replaces smooth TorusGeometry donuts!
+  const pixelShockwaveRings: THREE.CanvasTexture[] = [0, 1, 2].map((variant) => {
+    const S = 32;
+    const { canvas, ctx } = makePixelCanvas(S, S);
+    const c = (S - 1) * 0.5;
+    const p1 = variant * 2.17 + 0.4;
+    const p2 = variant * 1.43 + 1.1;
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const dx = x - c;
+        const dy = y - c;
+        const r = Math.hypot(dx, dy);
+        const ang = Math.atan2(dy, dx);
+        const organicWave =
+          Math.sin(ang * (5 + variant) + p1) * 0.95 +
+          Math.cos(ang * (9 - variant) - p2) * 0.6 +
+          (pxHash(x, y, 100 + variant) - 0.5) * 1.15;
+        const rOuter = 14.2 + organicWave * 0.65;
+        const rCrest = 12.2 + organicWave * 0.48;
+        const rInner = 7.8 + organicWave * 0.62;
+        if (r <= rOuter && r >= rInner) {
+          // Occasional natural micro-breaks in outer pixel rim so it feels hand-drawn, never stamped
+          if (pxHash(x, y, 140 + variant) < 0.08 && Math.abs(r - rCrest) > 0.6) continue;
+          if (Math.abs(r - rCrest) <= 0.85) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(x, y, 1, 1);
+          } else if (r > rCrest) {
+            const t = 1 - (r - rCrest) / Math.max(0.6, rOuter - rCrest);
+            if (organicPixelPass(x, y, t * 0.82, 180 + variant)) {
+              ctx.fillStyle = 'rgba(235,244,255,0.88)';
+              ctx.fillRect(x, y, 1, 1);
+            }
+          } else {
+            const t = (r - rInner) / Math.max(0.6, rCrest - rInner);
+            if (organicPixelPass(x, y, t * 0.78, 220 + variant)) {
+              ctx.fillStyle = t > 0.52 ? 'rgba(220,235,255,0.78)' : 'rgba(195,215,255,0.46)';
+              ctx.fillRect(x, y, 1, 1);
+            }
+          }
+        }
+      }
+    }
+    // Irregular asymmetric flying spark pixels breaking off the wave crest
+    for (let k = 0; k < 11; k++) {
+      const a = pxHash(k, 1, 260 + variant) * Math.PI * 2;
+      const rad = 13.0 + pxHash(k, 2, 260 + variant) * 2.5;
+      const px = Math.max(0, Math.min(S - 1, Math.round(c + Math.cos(a) * rad)));
+      const py = Math.max(0, Math.min(S - 1, Math.round(c + Math.sin(a) * rad)));
+      ctx.fillStyle = k % 3 === 0 ? '#ffffff' : 'rgba(225,240,255,0.82)';
+      ctx.fillRect(px, py, 1, 1);
+    }
+    return toPixelTexture(canvas);
+  });
+
+  // 15B. 3 Asymmetric Hand-Pixelated GBA/SNES Crescent Slash Arcs (36x36)
+  const pixelSlashArcs: THREE.CanvasTexture[] = [0, 1, 2].map((variant) => {
+    const S = 36;
+    const { canvas, ctx } = makePixelCanvas(S, S);
+    const c = (S - 1) * 0.5;
+    const span = variant === 0 ? 1.32 : variant === 1 ? 1.18 : 1.42;
+    const skew = (variant - 1) * 0.16;
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const dx = x - c;
+        const dy = y - c;
+        const r = Math.hypot(dx, dy);
+        const ang = Math.atan2(dy, dx) + skew;
+        if (Math.abs(ang) > span) continue;
+        const arcEnv = Math.cos((ang / span) * (Math.PI * 0.5));
+        const jag =
+          Math.sin(ang * (7 + variant * 2)) * 0.65 + (pxHash(x, y, 310 + variant) - 0.5) * 1.1;
+        const outerR = 16.0 + jag * 0.35;
+        const thickness = (variant === 1 ? 1.0 + arcEnv * 5.8 : 1.3 + arcEnv * 7.6) + jag * 0.65;
+        const innerR = outerR - thickness;
+        if (r <= outerR && r >= innerR) {
+          const edgeDist = outerR - r;
+          if (edgeDist <= 1.25 * arcEnv + 0.55) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(x, y, 1, 1);
+          } else {
+            const wake = 1 - edgeDist / Math.max(1, thickness);
+            const strength = wake * (0.42 + arcEnv * 0.58);
+            if (organicPixelPass(x, y, strength, 350 + variant)) {
+              ctx.fillStyle = wake > 0.48 ? 'rgba(240,248,255,0.9)' : 'rgba(205,225,255,0.58)';
+              ctx.fillRect(x, y, 1, 1);
+            }
+          }
+        }
+      }
+    }
+    // Scattered speed-spark flecks detaching irregularly from the crescent wake
+    for (let k = 0; k < 10; k++) {
+      const a = (pxHash(k, 3, 390 + variant) - 0.5) * span * 2.1 - skew;
+      const rad = 11.5 + pxHash(k, 4, 390 + variant) * 5.4;
+      const sx = Math.max(0, Math.min(S - 1, Math.round(c + Math.cos(a) * rad)));
+      const sy = Math.max(0, Math.min(S - 1, Math.round(c + Math.sin(a) * rad)));
+      ctx.fillStyle = k % 2 === 0 ? '#ffffff' : 'rgba(220,238,255,0.78)';
+      ctx.fillRect(sx, sy, 1, 1);
+    }
+    return toPixelTexture(canvas);
+  });
+
+  // 15C. 3 Irregular Organic Pixel Spiral Cyclones (36x36)
+  const pixelVortexSwirls: THREE.CanvasTexture[] = [0, 1, 2].map((variant) => {
+    const S = 36;
+    const { canvas, ctx } = makePixelCanvas(S, S);
+    const c = (S - 1) * 0.5;
+    const arms = variant === 2 ? 3 : 2;
+    const twist = 0.42 + variant * 0.08;
+    const phaseOff = variant * 1.9;
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const dx = x - c;
+        const dy = y - c;
+        const r = Math.hypot(dx, dy);
+        if (r < 4.0 || r > 16.6) continue;
+        const ang = Math.atan2(dy, dx);
+        const wobble = Math.sin(ang * 3 + r * 0.35 + phaseOff) * 0.45;
+        const spiralPhase = (ang * arms + r * twist + phaseOff + wobble) % (Math.PI * 2);
+        const normPhase = spiralPhase < 0 ? spiralPhase + Math.PI * 2 : spiralPhase;
+        const band = Math.max(0, 1 - Math.abs(normPhase - Math.PI) / (1.05 + (variant === 1 ? 0.2 : 0)));
+        const radialEnv = Math.sin(((r - 4.0) / 12.6) * Math.PI);
+        const strength = band * radialEnv;
+        if (strength > 0.64 && pxHash(x, y, 420 + variant) > 0.14) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x, y, 1, 1);
+        } else if (strength > 0.12 && organicPixelPass(x, y, strength * 1.08, 460 + variant)) {
+          ctx.fillStyle = strength > 0.36 ? 'rgba(235,245,255,0.86)' : 'rgba(200,220,255,0.52)';
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+    return toPixelTexture(canvas);
+  });
+
+  // 15D. 3 Organic Broken-Rune Pixel Focus Rings (32x32)
+  const pixelRuneRings: THREE.CanvasTexture[] = [0, 1, 2].map((variant) => {
+    const S = 32;
+    const { canvas, ctx } = makePixelCanvas(S, S);
+    const c = (S - 1) * 0.5;
+    const segCount = variant === 0 ? 12 : variant === 1 ? 16 : 10;
+    const rotOff = variant * 0.72;
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const dx = x - c;
+        const dy = y - c;
+        const r = Math.hypot(dx, dy);
+        const ang = Math.atan2(dy, dx) + rotOff;
+        const seg = Math.floor((((ang + Math.PI * 3) % (Math.PI * 2)) / (Math.PI * 2)) * segCount);
+        const isGap = pxHash(seg, variant, 500) < 0.28;
+        const rJag = (pxHash(x, y, 520 + variant) - 0.5) * 0.85;
+        if (!isGap && r + rJag >= 11.4 && r + rJag <= 14.3) {
+          if (Math.abs(r - 12.9) <= 0.62) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(x, y, 1, 1);
+          } else if (organicPixelPass(x, y, 0.7, 540 + variant)) {
+            ctx.fillStyle = 'rgba(230,242,255,0.82)';
+            ctx.fillRect(x, y, 1, 1);
+          }
+        } else if (r >= 7.8 && r <= 9.6 && seg % 2 === variant % 2 && organicPixelPass(x, y, 0.65, 560 + variant)) {
+          ctx.fillStyle = 'rgba(220,238,255,0.7)';
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+    // Irregular glowing pixel rune pips around perimeter
+    const pipCount = 4 + variant;
+    for (let k = 0; k < pipCount; k++) {
+      const a = (k * Math.PI * 2) / pipCount + rotOff;
+      const cx = Math.round(c + Math.cos(a) * 13.0);
+      const cy = Math.round(c + Math.sin(a) * 13.0);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(cx - 1, cy, 3, 1);
+      ctx.fillRect(cx, cy - 1, 1, 3);
+    }
+    return toPixelTexture(canvas);
+  });
+
+  // 15E. Tactical Pixel Target / Danger Reticle (32x32)
+  const pixelReticleRing = (() => {
+    const S = 32;
+    const { canvas, ctx } = makePixelCanvas(S, S);
+    const c = (S - 1) * 0.5;
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const dx = x - c;
+        const dy = y - c;
+        const r = Math.hypot(dx, dy);
+        const ang = Math.atan2(dy, dx);
+        const dash = Math.floor(((ang + Math.PI) / (Math.PI * 2)) * 20) % 2 === 0;
+        if (r >= 12.2 && r <= 14.6 && dash) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x, y, 1, 1);
+        } else if (r < 12.0 && organicPixelPass(x, y, 0.14, 590)) {
+          ctx.fillStyle = 'rgba(255,255,255,0.42)';
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(15, 1, 2, 5);
+    ctx.fillRect(15, 26, 2, 5);
+    ctx.fillRect(1, 15, 5, 2);
+    ctx.fillRect(26, 15, 5, 2);
+    ctx.fillRect(15, 15, 2, 2);
+    return toPixelTexture(canvas);
+  })();
+
+  // 15F. 3 Flickering Organic Crackling Pixel Energy Beam Ribbons (20x48) — animated during beams!
+  const pixelBeamRibbons: THREE.CanvasTexture[] = [0, 1, 2].map((frame) => {
+    const W = 20;
+    const H = 48;
+    const { canvas, ctx } = makePixelCanvas(W, H);
+    const cx = (W - 1) * 0.5;
+    for (let y = 0; y < H; y++) {
+      const endFade = Math.min(1, Math.min(y + 1, H - y) / 4);
+      const jitter =
+        Math.sin(y * 0.55 + frame * 2.1) * 1.45 + (pxHash(y, frame, 610) - 0.5) * 1.65;
+      const pulseW =
+        4.6 + Math.sin(y * 0.38 - frame * 1.8) * 1.6 + pxHash(y, frame, 630) * 2.1;
+      for (let x = 0; x < W; x++) {
+        const d = Math.abs(x - (cx + jitter * 0.42));
+        if (d <= pulseW) {
+          if (d <= 1.85 + pxHash(x, y, 650 + frame) * 0.7) {
+            ctx.fillStyle = endFade > 0.45 ? '#ffffff' : 'rgba(255,255,255,0.72)';
+            ctx.fillRect(x, y, 1, 1);
+          } else {
+            const t = (1 - (d - 1.9) / Math.max(1, pulseW - 1.9)) * endFade;
+            if (organicPixelPass(x, y, t * 0.92, 670 + frame)) {
+              ctx.fillStyle = t > 0.48 ? 'rgba(240,248,255,0.92)' : 'rgba(210,230,255,0.62)';
+              ctx.fillRect(x, y, 1, 1);
+            }
+          }
+        }
+      }
+      // Irregular crackling sparks jumping off beam sides
+      if (pxHash(y, 9, 690 + frame) < 0.26) {
+        const side = pxHash(y, 10, 690 + frame) < 0.5 ? -1 : 1;
+        const sx = Math.max(0, Math.min(W - 1, Math.round(cx + side * (pulseW + 0.8 + pxHash(y, 11, 690 + frame) * 2.2))));
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(sx, y, 1, 1);
+      }
+    }
+    return toPixelTexture(canvas);
+  });
+
+  // 15G. 3 Flickering Organic Pixel Comet Tails (16x36) — animated behind projectiles & meteors!
+  const pixelCometTails: THREE.CanvasTexture[] = [0, 1, 2].map((frame) => {
+    const W = 16;
+    const H = 36;
+    const { canvas, ctx } = makePixelCanvas(W, H);
+    const cx = (W - 1) * 0.5;
+    for (let y = 0; y < H; y++) {
+      const prog = y / (H - 1);
+      const life = 1 - prog;
+      const sway = Math.sin(y * 0.42 + frame * 2.2) * (0.4 + prog * 1.4);
+      const halfW = 0.8 + life * 4.6 + (pxHash(y, frame, 710) - 0.5) * 1.6;
+      for (let x = 0; x < W; x++) {
+        const d = Math.abs(x - (cx + sway));
+        if (d <= halfW) {
+          const core = (1 - d / Math.max(0.75, halfW)) * life;
+          if (core > 0.62) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(x, y, 1, 1);
+          } else if (core > 0.06 && organicPixelPass(x, y, core * 1.18, 730 + frame)) {
+            ctx.fillStyle = core > 0.34 ? 'rgba(240,248,255,0.88)' : 'rgba(205,225,255,0.55)';
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+      // Loose trailing pixel ember flecks
+      if (prog > 0.32 && pxHash(y, 4, 750 + frame) < 0.34) {
+        const fx = Math.max(0, Math.min(W - 1, Math.round(cx + (pxHash(y, 5, 750 + frame) - 0.5) * 8.5)));
+        ctx.fillStyle = 'rgba(235,245,255,0.82)';
+        ctx.fillRect(fx, y, 1, 1);
+      }
+    }
+    return toPixelTexture(canvas);
+  });
+
+  // 15H. 3 Distinct Jagged Stepped Pixel Lightning Segments (20x40) — animated across chain arcs!
+  const pixelLightningSegs: THREE.CanvasTexture[] = [0, 1, 2].map((variant) => {
+    const W = 20;
+    const H = 40;
+    const { canvas, ctx } = makePixelCanvas(W, H);
+    let lx = 9.5;
+    for (let y = 0; y < H; y++) {
+      if (y % (3 + (variant % 2)) === 0) {
+        const targetX = y <= 2 || y >= H - 4 ? 9.5 : 3.5 + pxHash(y, variant, 780) * 12.0;
+        lx = lx * 0.25 + targetX * 0.75;
+      }
+      const rx = Math.round(lx);
+      for (let ox = -3; ox <= 3; ox++) {
+        const px = rx + ox;
+        if (px < 0 || px >= W) continue;
+        const ad = Math.abs(ox);
+        if (ad === 0 || (ad === 1 && pxHash(px, y, 800 + variant) > 0.25)) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(px, y, 1, 1);
+        } else if (organicPixelPass(px, y, ad === 1 ? 0.85 : ad === 2 ? 0.58 : 0.24, 820 + variant)) {
+          ctx.fillStyle = 'rgba(235,245,255,0.84)';
+          ctx.fillRect(px, y, 1, 1);
+        }
+      }
+      // Random jagged pixel micro-forks
+      if (y > 6 && y < H - 8 && pxHash(y, 1, 840 + variant) < 0.1) {
+        const dir = pxHash(y, 2, 840 + variant) < 0.5 ? 1 : -1;
+        const flen = 3 + Math.floor(pxHash(y, 3, 840 + variant) * 4);
+        for (let f = 1; f <= flen; f++) {
+          const fx = rx + dir * f + (f > 2 ? (pxHash(y, f, 850) < 0.5 ? 0 : dir) : 0);
+          const fy = y + f;
+          if (fx >= 0 && fx < W && fy < H) {
+            ctx.fillStyle = f <= 2 ? '#ffffff' : 'rgba(220,240,255,0.72)';
+            ctx.fillRect(fx, fy, 1, 1);
+          }
+        }
+      }
+    }
+    return toPixelTexture(canvas);
+  });
+
+  // 15I. 3 Organic Rising Pixel Energy Columns (24x40) — varied irregular streaks & rising pixel sparks!
+  const pixelAuraColumns: THREE.CanvasTexture[] = [0, 1, 2].map((variant) => {
+    const W = 24;
+    const H = 40;
+    const { canvas, ctx } = makePixelCanvas(W, H);
+    for (let x = 0; x < W; x++) {
+      const hVal = pxHash(x, variant, 880);
+      const isBrightStreak = hVal > 0.62;
+      const streakTop = Math.floor(pxHash(x, variant, 895) * 18);
+      const streakBotGap = Math.floor(pxHash(x, variant, 905) * 5);
+      for (let y = 0; y < H; y++) {
+        if (y > H - 1 - streakBotGap && !isBrightStreak) continue;
+        const vTopFade = Math.min(1, Math.max(0, (y - streakTop) / 11));
+        const vBotFade = Math.min(1, (H - y) / 6);
+        const baseStrength = (isBrightStreak ? 0.88 : 0.36) * vTopFade * vBotFade;
+        if (baseStrength > 0.72 && pxHash(x, y, 915 + variant) > 0.16) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x, y, 1, 1);
+        } else if (baseStrength > 0.08 && organicPixelPass(x, y, baseStrength, 930 + variant)) {
+          ctx.fillStyle = baseStrength > 0.4 ? 'rgba(240,248,255,0.84)' : 'rgba(205,225,255,0.48)';
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      if (isBrightStreak && streakTop >= 3) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x, streakTop - 2, 1, 2);
+      }
+    }
+    const tex = toPixelTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.repeat.set(2, 1);
+    return tex;
+  });
+
+  // 15J. Organic Pixelated Hex-Grid Shield Barrier Texture (32x32)
+  const pixelBarrierDome = (() => {
+    const S = 32;
+    const { canvas, ctx } = makePixelCanvas(S, S);
+    for (let y = 0; y < S; y++) {
+      const rimStrength = y > S - 5 ? 0.9 : y < 3 ? 0.42 : 0.2;
+      for (let x = 0; x < S; x++) {
+        const gx = (x + (Math.floor(y / 6) % 2) * 4) % 8;
+        const gy = y % 6;
+        const onHexLine =
+          (gy === 0 && gx >= 2 && gx <= 5) ||
+          (gy === 3 && (gx === 0 || gx === 7)) ||
+          (gy === 1 && (gx === 1 || gx === 6)) ||
+          (gy === 2 && (gx === 1 || gx === 6)) ||
+          (gy === 4 && (gx === 1 || gx === 6)) ||
+          (gy === 5 && (gx === 2 || gx === 5));
+        if (onHexLine && pxHash(x, y, 955) > 0.12) {
+          ctx.fillStyle = pxHash(x, y, 960) > 0.68 ? '#ffffff' : 'rgba(235,246,255,0.84)';
+          ctx.fillRect(x, y, 1, 1);
+        } else if (organicPixelPass(x, y, rimStrength, 965)) {
+          ctx.fillStyle = y > S - 5 ? 'rgba(255,255,255,0.88)' : 'rgba(215,238,255,0.46)';
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+    const tex = toPixelTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.repeat.set(3, 1);
+    return tex;
+  })();
+
+  // 15K. 3 Distinct Asymmetric Pixel Manga Critical Starbursts (32x32)
+  const pixelCritStars: THREE.CanvasTexture[] = [0, 1, 2].map((variant) => {
+    const S = 32;
+    const { canvas, ctx } = makePixelCanvas(S, S);
+    const c = (S - 1) * 0.5;
+    const tilt = (variant - 1) * 0.24;
+    const cs = Math.cos(tilt);
+    const sn = Math.sin(tilt);
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const rawDx = x - c;
+        const rawDy = y - c;
+        const dx = rawDx * cs - rawDy * sn;
+        const dy = rawDx * sn + rawDy * cs;
+        const r = Math.hypot(dx, dy);
+        const rx = Math.abs((dx + dy) * 0.7071);
+        const ry = Math.abs((dx - dy) * 0.7071);
+        const diagRay = Math.min(rx, ry);
+        const diagMax = Math.max(rx, ry);
+        const cardRay = Math.min(Math.abs(dx), Math.abs(dy));
+        const diagLen = variant === 1 ? 15.2 : 14.2;
+        const cardLen = variant === 2 ? 13.0 : 9.8;
+        const inDiag = diagMax <= diagLen && diagRay <= Math.max(0.55, (1 - diagMax / (diagLen + 0.8)) * 3.3);
+        const inCard = r <= cardLen && cardRay <= Math.max(0.45, (1 - r / (cardLen + 0.8)) * 2.2);
+        if (r <= 3.0 || (inDiag && diagRay <= 1.2)) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x, y, 1, 1);
+        } else if ((inDiag || inCard) && organicPixelPass(x, y, 0.82, 990 + variant)) {
+          ctx.fillStyle = 'rgba(245,250,255,0.92)';
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+    for (let k = 0; k < 6; k++) {
+      const a = pxHash(k, 1, 1020 + variant) * Math.PI * 2;
+      const rad = 9.0 + pxHash(k, 2, 1020 + variant) * 5.8;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(Math.round(c + Math.cos(a) * rad), Math.round(c + Math.sin(a) * rad), 1, 1);
+    }
+    return toPixelTexture(canvas);
+  });
+
+  // 15L. 3 Flickering Organic Pixel Energy Charge Orbs (28x28)
+  const pixelChargeOrbs: THREE.CanvasTexture[] = [0, 1, 2].map((frame) => {
+    const S = 28;
+    const { canvas, ctx } = makePixelCanvas(S, S);
+    const c = (S - 1) * 0.5;
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const dx = x - c;
+        const dy = y - c;
+        const r = Math.hypot(dx, dy);
+        const ang = Math.atan2(dy, dx) + frame * 0.42;
+        const spike = Math.max(0, Math.cos(ang * (6 + frame))) * 3.8 + (pxHash(x, y, 1050 + frame) - 0.5) * 1.4;
+        if (r <= 4.8) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x, y, 1, 1);
+        } else if (r <= 9.6 + spike) {
+          const t = 1 - (r - 4.8) / Math.max(1, 4.8 + spike);
+          if (organicPixelPass(x, y, t * 0.94, 1070 + frame)) {
+            ctx.fillStyle = t > 0.45 ? 'rgba(245,250,255,0.94)' : 'rgba(210,235,255,0.66)';
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+    }
+    return toPixelTexture(canvas);
+  });
+
+  // 15M. 3 Distinct Chunky GBA Pixel Energy Blades (20x36) — Swords Dance / Dragon Dance!
+  const pixelEnergyBlades: THREE.CanvasTexture[] = [0, 1, 2].map((variant) => {
+    const W = 20;
+    const H = 36;
+    const { canvas, ctx } = makePixelCanvas(W, H);
+    const cx = 9;
+    const bladeHalfMax = variant === 1 ? 2 : 3;
+    for (let y = 2; y <= 25; y++) {
+      const half = y < 8 ? Math.max(1, Math.floor((y - 1) * 0.55)) : bladeHalfMax;
+      const curveShift = variant === 2 ? Math.round(Math.sin(y * 0.16) * 1.2) : 0;
+      for (let ox = -half; ox <= half; ox++) {
+        ctx.fillStyle = Math.abs(ox) <= 1 ? '#ffffff' : 'rgba(225,242,255,0.86)';
+        ctx.fillRect(cx + ox + curveShift, y, 1, 1);
+      }
+      if (pxHash(y, variant, 1100) > 0.45 && y > 4) {
+        ctx.fillStyle = 'rgba(210,235,255,0.58)';
+        ctx.fillRect(cx - half - 1 + curveShift, y, 1, 1);
+        ctx.fillRect(cx + half + 1 + curveShift, y, 1, 1);
+      }
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx - (variant === 1 ? 4 : 5), 26, variant === 1 ? 9 : 11, 2);
+    ctx.fillStyle = 'rgba(235,245,255,0.92)';
+    ctx.fillRect(cx - 1, 28, 3, 5);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx - 2, 33, 5, 2);
+    return toPixelTexture(canvas);
+  });
+
   cachedAtlas = {
     fireball,
     thunderbolt,
@@ -863,6 +1383,19 @@ export function getSkillVfxAtlas(): SkillVfxAtlas {
     leafPetal,
     heartSpark,
     sleepZzz,
+    pixelShockwaveRings,
+    pixelSlashArcs,
+    pixelVortexSwirls,
+    pixelRuneRings,
+    pixelReticleRing,
+    pixelBeamRibbons,
+    pixelCometTails,
+    pixelLightningSegs,
+    pixelAuraColumns,
+    pixelBarrierDome,
+    pixelCritStars,
+    pixelChargeOrbs,
+    pixelEnergyBlades,
   };
   return cachedAtlas;
 }

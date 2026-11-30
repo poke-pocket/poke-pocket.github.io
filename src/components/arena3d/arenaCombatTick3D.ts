@@ -1271,7 +1271,11 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               p.tail.position.set(p.x - vdx * tLen * 0.52, py - vdy * tLen * 0.52, p.z - vdz * tLen * 0.52);
               TAIL_DIR_VEC.set(vdx, vdy, vdz);
               p.tail.quaternion.setFromUnitVectors(TAIL_UP_VEC, TAIL_DIR_VEC);
-              (p.tail.material as THREE.MeshBasicMaterial).opacity = (p.fromEnemy ? 0.44 : 0.52) * baseNear * projAlpha;
+              const tMat = p.tail.material as THREE.MeshBasicMaterial;
+              if (vfxAtlas.pixelCometTails.length > 0) {
+                tMat.map = vfxAtlas.pixelCometTails[Math.floor(p.animTime * 16) % vfxAtlas.pixelCometTails.length];
+              }
+              tMat.opacity = (p.fromEnemy ? 0.56 : 0.68) * baseNear * projAlpha;
             }
             if (p.frames.length > 1) {
               const fIdx = Math.floor(p.animTime * 11) % p.frames.length;
@@ -2547,18 +2551,24 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 const m = (v.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial;
                 m.opacity = ratio * 0.78 * vfxAlphaPref * flashSafetyMul;
               } else if (v.kind === 'beam_3d') {
-                // Punchy ignition swell + 3 energy shock-rings surging along the beam axis -> razor taper dissolve!
+                // Punchy ignition swell + organic 3-frame crackling pixel beam + 3 pixel shock-rings surging along shaft!
                 const beamWidthEnv = prog < 0.18 ? 0.75 + (prog / 0.18) * 0.65 : Math.max(0.08, (1 - (prog - 0.18) / 0.82) * 1.35);
                 v.mesh.scale.set(beamWidthEnv, 1, beamWidthEnv);
                 const beamLen = v.baseScale ?? 10;
+                const bFrames = v.frames;
+                const bTick = Math.floor(prog * 18);
                 v.mesh.children.forEach((child, ci) => {
                   const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
                   if (ci < 2) {
-                    mat.opacity = (ci === 0 ? 0.72 : 0.96) * Math.min(1, ratio * 1.4) * vfxAlphaPref * flashSafetyMul;
+                    if (bFrames && bFrames.length > 0) {
+                      mat.map = bFrames[(bTick + ci) % bFrames.length];
+                    }
+                    mat.opacity = (ci === 0 ? 0.82 : 0.96) * Math.min(1, ratio * 1.4) * vfxAlphaPref * flashSafetyMul;
                   } else {
                     const ringIdx = ci - 2;
                     const travel = ((prog * 1.45 + ringIdx * 0.31) % 1.0) - 0.5;
                     child.position.y = travel * beamLen * 0.92;
+                    child.rotation.z += dt * (4.5 + ringIdx * 1.5);
                     mat.opacity = 0.88 * Math.min(1, ratio * 1.6) * vfxAlphaPref * flashSafetyMul;
                   }
                 });
@@ -2566,19 +2576,24 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 const openEase = 1 - Math.pow(1 - Math.min(1, prog * 3.2), 2.4);
                 const radNow = (v.maxRadius ?? 2.6) * (0.45 + 0.55 * openEase + Math.sin(prog * 14) * 0.025);
                 v.mesh.scale.setScalar(radNow);
-                v.mesh.rotation.y += dt * 1.15;
+                v.mesh.rotation.y += dt * 1.25;
                 v.mesh.children.forEach((child, ci) => {
                   const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
-                  mat.opacity = (ci === 0 ? 0.28 : 0.54) * Math.min(1, ratio * 1.6) * vfxAlphaPref;
+                  mat.opacity = (ci === 0 ? 0.56 : 0.74) * Math.min(1, ratio * 1.6) * vfxAlphaPref;
                 });
               } else if (v.kind === 'aura_column') {
                 const riseEase = 1 - Math.pow(1 - Math.min(1, prog * 2.5), 2);
                 v.mesh.scale.set(0.85 + prog * 0.32, 0.35 + riseEase * 0.8, 0.85 + prog * 0.32);
                 v.mesh.rotation.y += dt * 3.8;
                 v.mesh.position.y += dt * 0.45;
+                const aFrames = v.frames;
+                const aTick = Math.floor(prog * 12);
                 v.mesh.children.forEach((child, ci) => {
                   const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
-                  mat.opacity = (ci === 0 ? 0.42 : 0.52) * Math.min(1, ratio * 1.5) * vfxAlphaPref * flashSafetyMul;
+                  if (aFrames && aFrames.length > 0) {
+                    mat.map = aFrames[(aTick + ci) % aFrames.length];
+                  }
+                  mat.opacity = (ci === 0 ? 0.68 : 0.62) * Math.min(1, ratio * 1.5) * vfxAlphaPref * flashSafetyMul;
                 });
               } else if (v.kind === 'sky_meteor') {
                 // Gravity-accelerated diagonal streak from sky (Group: spinning meteor sprite + glowing re-entry plasma tail!)
@@ -2599,10 +2614,14 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   }
                   sMat.opacity = vfxAlphaPref;
                 }
+                const mtTick = Math.floor(prog * 22);
                 for (let ci = 1; ci < v.mesh.children.length; ci++) {
                   const tMat = (v.mesh.children[ci] as THREE.Mesh).material as THREE.MeshBasicMaterial;
                   if (tMat) {
-                    tMat.opacity = (ci === 1 ? 0.72 : 0.92) * (0.65 + prog * 0.35) * vfxAlphaPref * flashSafetyMul;
+                    if (vfxAtlas.pixelCometTails.length > 0) {
+                      tMat.map = vfxAtlas.pixelCometTails[(mtTick + ci) % vfxAtlas.pixelCometTails.length];
+                    }
+                    tMat.opacity = (ci === 1 ? 0.82 : 0.94) * (0.65 + prog * 0.35) * vfxAlphaPref * flashSafetyMul;
                   }
                 }
                 if (Math.random() < 0.65) {
@@ -2632,11 +2651,16 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   mat.opacity = (ci === 0 ? 0.9 : 0.96) * Math.min(1, ratio * 1.8) * vfxAlphaPref * flashSafetyMul;
                 });
               } else if (v.kind === 'chain_arc_3d') {
-                // Crackling multi-segment lightning flicker shimmer!
-                const flicker = Math.sin(prog * 38) > -0.35 ? 1.0 : 0.45;
+                // Crackling multi-segment organic pixel lightning flickering across 3 hand-jagged bolt variants!
+                const flicker = Math.sin(prog * 38) > -0.35 ? 1.0 : 0.48;
+                const lFrames = v.frames;
+                const lTick = Math.floor(prog * 22);
                 v.mesh.children.forEach((child, ci) => {
                   const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
-                  mat.opacity = (ci % 2 === 0 ? 0.85 : 0.98) * ratio * flicker * vfxAlphaPref * flashSafetyMul;
+                  if (lFrames && lFrames.length > 0) {
+                    mat.map = lFrames[(lTick + ci) % lFrames.length];
+                  }
+                  mat.opacity = (ci % 2 === 0 ? 0.9 : 0.98) * ratio * flicker * vfxAlphaPref * flashSafetyMul;
                 });
               } else if (v.kind === 'shockwave_3d') {
                 // Rapid volumetric 3D torus shockwave sweeping outward above the terrain!
@@ -2760,11 +2784,16 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   iMat.opacity = (0.55 + prog * 0.42) * vfxAlphaPref;
                 }
               } else if (v.kind === 'support_link_3d') {
-                // Shimmering glowing healer/support tether arc!
+                // Shimmering glowing pixel healer/support tether arc!
                 const env = Math.sin(Math.min(1, prog) * Math.PI);
+                const sFrames = v.frames;
+                const sTick = Math.floor(prog * 14);
                 v.mesh.children.forEach((child, ci) => {
                   const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
-                  mat.opacity = (ci % 2 === 0 ? 0.72 : 0.92) * env * vfxAlphaPref;
+                  if (sFrames && sFrames.length > 0) {
+                    mat.map = sFrames[(sTick + ci) % sFrames.length];
+                  }
+                  mat.opacity = (ci % 2 === 0 ? 0.78 : 0.92) * env * vfxAlphaPref;
                 });
               } else if (v.kind === 'ko_pop_3d') {
                 // 5 Distinct Anime / GBA-Style Defeat Exit Animations!
@@ -2982,13 +3011,18 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 const env = prog < 0.72 ? 0.35 + (prog / 0.72) * 0.85 : Math.max(0.1, 1.2 * (1 - (prog - 0.72) / 0.28));
                 v.mesh.scale.setScalar(maxR * env);
                 v.mesh.rotation.z += dt * 16;
+                const cFrames = v.frames;
+                const cTick = Math.floor(prog * 20);
                 v.mesh.children.forEach((child, ci) => {
                   const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+                  if (ci < 2 && cFrames && cFrames.length > 0) {
+                    mat.map = cFrames[(cTick + ci) % cFrames.length];
+                  }
                   if (ci === 2) {
                     const ringShrink = Math.max(0.45, 1.75 - prog * 1.25);
                     child.scale.setScalar(ringShrink);
                   }
-                  mat.opacity = (ci === 1 ? 0.98 : 0.78) * vfxAlphaPref * flashSafetyMul;
+                  mat.opacity = (ci === 1 ? 0.98 : 0.86) * vfxAlphaPref * flashSafetyMul;
                 });
               } else if (v.kind === 'field_zone_3d') {
                 // Wide 3D Elemental Terrain / Weather / Room Field Ring + gently rising ambient motes!

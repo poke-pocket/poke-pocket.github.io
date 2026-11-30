@@ -14,6 +14,7 @@ import { disposeDynamicSpriteShadowMesh, updateDynamicSpriteShadow3D } from '../
 import { isDevCheatActive } from '../../utils/devMode';
 import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
 import { resolveKoChoreography3D, type KoHitContext } from '../../data/koEffects3D';
+import { getSharedPixelVfxGeometries } from '../../world3d/pixelVfxGeometries3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
@@ -293,25 +294,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       spawnPixelParticles(x, y, z, vfxAtlas.electricSpark, 6, 5.4, 0.85, 4.2, 12);
     };
 
-    // Shared reusable unit 3D geometries for volumetric beams, shield domes, rock pillars, and buff aura columns (ZERO per-cast geometry allocations!)
-    const sharedBeamCylGeo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true);
-    const sharedDomeGeo = new THREE.SphereGeometry(1, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.54);
-    const sharedAuraCylGeo = (() => {
-      const g = new THREE.CylinderGeometry(0.82, 1.12, 1, 12, 1, true);
-      g.translate(0, 0.5, 0);
-      return g;
-    })();
-    const sharedPillarConeGeo = (() => {
-      const g = new THREE.ConeGeometry(1, 1, 5);
-      g.translate(0, 0.5, 0);
-      return g;
-    })();
-    const sharedSlashOuterGeo = new THREE.RingGeometry(0.58, 1.48, 14, 1, -1.05, 2.1);
-    const sharedSlashCoreGeo = new THREE.RingGeometry(0.95, 1.38, 14, 1, -0.85, 1.7);
-    const sharedShockwaveTorusGeo = new THREE.TorusGeometry(1, 0.085, 8, 28);
-    const sharedVortexRingGeo = new THREE.RingGeometry(0.68, 1.0, 18, 1, 0, Math.PI * 1.48);
-    const sharedMuzzleRingGeo = new THREE.RingGeometry(0.62, 1.0, 20);
-    const sharedChargeSphereGeo = new THREE.SphereGeometry(1, 12, 10);
+    // Shared HD-2D Pixel-Art & MagicaVoxel 3D VFX geometries (replaces all smooth Three.js primitives!)
+    const pxGeos = getSharedPixelVfxGeometries();
+    const pickVfxVar = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
     const BEAM_UP_VEC = new THREE.Vector3(0, 1, 0);
 
     const spawnBeam3D = (
@@ -333,21 +318,25 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const len = Math.max(2.5, Math.min(26, Math.hypot(dx, dy, dz)));
       const dir = new THREE.Vector3(dx, dy, dz).normalize();
       const group = new THREE.Group();
+      const frameOff = Math.floor(Math.random() * vfxAtlas.pixelBeamRibbons.length);
       const outer = new THREE.Mesh(
-        sharedBeamCylGeo,
+        pxGeos.crossBeamGeo,
         new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelBeamRibbons[frameOff],
           color: hex,
           transparent: true,
-          opacity: 0.72,
+          opacity: 0.82,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
         }),
       );
-      outer.scale.set(radius, len, radius);
+      outer.scale.set(radius * 1.45, len, radius * 1.45);
+      outer.rotation.y = Math.random() * Math.PI;
       const core = new THREE.Mesh(
-        sharedBeamCylGeo,
+        pxGeos.crossBeamGeo,
         new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelBeamRibbons[(frameOff + 1) % vfxAtlas.pixelBeamRibbons.length],
           color: 0xffffff,
           transparent: true,
           opacity: 0.96,
@@ -356,23 +345,27 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           side: THREE.DoubleSide,
         }),
       );
-      core.scale.set(radius * 0.44, len, radius * 0.44);
+      core.scale.set(radius * 0.68, len, radius * 0.68);
+      core.rotation.y = outer.rotation.y + Math.PI * 0.25;
       group.add(outer, core);
-      // 3 traveling concentric energy shock-rings surging along the beam shaft!
+      // 3 traveling organic pixel shock-rings surging along the beam shaft!
       for (let rIdx = 0; rIdx < 3; rIdx++) {
         const bRing = new THREE.Mesh(
-          sharedShockwaveTorusGeo,
+          pxGeos.unitDiscGeo,
           new THREE.MeshBasicMaterial({
+            map: vfxAtlas.pixelShockwaveRings[(rIdx + frameOff) % vfxAtlas.pixelShockwaveRings.length],
             color: rIdx === 1 ? 0xffffff : hex,
             transparent: true,
-            opacity: 0.88,
+            opacity: 0.9,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
+            side: THREE.DoubleSide,
           }),
         );
         bRing.rotation.x = Math.PI / 2;
-        const rRad = radius * (1.85 + rIdx * 0.25);
-        bRing.scale.set(rRad, rRad, rRad * 0.65);
+        bRing.rotation.z = Math.random() * Math.PI * 2;
+        const rRad = radius * (2.1 + rIdx * 0.3);
+        bRing.scale.set(rRad, rRad, 1);
         bRing.position.y = -len * 0.42 + rIdx * (len * 0.24);
         group.add(bRing);
       }
@@ -385,6 +378,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         maxLife,
         baseScale: len,
         colorHex: hex,
+        frames: vfxAtlas.pixelBeamRibbons,
         mesh: group,
       });
       // Sizzling sparks + dynamic elemental illumination + terminus flare along the volumetric beam axis
@@ -429,30 +423,35 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
       const shell = new THREE.Mesh(
-        sharedDomeGeo,
+        pxGeos.facetedDomeGeo,
         new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelBarrierDome,
           color: hex,
           transparent: true,
-          opacity: 0.28,
+          opacity: 0.58,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
         }),
       );
-      const wire = new THREE.Mesh(
-        sharedDomeGeo,
+      const baseRing = new THREE.Mesh(
+        pxGeos.unitDiscGeo,
         new THREE.MeshBasicMaterial({
+          map: pickVfxVar(vfxAtlas.pixelRuneRings),
           color: 0xffffff,
           transparent: true,
-          opacity: 0.52,
-          wireframe: true,
+          opacity: 0.72,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          side: THREE.DoubleSide,
         }),
       );
-      wire.scale.setScalar(1.015);
-      group.add(shell, wire);
+      baseRing.rotation.x = -Math.PI / 2;
+      baseRing.rotation.z = Math.random() * Math.PI * 2;
+      baseRing.position.y = 0.04;
+      group.add(shell, baseRing);
       group.position.set(x, y + 0.08, z);
+      group.rotation.y = Math.random() * Math.PI * 2;
       group.scale.setScalar(radius * 0.45);
       scene.add(group);
       sim.vfxs.push({
@@ -469,12 +468,14 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const sim = simRef.current;
       if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
+      const varIdx = Math.floor(Math.random() * vfxAtlas.pixelAuraColumns.length);
       const outer = new THREE.Mesh(
-        sharedAuraCylGeo,
+        pxGeos.auraPrismGeo,
         new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelAuraColumns[varIdx],
           color: hex,
           transparent: true,
-          opacity: 0.42,
+          opacity: 0.68,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
@@ -482,19 +483,22 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       );
       outer.scale.set(radius, height, radius);
       const inner = new THREE.Mesh(
-        sharedAuraCylGeo,
+        pxGeos.auraPrismGeo,
         new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelAuraColumns[(varIdx + 1) % vfxAtlas.pixelAuraColumns.length],
           color: 0xffffff,
           transparent: true,
-          opacity: 0.5,
+          opacity: 0.62,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
         }),
       );
-      inner.scale.set(radius * 0.52, height * 1.15, radius * 0.52);
+      inner.scale.set(radius * 0.56, height * 1.12, radius * 0.56);
+      inner.rotation.y = Math.PI * 0.35;
       group.add(outer, inner);
       group.position.set(x, y + 0.05, z);
+      group.rotation.y = Math.random() * Math.PI * 2;
       scene.add(group);
       sim.vfxs.push({
         kind: 'aura_column',
@@ -503,6 +507,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         maxRadius: radius,
         baseScale: height,
         colorHex: hex,
+        frames: vfxAtlas.pixelAuraColumns,
         mesh: group,
       });
     };
@@ -533,33 +538,38 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }),
       );
       sp.scale.set(scale, scale, 1);
-      // Glowing atmospheric re-entry plasma streak trailing behind the plummeting meteor!
-      const tailLen = scale * 2.15;
+      // Organic crackling pixel comet streak trailing behind the plummeting meteor!
+      const tailLen = scale * 2.25;
+      const tailIdx = Math.floor(Math.random() * vfxAtlas.pixelCometTails.length);
       const tailOuter = new THREE.Mesh(
-        sharedBeamCylGeo,
+        pxGeos.crossBeamGeo,
         new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelCometTails[tailIdx],
           color: hex,
           transparent: true,
-          opacity: 0.72,
+          opacity: 0.82,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          side: THREE.DoubleSide,
         }),
       );
-      tailOuter.scale.set(scale * 0.24, tailLen, scale * 0.24);
-      tailOuter.position.set(-fallDir.x * tailLen * 0.48, -fallDir.y * tailLen * 0.48, -fallDir.z * tailLen * 0.48);
+      tailOuter.scale.set(scale * 0.44, tailLen, scale * 0.44);
+      tailOuter.position.set(-fallDir.x * tailLen * 0.46, -fallDir.y * tailLen * 0.46, -fallDir.z * tailLen * 0.46);
       tailOuter.quaternion.setFromUnitVectors(BEAM_UP_VEC, fallDir);
       const tailCore = new THREE.Mesh(
-        sharedBeamCylGeo,
+        pxGeos.crossBeamGeo,
         new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelCometTails[(tailIdx + 1) % vfxAtlas.pixelCometTails.length],
           color: 0xffffff,
           transparent: true,
           opacity: 0.92,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          side: THREE.DoubleSide,
         }),
       );
-      tailCore.scale.set(scale * 0.1, tailLen * 0.82, scale * 0.1);
-      tailCore.position.set(-fallDir.x * tailLen * 0.4, -fallDir.y * tailLen * 0.4, -fallDir.z * tailLen * 0.4);
+      tailCore.scale.set(scale * 0.2, tailLen * 0.82, scale * 0.2);
+      tailCore.position.set(-fallDir.x * tailLen * 0.38, -fallDir.y * tailLen * 0.38, -fallDir.z * tailLen * 0.38);
       tailCore.quaternion.copy(tailOuter.quaternion);
       group.add(sp, tailOuter, tailCore);
       group.position.set(sx, sy, sz);
@@ -587,24 +597,28 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const sim = simRef.current;
       if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
+      const baseVar = Math.floor(Math.random() * 3);
+      const baseYaw = Math.random() * Math.PI * 2;
       for (let k = 0; k < 3; k++) {
-        const ang = (k * Math.PI * 2) / 3 + 0.35;
+        const ang = (k * Math.PI * 2) / 3 + baseYaw + (Math.random() - 0.5) * 0.55;
         const m = new THREE.Mesh(
-          sharedPillarConeGeo,
+          pxGeos.voxelSpikeGeos[(baseVar + k) % 3],
           new THREE.MeshBasicMaterial({
             color: k === 0 ? hex : 0xe9ecef,
+            vertexColors: true,
             transparent: true,
-            opacity: k === 0 ? 0.92 : 0.72,
+            opacity: k === 0 ? 0.95 : 0.82,
             depthWrite: false,
           }),
         );
-        const hMul = k === 0 ? 1.0 : 0.68;
-        const rMul = k === 0 ? 1.0 : 0.62;
-        m.scale.set(radius * rMul, height * hMul, radius * rMul);
+        const hMul = (k === 0 ? 1.0 : 0.62 + Math.random() * 0.22) * (0.9 + Math.random() * 0.22);
+        const rMul = (k === 0 ? 1.0 : 0.56 + Math.random() * 0.2) * (0.88 + Math.random() * 0.24);
+        m.scale.set(radius * rMul, height * hMul, radius * rMul * (0.88 + Math.random() * 0.24));
+        m.rotation.y = Math.random() * Math.PI * 2;
         if (k > 0) {
-          m.position.set(Math.cos(ang) * radius * 0.75, 0, Math.sin(ang) * radius * 0.75);
-          m.rotation.z = (k === 1 ? 1 : -1) * 0.24;
-          m.rotation.x = 0.16;
+          m.position.set(Math.cos(ang) * radius * (0.68 + Math.random() * 0.25), 0, Math.sin(ang) * radius * (0.68 + Math.random() * 0.25));
+          m.rotation.z = (k === 1 ? 1 : -1) * (0.18 + Math.random() * 0.14);
+          m.rotation.x = (Math.random() - 0.5) * 0.26;
         }
         group.add(m);
       }
@@ -621,7 +635,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       });
     };
 
-    /** Sweeping 3D anime crescent blade/claw slash ribbon oriented toward the target! */
+    /** Sweeping 3D hand-pixelated GBA/SNES crescent blade/claw slash ribbon oriented toward the target! */
     const spawnSlashArc3D = (
       x: number,
       y: number,
@@ -636,20 +650,24 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const sim = simRef.current;
       if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
+      const sIdx = Math.floor(Math.random() * vfxAtlas.pixelSlashArcs.length);
+      const flipY = Math.random() < 0.5 ? -1 : 1;
       const outer = new THREE.Mesh(
-        sharedSlashOuterGeo,
+        pxGeos.unitDiscGeo,
         new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelSlashArcs[sIdx],
           color: hex,
           transparent: true,
-          opacity: 0.9,
+          opacity: 0.94,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
         }),
       );
       const core = new THREE.Mesh(
-        sharedSlashCoreGeo,
+        pxGeos.unitDiscGeo,
         new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelSlashArcs[(sIdx + 1) % vfxAtlas.pixelSlashArcs.length],
           color: 0xffffff,
           transparent: true,
           opacity: 0.96,
@@ -659,14 +677,16 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }),
       );
       outer.rotation.x = -Math.PI / 2;
+      outer.scale.set(1.48, 1.48 * flipY, 1);
       core.rotation.x = -Math.PI / 2;
-      core.position.y = 0.02;
+      core.scale.set(1.38, 1.38 * flipY, 1);
+      core.position.y = 0.03;
       group.add(outer, core);
       group.position.set(x, y + 0.95, z);
       group.rotation.order = 'YXZ';
-      group.rotation.y = aimYaw - spinSign * 0.9;
-      group.rotation.z = tilt;
-      group.scale.setScalar(radius * 0.72);
+      group.rotation.y = aimYaw - spinSign * (0.82 + Math.random() * 0.24);
+      group.rotation.z = tilt + (Math.random() - 0.5) * 0.14;
+      group.scale.setScalar(radius * 0.74);
       scene.add(group);
       sim.vfxs.push({
         kind: 'slash_arc_3d',
@@ -679,7 +699,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       });
     };
 
-    /** Jagged 3D multi-segment chain lightning bolt leaping between two world points! */
+    /** Jagged 3D multi-segment pixel chain lightning bolt leaping between two world points! */
     const spawnChainArc3D = (
       x0: number,
       y0: number,
@@ -696,7 +716,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const pts: THREE.Vector3[] = [];
       for (let s = 0; s <= segs; s++) {
         const u = s / segs;
-        const jitter = s === 0 || s === segs ? 0 : 0.75;
+        const jitter = s === 0 || s === segs ? 0 : 0.82;
         pts.push(
           new THREE.Vector3(
             x0 + (x1 - x0) * u + (Math.random() - 0.5) * jitter,
@@ -706,36 +726,42 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         );
       }
       const group = new THREE.Group();
+      const baseVar = Math.floor(Math.random() * vfxAtlas.pixelLightningSegs.length);
       for (let s = 0; s < segs; s++) {
         const a = pts[s];
         const b = pts[s + 1];
         const diff = b.clone().sub(a);
         const len = Math.max(0.2, diff.length());
         const dir = diff.normalize();
+        const segTex = vfxAtlas.pixelLightningSegs[(baseVar + s) % vfxAtlas.pixelLightningSegs.length];
         const outer = new THREE.Mesh(
-          sharedBeamCylGeo,
+          pxGeos.crossBeamGeo,
           new THREE.MeshBasicMaterial({
+            map: segTex,
             color: hex,
             transparent: true,
-            opacity: 0.85,
+            opacity: 0.9,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
+            side: THREE.DoubleSide,
           }),
         );
-        outer.scale.set(0.16, len, 0.16);
+        outer.scale.set(0.36, len, 0.36);
         outer.position.copy(a).addScaledVector(dir, len * 0.5);
         outer.quaternion.setFromUnitVectors(BEAM_UP_VEC, dir);
         const core = new THREE.Mesh(
-          sharedBeamCylGeo,
+          pxGeos.crossBeamGeo,
           new THREE.MeshBasicMaterial({
+            map: vfxAtlas.pixelLightningSegs[(baseVar + s + 1) % vfxAtlas.pixelLightningSegs.length],
             color: 0xffffff,
             transparent: true,
             opacity: 0.98,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
+            side: THREE.DoubleSide,
           }),
         );
-        core.scale.set(0.065, len, 0.065);
+        core.scale.set(0.18, len, 0.18);
         core.position.copy(outer.position);
         core.quaternion.copy(outer.quaternion);
         group.add(outer, core);
@@ -746,11 +772,12 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         life: maxLife,
         maxLife,
         colorHex: hex,
+        frames: vfxAtlas.pixelLightningSegs,
         mesh: group,
       });
     };
 
-    /** Volumetric 3D expanding shockwave torus sweeping above the terrain! */
+    /** Stepped pixel-art expanding shockwave ring sweeping above the terrain (ZERO smooth donuts!) */
     const spawnShockwaveTorus3D = (
       x: number,
       y: number,
@@ -762,31 +789,40 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const sim = simRef.current;
       if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
+      const v0 = Math.floor(Math.random() * vfxAtlas.pixelShockwaveRings.length);
       const outer = new THREE.Mesh(
-        sharedShockwaveTorusGeo,
+        pxGeos.unitDiscGeo,
         new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelShockwaveRings[v0],
           color: hex,
-          transparent: true,
-          opacity: 0.85,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        }),
-      );
-      outer.rotation.x = -Math.PI / 2;
-      const core = new THREE.Mesh(
-        sharedShockwaveTorusGeo,
-        new THREE.MeshBasicMaterial({
-          color: 0xffffff,
           transparent: true,
           opacity: 0.9,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      outer.rotation.x = -Math.PI / 2;
+      outer.rotation.z = Math.random() * Math.PI * 2;
+      if (Math.random() < 0.5) outer.scale.x = -1;
+      const core = new THREE.Mesh(
+        pxGeos.unitDiscGeo,
+        new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelShockwaveRings[(v0 + 1) % vfxAtlas.pixelShockwaveRings.length],
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.86,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
         }),
       );
       core.rotation.x = -Math.PI / 2;
-      core.scale.set(0.96, 0.96, 0.48);
+      core.rotation.z = Math.random() * Math.PI * 2;
+      core.position.y = 0.04;
+      core.scale.set(0.88, 0.88, 1);
       group.add(outer, core);
-      group.position.set(x, y + 0.36, z);
+      group.position.set(x, y + 0.24, z);
       group.scale.set(0.55, 1.0, 0.55);
       scene.add(group);
       sim.vfxs.push({
@@ -802,7 +838,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
     };
 
-    /** 3-tier spiraling 3D vortex / cyclone for Blizzard, Water Pulse, Tailwind, Dragon Dance & Nova skills! */
+    /** 3-tier organic pixel-art spiraling vortex / cyclone (each tier uses a distinct hand-pixelated swirl!) */
     const spawnVortex3D = (
       x: number,
       y: number,
@@ -816,24 +852,27 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const sim = simRef.current;
       if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
+      const baseOff = Math.floor(Math.random() * vfxAtlas.pixelVortexSwirls.length);
       for (let tier = 0; tier < 3; tier++) {
         const tierFrac = tier / 2;
+        const flip = Math.random() < 0.5 ? -1 : 1;
         const ring = new THREE.Mesh(
-          sharedVortexRingGeo,
+          pxGeos.unitDiscGeo,
           new THREE.MeshBasicMaterial({
+            map: vfxAtlas.pixelVortexSwirls[(baseOff + tier) % vfxAtlas.pixelVortexSwirls.length],
             color: tier === 1 ? 0xffffff : hex,
             transparent: true,
-            opacity: tier === 1 ? 0.78 : 0.68,
+            opacity: tier === 1 ? 0.84 : 0.76,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             side: THREE.DoubleSide,
           }),
         );
         ring.rotation.x = -Math.PI / 2 + (tier - 1) * 0.14;
-        ring.rotation.z = tier * 2.1;
+        ring.rotation.z = Math.random() * Math.PI * 2;
         ring.position.y = 0.25 + tierFrac * height * 0.55;
-        const rScale = 0.52 + tierFrac * 0.56;
-        ring.scale.setScalar(rScale);
+        const rScale = 0.56 + tierFrac * 0.54;
+        ring.scale.set(rScale * flip, rScale, 1);
         group.add(ring);
       }
       group.position.set(x, y + 0.12, z);
@@ -946,7 +985,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       });
     };
 
-    /** Oriented 3D anime muzzle energy focus ring popping in front of the caster on heavy beams & orbs! */
+    /** Oriented 3D pixel rune focus ring popping in front of the caster on heavy beams & orbs! */
     const spawnCastHalo3D = (
       x: number,
       y: number,
@@ -963,28 +1002,33 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const nx = dirX / len;
       const nz = dirZ / len;
       const group = new THREE.Group();
+      const rIdx = Math.floor(Math.random() * vfxAtlas.pixelRuneRings.length);
       const outer = new THREE.Mesh(
-        sharedMuzzleRingGeo,
+        pxGeos.unitDiscGeo,
         new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelRuneRings[rIdx],
           color: hex,
           transparent: true,
-          opacity: 0.88,
+          opacity: 0.92,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
         }),
       );
+      outer.rotation.z = Math.random() * Math.PI * 2;
       const inner = new THREE.Mesh(
-        sharedMuzzleRingGeo,
+        pxGeos.unitDiscGeo,
         new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelRuneRings[(rIdx + 1) % vfxAtlas.pixelRuneRings.length],
           color: 0xffffff,
           transparent: true,
-          opacity: 0.94,
+          opacity: 0.92,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
         }),
       );
+      inner.rotation.z = Math.random() * Math.PI * 2;
       inner.scale.setScalar(0.68);
       group.add(outer, inner);
       group.position.set(x + nx * 0.85, y + 1.02, z + nz * 0.85);
@@ -1068,38 +1112,43 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       return (r << 16) | (g << 8) | b;
     };
 
-    /** Twin crossed 3D razor starburst blades popping on critical hits & heavy finishers! */
+    /** Hand-pixelated manga starburst flash popping on critical hits & heavy finishers! */
     const spawnCritStar3D = (x: number, y: number, z: number, hex = 0xffe066, scale = 1.9, maxLife = 0.24) => {
       const sim = simRef.current;
       if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
-      for (let k = 0; k < 2; k++) {
-        const outer = new THREE.Mesh(
-          sharedBeamCylGeo,
-          new THREE.MeshBasicMaterial({
-            color: hex,
-            transparent: true,
-            opacity: 0.9,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          }),
-        );
-        outer.scale.set(0.11, scale, 0.11);
-        outer.rotation.z = k === 0 ? Math.PI * 0.25 : -Math.PI * 0.25;
-        const core = new THREE.Mesh(
-          sharedBeamCylGeo,
-          new THREE.MeshBasicMaterial({
-            color: 0xffffff,
-            transparent: true,
-            opacity: 0.98,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          }),
-        );
-        core.scale.set(0.05, scale * 0.85, 0.05);
-        core.rotation.z = outer.rotation.z;
-        group.add(outer, core);
-      }
+      const sIdx = Math.floor(Math.random() * vfxAtlas.pixelCritStars.length);
+      const outer = new THREE.Mesh(
+        pxGeos.unitDiscGeo,
+        new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelCritStars[sIdx],
+          color: hex,
+          transparent: true,
+          opacity: 0.94,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      const halfSc = scale * 0.62;
+      outer.scale.set(halfSc * (Math.random() < 0.5 ? -1 : 1), halfSc, 1);
+      outer.rotation.z = (Math.random() - 0.5) * 0.5;
+      const core = new THREE.Mesh(
+        pxGeos.unitDiscGeo,
+        new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelCritStars[(sIdx + 1) % vfxAtlas.pixelCritStars.length],
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.98,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      core.scale.setScalar(halfSc * 0.66);
+      core.rotation.z = outer.rotation.z + 0.22;
+      core.position.z = 0.02;
+      group.add(outer, core);
       group.position.set(x, y + 1.05, z);
       group.rotation.y = camOrbitRef.current.yaw;
       scene.add(group);
@@ -1113,27 +1162,30 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       });
     };
 
-    /** Converging 3D danger telegraph target reticle counting down smoothly to enemy strike impact! */
+    /** Converging pixel-art danger / landing reticle counting down to strike impact! */
     const spawnTelegraphRing3D = (x: number, y: number, z: number, radius = 1.85, maxLife = 0.72, hex = 0xff5924) => {
       const sim = simRef.current;
       if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
       const outer = new THREE.Mesh(
-        sharedMuzzleRingGeo,
+        pxGeos.unitDiscGeo,
         new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelReticleRing,
           color: hex,
           transparent: true,
-          opacity: 0.82,
+          opacity: 0.88,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
         }),
       );
       outer.rotation.x = -Math.PI / 2;
+      outer.rotation.z = Math.random() * Math.PI * 2;
       outer.scale.setScalar(radius);
       const inner = new THREE.Mesh(
-        sharedMuzzleRingGeo,
+        pxGeos.unitDiscGeo,
         new THREE.MeshBasicMaterial({
+          map: pickVfxVar(vfxAtlas.pixelRuneRings),
           color: 0xffe066,
           transparent: true,
           opacity: 0.9,
@@ -1209,6 +1261,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         );
       }
       const group = new THREE.Group();
+      const ribBase = Math.floor(Math.random() * vfxAtlas.pixelBeamRibbons.length);
       for (let s = 0; s < segs; s++) {
         const a = pts[s];
         const b = pts[s + 1];
@@ -1216,29 +1269,33 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const len = Math.max(0.15, diff.length());
         const dir = diff.normalize();
         const outer = new THREE.Mesh(
-          sharedBeamCylGeo,
+          pxGeos.crossBeamGeo,
           new THREE.MeshBasicMaterial({
+            map: vfxAtlas.pixelBeamRibbons[(ribBase + s) % vfxAtlas.pixelBeamRibbons.length],
             color: hex,
             transparent: true,
-            opacity: 0.72,
+            opacity: 0.78,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
+            side: THREE.DoubleSide,
           }),
         );
-        outer.scale.set(0.11, len, 0.11);
+        outer.scale.set(0.24, len, 0.24);
         outer.position.copy(a).addScaledVector(dir, len * 0.5);
         outer.quaternion.setFromUnitVectors(BEAM_UP_VEC, dir);
         const core = new THREE.Mesh(
-          sharedBeamCylGeo,
+          pxGeos.crossBeamGeo,
           new THREE.MeshBasicMaterial({
+            map: vfxAtlas.pixelBeamRibbons[(ribBase + s + 1) % vfxAtlas.pixelBeamRibbons.length],
             color: 0xffffff,
             transparent: true,
             opacity: 0.9,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
+            side: THREE.DoubleSide,
           }),
         );
-        core.scale.set(0.045, len, 0.045);
+        core.scale.set(0.11, len, 0.11);
         core.position.copy(outer.position);
         core.quaternion.copy(outer.quaternion);
         group.add(outer, core);
@@ -1249,11 +1306,12 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         life: maxLife,
         maxLife,
         colorHex: hex,
+        frames: vfxAtlas.pixelBeamRibbons,
         mesh: group,
       });
     };
 
-    /** Iconic Pokémon orbiting ascending 3D energy blades (Swords Dance / Dragon Dance / Calm Mind / Boost)! */
+    /** Iconic Pokémon orbiting ascending chunky GBA pixel energy blades (Swords Dance / Dragon Dance / Boost)! */
     const spawnOrbitBlades3D = (
       x: number,
       y: number,
@@ -1266,36 +1324,27 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const sim = simRef.current;
       if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
+      const bOff = Math.floor(Math.random() * vfxAtlas.pixelEnergyBlades.length);
       for (let k = 0; k < count; k++) {
-        const ang = (k * Math.PI * 2) / count;
+        const ang = (k * Math.PI * 2) / count + (Math.random() - 0.5) * 0.18;
         const bladeHolder = new THREE.Group();
-        bladeHolder.position.set(Math.cos(ang) * radius, 0.95, Math.sin(ang) * radius);
+        bladeHolder.position.set(Math.cos(ang) * radius, 0.35 + (k % 2) * 0.16, Math.sin(ang) * radius);
         bladeHolder.rotation.y = -ang;
-        bladeHolder.rotation.z = 0.14;
-        const topCone = new THREE.Mesh(
-          sharedPillarConeGeo,
+        bladeHolder.rotation.z = 0.14 + (Math.random() - 0.5) * 0.1;
+        const bladeMesh = new THREE.Mesh(
+          pxGeos.crossBottomGeo,
           new THREE.MeshBasicMaterial({
-            color: hex,
+            map: vfxAtlas.pixelEnergyBlades[(bOff + k) % vfxAtlas.pixelEnergyBlades.length],
+            color: k % 2 === 0 ? hex : 0xffffff,
             transparent: true,
-            opacity: 0.92,
+            opacity: 0.95,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
+            side: THREE.DoubleSide,
           }),
         );
-        topCone.scale.set(0.24, 1.15, 0.12);
-        const botCone = new THREE.Mesh(
-          sharedPillarConeGeo,
-          new THREE.MeshBasicMaterial({
-            color: 0xffffff,
-            transparent: true,
-            opacity: 0.96,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          }),
-        );
-        botCone.scale.set(0.18, 0.65, 0.1);
-        botCone.rotation.x = Math.PI;
-        bladeHolder.add(topCone, botCone);
+        bladeMesh.scale.set(0.42, 1.55 + (k % 2) * 0.18, 0.42);
+        bladeHolder.add(bladeMesh);
         group.add(bladeHolder);
       }
       group.position.set(x, y + 0.15, z);
@@ -1312,29 +1361,34 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       spawnVfxLight3D(x, y, z, hex, 2.4, 13, maxLife * 0.75);
     };
 
-    /** Translucent faceted 3D glacial crystal cage encasing a frozen/chilled enemy and shattering on expiry! */
+    /** Stepped MagicaVoxel 3D glacial crystal cage (3 asymmetric shard sculpts) encasing a frozen enemy! */
     const spawnIceCage3D = (en: Enemy3D, maxLife = 1.55) => {
       const sim = simRef.current;
       if (!sim || en.hp <= 0 || sim.vfxs.length > 180) return;
       if (sim.vfxs.some((v) => v.kind === 'ice_cage_3d' && v.followEnemyId === en.id)) return;
       const group = new THREE.Group();
       const sc = Math.max(0.85, en.worldScale * 0.56);
+      const baseOff = Math.floor(Math.random() * 3);
+      const baseAng = Math.random() * Math.PI * 2;
       for (let k = 0; k < 4; k++) {
-        const ang = (k * Math.PI) / 2 + 0.35;
+        const ang = (k * Math.PI) / 2 + baseAng + (Math.random() - 0.5) * 0.35;
         const shard = new THREE.Mesh(
-          sharedPillarConeGeo,
+          pxGeos.voxelIceShardGeos[(baseOff + k) % 3],
           new THREE.MeshBasicMaterial({
             color: k % 2 === 0 ? 0x66d9e8 : 0xe3fafc,
+            vertexColors: true,
             transparent: true,
-            opacity: 0.58,
+            opacity: 0.66,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
           }),
         );
-        shard.scale.set(sc * 0.42, sc * (1.35 + (k % 2) * 0.3), sc * 0.42);
-        shard.position.set(Math.cos(ang) * sc * 0.48, 0, Math.sin(ang) * sc * 0.48);
-        shard.rotation.z = Math.cos(ang) * 0.28;
-        shard.rotation.x = Math.sin(ang) * 0.28;
+        const hJit = 0.88 + Math.random() * 0.28;
+        shard.scale.set(sc * 0.44, sc * (1.3 + (k % 2) * 0.32) * hJit, sc * 0.44);
+        shard.position.set(Math.cos(ang) * sc * (0.44 + Math.random() * 0.12), 0, Math.sin(ang) * sc * (0.44 + Math.random() * 0.12));
+        shard.rotation.y = Math.random() * Math.PI * 2;
+        shard.rotation.z = Math.cos(ang) * (0.24 + Math.random() * 0.1);
+        shard.rotation.x = Math.sin(ang) * (0.24 + Math.random() * 0.1);
         group.add(shard);
       }
       group.position.set(en.x, en.y + 0.04, en.z);
@@ -1350,28 +1404,31 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       });
     };
 
-    /** Twin counter-tilted glowing 3D rune rings tightening around a debuffed or status-afflicted enemy! */
+    /** Twin counter-tilted organic pixel rune rings tightening around a debuffed or status-afflicted enemy! */
     const spawnStatusRing3D = (en: Enemy3D, hex: number, maxLife = 0.7) => {
       const sim = simRef.current;
       if (!sim || en.hp <= 0 || sim.vfxs.length > 180) return;
       if (sim.vfxs.some((v) => v.kind === 'status_ring_3d' && v.followEnemyId === en.id)) return;
       const group = new THREE.Group();
       const rad = Math.max(0.75, en.worldScale * 0.56);
+      const rOff = Math.floor(Math.random() * vfxAtlas.pixelRuneRings.length);
       for (let k = 0; k < 2; k++) {
         const ring = new THREE.Mesh(
-          sharedMuzzleRingGeo,
+          pxGeos.unitDiscGeo,
           new THREE.MeshBasicMaterial({
+            map: vfxAtlas.pixelRuneRings[(rOff + k) % vfxAtlas.pixelRuneRings.length],
             color: k === 0 ? hex : 0xffffff,
             transparent: true,
-            opacity: k === 0 ? 0.85 : 0.72,
+            opacity: k === 0 ? 0.88 : 0.74,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             side: THREE.DoubleSide,
           }),
         );
         ring.rotation.x = Math.PI * (k === 0 ? 0.36 : -0.36);
-        ring.rotation.y = k * 1.1;
-        ring.scale.setScalar(rad * (k === 0 ? 1.0 : 0.82));
+        ring.rotation.y = k * 1.1 + Math.random() * 1.5;
+        ring.rotation.z = Math.random() * Math.PI * 2;
+        ring.scale.setScalar(rad * (k === 0 ? 1.04 : 0.82));
         group.add(ring);
       }
       group.position.set(en.x, en.y + en.worldScale * 0.45, en.z);
@@ -1386,7 +1443,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       });
     };
 
-    /** Iconic anime converging 3D energy charge-sphere gathering in front of muzzle before Hyper Beam / Solar Beam / Ultimate Beams! */
+    /** Flickering pixel-art converging energy charge orb gathering in front of muzzle before Ultimate Beams! */
     const spawnChargeSphere3D = (
       f: ActiveFollower,
       dirX: number,
@@ -1401,33 +1458,40 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const nx = dirX / len;
       const nz = dirZ / len;
       const group = new THREE.Group();
+      const cOff = Math.floor(Math.random() * vfxAtlas.pixelChargeOrbs.length);
       const outer = new THREE.Mesh(
-        sharedChargeSphereGeo,
+        pxGeos.unitDiscGeo,
         new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelChargeOrbs[cOff],
           color: hex,
           transparent: true,
-          opacity: 0.72,
+          opacity: 0.84,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          side: THREE.DoubleSide,
         }),
       );
       const core = new THREE.Mesh(
-        sharedChargeSphereGeo,
+        pxGeos.unitDiscGeo,
         new THREE.MeshBasicMaterial({
+          map: vfxAtlas.pixelChargeOrbs[(cOff + 1) % vfxAtlas.pixelChargeOrbs.length],
           color: 0xffffff,
           transparent: true,
-          opacity: 0.96,
+          opacity: 0.98,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          side: THREE.DoubleSide,
         }),
       );
-      core.scale.setScalar(0.55);
+      core.scale.setScalar(0.62);
+      core.position.z = 0.03;
       const ring = new THREE.Mesh(
-        sharedMuzzleRingGeo,
+        pxGeos.unitDiscGeo,
         new THREE.MeshBasicMaterial({
+          map: pickVfxVar(vfxAtlas.pixelRuneRings),
           color: hex,
           transparent: true,
-          opacity: 0.85,
+          opacity: 0.88,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
@@ -1451,13 +1515,14 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         vx: nx * 0.95,
         vz: nz * 0.95,
         colorHex: hex,
+        frames: vfxAtlas.pixelChargeOrbs,
         mesh: group,
       });
       spawnVfxLight3D(mx, f.y, mz, hex, 2.2, 11, maxLife + 0.05);
       spawnPixelParticles(mx, my, mz, vfxAtlas.starGlint, 4, 2.6, 0.56, 1.4, 3.0);
     };
 
-    /** Wide 3D Elemental Terrain / Weather / Room Field Perimeter Ring + Rising Sky Motes! */
+    /** Wide 3D Pixel-Art Elemental Terrain / Weather / Room Field Perimeter Ring + Rising Sky Motes! */
     const spawnFieldZone3D = (
       x: number,
       y: number,
@@ -1471,29 +1536,34 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       if (!sim || !ensureHeroVfxSlot(sim)) return;
       const group = new THREE.Group();
       const outer = new THREE.Mesh(
-        sharedShockwaveTorusGeo,
+        pxGeos.unitDiscGeo,
         new THREE.MeshBasicMaterial({
+          map: pickVfxVar(vfxAtlas.pixelShockwaveRings),
           color: hex,
           transparent: true,
-          opacity: 0.62,
+          opacity: 0.68,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          side: THREE.DoubleSide,
         }),
       );
       outer.rotation.x = -Math.PI / 2;
-      outer.scale.set(radius, radius, 0.35);
+      outer.rotation.z = Math.random() * Math.PI * 2;
+      outer.scale.set(radius, radius, 1);
       const inner = new THREE.Mesh(
-        sharedVortexRingGeo,
+        pxGeos.unitDiscGeo,
         new THREE.MeshBasicMaterial({
+          map: pickVfxVar(vfxAtlas.pixelVortexSwirls),
           color: 0xffffff,
           transparent: true,
-          opacity: 0.42,
+          opacity: 0.46,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
         }),
       );
       inner.rotation.x = -Math.PI / 2;
+      inner.rotation.z = Math.random() * Math.PI * 2;
       inner.scale.setScalar(radius * 0.72);
       inner.position.y = 0.06;
       group.add(outer, inner);
@@ -1590,22 +1660,24 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       glow.scale.setScalar(opts.scale * 0.72);
       glow.position.set(opts.x, getTerrainHeight3D(opts.x, opts.z) + 0.14, opts.z);
 
-      // Sleek velocity-aligned 3D glowing comet tail streaking behind flying player & enemy/Boss projectiles!
+      // Organic flickering pixel-art comet tail streaking behind flying player & enemy/Boss projectiles!
       const spdLen = Math.hypot(opts.vx, opts.vy ?? 0, opts.vz) || 1;
       const tailLen = opts.fromEnemy
-        ? Math.max(0.75, Math.min(1.65, opts.scale * 0.85))
-        : Math.max(0.85, Math.min(2.6, opts.scale * 0.95));
+        ? Math.max(0.85, Math.min(1.75, opts.scale * 0.9))
+        : Math.max(0.95, Math.min(2.7, opts.scale * 1.0));
       const tailRad = opts.fromEnemy
-        ? Math.max(0.06, Math.min(0.16, opts.scale * 0.08))
-        : Math.max(0.08, Math.min(0.28, opts.scale * 0.11));
+        ? Math.max(0.14, Math.min(0.32, opts.scale * 0.16))
+        : Math.max(0.18, Math.min(0.46, opts.scale * 0.2));
       const tail = new THREE.Mesh(
-        sharedBeamCylGeo,
+        pxGeos.crossBeamGeo,
         new THREE.MeshBasicMaterial({
+          map: pickVfxVar(vfxAtlas.pixelCometTails),
           color: opts.colorHex,
           transparent: true,
-          opacity: opts.fromEnemy ? 0.44 : 0.52,
+          opacity: opts.fromEnemy ? 0.56 : 0.68,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          side: THREE.DoubleSide,
         }),
       );
       const velDir = new THREE.Vector3(opts.vx / spdLen, (opts.vy ?? 0) / spdLen, opts.vz / spdLen);
@@ -1889,16 +1961,19 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           }
           if (!en.auraRing) {
             const ring = new THREE.Mesh(
-              new THREE.RingGeometry(en.worldScale * 0.34, en.worldScale * 0.5, 24),
+              pxGeos.unitDiscGeo,
               new THREE.MeshBasicMaterial({
+                map: pickVfxVar(vfxAtlas.pixelRuneRings),
                 color: 0xffe066,
                 transparent: true,
-                opacity: 0.82,
+                opacity: 0.88,
+                blending: THREE.AdditiveBlending,
                 side: THREE.DoubleSide,
                 depthWrite: false,
               }),
             );
             ring.rotation.x = -Math.PI / 2;
+            ring.scale.setScalar(en.worldScale * 0.52);
             ring.position.set(en.x, en.y + 0.1, en.z);
             scene.add(ring);
             en.auraRing = ring;
@@ -4156,16 +4231,19 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             ? regionalSkinDef.tintHex3D
             : qMeta.hex;
         auraRing = new THREE.Mesh(
-          new THREE.RingGeometry(worldScale * 0.34, worldScale * 0.48, 22),
+          pxGeos.unitDiscGeo,
           new THREE.MeshBasicMaterial({
+            map: pickVfxVar(vfxAtlas.pixelRuneRings),
             color: ringColor,
             transparent: true,
-            opacity: isShiny || isBoss ? 0.78 : regionalSkinDef ? 0.68 : 0.56,
+            opacity: isShiny || isBoss ? 0.84 : regionalSkinDef ? 0.72 : 0.6,
+            blending: THREE.AdditiveBlending,
             side: THREE.DoubleSide,
             depthWrite: false,
           }),
         );
         auraRing.rotation.x = -Math.PI / 2;
+        auraRing.scale.setScalar(worldScale * 0.5);
         auraRing.position.set(x, gy + 0.09, z);
         scene.add(auraRing);
       }
