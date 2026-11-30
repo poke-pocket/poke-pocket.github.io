@@ -1,5 +1,5 @@
 import type { ArenaSharedCtx } from './arenaTypesAndProps';
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ACHIEVEMENTS, POKEDEX_ORDER, SPECIES_CATALOG, getGrowthStage } from '../../data/catalog';
 import { DIFFICULTIES, WORLD_TOWNS_3D } from '../../data/survivorsTactics';
 import { MAX_PET_SLOTS } from '../../utils/petEngine';
@@ -15,10 +15,27 @@ import { PixelIcon, PixelItemImg } from '../PixelSprite';
 import type { PixelIconName } from '../../data/pixelIcons';
 import { TrimmedSpriteImg } from '../TrimmedSpriteImg';
 import { useCanAccessOpenWorldAdventure } from '../../utils/devMode';
+import { useDevMode } from '../../utils/devMode';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ ctx: rawCtx }) => {
   const ctx = rawCtx as ArenaSharedCtx;
+  const [devMode, setDevMode] = useDevMode();
+  const titleTapCount = useRef(0);
+  const [debugHint, setDebugHint] = useState('');
+  useEffect(() => { if (!devMode) { titleTapCount.current = 0; setDebugHint(''); } }, [devMode]);
+  const handleTitleTap = () => {
+    if (devMode) { setDebugHint('调试模式已开启'); return; }
+    titleTapCount.current += 1;
+    if (titleTapCount.current >= 10) {
+      titleTapCount.current = 0;
+      setDevMode(true);
+      setDebugHint('调试模式已开启');
+      sound.play('confirm');
+    } else if (titleTapCount.current >= 6) {
+      setDebugHint(`再点 ${10 - titleTapCount.current} 次开启调试模式`);
+    }
+  };
   const canAccessOpenWorld = useCanAccessOpenWorldAdventure();
   const { activeHeroDef, activeSquadIdx, activeSquadPreset, activeWorldRun, claimableBountyCount, closeHubModal, closeMapSelect, closeProfileModal, closeSquadEditor, closingHubModal, closingMapSelect, closingProfile, closingSquadEditor, cycleLanguage, diffMeta, difficultyId, dockRowRef, effectiveSquadPets, externalPaused, gameMode, handleBuyLabUpgrade, handleClaimBonusChest, handleClaimBounty, handleLaunchRandomRogueRun, handleLaunchRun, handleLaunchWorldRun, handleRerollBounty, handleUnlockOrSelectHero, handleUpgradeHeroSkill, hubModal, isFullscreen, labInitialTab, lang, liveOverlandCity, liveWeather, mapSnapshot, maxFollowers, meta, newsTickerIdx, onBuyAccessory, onBuyFood, onBuyPokeball, onOpenPokemonManager, onPullGacha, onPullGachaTen, onToggleFullscreen, onUpdateMeta, onUpdatePetConfig, onUpdatePrefs, onUpdateProfile, pet, petMeta, petStage, phase, profileDraft, profileOpen, pwaInstallPrompt, regionMeta, save, selectSquadPreset, setDifficultyId, setGameMode, setHubModal, setLabInitialTab, setProfileDraft, setPwaInstallPrompt, setSquadEditorOpen, setTimeAlmanacOpen, setWorldMapOpen, solarInfo, squadEditorOpen, squadPresets, timeAlmanacOpen, togglePetInActiveSquad, trainerProfile, visibleDockCount, worldMapOpen } = ctx;
   return (
@@ -163,6 +180,14 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 <span>{save.coins}</span>
               </button>
 
+              {devMode && <button
+                type="button"
+                className="pkb-icon-btn"
+                onClick={() => { window.location.href = new URL('tools/world-demo/', document.baseURI).href; }}
+                title="进入 Demo 世界，测试道路、建筑与交互"
+              >
+                <PixelIcon name="gamepad" size={16} /> <span>Demo 世界</span>
+              </button>}
               <button
                 type="button"
                 className="pkb-icon-btn is-icon-only"
@@ -277,8 +302,11 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
           <div className="pkb-hub-body">
             <div className="pkb-hub-left">
               <div className="pkb-title-block">
+                {debugHint && <span className="pkb-debug-hint" role="status">{debugHint}</span>}
                 <h1>
-                  POKé POCKET <span className="pkb-3d-tag">3D</span>
+                  <button type="button" className="pkb-title-trigger" onClick={handleTitleTap}>
+                    POKé POCKET <span className="pkb-3d-tag">3D</span>
+                  </button>
                 </h1>
               </div>
 

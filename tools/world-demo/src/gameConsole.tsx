@@ -1,45 +1,104 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HandheldConsole, type AppSettingsPatch } from '../../../src/components/HandheldConsole';
-import { createInitialSave, createPet } from '../../../src/utils/petEngine';
+import { createPet, loadSave, SAVE_STORAGE_KEY } from '../../../src/utils/petEngine';
+import { mergeGameSettings, persistDemoSettings } from '../../../src/utils/sharedGameSettings';
 import { DEFAULT_GAME_PREFS } from '../../../src/types/pet';
-import { setDevModeEnabled } from '../../../src/utils/devMode';
+import type { LcdMode } from '../../../src/types/pet';
+import { PixelItemImg } from '../../../src/components/PixelSprite';
+import { PixelIcon } from '../../../src/components/PixelSprite';
+import { HandheldMainMenu } from '../../../src/components/lcd/HandheldMainMenu';
 import gameStyles from '../../../src/index.css?inline';
+import { showDemoControlPage, type DemoControlPage } from './demoControls';
 
-export function createGameConsole(onEnvironment: (patch: AppSettingsPatch) => void, onSceneSettings: () => void) {
+export function createGameConsole(onEnvironment: (patch: AppSettingsPatch) => void, controlsPanel: HTMLElement) {
   const host = document.createElement('div');
   host.id = 'demo-game-console';
   host.style.cssText = 'position:fixed;inset:0;z-index:100;display:none';
   document.body.appendChild(host);
+  // A slotted light-DOM panel remains accessible to the existing road controls,
+  // while its visible location is inside the handheld LCD.
+  controlsPanel.slot = 'demo-controls';
+  controlsPanel.classList.add('demo-console-panel');
+  host.appendChild(controlsPanel);
   const shadow = host.attachShadow({ mode: 'open' });
   const style = document.createElement('style');
-  style.textContent = gameStyles + '\n:host{font-family:"Fusion Pixel",monospace}.demo-console-backdrop{position:fixed;inset:0;background:rgba(5,8,16,.72);display:flex;justify-content:center;align-items:center}.demo-scene-settings{position:fixed;right:20px;top:20px;z-index:101;padding:9px;background:#ffe066;border:3px solid #181c2b;color:#181c2b;font-weight:bold}';
+  style.textContent = gameStyles + '\n:host{font-family:var(--font-body)}.demo-console-backdrop{position:fixed;inset:0;background:rgba(5,8,16,.72);display:flex;justify-content:center;align-items:center}.demo-control-slot{flex:1;min-height:0;overflow:hidden}.demo-control-slot slot{display:block;height:100%}';
   shadow.appendChild(style);
   const mount = document.createElement('div'); shadow.appendChild(mount);
   // This world has no combat or companions; hide their controls in the reused settings view.
   new MutationObserver(() => {for(const card of shadow.querySelectorAll('.settings-card')){if(/宝可梦叫声|战斗技能音效/.test(card.textContent ?? ''))(card as HTMLElement).style.display='none'}}).observe(mount,{childList:true,subtree:true});
   const root = createRoot(mount);
+  let resetMode:()=>void = () => {};
+  let openDebug:(category:'time'|'weather')=>void = () => {};
+  let syncAudio:(enabled:boolean)=>void = () => {};
+  let updatePrefs:(prefs:NonNullable<AppSettingsPatch['prefs']>)=>void = () => {};
   const close = () => { host.style.display = 'none'; document.body.classList.remove('demo-handheld-open'); };
   function Console() {
-    const [save, setSave] = useState(() => ({...createInitialSave(), prefs: {...DEFAULT_GAME_PREFS}, showShell: true}));
+    const [save, setSave] = useState(() => {const current=loadSave();return {...current,prefs:{...DEFAULT_GAME_PREFS,...current.prefs}}});
+    const settingsSignature=(s:typeof save)=>JSON.stringify([s.prefs,s.muted,s.sfxVolume,s.bgmEnabled,s.bgmVolume,s.cryEnabled,s.cryVolume,s.combatSfxEnabled,s.showShell,s.shellTheme,s.keyBindings,s.trainerProfile]);
+    const lastSettings=useRef(settingsSignature(save));
+    const [mode,setMode] = useState<LcdMode>('menu');
+    const [showControls,setShowControls] = useState(false);
+    const [debugSettingsRequest,setDebugSettingsRequest] = useState<{seq:number;category:'time'|'weather'}>();
+    openDebug=category=>{setShowControls(false);setMode('settings');setDebugSettingsRequest(previous=>({seq:(previous?.seq??0)+1,category}))};
+    const [controlPage,setControlPage] = useState<DemoControlPage>('roads');
+    resetMode=()=>{setMode('menu');setShowControls(false)};
     const pet = useRef(createPet('pikachu', 'Demo')).current;
     const analog = useRef({x:0,y:0});
     const update = (patch: AppSettingsPatch) => {
-      setSave(s => ({...s,...patch,prefs:{...s.prefs,...patch.prefs}}));
+      setSave(s => mergeGameSettings(s,patch));
+      persistDemoSettings(patch);
       onEnvironment(patch);
     };
+    syncAudio=enabled=>update({bgmEnabled:enabled,muted:enabled?false:save.muted,bgmVolume:enabled&&save.bgmVolume<=0?48:save.bgmVolume});
+    updatePrefs=prefs=>update({prefs});
+    useEffect(()=>{onEnvironment({prefs:save.prefs,bgmEnabled:save.bgmEnabled,bgmVolume:save.bgmVolume,muted:save.muted})},[]);
+    useEffect(()=>{lastSettings.current=settingsSignature(save)},[save]);
+    useEffect(()=>{
+      if(showControls) showDemoControlPage(controlsPanel, controlPage);
+    },[showControls,controlPage]);
+    useEffect(()=>{
+      const onStorage=(event:StorageEvent)=>{
+        if(event.key!==SAVE_STORAGE_KEY||!event.newValue)return;
+        const loaded=loadSave(),next={...loaded,prefs:{...DEFAULT_GAME_PREFS,...loaded.prefs}};
+        const signature=settingsSignature(next);if(signature===lastSettings.current)return;
+        lastSettings.current=signature;setSave(next);
+        onEnvironment({prefs:next.prefs,muted:next.muted,sfxVolume:next.sfxVolume,bgmEnabled:next.bgmEnabled,bgmVolume:next.bgmVolume});
+      };
+      window.addEventListener('storage',onStorage);
+      return ()=>window.removeEventListener('storage',onStorage);
+    },[]);
     const noop = () => {};
+    const openControls=(page:DemoControlPage)=>{setControlPage(page);setShowControls(true)};
+    const pageTitles:Record<DemoControlPage,string>={roads:'道路配置',vehicles:'车辆对比',facilities:'道路设施',buildings:'建筑配置'};
     const inert = Object.fromEntries(['onHomeIconClick','onDpad','onButtonA','onSelectButton','onStartButton','onPatPet','onCleanPoop','onHealPet','onHealParty','onReleaseBallToRoom','onStartBattle','onFinishBattle','onFinishSurvivors','onSpendCoinsInRun','onCaptureBoss','onSelectFood','onBuyFood','onStartGame','onFinishGame','onBuyAccessory','onEquipAccessory','onBuyPokeball','onAssignPetRoom','onPullGacha','onPullGachaTen','onReleasePet','onSwitchPet','onResetSave'].map(name=>[name,noop]));
     return <div className="demo-console-backdrop" onClick={e => {if(e.target===e.currentTarget)close()}}>
-      <button className="demo-scene-settings" onClick={() => {close();onSceneSettings()}}>场景与道路配置</button>
       <HandheldConsole {...inert as React.ComponentProps<typeof HandheldConsole>}
-        save={save} pet={pet} mode="settings" battleIsTrainer={false} actionAnim="idle" patSeq={0}
+        demoDebug debugSettingsRequest={debugSettingsRequest}
+        save={save} pet={pet} mode={mode} battleIsTrainer={false} actionAnim="idle" patSeq={0}
         activeFood={null} speech={null} effects={[]} bezelIndex={0} menuCursor={0}
-        controlSignal={{seq:0,dir:null}} analogVecRef={analog} openedEntryMode="settings"
+        controlSignal={{seq:0,dir:null}} analogVecRef={analog} openedEntryMode="menu"
         onUpdateSettings={update} onCloseHandheldTo3D={close} onExitMode={close}
-        onNavigateMode={close} onButtonB={close} />
+        onNavigateMode={next=>{if(next==='menu'||next==='settings')setMode(next)}} onButtonB={()=>mode!=='menu'?setMode('menu'):showControls?setShowControls(false):close()}
+        renderMenu={navigate=>showControls
+          ? <div className="lcd-submenu"><div className="lcd-submenu-head"><span>{pageTitles[controlPage]}</span><button type="button" className="lcd-mini-close" onClick={()=>setShowControls(false)}>返回菜单</button></div><div className="demo-control-slot"><slot name="demo-controls" /></div></div>
+          : <HandheldMainMenu
+              header={<><span className="inline-icon-row"><PixelItemImg src="/sprites/items/poke-radar.png" size={15}/><span>Demo 世界菜单</span></span><button type="button" className="lcd-mini-close" onClick={close}>返回</button></>}
+              footer={<div className="lcd-menu-run-actions"><button type="button" className="lcd-run-exit-btn" onClick={()=>{window.location.href=new URL('../../',window.location.href).href}}><PixelIcon name="arrow_left" size={11}/><span>返回游戏</span></button><button type="button" className="lcd-run-resume-btn" onClick={close}><PixelIcon name="play" size={11}/><span>继续体验</span></button></div>}
+            >
+              <div className="menu-row is-3">
+                <button type="button" className="lcd-menu-tile" onClick={()=>openControls('roads')}><PixelItemImg src="/sprites/items/exp-share.png" size={28}/><strong>道路配置</strong><small>车道 / 路口 / 标线</small></button>
+                <button type="button" className="lcd-menu-tile" onClick={()=>openControls('vehicles')}><PixelItemImg src="/sprites/items/quick-claw.png" size={28}/><strong>车辆对比</strong><small>车辆 / 尺寸 / 车门</small></button>
+                <button type="button" className="lcd-menu-tile" onClick={()=>openControls('facilities')}><PixelItemImg src="/sprites/items/vs-seeker.png" size={28}/><strong>道路设施</strong><small>站台 / 路灯 / 绿化</small></button>
+              </div>
+              <div className="menu-row is-2">
+                <button type="button" className="lcd-menu-tile" onClick={()=>openControls('buildings')}><PixelItemImg src="/sprites/items/soothe-bell.png" size={28}/><strong>建筑配置</strong><small>招牌 / 庭院 / 比例</small></button>
+                <button type="button" className="lcd-menu-tile" onClick={()=>navigate('settings')}><PixelItemImg src="/sprites/items/exp-share.png" size={28}/><strong>系统设置</strong><small>音频 / 画面 / 世界</small></button>
+              </div>
+            </HandheldMainMenu>} />
     </div>;
   }
   root.render(<Console />);
-  return { open: () => {setDevModeEnabled(true);host.style.display='block';document.body.classList.add('demo-handheld-open')}, close };
+  return { open: () => {resetMode();host.style.display='block';document.body.classList.add('demo-handheld-open')}, openDebug:(category:'time'|'weather')=>{openDebug(category);host.style.display='block';document.body.classList.add('demo-handheld-open')}, close, syncAudio:(enabled:boolean)=>syncAudio(enabled), updatePrefs:(prefs:NonNullable<AppSettingsPatch['prefs']>)=>updatePrefs(prefs) };
 }

@@ -6,7 +6,8 @@
   font-display: swap;
 }
 
-:root {
+:root,
+:host {
   --ink: #22202b;
   --ink-soft: #595469;
   --paper: #ece7dc;

@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="960" viewBox="0 0 1440 960"><style>
+text{font-family:PingFang SC,Microsoft YaHei,sans-serif;fill:#263544}.title{font-size:29px;font-weight:bold}.sub{font-size:16px;fill:#546879}.heading{font-size:23px;font-weight:bold}.label{font-size:15px}.small{font-size:12px}.room{fill:#f8f4e9}.wet{fill:#deedf2}.balcony{fill:#e4eee5;stroke:#789887;stroke-width:3}.circulation{fill:#fff1c9}.furn{fill:#d9e7d8;stroke:#739984;stroke-width:2}.stairs{fill:#d5c0a3;stroke:#8d6c54;stroke-width:2}.wall{stroke:#384d58;stroke-width:5;fill:none}.door{stroke:#b8733d;stroke-width:3;fill:none}.glass{stroke:#6fa8b6;stroke-width:3;fill:none}.dash{stroke:#8d6c54;stroke-width:2;stroke-dasharray:5 4;fill:none}.outline{fill:none;stroke:#263f4a;stroke-width:6}.note{fill:#5b6e77;font-size:14px}</style>
+<rect width="1440" height="960" fill="#eff3f0"/><text x="40" y="50" class="title">别墅现状户型图 · 供调整讨论</text><text x="40" y="80" class="sub">当前街区别墅：两层 · 上方为后侧、下方临街 · 按现有模型坐标绘制，非改造完成图</text>
+<g transform="translate(35 115)"><rect width="665" height="625" rx="12" fill="#fff" stroke="#d3e0dc"/><text x="22" y="36" class="heading">别墅 · 一层</text>
+<rect x="124.08" y="75.00" width="416.84" height="389.05" class="room"/>
+<rect x="131.77" y="195.62" width="81.00" height="133.03" class="stairs"/>
+<rect x="131.77" y="154.23" width="81.00" height="41.39" class="stairs"/>
+<path d="M170.95 328.65 L170.95 195.62" class="dash"/>
+<text x="151.3" y="269.5" text-anchor="middle" class="small">上 ↑</text>
+<text x="193.3" y="269.5" text-anchor="middle" class="small">↓ 上</text>
+<text x="172.3" y="177.1" text-anchor="middle" class="small">转折平台</text>
+<rect x="438.79" y="78.89" width="97.96" height="116.71" class="wet"/>
+<path d="M438.79 78.89 L438.79 195.61" class="wall"/>
+<path d="M438.79 195.61 L469.30 195.61" class="wall"/>
+<path d="M506.25 195.61 L536.75 195.61" class="wall"/>
+<path d="M469.30 195.61 L506.25 195.61" class="door"/>
+<path d="M438.79 123.23 L474.27 123.23" class="door"/>
+<path d="M474.27 123.23 L536.75 123.23" class="glass"/>
+<text x="487.8" y="139.4" text-anchor="middle" class="small">卫生间</text>
+<rect x="448.40" y="86.28" width="26.61" height="26.61" class="furn"/>
+<text x="461.7" y="103.6" text-anchor="middle" class="small">淋浴</text>
+<rect x="515.38" y="137.96" width="15.52" height="14.78" class="furn"/>
+<text x="523.1" y="149.3" text-anchor="middle" class="small">厕</text>
+<rect x="515.38" y="169.00" width="15.52" height="14.78" class="furn"/>
+<text x="523.1" y="180.4" text-anchor="middle" class="small">盆</text>
+<rect x="414.70" y="91.45" width="23.06" height="36.95" class="furn"/>
+<text x="426.2" y="113.9" text-anchor="middle" class="small">灶台</text>
+<rect x="419.13" y="140.23" width="14.19" height="25.13" class="furn"/>
+<text x="426.2" y="156.8" text-anchor="middle" class="small">水槽</text>
+<rect x="418.40" y="204.03" width="15.67" height="18.62" class="furn"/>
+<text x="426.2" y="217.3" text-anchor="middle" class="small">冰箱</text>
+<rect x="194.29" y="81.65" width="67.99" height="26.61" class="furn"/>
+<text x="228.3" y="99.0" text-anchor="middle" class="small">沙发</text>
+<rect x="232.72" y="123.78" width="44.34" height="29.56" class="furn"/>
+<text x="254.9" y="142.6" text-anchor="middle" class="small">茶几</text>
+<rect x="401.50" y="288.00" width="62.08" height="34.00" class="furn"/>
+<text x="432.5" y="309.0" text-anchor="middle" class="small">餐桌</text>
+<path d="M362.06 131.17 L362.06 334.56" class="wall"/>
+<path d="M362.06 239.96 L441.88 239.96" class="wall"/>
+<path d="M489.18 239.96 L536.75 239.96" class="wall"/>
+<path d="M441.88 239.96 L489.18 239.96" class="door"/>
+<path d="M276.33 396.65 L276.33 460.16" class="wall"/>
+<path d="M388.67 396.65 L388.67 460.16" class="wall"/>
+<path d="M276.33 396.65 L304.42 396.65" class="wall"/>
+<path d="M360.58 396.65 L388.67 396.65" class="wall"/>
+<rect x="367.98" y="420.56" width="17.74" height="32.52" class="furn"/>
+<text x="376.8" y="440.8" text-anchor="middle" class="small">柜</text>
+<text x="332.5" y="432.1" text-anchor="middle" class="small">玄关</text>
+<text x="270.0" y="200.1" text-anchor="middle" class="small">客厅</text>
+<text x="470.0" y="350.8" text-anchor="middle" class="small">餐厅</text>
+<text x="391.6" y="170.5" text-anchor="middle" class="small">厨房</text>
+<text x="246.8" y="275.4" text-anchor="middle" class="small">梯下柜</text>
+<rect x="124.08" y="75.00" width="416.84" height="389.05" class="outline"/>
+<path d="M301.46 464.05 L363.54 464.05" class="door"/>
+<path d="M301.46 75.00 L363.54 75.00" class="door"/>
+<text x="332.5" y="489.0" text-anchor="middle" class="small">前门</text>
+<text x="332.5" y="65.0" text-anchor="middle" class="small">后门</text>
+<path d="M189.86 464.05 L235.68 464.05" class="glass"/>
+<path d="M429.32 464.05 L475.14 464.05" class="glass"/>
+<path d="M124.08 166.43 L124.08 224.78" class="glass"/>
+<path d="M124.08 314.27 L124.08 372.62" class="glass"/>
+<path d="M540.92 166.43 L540.92 224.78" class="glass"/>
+<path d="M540.92 314.27 L540.92 372.62" class="glass"/>
+</g>
+<g transform="translate(740 115)"><rect width="665" height="625" rx="12" fill="#fff" stroke="#d3e0dc"/><text x="22" y="36" class="heading">别墅 · 二层</text>
+<rect x="124.08" y="75.00" width="416.84" height="389.05" class="room"/>
+<rect x="131.77" y="195.62" width="81.00" height="133.03" class="stairs"/>
+<rect x="131.77" y="154.23" width="81.00" height="41.39" class="stairs"/>
+<path d="M170.95 328.65 L170.95 195.62" class="dash"/>
+<text x="151.3" y="269.5" text-anchor="middle" class="small">上 ↑</text>
+<text x="193.3" y="269.5" text-anchor="middle" class="small">↓ 上</text>
+<text x="172.3" y="177.1" text-anchor="middle" class="small">转折平台</text>
+<rect x="262.91" y="78.89" width="273.84" height="208.37" class="room"/>
+<rect x="262.91" y="287.26" width="173.80" height="172.90" class="circulation"/>
+<rect x="436.71" y="287.26" width="100.04" height="172.90" class="room"/>
+<path d="M262.91 78.89 L262.91 303.52" class="wall"/>
+<path d="M262.91 353.78 L262.91 460.16" class="wall"/>
+<path d="M262.91 303.52 L262.91 353.78" class="door"/>
+<path d="M262.91 287.26 L375.44 287.26" class="wall"/>
+<path d="M424.22 287.26 L536.75 287.26" class="wall"/>
+<path d="M375.44 287.26 L424.22 287.26" class="door"/>
+<path d="M436.71 287.26 L436.71 373.33" class="wall"/>
+<path d="M436.71 414.71 L436.71 460.16" class="wall"/>
+<path d="M436.71 373.33 L436.71 414.71" class="door"/>
+<rect x="262.91" y="81.11" width="82.78" height="91.65" class="wet"/>
+<path d="M262.91 172.75 L345.69 172.75" class="wall"/>
+<path d="M345.69 81.11 L345.69 108.45" class="wall"/>
+<path d="M345.69 145.41 L345.69 172.75" class="wall"/>
+<path d="M345.69 108.45 L345.69 145.41" class="door"/>
+<path d="M262.91 118.06 L298.38 118.06" class="door"/>
+<path d="M298.38 118.06 L345.69 118.06" class="glass"/>
+<text x="304.3" y="126.9" text-anchor="middle" class="small">卫生间</text>
+<rect x="384.44" y="82.39" width="56.17" height="65.04" class="furn"/>
+<text x="412.5" y="118.9" text-anchor="middle" class="small">主卧床</text>
+<rect x="458.65" y="296.13" width="56.17" height="65.04" class="furn"/>
+<text x="486.7" y="332.7" text-anchor="middle" class="small">次卧床</text>
+<rect x="349.71" y="389.98" width="42.87" height="23.65" class="furn"/>
+<text x="371.1" y="405.8" text-anchor="middle" class="small">书桌</text>
+<rect x="265.27" y="383.52" width="17.74" height="44.34" class="furn"/>
+<text x="274.1" y="409.7" text-anchor="middle" class="small">书柜</text>
+<rect x="467.25" y="82.54" width="47.30" height="12.42" class="furn"/>
+<text x="490.9" y="92.7" text-anchor="middle" class="small">衣柜</text>
+<rect x="520.96" y="397.60" width="12.42" height="47.30" class="furn"/>
+<text x="527.2" y="425.3" text-anchor="middle" class="small">衣柜</text>
+<text x="349.8" y="324.2" text-anchor="middle" class="small">书房 / 走廊</text>
+<text x="486.7" y="424.7" text-anchor="middle" class="small">次卧</text>
+<text x="446.3" y="217.8" text-anchor="middle" class="small">主卧</text>
+<rect x="124.08" y="75.00" width="416.84" height="389.05" class="outline"/>
+<rect x="261.55" y="464.05" width="141.90" height="70.95" class="balcony"/>
+<text x="332.5" y="503.5" text-anchor="middle" class="small">现状：外挑阳台</text>
+<path d="M301.46 464.05 L363.54 464.05" class="door"/>
+<path d="M189.86 464.05 L235.68 464.05" class="glass"/>
+<path d="M463.82 464.05 L509.64 464.05" class="glass"/>
+<path d="M124.08 166.43 L124.08 224.78" class="glass"/>
+<path d="M124.08 314.27 L124.08 372.62" class="glass"/>
+<path d="M540.92 166.43 L540.92 224.78" class="glass"/>
+<path d="M540.92 314.27 L540.92 372.62" class="glass"/>
+<path d="M372.62 75.00 L422.87 75.00" class="glass"/>
+</g>
+<g transform="translate(45 770)"><text x="0" y="15" class="heading">当前问题与图例</text><text x="0" y="50" class="note">① 阳台目前伸出外墙；计划改为内嵌式，需重新确定二层房间与楼梯口的边界。</text><text x="0" y="78" class="note">② 厨房待重新规划：连续台面、上柜、大冰箱和玻璃门；房门可以不居中。</text><text x="0" y="106" class="note">③ 楼梯目前只靠左墙；后续可同时靠后墙，须留出折返平台和上下楼通路。</text><rect x="0" y="126" width="22" height="15" class="wet"/><text x="32" y="139" class="note">卫生间</text><rect x="155" y="126" width="22" height="15" class="stairs"/><text x="187" y="139" class="note">楼梯</text><path d="M285 133 h26" class="door"/><text x="322" y="139" class="note">门洞</text><path d="M400 133 h26" class="glass"/><text x="436" y="139" class="note">窗 / 玻璃隔断</text></g></svg>

@@ -1,0 +1,247 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="2180" viewBox="0 0 1480 2180"><style>
+text{font-family:PingFang SC,Microsoft YaHei,Noto Sans CJK SC,sans-serif;fill:#253342}.title{font-size:31px;font-weight:700}.subtitle{font-size:17px;fill:#566876}.cardtitle{font-size:23px;font-weight:700}.small{font-size:15px}.mini{font-size:13px}.wall{fill:none;stroke:#344955;stroke-width:7}.partition{stroke:#344955;stroke-width:5;fill:none}.door{stroke:#d18a44;stroke-width:4;fill:none}.window{stroke:#64a8c0;stroke-width:5;fill:none}.furn{fill:#dce9e1;stroke:#6c9380;stroke-width:2}.wet{fill:#dcebf2;stroke:#72a3b6;stroke-width:2}.path{fill:#fbf3d7;stroke:#d9bc76;stroke-width:2}.accent{fill:#e8d9c8;stroke:#b08b6d;stroke-width:2}.note{fill:#657789;font-size:13px}
+</style><rect width="1480" height="2180" fill="#f2f5f3"/><text class="title" x="55" y="55">Demo 建筑平面示意</text><text class="subtitle" x="55" y="86">依据当前模型的墙体与家具位置整理 · 上方为建筑后侧，下方为入口 · 非施工图</text>
+<g transform="translate(45,115)"><rect width="670" height="370" rx="13" fill="#fff" stroke="#d8e2de"/><text class="cardtitle" x="22" y="35">日式外廊公寓 · 各层</text><text class="note" x="22" y="57">两层均为三户，外侧楼梯与外廊相接</text>
+<rect class="wall" x="110" y="100" width="450" height="155"/>
+<path class="partition" d="M260 100 L260 255"/>
+<path class="partition" d="M410 100 L410 255"/>
+<text class="small" x="185" y="166" text-anchor="middle">01 室</text>
+<rect x="110" y="177.5" width="62" height="46.5" fill="#dcebf2"/>
+<path class="partition" d="M110 177.5 L172 177.5"/>
+<path class="partition" d="M172 177.5 L172 224"/>
+<path class="partition" d="M110 224 L135 224"/>
+<text class="mini" x="141" y="205" text-anchor="middle">浴室</text>
+<rect class="furn" x="234" y="155" width="14" height="60"/>
+<path class="door" d="M205.5 255 L237.5 255"/>
+<text class="small" x="335" y="166" text-anchor="middle">02 室</text>
+<rect x="260" y="177.5" width="62" height="46.5" fill="#dcebf2"/>
+<path class="partition" d="M260 177.5 L322 177.5"/>
+<path class="partition" d="M322 177.5 L322 224"/>
+<path class="partition" d="M260 224 L285 224"/>
+<text class="mini" x="291" y="205" text-anchor="middle">浴室</text>
+<rect class="furn" x="384" y="155" width="14" height="60"/>
+<path class="door" d="M355.5 255 L387.5 255"/>
+<text class="small" x="485" y="166" text-anchor="middle">03 室</text>
+<rect x="410" y="177.5" width="62" height="46.5" fill="#dcebf2"/>
+<path class="partition" d="M410 177.5 L472 177.5"/>
+<path class="partition" d="M472 177.5 L472 224"/>
+<path class="partition" d="M410 224 L435 224"/>
+<text class="mini" x="441" y="205" text-anchor="middle">浴室</text>
+<rect class="furn" x="534" y="155" width="14" height="60"/>
+<path class="door" d="M505.5 255 L537.5 255"/>
+<rect class="wall" x="110" y="100" width="450" height="155"/>
+<path class="partition" d="M260 100 L260 255"/>
+<path class="partition" d="M410 100 L410 255"/>
+<path class="door" d="M205.5 255 L237.5 255"/>
+<path class="window" d="M164 100 L206 100"/>
+<path class="door" d="M355.5 255 L387.5 255"/>
+<path class="window" d="M314 100 L356 100"/>
+<path class="door" d="M505.5 255 L537.5 255"/>
+<path class="window" d="M464 100 L506 100"/>
+<rect class="path" x="110" y="255" width="450" height="43"/>
+<text class="mini" x="335.0" y="281.5" text-anchor="middle">露天外廊</text>
+<rect class="accent" x="50" y="155" width="60" height="143"/>
+<text class="mini" x="80.0" y="231.5" text-anchor="middle">楼梯</text>
+<path class="partition" d="M560 255 L560 298"/>
+<path class="door" d="M205.5 255 L237.5 255"/>
+<path class="window" d="M143 255 L177 255"/>
+<path class="door" d="M355.5 255 L387.5 255"/>
+<path class="window" d="M293 255 L327 255"/>
+<path class="door" d="M505.5 255 L537.5 255"/>
+<path class="window" d="M443 255 L477 255"/>
+<text class="note" x="52" y="330" text-anchor="start">三户共用外廊；尽头栏杆，靠外侧可晾晒衣物</text>
+</g>
+<g transform="translate(765,115)"><rect width="670" height="370" rx="13" fill="#fff" stroke="#d8e2de"/><text class="cardtitle" x="22" y="35">公寓单户 · 一、二层</text><text class="note" x="22" y="57">按生成器中的相对位置绘制；每户布局相同</text>
+<rect class="wall" x="105" y="90" width="405" height="230"/>
+<rect x="105" y="205" width="167" height="69" fill="#dcebf2"/>
+<path class="partition" d="M272 205 L272 274"/>
+<path class="partition" d="M105 205 L272 205"/>
+<path class="partition" d="M105 274 L172 274"/>
+<text class="small" x="185" y="245" text-anchor="middle">浴室</text>
+<rect class="wall" x="105" y="90" width="405" height="230"/>
+<rect class="furn" x="111" y="116" width="116" height="45"/>
+<text class="mini" x="169.0" y="143.5" text-anchor="middle">床</text>
+<rect class="furn" x="112" y="98" width="30" height="14"/>
+<rect class="furn" x="290" y="98" width="78" height="20"/>
+<text class="mini" x="329.0" y="113.0" text-anchor="middle">书桌</text>
+<rect class="furn" x="450" y="98" width="50" height="17"/>
+<text class="mini" x="475.0" y="111.5" text-anchor="middle">书架</text>
+<rect class="wet" x="450" y="165" width="34" height="15"/>
+<rect class="wet" x="440" y="190" width="45" height="14"/>
+<rect class="furn" x="425" y="216" width="80" height="15"/>
+<text class="mini" x="435" y="158" text-anchor="start">厨房</text>
+<rect class="furn" x="434" y="277" width="45" height="30"/>
+<text class="mini" x="456.5" y="297.0" text-anchor="middle">柜</text>
+<rect class="path" x="370" y="280" width="70" height="33"/>
+<text class="mini" x="405.0" y="301.5" text-anchor="middle">玄关</text>
+<path class="door" d="M363 320 L450 320"/>
+<path class="window" d="M250 90 L360 90"/>
+<text class="note" x="405" y="350" text-anchor="middle">入口 / 外廊</text>
+<circle cx="485" cy="118" r="10" fill="#e6ab55"/><text class="mini" x="485" y="123" text-anchor="middle" fill="#263747">空</text>
+<circle cx="469" cy="303" r="10" fill="#e6ab55"/><text class="mini" x="469" y="308" text-anchor="middle" fill="#263747">电</text>
+<text class="note" x="520" y="135" text-anchor="start">空：室内空调</text>
+<text class="note" x="520" y="160" text-anchor="start">电：门外配电箱</text>
+<text class="note" x="520" y="185" text-anchor="start">浴室：洗手盆</text>
+<text class="note" x="520" y="205" text-anchor="start">马桶、淋浴</text>
+</g>
+<g transform="translate(45,525)"><rect width="670" height="370" rx="13" fill="#fff" stroke="#d8e2de"/><text class="cardtitle" x="22" y="35">公寓屋顶与外楼梯</text><text class="note" x="22" y="57">楼梯间与主体贯通；后侧另设竖梯</text>
+<rect class="wall" x="170" y="90" width="390" height="180"/>
+<rect class="path" x="170" y="270" width="390" height="42"/>
+<text class="mini" x="365.0" y="296.0" text-anchor="middle">外廊上方屋面</text>
+<rect class="accent" x="70" y="110" width="100" height="115"/>
+<text class="mini" x="120.0" y="172.5" text-anchor="middle">楼梯间</text>
+<rect class="path" x="118" y="225" width="52" height="45"/>
+<path class="door" d="M170 145 L170 195"/>
+<path class="door" d="M205 90 L244 90"/>
+<text class="mini" x="224" y="75" text-anchor="middle">竖梯 ↓ 地面</text>
+<text class="small" x="365" y="182" text-anchor="middle">主体屋顶</text>
+<text class="mini" x="78" y="252" text-anchor="start">折返楼梯</text>
+<text class="mini" x="78" y="272" text-anchor="start">↓ 通外廊</text>
+<text class="note" x="215" y="345" text-anchor="start">顶层踏步 → 平台 → 屋顶门</text>
+</g>
+<g transform="translate(765,525)"><rect width="670" height="370" rx="13" fill="#fff" stroke="#d8e2de"/><text class="cardtitle" x="22" y="35">便利店 · 一层</text><text class="note" x="22" y="57">可选 ATM、冷柜、收银台；货架保留模型配置高度</text>
+<rect class="wall" x="48" y="85" width="540" height="230"/>
+<rect class="accent" x="55" y="92" width="526" height="50"/>
+<text class="mini" x="318.0" y="122.0" text-anchor="middle">后场 / 储物</text>
+<path class="partition" d="M55 145 L468 145"/>
+<path class="partition" d="M520 145 L580 145"/>
+<path class="door" d="M470 145 L516 145"/>
+<rect class="furn" x="76" y="166" width="45" height="49"/>
+<text class="mini" x="98.5" y="195.5" text-anchor="middle">ATM</text>
+<rect class="furn" x="150" y="185" width="62" height="95"/>
+<text class="mini" x="181.0" y="237.5" text-anchor="middle">货架</text>
+<rect class="furn" x="255" y="185" width="62" height="95"/>
+<text class="mini" x="286.0" y="237.5" text-anchor="middle">货架</text>
+<rect class="wet" x="375" y="183" width="58" height="85"/>
+<text class="mini" x="404.0" y="230.5" text-anchor="middle">冰柜</text>
+<rect class="wet" x="520" y="166" width="45" height="97"/>
+<text class="mini" x="542.5" y="219.5" text-anchor="middle">冷藏</text>
+<rect class="accent" x="95" y="280" width="115" height="27"/>
+<text class="mini" x="152.5" y="298.5" text-anchor="middle">收银</text>
+<path class="door" d="M268 315 L355 315"/>
+<text class="note" x="310" y="345" text-anchor="middle">入口</text>
+</g>
+<g transform="translate(45,935)"><rect width="670" height="370" rx="13" fill="#fff" stroke="#d8e2de"/><text class="cardtitle" x="22" y="35">餐厅 · 一层</text><text class="note" x="22" y="57">后厨与就餐区分开，左侧为楼梯</text>
+<rect class="wall" x="48" y="85" width="540" height="230"/>
+<rect class="accent" x="54" y="92" width="65" height="215"/>
+<text class="mini" x="86.5" y="204.5" text-anchor="middle">楼梯</text>
+<rect class="wet" x="130" y="94" width="450" height="67"/>
+<text class="mini" x="355.0" y="132.5" text-anchor="middle">后厨：炉灶 / 水槽 / 冰箱</text>
+<path class="partition" d="M130 165 L400 165"/>
+<path class="partition" d="M465 165 L581 165"/>
+<path class="door" d="M404 165 L462 165"/>
+<rect class="furn" x="225" y="195" width="70" height="38"/>
+<text class="mini" x="260.0" y="219.0" text-anchor="middle">餐桌</text>
+<rect class="furn" x="225" y="263" width="70" height="38"/>
+<text class="mini" x="260.0" y="287.0" text-anchor="middle">餐桌</text>
+<rect class="furn" x="422" y="195" width="70" height="38"/>
+<text class="mini" x="457.0" y="219.0" text-anchor="middle">餐桌</text>
+<rect class="furn" x="422" y="263" width="70" height="38"/>
+<text class="mini" x="457.0" y="287.0" text-anchor="middle">餐桌</text>
+<rect class="accent" x="130" y="178" width="65" height="32"/>
+<text class="mini" x="162.5" y="199.0" text-anchor="middle">收银</text>
+<path class="door" d="M275 315 L360 315"/>
+<text class="note" x="315" y="345" text-anchor="middle">入口</text>
+</g>
+<g transform="translate(765,935)"><rect width="670" height="370" rx="13" fill="#fff" stroke="#d8e2de"/><text class="cardtitle" x="22" y="35">餐厅 · 二层</text><text class="note" x="22" y="57">楼梯接后方走廊，前侧为两间包厢</text>
+<rect class="wall" x="48" y="85" width="540" height="230"/>
+<rect class="accent" x="54" y="92" width="65" height="215"/>
+<text class="mini" x="86.5" y="204.5" text-anchor="middle">楼梯</text>
+<rect class="path" x="122" y="92" width="459" height="67"/>
+<text class="mini" x="351.5" y="130.5" text-anchor="middle">走廊</text>
+<path class="partition" d="M122 160 L581 160"/>
+<path class="partition" d="M352 160 L352 315"/>
+<rect class="furn" x="185" y="205" width="80" height="55"/>
+<text class="mini" x="225.0" y="237.5" text-anchor="middle">餐桌</text>
+<rect class="furn" x="429" y="205" width="80" height="55"/>
+<text class="mini" x="469.0" y="237.5" text-anchor="middle">餐桌</text>
+<text class="small" x="230" y="292" text-anchor="middle">包厢 1</text>
+<text class="small" x="468" y="292" text-anchor="middle">包厢 2</text>
+<path class="door" d="M200 160 L250 160"/>
+<path class="door" d="M445 160 L495 160"/>
+</g>
+<g transform="translate(45,1345)"><rect width="670" height="370" rx="13" fill="#fff" stroke="#d8e2de"/><text class="cardtitle" x="22" y="35">住宅 · 一层</text><text class="note" x="22" y="57">楼梯、客厅、餐区与后侧厨房</text>
+<rect class="wall" x="48" y="85" width="540" height="230"/>
+<rect class="accent" x="54" y="92" width="65" height="215"/>
+<text class="mini" x="86.5" y="204.5" text-anchor="middle">楼梯</text>
+<rect class="wet" x="365" y="100" width="205" height="58"/>
+<text class="mini" x="467.5" y="134.0" text-anchor="middle">厨房 / 冰箱</text>
+<rect class="furn" x="165" y="100" width="100" height="35"/>
+<text class="mini" x="215.0" y="122.5" text-anchor="middle">沙发</text>
+<rect class="furn" x="175" y="155" width="80" height="32"/>
+<text class="mini" x="215.0" y="176.0" text-anchor="middle">茶几</text>
+<rect class="furn" x="385" y="220" width="100" height="52"/>
+<text class="mini" x="435.0" y="251.0" text-anchor="middle">餐桌</text>
+<path class="door" d="M270 315 L365 315"/>
+<text class="note" x="315" y="345" text-anchor="middle">入口</text>
+</g>
+<g transform="translate(765,1345)"><rect width="670" height="370" rx="13" fill="#fff" stroke="#d8e2de"/><text class="cardtitle" x="22" y="35">住宅 · 二层</text><text class="note" x="22" y="57">卧室、独立卫浴和书房，入口接楼梯</text>
+<rect class="wall" x="48" y="85" width="540" height="230"/>
+<rect class="accent" x="54" y="92" width="65" height="215"/>
+<text class="mini" x="86.5" y="204.5" text-anchor="middle">楼梯</text>
+<path class="partition" d="M156 92 L156 315"/>
+<path class="partition" d="M156 209 L581 209"/>
+<path class="door" d="M156 163 L156 200"/>
+<path class="door" d="M300 209 L350 209"/>
+<rect class="wet" x="158" y="94" width="100" height="64"/>
+<text class="mini" x="208.0" y="131.0" text-anchor="middle">浴室</text>
+<path class="partition" d="M258 94 L258 158"/>
+<path class="partition" d="M158 158 L258 158"/>
+<path class="door" d="M258 112 L258 140"/>
+<rect class="furn" x="285" y="96" width="110" height="63"/>
+<text class="mini" x="340.0" y="132.5" text-anchor="middle">双人床</text>
+<rect class="furn" x="220" y="250" width="95" height="30"/>
+<text class="mini" x="267.5" y="270.0" text-anchor="middle">书桌</text>
+<rect class="furn" x="445" y="250" width="90" height="30"/>
+<text class="mini" x="490.0" y="270.0" text-anchor="middle">书架</text>
+<text class="small" x="470" y="142" text-anchor="start">卧室</text>
+<text class="small" x="455" y="296" text-anchor="start">书房 / 起居</text>
+</g>
+<g transform="translate(45,1755)"><rect width="670" height="370" rx="13" fill="#fff" stroke="#d8e2de"/><text class="cardtitle" x="22" y="35">酒店 · 一层</text><text class="note" x="22" y="57">前台、大堂休息区与二层楼梯</text>
+<rect class="wall" x="48" y="85" width="540" height="230"/>
+<rect class="accent" x="54" y="92" width="65" height="215"/>
+<text class="mini" x="86.5" y="204.5" text-anchor="middle">楼梯</text>
+<rect class="accent" x="255" y="145" width="150" height="40"/>
+<text class="mini" x="330.0" y="170.0" text-anchor="middle">前台</text>
+<rect class="furn" x="435" y="225" width="90" height="35"/>
+<text class="mini" x="480.0" y="247.5" text-anchor="middle">沙发</text>
+<rect class="furn" x="340" y="226" width="65" height="38"/>
+<text class="mini" x="372.5" y="250.0" text-anchor="middle">茶几</text>
+<text class="small" x="280" y="270" text-anchor="start">大堂</text>
+<path class="door" d="M275 315 L360 315"/>
+<text class="note" x="315" y="345" text-anchor="middle">入口</text>
+</g>
+<g transform="translate(765,1755)"><rect width="670" height="370" rx="13" fill="#fff" stroke="#d8e2de"/><text class="cardtitle" x="22" y="35">酒店 · 二层</text><text class="note" x="22" y="57">201、202 客房与 203 套房；套房另设会客区</text>
+<rect class="wall" x="48" y="85" width="540" height="230"/>
+<rect class="accent" x="54" y="92" width="65" height="215"/>
+<text class="mini" x="86.5" y="204.5" text-anchor="middle">楼梯</text>
+<rect class="path" x="122" y="250" width="459" height="57"/>
+<text class="mini" x="351.5" y="283.5" text-anchor="middle">客房走廊</text>
+<path class="partition" d="M275 92 L275 250"/>
+<path class="partition" d="M428 92 L428 250"/>
+<rect class="wet" x="210" y="95" width="60" height="50"/>
+<text class="mini" x="240.0" y="125.0" text-anchor="middle">卫浴</text>
+<rect class="furn" x="135" y="155" width="75" height="37"/>
+<text class="mini" x="172.5" y="178.5" text-anchor="middle">床</text>
+<text class="mini" x="170" y="198" text-anchor="middle">201</text>
+<path class="door" d="M175 250 L225 250"/>
+<path class="window" d="M143 92 L177 92"/>
+<rect class="wet" x="363" y="95" width="60" height="50"/>
+<text class="mini" x="393.0" y="125.0" text-anchor="middle">卫浴</text>
+<rect class="furn" x="288" y="155" width="75" height="37"/>
+<text class="mini" x="325.5" y="178.5" text-anchor="middle">床</text>
+<text class="mini" x="323" y="198" text-anchor="middle">202</text>
+<path class="door" d="M328 250 L378 250"/>
+<path class="window" d="M296 92 L330 92"/>
+<rect class="wet" x="515" y="95" width="60" height="50"/>
+<text class="mini" x="545.0" y="125.0" text-anchor="middle">卫浴</text>
+<rect class="furn" x="440" y="155" width="75" height="37"/>
+<text class="mini" x="477.5" y="178.5" text-anchor="middle">床</text>
+<text class="mini" x="475" y="198" text-anchor="middle">203</text>
+<path class="door" d="M480 250 L530 250"/>
+<path class="window" d="M448 92 L482 92"/>
+<path class="partition" d="M428 205 L581 205"/>
+<path class="door" d="M535 205 L565 205"/>
+<text class="mini" x="505" y="235" text-anchor="middle">会客区</text>
+</g>
+<g transform="translate(55 2150)"><text class="note">说明：图为现有生成器的功能分区和主要家具示意，未逐一绘制装饰与所有门扇；具体家具、功能随配置和尺寸变化。</text></g></svg>

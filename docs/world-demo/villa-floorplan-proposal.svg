@@ -1,0 +1,409 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1430" viewBox="0 0 1920 1430"><style>
+text{font-family:"PingFang SC","Microsoft YaHei",sans-serif;fill:#263747}.title{font-size:38px;font-weight:700}.sub{font-size:18px;fill:#607483}.head{font-size:27px;font-weight:700}.label{font-size:17px;font-weight:600}.small{font-size:13px;fill:#4a5d67}.tiny{font-size:11px;fill:#455c67}.wall{stroke:#283e49;stroke-width:6;fill:none;stroke-linecap:square}.inner{stroke:#334d59;stroke-width:4;fill:none}.window{stroke:#4ca7c2;stroke-width:6;fill:none;stroke-linecap:butt}.door{stroke:#c48756;stroke-width:2;fill:none}.sliding{stroke:#3e95ae;stroke-width:3;fill:none}.railing{stroke:#739b84;stroke-width:5;fill:none}.furn{fill:#dce9df;stroke:#769a81;stroke-width:1.5}.tile{fill:#e3f0f1}.bed{fill:#e9e2d7;stroke:#b99c87;stroke-width:1.5}.chair{fill:#f2e4cd;stroke:#ae8c66;stroke-width:1.5}.rug{fill:#e6e0d7;stroke:#c4ac99;stroke-width:1;stroke-dasharray:4 3}.column{fill:#334d59}.stair{fill:#ebddca;stroke:#9b8069;stroke-width:1.5}.outdoor{fill:#d9e8db}.garage{fill:#e6ebed}.trail{fill:none;stroke:#e1a73a;stroke-width:3;stroke-dasharray:7 5;marker-end:url(#arrow)}.note{font-size:16px;fill:#536a77}.ref{font-size:14px;fill:#687f88}</style>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#dba02c"/></marker></defs><rect width="1920" height="1430" fill="#edf3f0"/>
+<text x="50" y="65" class="title">别墅户型调整方案</text><text x="50" y="100" class="sub">参考三卧双车位案例的生活动线，结合靠墙楼梯、独立厨房与阳台；已接入建筑街区预览</text>
+<g transform="translate(45 130)"><rect width="880" height="890" rx="16" fill="#fff" stroke="#d3e1da"/><text x="28" y="45" class="head">一层 · 会客与生活</text>
+<rect x="65.0" y="190.0" width="528.0" height="396.0" fill="#faf8ef"/>
+<rect x="593.0" y="190.0" width="198.0" height="125.4" fill="#e8f0e5"/>
+<rect x="593.0" y="315.4" width="198.0" height="85.8" fill="#eef1e8"/>
+<rect x="593.0" y="401.2" width="198.0" height="184.8" fill="#e6ebed"/>
+<rect x="65.0" y="401.2" width="132.0" height="82.5" fill="#faf8ef"/>
+<rect x="66.0" y="402.2" width="43.6" height="80.5" fill="#e3f0f1"/>
+<ellipse cx="304.2" cy="277.4" rx="44.6" ry="26.4" class="rug"/>
+<path d="M65.0 190.0 L230.0 190.0" class="wall"/>
+<path d="M305.9 190.0 L408.2 190.0" class="wall"/>
+<path d="M510.5 190.0 L593.0 190.0" class="wall"/>
+<path d="M65.0 190.0 L65.0 417.7" class="wall"/>
+<path d="M65.0 450.7 L65.0 586.0" class="wall"/>
+<path d="M593.0 190.0 L593.0 223.0" class="wall"/>
+<path d="M593.0 275.8 L593.0 361.6" class="wall"/>
+<path d="M593.0 397.9 L593.0 586.0" class="wall"/>
+<path d="M65.0 586.0 L202.0 586.0" class="wall"/>
+<path d="M261.4 586.0 L479.2 586.0" class="wall"/>
+<path d="M588.0 586.0 L593.0 586.0" class="wall"/>
+<path d="M230.0 190.0 L305.9 190.0" class="window"/>
+<path d="M408.2 190.0 L510.5 190.0" class="window"/>
+<path d="M65.0 417.7 L65.0 450.7" class="window"/>
+<path d="M593.0 223.0 L593.0 275.8" class="window"/>
+<path d="M479.2 586.0 L588.0 586.0" class="window"/>
+<path d="M202.0 586.0 L202.0 526.6" class="door"/>
+<path d="M261.4 586.0 A59.4 59.4 0 0 0 202.0 526.6" class="door"/>
+<rect x="69.0" y="194.0" width="122.8" height="156.8" class="stair"/>
+<path d="M71.6 234.6 L126.7 234.6" class="door"/>
+<path d="M131.0 234.6 L188.8 234.6" class="door"/>
+<path d="M71.6 248.7 L126.7 248.7" class="door"/>
+<path d="M131.0 248.7 L188.8 248.7" class="door"/>
+<path d="M71.6 262.9 L126.7 262.9" class="door"/>
+<path d="M131.0 262.9 L188.8 262.9" class="door"/>
+<path d="M71.6 277.1 L126.7 277.1" class="door"/>
+<path d="M131.0 277.1 L188.8 277.1" class="door"/>
+<path d="M71.6 291.3 L126.7 291.3" class="door"/>
+<path d="M131.0 291.3 L188.8 291.3" class="door"/>
+<path d="M71.6 305.5 L126.7 305.5" class="door"/>
+<path d="M131.0 305.5 L188.8 305.5" class="door"/>
+<path d="M71.6 319.7 L126.7 319.7" class="door"/>
+<path d="M131.0 319.7 L188.8 319.7" class="door"/>
+<path d="M71.6 333.9 L126.7 333.9" class="door"/>
+<path d="M131.0 333.9 L188.8 333.9" class="door"/>
+<path d="M129.0 232.9 L129.0 350.0" class="inner"/>
+<text x="131.0" y="219.0" text-anchor="middle" class="tiny">中间平台</text>
+<text x="96.3" y="289.0" text-anchor="middle" class="label">↓</text>
+<text x="159.1" y="289.0" text-anchor="middle" class="label">↑</text>
+<text x="131.0" y="230.3" text-anchor="middle" class="tiny">平台下设柜</text>
+<path d="M197.0 190.0 L197.0 350.7" class="inner"/>
+<path d="M65.0 401.2 L197.0 401.2" class="inner"/>
+<path d="M197.0 401.2 L197.0 421.0" class="inner"/>
+<path d="M197.0 454.0 L197.0 529.9" class="inner"/>
+<path d="M197.0 562.9 L197.0 586.0" class="inner"/>
+<path d="M65.0 483.7 L197.0 483.7" class="inner"/>
+<path d="M197.0 421.0 L164.0 421.0" class="door"/>
+<path d="M197.0 454.0 A33.0 33.0 0 0 1 164.0 421.0" class="door"/>
+<path d="M197.0 529.9 L164.0 529.9" class="door"/>
+<path d="M197.0 562.9 A33.0 33.0 0 0 1 164.0 529.9" class="door"/>
+<text x="131.0" y="381.4" text-anchor="middle" class="tiny">起步平台</text>
+<path d="M107.6 401.2 L107.6 443.8" class="sliding"/>
+<path d="M111.5 441.1 L111.5 483.7" class="sliding"/>
+<text x="87.4" y="444.1" text-anchor="middle" class="tiny">淋浴</text>
+<path d="M474.2 401.2 L474.2 586.0" class="inner"/>
+<path d="M474.2 401.2 L476.2 401.2" class="inner"/>
+<path d="M567.3 401.2 L593.0 401.2" class="inner"/>
+<path d="M476.2 399.2 L523.0 399.2" class="sliding"/>
+<path d="M520.4 403.2 L567.3 403.2" class="sliding"/>
+<path d="M593.0 361.6 L629.3 361.6" class="door"/>
+<path d="M593.0 397.9 A36.3 36.3 0 0 0 629.3 361.6" class="door"/>
+<rect x="595.6" y="192.6" width="9.2" height="9.2" class="column"/>
+<rect x="778.5" y="192.6" width="9.2" height="9.2" class="column"/>
+<rect x="778.5" y="304.8" width="9.2" height="9.2" class="column"/>
+<rect x="593.7" y="249.4" width="18.2" height="24.8" class="furn"/>
+<text x="627.6" y="264.2" text-anchor="middle" class="tiny">长椅 →</text>
+<text x="708.5" y="270.9" text-anchor="middle" class="small">有顶庭院</text>
+<path d="M593.0 315.4 L639.2 315.4" class="wall"/>
+<path d="M682.1 315.4 L698.6 315.4" class="wall"/>
+<path d="M751.4 315.4 L791.0 315.4" class="wall"/>
+<path d="M639.2 315.4 L639.2 358.3" class="door"/>
+<path d="M682.1 315.4 A42.9 42.9 0 0 1 639.2 358.3" class="door"/>
+<path d="M698.6 315.4 L751.4 315.4" class="window"/>
+<path d="M791.0 315.4 L791.0 586.0" class="wall"/>
+<path d="M593.0 401.2 L675.5 401.2" class="wall"/>
+<path d="M711.8 401.2 L791.0 401.2" class="wall"/>
+<path d="M675.5 401.2 L675.5 364.9" class="door"/>
+<path d="M711.8 401.2 A36.3 36.3 0 0 0 675.5 364.9" class="door"/>
+<path d="M593.0 586.0 L619.4 586.0" class="wall"/>
+<path d="M764.6 586.0 L791.0 586.0" class="wall"/>
+<path d="M619.4 586.0 L764.6 586.0" class="sliding"/>
+<path d="M291.0 401.2 L291.0 586.0" class="inner"/>
+<rect x="266.3" y="401.2" width="24.8" height="82.5" class="furn"/>
+<text x="278.7" y="470.5" text-anchor="middle" class="tiny">水吧</text>
+<rect x="270.3" y="405.2" width="11.5" height="11.5" class="chair"/>
+<text x="305.9" y="427.6" text-anchor="middle" class="tiny">咖啡机</text>
+<rect x="270.3" y="422.7" width="11.5" height="11.5" class="chair"/>
+<rect x="266.3" y="483.7" width="24.8" height="102.3" class="furn"/>
+<text x="278.7" y="541.5" text-anchor="middle" class="tiny">组合</text>
+<text x="278.7" y="556.3" text-anchor="middle" class="tiny">柜</text>
+<rect x="329.0" y="559.6" width="99.0" height="26.4" class="furn"/>
+<text x="378.5" y="574.8" text-anchor="middle" class="tiny">电视柜</text>
+<rect x="332.3" y="583.0" width="92.4" height="2.0" class="column"/>
+<text x="378.5" y="555.6" text-anchor="middle" class="tiny">电视</text>
+<rect x="319.1" y="401.2" width="118.8" height="21.4" class="furn"/>
+<text x="378.5" y="416.1" text-anchor="middle" class="tiny">沙发 ↓</text>
+<rect x="319.1" y="422.7" width="21.4" height="52.8" class="furn"/>
+<text x="329.8" y="452.4" text-anchor="middle" class="tiny">沙发</text>
+<rect x="416.4" y="422.7" width="21.4" height="52.8" class="furn"/>
+<text x="427.2" y="452.4" text-anchor="middle" class="tiny">沙发</text>
+<rect x="355.4" y="432.6" width="46.2" height="19.8" class="furn"/>
+<text x="378.5" y="446.1" text-anchor="middle" class="tiny">茶几</text>
+<rect x="198.3" y="191.7" width="162.0" height="23.1" class="furn"/>
+<rect x="202.3" y="194.3" width="34.6" height="5.9" class="chair"/>
+<rect x="321.1" y="194.3" width="34.6" height="5.9" class="chair"/>
+<text x="279.5" y="209.1" text-anchor="middle" class="tiny">卡座 / 收纳</text>
+<rect x="198.7" y="229.6" width="39.6" height="41.2" class="chair"/>
+<text x="222.7" y="252.7" text-anchor="middle" class="tiny">阅读椅 →</text>
+<rect x="248.2" y="239.5" width="23.1" height="19.8" class="furn"/>
+<text x="259.7" y="254.3" text-anchor="middle" class="tiny">边几</text>
+<rect x="202.3" y="276.5" width="12.5" height="12.5" class="chair"/>
+<text x="208.5" y="285.7" text-anchor="middle" class="tiny">灯</text>
+<circle cx="342.2" cy="231.2" r="7.6" fill="#86ad84" stroke="#608c68"/>
+<text x="342.2" y="251.1" text-anchor="middle" class="tiny">绿植</text>
+<text x="307.5" y="284.1" text-anchor="middle" class="small">阅读区</text>
+<rect x="413.2" y="256.0" width="148.5" height="47.9" class="furn"/>
+<text x="487.4" y="284.1" text-anchor="middle" class="tiny">餐桌</text>
+<rect x="424.7" y="232.9" width="16.5" height="16.5" class="chair"/>
+<text x="432.9" y="244.1" text-anchor="middle" class="tiny">椅</text>
+<rect x="475.8" y="232.9" width="16.5" height="16.5" class="chair"/>
+<text x="484.1" y="244.1" text-anchor="middle" class="tiny">椅</text>
+<rect x="527.0" y="232.9" width="16.5" height="16.5" class="chair"/>
+<text x="535.2" y="244.1" text-anchor="middle" class="tiny">椅</text>
+<rect x="424.7" y="310.4" width="16.5" height="16.5" class="chair"/>
+<text x="432.9" y="321.7" text-anchor="middle" class="tiny">椅</text>
+<rect x="475.8" y="310.4" width="16.5" height="16.5" class="chair"/>
+<text x="484.1" y="321.7" text-anchor="middle" class="tiny">椅</text>
+<rect x="527.0" y="310.4" width="16.5" height="16.5" class="chair"/>
+<text x="535.2" y="321.7" text-anchor="middle" class="tiny">椅</text>
+<rect x="390.1" y="270.9" width="16.5" height="16.5" class="chair"/>
+<text x="398.3" y="282.1" text-anchor="middle" class="tiny">椅</text>
+<rect x="566.6" y="270.9" width="16.5" height="16.5" class="chair"/>
+<text x="574.8" y="282.1" text-anchor="middle" class="tiny">椅</text>
+<rect x="569.9" y="402.9" width="21.4" height="181.5" class="furn"/>
+<rect x="474.2" y="562.9" width="95.7" height="23.1" class="furn"/>
+<rect x="571.9" y="468.8" width="17.2" height="39.6" class="tile"/>
+<text x="558.3" y="503.5" text-anchor="middle" class="tiny">灶</text>
+<rect x="510.5" y="564.5" width="41.2" height="16.5" class="tile"/>
+<text x="531.1" y="577.8" text-anchor="middle" class="tiny">水槽</text>
+<rect x="474.2" y="403.2" width="42.9" height="103.6" class="furn"/>
+<text x="495.7" y="460.6" text-anchor="middle" class="tiny">柜</text>
+<rect x="474.2" y="506.8" width="42.9" height="56.1" class="furn"/>
+<text x="495.7" y="528.2" text-anchor="middle" class="tiny">双开</text>
+<text x="495.7" y="541.5" text-anchor="middle" class="tiny">冰箱</text>
+<rect x="117.8" y="458.9" width="24.8" height="23.1" class="furn"/>
+<text x="130.2" y="474.5" text-anchor="middle" class="tiny">厕</text>
+<rect x="150.8" y="458.9" width="29.7" height="23.1" class="furn"/>
+<text x="165.6" y="474.5" text-anchor="middle" class="tiny">盆</text>
+<rect x="66.0" y="483.7" width="23.8" height="102.3" class="furn"/>
+<rect x="89.8" y="483.7" width="107.2" height="19.8" class="furn"/>
+<rect x="89.8" y="562.9" width="107.2" height="23.1" class="furn"/>
+<text x="139.2" y="531.5" text-anchor="middle" class="tiny">储物</text>
+<rect x="766.2" y="317.1" width="23.1" height="33.0" class="furn"/>
+<text x="777.8" y="331.2" text-anchor="middle" class="tiny">洗衣</text>
+<text x="777.8" y="344.1" text-anchor="middle" class="tiny">烘干</text>
+<rect x="766.2" y="351.7" width="23.1" height="47.9" class="furn"/>
+<text x="777.8" y="379.8" text-anchor="middle" class="tiny">清洁柜</text>
+<rect x="604.6" y="473.8" width="59.4" height="99.0" class="furn"/>
+<rect x="723.4" y="473.8" width="59.4" height="99.0" class="furn"/>
+<text x="634.2" y="526.6" text-anchor="middle" class="tiny">车位</text>
+<text x="753.1" y="526.6" text-anchor="middle" class="tiny">车位</text>
+<text x="358.7" y="373.1" text-anchor="middle" class="label">客厅</text>
+<text x="563.3" y="348.4" text-anchor="middle" class="label">餐厅</text>
+<text x="533.6" y="529.9" text-anchor="middle" class="label">厨房</text>
+<text x="150.8" y="447.4" text-anchor="middle" class="small">公卫</text>
+<text x="231.7" y="556.3" text-anchor="middle" class="small">玄关</text>
+<text x="692.0" y="360.0" text-anchor="middle" class="small">家务区</text>
+<text x="692.0" y="582.7" text-anchor="middle" class="small">车库</text>
+<path d="M231.7 599.2 L231.7 282.4" class="trail"/>
+<path d="M231.7 373.1 L168.9 373.1 L168.9 363.2" class="trail"/>
+<path d="M231.7 386.4 L304.2 386.4 L304.2 533.2 L378.5 533.2 L378.5 518.3" class="trail"/>
+<path d="M309.2 290.6 L368.6 353.4 L536.9 353.4 L536.9 429.2" class="trail"/>
+<path d="M304.2 533.2 L304.2 360.0 L513.8 360.0" class="trail"/>
+<path d="M693.6 599.2 L693.6 407.8 L693.6 361.6 L639.2 361.6 L639.2 391.3 L583.1 391.3" class="trail"/>
+<text x="329.0" y="143.8" text-anchor="middle" class="small">后侧 / 采光面</text>
+<text x="329.0" y="628.9" text-anchor="middle" class="small">前侧 / 临街</text>
+<text x="40" y="630" class="small">玄关组合柜正立面示意（到顶）</text><g transform="translate(60 650)">
+   <path d="M0 0 H260 M0 210 H260" class="inner"/>
+   <rect x="20" y="0" width="220" height="130" class="furn"/>
+   <path d="M20 45 H240 M20 88 H240 M130 0 V130" class="inner"/>
+   <text x="130" y="29" text-anchor="middle" class="small">酒柜 · 上方到顶</text>
+   <text x="130" y="75" text-anchor="middle" class="tiny">柜门 / 展示格</text>
+   <rect x="20" y="130" width="220" height="80" class="furn"/>
+   <path d="M75 130 V210 M130 130 V210 M185 130 V210" class="inner"/>
+   <text x="130" y="178" text-anchor="middle" class="small">鞋柜 · 下方</text>
+   <text x="275" y="75" class="small">同一柜体上下叠放</text><text x="275" y="105" class="small">平面图只占一块位置</text>
+  </g>
+<text x="540" y="630" class="small">楼梯下收纳侧面示意</text><g transform="translate(540 650)">
+   <path d="M0 180 H300" class="inner"/>
+   <path d="M15 40 H105" class="wall"/>
+   <text x="60" y="28" text-anchor="middle" class="tiny">中间平台</text>
+   <rect x="17" y="45" width="86" height="135" class="furn"/>
+   <path d="M60 45 V180 M17 86 H103" stroke="#769a81" stroke-width="1.5" fill="none"/>
+   <text x="60" y="115" text-anchor="middle" class="small">储物柜</text>
+   <text x="60" y="136" text-anchor="middle" class="tiny">顶到平台底</text>
+   <path d="M105 40 H130 V60 H155 V80 H180 V100 H205 V120 H230 V140 H255 V160 H280 V180" stroke="#9b8069" stroke-width="5" fill="none"/>
+   <path d="M125 94 L141 171 M149 112 L165 171" stroke="#8a6546" stroke-width="4"/>
+   <path d="M131 174 H151 M156 174 H176" stroke="#98a4a1" stroke-width="7"/>
+   <rect x="181" y="150" width="24" height="28" class="furn"/>
+   <path d="M181 154 Q193 141 205 154" stroke="#769a81" stroke-width="1.5" fill="none"/>
+   <rect x="213" y="160" width="31" height="18" class="chair"/>
+   <text x="190" y="205" text-anchor="middle" class="tiny">拖布 · 扫帚 · 水桶 · 收纳箱</text>
+  </g>
+</g>
+<g transform="translate(995 130)"><rect width="880" height="890" rx="16" fill="#fff" stroke="#d3e1da"/><text x="28" y="45" class="head">二层 · 家人休息</text>
+<rect x="65.0" y="190.0" width="528.0" height="396.0" fill="#faf8ef"/>
+<rect x="593.0" y="190.0" width="198.0" height="224.4" fill="#faf8ef"/>
+<rect x="197.0" y="404.5" width="99.0" height="181.5" fill="#faf8ef"/>
+<rect x="197.0" y="503.5" width="99.0" height="82.5" fill="#e3f0f1"/>
+<rect x="692.0" y="190.0" width="99.0" height="214.5" fill="#e3f0f1"/>
+<rect x="428.0" y="404.5" width="165.0" height="82.5" fill="#eef1e8"/>
+<rect x="428.0" y="487.0" width="165.0" height="99.0" fill="#d9e8db"/>
+<rect x="593.0" y="404.5" width="198.0" height="181.5" fill="#d9e8db"/>
+<ellipse cx="602.9" cy="274.1" rx="87.5" ry="57.8" class="rug"/>
+<text x="540.2" y="307.1" text-anchor="middle" class="tiny">地毯</text>
+<path d="M65.0 190.0 L266.3 190.0" class="wall"/>
+<path d="M315.8 190.0 L375.2 190.0" class="wall"/>
+<path d="M424.7 190.0 L434.6 190.0" class="wall"/>
+<path d="M480.8 190.0 L517.1 190.0" class="wall"/>
+<path d="M576.5 190.0 L711.8 190.0" class="wall"/>
+<path d="M758.0 190.0 L791.0 190.0" class="wall"/>
+<path d="M65.0 190.0 L65.0 586.0" class="wall"/>
+<path d="M791.0 190.0 L791.0 404.5" class="wall"/>
+<path d="M593.0 404.5 L593.0 487.0" class="wall"/>
+<path d="M65.0 586.0 L91.4 586.0" class="wall"/>
+<path d="M170.6 586.0 L329.0 586.0" class="wall"/>
+<path d="M378.5 586.0 L465.9 586.0" class="wall"/>
+<path d="M266.3 190.0 L315.8 190.0" class="window"/>
+<path d="M375.2 190.0 L424.7 190.0" class="window"/>
+<path d="M434.6 190.0 L480.8 190.0" class="window"/>
+<path d="M517.1 190.0 L576.5 190.0" class="window"/>
+<path d="M711.8 190.0 L758.0 190.0" class="window"/>
+<path d="M91.4 586.0 L170.6 586.0" class="window"/>
+<path d="M329.0 586.0 L378.5 586.0" class="window"/>
+<path d="M465.9 586.0 L791.0 586.0" class="railing"/>
+<path d="M593.0 404.5 L595.0 404.5" class="inner"/>
+<path d="M690.0 404.5 L791.0 404.5" class="inner"/>
+<path d="M595.0 402.5 L618.7 402.5" class="sliding"/>
+<path d="M618.7 406.5 L642.5 406.5" class="sliding"/>
+<path d="M642.5 406.5 L666.3 406.5" class="sliding"/>
+<path d="M666.3 402.5 L690.0 402.5" class="sliding"/>
+<path d="M791.0 404.5 L791.0 586.0" class="railing"/>
+<text x="639.2" y="503.5" text-anchor="middle" class="small">连通阳台</text>
+<text x="692.0" y="523.3" text-anchor="middle" class="tiny">下方：车库</text>
+<rect x="69.0" y="194.0" width="122.8" height="156.8" class="stair"/>
+<path d="M71.6 234.6 L126.7 234.6" class="door"/>
+<path d="M131.0 234.6 L188.8 234.6" class="door"/>
+<path d="M71.6 248.7 L126.7 248.7" class="door"/>
+<path d="M131.0 248.7 L188.8 248.7" class="door"/>
+<path d="M71.6 262.9 L126.7 262.9" class="door"/>
+<path d="M131.0 262.9 L188.8 262.9" class="door"/>
+<path d="M71.6 277.1 L126.7 277.1" class="door"/>
+<path d="M131.0 277.1 L188.8 277.1" class="door"/>
+<path d="M71.6 291.3 L126.7 291.3" class="door"/>
+<path d="M131.0 291.3 L188.8 291.3" class="door"/>
+<path d="M71.6 305.5 L126.7 305.5" class="door"/>
+<path d="M131.0 305.5 L188.8 305.5" class="door"/>
+<path d="M71.6 319.7 L126.7 319.7" class="door"/>
+<path d="M131.0 319.7 L188.8 319.7" class="door"/>
+<path d="M71.6 333.9 L126.7 333.9" class="door"/>
+<path d="M131.0 333.9 L188.8 333.9" class="door"/>
+<path d="M129.0 232.9 L129.0 350.0" class="inner"/>
+<text x="131.0" y="219.0" text-anchor="middle" class="tiny">中间平台</text>
+<text x="96.3" y="289.0" text-anchor="middle" class="label">↓</text>
+<text x="159.1" y="289.0" text-anchor="middle" class="label">↑</text>
+<path d="M197.0 190.0 L197.0 355.0" class="inner"/>
+<text x="131.0" y="381.4" text-anchor="middle" class="tiny">到达平台</text>
+<path d="M319.1 190.0 L319.1 355.0" class="inner"/>
+<path d="M428.0 190.0 L428.0 358.3" class="inner"/>
+<path d="M428.0 391.3 L428.0 404.5" class="inner"/>
+<path d="M197.0 355.0 L286.1 355.0" class="inner"/>
+<path d="M315.8 355.0 L393.3 355.0" class="inner"/>
+<path d="M423.1 355.0 L428.0 355.0" class="inner"/>
+<path d="M286.1 355.0 L286.1 325.3" class="door"/>
+<path d="M315.8 355.0 A29.7 29.7 0 0 0 286.1 325.3" class="door"/>
+<path d="M393.3 355.0 L393.3 325.3" class="door"/>
+<path d="M423.1 355.0 A29.7 29.7 0 0 0 393.3 325.3" class="door"/>
+<path d="M428.0 358.3 L461.0 358.3" class="door"/>
+<path d="M428.0 391.3 A33.0 33.0 0 0 0 461.0 358.3" class="door"/>
+<path d="M692.0 190.0 L692.0 295.6" class="inner"/>
+<path d="M692.0 325.3 L692.0 404.5" class="inner"/>
+<path d="M692.0 295.6 L721.7 295.6" class="door"/>
+<path d="M692.0 325.3 A29.7 29.7 0 0 0 721.7 295.6" class="door"/>
+<rect x="693.0" y="191.7" width="97.0" height="51.1" class="tile"/>
+<path d="M692.0 242.5 L742.8 242.5" class="sliding"/>
+<path d="M740.2 246.4 L791.0 246.4" class="sliding"/>
+<text x="741.5" y="221.3" text-anchor="middle" class="tiny">淋浴</text>
+<rect x="764.6" y="256.0" width="24.8" height="23.1" class="furn"/>
+<text x="777.0" y="270.9" text-anchor="middle" class="tiny">厕</text>
+<text x="736.6" y="331.9" text-anchor="middle" class="small">主卫</text>
+<rect x="692.0" y="380.7" width="99.0" height="23.8" class="furn"/>
+<text x="741.5" y="397.2" text-anchor="middle" class="tiny">洗手盆 / 柜</text>
+<path d="M197.0 404.5 L230.0 404.5" class="inner"/>
+<path d="M263.0 404.5 L345.5 404.5" class="inner"/>
+<path d="M378.5 404.5 L395.0 404.5" class="inner"/>
+<path d="M230.0 404.5 L230.0 437.5" class="door"/>
+<path d="M263.0 404.5 A33.0 33.0 0 0 1 230.0 437.5" class="door"/>
+<path d="M345.5 404.5 L345.5 437.5" class="door"/>
+<path d="M378.5 404.5 A33.0 33.0 0 0 1 345.5 437.5" class="door"/>
+<path d="M197.0 404.5 L197.0 586.0" class="inner"/>
+<path d="M296.0 404.5 L296.0 586.0" class="inner"/>
+<path d="M395.0 404.5 L395.0 586.0" class="inner"/>
+<path d="M428.0 404.5 L500.6 404.5" class="inner"/>
+<path d="M533.6 404.5 L593.0 404.5" class="inner"/>
+<path d="M500.6 404.5 L500.6 437.5" class="door"/>
+<path d="M533.6 404.5 A33.0 33.0 0 0 1 500.6 437.5" class="door"/>
+<path d="M428.0 404.5 L428.0 487.0" class="inner"/>
+<path d="M428.0 487.0 L593.0 487.0" class="inner"/>
+<path d="M428.0 487.0 L428.0 520.0" class="inner"/>
+<path d="M428.0 558.0 L428.0 586.0" class="inner"/>
+<path d="M428.0 520.0 L465.9 520.0" class="door"/>
+<path d="M428.0 558.0 A37.9 37.9 0 0 0 465.9 520.0" class="door"/>
+<rect x="199.6" y="191.7" width="47.9" height="72.6" class="bed"/>
+<text x="223.6" y="234.6" text-anchor="middle" class="tiny">单人床</text>
+<rect x="264.6" y="191.7" width="54.4" height="23.1" class="furn"/>
+<text x="291.9" y="207.8" text-anchor="middle" class="tiny">书桌</text>
+<rect x="281.1" y="223.0" width="19.8" height="19.8" class="chair"/>
+<text x="291.0" y="236.2" text-anchor="middle" class="tiny">椅</text>
+<rect x="198.7" y="329.6" width="77.5" height="23.8" class="furn"/>
+<text x="237.4" y="345.8" text-anchor="middle" class="tiny">衣柜</text>
+<rect x="321.7" y="191.7" width="47.9" height="72.6" class="bed"/>
+<text x="345.7" y="234.6" text-anchor="middle" class="tiny">单人床</text>
+<rect x="373.6" y="191.7" width="54.4" height="23.1" class="furn"/>
+<text x="400.8" y="207.8" text-anchor="middle" class="tiny">书桌</text>
+<rect x="390.1" y="223.0" width="19.8" height="19.8" class="chair"/>
+<text x="399.9" y="236.2" text-anchor="middle" class="tiny">椅</text>
+<rect x="320.8" y="329.6" width="66.0" height="23.8" class="furn"/>
+<text x="353.8" y="345.8" text-anchor="middle" class="tiny">衣柜</text>
+<rect x="604.6" y="191.7" width="69.3" height="85.8" class="bed"/>
+<text x="639.2" y="237.8" text-anchor="middle" class="tiny">双人床</text>
+<rect x="583.8" y="191.7" width="18.2" height="19.8" class="furn"/>
+<text x="592.8" y="204.8" text-anchor="middle" class="tiny">柜</text>
+<rect x="674.8" y="191.7" width="15.8" height="19.8" class="furn"/>
+<text x="682.8" y="204.8" text-anchor="middle" class="tiny">柜</text>
+<rect x="494.0" y="191.7" width="72.6" height="23.1" class="furn"/>
+<text x="530.3" y="208.2" text-anchor="middle" class="tiny">窗下梳妆台</text>
+<rect x="429.7" y="256.0" width="34.6" height="37.9" class="chair"/>
+<text x="447.0" y="277.4" text-anchor="middle" class="tiny">椅</text>
+<rect x="472.6" y="264.2" width="21.4" height="21.4" class="furn"/>
+<text x="483.3" y="279.1" text-anchor="middle" class="tiny">边几</text>
+<rect x="429.7" y="191.7" width="56.1" height="23.1" class="furn"/>
+<text x="457.7" y="207.8" text-anchor="middle" class="tiny">书桌</text>
+<rect x="442.8" y="221.3" width="21.4" height="21.4" class="chair"/>
+<text x="453.6" y="236.2" text-anchor="middle" class="tiny">椅</text>
+<rect x="429.7" y="302.2" width="23.1" height="44.6" class="furn"/>
+<text x="441.2" y="327.0" text-anchor="middle" class="tiny">收纳</text>
+<rect x="561.7" y="290.6" width="46.2" height="31.3" class="chair"/>
+<text x="584.8" y="310.4" text-anchor="middle" class="tiny">懒人沙发</text>
+<rect x="567.6" y="406.1" width="23.8" height="79.2" class="furn"/>
+<rect x="494.0" y="461.6" width="73.6" height="23.8" class="furn"/>
+<text x="527.0" y="477.8" text-anchor="middle" class="tiny">衣柜</text>
+<text x="517.1" y="440.8" text-anchor="middle" class="small">更衣区</text>
+<rect x="205.2" y="421.0" width="21.4" height="31.3" class="furn"/>
+<text x="215.8" y="439.1" text-anchor="middle" class="tiny">厕</text>
+<rect x="266.3" y="421.0" width="23.1" height="21.4" class="furn"/>
+<text x="277.9" y="435.2" text-anchor="middle" class="tiny">盆</text>
+<path d="M197.0 501.5 L247.8 501.5" class="sliding"/>
+<path d="M245.2 505.5 L296.0 505.5" class="sliding"/>
+<text x="246.5" y="478.8" text-anchor="middle" class="small">公卫</text>
+<text x="246.5" y="546.4" text-anchor="middle" class="tiny">淋浴湿区</text>
+<rect x="296.0" y="404.5" width="28.1" height="158.4" class="furn"/>
+<text x="310.0" y="490.3" text-anchor="middle" class="tiny">书柜</text>
+<rect x="296.0" y="562.9" width="99.0" height="23.1" class="furn"/>
+<text x="345.5" y="577.8" text-anchor="middle" class="tiny">书桌</text>
+<rect x="335.6" y="529.9" width="23.1" height="23.1" class="chair"/>
+<text x="347.2" y="544.8" text-anchor="middle" class="tiny">椅</text>
+<rect x="88.1" y="557.3" width="85.8" height="23.1" class="furn"/>
+<text x="131.0" y="572.8" text-anchor="middle" class="tiny">沙发</text>
+<rect x="107.9" y="510.1" width="39.6" height="21.4" class="furn"/>
+<text x="127.7" y="525.0" text-anchor="middle" class="tiny">茶几</text>
+<text x="131.0" y="460.6" text-anchor="middle" class="small">家庭起居</text>
+<text x="264.6" y="310.4" text-anchor="middle" class="small">次卧 1</text>
+<text x="375.2" y="310.4" text-anchor="middle" class="small">次卧 2</text>
+<text x="536.9" y="366.5" text-anchor="middle" class="small">主卧</text>
+<text x="246.5" y="448.1" text-anchor="middle" class="tiny">干区</text>
+<text x="365.3" y="495.2" text-anchor="middle" class="small">书房</text>
+<path d="M98.0 345.1 L98.0 391.3 L210.2 391.3 L338.9 376.5 L411.5 376.5 L411.5 536.5 L434.6 536.5 L497.3 536.5 L626.0 536.5" class="trail"/>
+<text x="329.0" y="143.8" text-anchor="middle" class="small">后侧 / 采光面</text>
+<text x="329.0" y="628.9" text-anchor="middle" class="small">前侧 / 临街</text>
+<text x="40" y="630" class="small">二楼公卫放大图</text><g transform="translate(60 640)">
+   <rect x="0" y="0" width="240" height="240" fill="#faf8ef"/><rect x="0" y="132" width="240" height="108" fill="#e3f0f1"/>
+   <path d="M0 0 H80 M160 0 H240 V240 H0 V0" class="inner"/><path d="M80 0 V80 M160 0 A80 80 0 0 1 80 80" class="door"/>
+   <rect x="20" y="40" width="40" height="60" class="furn"/><text x="40" y="75" text-anchor="middle" class="tiny">厕</text>
+   <rect x="180" y="40" width="40" height="48" class="furn"/><text x="200" y="70" text-anchor="middle" class="tiny">盆</text>
+   <text x="120" y="112" text-anchor="middle" class="small">干区</text>
+   <path d="M0 128 H122 M118 136 H240" class="sliding"/>
+   <text x="120" y="190" text-anchor="middle" class="small">淋浴湿区</text>
+   <text x="265" y="30" class="small">上方：走廊入口</text><text x="265" y="83" class="small">关闭：双扇并排</text><path d="M265 100 H347 M343 108 H425" class="sliding"/><text x="265" y="153" class="small">滑开：两扇叠在一侧</text><path d="M265 170 H345 M265 178 H345" class="sliding"/><text x="265" y="215" class="small">两侧均可推拉开启</text>
+  </g>
+</g>
+<g transform="translate(65 1060)"><text x="0" y="25" class="head">这张图怎么组织生活动线</text>
+<text x="0" y="72" class="note">① 水吧连接加长的玄关柜；柜体下方为鞋柜、上方为到顶酒柜。</text>
+<text x="0" y="108" class="note">② 水吧、沙发和厨房上沿对齐，沙发正对电视；家务区可从餐厅或车库进入。</text>
+<text x="0" y="144" class="note">③ 上楼休息：楼梯靠侧墙和后墙，起步、中间折返和二层到达处均设平台，连接完整走道。</text>
+<text x="0" y="180" class="note">④ 主卧与更衣区共用墙线；主卫向南延伸并设收纳，阳台边界与主卧墙线对齐。</text>
+<text x="0" y="221" class="ref">图例：深色线＝墙体　蓝线＝窗 / 推拉门　棕线＝平开门　绿线＝护栏　黄虚线＝主要动线　绿块＝柜 / 桌　浅棕块＝床 / 椅</text>
+<text x="0" y="255" class="ref">示意图表达布局关系与门的开启方向；尺寸、楼梯踏步、采光及碰撞仍需落到游戏模型中校核。</text></g></svg>

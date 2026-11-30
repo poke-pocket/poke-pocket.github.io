@@ -17,6 +17,7 @@ import { PixelFillMeter, PixelIcon, PixelItemImg, PixelOverlayIcon, PixelPetSpri
 import { PokeballRoomBg } from './PokeballRoomBg';
 import { Survivors3DArena } from './Survivors3DArena';
 import { LcdSettingsView } from './lcd/LcdSettingsView';
+import { HandheldMainMenu } from './lcd/HandheldMainMenu';
 import { LcdProfileMapNewsView } from './lcd/LcdProfileMapNewsView';
 import { LcdBagAndMarketView } from './lcd/LcdBagAndMarketView';
 import { LcdSquadAndPartyView } from './lcd/LcdSquadAndPartyView';
@@ -184,6 +185,9 @@ interface LcdScreenProps {
   onCloseHandheldTo3D?: () => void;
   openedFromBattle?: boolean;
   openedEntryMode?: LcdMode | null;
+  renderMenu?: (navigate: (mode: LcdMode) => void) => React.ReactNode;
+  debugSettingsRequest?: { seq: number; category: 'time' | 'weather' };
+  demoDebug?: boolean;
   focusedDetailPetId?: string | null;
   captureReveal?: import('../types/pet').CaptureRevealPayload | null;
   worldMapData?: WorldMapData | null;
@@ -282,6 +286,9 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
   onCloseHandheldTo3D,
   openedFromBattle,
   openedEntryMode,
+  renderMenu,
+  debugSettingsRequest,
+  demoDebug,
   focusedDetailPetId = null,
   captureReveal = null,
   worldMapData = null,
@@ -1268,9 +1275,9 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
         )}
 
         {/* MAIN GRID MENU (Clean 3x2 grid — Bag & Market are Level-1 top-right entries!) */}
-        {mode === 'menu' && (
-          <div className="lcd-submenu">
-            <div className="lcd-submenu-head">
+        {mode === 'menu' && (renderMenu ? renderMenu(navigateWithHistory) : (
+          <HandheldMainMenu
+            header={<>
               <span className="inline-icon-row">
                 <PixelItemImg src="/sprites/items/poke-radar.png" size={15} />
                 <span>训练家菜单</span>
@@ -1292,9 +1299,8 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   返回
                 </button>
               )}
-            </div>
-
-            {/* Top News Ticker Banner (Directly opens Global Pokémon Center Daily archive!) */}
+            </>}
+            featured={(
             <button
               type="button"
               className="lcd-menu-tile is-news-wide is-top-news"
@@ -1318,8 +1324,31 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
               </div>
               <span className="menu-news-arrow">查看 ›</span>
             </button>
-
-            <div className="menu-rows-wrap">
+            )}
+            footer={tacticsBridge?.inBattle && (
+              <div className="lcd-menu-run-actions">
+                <button
+                  type="button"
+                  className="lcd-run-exit-btn"
+                  onClick={() => {
+                    onCloseHandheldTo3D?.();
+                    tacticsBridge.onSettleAndExit();
+                  }}
+                >
+                  <PixelIcon name="arrow_left" size={11} />
+                  <span>返回菜单</span>
+                </button>
+                <button
+                  type="button"
+                  className="lcd-run-resume-btn"
+                  onClick={() => onCloseHandheldTo3D?.()}
+                >
+                  <PixelIcon name="play" size={11} />
+                  <span>继续冒险</span>
+                </button>
+              </div>
+            )}
+          >
               <div className="menu-row is-4">
                 <button
                   type="button"
@@ -1404,36 +1433,11 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   <small>音频 / 画面 / 存档</small>
                 </button>
               </div>
-            </div>
-
-            {tacticsBridge?.inBattle && (
-              <div className="lcd-menu-run-actions">
-                <button
-                  type="button"
-                  className="lcd-run-exit-btn"
-                  onClick={() => {
-                    onCloseHandheldTo3D?.();
-                    tacticsBridge.onSettleAndExit();
-                  }}
-                >
-                  <PixelIcon name="arrow_left" size={11} />
-                  <span>返回菜单</span>
-                </button>
-                <button
-                  type="button"
-                  className="lcd-run-resume-btn"
-                  onClick={() => onCloseHandheldTo3D?.()}
-                >
-                  <PixelIcon name="play" size={11} />
-                  <span>继续冒险</span>
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+          </HandheldMainMenu>
+        ))}
 
         {/* SYSTEM SETTINGS (5 Full Pro Tabs: 音频 | 界面 | 画面 | 外观 | 按键) */}
-        <LcdSettingsView ctx={lcdSubCtx} />
+        <LcdSettingsView ctx={lcdSubCtx} debugSettingsRequest={debugSettingsRequest} demoDebug={demoDebug} />
         <LcdSaveManagerView ctx={lcdSubCtx} />
         {/* REAL MAIN HANDHELD CONSOLE CAPTURE REVEAL & NEW POKÉDEX REGISTRATION! */}
         {mode === 'capture_result' && captureReveal && (

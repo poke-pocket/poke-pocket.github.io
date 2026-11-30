@@ -10,6 +10,7 @@ import {
   type HomeIconActionId,
 } from './components/LcdScreen';
 import { Survivors3DArena } from './components/Survivors3DArena';
+import { mergeGameSettings, SETTINGS_CHANNEL } from './utils/sharedGameSettings';
 import { ACCESSORY_CATALOG, ACHIEVEMENTS, FOOD_CATALOG, ROOM_CATALOG, SPECIES_CATALOG, getPokemonCryId } from './data/catalog';
 import {
   DEV_GRANT_CURRENCY_LEVEL,
@@ -1463,18 +1464,8 @@ export function App() {
 
   const handleUpdateSettings = useCallback((patch: AppSettingsPatch) => {
     setSave((prev) => {
-      const nextPrefs = patch.prefs
-        ? { ...(prev.prefs ?? {}), ...patch.prefs }
-        : prev.prefs;
-      const nextProfile = patch.trainerProfile
-        ? { ...(prev.trainerProfile ?? {}), ...patch.trainerProfile }
-        : prev.trainerProfile;
-      const next: GameSave = {
-        ...prev,
-        ...patch,
-        prefs: nextPrefs,
-        trainerProfile: nextProfile,
-      };
+      const next = mergeGameSettings(prev, patch);
+      const nextPrefs = next.prefs;
       sound.setMasterVolume(nextPrefs?.masterVolume ?? 80);
       sound.setMuteOnBlur(nextPrefs?.muteOnBlur ?? true);
       sound.setSfxVolume(next.sfxVolume);
@@ -1486,6 +1477,15 @@ export function App() {
       return next;
     });
   }, []);
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel(SETTINGS_CHANNEL);
+    channel.onmessage = (event: MessageEvent<AppSettingsPatch>) => {
+      if (event.data && typeof event.data === 'object') handleUpdateSettings(event.data);
+    };
+    return () => channel.close();
+  }, [handleUpdateSettings]);
 
   const handleHomeIconClick = useCallback(
     (action: HomeIconActionId, idx: number) => {

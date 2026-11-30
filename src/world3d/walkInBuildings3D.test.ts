@@ -8,7 +8,8 @@ describe('walk-in building proportions and host direction',()=>{
  it('gives all walk-in buildings the same per-storey height and retains their floor counts',()=>{
   for(const kind of ['house','pokemon_center','hotel','poke_mart','restaurant'] as const){const d=getWalkInStoreyDimensions(kind);expect(d.first).toBe(7.5);expect(d.second).toBe(d.stories===2?7.5:0);expect(d.entryDoor).toBeGreaterThan(2.52);expect(d.entryDoor).toBeLessThan(d.first);expect(d.rearDoor).toBeLessThan(d.first)}
   expect(getWalkInStoreyDimensions('house').stories).toBe(2);
-  expect(getWalkInStoreyDimensions('restaurant').stories).toBe(1);
+  expect(getWalkInStoreyDimensions('restaurant').stories).toBe(2);
+  expect(getWalkInStoreyDimensions('restaurant').entryDoor).toBeGreaterThan(2.85 * 1.2);
  });
  it('faces the entrance for buildings rotated in any direction',()=>{
   const frames=Object.fromEntries(['down','up','left','right'].flatMap(dir=>[[`${dir}_idle0`,dir],[`${dir}_idle1`,dir]])) as unknown as Record<string,THREE.CanvasTexture>;

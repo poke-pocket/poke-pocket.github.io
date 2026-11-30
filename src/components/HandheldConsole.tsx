@@ -145,6 +145,9 @@ interface HandheldConsoleProps {
   onCloseHandheldTo3D?: () => void;
   openedFromBattle?: boolean;
   openedEntryMode?: LcdMode | null;
+  renderMenu?: (navigate: (mode: LcdMode) => void) => React.ReactNode;
+  debugSettingsRequest?: { seq: number; category: 'time' | 'weather' };
+  demoDebug?: boolean;
   focusedDetailPetId?: string | null;
   captureReveal?: import('../types/pet').CaptureRevealPayload | null;
   worldMapData?: import('./WorldMapHud').WorldMapData | null;
@@ -228,6 +231,9 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
   onCloseHandheldTo3D,
   openedFromBattle,
   openedEntryMode,
+  renderMenu,
+  debugSettingsRequest,
+  demoDebug,
   focusedDetailPetId,
   captureReveal,
   worldMapData,
@@ -477,7 +483,12 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
 
   const handleShellPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;
-    if (isShellInteractiveTarget(target)) return;
+    // Slotted LCD content can have light-DOM ancestors outside the viewport;
+    // its composed path still includes the screen and must not drag the shell.
+    const insideScreen = e.nativeEvent.composedPath().some(
+      (node) => node instanceof HTMLElement && node.classList.contains('lcd-viewport'),
+    );
+    if (insideScreen || isShellInteractiveTarget(target)) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     shellDragRef.current = {
       pointerId: e.pointerId,
@@ -637,6 +648,9 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
       onCloseHandheldTo3D={onCloseHandheldTo3D}
       openedFromBattle={openedFromBattle}
       openedEntryMode={openedEntryMode}
+      renderMenu={renderMenu}
+      debugSettingsRequest={debugSettingsRequest}
+      demoDebug={demoDebug}
       focusedDetailPetId={focusedDetailPetId}
       captureReveal={captureReveal}
       worldMapData={worldMapData}

@@ -31,6 +31,7 @@ export interface NearbyActionMenuState {
   sy: number;
   inView: boolean;
   actions: InteractActionItem[];
+  scrollActions?: boolean;
 }
 
 export interface LiveWorldBubble {
@@ -248,6 +249,10 @@ export function buildInteractActionsForTarget(
     }
     if (tp.kind === 'building_door' && tp.doorRef) {
       const d = tp.doorRef;
+      if (d.interactionKind) {
+        const actions = d.furnitureParts?.map((part, i) => ({ id: `furniture_toggle_${i}`, label: `${part.door.isOpen ? '关闭' : '打开'}${part.label}`, icon: '/sprites/items/poke-ball.png' })) ?? [{ id: 'door_toggle', label: `${d.isOpen ? '关闭' : '打开'}${d.interactionKind === 'cabinet' ? '柜门' : `${d.label ?? '设备'}门`}`, icon: '/sprites/items/poke-ball.png' }];
+        return { speakerName: d.label ?? '家具', actions };
+      }
       if (d.mode === 'hotel_keycard') {
         const heldRoom = getHeldHotelKeycard(d.hotelId);
         const toggleLabel = d.isOpen
@@ -266,7 +271,7 @@ export function buildInteractActionsForTarget(
       return {
         speakerName: d.label?.replace(/^🚪\s*/, '') ?? '房门',
         actions: [
-          { id: 'door_toggle', label: d.isOpen ? '随手关上门' : '手动推开门', icon: '/sprites/items/poke-ball.png' },
+          { id: 'door_toggle', label: d.mechanism === 'sliding' ? (d.isOpen ? '滑动关门' : '滑动开门') : (d.isOpen ? '随手关上门' : '手动推开门'), icon: '/sprites/items/poke-ball.png' },
           { id: 'door_inspect', label: '检查门锁与标识', icon: '/sprites/items/town-map.png' },
         ],
       };
@@ -440,6 +445,10 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
   const pz = curSim?.pz ?? 0;
 
   const menu: NearbyActionMenuState | null = nearbyInteract;
+  const actionsRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (menu?.scrollActions) actionsRef.current?.querySelector<HTMLElement>('[data-interaction-selected="true"]')?.scrollIntoView({block:'nearest'});
+  }, [interactOptionIdx, menu?.targetId, menu?.scrollActions]);
   const bubbles: ProjectedBubble2D[] = projectedBubbles ?? [];
   const showFieldUi =
     !externalPaused &&
@@ -605,7 +614,7 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
             flexDirection: 'column',
             gap: 5,
             minWidth: 198,
-            maxWidth: 268,
+            maxWidth: 'min(268px, calc(100vw - 24px))',
             pointerEvents: 'auto',
           }}
         >
@@ -642,6 +651,7 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
             )}
           </div>
 
+          <div ref={actionsRef} style={{display:'flex',flexDirection:'column',gap:5,minWidth:0,overflowX:'hidden',...(menu.scrollActions?{maxHeight:'min(46vh, 360px)',overflowY:'auto',overscrollBehavior:'contain'}:{})}}>
           {menu.actions.map((act, idx) => {
             const activeIdx = interactOptionIdx % menu.actions.length;
             const isSel = idx === activeIdx;
@@ -649,6 +659,7 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
               <button
                 key={act.id}
                 type="button"
+                data-interaction-selected={isSel}
                 onClick={(e) => {
                   e.stopPropagation();
                   setInteractOptionIdx(idx);
@@ -699,6 +710,7 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
               </button>
             );
           })}
+          </div>
 
           {askQuickNavOpen && navList.length > 0 && (
             <div

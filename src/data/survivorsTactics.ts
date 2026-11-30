@@ -2072,6 +2072,8 @@ export interface WalkableStairAndFloorZone3D {
   openingMaxX: number;
   openingMinZ: number;
   openingMaxZ: number;
+  switchback?: import('../world3d/walkInStairPlan3D').SwitchbackStairPlan3D;
+  balcony?: {minX:number;maxX:number;minZ:number;maxZ:number};
 }
 
 let activeBuildingFloorZones3D: WalkableStairAndFloorZone3D[] = [];
@@ -2097,15 +2099,34 @@ export function getWalkableSurfaceHeight3D(wx: number, wz: number, currentPy?: n
       const sin = Math.sin(z.rotY);
       const lx = dx * cos - dz * sin;
       const lz = dx * sin + dz * cos;
-      if (Math.abs(lx) > z.halfW || Math.abs(lz) > z.halfD) continue;
+      if (Math.abs(lx) > z.halfW || Math.abs(lz) > z.halfD) {
+        const b=z.balcony, upper=z.baseY+z.upperFloorOffsetY;
+        if(b&&lx>=b.minX&&lx<=b.maxX&&lz>=b.minZ&&lz<=b.maxZ&&currentPy>=upper-1.45)return upper;
+        continue;
+      }
 
       const floor1Y = z.baseY + 0.18;
       const floor2Y = z.baseY + z.upperFloorOffsetY;
 
-      // 1. On the 3D Staircase Ramp? Smoothly climb/descend between 1F and 2F!
+      // A switchback has overlapping flights on different levels. Select only
+      // a surface the actor can actually reach, including its turn landings.
+      if (z.switchback) {
+        const candidates:number[]=[];
+        for (const flight of z.switchback.flights) {
+          if(lx<flight.minX||lx>flight.maxX||lz<Math.min(flight.startZ,flight.endZ)-.15||lz>Math.max(flight.startZ,flight.endZ)+.15) continue;
+          const t=Math.max(0,Math.min(1,(lz-flight.startZ)/(flight.endZ-flight.startZ)));
+          candidates.push(z.baseY+.16+flight.fromY+(flight.toY-flight.fromY)*t);
+        }
+        for(const landing of z.switchback.landings) {
+          if(lx>=landing.minX&&lx<=landing.maxX&&lz>=landing.minZ&&lz<=landing.maxZ) candidates.push(z.baseY+.16+landing.y);
+        }
+        const reachable=candidates.filter(y=>currentPy>=y-1.0&&currentPy<=y+1.0).sort((a,b)=>Math.abs(a-currentPy)-Math.abs(b-currentPy));
+        if(reachable.length) return reachable[0];
+      }
+      // Legacy straight stairs continue to work for older building zones.
       const zLo = Math.min(z.stairBottomZ, z.stairTopZ);
       const zHi = Math.max(z.stairBottomZ, z.stairTopZ);
-      if (lx >= z.stairMinX && lx <= z.stairMaxX && lz >= zLo - 0.8 && lz <= zHi + 0.8) {
+      if (!z.switchback && lx >= z.stairMinX && lx <= z.stairMaxX && lz >= zLo - 0.8 && lz <= zHi + 0.8) {
         const span = z.stairTopZ - z.stairBottomZ || 1;
         const t = Math.max(0, Math.min(1, (lz - z.stairBottomZ) / span));
         const rampY = floor1Y + (floor2Y - floor1Y) * t;

@@ -79,3 +79,10 @@
   text-align: right;
 }
 
+
+.debug-settings-shell { flex: 1; overflow: hidden; }
+.debug-settings-tabs { width: 36px; }
+.debug-settings-tabs .keys-side-tab { min-height: 36px; padding: 6px; }
+.debug-settings-shell .keys-main-pane > div:not([hidden]) { display: flex; flex-direction: column; gap: 8px; }
+
+.debug-time-input { font: inherit; color: var(--ink); background: #fffdf5; border: 2px solid var(--ink); padding: 3px 6px; }

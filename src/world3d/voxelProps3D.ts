@@ -327,20 +327,42 @@ export function createVoxelRegionMapPoster(w = 2.5, h = 1.65): THREE.Group {
 /**
  * 6. True 3D Recessed Voxel Bookshelf (`spanW` wide — individual 3D colorful voxel books standing inside!)
  */
-export function createVoxelBookshelf(spanW = 3.2): THREE.Group {
+export function createVoxelBookshelf(spanW = 3.2, height = 3.04, interactiveDoors = false): THREE.Group {
   const g = new THREE.Group();
+  g.name = 'Voxel_bookshelf';
   const vs = 0.08;
   const nx = Math.max(24, Math.round(spanW / vs));
-  const ny = 24; // 1.92u tall
+  // Round down so a fitted cabinet cannot penetrate the ceiling slab.
+  const ny = Math.max(24, Math.floor((height + 1e-6) / vs));
   const nz = 13;
   const bookPalette = [0x51cf66, 0xff6b6b, 0x339af0, 0xfcc419, 0xcc5de8, 0xff922b, 0x20c997, 0x748ffc];
   g.add(
-    buildCachedVoxelMesh(`vox_bookshelf_${nx}`, nx, ny, nz, vs, (v) => {
+    buildCachedVoxelMesh(`vox_bookshelf_cabinet_v3_${nx}_${ny}_${interactiveDoors?'interactive':'static'}`, nx, ny, nz, vs, (v) => {
       // Outer wooden/cream bookcase frame with recessed hollow front (`z = 0..12`, cavity `z = 3..12`)
       v.fillBox(0, 0, 0, nx - 1, ny - 1, nz - 1, 0xcfd6e6);
       v.fillBox(1, ny - 2, 0, nx - 2, ny - 1, nz - 1, 0xeef2fa); // Top crown
-      // Carve 3 recessed shelf bays & populate 3D individual voxel books!
-      const shelfYs = [2, 9, 16];
+      // Closed base cupboards and drawers, open books, and a shallow top cupboard.
+      // Keep usable base cupboards and book tiers at human height; fill the
+      // remaining space with stacked overhead cupboards rather than huge doors.
+      const baseTop=Math.min(11,Math.max(7,Math.round(ny*.29)));
+      const topBottom=Math.min(ny-5,Math.max(baseTop+7,Math.min(43,Math.round(ny*.83))));
+      v.fillBox(1,1,nz-2,nx-2,baseTop-1,nz-1,interactiveDoors?0x566271:0xb8c1d0);
+      const split=Math.floor(nx/2);
+      if(!interactiveDoors)v.fillBox(split,1,nz-1,split,baseTop-2,nz-1,0x7e8998);
+      const drawerY=Math.max(2,baseTop-4);
+      if(!interactiveDoors)v.fillBox(1,drawerY,nz-1,nx-2,drawerY,nz-1,0x7e8998);
+      if(!interactiveDoors)for(const x of [Math.floor(nx*.25),Math.floor(nx*.75)]){
+        v.fillBox(x,drawerY+1,nz-1,x+1,drawerY+1,nz-1,0x566271);
+        v.fillBox(x,Math.max(2,Math.floor(drawerY/2)),nz-1,x+1,Math.max(2,Math.floor(drawerY/2)),nz-1,0x566271);
+      }
+      v.fillBox(1,topBottom,nz-2,nx-2,ny-3,nz-1,interactiveDoors?0x566271:0xb8c1d0);
+      if(!interactiveDoors)v.fillBox(split,topBottom,nz-1,split,ny-3,nz-1,0x7e8998);
+      if(!interactiveDoors)for(const x of [split-3,split+2])v.fillBox(x,topBottom+1,nz-1,x+1,topBottom+1,nz-1,0x566271);
+      if(!interactiveDoors)for(let y=topBottom+10;y<ny-3;y+=10){
+        v.fillBox(1,y,nz-1,nx-2,y,nz-1,0x7e8998);
+        for(const x of [split-3,split+2])v.fillBox(x,y+1,nz-1,x+1,y+1,nz-1,0x566271);
+      }
+      const shelfYs = Array.from({length: Math.max(0,Math.floor((topBottom-baseTop-1)/7))}, (_, i) => baseTop+1+i*7);
       for (let tier = 0; tier < shelfYs.length; tier++) {
         const y0 = shelfYs[tier];
         const y1 = y0 + 5;
@@ -476,7 +498,7 @@ export function createVoxelMartGondola(spanW = 4.8, variant = 0): THREE.Group {
         : [0xff6b6b, 0x69db7c, 0xffd43b, 0x4dabf7];
 
   g.add(
-    buildCachedVoxelMesh(`vox_gondola_${nx}_${variant % 3}`, nx, ny, nz, vs, (v) => {
+    buildCachedVoxelMesh(`vox_gondola_v2_${nx}_${variant % 3}`, nx, ny, nz, vs, (v) => {
       // Central spine wall + end-cap uprights + 3 stepped horizontal shelf ledges on BOTH sides!
       v.fillBox(1, 0, 7, nx - 2, ny - 2, 10, 0xdbe4f0);
       v.fillBox(0, 0, 1, 1, ny - 2, nz - 2, 0xe9eef7);
@@ -487,9 +509,10 @@ export function createVoxelMartGondola(spanW = 4.8, variant = 0): THREE.Group {
         v.fillBox(1, shelfY, 1, nx - 2, shelfY + 1, nz - 2, 0xf1f5f9);
         // Populate 3D discrete voxel merchandise boxes/bottles on both -Z and +Z aisles!
         for (let bx = 3; bx < nx - 4; bx += 4) {
-          const c1 = itemPal[(bx + shelfY) % itemPal.length];
-          const c2 = itemPal[(bx + shelfY + 2) % itemPal.length];
-          const hItem = 3 + ((bx + shelfY) % 2);
+          const itemIndex=Math.floor(bx/4);
+          const c1 = itemPal[(itemIndex + shelfY) % itemPal.length];
+          const c2 = itemPal[(itemIndex + shelfY + 2) % itemPal.length];
+          const hItem = 3 + ((itemIndex + shelfY) % 2);
           // Front side (+Z)
           v.fillBox(bx, shelfY + 2, 12, bx + 2, shelfY + 1 + hItem, 15, c1);
           v.set(bx + 1, shelfY + 3, 15, 0xffffff);
@@ -497,6 +520,11 @@ export function createVoxelMartGondola(spanW = 4.8, variant = 0): THREE.Group {
           v.fillBox(bx, shelfY + 2, 2, bx + 2, shelfY + 1 + hItem, 5, c2);
           v.set(bx + 1, shelfY + 3, 2, 0xffffff);
         }
+      }
+      // Product-filled endcaps are visible from the entrance, not blank slabs.
+      for(const x of [0,nx-1])for(const sy of [2,9,16]){
+        for(let z=3;z<15;z+=4){const color=itemPal[(Math.floor(z/4)+sy+variant)%itemPal.length];v.fillBox(x,sy+1,z,x,sy+4,z+2,color);v.set(x,sy+2,z+1,0xf4f1db)}
+        v.fillBox(x,sy,2,x,sy,15,0x82939b);
       }
     }),
   );

@@ -15,5 +15,29 @@
 
 .pkb-title-block {
   text-align: center;
+  position: relative;
+}
+
+.pkb-title-trigger {
+  all: unset;
+  cursor: pointer;
+}
+
+.pkb-title-trigger:focus-visible {
+  outline: 2px solid #ffe066;
+  outline-offset: 4px;
+}
+
+.pkb-debug-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  background: #1c1926;
+  border: 2px solid #ffe066;
+  color: #ffe066;
+  font-size: 11px;
+  white-space: nowrap;
 }
 

@@ -509,8 +509,9 @@ export interface GamePrefs {
   worldTempMode?: 'auto' | 'manual';
   worldTempC?: number; // -25..45 °C when worldTempMode === 'manual'
   worldSeasonMode?: 'auto' | 'spring' | 'summer' | 'autumn' | 'winter';
-  worldTimeMode?: 'auto' | 'day' | 'dusk' | 'night';
+  worldTimeMode?: 'auto' | 'day' | 'dusk' | 'night' | 'custom';
   vehicleInteriorLights?: VehicleInteriorLightMode;
+  worldTimeMinutes?: number; // local civil time, 0..1439
   townPeaceMode?: boolean;
   cameraFollowMode?: CameraFollowMode;
 }
@@ -552,6 +553,7 @@ export const DEFAULT_GAME_PREFS: GamePrefs = {
   worldSeasonMode: 'auto',
   worldTimeMode: 'auto',
   vehicleInteriorLights: 'auto',
+  worldTimeMinutes: 720,
   townPeaceMode: true,
   cameraFollowMode: 'hd2d',
 };

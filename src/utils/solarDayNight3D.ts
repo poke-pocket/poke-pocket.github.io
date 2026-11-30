@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export type DayNightPhase = 'day' | 'dawn' | 'dusk' | 'night';
-export type WorldTimeOverride = 'auto' | 'day' | 'dusk' | 'night';
+export type WorldTimeOverride = 'auto' | 'day' | 'dusk' | 'night' | 'custom';
 
 export interface SolarDayNightState {
   phase: DayNightPhase;
@@ -56,6 +56,7 @@ export function computeSolarDayNight(
   lng: number,
   nowMs = Date.now(),
   override: WorldTimeOverride = 'auto',
+  customMinutes = 720,
 ): SolarDayNightState {
   const d = new Date(nowMs);
   const startOfYearUtc = Date.UTC(d.getUTCFullYear(), 0, 1, 0, 0, 0);
@@ -102,7 +103,9 @@ export function computeSolarDayNight(
 
   // True solar time & instantaneous solar elevation / azimuth
   let evalLocalMinutes = localMinutes;
-  if (override === 'day') {
+  if (override === 'custom') {
+    evalLocalMinutes = Number.isFinite(customMinutes) ? clamp(Math.round(customMinutes), 0, 1439) : 720;
+  } else if (override === 'day') {
     evalLocalMinutes = (sunriseLocalMin + sunsetLocalMin) * 0.5;
   } else if (override === 'dusk') {
     evalLocalMinutes = sunsetLocalMin - 6;

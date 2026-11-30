@@ -236,9 +236,11 @@ interface NightReactiveHook {
 const NIGHT_REACTIVE_HOOKS: NightReactiveHook[] = [];
 let lastAppliedNightGlow = -1;
 
-export function registerNightReactiveHook(update: (glow: number) => void): void {
-  NIGHT_REACTIVE_HOOKS.push({ update });
+export function registerNightReactiveHook(update: (glow: number) => void): () => void {
+  const hook = { update };
+  NIGHT_REACTIVE_HOOKS.push(hook);
   update(TOWN_NIGHT_UNIFORM.value);
+  return () => { const index = NIGHT_REACTIVE_HOOKS.indexOf(hook); if (index >= 0) NIGHT_REACTIVE_HOOKS.splice(index, 1); };
 }
 
 export function clearNightReactiveHooks(): void {

@@ -4,6 +4,10 @@ import type { WalkableStairAndFloorZone3D } from '../data/survivorsTactics';
 export interface ProximityAutoDoor3D {
   id?: string;
   mode?: 'auto' | 'manual' | 'hotel_keycard';
+  mechanism?: 'swing' | 'sliding';
+  /** Furniture uses the same manual animation as doors, with furniture-specific prompts. */
+  interactionKind?: 'cabinet' | 'fridge' | 'washer' | 'dryer';
+  furnitureParts?: { label: string; door: ProximityAutoDoor3D }[];
   label?: string;
   worldX: number;
   worldY: number;
@@ -82,6 +86,10 @@ export interface TownInteractPoint {
   dialogText?: string;
   npcProfile?: NpcSocialProfile;
   doorRef?: ProximityAutoDoor3D;
+  /** Optional moving visual anchor, e.g. a door handle, for an on-object interaction marker. */
+  markerObject?: THREE.Object3D;
+  /** World-space marker height when the proximity anchor is at floor level. */
+  markerY?: number;
   hotelId?: string;
   roomNumber?: string;
   x: number;

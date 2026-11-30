@@ -31,6 +31,7 @@ import {
   type DialogueWorldContext,
   type IndoorFacilityKind,
 } from '../../data/npcDialogues3D';
+import { stepWalkerInteraction } from '../../world3d/walkerInteraction';
 
 const NPC_CHAT_GIFTED = new Set<string>();
 const NPC_CHAT_TURN_MAP = new Map<string, number>();
@@ -53,6 +54,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
     executeInteractActionRef,
     groundY,
     heroFrames,
+    interactionDismissalsRef,
     interactOptionIdxRef,
     lastEnteredInteriorIdRef,
     liveWeatherRef,
@@ -158,19 +160,11 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
       }
 
       for (const w of town.animatedParts.walkers) {
-        if ((w.pauseTimer ?? 0) > 0) {
-          w.pauseTimer = Math.max(0, (w.pauseTimer ?? 0) - dt);
-        }
         const prevWx = w.worldX ?? town.centerX + w.cx;
         const prevWz = w.worldZ ?? town.centerZ + w.cz;
         const distPlayerToWalker = Math.hypot(prevWx - sim.px, prevWz - sim.pz);
-        const isTalkingProximity =
-          distPlayerToWalker < 3.25 && Math.abs(town.group.position.y + w.baseY - sim.py) < 2.2;
-        const isPaused = isTalkingProximity || (w.pauseTimer ?? 0) > 0;
-        if (!isPaused) {
-          w.angle += w.speed * dt;
-          w.phase += dt * 6.4;
-        }
+        const walkerHeightDifference = Math.abs(town.group.position.y + w.baseY - sim.py);
+        const { dismissed, isTalkingProximity, isPaused } = stepWalkerInteraction(w, interactionDismissalsRef.current, distPlayerToWalker, walkerHeightDifference, dt);
         let wxLocal: number;
         let wzLocal: number;
         let wDirX: number;
@@ -216,7 +210,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           }
         }
 
-        if (distPlayerToWalker < 28) {
+        if (!dismissed && distPlayerToWalker < 28) {
           nearPlayerWalkers.push({ walker: w, wyWorld });
         }
 
@@ -351,8 +345,10 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
         }
       }
       for (const pt of town.interactPoints) {
-        if (pt.y !== undefined && Math.abs(sim.py - pt.y) > 2.25) continue;
         const d = Math.hypot(pt.x - sim.px, pt.z - sim.pz);
+        const heightDifference = pt.y === undefined ? 0 : Math.abs(sim.py - pt.y);
+        if (interactionDismissalsRef.current.isDismissed(pt.id, d < pt.radius + 1 && heightDifference < 3.25)) continue;
+        if (pt.y !== undefined && Math.abs(sim.py - pt.y) > 2.25) continue;
         if (d < pt.radius && d < closestTownDist) {
           closestTownDist = d;
           closestTownPoint = pt;
@@ -476,6 +472,8 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
   let closestNode: any = null;
   let closestNodeDist = 4.1;
   for (const node of worldInteractNodes.values()) {
+    const nd = Math.hypot(node.x - sim.px, node.z - sim.pz);
+    const dismissed = interactionDismissalsRef.current.isDismissed(node.id, nd < 5.1);
     const st = (node.mesh.userData.shakeTimer as number | undefined) ?? 0;
     if (st > 0) node.mesh.userData.shakeTimer = Math.max(0, st - dt * 2.8);
     if (node.cooldown > 0) {
@@ -495,8 +493,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
       }
       continue;
     }
-    const nd = Math.hypot(node.x - sim.px, node.z - sim.pz);
-    if (nd < closestNodeDist) {
+    if (!dismissed && nd < closestNodeDist) {
       closestNodeDist = nd;
       closestNode = node;
     }
@@ -646,7 +643,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
                 : '您尚未持有房卡，需先到一楼前台办理入住。'
             : d.isOpen
               ? '当前门处于敞开状态。'
-              : '当前门处于关闭状态，可按 E 手动推开。';
+              : d.mechanism === 'sliding' ? '当前门处于关闭状态，可按 E 滑动打开。' : '当前门处于关闭状态，可按 E 手动推开。';
         pushWorldSpeechBubble(bubblesList, {
           speakerId: tp.id,
           speakerName: d.label?.replace(/^[🔒🚪]\s*/, '') ?? '门禁检查',

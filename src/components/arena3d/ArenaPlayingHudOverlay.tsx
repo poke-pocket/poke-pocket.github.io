@@ -10,9 +10,9 @@ import { ShopOverlay } from '../ShopOverlay';
 import { WorldMapHud } from '../WorldMapHud';
 import { BGM_PLAY_MODE_LABELS, sound, type BgmPlayMode, type BgmPlayerState } from '../../utils/sound';
 import { PixelGrid, PixelIcon, PixelItemImg } from '../PixelSprite';
-import type { PixelIconName } from '../../data/pixelIcons';
 import { TrimmedSpriteImg } from '../TrimmedSpriteImg';
 import { ArenaTownSocialAndBusOverlay } from './ArenaTownSocialAndBusOverlay';
+import { MOBA_CIRCLE_GRID, MOBA_CIRCLE_PALETTES, WorldStatusMain, WorldMenuButton, WorldJumpButton, worldWeatherIcon, worldPhaseIcon } from './ArenaHudParts';
 
 const POKEBALL_RING_PALETTE: Record<string, string> = {
   K: '#12101a',
@@ -52,44 +52,6 @@ const POKEBALL_RING_GRID: string[] = [
  * 24x24 8-way symmetric stepped pixel-art circular medallion for bottom-right MOBA wheel buttons
  * (Authentic stepped 1-pixel GBA/NDS outline matching the top-left Poké Ball ring aesthetic!)
  */
-const MOBA_CIRCLE_GRID: string[] = [
-  '........KKKKKKKK........',
-  '......KKHHHHHHHHKK......',
-  '....KKHHFFFFFFFFHHKK....',
-  '...KHHFFFFFFFFFFFFSSK...',
-  '..KHHFFFFFFFFFFFFFFSSK..',
-  '..KHFFFFFFFFFFFFFFFFSK..',
-  '.KHHFFFFFFFFFFFFFFFFSSK.',
-  '.KHFFFFFFFFFFFFFFFFFFSK.',
-  'KHFFFFFFFFFFFFFFFFFFFFSK',
-  'KHFFFFFFFFFFFFFFFFFFFFSK',
-  'KHFFFFFFFFFFFFFFFFFFFFSK',
-  'KHFFFFFFFFFFFFFFFFFFFFSK',
-  'KFFFFFFFFFFFFFFFFFFFFFFK',
-  'KFFFFFFFFFFFFFFFFFFFFFSK',
-  'KFFFFFFFFFFFFFFFFFFFFFSK',
-  'KFFFFFFFFFFFFFFFFFFFFFSK',
-  '.KFFFFFFFFFFFFFFFFFFSSK.',
-  '.KFFFFFFFFFFFFFFFFFFSSK.',
-  '..KFFFFFFFFFFFFFFFFSSK..',
-  '..KSSFFFFFFFFFFFFFFSSK..',
-  '...KSSFFFFFFFFFFFFSSK...',
-  '....KKSSSSSSSSSSSSKK....',
-  '......KKSSSSSSSSKK......',
-  '........KKKKKKKK........',
-];
-
-const MOBA_CIRCLE_PALETTES: Record<
-  'jump' | 'ball' | 'salvo' | 'heal' | 'boost',
-  Record<string, string>
-> = {
-  jump: { K: '#12101a', H: '#fff9db', F: '#ffe066', S: '#f0b429' },
-  ball: { K: '#12101a', H: '#ffffff', F: '#fffdf4', S: '#ded4b4' },
-  salvo: { K: '#12101a', H: '#e7f5ff', F: '#74c0fc', S: '#339af0' },
-  heal: { K: '#12101a', H: '#ebfbee', F: '#8ce99a', S: '#40c057' },
-  boost: { K: '#12101a', H: '#fff4e6', F: '#ffc078', S: '#fd7e14' },
-};
-
 /**
  * 7x24 stepped pixel-art curved switcher arc matching MOBA_CIRCLE_GRID's exact 24-row pixel pitch
  * (1 grid unit = 82/24 px), hugging the left edge of the Poké Ball medallion with a uniform 2-pixel gap.
@@ -440,34 +402,12 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
           (t) => Math.hypot(mapSnapshot.px - t.x, mapSnapshot.pz - t.z) < t.plazaRadius + 6,
         )?.name ??
         '野外探索';
-  const weatherPixelIcon: PixelIconName =
-    liveWeather.kind === 'cloudy'
-      ? 'weather_cloudy'
-      : liveWeather.kind === 'rain'
-        ? 'weather_rain'
-        : liveWeather.kind === 'storm'
-          ? 'weather_storm'
-          : liveWeather.kind === 'hail'
-            ? 'weather_hail'
-            : liveWeather.kind === 'snow'
-            ? 'weather_snow'
-            : liveWeather.kind === 'windy'
-              ? 'weather_windy'
-              : solarInfo.phase === 'night'
-                ? 'weather_night_clear'
-                : 'weather_clear';
+  const weatherPixelIcon = worldWeatherIcon(liveWeather.kind,solarInfo.phase);
   const weatherChipBg =
     liveWeather.kind === 'clear' && solarInfo.phase === 'night'
       ? '#364fc7'
       : liveWeather.accentColor;
-  const phasePixelIcon: PixelIconName =
-    solarInfo.phase === 'night'
-      ? 'moon'
-      : solarInfo.phase === 'dawn'
-        ? 'sunrise'
-        : solarInfo.phase === 'dusk'
-          ? 'sunset'
-          : 'sun';
+  const phasePixelIcon = worldPhaseIcon(solarInfo.phase);
   // When the full-screen Town Poké Mart shop covers the viewport, don't render the entire combat HUD & minimap behind it!
   if (inRunTownShopOpen) {
     return (
@@ -1029,31 +969,14 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
             {/* Top-Center: Left = Location & Pixel Weather (Map); Center = Now Playing BGM; Right = Time & Day/Night Almanac */}
             <div className="hud-col-center">
               <div className="surv-top-status-deck">
-                <div className="surv-top-status-main">
-                  <div
-                    className="top-deck-wing is-left"
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => {
-                      sound.play('confirm');
-                      if (adventureStyle === 'vampire_rogue') toggleWorldMap();
-                      else setWorldMapOpen(true);
-                    }}
-                    title={`当前位置：${locationLabel}（点击打开世界地图）`}
-                  >
-                    <strong>{locationLabel}</strong>
-                    <div className="top-deck-sub">
-                      <span
-                        className="top-weather-chip"
-                        style={{ backgroundColor: weatherChipBg }}
-                        title={`${liveWeather.label} ${liveWeather.tempC}°C · ${liveWeather.buffText}\n点击打开地图`}
-                      >
-                        <PixelIcon name={weatherPixelIcon} size={12} />
-                        <span>{liveWeather.label} {liveWeather.tempC}°C</span>
-                      </span>
-                      <span className={`top-diff-tag is-${difficultyId}`}>{diffMeta.label}</span>
-                    </div>
-                  </div>
-                  {(() => {
+                <WorldStatusMain
+                  locationLabel={locationLabel} weather={liveWeather} weatherIcon={weatherPixelIcon} weatherColor={weatherChipBg}
+                  difficultyId={difficultyId} difficultyLabel={diffMeta.label} isBgmOn={isBgmOn} bgmTrackLabel={bgmTrackLabel}
+                  clock={adventureStyle === 'vampire_rogue' ? minStr : solarInfo.localTimeStr} phaseLabel={solarInfo.phaseLabel}
+                  phaseIcon={phasePixelIcon} sunrise={solarInfo.sunriseStr} sunset={solarInfo.sunsetStr}
+                  onLocation={() => { sound.play('confirm'); if (adventureStyle === 'vampire_rogue') toggleWorldMap(); else setWorldMapOpen(true); }}
+                  onMusic={() => onToggleBgm?.()} onTime={() => { sound.play('confirm'); setTimeAlmanacOpen(true); }}
+                  musicContent={(() => {
                     const playerState: BgmPlayerState = bgmState ?? sound.getBgmState();
                     const isConfigMuted = !isBgmOn;
                     const isPlayingNow = isBgmOn && !playerState.paused;
@@ -1204,36 +1127,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                       </div>
                     );
                   })()}
-                  <div
-                    className="top-deck-wing is-right"
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => {
-                      sound.play('confirm');
-                      setTimeAlmanacOpen(true);
-                    }}
-                    title="点击查看昼夜星象与各时段出没宝可梦生态图鉴"
-                  >
-                    <div className="top-time-phase-row">
-                      <strong className="top-live-clock">
-                        {adventureStyle === 'vampire_rogue' ? minStr : solarInfo.localTimeStr}
-                      </strong>
-                      <span
-                        className="top-trainer-tag is-phase-pill"
-                        style={{ borderColor: '#ffe066', color: '#ffe066' }}
-                      >
-                        <PixelIcon name={phasePixelIcon} size={11} />
-                        <span>{solarInfo.phaseLabel}</span>
-                      </span>
-                    </div>
-                    <div className="top-badge-mini">
-                      <PixelIcon name="sunrise" size={11} />
-                      <span>{solarInfo.sunriseStr}</span>
-                      <span style={{ opacity: 0.55 }}>·</span>
-                      <PixelIcon name="sunset" size={11} />
-                      <span>{solarInfo.sunsetStr}</span>
-                    </div>
-                  </div>
-                </div>
+                />
                 {autoNavActiveLabel && (
                   <div className="surv-top-nav-strip">
                     <div
@@ -1327,21 +1221,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     className="top-hud-bare-icon"
                   />
                 </button>
-                <button
-                  type="button"
-                  className="surv-top-btn is-lg is-gear-btn"
-                  onClick={() => onOpenPokemonManager('menu', true)}
-                  aria-label="训练家菜单与设置"
-                  title="训练家菜单与系统设置（镜头视角可在设置中切换）"
-                >
-                  <TrimmedSpriteImg
-                    src="/sprites/items/poke-radar.png"
-                    alt="训练家菜单与设置"
-                    size={70}
-                    fillRatio={0.9}
-                    className="top-hud-bare-icon"
-                  />
-                </button>
+                <WorldMenuButton onClick={() => onOpenPokemonManager('menu', true)} />
               </div>
 
               {!resultModal && !externalPaused && (
@@ -1710,23 +1590,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
               </button>
 
               {/* Primary Corner Main Button (112x112): 3D Jump */}
-              <button
-                type="button"
-                className="moba-btn is-pixel-circle is-primary is-jump-main"
-                {...bindMultiTouchAction(() => {
-                  jumpQueuedRef.current = true;
-                })}
-                aria-label="跳跃"
-                title="跳跃：3D 跳跃翻越台阶或躲避弹幕"
-              >
-                <PixelGrid
-                  grid={MOBA_CIRCLE_GRID}
-                  palette={MOBA_CIRCLE_PALETTES.jump}
-                  size={112}
-                  className="moba-circle-bg"
-                />
-                <PixelIcon name="jump_leap" size={72} className="moba-icon-fill" />
-              </button>
+              <WorldJumpButton handlers={bindMultiTouchAction(() => { jumpQueuedRef.current = true; })} />
             </div>
           )}
 

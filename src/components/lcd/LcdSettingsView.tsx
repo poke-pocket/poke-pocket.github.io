@@ -10,7 +10,7 @@ import { PixelIcon, PixelItemImg } from '../PixelSprite';
 import { SaveManagerPanel } from './LcdSaveManagerView';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
+export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest?: { seq: number; category: 'time' | 'weather' }; demoDebug?: boolean }> = ({ ctx, debugSettingsRequest, demoDebug = false }) => {
   const { activeSlotId, connectedGamepadName, isFullscreen, keysSubTab, mode, onApplySaveBundle, onDevFullCareAllPets, onDevGrantCoins99999, onDevGrantItems99, onDevGrantPokeballs99, onDevGrantStardust99999, onDevMaxBondPets, onDevMaxEnhancePets, onDevMaxLevelPets, onGoBack, onResetSave, onSwitchSlot, onToggleFullscreen, onUpdateSettings, realSave, rebindingAction, save, setKeysSubTab, setRebindingAction, setSettingsTab, settingsTab, slotLocks } = ctx;
   const [devMode, setDevMode] = useDevMode();
   const [devGrants] = useDevGrants();
@@ -35,12 +35,17 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
       }
     };
   }, []);
+  const debugAvailable = devMode || demoDebug;
+  const [debugCategory, setDebugCategory] = useState<'time' | 'weather' | 'temperature' | 'progress' | 'resources' | 'performance'>('time');
+  useEffect(() => {
+    if (debugSettingsRequest) { setSettingsTab('debug'); setDebugCategory(debugSettingsRequest.category); }
+  }, [debugSettingsRequest, setSettingsTab]);
 
   useEffect(() => {
-    if (!devMode && settingsTab === 'debug') {
+    if (!debugAvailable && settingsTab === 'debug') {
       setSettingsTab('audio');
     }
-  }, [devMode, settingsTab, setSettingsTab]);
+  }, [debugAvailable, settingsTab, setSettingsTab]);
 
   return (
     <>
@@ -49,6 +54,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
           const cryVol = save.cryVolume ?? 60;
           const combatSfxOn = save.combatSfxEnabled ?? true;
           const prefs: GamePrefs = { ...DEFAULT_GAME_PREFS, ...(save.prefs ?? {}) };
+          const customMinutes = Number.isFinite(prefs.worldTimeMinutes) ? Math.max(0, Math.min(1439, Math.round(prefs.worldTimeMinutes!))) : 720;
           const setPref = (p: Partial<GamePrefs>) => onUpdateSettings({ prefs: p });
           return (
             <div className="lcd-submenu">
@@ -106,7 +112,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                     <PixelIcon name="gamepad" size={11} />
                     <span>按键</span>
                   </button>
-                  <button
+                  {!demoDebug && <button
                     type="button"
                     className={`lcd-subtab inline-icon-btn ${settingsTab === 'world' ? 'active' : ''}`}
                     onClick={() => {
@@ -116,8 +122,8 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                   >
                     <PixelIcon name="house" size={11} />
                     <span>世界</span>
-                  </button>
-                  <button
+                  </button>}
+                  {!demoDebug && <button
                     type="button"
                     className={`lcd-subtab inline-icon-btn ${settingsTab === 'save' ? 'active' : ''}`}
                     onClick={() => {
@@ -127,8 +133,8 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                   >
                     <PixelIcon name="book" size={11} />
                     <span>存档</span>
-                  </button>
-                  {devMode && (
+                  </button>}
+                  {debugAvailable && (
                     <button
                       type="button"
                       className={`lcd-subtab inline-icon-btn is-debug-tab ${settingsTab === 'debug' ? 'active' : ''}`}
@@ -866,13 +872,19 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                 />
               )}
 
-              {settingsTab === 'debug' && devMode && (
-                <div className="settings-stack scroll-y">
+              {settingsTab === 'debug' && debugAvailable && (
+                <div className="keys-split-shell debug-settings-shell">
+                  <aside className="keys-side-tabs debug-settings-tabs" aria-label="调试分类">
+                    {([['time', '时间', 'clock'], ['weather', '天气', 'weather_clear'], ['temperature', '温度', 'thermometer'], ...(!demoDebug ? [['progress', '进度', 'trophy'] as const, ['resources', '物资', 'bag'] as const, ['performance', '性能', 'chart'] as const] : [])] as const).map(([id, label, icon]) => (
+                      <button key={id} type="button" className={`keys-side-tab ${debugCategory === id ? 'active' : ''}`} aria-label={label} title={label} aria-pressed={debugCategory === id} onClick={() => setDebugCategory(id)}><PixelIcon name={icon} size={18} /></button>
+                    ))}
+                  </aside>
+                  <div className="settings-stack scroll-y keys-main-pane">
                   <div className="settings-card is-debug-banner">
                     <div className="settings-card-head">
                       <div>
-                        <strong>开发者调试模式已开启</strong>
-                        <small>用于调试验证昼夜光影、实时天气与性能指标（仅开发/调试态可见）</small>
+                        <strong>{demoDebug && !devMode ? 'Demo 环境调试' : '开发者调试模式已开启'}</strong>
+                        <small>{demoDebug && !devMode ? '调整 Demo 的昼夜、天气和温度' : '用于调试验证昼夜光影、实时天气与性能指标（仅开发/调试态可见）'}</small>
                       </div>
                       <div className="inline-icon-row">
                         <button
@@ -891,7 +903,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                         >
                           恢复实时
                         </button>
-                        <button
+                        {devMode && <button
                           type="button"
                           className="lcd-mini-close"
                           onClick={() => {
@@ -901,11 +913,12 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                           }}
                         >
                           退出调试
-                        </button>
+                        </button>}
                       </div>
                     </div>
                   </div>
 
+                  <div hidden={debugCategory !== 'time'}>
                   <div className="settings-card">
                     <div className="settings-card-head is-stacked">
                       <div>
@@ -935,9 +948,19 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                           </button>
                         ))}
                       </div>
+                      <div>
+                        <div className="settings-card-head">
+                          <label htmlFor="debug-custom-time">指定时间</label>
+                          <em className="vol-pill">{`${String(Math.floor(customMinutes / 60)).padStart(2, '0')}:${String(customMinutes % 60).padStart(2, '0')}`}</em>
+                        </div>
+                        <input id="debug-custom-time" className="pkb-range is-amber" type="range" min={0} max={1439} step={1} value={customMinutes} aria-valuetext={`${String(Math.floor(customMinutes / 60)).padStart(2, '0')}:${String(customMinutes % 60).padStart(2, '0')}`} style={{ '--val': `${customMinutes / 1439 * 100}%` } as React.CSSProperties} onChange={e => setPref({ worldTimeMode: 'custom', worldTimeMinutes: Number(e.target.value) })} />
+                        <small>{prefs.worldTimeMode === 'custom' ? '已锁定该时间' : '拖动以锁定任意时间'}</small>
+                      </div>
                     </div>
                   </div>
 
+                  </div>
+                  <div hidden={debugCategory !== 'weather'}>
                   <div className="settings-card">
                     <div className="settings-card-head is-stacked">
                       <div>
@@ -980,7 +1003,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                           return (
                             <div className="weather-intensity-subrow">
                               <small className="weather-intensity-note">
-                                晴朗无程度层级，可在下方「世界环境温度」单独调节温度
+                                晴朗无程度层级，可在温度分类中单独调节温度
                               </small>
                             </div>
                           );
@@ -1015,6 +1038,8 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                     </div>
                   </div>
 
+                  </div>
+                  <div hidden={debugCategory !== 'temperature'}>
                   {(() => {
                     const tempMode = prefs.worldTempMode ?? 'auto';
                     const tempVal = Math.max(-25, Math.min(45, Math.round(prefs.worldTempC ?? 22)));
@@ -1177,11 +1202,13 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                     );
                   })()}
 
-                  <div className="settings-card">
+                  </div>
+                  <div hidden={debugCategory !== 'progress'}>
+                    <div className="settings-card">
                     <div className="settings-card-head">
                       <div>
-                        <strong>调试控制中心</strong>
-                        <small>快捷开关（可回退）与一键资源补给</small>
+                        <strong>全局调试开关</strong>
+                        <small>操作所有临时进度与物资开关</small>
                       </div>
                       <div className="inline-icon-row">
                         <button
@@ -1227,8 +1254,8 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                       </div>
                     </div>
 
-                    {/* 5x2 Quick Toggle Switches Grid (Mobile Control Center Style) */}
-                    <div className="debug-cc-grid is-5">
+                    </div>
+                    <div className="debug-cc-grid">
                       <div
                         className={`debug-cc-tile ${devGrants.allPets ? 'is-active' : ''}`}
                         title={`临时解锁全 ${POKEDEX_ORDER.length} 种精灵用于编队与体验，关闭即回退`}
@@ -1335,6 +1362,10 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                         </button>
                       </div>
 
+                    </div>
+                  </div>
+                  <div hidden={debugCategory !== 'resources'}>
+                    <div className="debug-cc-grid">
                       <div
                         className={`debug-cc-tile ${devGrants.allItems ? 'is-active' : ''}`}
                         title="开启后所有树果与携带道具无限使用不消耗，关闭即还原真实库存"
@@ -1416,23 +1447,6 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                           }}
                         >
                           {devGrants.infiniteCoins ? '开' : '关'}
-                        </button>
-                      </div>
-
-                      <div
-                        className={`debug-cc-tile ${prefs.showFps ? 'is-active' : ''}`}
-                        title="在 3D 画面左下角实时监控帧率"
-                      >
-                        <div className="debug-cc-ico">
-                          <PixelIcon name="chart" size={24} />
-                        </div>
-                        <strong className="debug-cc-name">FPS 浮窗</strong>
-                        <button
-                          type="button"
-                          className={`px-switch debug-cc-sw ${prefs.showFps ? 'is-on' : ''}`}
-                          onClick={() => setPref({ showFps: !prefs.showFps })}
-                        >
-                          {prefs.showFps ? '开' : '关'}
                         </button>
                       </div>
 
@@ -1811,6 +1825,27 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
                         </button>
                       </div>
                     </div>
+                  </div>
+                  <div hidden={debugCategory !== 'performance'}>
+                    <div className="debug-cc-grid">
+                      <div
+                        className={`debug-cc-tile ${prefs.showFps ? 'is-active' : ''}`}
+                        title="在 3D 画面左下角实时监控帧率"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelIcon name="chart" size={24} />
+                        </div>
+                        <strong className="debug-cc-name">FPS 浮窗</strong>
+                        <button
+                          type="button"
+                          className={`px-switch debug-cc-sw ${prefs.showFps ? 'is-on' : ''}`}
+                          onClick={() => setPref({ showFps: !prefs.showFps })}
+                        >
+                          {prefs.showFps ? '开' : '关'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                   </div>
                 </div>
               )}
