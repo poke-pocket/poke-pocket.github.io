@@ -669,25 +669,41 @@ const CLS_TO_DAMAGE_CLASS: Record<1 | 2 | 3, SkillDamageClass> = {
 };
 
 const SKILL_ICON_FAMILIES = {
-  fist: new Set<PokemonType18>(['fire', 'ice', 'electric', 'steel', 'normal', 'ghost', 'poison', 'grass']),
-  kick: new Set<PokemonType18>(['fighting', 'fire', 'normal', 'electric', 'dark']),
-  claw: new Set<PokemonType18>(['dragon', 'ghost', 'normal', 'steel', 'ground', 'ice', 'poison']),
-  blade: new Set<PokemonType18>(['grass', 'steel', 'psychic', 'flying', 'fighting', 'bug', 'water', 'fire', 'dark', 'normal']),
+  fist: new Set<PokemonType18>(['fire', 'ice', 'electric', 'steel', 'normal', 'ghost', 'poison', 'grass', 'fighting', 'dark', 'dragon', 'rock', 'ground']),
+  kick: new Set<PokemonType18>(['fighting', 'fire', 'normal', 'electric', 'dark', 'grass', 'ice', 'steel', 'dragon']),
+  claw: new Set<PokemonType18>(['dragon', 'ghost', 'normal', 'steel', 'ground', 'ice', 'poison', 'fire', 'dark', 'bug', 'fighting', 'electric']),
+  blade: new Set<PokemonType18>(['grass', 'steel', 'psychic', 'flying', 'fighting', 'bug', 'water', 'fire', 'dark', 'normal', 'electric', 'ghost', 'ice', 'dragon']),
   fang: new Set<PokemonType18>(['dark', 'fire', 'ice', 'electric', 'poison', 'psychic', 'dragon', 'normal', 'bug']),
-  beam: new Set<PokemonType18>(['normal', 'electric', 'psychic', 'water', 'dragon', 'bug', 'ghost', 'dark', 'fairy', 'poison', 'fire']),
+  beam: new Set<PokemonType18>(['normal', 'electric', 'psychic', 'water', 'dragon', 'bug', 'ghost', 'dark', 'fairy', 'poison', 'fire', 'ice', 'grass', 'steel', 'rock', 'fighting']),
   orb: new Set<PokemonType18>(['electric', 'grass', 'fire', 'water', 'psychic', 'ghost', 'dark', 'fairy', 'steel', 'normal', 'ice', 'rock', 'ground', 'bug', 'fighting', 'poison', 'dragon', 'flying']),
   wave: new Set<PokemonType18>(['water', 'electric', 'fire', 'psychic', 'dark', 'dragon', 'ghost', 'poison', 'ground', 'normal', 'fairy', 'steel', 'ice', 'grass']),
-  vortex: new Set<PokemonType18>(['flying', 'fire', 'water', 'ground', 'psychic', 'ghost', 'dark', 'bug', 'grass']),
-  shield: new Set<PokemonType18>(['psychic', 'ice', 'water', 'grass', 'fire', 'rock', 'normal', 'fairy', 'dragon', 'dark']),
+  vortex: new Set<PokemonType18>(['flying', 'fire', 'water', 'ground', 'psychic', 'ghost', 'dark', 'bug', 'grass', 'electric', 'fighting', 'dragon']),
+  shield: new Set<PokemonType18>(['psychic', 'ice', 'water', 'grass', 'fire', 'rock', 'normal', 'fairy', 'dragon', 'dark', 'electric', 'fighting', 'steel']),
   wing: new Set<PokemonType18>(['flying', 'steel', 'dragon', 'bug', 'fire', 'fairy', 'dark']),
-  pillar: new Set<PokemonType18>(['ice', 'steel', 'poison', 'grass', 'dark']),
+  pillar: new Set<PokemonType18>(['ice', 'steel', 'poison', 'grass', 'dark', 'electric', 'fire', 'water', 'rock']),
   drop: new Set<PokemonType18>(['water', 'poison', 'ground', 'fire', 'ice']),
   star: new Set<PokemonType18>(['fire', 'normal', 'electric', 'rock', 'psychic', 'stellar', 'dragon', 'ice']),
   meteor: new Set<PokemonType18>(['fire', 'rock', 'steel', 'flying', 'psychic', 'ice']),
-  buff: new Set<PokemonType18>(['fire', 'water', 'electric', 'grass', 'psychic', 'dragon', 'steel', 'normal', 'fighting', 'flying', 'fairy', 'dark', 'rock', 'bug']),
-  debuff: new Set<PokemonType18>(['dark', 'poison', 'ghost', 'psychic', 'normal', 'ground', 'ice', 'bug', 'fairy', 'steel']),
+  buff: new Set<PokemonType18>(['fire', 'water', 'electric', 'grass', 'psychic', 'dragon', 'steel', 'normal', 'fighting', 'flying', 'fairy', 'dark', 'rock', 'bug', 'ghost', 'ice', 'poison', 'ground']),
+  debuff: new Set<PokemonType18>(['dark', 'poison', 'ghost', 'psychic', 'normal', 'ground', 'ice', 'bug', 'fairy', 'steel', 'electric', 'fire', 'water', 'grass', 'fighting', 'flying', 'dragon', 'rock']),
   heal: new Set<PokemonType18>(['grass', 'fairy', 'water', 'normal', 'psychic']),
+  crash: new Set<PokemonType18>(['normal', 'fire', 'electric', 'water', 'fighting', 'rock', 'steel', 'ground', 'dragon', 'dark', 'grass', 'ice', 'bug', 'flying']),
+  terrain: new Set<PokemonType18>(['electric', 'grass', 'fairy', 'psychic', 'ground', 'ice']),
+  aura: new Set<PokemonType18>(['fire', 'electric', 'water', 'grass', 'fighting', 'psychic', 'dragon', 'dark', 'ghost', 'fairy', 'steel', 'normal', 'ice', 'poison', 'flying', 'rock']),
+  pulse: new Set<PokemonType18>(['dark', 'dragon', 'water', 'electric', 'psychic', 'fire', 'fairy', 'normal', 'ghost', 'bug', 'ice', 'steel', 'fighting', 'grass', 'poison', 'ground']),
+  cross: new Set<PokemonType18>(['fighting', 'bug', 'dark', 'steel', 'fire', 'electric', 'grass', 'psychic', 'dragon', 'normal', 'poison', 'water', 'ghost', 'flying', 'ice', 'rock']),
+  barrage: new Set<PokemonType18>(['ice', 'rock', 'fire', 'water', 'electric', 'grass', 'bug', 'fairy', 'dragon', 'normal', 'dark', 'psychic', 'steel', 'poison', 'flying', 'ground']),
+  sigil: new Set<PokemonType18>(['psychic', 'ghost', 'dark', 'fairy', 'electric', 'fire', 'ice', 'poison', 'normal', 'dragon', 'grass', 'water', 'steel', 'fighting']),
 };
+
+function hashMoveId(id: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
 
 function pickFamilyIcon(
   family: keyof typeof SKILL_ICON_FAMILIES,
@@ -698,6 +714,31 @@ function pickFamilyIcon(
     return `/sprites/skills/${family}_${pType}.png`;
   }
   return `/sprites/skills/${fallbackIcon}.png`;
+}
+
+/**
+ * Picks deterministically from a semantically compatible pool of icons for the move's true type/role
+ * so neighboring skills of the same Pokémon & element showcase crisp, diverse pixel silhouettes!
+ */
+function pickFromTypePool(
+  id: string,
+  pType: PokemonType18,
+  families: ReadonlyArray<keyof typeof SKILL_ICON_FAMILIES>,
+  extras: readonly string[] = [],
+  fallback = 'orb_normal',
+): string {
+  const candidates: string[] = [];
+  for (const fam of families) {
+    if (SKILL_ICON_FAMILIES[fam].has(pType)) {
+      candidates.push(`/sprites/skills/${fam}_${pType}.png`);
+    }
+  }
+  for (const ex of extras) {
+    const p = `/sprites/skills/${ex}.png`;
+    if (!candidates.includes(p)) candidates.push(p);
+  }
+  if (candidates.length === 0) return `/sprites/skills/${fallback}.png`;
+  return candidates[hashMoveId(id) % candidates.length];
 }
 
 /**
@@ -712,10 +753,17 @@ function resolveSkillPixelSprite(
   damageClass: SkillDamageClass,
   ailment: SkillAilmentKind | undefined,
 ): string {
-  // 1. Iconic unique-move pixel icons
+  // 1. Iconic bespoke-silhouette move icons (terrains, weather, electric/water/fire/psychic/combat signatures!)
   if (id === 'substitute' || /替身/.test(name)) return '/sprites/skills/substitute_doll.png';
   if (id === 'pay_day' || id === 'make_it_rain' || id === 'happy_hour' || /聚宝|淘金/.test(name)) {
     return '/sprites/skills/gold_coin.png';
+  }
+  if (/场地/.test(name)) {
+    if (pType === 'electric' || /电气/.test(name)) return '/sprites/skills/terrain_electric.png';
+    if (pType === 'grass' || /青草/.test(name)) return '/sprites/skills/terrain_grass.png';
+    if (pType === 'fairy' || /薄雾/.test(name)) return '/sprites/skills/terrain_fairy.png';
+    if (pType === 'psychic' || /精神/.test(name)) return '/sprites/skills/terrain_psychic.png';
+    return pickFamilyIcon('terrain', pType, 'terrain_psychic');
   }
   if (/空间|重力/.test(name) || id === 'trick_room' || id === 'magic_room' || id === 'wonder_room') {
     return '/sprites/skills/trick_room.png';
@@ -731,21 +779,86 @@ function resolveSkillPixelSprite(
   }
   if (/宝石|钻石/.test(name) || id === 'power_gem' || id === 'diamond_storm') return '/sprites/skills/power_gem.png';
 
+  // Electric signature differentiation (eliminates repetitive thunderbolt/thunder_wave stacking!)
+  if (id === 'stoked_sparksurfer' || /戏冲浪/.test(name)) return '/sprites/skills/spark_surf.png';
+  if (id === 'magnet_rise' || id === 'magnetic_flux' || /磁铁|磁场|电磁飘浮/.test(name)) return '/sprites/skills/magnet_rise.png';
+  if (id === 'charge' || id === 'parabolic_charge' || id === 'overdrive' || /^充电$|抛物面充电|破音/.test(name)) {
+    return '/sprites/skills/battery_charge.png';
+  }
+  if (id === 'thunder' || id === 'wildbolt_storm' || /^打雷$|鸣雷风暴/.test(name)) return '/sprites/skills/thunder_cloud.png';
+  if (id === '10_000_000_volt_thunderbolt' || /千万伏特/.test(name)) return '/sprites/skills/volt_crown.png';
+  if (id === 'catastropika' || /皮卡皮卡必杀击/.test(name)) return '/sprites/skills/crash_electric.png';
+  if (id === 'rising_voltage' || /电力上升/.test(name)) return '/sprites/skills/pillar_electric.png';
+  if (id === 'wild_charge' || /疯狂伏特/.test(name)) return '/sprites/skills/cross_electric.png';
+  if (id === 'volt_switch' || id === 'zippy_zap' || /伏特替换|电电加速/.test(name)) return '/sprites/skills/volt_switch.png';
+  if (id === 'discharge' || /^放电$/.test(name)) return '/sprites/skills/volt_surge.png';
+  if (id === 'shock_wave' || /电击波/.test(name)) return '/sprites/skills/pulse_electric.png';
+  if (id === 'thunder_shock' || /^电击$/.test(name)) return '/sprites/skills/star_electric.png';
+  if (id === 'nuzzle' || /蹭蹭脸颊/.test(name)) return '/sprites/skills/aura_electric.png';
+  if (id === 'eerie_impulse' || /怪异电波/.test(name)) return '/sprites/skills/debuff_electric.png';
+
+  // Water / Fire / Ice / Ground / Ghost / Psychic bespoke silhouettes
+  if (id === 'surf' || id === 'muddy_water' || id === 'liquidation' || /^冲浪$|浊流|水流裂破|波荡/.test(name)) {
+    return '/sprites/skills/surf_wave.png';
+  }
+  if (id === 'waterfall' || id === 'aqua_jet' || id === 'dive' || /攀瀑|水流喷射|潜水|瀑布/.test(name)) {
+    return '/sprites/skills/waterfall_rush.png';
+  }
+  if (/泡沫|泡泡|水枪|冷水/.test(name)) return '/sprites/skills/bubble_cluster.png';
+  if (/火焰轮|闪焰|蓄能焰袭|火之誓约/.test(name)) return '/sprites/skills/flame_wheel.png';
+  if (/青焰|交错火焰|鬼火/.test(name) && pType === 'fire') {
+    return /鬼火/.test(name) ? '/sprites/skills/will_o_wisp.png' : '/sprites/skills/blue_flare.png';
+  }
+  if (/喷火|熔岩|过热|爆炸烈焰|大爆炸|自爆/.test(name) && pType === 'fire') {
+    return '/sprites/skills/eruption_volcano.png';
+  }
+  if (/火花|烧尽|魔法火焰|燃尽/.test(name)) return '/sprites/skills/ember_sparks.png';
+  if (/冰锥|冰砾|冰柱|冷冻干燥|绝对零度|雪矛/.test(name)) return '/sprites/skills/icicle_spear.png';
+  if (/挖洞|流沙|潜沙/.test(name)) return '/sprites/skills/dig_burrow.png';
+  if (/地裂|断崖|大地之力|千箭|千波/.test(name)) return '/sprites/skills/fissure_crack.png';
+  if (/暗影偷袭|潜灵|暗影之骨|惊吓|怨念/.test(name)) return '/sprites/skills/shadow_hand.png';
+  if (/汤匙|瞬间移动|预知未来|交换场地/.test(name)) return '/sprites/skills/telekinesis_spoon.png';
+  if (/精神强念|精神冲击|幻象|念力|催眠/.test(name) && pType === 'psychic') {
+    return /催眠/.test(name) ? '/sprites/skills/rest_zzz.png' : '/sprites/skills/psychic_spiral.png';
+  }
+  if (/睡觉|怠惰|哈欠|懒惰/.test(name)) return '/sprites/skills/rest_zzz.png';
+  if (/祈愿|自我再生|生蛋|偷懒|月光|光合/.test(name)) {
+    return /月光/.test(name) ? '/sprites/skills/moonblast.png' : '/sprites/skills/wish_star.png';
+  }
+  if (/模仿|变身|戏法|互换|扮演|镜面|反射/.test(name) && !/反射壁/.test(name)) {
+    return hashMoveId(id) % 2 === 0 ? '/sprites/skills/copy_mirror.png' : pickFamilyIcon('sigil', pType, 'copy_mirror');
+  }
+  if (/再来一次|接棒|您先请|指挥|鼓掌|加油/.test(name)) return '/sprites/skills/encore_clap.png';
+  if (/鬼面|瞪眼|可怕面孔|挑衅|无理取闹|黑眼神|定身/.test(name)) return '/sprites/skills/scary_face.png';
+
   // 2. Semantic Chinese move-name visual families (always tinted to the move's true 18-type!)
-  if (/拳|掌|巴掌/.test(name)) {
-    return pType === 'fighting' ? '/sprites/skills/close_combat.png' : pickFamilyIcon('fist', pType, 'fist_normal');
+  if (/巴掌|拍落|击掌|拍打/.test(name)) return '/sprites/skills/double_slap.png';
+  if (/摔|投掷|地球上投|借力/.test(name)) return '/sprites/skills/martial_throw.png';
+  if (/压顶|重磅|压路|重踏|践踏/.test(name)) return '/sprites/skills/body_slam.png';
+  if (/十字|交错|圣剑|秘剑/.test(name)) return pickFamilyIcon('cross', pType, 'cross_fighting');
+  if (/拳|掌/.test(name)) {
+    return pType === 'fighting' && hashMoveId(id) % 2 === 0
+      ? '/sprites/skills/close_combat.png'
+      : pickFamilyIcon('fist', pType, 'fist_normal');
   }
   if (/踢|踩|踏/.test(name)) return pickFamilyIcon('kick', pType, 'kick_fighting');
   if (/牙|咬|啃|噬/.test(name)) return pickFamilyIcon('fang', pType, 'fang_dark');
   if (/爪|抓|撕|挠/.test(name)) {
-    return pType === 'dark' ? '/sprites/skills/dark_ruin.png' : pickFamilyIcon('claw', pType, 'claw_normal');
+    return pickFamilyIcon('claw', pType, 'claw_normal');
   }
-  if (/剑|斩|刃|切|剪|刀|劈|镰/.test(name)) return pickFamilyIcon('blade', pType, 'blade_normal');
+  if (/剑|斩|刃|切|剪|刀|劈|镰/.test(name)) {
+    return hashMoveId(id) % 3 === 0
+      ? pickFamilyIcon('cross', pType, 'blade_normal')
+      : pickFamilyIcon('blade', pType, 'blade_normal');
+  }
+  if (/撞击|冲撞|猛撞|突进|冲锋|舍身/.test(name)) {
+    return pickFamilyIcon('crash', pType, 'crash_normal');
+  }
   if (/角|钻|突刺|锥/.test(name)) {
     if (pType === 'bug') return '/sprites/skills/bug_sting.png';
     if (pType === 'rock') return '/sprites/skills/stone_edge.png';
-    if (pType === 'ground') return '/sprites/skills/earthquake.png';
-    if (pType === 'ice') return '/sprites/skills/pillar_ice.png';
+    if (pType === 'ground') return '/sprites/skills/fissure_crack.png';
+    if (pType === 'ice') return '/sprites/skills/icicle_spear.png';
     return '/sprites/skills/horn_drill.png';
   }
   if (/尾/.test(name)) return '/sprites/skills/tail_whip.png';
@@ -754,15 +867,18 @@ function resolveSkillPixelSprite(
   if (/花|瓣|芳香/.test(name)) return '/sprites/skills/flower_petal.png';
   if (/藤|鞭|草结/.test(name)) return '/sprites/skills/vine_whip.png';
   if (/叶/.test(name)) return '/sprites/skills/razor_leaf.png';
-  if (/粉|孢子|催眠|哈欠|唱歌|暗黑洞/.test(name)) {
-    return /歌/.test(name) ? '/sprites/skills/sound_note.png' : '/sprites/skills/sleep_powder.png';
-  }
+  if (/粉|孢子|催眠|暗黑洞/.test(name)) return '/sprites/skills/sleep_powder.png';
   if (/网|丝/.test(name)) return '/sprites/skills/silk_web.png';
-  if (/针/.test(name)) return '/sprites/skills/bug_sting.png';
-  if (/歌|音|声|唱|鸣|吼|嚎|叫|铃|笛|吵|咆哮/.test(name)) {
+  if (/针|刺|箭|弹幕/.test(name)) {
+    return pType === 'bug' ? '/sprites/skills/bug_sting.png' : pickFamilyIcon('barrage', pType, 'barrage_normal');
+  }
+  if (/吼|咆哮|刺耳|吵闹|叫|嚎/.test(name)) {
+    return damageClass === 'status' ? '/sprites/skills/roar_shout.png' : pickFamilyIcon('pulse', pType, 'roar_shout');
+  }
+  if (/歌|音|声|唱|鸣|铃|笛/.test(name)) {
     if (pType === 'bug') return '/sprites/skills/bug_buzz.png';
     if (damageClass === 'status' || /歌|唱|铃|笛|魅惑/.test(name)) return '/sprites/skills/sound_note.png';
-    return pickFamilyIcon('wave', pType, 'wave_normal');
+    return pickFamilyIcon('pulse', pType, 'wave_normal');
   }
   if (/吻|心|魅|撒娇|迷人|天使|嬉闹/.test(name)) return '/sprites/skills/fairy_kiss.png';
   if (/月/.test(name)) return '/sprites/skills/moonblast.png';
@@ -778,13 +894,15 @@ function resolveSkillPixelSprite(
     return pType === 'dragon' ? '/sprites/skills/draco_meteor.png' : pickFamilyIcon('meteor', pType, 'meteor_fire');
   }
   if (/剧毒|毒液|毒气|毒/.test(name)) {
-    return damageClass === 'status' ? '/sprites/skills/toxic_skull.png' : '/sprites/skills/sludge_bomb.png';
+    if (damageClass === 'status') return '/sprites/skills/toxic_skull.png';
+    return pickFromTypePool(id, pType, ['drop', 'orb', 'pillar'], ['sludge_bomb'], 'sludge_bomb');
   }
-  if (/污泥|溶解|酸|泥|滴|泡|喷水|浊流|热水/.test(name)) {
+  if (/污泥|溶解|酸|泥|滴|喷水|热水/.test(name)) {
     return pickFamilyIcon('drop', pType, 'drop_water');
   }
-  if (/眼|瞪|凝视|诅咒|祸|怨|黑夜|鬼火|奇异/.test(name)) {
-    return /鬼火|火/.test(name) ? '/sprites/skills/will_o_wisp.png' : '/sprites/skills/ghost_eye.png';
+  if (/眼|凝视|诅咒|祸|怨|黑夜|鬼火|奇异/.test(name)) {
+    if (/鬼火|火/.test(name)) return '/sprites/skills/will_o_wisp.png';
+    return hashMoveId(id) % 2 === 0 ? '/sprites/skills/ghost_eye.png' : pickFamilyIcon('sigil', pType, 'ghost_eye');
   }
   if (/墙|壁|幕|守住|看穿|盾|护|变硬|缩入|铁壁|屏障/.test(name)) {
     if (pType === 'steel') return '/sprites/skills/iron_defense.png';
@@ -801,7 +919,7 @@ function resolveSkillPixelSprite(
     return pickFamilyIcon('star', pType, 'star_normal');
   }
   if (/球|弹|炸弹/.test(name)) {
-    if (pType === 'fire') return '/sprites/skills/fireball.png';
+    if (pType === 'fire') return hashMoveId(id) % 2 === 0 ? '/sprites/skills/fireball.png' : '/sprites/skills/orb_fire.png';
     if (pType === 'fighting') return '/sprites/skills/aura_sphere.png';
     if (pType === 'poison') return '/sprites/skills/sludge_bomb.png';
     if (pType === 'ghost') return '/sprites/skills/shadow_star.png';
@@ -812,108 +930,216 @@ function resolveSkillPixelSprite(
       ? '/sprites/skills/rock_boulder.png'
       : '/sprites/skills/stone_edge.png';
   }
-  if (/地震|大地|地裂|重踏/.test(name)) return '/sprites/skills/earthquake.png';
-  if (/雷|电|伏特|放电/.test(name)) {
-    if (damageClass === 'status') return '/sprites/skills/thunder_wave.png';
-    if (behavior === 'dash_strike') return '/sprites/skills/volt_tackle.png';
-    return '/sprites/skills/thunderbolt.png';
+  if (/地震|大地|重踏/.test(name)) return '/sprites/skills/earthquake.png';
+  if (/电光|神速|高速|加速|急速|音速|先制/.test(name)) {
+    return damageClass === 'physical' && hashMoveId(id) % 2 === 0
+      ? pickFamilyIcon('crash', pType, 'speed_dash')
+      : '/sprites/skills/speed_dash.png';
   }
-  if (/火|焰|炎|烧|燃|熔|炽/.test(name)) {
-    if (behavior === 'fan_cone') return '/sprites/skills/flamethrower.png';
-    if (behavior === 'sky_strike') return '/sprites/skills/sacred_fire.png';
-    return '/sprites/skills/fireball.png';
-  }
-  if (/冰|冻|霜|寒/.test(name)) {
-    if (behavior === 'nova_ring') return '/sprites/skills/blizzard.png';
-    if (behavior === 'sky_strike') return '/sprites/skills/pillar_ice.png';
-    return '/sprites/skills/ice_beam.png';
-  }
-  if (/水|浪|潮|瀑|冲浪|水流/.test(name)) {
-    if (behavior === 'nova_ring') return '/sprites/skills/water_pulse.png';
-    if (behavior === 'piercing_beam') return '/sprites/skills/hydro_pump.png';
-    return '/sprites/skills/drop_water.png';
-  }
-  if (/电光|神速|高速|加速|急速|音速|先制|顺风/.test(name)) return '/sprites/skills/speed_dash.png';
   if (/舞/.test(name)) {
     if (pType === 'dragon') return '/sprites/skills/dragon_dance.png';
     if (pType === 'bug') return '/sprites/skills/wing_bug.png';
     if (pType === 'flying') return '/sprites/skills/wing_flying.png';
-    return pickFamilyIcon('buff', pType, 'swords_dance');
+    return pickFromTypePool(id, pType, ['aura', 'buff', 'vortex'], ['swords_dance'], 'swords_dance');
   }
 
-  // 3. Guaranteed 100% crisp 32x32 pixel-art icon fallback by 3D Behavior + 18-Type Palette!
+  // 3. Diverse 3D-Behavior + 18-Type Palette pool routing (zero same-icon flooding!)
   switch (behavior) {
     case 'team_heal':
-      return pickFamilyIcon('heal', pType, 'heal_bell');
+      return pickFromTypePool(id, pType, ['heal', 'aura'], ['wish_star', 'heal_bell'], 'heal_bell');
     case 'team_atk_buff':
     case 'ally_boost':
-      return pickFamilyIcon('buff', pType, 'buff_normal');
+      return pickFromTypePool(
+        id,
+        pType,
+        ['buff', 'aura', 'sigil', 'terrain'],
+        pType === 'electric' ? ['battery_charge', 'magnet_rise'] : pType === 'normal' ? ['encore_clap', 'wish_star'] : [],
+        'buff_normal',
+      );
     case 'team_speed_buff':
-      return pType === 'flying' ? '/sprites/skills/tailwind.png' : '/sprites/skills/speed_dash.png';
+      return pType === 'flying'
+        ? '/sprites/skills/tailwind.png'
+        : pickFromTypePool(id, pType, ['buff', 'aura'], ['speed_dash'], 'speed_dash');
     case 'team_def_screen':
-      return pType === 'steel' ? '/sprites/skills/iron_defense.png' : pickFamilyIcon('shield', pType, 'protect_barrier');
+      return pickFromTypePool(
+        id,
+        pType,
+        ['shield', 'sigil', 'aura'],
+        pType === 'steel' ? ['iron_defense'] : pType === 'psychic' ? ['reflect_screen'] : ['protect_barrier'],
+        'protect_barrier',
+      );
     case 'taunt_guard':
-      return '/sprites/skills/follow_me.png';
+      return hashMoveId(id) % 2 === 0 ? '/sprites/skills/follow_me.png' : '/sprites/skills/encore_clap.png';
     case 'status_control':
-      if (ailment === 'sleep') return '/sprites/skills/sleep_powder.png';
+      if (ailment === 'sleep') return hashMoveId(id) % 2 === 0 ? '/sprites/skills/sleep_powder.png' : '/sprites/skills/rest_zzz.png';
       if (ailment === 'paralyze') return '/sprites/skills/thunder_wave.png';
       if (ailment === 'poison') return '/sprites/skills/toxic_skull.png';
       if (ailment === 'burn') return '/sprites/skills/will_o_wisp.png';
-      return pType === 'psychic' ? '/sprites/skills/calm_mind.png' : '/sprites/skills/ghost_eye.png';
+      return pickFromTypePool(
+        id,
+        pType,
+        ['sigil', 'debuff', 'aura'],
+        pType === 'psychic' ? ['calm_mind', 'psychic_spiral'] : ['ghost_eye', 'scary_face'],
+        'ghost_eye',
+      );
     case 'debuff_wave':
-      return pickFamilyIcon('debuff', pType, 'debuff_dark');
+      return pickFromTypePool(
+        id,
+        pType,
+        ['debuff', 'sigil', 'pulse'],
+        pType === 'normal' ? ['scary_face', 'roar_shout'] : pType === 'dark' ? ['scary_face'] : [],
+        'debuff_dark',
+      );
     case 'sky_strike':
-      if (pType === 'electric') return '/sprites/skills/thunderbolt.png';
-      if (pType === 'dragon') return '/sprites/skills/draco_meteor.png';
-      if (pType === 'rock') return '/sprites/skills/rock_boulder.png';
-      if (pType === 'ground') return '/sprites/skills/earthquake.png';
-      if (SKILL_ICON_FAMILIES.pillar.has(pType)) return `/sprites/skills/pillar_${pType}.png`;
-      return pickFamilyIcon('meteor', pType, 'meteor_fire');
+      return pickFromTypePool(
+        id,
+        pType,
+        ['pillar', 'meteor', 'star', 'vortex'],
+        pType === 'electric'
+          ? ['thunderbolt', 'thunder_cloud', 'volt_crown']
+          : pType === 'fire'
+            ? ['sacred_fire', 'eruption_volcano']
+            : pType === 'dragon'
+              ? ['draco_meteor']
+              : pType === 'rock'
+                ? ['rock_boulder']
+                : pType === 'ground'
+                  ? ['earthquake', 'fissure_crack']
+                  : pType === 'ice'
+                    ? ['icicle_spear']
+                    : [],
+        'meteor_fire',
+      );
     case 'piercing_beam':
-      if (pType === 'ice') return '/sprites/skills/ice_beam.png';
-      if (pType === 'grass') return '/sprites/skills/solar_beam.png';
-      if (pType === 'steel') return '/sprites/skills/flash_cannon.png';
-      if (pType === 'dragon') return '/sprites/skills/dragon_pulse.png';
-      return pickFamilyIcon('beam', pType, 'beam_normal');
+      return pickFromTypePool(
+        id,
+        pType,
+        ['beam', 'pulse', 'barrage'],
+        pType === 'ice'
+          ? ['ice_beam']
+          : pType === 'grass'
+            ? ['solar_beam']
+            : pType === 'steel'
+              ? ['flash_cannon']
+              : pType === 'water'
+                ? ['hydro_pump']
+                : pType === 'dragon'
+                  ? ['dragon_pulse']
+                  : [],
+        'beam_normal',
+      );
     case 'nova_ring':
     case 'orbit_guard':
-      if (pType === 'ground') return '/sprites/skills/earthquake.png';
-      if (pType === 'ice') return '/sprites/skills/blizzard.png';
-      if (pType === 'bug') return '/sprites/skills/bug_buzz.png';
-      if (pType === 'fairy') return '/sprites/skills/dazzling_gleam.png';
-      if (pType === 'water') return '/sprites/skills/water_pulse.png';
-      if (pType === 'flying') return '/sprites/skills/vortex_flying.png';
-      return pickFamilyIcon('wave', pType, 'wave_normal');
+      return pickFromTypePool(
+        id,
+        pType,
+        ['wave', 'pulse', 'vortex', 'sigil'],
+        pType === 'ground'
+          ? ['earthquake', 'fissure_crack']
+          : pType === 'ice'
+            ? ['blizzard']
+            : pType === 'bug'
+              ? ['bug_buzz']
+              : pType === 'fairy'
+                ? ['dazzling_gleam']
+                : pType === 'water'
+                  ? ['water_pulse', 'surf_wave']
+                  : pType === 'electric'
+                    ? ['volt_surge']
+                    : pType === 'fire'
+                      ? ['flame_wheel']
+                      : [],
+        'wave_normal',
+      );
     case 'drain_siphon':
-      return pType === 'grass' ? '/sprites/skills/giga_drain.png' : pickFamilyIcon('heal', pType, 'giga_drain');
+      return pickFromTypePool(
+        id,
+        pType,
+        ['heal', 'aura', 'vortex'],
+        pType === 'grass' ? ['giga_drain'] : [],
+        'giga_drain',
+      );
     case 'splash_bomb':
-      if (pType === 'poison') return '/sprites/skills/sludge_bomb.png';
-      if (pType === 'rock') return '/sprites/skills/rock_boulder.png';
-      if (SKILL_ICON_FAMILIES.drop.has(pType)) return `/sprites/skills/drop_${pType}.png`;
-      return pickFamilyIcon('orb', pType, 'orb_normal');
+      return pickFromTypePool(
+        id,
+        pType,
+        ['drop', 'orb', 'star', 'meteor'],
+        pType === 'poison'
+          ? ['sludge_bomb']
+          : pType === 'rock'
+            ? ['rock_boulder']
+            : pType === 'fire'
+              ? ['fireball', 'eruption_volcano']
+              : pType === 'water'
+                ? ['bubble_cluster', 'surf_wave']
+                : [],
+        'orb_normal',
+      );
     case 'dash_strike':
-      if (pType === 'fighting') return '/sprites/skills/close_combat.png';
-      if (pType === 'flying') return '/sprites/skills/brave_bird.png';
-      if (pType === 'dark') return '/sprites/skills/dark_ruin.png';
-      if (pType === 'dragon') return '/sprites/skills/claw_dragon.png';
-      if (pType === 'bug') return '/sprites/skills/blade_bug.png';
-      if (pType === 'rock') return '/sprites/skills/stone_edge.png';
-      if (pType === 'ground') return '/sprites/skills/claw_ground.png';
-      if (SKILL_ICON_FAMILIES.fist.has(pType)) return `/sprites/skills/fist_${pType}.png`;
-      if (SKILL_ICON_FAMILIES.blade.has(pType)) return `/sprites/skills/blade_${pType}.png`;
-      return '/sprites/skills/speed_dash.png';
+      return pickFromTypePool(
+        id,
+        pType,
+        ['crash', 'cross', 'blade', 'claw', 'fist', 'kick'],
+        pType === 'fighting'
+          ? ['close_combat', 'martial_throw']
+          : pType === 'flying'
+            ? ['brave_bird']
+            : pType === 'dark'
+              ? ['dark_ruin']
+              : pType === 'rock'
+                ? ['stone_edge']
+                : pType === 'electric'
+                  ? ['volt_tackle', 'volt_switch']
+                  : pType === 'fire'
+                    ? ['flame_wheel']
+                    : pType === 'water'
+                      ? ['waterfall_rush']
+                      : pType === 'normal'
+                        ? ['body_slam', 'speed_dash']
+                        : [],
+        'speed_dash',
+      );
     case 'multi_hit_burst':
     case 'fan_cone':
-      if (pType === 'fire') return '/sprites/skills/flamethrower.png';
-      if (pType === 'normal') return '/sprites/skills/swift_volley.png';
-      if (pType === 'grass') return '/sprites/skills/razor_leaf.png';
-      if (pType === 'bug') return '/sprites/skills/bug_sting.png';
-      if (SKILL_ICON_FAMILIES.star.has(pType)) return `/sprites/skills/star_${pType}.png`;
-      return pickFamilyIcon('orb', pType, 'swift_volley');
+      return pickFromTypePool(
+        id,
+        pType,
+        ['barrage', 'star', 'pulse', 'cross'],
+        pType === 'fire'
+          ? ['flamethrower', 'ember_sparks']
+          : pType === 'normal'
+            ? ['swift_volley', 'double_slap']
+            : pType === 'grass'
+              ? ['razor_leaf']
+              : pType === 'bug'
+                ? ['bug_sting']
+                : pType === 'water'
+                  ? ['bubble_cluster']
+                  : pType === 'ice'
+                    ? ['icicle_spear']
+                    : pType === 'electric'
+                      ? ['volt_surge']
+                      : [],
+        'swift_volley',
+      );
     default:
-      if (pType === 'ghost') return '/sprites/skills/shadow_star.png';
-      if (pType === 'psychic') return '/sprites/skills/psychic_nova.png';
-      return pickFamilyIcon('orb', pType, 'orb_normal');
+      return pickFromTypePool(
+        id,
+        pType,
+        ['orb', 'pulse', 'star', 'barrage', 'wave'],
+        pType === 'ghost'
+          ? ['shadow_star', 'shadow_hand']
+          : pType === 'psychic'
+            ? ['psychic_nova', 'psychic_spiral']
+            : pType === 'electric'
+              ? ['volt_surge', 'volt_switch']
+              : pType === 'fire'
+                ? ['fireball', 'ember_sparks']
+                : pType === 'water'
+                  ? ['bubble_cluster', 'surf_wave']
+                  : [],
+        'orb_normal',
+      );
   }
 }
 

@@ -1283,6 +1283,548 @@ def build_all_icons():
     c.add_outline()
     icons['fairy_kiss'] = c
 
+    # --- 4. NEW HIGH-CONTRAST SILHOUETTE FAMILIES (Eliminating same-type repetition!) ---
+
+    def draw_tackle_crash(pal):
+        d, m, b, h = pal
+        c = Canvas()
+        # Directional motion streaks (bottom-left -> center)
+        c.line(4, 24, 13, 17, m, 1.4)
+        c.line(6, 27, 15, 20, b, 1.1)
+        c.line(4, 19, 11, 14, d, 1.0)
+        # Spiky cartoon impact burst upper-right
+        pts = []
+        for i in range(16):
+            a = i * math.tau / 16
+            r = 10.6 if i % 2 == 0 else 5.0
+            pts.append((18 + math.cos(a) * r, 14 + math.sin(a) * r))
+        c.poly(pts, d)
+        pts2 = []
+        for i in range(16):
+            a = i * math.tau / 16
+            r = 8.2 if i % 2 == 0 else 3.8
+            pts2.append((18 + math.cos(a) * r, 14 + math.sin(a) * r))
+        c.poly(pts2, m)
+        c.circle(18, 14, 4.2, b)
+        c.diamond(18, 14, 2.2, h)
+        c.sparkle(8, 8, b, h)
+        c.add_outline()
+        return c
+
+    def draw_terrain_field(pal):
+        d, m, b, h = pal
+        c = Canvas()
+        # Isometric glowing terrain floor diamond + 3 rising energy motes
+        c.poly([(16, 13), (28, 19), (16, 26), (4, 19)], d)
+        c.poly([(16, 15), (25, 19), (16, 24), (7, 19)], m)
+        c.line(10, 19, 22, 19, b, 0.7)
+        c.line(16, 16, 16, 23, b, 0.7)
+        # Rising vertical terrain aura streams
+        for sx, top_y in ((10, 8), (16, 5), (22, 9)):
+            c.line(sx, 18, sx, top_y, b, 1.1)
+            c.line(sx, 17, sx, top_y + 1, h, 0.6)
+            c.sparkle(sx, top_y, b, h)
+        c.add_outline()
+        return c
+
+    def draw_aura_flare(pal):
+        d, m, b, h = pal
+        c = Canvas()
+        # Sweeping rising twin energy ribbons wrapping a glowing spirit core
+        for side in (-1, 1):
+            for t_i in range(22):
+                t = t_i / 21.0
+                x = 16 + side * (8.5 * math.sin(t * math.pi * 1.15) * (1.0 - t * 0.35))
+                y = 26 - t * 20
+                w = 1.1 + (1.0 - t) * 1.8
+                c.circle(x, y, w + 0.6, d)
+                c.circle(x, y, w - 0.2, m if t < 0.5 else b)
+        c.circle(16, 18, 5.2, d)
+        c.circle(16, 18, 3.8, b)
+        c.diamond(16, 18, 2.0, h)
+        c.sparkle(16, 6, b, h, big=True)
+        c.add_outline()
+        return c
+
+    def draw_ring_pulse(pal):
+        d, m, b, h = pal
+        c = Canvas()
+        # Forward-propagating 3 crescent sonic/energy wave arcs (left -> right!)
+        for cx, r_in, r_out in ((7, 4.2, 6.2), (11, 7.6, 10.0), (14, 11.2, 13.6)):
+            c.ring(cx, 16, r_in - 0.5, r_out + 0.5, d, -0.95, 0.95)
+            c.ring(cx, 16, r_in + 0.2, r_out - 0.2, m, -0.88, 0.88)
+            c.ring(cx, 16, r_in + 0.7, r_out - 0.7, b, -0.75, 0.75)
+        c.circle(7, 16, 3.2, b)
+        c.diamond(7, 16, 1.5, h)
+        c.sparkle(25, 7, b, h)
+        c.sparkle(25, 25, m, h)
+        c.add_outline()
+        return c
+
+    def draw_cross_slash(pal):
+        d, m, b, h = pal
+        c = Canvas()
+        # Fierce X-shaped twin curved slash blades
+        for (x0, y0, x1, y1) in ((6, 6, 26, 26), (26, 6, 6, 26)):
+            c.line(x0, y0, x1, y1, d, 2.9)
+            c.line(x0, y0, x1, y1, m, 1.9)
+            c.line(x0, y0, x1, y1, b, 1.0)
+        c.diamond(16, 16, 4.4, b)
+        c.diamond(16, 16, 2.2, h)
+        c.sparkle(16, 5, b, h)
+        c.sparkle(16, 27, b, h)
+        c.add_outline()
+        return c
+
+    def draw_rain_barrage(pal):
+        d, m, b, h = pal
+        c = Canvas()
+        # Trio of parallel diagonal energy darts / shards flying down-right
+        for ox, oy in ((-5, -4), (1, 1), (6, -5)):
+            x0, y0 = 10 + ox, 10 + oy
+            x1, y1 = 19 + ox, 22 + oy
+            c.poly([(x0 - 2, y0), (x0 + 2, y0 - 2), (x1, y1), (x0 - 3, y0 + 3)], d)
+            c.line(x0, y0, x1 - 1, y1 - 1, m, 1.5)
+            c.line(x0 + 1, y0, x1 - 2, y1 - 2, b, 0.8)
+            c.set(x1 - 1, y1 - 1, h)
+        c.sparkle(7, 24, b, h)
+        c.sparkle(25, 8, b, h)
+        c.add_outline()
+        return c
+
+    def draw_sigil_hex(pal):
+        d, m, b, h = pal
+        c = Canvas()
+        # Mystical hexagon seal + inner rune diamond
+        pts = [(16 + math.cos(i * math.tau / 6 - math.pi / 2) * 10.6,
+                16 + math.sin(i * math.tau / 6 - math.pi / 2) * 10.6) for i in range(6)]
+        c.poly(pts, d)
+        pts_in = [(16 + math.cos(i * math.tau / 6 - math.pi / 2) * 8.2,
+                   16 + math.sin(i * math.tau / 6 - math.pi / 2) * 8.2) for i in range(6)]
+        c.poly(pts_in, m)
+        c.ring(16, 16, 5.2, 6.6, b)
+        c.diamond(16, 16, 4.0, b)
+        c.diamond(16, 16, 1.8, h)
+        c.sparkle(6, 7, b, h)
+        c.sparkle(26, 25, b, h)
+        c.add_outline()
+        return c
+
+    # Parameterized family expansions
+    for t in ('normal', 'fire', 'electric', 'water', 'fighting', 'rock', 'steel', 'ground', 'dragon', 'dark', 'grass', 'ice', 'bug', 'flying'):
+        icons[f'crash_{t}'] = draw_tackle_crash(TYPE_PALETTES[t])
+    for t in ('electric', 'grass', 'fairy', 'psychic', 'ground', 'ice'):
+        icons[f'terrain_{t}'] = draw_terrain_field(TYPE_PALETTES[t])
+    for t in ('fire', 'electric', 'water', 'grass', 'fighting', 'psychic', 'dragon', 'dark', 'ghost', 'fairy', 'steel', 'normal', 'ice', 'poison', 'flying', 'rock'):
+        icons[f'aura_{t}'] = draw_aura_flare(TYPE_PALETTES[t])
+    for t in ('dark', 'dragon', 'water', 'electric', 'psychic', 'fire', 'fairy', 'normal', 'ghost', 'bug', 'ice', 'steel', 'fighting', 'grass', 'poison', 'ground'):
+        icons[f'pulse_{t}'] = draw_ring_pulse(TYPE_PALETTES[t])
+    for t in ('fighting', 'bug', 'dark', 'steel', 'fire', 'electric', 'grass', 'psychic', 'dragon', 'normal', 'poison', 'water', 'ghost', 'flying', 'ice', 'rock'):
+        icons[f'cross_{t}'] = draw_cross_slash(TYPE_PALETTES[t])
+    for t in ('ice', 'rock', 'fire', 'water', 'electric', 'grass', 'bug', 'fairy', 'dragon', 'normal', 'dark', 'psychic', 'steel', 'poison', 'flying', 'ground'):
+        icons[f'barrage_{t}'] = draw_rain_barrage(TYPE_PALETTES[t])
+    for t in ('psychic', 'ghost', 'dark', 'fairy', 'electric', 'fire', 'ice', 'poison', 'normal', 'dragon', 'grass', 'water', 'steel', 'fighting'):
+        icons[f'sigil_{t}'] = draw_sigil_hex(TYPE_PALETTES[t])
+
+    # Fill missing high-demand type entries in existing families
+    for t in ('fighting', 'dark', 'dragon', 'rock', 'ground'):
+        icons[f'fist_{t}'] = draw_fist(TYPE_PALETTES[t])
+    for t in ('grass', 'ice', 'steel', 'dragon'):
+        icons[f'kick_{t}'] = draw_kick(TYPE_PALETTES[t])
+    for t in ('fire', 'dark', 'bug', 'fighting', 'electric'):
+        icons[f'claw_{t}'] = draw_claw(TYPE_PALETTES[t])
+    for t in ('electric', 'ghost', 'ice', 'dragon'):
+        icons[f'blade_{t}'] = draw_blade(TYPE_PALETTES[t])
+    for t in ('ice', 'grass', 'steel', 'rock', 'fighting'):
+        icons[f'beam_{t}'] = draw_beam(TYPE_PALETTES[t], diag=True)
+    for t in ('electric', 'fighting', 'dragon'):
+        icons[f'vortex_{t}'] = draw_vortex(TYPE_PALETTES[t])
+    for t in ('electric', 'fighting', 'steel'):
+        icons[f'shield_{t}'] = draw_shield(TYPE_PALETTES[t])
+    for t in ('electric', 'fire', 'water', 'rock'):
+        icons[f'pillar_{t}'] = draw_spike_pillars(TYPE_PALETTES[t])
+    for t in ('ghost', 'ice', 'poison', 'ground'):
+        icons[f'buff_{t}'] = draw_buff_arrows(TYPE_PALETTES[t])
+    for t in ('electric', 'fire', 'water', 'grass', 'fighting', 'flying', 'dragon', 'rock'):
+        icons[f'debuff_{t}'] = draw_debuff_down(TYPE_PALETTES[t])
+
+    # --- 5. BESPOKE SIGNATURE MOVE PIXEL SILHOUETTES (Electric / Water / Fire / Combat / Psychic) ---
+
+    # thunder_cloud: Dark storm cloud + dramatic vertical lightning strike (Thunder, Wildbolt Storm)
+    c = Canvas()
+    for cx, cy, r in ((10, 10, 4.6), (16, 8, 5.2), (22, 10, 4.4)):
+        c.circle(cx, cy, r, hex_rgba('#343a40'))
+    for cx, cy, r in ((10, 10, 3.2), (16, 8, 3.8), (22, 10, 3.0)):
+        c.circle(cx, cy, r, hex_rgba('#868e96'))
+    c.poly([(16, 11), (11, 19), (16, 19), (13, 28), (22, 17), (17, 17), (20, 11)], hex_rgba('#e67700'))
+    c.poly([(16, 12), (12, 18), (17, 18), (14, 26), (20, 18), (16, 18), (19, 12)], hex_rgba('#ffd43b'))
+    c.line(16, 13, 15, 22, WHITE, 0.6)
+    c.add_outline()
+    icons['thunder_cloud'] = c
+
+    # volt_surge: Twin crossing cyan-gold electrical discharge arcs (Discharge, Shock Wave, Thunder Shock)
+    c = Canvas()
+    c.circle(16, 16, 5.4, hex_rgba('#e67700'))
+    c.circle(16, 16, 3.8, hex_rgba('#ffd43b'))
+    for pts in (
+        [(16, 16), (10, 10), (13, 8), (6, 5)],
+        [(16, 16), (22, 10), (19, 8), (26, 5)],
+        [(16, 16), (10, 22), (13, 24), (6, 27)],
+        [(16, 16), (22, 22), (19, 24), (26, 27)],
+    ):
+        for i in range(len(pts) - 1):
+            c.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], hex_rgba('#e67700'), 1.3)
+            c.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], hex_rgba('#ffec99'), 0.6)
+    c.diamond(16, 16, 2.2, WHITE)
+    c.add_outline()
+    icons['volt_surge'] = c
+
+    # volt_switch: Circular electric swap arrows (Volt Switch, Spark, Zippy Zap)
+    c = Canvas()
+    c.ring(16, 16, 7.0, 10.2, hex_rgba('#e67700'), 0.3, 2.8)
+    c.ring(16, 16, 7.6, 9.6, hex_rgba('#ffd43b'), 0.4, 2.7)
+    c.ring(16, 16, 7.0, 10.2, hex_rgba('#1971c2'), 3.45, 5.95)
+    c.ring(16, 16, 7.6, 9.6, hex_rgba('#74c0fc'), 3.55, 5.85)
+    c.poly([(24, 15), (27, 21), (20, 20)], hex_rgba('#ffd43b'))
+    c.poly([(8, 17), (5, 11), (12, 12)], hex_rgba('#74c0fc'))
+    c.diamond(16, 16, 3.6, hex_rgba('#ffd43b'))
+    c.diamond(16, 16, 1.8, WHITE)
+    c.add_outline()
+    icons['volt_switch'] = c
+
+    # volt_crown: Radiant multi-bolt golden starburst (10,000,000 Volt Thunderbolt, Rising Voltage, Catastropika)
+    c = Canvas()
+    for a_i in range(6):
+        a = a_i * math.tau / 6
+        x1, y1 = 16 + math.cos(a) * 11.5, 16 + math.sin(a) * 11.5
+        xm, ym = 16 + math.cos(a + 0.22) * 6.0, 16 + math.sin(a + 0.22) * 6.0
+        c.line(16, 16, xm, ym, hex_rgba('#e67700'), 1.8)
+        c.line(xm, ym, x1, y1, hex_rgba('#e67700'), 1.5)
+        c.line(16, 16, xm, ym, hex_rgba('#ffd43b'), 0.9)
+        c.line(xm, ym, x1, y1, WHITE, 0.7)
+    c.circle(16, 16, 5.0, hex_rgba('#ff922b'))
+    c.circle(16, 16, 3.4, hex_rgba('#fff3bf'))
+    c.diamond(16, 16, 1.8, WHITE)
+    c.add_outline()
+    icons['volt_crown'] = c
+
+    # magnet_rise: Classic horseshoe magnet with cyan levitation field (Magnet Rise, Magnetic Flux)
+    c = Canvas()
+    c.ring(16, 14, 5.5, 9.6, hex_rgba('#c92a2a'), math.pi, math.tau)
+    c.ring(16, 14, 6.4, 8.7, hex_rgba('#ff6b6b'), math.pi, math.tau)
+    c.rect(7, 14, 11, 22, hex_rgba('#c92a2a'))
+    c.rect(8, 14, 10, 21, hex_rgba('#ff6b6b'))
+    c.rect(21, 14, 25, 22, hex_rgba('#1864ab'))
+    c.rect(22, 14, 24, 21, hex_rgba('#4dabf7'))
+    c.rect(7, 21, 11, 24, hex_rgba('#dee2e6'))
+    c.rect(21, 21, 25, 24, hex_rgba('#dee2e6'))
+    c.line(10, 27, 22, 27, hex_rgba('#66d9e8'), 1.1)
+    c.sparkle(16, 20, hex_rgba('#ffd43b'), WHITE)
+    c.add_outline()
+    icons['magnet_rise'] = c
+
+    # battery_charge: Glowing electric power cell (Charge, Parabolic Charge, Overdrive)
+    c = Canvas()
+    c.rect(13, 5, 19, 8, hex_rgba('#868e96'))
+    c.rect(14, 6, 18, 7, hex_rgba('#dee2e6'))
+    c.rect(9, 8, 23, 26, hex_rgba('#495057'))
+    c.rect(10, 9, 22, 25, hex_rgba('#2b2d42'))
+    c.rect(11, 11, 21, 15, hex_rgba('#51cf66'))
+    c.rect(11, 16, 21, 20, hex_rgba('#ffd43b'))
+    c.rect(11, 21, 21, 24, hex_rgba('#ff922b'))
+    c.poly([(17, 10), (13, 17), (16, 17), (14, 24), (20, 16), (17, 16)], WHITE)
+    c.sparkle(6, 12, hex_rgba('#ffd43b'), WHITE)
+    c.sparkle(26, 20, hex_rgba('#69db7c'), WHITE)
+    c.add_outline()
+    icons['battery_charge'] = c
+
+    # spark_surf: Electrified ocean surf crest (Stoked Sparksurfer, Zippy Zap)
+    c = Canvas()
+    c.poly([(4, 24), (9, 13), (18, 9), (26, 13), (22, 16), (16, 14), (15, 20), (27, 22), (25, 26), (4, 26)], hex_rgba('#1864ab'))
+    c.poly([(6, 24), (11, 14), (18, 11), (24, 13), (18, 14), (14, 20), (25, 23), (24, 25), (6, 25)], hex_rgba('#339af0'))
+    c.line(10, 14, 19, 10, WHITE, 1.0)
+    c.poly([(19, 5), (15, 13), (19, 13), (16, 21), (24, 11), (20, 11)], hex_rgba('#ffd43b'))
+    c.line(19, 7, 18, 17, WHITE, 0.6)
+    c.add_outline()
+    icons['spark_surf'] = c
+
+    # surf_wave: Big curling tsunami ocean wave with foam crest (Surf, Muddy Water, Liquidation)
+    c = Canvas()
+    c.poly([(4, 25), (7, 13), (14, 7), (24, 9), (26, 15), (20, 14), (16, 16), (18, 22), (27, 23), (26, 26), (4, 26)], hex_rgba('#1864ab'))
+    c.poly([(6, 24), (9, 14), (15, 9), (22, 10), (22, 13), (16, 13), (13, 18), (16, 23), (25, 24), (6, 24)], hex_rgba('#228be6'))
+    c.line(10, 12, 16, 8, hex_rgba('#a5d8ff'), 1.3)
+    c.line(14, 9, 23, 10, WHITE, 1.1)
+    c.sparkle(25, 14, hex_rgba('#a5d8ff'), WHITE)
+    c.sparkle(9, 21, hex_rgba('#74c0fc'), WHITE)
+    c.add_outline()
+    icons['surf_wave'] = c
+
+    # bubble_cluster: Triple glossy iridescent water bubbles (Bubble, Bubble Beam, Water Gun, Chilling Water)
+    c = Canvas()
+    for bx, by, br in ((11, 18, 6.2), (21, 11, 4.8), (21, 22, 3.8)):
+        c.circle(bx, by, br, hex_rgba('#1971c2'))
+        c.circle(bx, by, br - 1.2, hex_rgba('#4dabf7'))
+        c.circle(bx - br * 0.25, by - br * 0.25, br * 0.36, hex_rgba('#e7f5ff'))
+        c.set(bx - br * 0.35, by - br * 0.35, WHITE)
+    c.sparkle(7, 8, hex_rgba('#a5d8ff'), WHITE)
+    c.add_outline()
+    icons['bubble_cluster'] = c
+
+    # waterfall_rush: Ascending torrential waterfall pillar + spray (Waterfall, Aqua Jet, Dive)
+    c = Canvas()
+    c.rect(10, 6, 22, 25, hex_rgba('#1864ab'))
+    c.rect(12, 6, 20, 25, hex_rgba('#339af0'))
+    c.line(14, 7, 14, 24, hex_rgba('#a5d8ff'), 0.9)
+    c.line(18, 7, 18, 24, WHITE, 0.8)
+    for sx, sy, sr in ((8, 24, 3.5), (16, 25, 4.0), (24, 24, 3.5)):
+        c.circle(sx, sy, sr, hex_rgba('#74c0fc'))
+        c.circle(sx, sy - 0.5, sr * 0.55, WHITE)
+    c.add_outline()
+    icons['waterfall_rush'] = c
+
+    # flame_wheel: Spinning circular blazing fire wheel (Flame Wheel, Flame Charge, Flare Blitz)
+    c = Canvas()
+    c.ring(16, 16, 5.5, 11.0, hex_rgba('#c92a2a'))
+    c.ring(16, 16, 6.6, 9.8, hex_rgba('#ff5924'))
+    c.ring(16, 16, 7.6, 8.8, hex_rgba('#ffd43b'))
+    for i in range(6):
+        a = i * math.tau / 6
+        x1, y1 = 16 + math.cos(a) * 10.5, 16 + math.sin(a) * 10.5
+        x2, y2 = 16 + math.cos(a + 0.45) * 12.2, 16 + math.sin(a + 0.45) * 12.2
+        c.line(x1, y1, x2, y2, hex_rgba('#ff922b'), 1.4)
+        c.set(x2, y2, WHITE)
+    c.circle(16, 16, 3.2, hex_rgba('#fff3bf'))
+    c.add_outline()
+    icons['flame_wheel'] = c
+
+    # ember_sparks: Dancing triad of lively fire embers (Ember, Incinerate, Mystical Fire)
+    c = Canvas()
+    for ex, ey, er in ((10, 20, 4.6), (21, 18, 4.4), (16, 10, 5.0)):
+        c.circle(ex, ey + 1, er, hex_rgba('#c92a2a'))
+        c.poly([(ex - er, ey + 1), (ex, ey - er * 1.45), (ex + er, ey + 1)], hex_rgba('#ff5924'))
+        c.circle(ex, ey + 1, er * 0.62, hex_rgba('#ffd43b'))
+        c.set(ex, ey, WHITE)
+    c.add_outline()
+    icons['ember_sparks'] = c
+
+    # eruption_volcano: Erupting magma cone & lava bursts (Eruption, Magma Storm, Overheat, Blast Burn)
+    c = Canvas()
+    c.poly([(5, 26), (11, 15), (21, 15), (27, 26)], hex_rgba('#5c4033'))
+    c.poly([(8, 25), (12, 16), (20, 16), (24, 25)], hex_rgba('#8d5b4c'))
+    c.poly([(11, 15), (16, 5), (21, 15)], hex_rgba('#ff5924'))
+    c.poly([(13, 15), (16, 7), (19, 15)], hex_rgba('#ffd43b'))
+    c.circle(10, 9, 2.4, hex_rgba('#ff5924'))
+    c.circle(22, 9, 2.4, hex_rgba('#ff5924'))
+    c.set(10, 9, WHITE)
+    c.set(22, 9, WHITE)
+    c.add_outline()
+    icons['eruption_volcano'] = c
+
+    # blue_flare: Azure-cyan sacred flame plume (Blue Flare, Fusion Flare, Mind Blown)
+    c = Canvas()
+    c.circle(16, 19, 8.2, hex_rgba('#1864ab'))
+    c.poly([(8, 19), (16, 4), (24, 19)], hex_rgba('#1971c2'))
+    c.circle(16, 19, 6.2, hex_rgba('#339af0'))
+    c.poly([(10, 19), (16, 7), (22, 19)], hex_rgba('#74c0fc'))
+    c.circle(16, 20, 3.6, hex_rgba('#e7f5ff'))
+    c.diamond(16, 18, 2.0, WHITE)
+    c.sparkle(7, 9, hex_rgba('#99e9f2'), WHITE)
+    c.sparkle(25, 10, hex_rgba('#74c0fc'), WHITE)
+    c.add_outline()
+    icons['blue_flare'] = c
+
+    # body_slam: Heavy downward anvil/weight drop with ground shockwave (Body Slam, Heavy Slam, Stomp)
+    c = Canvas()
+    c.poly([(12, 5), (20, 5), (20, 13), (25, 13), (16, 22), (7, 13), (12, 13)], hex_rgba('#7f4f24'))
+    c.poly([(13, 6), (19, 6), (19, 14), (22, 14), (16, 20), (10, 14), (13, 14)], hex_rgba('#f59f00'))
+    c.line(16, 7, 16, 18, hex_rgba('#fff3bf'), 1.0)
+    c.ellipse(16, 25, 11.2, 2.6, hex_rgba('#c97a2b'))
+    c.ellipse(16, 25, 8.2, 1.4, hex_rgba('#ffe8cc'))
+    c.add_outline()
+    icons['body_slam'] = c
+
+    # double_slap: Twin crisp cartoon open-palm strike marks (Double Slap, Fake Out, Wake-Up Slap, Knock Off)
+    c = Canvas()
+    for ox, oy, col_d, col_b in ((-4, 3, hex_rgba('#e8590c'), hex_rgba('#ffc078')), (4, -3, hex_rgba('#d9480f'), hex_rgba('#ffe8cc'))):
+        c.circle(15 + ox, 18 + oy, 4.6, col_d)
+        c.circle(15 + ox, 18 + oy, 3.4, col_b)
+        for fx, fy in ((-3, -5), (-1, -6), (1, -6), (3, -5)):
+            c.line(15 + ox + fx * 0.6, 16 + oy, 15 + ox + fx, 16 + oy + fy, col_d, 1.2)
+            c.line(15 + ox + fx * 0.6, 16 + oy, 15 + ox + fx, 16 + oy + fy, col_b, 0.6)
+    c.sparkle(25, 22, hex_rgba('#ffe066'), WHITE)
+    c.add_outline()
+    icons['double_slap'] = c
+
+    # martial_throw: Circular judo grapple/throw twin curved arrows (Seismic Toss, Vital Throw, Circle Throw)
+    c = Canvas()
+    c.ring(16, 16, 6.4, 10.2, hex_rgba('#a61e4d'), 0.4, 2.8)
+    c.ring(16, 16, 7.2, 9.4, hex_rgba('#ff6b6b'), 0.5, 2.7)
+    c.ring(16, 16, 6.4, 10.2, hex_rgba('#d9480f'), 3.55, 5.95)
+    c.ring(16, 16, 7.2, 9.4, hex_rgba('#ffa94d'), 3.65, 5.85)
+    c.poly([(23, 13), (27, 19), (20, 19)], hex_rgba('#ff8787'))
+    c.poly([(9, 19), (5, 13), (12, 13)], hex_rgba('#ffe066'))
+    c.circle(16, 16, 3.4, hex_rgba('#ffe066'))
+    c.set(16, 16, WHITE)
+    c.add_outline()
+    icons['martial_throw'] = c
+
+    # roar_shout: Jagged fierce sonic roar cone (Roar, Snarl, Hyper Voice, Screech, Uproar)
+    c = Canvas()
+    c.poly([(5, 16), (25, 5), (21, 13), (27, 16), (21, 19), (25, 27)], hex_rgba('#c92a2a'))
+    c.poly([(7, 16), (22, 8), (19, 14), (24, 16), (19, 18), (22, 24)], hex_rgba('#ff922b'))
+    c.poly([(9, 16), (18, 12), (20, 16), (18, 20)], hex_rgba('#fff3bf'))
+    c.circle(8, 16, 2.6, WHITE)
+    c.add_outline()
+    icons['roar_shout'] = c
+
+    # scary_face: Menacing glowing demon-glare mask (Scary Face, Leer, Glare, Taunt, Torment)
+    c = Canvas()
+    c.ellipse(16, 16, 10.4, 9.4, hex_rgba('#3b0764'))
+    c.ellipse(16, 16, 8.6, 7.6, hex_rgba('#5f3dc4'))
+    # Angry slanted glowing yellow eyes
+    c.poly([(8, 11), (14, 14), (10, 16)], hex_rgba('#ffd43b'))
+    c.poly([(24, 11), (18, 14), (22, 16)], hex_rgba('#ffd43b'))
+    c.set(11, 14, hex_rgba('#c92a2a'))
+    c.set(21, 14, hex_rgba('#c92a2a'))
+    # Jagged grin
+    c.poly([(10, 20), (13, 22), (16, 20), (19, 22), (22, 20), (20, 24), (12, 24)], WHITE)
+    c.add_outline()
+    icons['scary_face'] = c
+
+    # copy_mirror: Twin overlapping mirror reflection cards (Transform, Mimic, Trick, Skill Swap, Role Play)
+    c = Canvas()
+    c.rect(5, 8, 17, 23, hex_rgba('#364fc7'))
+    c.rect(7, 10, 15, 21, hex_rgba('#74c0fc'))
+    c.rect(14, 6, 26, 21, hex_rgba('#c2255c'))
+    c.rect(16, 8, 24, 19, hex_rgba('#fcc2d7'))
+    c.line(17, 15, 23, 9, WHITE, 0.8)
+    c.sparkle(10, 14, hex_rgba('#e7f5ff'), WHITE)
+    c.sparkle(21, 15, hex_rgba('#ffe066'), WHITE)
+    c.add_outline()
+    icons['copy_mirror'] = c
+
+    # rest_zzz: Dreamy crescent night moon + cozy Zzz (Rest, Slack Off, Yawn, Hypnosis)
+    c = Canvas()
+    c.circle(13, 18, 7.8, hex_rgba('#364fc7'))
+    c.circle(13, 18, 6.2, hex_rgba('#ffd43b'))
+    c.circle(16, 15, 5.2, (0, 0, 0, 0))
+    # Clear floating lavender Zzz
+    c.rect(17, 7, 23, 8, hex_rgba('#b197fc'))
+    c.line(23, 8, 17, 13, hex_rgba('#e5dbff'), 0.7)
+    c.rect(17, 13, 23, 14, hex_rgba('#b197fc'))
+    c.rect(22, 16, 26, 17, hex_rgba('#d0bfff'))
+    c.line(26, 17, 22, 20, WHITE, 0.6)
+    c.rect(22, 20, 26, 21, hex_rgba('#d0bfff'))
+    c.add_outline()
+    icons['rest_zzz'] = c
+
+    # wish_star: Golden shooting wishing star with bright tail (Wish, Recover, Soft-Boiled, Moonlight)
+    c = Canvas()
+    c.line(5, 25, 19, 13, hex_rgba('#f59f00'), 2.6)
+    c.line(6, 24, 19, 13, hex_rgba('#ffe066'), 1.5)
+    c.line(8, 22, 19, 13, WHITE, 0.7)
+    pts = []
+    for i in range(10):
+        a = i * math.tau / 10 - math.pi / 2
+        r = 7.4 if i % 2 == 0 else 3.2
+        pts.append((20 + math.cos(a) * r, 11 + math.sin(a) * r))
+    c.poly(pts, hex_rgba('#e67700'))
+    pts2 = []
+    for i in range(10):
+        a = i * math.tau / 10 - math.pi / 2
+        r = 5.4 if i % 2 == 0 else 2.4
+        pts2.append((20 + math.cos(a) * r, 11 + math.sin(a) * r))
+    c.poly(pts2, hex_rgba('#ffd43b'))
+    c.diamond(20, 11, 2.0, WHITE)
+    c.sparkle(9, 10, hex_rgba('#ffe066'), WHITE)
+    c.add_outline()
+    icons['wish_star'] = c
+
+    # encore_clap: Golden stage spotlight applause star (Encore, Baton Pass, After You, Instruct)
+    c = Canvas()
+    c.poly([(16, 4), (27, 26), (5, 26)], hex_rgba('#f59f00'))
+    c.poly([(16, 6), (24, 24), (8, 24)], hex_rgba('#fff3bf'))
+    c.circle(16, 19, 5.2, hex_rgba('#f06595'))
+    c.circle(16, 19, 3.4, hex_rgba('#fcc2d7'))
+    c.diamond(16, 19, 1.8, WHITE)
+    c.sparkle(8, 10, hex_rgba('#ffd43b'), WHITE)
+    c.sparkle(24, 10, hex_rgba('#ffd43b'), WHITE)
+    c.add_outline()
+    icons['encore_clap'] = c
+
+    # shadow_hand: Reaching ghostly dark-violet spectral hand (Shadow Sneak, Phantom Force, Astonish, Grudge)
+    c = Canvas()
+    c.circle(16, 20, 6.2, hex_rgba('#3b0764'))
+    c.circle(16, 20, 4.6, hex_rgba('#7950f2'))
+    for fx, fy in ((8, 10), (13, 7), (19, 7), (24, 11)):
+        c.line(16, 18, fx, fy, hex_rgba('#3b0764'), 1.8)
+        c.line(16, 18, fx, fy, hex_rgba('#b197fc'), 0.9)
+        c.set(fx, fy, WHITE)
+    c.circle(16, 20, 2.0, hex_rgba('#f3f0ff'))
+    c.add_outline()
+    icons['shadow_hand'] = c
+
+    # psychic_spiral: Hypnotic magenta-violet concentric mind spiral (Psychic, Confusion, Psybeam, Psyshock)
+    c = Canvas()
+    for t_i in range(44):
+        t = t_i / 43.0
+        a = t * math.tau * 2.15
+        r = 1.2 + t * 10.2
+        x = 16 + math.cos(a) * r
+        y = 16 + math.sin(a) * r
+        c.circle(x, y, 1.7, hex_rgba('#a61e4d'))
+        c.circle(x, y, 1.0, hex_rgba('#f783ac') if t < 0.6 else hex_rgba('#fff0f6'))
+    c.diamond(16, 16, 2.0, WHITE)
+    c.add_outline()
+    icons['psychic_spiral'] = c
+
+    # telekinesis_spoon: Bent glowing psychic spoon + psi waves (Kinesis, Teleport, Ally Switch, Future Sight)
+    c = Canvas()
+    c.ellipse(21, 9, 5.2, 3.8, hex_rgba('#868e96'))
+    c.ellipse(21, 9, 3.6, 2.4, hex_rgba('#e9ecef'))
+    c.line(18, 12, 14, 16, hex_rgba('#adb5bd'), 1.6)
+    c.line(14, 16, 9, 25, hex_rgba('#adb5bd'), 1.5)
+    c.line(18, 11, 14, 15, WHITE, 0.7)
+    c.ring(15, 15, 6.2, 7.4, hex_rgba('#e64980'), 2.2, 4.1)
+    c.sparkle(9, 10, hex_rgba('#faa2c1'), WHITE)
+    c.sparkle(24, 21, hex_rgba('#e64980'), WHITE)
+    c.add_outline()
+    icons['telekinesis_spoon'] = c
+
+    # dig_burrow: Earth mound & underground tunnel arrow (Dig, Sand Tomb, Bulldoze, Spikes)
+    c = Canvas()
+    c.ellipse(16, 23, 10.6, 4.4, hex_rgba('#7f4f24'))
+    c.ellipse(16, 23, 8.2, 3.0, hex_rgba('#c97a2b'))
+    c.ellipse(16, 24, 4.8, 1.8, hex_rgba('#2b1d14'))
+    c.poly([(13, 6), (19, 6), (19, 14), (23, 14), (16, 21), (9, 14), (13, 14)], hex_rgba('#d9822b'))
+    c.poly([(14, 7), (18, 7), (18, 15), (20, 15), (16, 19), (12, 15), (14, 15)], hex_rgba('#ffe8cc'))
+    c.add_outline()
+    icons['dig_burrow'] = c
+
+    # fissure_crack: Jagged glowing magma earth chasm crack (Fissure, Precipice Blades, Earth Power)
+    c = Canvas()
+    c.poly([(4, 23), (11, 13), (27, 13), (27, 25), (4, 25)], hex_rgba('#5c4033'))
+    c.poly([(6, 22), (12, 14), (25, 14), (25, 24), (6, 24)], hex_rgba('#9c6644'))
+    # Glowing magma zigzag fissure splitting right through!
+    pts = [(7, 22), (12, 18), (15, 20), (19, 15), (24, 16)]
+    for i in range(len(pts) - 1):
+        c.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], hex_rgba('#ff5924'), 1.8)
+        c.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], hex_rgba('#ffe066'), 0.8)
+    c.sparkle(16, 9, hex_rgba('#ffa94d'), WHITE)
+    c.add_outline()
+    icons['fissure_crack'] = c
+
+    # icicle_spear: Trio of razor-sharp glacier icicle spears (Icicle Spear, Ice Shard, Icicle Crash, Freeze-Dry)
+    c = Canvas()
+    for sx, sy, length in ((9, 8, 14), (16, 5, 19), (23, 9, 14)):
+        c.poly([(sx - 3, sy), (sx + 3, sy), (sx, sy + length)], hex_rgba('#0c8599'))
+        c.poly([(sx - 2, sy + 1), (sx + 1, sy + 1), (sx, sy + length - 2)], hex_rgba('#99e9f2'))
+        c.line(sx - 1, sy + 2, sx, sy + length - 3, WHITE, 0.5)
+    c.sparkle(7, 24, hex_rgba('#99e9f2'), WHITE)
+    c.sparkle(25, 24, hex_rgba('#99e9f2'), WHITE)
+    c.add_outline()
+    icons['icicle_spear'] = c
+
     return icons
 
 
