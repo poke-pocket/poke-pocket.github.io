@@ -51,6 +51,8 @@ export interface DevGrantsState {
   alwaysShiny: boolean;
   allSkillsUnlocked: boolean;
   allSkinsUnlocked: boolean;
+  freeFlight: boolean;
+  freeWater: boolean;
 }
 
 const DEFAULT_DEV_GRANTS: DevGrantsState = {
@@ -73,6 +75,8 @@ const DEFAULT_DEV_GRANTS: DevGrantsState = {
   alwaysShiny: false,
   allSkillsUnlocked: false,
   allSkinsUnlocked: false,
+  freeFlight: false,
+  freeWater: false,
 };
 
 type DevModeListener = (enabled: boolean) => void;
@@ -141,6 +145,8 @@ function loadInitialDevGrants(): DevGrantsState {
       alwaysShiny: Boolean(parsed.alwaysShiny),
       allSkillsUnlocked: Boolean(parsed.allSkillsUnlocked),
       allSkinsUnlocked: Boolean(parsed.allSkinsUnlocked),
+      freeFlight: Boolean(parsed.freeFlight),
+      freeWater: Boolean(parsed.freeWater),
     };
   } catch {
     return { ...DEFAULT_DEV_GRANTS };

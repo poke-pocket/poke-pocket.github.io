@@ -1236,6 +1236,8 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                               alwaysShiny: true,
                               allSkillsUnlocked: true,
                               allSkinsUnlocked: true,
+                              freeFlight: true,
+                              freeWater: true,
                             });
                           }}
                         >
@@ -1658,6 +1660,48 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                           }}
                         >
                           {devGrants.allSkinsUnlocked ? '开' : '关'}
+                        </button>
+                      </div>
+
+                      <div
+                        className={`debug-cc-tile ${devGrants.freeFlight ? 'is-active' : ''}`}
+                        title="开启后无视飞行系宝可梦与空域高度限制，随时按 T 自由升空巡航且空中免疫异象扣血"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/tm-flying.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">自由飞行</strong>
+                        <button
+                          type="button"
+                          className={`px-switch debug-cc-sw ${devGrants.freeFlight ? 'is-on' : ''}`}
+                          onClick={() => {
+                            const next = !devGrants.freeFlight;
+                            sound.play(next ? 'levelup' : 'cancel');
+                            setDevGrants({ freeFlight: next });
+                          }}
+                        >
+                          {devGrants.freeFlight ? '开' : '关'}
+                        </button>
+                      </div>
+
+                      <div
+                        className={`debug-cc-tile ${devGrants.freeWater ? 'is-active' : ''}`}
+                        title="开启后无视深水限制，无需携带水系宝可梦即可自由涉水冲浪、全速渡河与跨水寻路"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/mystic-water.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">水域畅行</strong>
+                        <button
+                          type="button"
+                          className={`px-switch debug-cc-sw ${devGrants.freeWater ? 'is-on' : ''}`}
+                          onClick={() => {
+                            const next = !devGrants.freeWater;
+                            sound.play(next ? 'levelup' : 'cancel');
+                            setDevGrants({ freeWater: next });
+                          }}
+                        >
+                          {devGrants.freeWater ? '开' : '关'}
                         </button>
                       </div>
                     </div>

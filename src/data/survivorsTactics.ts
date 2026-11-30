@@ -1607,13 +1607,25 @@ export const BRIDGE_DECK_Y_3D = WATER_LEVEL_3D + 0.92;
 export const MOUNTAIN_TUNNEL_TRIGGER_Y = 5.2;
 export const MOUNTAIN_TUNNEL_FLOOR_Y = 4.35;
 
-let activeRogueWildernessSeed: { ox: number; oz: number; preferredBiome?: BiomeId } | null = null;
-let rogueWildernessSeedVersion = 0;
+interface PersistedRogueSeedState {
+  seed: { ox: number; oz: number; preferredBiome?: BiomeId } | null;
+  version: number;
+}
+const ROGUE_SEED_GLOBAL_KEY = '__POKE_POCKET_ROGUE_SEED_STATE_V1__';
+const gRogueSeed = globalThis as unknown as Record<string, PersistedRogueSeedState | undefined>;
+const PERSISTED_ROGUE_SEED: PersistedRogueSeedState =
+  gRogueSeed[ROGUE_SEED_GLOBAL_KEY] ??
+  (gRogueSeed[ROGUE_SEED_GLOBAL_KEY] = { seed: null, version: 0 });
+
+let activeRogueWildernessSeed: { ox: number; oz: number; preferredBiome?: BiomeId } | null =
+  PERSISTED_ROGUE_SEED.seed;
+let rogueWildernessSeedVersion = PERSISTED_ROGUE_SEED.version;
 
 export function setRogueWildernessSeed3D(
   seed: { ox: number; oz: number; preferredBiome?: BiomeId } | null,
 ): void {
   activeRogueWildernessSeed = seed;
+  PERSISTED_ROGUE_SEED.seed = seed;
   if (seed) {
     const world = generateRogueWorldMap(seed.ox, seed.oz, seed.preferredBiome ?? null);
     setActiveRogueWorldMap3D(world);
@@ -1621,11 +1633,12 @@ export function setRogueWildernessSeed3D(
     setActiveRogueWorldMap3D(null);
   }
   rogueWildernessSeedVersion += 1;
+  PERSISTED_ROGUE_SEED.version = rogueWildernessSeedVersion;
   clearTerrainHeightCache3D();
 }
 
 export function isRogueWildernessMode3D(): boolean {
-  return activeRogueWildernessSeed !== null;
+  return activeRogueWildernessSeed !== null || getActiveRogueWorldMap3D() !== null;
 }
 
 export function getRogueWildernessSeedVersion3D(): number {
@@ -1674,7 +1687,7 @@ export function getRawNaturalTerrainHeight3D(wx: number, wz: number): number {
   }
 
   // Pure random wilderness rogue runs have NO real-world city plateaus (Shanghai/Beijing/Tokyo)!
-  if (activeRogueWildernessSeed !== null) {
+  if (isRogueWildernessMode3D()) {
     return elev;
   }
 
@@ -1874,7 +1887,7 @@ function getNearestTownStreetHit3D(
  * — preventing wild trees, rocks, bushes, flowers, mushrooms & random signposts from EVER spawning on roads!
  */
 export function isNearAnyRoadOrRailForFlora3D(wx: number, wz: number, extraPad = 0): boolean {
-  if (activeRogueWildernessSeed !== null) return false;
+  if (isRogueWildernessMode3D()) return false;
   if (getActiveGeoTerrainOrigin() !== null) {
     if (getNearestGeoHighwayDist3D(wx, wz) < HIGHWAY_ROAD_WIDTH_3D * 0.5 + 6.8 + extraPad) {
       return true;
@@ -1930,7 +1943,7 @@ export function getTerrainBeforeFoundation3D(wx:number,wz:number):number {
   let elev = getRawNaturalTerrainHeight3D(sx, sz);
   // Roadbed grading must not fill a river beneath a bridge or a riverbank.
   if (elev <= WATER_LEVEL_3D) return elev;
-  if (activeRogueWildernessSeed !== null) return elev;
+  if (isRogueWildernessMode3D()) return elev;
 
   if (getActiveGeoTerrainOrigin() === null) {
     const proj = getNearestRoadProjection3D(sx, sz);
@@ -2170,7 +2183,7 @@ export function getWalkableSurfaceHeight3D(wx: number, wz: number, currentPy?: n
     }
   }
   if (!activeGeo) {
-    if (activeRogueWildernessSeed !== null) {
+    if (isRogueWildernessMode3D()) {
       return visibleOutdoorFloor(ground);
     }
     const roadDist = getNearestRoadDist3D(wx, wz);

@@ -2,8 +2,8 @@ import { stepArenaCombatSimulation3D } from './arena3d/arenaCombatTick3D';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { computeBattleStats } from '../data/battleMoves';
-import { ROOM_CATALOG, SPECIES_CATALOG, getGrowthStage, getPokemonCryId, getPokemonWorldScale3D } from '../data/catalog';
-import { DEFAULT_TACTICAL_CONFIG, DIFFICULTIES, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, WORLD_SECTOR_SIZE, WORLD_TOWNS_3D, clearTerrainHeightCache3D, getDefaultSkillsForElement, getLearnableSkillsForPokemon, getPokemonCombatRole, getRawNaturalTerrainHeight3D, getTerrainHeight3D, getUnlockedSkillSlotCount, getUrbanRegions3D, getWalkableSurfaceHeight3D, isNearAnyRoadOrRailForFlora3D, registerActiveTownRoadLayouts3D, setRogueWildernessSeed3D, setWalkableBuildingFloorZones3D, type DifficultyId, type PokemonCombatRole, type SafeZone3D, type SurvivorSkillId, type SurvivorsGameMode, type TacticalConfig } from '../data/survivorsTactics';
+import { ROOM_CATALOG, SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getGrowthStage, getPokemonCryId, getPokemonWorldScale3D } from '../data/catalog';
+import { DEFAULT_TACTICAL_CONFIG, DIFFICULTIES, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, WORLD_SECTOR_SIZE, WORLD_TOWNS_3D, clearTerrainHeightCache3D, getDefaultSkillsForElement, getLearnableSkillsForPokemon, getPokemonCombatRole, getRawNaturalTerrainHeight3D, getTerrainHeight3D, getUnlockedSkillSlotCount, getUrbanRegions3D, getWalkableSurfaceHeight3D, isNearAnyRoadOrRailForFlora3D, isRogueWildernessMode3D, registerActiveTownRoadLayouts3D, setRogueWildernessSeed3D, setWalkableBuildingFloorZones3D, type DifficultyId, type PokemonCombatRole, type SafeZone3D, type SurvivorSkillId, type SurvivorsGameMode, type TacticalConfig } from '../data/survivorsTactics';
 import { BIOME_PALETTES, createHorizonBackdropMesh, createPixelWaterMaterial, createSculptedTerrainMaterial, getAnimatedGifTextures, getBiomeTextures, getHeroSpriteFrames, syncTerrainGeoUniforms3D, syncUrbanTerrainUniforms3D, type AnimatedSpriteSheet3D, type BiomeId } from '../data/worldTextures3D';
 import { computeInstantKickoffWaypoints3D, createAutoWalkPathJob3D, findForwardSpliceIndex3D, type AutoNavBuildingPortalInfo, type AutoNavWaypoint, type IncrementalAutoPathJob3D } from '../utils/autoPathfinder3D';
 import { CAM_MODE_LIST, CAM_MODE_SPECS, createCameraRigSmoothState, updatePhysicalCameraRig3D } from '../utils/cameraRig3D';
@@ -726,13 +726,35 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
   const lastAltSyncMsRef = useRef(0);
 
   const cycleRideMode = () => {
-    const order: RideGearId[] = ['walk', 'dash', 'fly', 'jet'];
+    const sim = simRef.current;
+    const freeFlightOn = isDevCheatActive('freeFlight');
+    const hasFlier =
+      freeFlightOn || Boolean(sim?.followers.some((f) => canPokemonFly(f.species, f.stage)));
     const cur = rideModeRef.current;
-    const next = order[(order.indexOf(cur) + 1) % order.length];
+    let next: RideGearId;
+    if (!hasFlier) {
+      if (cur === 'walk') {
+        next = 'dash';
+      } else {
+        if (cur === 'fly' || cur === 'jet') {
+          landRideMode();
+          return;
+        }
+        next = 'walk';
+        rideModeRef.current = next;
+        setRideMode(next);
+        lastNavDistSyncMsRef.current = 0;
+        sound.play('cursor');
+        showBanner('🦅 需携带飞行系或可飞行的宝可梦才能升空！（可在调试作弊开启【自由飞行】跳过限制）', 3200);
+        return;
+      }
+    } else {
+      const order: RideGearId[] = ['walk', 'dash', 'fly', 'jet'];
+      next = order[(order.indexOf(cur) + 1) % order.length];
+    }
     rideModeRef.current = next;
     setRideMode(next);
     lastNavDistSyncMsRef.current = 0;
-    const sim = simRef.current;
     if (sim && (next === 'fly' || next === 'jet')) {
       const floorNow = getWalkableSurfaceHeight3D(sim.px, sim.pz, sim.py);
       if (sim.py < floorNow + 14) {
@@ -744,7 +766,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const labels: Record<RideGearId, string> = {
       walk: '🚶 已切换为【徒步探索】（按住 Shift 可加速冲刺）',
       dash: '🐕 召唤陆地骑乘！【疾驰模式】轻松翻越山坡与城际大道！',
-      fly: '🦅 召唤苍穹飞骑！【高空飞行】（空格拔高 / X键下降，自由翱翔群山！）',
+      fly: freeFlightOn
+        ? '🦅 【自由飞行】已升空！（空格拔高 / X键下降，无视空域与异象限制！）'
+        : '🦅 召唤苍穹飞骑！【高空飞行】（空格拔高 / X键下降，自由翱翔群山！）',
       jet: '⚡ 进入超音速云端！【极速巡航】数十秒跨越邻近城市与名山！',
     };
     showBanner(labels[next], 2800);
@@ -2241,7 +2265,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     scene.add(townsGroup);
     const activeGeoNow = getActiveGeoTerrainOrigin();
     const isPureRogueWilderness =
-      phase === 'playing' && adventureStyleRef.current === 'vampire_rogue' && !activeGeoNow;
+      phase === 'playing' &&
+      (adventureStyleRef.current === 'vampire_rogue' || isRogueWildernessMode3D()) &&
+      !activeGeoNow;
     let geoHighwayStreamer: ReturnType<typeof createInterCityHighwayStreamer3D> | null = null;
     if (!activeGeoNow && !isPureRogueWilderness) {
       const roadNetGroup = buildInterTownRoadNetwork3D(
@@ -2497,7 +2523,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       if (!curSim) return;
       const allCols = proceduralTowns.flatMap((t) => t.colliders);
       const portals = getBuildingPortals();
-      const canSurf = curSim.followers.some((f) => SPECIES_CATALOG[f.species].element === 'water');
+      const canSurf =
+        isDevCheatActive('freeWater') || curSim.followers.some((f) => canPokemonSurf(f.species));
       // 1. Instant `< 0.15ms` macro-heading kickoff so protagonist starts walking on Frame 1!
       const kickoffWaypoints = computeInstantKickoffWaypoints3D(
         curSim.px,
@@ -2655,9 +2682,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     let startPx = isPureRogueWilderness ? 0 : -22;
     let startPz = isPureRogueWilderness ? 0 : 12;
     let startFacing = 0;
-    const hasInitialWaterSurfer = initialFollowers.some(
-      (f) => SPECIES_CATALOG[f.species].element === 'water',
-    );
+    const hasInitialWaterSurfer =
+      isDevCheatActive('freeWater') || initialFollowers.some((f) => canPokemonSurf(f.species));
     if (!isPureRogueWilderness) {
       const cp = loadWorldCheckpoint();
       const geoOrigin = getActiveGeoTerrainOrigin();
@@ -3983,7 +4009,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               if (horizonWp && Math.hypot(horizonWp.x - sim.px, horizonWp.z - sim.pz) < 175 && finalGoalDist > 210) {
                 const allCols = proceduralTowns.flatMap((t) => t.colliders);
                 const portals = getBuildingPortals();
-                const canSurf = sim.followers.some((f) => SPECIES_CATALOG[f.species].element === 'water');
+                const canSurf =
+                  isDevCheatActive('freeWater') || sim.followers.some((f) => canPokemonSurf(f.species));
                 navNow.planningJob = createAutoWalkPathJob3D(
                   sim.px,
                   sim.pz,
@@ -4043,7 +4070,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
                 if (moved < 0.25 && !navNow.planningJob) {
                   const allCols = proceduralTowns.flatMap((t) => t.colliders);
                   const portals = getBuildingPortals();
-                  const canSurf = sim.followers.some((f) => SPECIES_CATALOG[f.species].element === 'water');
+                  const canSurf =
+                  isDevCheatActive('freeWater') || sim.followers.some((f) => canPokemonSurf(f.species));
                   navNow.waypoints = computeInstantKickoffWaypoints3D(
                     sim.px,
                     sim.pz,
@@ -4073,12 +4101,22 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           waterMat.uniforms.uTime.value = sim.elapsed;
           if (surfWarnCdRef.current > 0) surfWarnCdRef.current = Math.max(0, surfWarnCdRef.current - dt);
 
-          const curRide = rideModeRef.current;
+          const freeFlightOn = isDevCheatActive('freeFlight');
+          const freeWaterOn = isDevCheatActive('freeWater');
+          let curRide = rideModeRef.current;
+          if (
+            (curRide === 'fly' || curRide === 'jet') &&
+            !freeFlightOn &&
+            !sim.followers.some((f) => canPokemonFly(f.species, f.stage))
+          ) {
+            curRide = 'walk';
+            rideModeRef.current = 'walk';
+            setRideMode('walk');
+            sim.vy = 0;
+          }
           const isFlyingNow = curRide === 'fly' || curRide === 'jet';
           const isShiftSprint = ks.has('shift');
-          const hasWaterSurfer = sim.followers.some(
-            (f) => SPECIES_CATALOG[f.species].element === 'water',
-          );
+          const hasWaterSurfer = freeWaterOn || sim.followers.some((f) => canPokemonSurf(f.species));
           const baseGearSpeed =
             curRide === 'jet'
               ? 320
@@ -4143,7 +4181,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             }
             sim.vy = 0;
             const minAirY = Math.max(WATER_LEVEL_3D + 2.2, groundY + 2.4);
-            sim.py = Math.max(minAirY, Math.min(1250, sim.py + vertVel * dt));
+            const maxAirY = freeFlightOn ? 2400 : 1250;
+            sim.py = Math.max(minAirY, Math.min(maxAirY, sim.py + vertVel * dt));
             // Keep squad companions soaring gracefully beside protagonist while airborne!
             sim.followers.forEach((f, idx) => {
               const ang = sim.facingAngle + Math.PI + (idx % 2 === 0 ? 1 : -1) * (0.55 + Math.floor(idx / 2) * 0.28);
@@ -4305,7 +4344,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               });
             }
           }
-          stepArenaCombatSimulation3D({ activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas });
+          stepArenaCombatSimulation3D({ activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas });
           // Unified Physical 3D Camera Rig (Spring-Arm Wall Zoom-In + Under-Viaduct Ducking + 1F/2F Room Zoom — ZERO Wall Piercing!)
           const occludeTown =
             activeTownNow ??

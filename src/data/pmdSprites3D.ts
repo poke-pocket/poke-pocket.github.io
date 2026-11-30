@@ -162,9 +162,11 @@ export function getPmd8DirSheet(
           cellBoxes.push(rowBoxes);
         }
 
-        // Uniform integer-friendly scale into 64x64 normalized canvas (bottom-anchored at y=60!)
-        const OUT = 64;
-        const scale = Math.min(48 / maxVisH, 52 / maxVisW);
+        // Preserve crisp HD pixel detail for giant sprites (Gyarados 88x128, Rayquaza 80x128, Onix, Wailord, Eternatus!)
+        // and fill ~86% of the upright quad so tall species never look artificially shrunk by top margin.
+        const OUT = Math.max(maxVisW, maxVisH) > 54 ? 128 : 64;
+        const scale = Math.min((OUT * 0.86) / maxVisH, (OUT * 0.88) / maxVisW);
+        const bottomAnchor = OUT - Math.round(OUT * 0.05);
 
         const nextRows: THREE.Texture[][] = [];
         for (let dir = 0; dir < 8; dir++) {
@@ -177,7 +179,7 @@ export function getPmd8DirSheet(
             const dw = Math.max(1, Math.round(vw * scale));
             const dh = Math.max(1, Math.round(vh * scale));
             const dx = Math.round((OUT - dw) / 2);
-            const dy = Math.max(2, Math.round(60 - dh));
+            const dy = Math.max(2, Math.round(bottomAnchor - dh));
 
             const outC = document.createElement('canvas');
             outC.width = OUT;

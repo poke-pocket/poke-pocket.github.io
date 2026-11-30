@@ -820,11 +820,13 @@ export function getPokemonPhysicalMetrics(
 }
 
 /**
- * Maps official Pokédex height (m) & weight (kg) into crisp, readable 3D world scale:
- * - Small 0.3–0.6m Pokémon (Pikachu, Eevee, Jigglypuff): ~1.72 – 1.92m
- * - Mid 1.0–1.5m Pokémon (Raichu, Gengar, Charmeleon): ~2.35 – 2.85m
- * - Heavyweights (Charizard 90kg, Venusaur 100kg, Dragonite 210kg, Legendary Birds): ~3.10 – 4.10m
- * - Colossal Snorlax (2.1m / 460kg), Onix (8.8m) & Gyarados (6.5m / 235kg): ~4.25m+
+ * Maps official Pokédex height (m) & weight (kg) across ALL 1,025 species into majestic,
+ * proportionate 3D world scale relative to the 2.85m Trainer quad:
+ * - Tiny / Small 0.2–0.7m (Pichu, Pikachu, Eevee, Bulbasaur): ~1.65 – 2.35m
+ * - Mid 1.0–1.5m (Raichu, Lucario, Gengar, Gardevoir): ~2.85 – 3.95m
+ * - Large Final Evos 1.6–2.5m (Blastoise, Charizard, Venusaur, Mewtwo, Dragonite, Snorlax): ~4.30 – 6.80m
+ * - Giant Serpents & Legendaries 3.2–7.0m (Arceus, Ho-Oh, Groudon, Lugia, Gyarados, Rayquaza): ~7.30 – 10.20m
+ * - Colossi 8.8–20.0m (Onix, Steelix, Dondozo, Wailord, Eternatus): ~11.20 – 13.50m
  */
 export function getPokemonWorldScale3D(
   species: SpeciesId,
@@ -832,30 +834,19 @@ export function getPokemonWorldScale3D(
   extraMult = 1.0,
 ): number {
   const { heightM, weightKg } = getPokemonPhysicalMetrics(species, stage);
-  // Iconic large / legendary Pokémon feel genuinely majestic!
-  const isGiantDragon =
-    ((species === 'charmander' ||
-      species === 'dratini' ||
-      species === 'bagon' ||
-      species === 'gible' ||
-      species === 'deino' ||
-      species === 'dreepy') &&
-      stage === 'adult') ||
-    (species === 'magikarp' && stage !== 'baby') ||
-    species === 'onix' ||
-    species === 'aerodactyl' ||
-    species === 'articuno' ||
-    species === 'zapdos' ||
-    species === 'moltres' ||
-    species === 'lugia' ||
-    species === 'kyogre' ||
-    species === 'groudon' ||
-    species === 'rayquaza' ||
-    species === 'dialga' ||
-    species === 'palkia';
-  const effHeight = Math.min(2.6, heightM);
-  const weightBoost = Math.pow(Math.max(1, weightKg), 0.25) * 0.46;
-  const base = (1.05 + effHeight * 0.68 + weightBoost) * (isGiantDragon ? 1.22 : 1.0);
-  return Number((Math.max(1.68, Math.min(5.6, base)) * extraMult).toFixed(2));
+  const heightTerm =
+    heightM <= 2.2
+      ? heightM * 1.24
+      : 2.2 * 1.24 + Math.pow(heightM - 2.2, 0.74) * 1.05;
+  const weightTerm = Math.pow(Math.max(1, weightKg), 0.28) * 0.46;
+  const titanBonus =
+    heightM >= 5.0 || weightKg >= 380
+      ? 1.15
+      : heightM >= 1.7 || weightKg >= 90
+        ? 1.08
+        : 1.0;
+  const base = (0.72 + heightTerm + weightTerm) * titanBonus;
+  const clampedBase = Math.max(1.56, Math.min(13.5, base));
+  return Number(Math.min(15.2, clampedBase * extraMult).toFixed(2));
 }
 

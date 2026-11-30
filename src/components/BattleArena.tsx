@@ -16,6 +16,7 @@ import {
   SPECIES_CATALOG,
   getGrowthStage,
   getPokemonCryId,
+  getPokemonPhysicalMetrics,
   getPokemonStageName,
   getXpForNextLevel,
 } from '../data/catalog';
@@ -202,6 +203,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const enemyMeta = SPECIES_CATALOG[enemy.species];
   const enemyStage = getGrowthStage(enemy.level, enemy.species);
   const enemyStageName = getPokemonStageName(enemy.species, enemy.level);
+  const playerHeightM = getPokemonPhysicalMetrics(fighter.species, fighterStage).heightM;
+  const enemyHeightM = getPokemonPhysicalMetrics(enemy.species, enemyStage).heightM;
+  const playerSpritePx = Math.round(78 + Math.min(36, Math.sqrt(Math.max(0.2, playerHeightM)) * 15));
+  const enemySpritePx = Math.round(72 + Math.min(34, Math.sqrt(Math.max(0.2, enemyHeightM)) * 14));
 
   const [menu, setMenu] = useState<BattleMenu>('root');
   const [phase, setPhase] = useState<BattlePhase>('player');
@@ -692,7 +697,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <PixelPetSprite
               species={enemy.species}
               stage={enemyStage}
-              size={88}
+              size={enemySpritePx}
               flipX
             />
           )}
@@ -703,7 +708,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           <PixelPetSprite
             species={fighter.species}
             stage={fighterStage}
-            size={96}
+            size={playerSpritePx}
           />
         </div>
 

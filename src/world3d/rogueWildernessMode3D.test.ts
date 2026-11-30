@@ -28,6 +28,7 @@ import {
   getRogueRiversInRect3D,
   sampleRogueGeography3D,
   sampleRogueHeight3D,
+  setActiveRogueWorldMap3D,
   syncRogueClimateWindow3D,
 } from './rogueWorldGen3D';
 import {
@@ -345,5 +346,22 @@ describe('Random Adventure Mode physical geography & combat balance', () => {
     const dratiniPool = getLearnableSkillsForPokemon('dratini', 'dragon');
     expect(dratiniPool).toContain('dragon_dance');
     expect(dratiniPool).toContain('extreme_speed');
+  });
+
+  it('keeps isRogueWildernessMode3D true even if activeRogueWorldMap outlives seed state across HMR', () => {
+    setActiveGeoTerrainOrigin(null);
+    setRogueWildernessSeed3D(null);
+    expect(isRogueWildernessMode3D()).toBe(false);
+
+    // Simulate Vite HMR reloading survivorsTactics while rogueWorldGen3D keeps activeRogueWorldMap
+    const world = generateRogueWorldMap(333, -777, 'verdant_forest');
+    setActiveRogueWorldMap3D(world);
+    expect(isRogueWildernessMode3D()).toBe(true);
+    expect(isNearAnyRoadOrRailForFlora3D(0, -20)).toBe(false);
+
+    // Clearing via setRogueWildernessSeed3D(null) resets both cleanly
+    setRogueWildernessSeed3D(null);
+    expect(isRogueWildernessMode3D()).toBe(false);
+    expect(getActiveRogueWorldMap3D()).toBeNull();
   });
 });

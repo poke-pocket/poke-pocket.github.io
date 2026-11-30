@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACCESSORY_CATALOG, FOOD_CATALOG, POKEDEX_ORDER, ROOM_CATALOG } from '../data/catalog';
+import { ACCESSORY_CATALOG, FOOD_CATALOG, POKEDEX_ORDER, ROOM_CATALOG, canPokemonFly, canPokemonSurf, getPokemonWorldScale3D } from '../data/catalog';
 import { GYM_BADGE_CATALOG, HERO_ROSTER, LAB_UPGRADES, POKEMON_SKIN_CATALOG } from '../data/metaProgression';
 import { ALL_SURVIVOR_SKILL_IDS } from '../data/survivorsTactics';
 import {
@@ -47,6 +47,8 @@ const ALL_OFF: DevGrantsState = {
   alwaysShiny: false,
   allSkillsUnlocked: false,
   allSkinsUnlocked: false,
+  freeFlight: false,
+  freeWater: false,
 };
 
 describe('devMode reversible grants & rollback safety', () => {
@@ -304,5 +306,50 @@ describe('devMode reversible grants & rollback safety', () => {
     const afterReset = applyDevGrantsOverlay(save, true, { ...ALL_OFF, allPets: true });
     const freshVirtual = afterReset.pets.find((p) => isDevVirtualPetId(p.id));
     expect(freshVirtual?.level).toBeLessThan(100);
+  });
+
+  it('toggles freeFlight and freeWater cheat switches cleanly and resets them on rollback', () => {
+    setDevModeEnabled(true);
+    resetDevGrants();
+    expect(isDevCheatActive('freeFlight')).toBe(false);
+    expect(isDevCheatActive('freeWater')).toBe(false);
+
+    setDevGrants({ freeFlight: true, freeWater: true });
+    expect(isDevCheatActive('freeFlight')).toBe(true);
+    expect(isDevCheatActive('freeWater')).toBe(true);
+
+    // Disabling devMode suppresses cheats immediately
+    setDevModeEnabled(false);
+    expect(isDevCheatActive('freeFlight')).toBe(false);
+    expect(isDevCheatActive('freeWater')).toBe(false);
+
+    // Re-enabling + resetDevGrants clears persisted switches
+    setDevModeEnabled(true);
+    resetDevGrants();
+    expect(isDevCheatActive('freeFlight')).toBe(false);
+    expect(isDevCheatActive('freeWater')).toBe(false);
+    setDevModeEnabled(false);
+  });
+
+  it('scales giant Pokémon like Gyarados, Rayquaza, and Wailord majestically over small species and checks surf/fly eligibility', () => {
+    const pikachu = getPokemonWorldScale3D('pikachu', 'baby');
+    const charizard = getPokemonWorldScale3D('charmander', 'adult');
+    const snorlax = getPokemonWorldScale3D('munchlax', 'adult');
+    const gyarados = getPokemonWorldScale3D('magikarp', 'adult');
+    const wailord = getPokemonWorldScale3D('wailmer', 'adult');
+
+    expect(pikachu).toBeGreaterThanOrEqual(1.8);
+    expect(pikachu).toBeLessThan(2.3);
+    expect(charizard).toBeGreaterThan(4.5);
+    expect(snorlax).toBeGreaterThan(charizard);
+    expect(gyarados).toBeGreaterThan(9.0);
+    expect(wailord).toBeGreaterThan(gyarados);
+
+    expect(canPokemonSurf('squirtle')).toBe(true);
+    expect(canPokemonSurf('pikachu')).toBe(false);
+    expect(canPokemonFly('pidgey', 'baby')).toBe(true);
+    expect(canPokemonFly('magikarp', 'baby')).toBe(false);
+    expect(canPokemonFly('magikarp', 'adult')).toBe(true);
+    expect(canPokemonFly('pikachu', 'baby')).toBe(false);
   });
 });

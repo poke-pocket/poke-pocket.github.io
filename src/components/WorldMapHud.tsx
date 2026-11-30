@@ -1017,7 +1017,7 @@ function paintRoadsAndTownsOnMap(
 
   // Pure random wilderness roguelike maps have ZERO real-world cities, highways or railways.
   // Carved hydrological rivers are already rendered 1:1 in crisp pixel-art by paintTopographicMap!
-  if (isRogueWildernessMode3D()) {
+  if (isRogueWildernessMode3D() || getActiveRogueWorldMap3D() !== null) {
     ctx.restore();
     return;
   }
@@ -1732,7 +1732,7 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
     const cacheW = Math.round(W * cacheMult);
     const cacheH = Math.round(H * cacheMult);
     let cache = sharedMiniMapBgCache;
-    const dataVer = `${getGeoDemVersion()}:${getRogueWildernessSeedVersion3D()}`;
+    const dataVer = `${getGeoDemVersion()}:${getRogueWildernessSeedVersion3D()}:${getActiveRogueWorldMap3D()?.seedKey ?? 'none'}:${isRogueWildernessMode3D() ? 'R' : 'W'}`;
     const needRebuild =
       !cache ||
       cache.biome !== biome ||
@@ -2069,7 +2069,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
       setIconTick((t) => t + 1);
     };
 
-    const dataVer = `${getGeoDemVersion()}`;
+    const dataVer = `${getGeoDemVersion()}:${getRogueWildernessSeedVersion3D()}:${getActiveRogueWorldMap3D()?.seedKey ?? 'none'}:${isRogueWildernessMode3D() ? 'R' : 'W'}`;
     let cache = bgCacheRef.current;
     let canReuseOverscanBlit = false;
     if (

@@ -1,6 +1,6 @@
 import { MONSTER_QUALITY_META, type ActiveFollower, type ArenaSharedCtx, type Enemy3D } from './arenaTypesAndProps';
 import * as THREE from 'three';
-import { SPECIES_CATALOG, getPokemonCryId, getPokemonWorldScale3D } from '../../data/catalog';
+import { SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getPokemonCryId, getPokemonWorldScale3D } from '../../data/catalog';
 import { ENEMY_TRAINER_ROSTER, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, getTerrainHeight3D, getUnlockedSkillSlotCount, getWalkableSurfaceHeight3D, type SurvivorSkillId } from '../../data/survivorsTactics';
 import { getNpcWalkSpriteFrames, getSeamlessBiomeAt3D, sampleAnimatedFrame, sampleHumanWalkFrame } from '../../data/worldTextures3D';
 import { pickPmdDirIndex, samplePmd8DirFrame } from '../../data/pmdSprites3D';
@@ -20,7 +20,7 @@ const TAIL_DIR_VEC = new THREE.Vector3();
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnAuraColumn3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnAuraColumn3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
 
           // 0. Dynamic Pooled 3D Skill Impact Lights + Frame-Synchronized Rhythmic Combat Beat Queue!
           tickVfxLights3D?.(dt);
@@ -388,8 +388,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               sim.anomalyDrainTimer = (sim.anomalyDrainTimer ?? 1.0) - dt;
               if (sim.anomalyDrainTimer <= 0) {
                 sim.anomalyDrainTimer = 1.0;
-                if (isDevCheatActive('trainerInvincible')) {
-                  sim.hp = sim.maxHp;
+                if (isDevCheatActive('trainerInvincible') || (isDevCheatActive('freeFlight') && isFlyingNow)) {
+                  if (isDevCheatActive('trainerInvincible')) sim.hp = sim.maxHp;
                 } else {
                 const envDmg = Math.max(1, Math.round(sim.maxHp * 0.05));
                 sim.hp = Math.max(0, sim.hp - envDmg);
@@ -755,10 +755,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               f.vz = f.dashVz ?? 0;
               // Water-loving / Flying companions glide over rivers & lakes freely; Land companions DISLIKE water (steer toward dry shore unless actively forced across, and wade slower if in water!)
               const isWaterOrFly =
-                SPECIES_CATALOG[f.species].element === 'water' ||
-                f.species === 'gastly' ||
-                f.species === 'dratini' ||
-                (f.species === 'charmander' && f.stage === 'adult');
+                isDevCheatActive('freeWater') ||
+                isDevCheatActive('freeFlight') ||
+                canPokemonSurf(f.species) ||
+                canPokemonFly(f.species, f.stage);
               const candFx = f.x + f.vx * dt;
               const candFz = f.z + f.vz * dt;
               const candFy = getWalkableSurfaceHeight3D(candFx, candFz);
@@ -787,7 +787,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     ? WATER_LEVEL_3D + 0.14
                     : WATER_LEVEL_3D - 0.08
                   : rawFy;
-              const contactR = Math.max(1.25, getPokemonWorldScale3D(f.species, f.stage, 1.0) * 0.48);
+              const contactR = Math.min(3.6, Math.max(1.25, getPokemonWorldScale3D(f.species, f.stage, 1.0) * 0.42));
               for (const en of sim.enemies) {
                 if (en.hp > 0 && !f.dashHitIds?.has(en.id) && Math.hypot(en.x - f.x, en.z - f.z) < en.radius + contactR) {
                   f.dashHitIds?.add(en.id);
@@ -815,9 +815,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 }
               }
             } else {
-              // Natural calm escort formation + purposeful combat positioning (Zero frantic pacing!)
+              // Natural calm escort formation + purposeful combat positioning (Giant partners give the Trainer breathing room!)
               const slotAng = sim.facingAngle + Math.PI + ((i - (fCount - 1) / 2) * 0.65);
-              const escortR = 2.6 + (i % 2) * 1.15;
+              const escortScale = getPokemonWorldScale3D(f.species, f.stage, 1.0);
+              const escortR = 2.6 + (i % 2) * 1.15 + Math.max(0, (escortScale - 3.2) * 0.34);
               let goalX = sim.px + Math.sin(slotAng) * escortR + f.wanderX * 0.35;
               let goalZ = sim.pz + Math.cos(slotAng) * escortR + f.wanderZ * 0.35;
               let maxSpd = 7.4 * sim.speedMult;
@@ -928,10 +929,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
 
               // Water-loving / Flying companions glide over rivers & lakes freely; Land companions DISLIKE water (steer toward dry shore unless actively forced across, and wade slower if in water!)
               const isWaterOrFly =
-                SPECIES_CATALOG[f.species].element === 'water' ||
-                f.species === 'gastly' ||
-                f.species === 'dratini' ||
-                (f.species === 'charmander' && f.stage === 'adult');
+                isDevCheatActive('freeWater') ||
+                isDevCheatActive('freeFlight') ||
+                canPokemonSurf(f.species) ||
+                canPokemonFly(f.species, f.stage);
               const candFx = f.x + f.vx * dt;
               const candFz = f.z + f.vz * dt;
               const candFy = getWalkableSurfaceHeight3D(candFx, candFz);
@@ -1001,7 +1002,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               const boostScaleMult = boostEnv > 0 ? 1 + boostEnv * (0.22 + Math.sin(sim.elapsed * 9 + i) * 0.03) : 1.0;
               const stretchX = f.castAnim > 0 ? 1 + Math.sin(castPhase * Math.PI * 2) * 0.13 + castLungeEnv * 0.06 : 1.0;
               const stretchY = f.castAnim > 0 ? 1 - Math.sin(castPhase * Math.PI * 2) * 0.09 + castLungeEnv * 0.15 : 1.0;
-              const fScale = getPokemonWorldScale3D(f.species, f.stage, 1.0) * boostScaleMult;
+              const rawFScale = getPokemonWorldScale3D(f.species, f.stage, 1.0) * boostScaleMult;
+              const fScale = activeInteriorNow ? Math.min(3.4, rawFScale) : rawFScale;
               const flightBank = isFlightForm ? Math.max(-0.14, Math.min(0.14, -fRelRight * 0.12)) : 0;
               f.sprite.position.set(f.x + lungeOffX, f.y + stepBob + castJump + 0.02, f.z + lungeOffZ);
               f.sprite.rotation.set(bbTiltX * 0.45, camYawNow, flightBank, 'YXZ');

@@ -6,6 +6,7 @@ import { POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WORLD_TOWNS_3D, type PokemonComb
 import { GYM_BADGE_CATALOG, getActiveTrainerTagDef, getShowcaseBadgeIds } from '../../data/metaProgression';
 import type { RoomThemeId } from '../../types/pet';
 import { getBallAvailability } from '../../utils/petEngine';
+import { isDevCheatActive } from '../../utils/devMode';
 import { ShopOverlay } from '../ShopOverlay';
 import { WorldMapHud } from '../WorldMapHud';
 import { BGM_PLAY_MODE_LABELS, sound, type BgmPlayMode, type BgmPlayerState } from '../../utils/sound';
@@ -531,7 +532,9 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                       <div className="surv-hero-top">
                         <strong>{activeHeroDef.name}</strong>
                         {isSurfing ? (
-                          <span className="surv-surf-pill">🌊 水系冲浪</span>
+                          <span className="surv-surf-pill">
+                            {isDevCheatActive('freeWater') ? '🌊 自由涉水' : '🌊 水系冲浪'}
+                          </span>
                         ) : hud.boostLeft > 0 ? (
                           <span className="surv-boost-pill">强化 {Math.ceil(hud.boostLeft)}s</span>
                         ) : (

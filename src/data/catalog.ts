@@ -91,3 +91,75 @@ export function getXpForNextLevel(level: number): number {
   return 240 + level * 85 + Math.round(level * level * 7.5);
 }
 
+const FLYING_CAPABLE_SPECIES = new Set<string>([
+  'gastly',
+  'scyther',
+  'magnemite',
+  'mew',
+  'mewtwo',
+  'latias',
+  'latios',
+  'rayquaza',
+  'lugia',
+  'hooh',
+  'giratina',
+  'arceus',
+  'reshiram',
+  'zekrom',
+  'kyurem',
+  'lunala',
+  'eternatus',
+  'koraidon',
+  'miraidon',
+  'cresselia',
+  'darkrai',
+  'deoxys',
+  'celebi',
+  'jirachi',
+  'victini',
+  'genesect',
+  'roaringmoon',
+  'ironjugulis',
+  'ironmoth',
+]);
+
+/** True if this Pokémon can naturally surf / cross deep water. */
+export function canPokemonSurf(species: SpeciesId): boolean {
+  const meta = SPECIES_CATALOG[species];
+  if (!meta) return false;
+  return meta.element === 'water' || meta.typeLabel.includes('水');
+}
+
+/** True if this Pokémon (at the given growth stage) can naturally fly / soar in 3D. */
+export function canPokemonFly(species: SpeciesId, stage: GrowthStage = 'adult'): boolean {
+  const meta = SPECIES_CATALOG[species];
+  if (!meta) return false;
+  if (meta.typeLabel.includes('飞行')) return true;
+  if (FLYING_CAPABLE_SPECIES.has(species)) return true;
+  if (
+    stage === 'adult' &&
+    (species === 'charmander' ||
+      species === 'dratini' ||
+      species === 'bagon' ||
+      species === 'gible' ||
+      species === 'deino' ||
+      species === 'caterpie' ||
+      species === 'weedle' ||
+      species === 'wurmple')
+  ) {
+    return true;
+  }
+  if (
+    stage !== 'baby' &&
+    (species === 'magikarp' ||
+      species === 'trapinch' ||
+      species === 'venonat' ||
+      species === 'cascoon' ||
+      species === 'dreepy' ||
+      species === 'larvesta')
+  ) {
+    return true;
+  }
+  return false;
+}
+

@@ -620,10 +620,12 @@ export function stepArenaCaptureCinema3D(rawCtx: Record<string, any>): void {
               (en.sprite.material as THREE.MeshBasicMaterial).color.setHex(0xff5252);
             }
             const orbAng = baseYaw + 0.65 + u * 0.45;
-            const cx = cap.targetX + Math.sin(orbAng) * 4.8;
-            const cz = cap.targetZ + Math.cos(orbAng) * 4.8;
-            camera.position.lerp(new THREE.Vector3(cx, Math.max(getTerrainHeight3D(cx, cz) + 1.3, gyT + 2.3), cz), Math.min(1, dt * 10));
-            camera.lookAt(cap.targetX, gyT + 1.15, cap.targetZ);
+            const absorbDist = Math.max(4.8, en.worldScale * 0.85);
+            const absorbLookY = gyT + Math.max(1.15, en.worldScale * 0.38);
+            const cx = cap.targetX + Math.sin(orbAng) * absorbDist;
+            const cz = cap.targetZ + Math.cos(orbAng) * absorbDist;
+            camera.position.lerp(new THREE.Vector3(cx, Math.max(getTerrainHeight3D(cx, cz) + 1.3, gyT + Math.max(2.3, en.worldScale * 0.52)), cz), Math.min(1, dt * 10));
+            camera.lookAt(cap.targetX, absorbLookY, cap.targetZ);
           } else if (cap.t < 2.65) {
             // ACT 3: Close-up 3D orbit around the Poké Ball wobbling 3 suspenseful times on the grass!
             if (en.sprite) en.sprite.visible = false;

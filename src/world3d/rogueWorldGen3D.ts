@@ -1430,8 +1430,12 @@ export function getRogueClimateUvBounds3D(world: RogueWorldMap): [number, number
   return [minX, minZ, invSpan, invSpan];
 }
 
-// Module-level active rogue world map singleton (zero circular deps across tactics/shader/map!)
-let activeRogueWorldMap: RogueWorldMap | null = null;
+// Module-level active rogue world map singleton (persisted across Vite HMR so terrain/map never desync!)
+const ROGUE_MAP_GLOBAL_KEY = '__POKE_POCKET_ROGUE_MAP_STATE_V1__';
+const gRogueMap = globalThis as unknown as Record<string, { world: RogueWorldMap | null } | undefined>;
+const PERSISTED_ROGUE_MAP =
+  gRogueMap[ROGUE_MAP_GLOBAL_KEY] ?? (gRogueMap[ROGUE_MAP_GLOBAL_KEY] = { world: null });
+let activeRogueWorldMap: RogueWorldMap | null = PERSISTED_ROGUE_MAP.world;
 
 export function getActiveRogueWorldMap3D(): RogueWorldMap | null {
   return activeRogueWorldMap;
@@ -1443,4 +1447,5 @@ export function setActiveRogueWorldMap3D(world: RogueWorldMap | null): void {
     activeRogueWorldMap.climateTex = null;
   }
   activeRogueWorldMap = world;
+  PERSISTED_ROGUE_MAP.world = world;
 }
