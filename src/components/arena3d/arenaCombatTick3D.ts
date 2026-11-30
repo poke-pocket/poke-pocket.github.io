@@ -1,8 +1,9 @@
-import { MONSTER_QUALITY_META, type ActiveFollower, type ArenaSharedCtx, type Enemy3D } from './arenaTypesAndProps';
+import { MONSTER_QUALITY_META, isCombatTargetableEnemy3D, type ActiveFollower, type ArenaSharedCtx, type Enemy3D } from './arenaTypesAndProps';
 import * as THREE from 'three';
 import { SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getPokemonCryId, getPokemonWorldScale3D } from '../../data/catalog';
 import { ENEMY_TRAINER_ROSTER, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, getTerrainHeight3D, getWalkableSurfaceHeight3D, type SurvivorSkillId } from '../../data/survivorsTactics';
 import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
+import { pickBossPattern3D, pickEnemyAttackStyle3D, resolveEnemyCombatProfile3D, type EnemyCombatProfile3D, type EnemyTelegraphKind } from '../../data/enemyCombatProfiles3D';
 import { getNpcWalkSpriteFrames, getSeamlessBiomeAt3D, sampleAnimatedFrame, sampleHumanWalkFrame } from '../../data/worldTextures3D';
 import { pickPmdDirIndex, samplePmd8DirFrame } from '../../data/pmdSprites3D';
 import { type PetSkinId, type SpeciesId } from '../../types/pet';
@@ -21,7 +22,7 @@ const TAIL_DIR_VEC = new THREE.Vector3();
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
 
           // 0. Dynamic Pooled 3D Skill Impact Lights + Frame-Synchronized Rhythmic Combat Beat Queue!
           tickVfxLights3D?.(dt);
@@ -234,20 +235,29 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
             if (foundDrySpot) {
               const trScale = timeCurve * squadPowerFactor * regionMult * diffMeta.enemyHpMult;
-              const guardHp = Math.round(300 * trScale);
+              const unitHp = Math.round((tr.isGymLeader ? 360 : 285) * trScale);
               const trDmg = Math.round((15 + sim.elapsed / 20 + (sim.runLevel - 1) * 0.95) * regionMult * diffMeta.enemyDmgMult);
               spawnEnemy3D(
                 tx,
                 tz,
                 tr.guardSpecies,
-                Math.round(740 * trScale),
-                3.9,
+                Math.round(unitHp * tr.squad.length),
+                4.1,
                 trDmg,
-                { isTrainer: true, trainerSprite: tr.sprite, trainerName: tr.name },
+                {
+                  isTrainer: true,
+                  trainerSprite: tr.sprite,
+                  trainerName: tr.name,
+                  trainerSquad: tr.squad,
+                  trainerMaxActive: tr.maxActive,
+                  trainerUnitHp: unitHp,
+                  trainerUnitDmg: Math.round(trDmg * 0.92),
+                  trainerSendOutQuote: tr.sendOutQuote,
+                  trainerDefeatQuote: tr.defeatQuote,
+                },
               );
-              spawnEnemy3D(tx + 2.2, tz + 1.4, tr.guardSpecies, guardHp, 4.1, Math.round(trDmg * 0.8));
               sound.play('confirm');
-              showBanner(`！敌方训练师「${tr.name}」出现在附近原野！`);
+              showBanner(`！敌方训练师「${tr.name}」（携 ${tr.squad.length} 只宝可梦）出现在附近原野！`, 3400);
             }
           }
 
@@ -315,17 +325,25 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               spawnPixelParticles(bx, bossGy + 1.0, bz, vfxAtlas.starGlint, 14, 6.4, 0.96, 5.2, 7.0);
               const trInfo = ENEMY_TRAINER_ROSTER[tier % ENEMY_TRAINER_ROSTER.length];
               if (trInfo) {
+                const waveSquad = trInfo.squad.slice(0, 2);
+                const waveUnitHp = Math.round((440 + tier * 150) * squadPowerFactor * regionMult * diffMeta.enemyHpMult);
                 spawnEnemy3D(
-                  bx + 2.8,
-                  bz + 2.2,
-                  bossSp,
-                  Math.round((980 + tier * 320) * squadPowerFactor * regionMult * diffMeta.enemyHpMult),
+                  bx + 3.4,
+                  bz + 2.8,
+                  trInfo.guardSpecies,
+                  waveUnitHp * waveSquad.length,
                   4.2,
                   Math.round(guardianDmg * 0.72),
                   {
                     isTrainer: true,
                     trainerSprite: trInfo.sprite,
                     trainerName: trInfo.name,
+                    trainerSquad: waveSquad,
+                    trainerMaxActive: 1,
+                    trainerUnitHp: waveUnitHp,
+                    trainerUnitDmg: Math.round(guardianDmg * 0.72),
+                    trainerSendOutQuote: trInfo.sendOutQuote,
+                    trainerDefeatQuote: trInfo.defeatQuote,
                   },
                 );
               }
@@ -1421,12 +1439,54 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     }
                   }
                 }
+              } else if (hitGroundLob && p.fromEnemy && p.splashRadius && p.splashRadius > 0) {
+                // Enemy lobbed boulder / poison glob / fire blast ground splash!
+                const ptLob = pSkillMeta?.pokemonType;
+                const lobDecal =
+                  ptLob === 'poison'
+                    ? vfxAtlas.poisonPoolDecal
+                    : ptLob === 'rock' || ptLob === 'ground'
+                      ? vfxAtlas.groundCraterDecal
+                      : ptLob === 'ice'
+                        ? vfxAtlas.iceFrostDecal
+                        : vfxAtlas.fireBlastDecal;
+                const lobPart =
+                  ptLob === 'poison'
+                    ? vfxAtlas.shadowWisp
+                    : ptLob === 'rock' || ptLob === 'ground'
+                      ? vfxAtlas.koPuff
+                      : vfxAtlas.emberPuff;
+                spawnGroundDecalWave(p.x, gyP, p.z, lobDecal, p.splashRadius, 0.36);
+                spawnShockwaveTorus3D?.(p.x, gyP, p.z, p.colorHex, Math.max(2.1, p.splashRadius * 1.05), 0.32);
+                spawnPixelParticles(p.x, gyP + 0.4, p.z, lobPart, 5, 4.4, 0.65, 3.2, 9.5);
+                const hasDuelNow = sim.enemies.some((e: Enemy3D) => e.isStreetDuel && e.hp > 0);
+                if (!activeZone && (!inTownPeaceZone || hasDuelNow)) {
+                  let splashHitFl = false;
+                  for (const fl of sim.followers) {
+                    if (!fl.fainted && fl.invuln <= 0 && Math.hypot(fl.x - p.x, fl.z - p.z) < p.splashRadius + 0.45) {
+                      damageFollower3D(fl, p.dmg, true);
+                      splashHitFl = true;
+                    }
+                  }
+                  if (
+                    !splashHitFl &&
+                    sim.invuln <= 0 &&
+                    sim.py - groundY < 1.25 &&
+                    Math.hypot(sim.px - p.x, sim.pz - p.z) < p.splashRadius + 0.3
+                  ) {
+                    damageTrainer3D(p.dmg, 0.24);
+                  }
+                }
               }
               removeProj();
               continue;
             }
             if (p.fromEnemy) {
-              if (inTownPeaceZone || nearbyZones.some((z) => Math.hypot(p.x - z.x, p.z - z.z) < z.radius)) {
+              const hasActiveDuelProj = sim.enemies.some((e: Enemy3D) => e.isStreetDuel && e.hp > 0);
+              if (
+                (inTownPeaceZone && !hasActiveDuelProj) ||
+                nearbyZones.some((z) => Math.hypot(p.x - z.x, p.z - z.z) < z.radius)
+              ) {
                 removeProj();
                 continue;
               }
@@ -1469,7 +1529,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               }
             } else {
               for (const en of sim.enemies) {
-                if (en.hp > 0 && Math.hypot(en.x - p.x, en.z - p.z) < en.radius + p.radius) {
+                if (isCombatTargetableEnemy3D(en) && Math.hypot(en.x - p.x, en.z - p.z) < en.radius + p.radius) {
                   const skColor = p.skillId ? SURVIVOR_SKILLS[p.skillId].color : '#ffe066';
                   damageEnemy3D(en, p.dmg, skColor, p.ownerId, {
                     skillId: p.skillId,
@@ -1753,70 +1813,224 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             return best;
           };
 
-          const castWildPokemonSkill = (en: Enemy3D, tx: number, _ty: number, tz: number) => {
-            const el = SPECIES_CATALOG[en.species].element;
-            const baseAng = Math.atan2(tz - en.z, tx - en.x);
-            const shots = en.quality === 'epic' ? 3 : 1;
-            const burnDmgMult = (en.burnTimer ?? 0) > 0 ? 0.6 : 1.0;
-            const skillDmg = Math.max(3, Math.round(en.dmg * 0.88 * burnDmgMult));
+          const resolveTelegraphStrike = (
+            tg: {
+              x: number;
+              z: number;
+              timer: number;
+              dmg: number;
+              radius: number;
+              kind?: EnemyTelegraphKind;
+              colorHex?: number;
+            },
+            allowInTown: boolean,
+          ) => {
+            if (activeZone || (inTownPeaceZone && !allowInTown)) return;
+            const gyStrike = getTerrainHeight3D(tg.x, tg.z);
+            const kind: EnemyTelegraphKind = tg.kind ?? 'thunderbolt';
+            const hex = tg.colorHex ?? 0xffe066;
+            if (kind === 'thunderbolt') {
+              spawnLightningBolt3D(tg.x, gyStrike, tg.z, 0xffe066);
+              spawnGroundDecalWave(tg.x, gyStrike, tg.z, vfxAtlas.electricRingDecal, tg.radius * 1.15, 0.34);
+              sound.play('thunder');
+            } else if (kind === 'crag_slam') {
+              spawnGroundPillar3D?.(tg.x, gyStrike, tg.z, 0xc28b42, 0.56, 2.75, 0.46);
+              spawnGroundDecalWave(tg.x, gyStrike, tg.z, vfxAtlas.groundCraterDecal, tg.radius * 1.2, 0.42);
+              spawnShockwaveTorus3D?.(tg.x, gyStrike + 0.1, tg.z, 0xc28b42, tg.radius * 1.35, 0.36);
+              spawnPixelParticles(tg.x, gyStrike + 0.5, tg.z, vfxAtlas.koPuff, 6, 4.6, 0.72, 3.6, 9.5);
+              sound.play('impact');
+            } else if (kind === 'ice_burst') {
+              spawnGroundPillar3D?.(tg.x, gyStrike, tg.z, 0x74c0fc, 0.48, 2.5, 0.44);
+              spawnGroundDecalWave(tg.x, gyStrike, tg.z, vfxAtlas.iceFrostDecal, tg.radius * 1.2, 0.42);
+              spawnShockwaveTorus3D?.(tg.x, gyStrike + 0.1, tg.z, 0x99e9f2, tg.radius * 1.3, 0.34);
+              spawnPixelParticles(tg.x, gyStrike + 0.6, tg.z, vfxAtlas.iceShard, 7, 4.8, 0.7, 3.8, 9.0);
+              sound.play('impact');
+            } else if (kind === 'fire_meteor') {
+              spawnSkyMeteor3D?.(tg.x, gyStrike, tg.z, 0xff5924, vfxAtlas.fireball, 2.35, 0.24);
+              spawnGroundDecalWave(tg.x, gyStrike, tg.z, vfxAtlas.fireBlastDecal, tg.radius * 1.25, 0.42);
+              spawnShockwaveTorus3D?.(tg.x, gyStrike + 0.12, tg.z, 0xff6b2b, tg.radius * 1.4, 0.36);
+              spawnPixelParticles(tg.x, gyStrike + 0.5, tg.z, vfxAtlas.emberPuff, 7, 5.0, 0.74, 4.0, 9.0);
+              sound.play('impact');
+            } else if (kind === 'draco_meteor') {
+              spawnSkyMeteor3D?.(tg.x, gyStrike, tg.z, 0x5c7cfa, vfxAtlas.dragonPulse, 2.6, 0.26);
+              spawnGroundDecalWave(tg.x, gyStrike, tg.z, vfxAtlas.arcaneRingDecal, tg.radius * 1.3, 0.44);
+              spawnShockwaveTorus3D?.(tg.x, gyStrike + 0.12, tg.z, 0x5c7cfa, tg.radius * 1.5, 0.38);
+              spawnVortex3D?.(tg.x, gyStrike, tg.z, 0x5c7cfa, tg.radius * 0.9, 2.8, 0.42, 1);
+              sound.play('crit');
+            } else {
+              // psychic_nova / dazzling gleam burst
+              spawnGroundDecalWave(tg.x, gyStrike, tg.z, vfxAtlas.arcaneRingDecal, tg.radius * 1.25, 0.38);
+              spawnShockwaveTorus3D?.(tg.x, gyStrike + 0.14, tg.z, hex, tg.radius * 1.4, 0.36);
+              spawnCritStar3D?.(tg.x, gyStrike + 0.7, tg.z, hex, tg.radius * 1.1, 0.32);
+              spawnPixelParticles(tg.x, gyStrike + 0.6, tg.z, vfxAtlas.heartSpark, 6, 4.4, 0.68, 3.2, 7.5);
+              sound.play('impact');
+            }
+            let hitAnyFollower = false;
+            for (const fl of livingFollowers) {
+              if (!fl.fainted && Math.hypot(fl.x - tg.x, fl.z - tg.z) < tg.radius + 0.45) {
+                damageFollower3D(fl, tg.dmg, true);
+                hitAnyFollower = true;
+              }
+            }
+            if (!hitAnyFollower && Math.hypot(sim.px - tg.x, sim.pz - tg.z) < tg.radius + 0.35 && sim.py - groundY < 1.2) {
+              damageTrainer3D(tg.dmg, 0.28);
+            }
+          };
 
-            // Electric wild Pokémon call down a telegraphed Thunderbolt (converging danger reticle -> 0.72s later lightning strike!)
-            if (el === 'electric') {
-              if (!en.skillTelegraph) {
-                const gyT = getTerrainHeight3D(tx, tz);
-                en.skillTelegraph = { x: tx, z: tz, timer: 0.72, dmg: Math.round(en.dmg * 0.95), radius: 1.75 };
-                spawnTelegraphRing3D?.(tx, gyT, tz, 1.85, 0.72, 0xff5924);
-                spawnGlowFlash(en.x, en.y, en.z, 0xffe066, 1.6, 0.25);
+          const startEnemyLunge = (
+            en: Enemy3D,
+            profile: EnemyCombatProfile3D,
+            tx: number,
+            tz: number,
+            dmgScale = 1.0,
+          ) => {
+            const ldx = tx - en.x;
+            const ldz = tz - en.z;
+            const lDist = Math.hypot(ldx, ldz) || 1;
+            const dirX = ldx / lDist;
+            const dirZ = ldz / lDist;
+            const burnMult = (en.burnTimer ?? 0) > 0 ? 0.6 : 1.0;
+            const windup = en.isBoss ? profile.lungeWindupSec * 1.08 : profile.lungeWindupSec;
+            en.lungeState = {
+              phase: 'windup',
+              timer: windup,
+              maxTimer: windup,
+              dirX,
+              dirZ,
+              speed: Math.max(9.5, en.speed * profile.lungeSpeedMult * (en.isBoss ? 1.15 : 1.0)),
+              dmg: Math.max(4, Math.round(en.dmg * profile.lungeDmgMult * dmgScale * burnMult)),
+              colorHex: profile.projColorHex,
+              style: profile.lungeStyle,
+              hitTrainer: false,
+              hitFollowerIds: new Set<string>(),
+              trailTick: 0,
+            };
+            en.faceX = dirX;
+            en.faceZ = dirZ;
+            // Clear visual wind-up glint so players can read & dodge incoming lunges/tackles!
+            spawnGlowFlash(en.x, en.y, en.z, profile.projColorHex, Math.max(1.8, en.worldScale * 0.72), windup + 0.06);
+            spawnPixelParticles(
+              en.x,
+              en.y + en.worldScale * 0.35,
+              en.z,
+              vfxAtlas[profile.particleKey],
+              4,
+              3.4,
+              0.55,
+              2.6,
+              6.5,
+            );
+            if (en.isBoss) {
+              spawnShockwaveTorus3D?.(en.x, en.y + 0.1, en.z, profile.projColorHex, 3.2, windup);
+            }
+          };
+
+          const castPokemonSignatureAttack = (
+            en: Enemy3D,
+            tx: number,
+            _ty: number,
+            tz: number,
+            distToTarget: number,
+          ) => {
+            const profile = resolveEnemyCombatProfile3D(en.species, en.stage);
+            const style = pickEnemyAttackStyle3D(profile, distToTarget, Math.random(), Boolean(en.skillTelegraph));
+            const baseAng = Math.atan2(tz - en.z, tx - en.x);
+            const burnDmgMult = (en.burnTimer ?? 0) > 0 ? 0.6 : 1.0;
+            const skillDmg = Math.max(3, Math.round(en.dmg * 0.9 * burnDmgMult));
+
+            if (style === 'lunge') {
+              startEnemyLunge(en, profile, tx, tz, en.isTrainerPet || en.isStreetDuel ? 1.08 : 1.0);
+              return;
+            }
+
+            if (style === 'telegraph' && profile.telegraphKind && !en.skillTelegraph) {
+              const gyT = getTerrainHeight3D(tx, tz);
+              const tgDelay = profile.telegraphDelaySec ?? 0.72;
+              const tgRad = profile.telegraphRadius ?? 1.85;
+              en.skillTelegraph = {
+                x: tx,
+                z: tz,
+                timer: tgDelay,
+                dmg: Math.max(4, Math.round(en.dmg * 1.02 * burnDmgMult)),
+                radius: tgRad,
+                kind: profile.telegraphKind,
+                colorHex: profile.projColorHex,
+              };
+              spawnTelegraphRing3D?.(tx, gyT, tz, tgRad + 0.12, tgDelay, profile.projColorHex);
+              spawnGlowFlash(en.x, en.y, en.z, profile.projColorHex, 1.65, 0.26);
+              return;
+            }
+
+            // Cap active enemy skill projectiles at 24 so battles stay crisp, readable & responsive!
+            if (activeEnemyProjCount >= 24) return;
+
+            const frames = vfxAtlas[profile.projFramesKey];
+            const spdMult = en.quality === 'epic' ? 1.12 : en.quality === 'elite' || en.isTrainerPet ? 1.06 : 1.0;
+            spawnGlowFlash(en.x, en.y, en.z, profile.projColorHex, 1.5, 0.22);
+            if (profile.decalKey === 'waterWaveDecal' || profile.decalKey === 'fireBlastDecal') {
+              spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas[profile.decalKey], 2.1, 0.28);
+            }
+
+            if (style === 'lob') {
+              const lobShots = en.quality === 'epic' ? 2 : 1;
+              for (let k = 0; k < lobShots; k++) {
+                if (activeEnemyProjCount >= 24) break;
+                const a = baseAng + (k - (lobShots - 1) / 2) * 0.28;
+                const spd = profile.projSpeed * spdMult;
+                const grav = profile.projGravity ?? 12.5;
+                const travelTime = Math.max(0.55, Math.min(1.45, distToTarget / Math.max(5.5, spd)));
+                const vyLob = 0.5 * grav * travelTime;
+                spawnSkillProjectile3D({
+                  x: en.x,
+                  y: en.y + 1.05,
+                  z: en.z,
+                  vx: Math.cos(a) * spd,
+                  vy: vyLob,
+                  vz: Math.sin(a) * spd,
+                  gravity: grav,
+                  splashRadius: 2.0,
+                  dmg: skillDmg,
+                  radius: 0.44,
+                  pierce: 1,
+                  life: travelTime + 0.55,
+                  colorHex: profile.projColorHex,
+                  scale: en.quality === 'epic' ? profile.projScale * 1.12 : profile.projScale,
+                  frames,
+                  skillId: profile.projSkillId,
+                  fromEnemy: true,
+                });
+                activeEnemyProjCount += 1;
               }
               return;
             }
 
-            // Cap active enemy skill projectiles at 22 so battles stay crisp, readable & fun!
-            if (activeEnemyProjCount >= 22) return;
-
-            const styleByElement: Record<
-              string,
-              {
-                skillId: SurvivorSkillId;
-                frames: THREE.CanvasTexture[];
-                colorHex: number;
-                speed: number;
-                scale: number;
-                castGlowHex: number;
-              }
-            > = {
-              fire: { skillId: 'fireball', frames: vfxAtlas.fireball, colorHex: 0xff5924, speed: 8.8, scale: 1.32, castGlowHex: 0xff6b2b },
-              water: { skillId: 'water_pulse', frames: vfxAtlas.waterWave, colorHex: 0x339af0, speed: 8.6, scale: 1.32, castGlowHex: 0x339af0 },
-              grass: { skillId: 'razor_leaf', frames: vfxAtlas.razorLeaf, colorHex: 0x40c057, speed: 9.2, scale: 1.24, castGlowHex: 0x40c057 },
-              ghost: { skillId: 'shadow_star', frames: vfxAtlas.shadowStar, colorHex: 0xae3ec9, speed: 8.4, scale: 1.3, castGlowHex: 0xae3ec9 },
-              psychic: { skillId: 'psychic_nova', frames: vfxAtlas.psychicRing, colorHex: 0xe64980, speed: 9.0, scale: 1.34, castGlowHex: 0xe64980 },
-              dragon: { skillId: 'dragon_pulse', frames: vfxAtlas.dragonPulse, colorHex: 0x5c7cfa, speed: 9.5, scale: 1.48, castGlowHex: 0x5c7cfa },
-              fairy: { skillId: 'moonblast', frames: vfxAtlas.fairyHeart, colorHex: 0xf06595, speed: 8.8, scale: 1.34, castGlowHex: 0xf06595 },
-              normal: { skillId: 'swift_volley', frames: vfxAtlas.rockBoulder, colorHex: 0xb07d3b, speed: 9.0, scale: 1.22, castGlowHex: 0xffa94d },
-            };
-            const st = styleByElement[el] ?? styleByElement.normal;
-            spawnGlowFlash(en.x, en.y, en.z, st.castGlowHex, 1.5, 0.22);
-            if (el === 'water') {
-              spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.waterWaveDecal, 2.2, 0.28);
-            }
-            const spdMult = en.quality === 'epic' ? 1.12 : en.quality === 'elite' ? 1.06 : 1.0;
+            // Species-signature elemental barrage (1-3 shots depending on quality & species!)
+            const shots =
+              en.quality === 'epic'
+                ? Math.max(3, profile.baseShots + 1)
+                : en.quality === 'elite' || en.isTrainerPet
+                  ? Math.max(2, profile.baseShots)
+                  : profile.baseShots;
+            const spiralSign = (en.attackCount ?? 0) % 2 === 0 ? 1 : -1;
+            en.attackCount = (en.attackCount ?? 0) + 1;
             for (let k = 0; k < shots; k++) {
-              if (activeEnemyProjCount >= 22) break;
-              const a = baseAng + (k - (shots - 1) / 2) * 0.24;
+              if (activeEnemyProjCount >= 24) break;
+              const a = baseAng + (k - (shots - 1) / 2) * profile.spreadRad;
               spawnSkillProjectile3D({
                 x: en.x,
                 y: en.y + 0.95,
                 z: en.z,
-                vx: Math.cos(a) * st.speed * spdMult,
-                vz: Math.sin(a) * st.speed * spdMult,
+                vx: Math.cos(a) * profile.projSpeed * spdMult,
+                vz: Math.sin(a) * profile.projSpeed * spdMult,
+                spiralRate: profile.projSpiralRate ? profile.projSpiralRate * spiralSign : undefined,
                 dmg: skillDmg,
                 radius: 0.42,
                 pierce: 1,
-                life: 2.0,
-                colorHex: st.colorHex,
-                scale: en.quality === 'epic' ? st.scale * 1.14 : st.scale,
-                frames: st.frames,
-                skillId: st.skillId,
+                life: 2.1,
+                colorHex: profile.projColorHex,
+                scale: en.quality === 'epic' ? profile.projScale * 1.14 : profile.projScale,
+                frames,
+                skillId: profile.projSkillId,
                 fromEnemy: true,
               });
               activeEnemyProjCount += 1;
@@ -1916,22 +2130,28 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
             if (en.sprite) {
               const baseTint = en.regionalSkin ? getSkinDef(en.regionalSkin).tintHex3D : 0xffffff;
+              const lungeTint =
+                en.lungeState?.phase === 'windup' && Math.floor(en.animTime * 18) % 2 === 0
+                  ? en.lungeState.colorHex
+                  : undefined;
               const statusTint =
                 en.hitFlash > 0
                   ? (en.hitFlashHex ?? 0xff9999)
-                  : (en.sleepTimer ?? 0) > 0
-                    ? 0xc5b3ff
-                    : (en.paralyzeTimer ?? 0) > 0
-                      ? 0xffe066
-                      : (en.burnTimer ?? 0) > 0
-                        ? 0xff922b
-                        : (en.slowTimer ?? 0) > 0
-                          ? 0x99e9f2
-                          : (en.poisonTimer ?? 0) > 0
-                            ? 0xd0bfff
-                            : (en.vulnerableTimer ?? 0) > 0
-                              ? 0xffc078
-                              : baseTint;
+                  : lungeTint !== undefined
+                    ? lungeTint
+                    : (en.sleepTimer ?? 0) > 0
+                      ? 0xc5b3ff
+                      : (en.paralyzeTimer ?? 0) > 0
+                        ? 0xffe066
+                        : (en.burnTimer ?? 0) > 0
+                          ? 0xff922b
+                          : (en.slowTimer ?? 0) > 0
+                            ? 0x99e9f2
+                            : (en.poisonTimer ?? 0) > 0
+                              ? 0xd0bfff
+                              : (en.vulnerableTimer ?? 0) > 0
+                                ? 0xffc078
+                                : baseTint;
               (en.sprite.material as THREE.MeshBasicMaterial).color.setHex(statusTint);
             }
             const isAsleep = (en.sleepTimer ?? 0) > 0 && !en.isBoss;
@@ -1940,26 +2160,22 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               : en.speed *
                 ((en.paralyzeTimer ?? 0) > 0 ? 0.3 : 1.0) *
                 ((en.slowTimer ?? 0) > 0 ? 0.52 : 1.0);
-            // Resolve telegraphed Electric Thunderbolt strike for wild Electric Pokémon!
+            // Resolve telegraphed species strikes (Thunderbolt / Crag Slam / Ice Burst / Fire Meteor / Draco Meteor / Psychic Nova!)
             if (en.skillTelegraph) {
               en.skillTelegraph.timer -= dt;
               if (en.skillTelegraph.timer <= 0) {
                 const tg = en.skillTelegraph;
                 en.skillTelegraph = undefined;
-                if (!inTownPeaceZone && !activeZone) {
-                  const gyStrike = getTerrainHeight3D(tg.x, tg.z);
-                  spawnLightningBolt3D(tg.x, gyStrike, tg.z, 0xffe066);
-                  sound.play('thunder');
-                  let hitAnyFollower = false;
-                  for (const fl of livingFollowers) {
-                    if (!fl.fainted && Math.hypot(fl.x - tg.x, fl.z - tg.z) < tg.radius + 0.45) {
-                      damageFollower3D(fl, tg.dmg, true);
-                      hitAnyFollower = true;
-                    }
-                  }
-                  if (!hitAnyFollower && Math.hypot(sim.px - tg.x, sim.pz - tg.z) < tg.radius + 0.35 && sim.py - groundY < 1.2) {
-                    damageTrainer3D(tg.dmg, 0.28);
-                  }
+                resolveTelegraphStrike(tg, Boolean(en.isStreetDuel));
+              }
+            }
+            if (en.extraTelegraphs && en.extraTelegraphs.length > 0) {
+              for (let ti = en.extraTelegraphs.length - 1; ti >= 0; ti--) {
+                const tg = en.extraTelegraphs[ti];
+                tg.timer -= dt;
+                if (tg.timer <= 0) {
+                  en.extraTelegraphs.splice(ti, 1);
+                  resolveTelegraphStrike(tg, Boolean(en.isStreetDuel));
                 }
               }
             }
@@ -1984,7 +2200,170 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
             const prevEnX = en.x;
             const prevEnZ = en.z;
-            if (en.isAquatic) {
+
+            // Species-Authentic Lunge / Ram / Aerial-Dive State Machine!
+            let lungeScaleMulX = 1;
+            let lungeScaleMulY = 1;
+            let lungeLeanTilt = 0;
+            const canFightHere = !activeZone && (!inTownPeaceZone || Boolean(en.isStreetDuel));
+            if (en.lungeState && !en.isTrainer) {
+              const ls = en.lungeState;
+              if (isAsleep) {
+                en.lungeState = undefined;
+              } else {
+                ls.timer -= dt;
+                if (ls.phase === 'windup') {
+                  // Crouch & coil before surging forward!
+                  const wp = 1 - Math.max(0, ls.timer / Math.max(0.05, ls.maxTimer));
+                  lungeScaleMulX = 1 + wp * 0.2;
+                  lungeScaleMulY = 1 - wp * 0.24;
+                  lungeLeanTilt = -0.18 * wp;
+                  if (ls.timer <= 0) {
+                    const prof = resolveEnemyCombatProfile3D(en.species, en.stage);
+                    ls.phase = 'dash';
+                    ls.maxTimer = prof.lungeDashSec;
+                    ls.timer = prof.lungeDashSec;
+                    ls.trailTick = 0;
+                    if (ls.style === 'claw' || ls.style === 'aerial') {
+                      const dashAng = Math.atan2(ls.dirZ, ls.dirX);
+                      spawnSlashArc3D?.(en.x, en.y + en.worldScale * 0.35, en.z, dashAng, ls.colorHex, Math.max(2.2, en.worldScale * 0.9), 0.26);
+                    } else if (ls.style === 'volt') {
+                      spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.electricRingDecal, 2.2, 0.24);
+                      sound.play('thunder');
+                    } else if (ls.style === 'flame') {
+                      spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.fireBlastDecal, 2.2, 0.26);
+                    }
+                  }
+                } else if (ls.phase === 'dash') {
+                  lungeScaleMulX = 1.22;
+                  lungeScaleMulY = 0.88;
+                  lungeLeanTilt = 0.22;
+                  const candX = en.x + ls.dirX * ls.speed * dt;
+                  const candZ = en.z + ls.dirZ * ls.speed * dt;
+                  if (activeTownNow) {
+                    const posObj = { x: candX, z: candZ };
+                    resolveTownWallCollisions(posObj, en.radius, activeTownNow.colliders);
+                    en.x = posObj.x;
+                    en.z = posObj.z;
+                  } else {
+                    en.x = candX;
+                    en.z = candZ;
+                  }
+                  ls.trailTick = (ls.trailTick ?? 0) - dt;
+                  if (ls.trailTick <= 0) {
+                    ls.trailTick = 0.065;
+                    const trailTex =
+                      ls.style === 'flame'
+                        ? vfxAtlas.emberPuff
+                        : ls.style === 'volt'
+                          ? vfxAtlas.electricSpark
+                          : ls.style === 'dragon'
+                            ? vfxAtlas.shadowWisp
+                            : ls.style === 'slam' || ls.style === 'tackle'
+                              ? vfxAtlas.koPuff
+                              : vfxAtlas.starGlint;
+                    spawnPixelParticles(en.x, en.y + 0.5, en.z, trailTex, 2, 2.8, 0.56, 2.2, 6.0);
+                  }
+                  // Lunge collision check against followers & player (single punchy hit per target per lunge!)
+                  if (canFightHere) {
+                    const lungeHitRad = en.radius + (ls.style === 'slam' ? 0.65 : 0.45);
+                    for (const fl of livingFollowers) {
+                      if (fl.fainted || ls.hitFollowerIds?.has(fl.id)) continue;
+                      const flHitR = fl.role === 'tank' ? 1.05 : 0.76;
+                      if (Math.hypot(fl.x - en.x, fl.z - en.z) < lungeHitRad + flHitR) {
+                        ls.hitFollowerIds?.add(fl.id);
+                        damageFollower3D(fl, ls.dmg, false, en);
+                        if (ls.style === 'claw' || ls.style === 'aerial') {
+                          spawnSlashArc3D?.(fl.x, fl.y + 0.5, fl.z, Math.atan2(ls.dirZ, ls.dirX), ls.colorHex, 2.3, 0.24);
+                        } else {
+                          spawnShockwaveTorus3D?.(fl.x, fl.y + 0.15, fl.z, ls.colorHex, 2.4, 0.26);
+                        }
+                        spawnPixelParticles(fl.x, fl.y + 0.6, fl.z, vfxAtlas.starGlint, 5, 4.2, 0.65, 3.0, 8.0);
+                        break;
+                      }
+                    }
+                    if (
+                      !ls.hitTrainer &&
+                      sim.invuln <= 0 &&
+                      sim.py - groundY < 1.3 &&
+                      Math.hypot(sim.px - en.x, sim.pz - en.z) < lungeHitRad + 0.65
+                    ) {
+                      ls.hitTrainer = true;
+                      if (ls.style === 'claw' || ls.style === 'aerial') {
+                        spawnSlashArc3D?.(sim.px, sim.py + 0.6, sim.pz, Math.atan2(ls.dirZ, ls.dirX), ls.colorHex, 2.5, 0.26);
+                      } else {
+                        spawnShockwaveTorus3D?.(sim.px, groundY + 0.15, sim.pz, ls.colorHex, 2.8, 0.28);
+                      }
+                      const endedNow = damageTrainer3D(ls.dmg, ls.style === 'slam' ? 0.42 : 0.34);
+                      if (endedNow) break;
+                    }
+                  }
+                  if (ls.timer <= 0) {
+                    if (ls.style === 'slam' || en.isBoss) {
+                      spawnShockwaveTorus3D?.(en.x, en.y + 0.12, en.z, ls.colorHex, en.isBoss ? 4.4 : 2.9, 0.34);
+                      spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.groundCraterDecal, en.isBoss ? 3.8 : 2.5, 0.36);
+                    }
+                    ls.phase = 'recover';
+                    ls.maxTimer = 0.34;
+                    ls.timer = 0.34;
+                  }
+                } else {
+                  // Brief recovery pause after lunge so dodging feels crisp & fair!
+                  if (ls.timer <= 0) {
+                    en.lungeState = undefined;
+                  }
+                }
+              }
+            } else if (en.isTrainer) {
+              // Authentic NPC Trainer Backline Command Positioning! Never rushes in to melee or fire orbs!
+              const toPlayerX = sim.px - en.x;
+              const toPlayerZ = sim.pz - en.z;
+              const pLen = Math.hypot(toPlayerX, toPlayerZ) || 1;
+              let moveX = 0;
+              let moveZ = 0;
+              let moveSpd = 0;
+              if (inTownPeaceZone) {
+                // Peaceful stroll outside towns
+                const pxT = (en.homeX ?? en.x) + Math.sin(en.animTime * 0.52 + en.id) * 5.2;
+                const pzT = (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.44 + en.id) * 5.2;
+                const pdx = pxT - en.x;
+                const pdz = pzT - en.z;
+                const pDist = Math.hypot(pdx, pdz) || 1;
+                if (pDist > 0.3) {
+                  moveX = pdx / pDist;
+                  moveZ = pdz / pDist;
+                  moveSpd = en.speed * 0.48;
+                }
+              } else if (distToPlayer < 9.5) {
+                // Kite back to safe command range while facing the battle!
+                moveX = -toPlayerX / pLen;
+                moveZ = -toPlayerZ / pLen;
+                moveSpd = en.speed * 0.82;
+              } else if (distToPlayer > 17.5) {
+                // Advance to keep active Pokémon within command radius
+                moveX = toPlayerX / pLen;
+                moveZ = toPlayerZ / pLen;
+                moveSpd = en.speed * 0.72;
+              } else {
+                // Tactical sideways strafe along the backline
+                const strafeSign = en.id % 2 === 0 ? 1 : -1;
+                moveX = (-toPlayerZ / pLen) * strafeSign;
+                moveZ = (toPlayerX / pLen) * strafeSign;
+                moveSpd = en.speed * 0.36;
+              }
+              if (moveSpd > 0) {
+                const nX = en.x + moveX * moveSpd * dt;
+                const nZ = en.z + moveZ * moveSpd * dt;
+                if (getWalkableSurfaceHeight3D(nX, nZ) >= WATER_LEVEL_3D + 0.08) {
+                  const posObj = { x: nX, z: nZ };
+                  if (activeTownNow) {
+                    resolveTownWallCollisions(posObj, 0.85, activeTownNow.colliders);
+                  }
+                  en.x = posObj.x;
+                  en.z = posObj.z;
+                }
+              }
+            } else if (en.isAquatic) {
               // Amphibious Water Pokémon (Squirtle/Blastoise, Psyduck) thrive BOTH in lakes AND freely walk on dry land!
               const enRawY = getWalkableSurfaceHeight3D(en.x, en.z);
               const currentlyInWater = enRawY < WATER_LEVEL_3D + 0.05;
@@ -2006,24 +2385,41 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 en.z += (sdz / sDist) * swimSpeed * dt;
               }
             } else if (en.aggroed) {
-              const candX = en.x + (dx / dist) * effEnSpeed * dt;
-              const candZ = en.z + (dz / dist) * effEnSpeed * dt;
-              const candY = getWalkableSurfaceHeight3D(candX, candZ);
-              const isWaterOrFlyEn =
-                SPECIES_CATALOG[en.species].element === 'water' ||
-                en.species === 'gastly' ||
-                en.species === 'dratini' ||
-                (en.species === 'charmander' && en.stage === 'adult');
-              // Land wild Pokémon dislike wading into water (reluctantly slow down in water & prefer dry banks unless chasing closely!)
-              const wadeFactor = !isWaterOrFlyEn && candY < WATER_LEVEL_3D - 0.08 ? 0.45 : 1.0;
-              if (isWaterOrFlyEn || en.isBoss || candY >= WATER_LEVEL_3D - 0.08 || dist < 7.5) {
-                en.x += (dx / dist) * effEnSpeed * wadeFactor * dt;
-                en.z += (dz / dist) * effEnSpeed * wadeFactor * dt;
+              // Ranged casters hold slight breathing room while melee strikers press in to lunge range!
+              const enProf = resolveEnemyCombatProfile3D(en.species, en.stage);
+              const keepDist =
+                enProf.archetype === 'ranged_barrage' || enProf.archetype === 'telegraph_caster' || enProf.archetype === 'lob_artillery'
+                  ? 5.8
+                  : 1.4;
+              if (dist > keepDist) {
+                const candX = en.x + (dx / dist) * effEnSpeed * dt;
+                const candZ = en.z + (dz / dist) * effEnSpeed * dt;
+                const candY = getWalkableSurfaceHeight3D(candX, candZ);
+                const isWaterOrFlyEn =
+                  SPECIES_CATALOG[en.species].element === 'water' ||
+                  en.species === 'gastly' ||
+                  en.species === 'dratini' ||
+                  (en.species === 'charmander' && en.stage === 'adult');
+                // Land wild Pokémon dislike wading into water (reluctantly slow down in water & prefer dry banks unless chasing closely!)
+                const wadeFactor = !isWaterOrFlyEn && candY < WATER_LEVEL_3D - 0.08 ? 0.45 : 1.0;
+                if (isWaterOrFlyEn || en.isBoss || candY >= WATER_LEVEL_3D - 0.08 || dist < 7.5) {
+                  en.x += (dx / dist) * effEnSpeed * wadeFactor * dt;
+                  en.z += (dz / dist) * effEnSpeed * wadeFactor * dt;
+                }
+              } else {
+                // Strafe around target between ranged casts instead of mindlessly piling on top!
+                const strafeSign = en.id % 2 === 0 ? 1 : -1;
+                const candX = en.x + (-dz / dist) * strafeSign * effEnSpeed * 0.52 * dt;
+                const candZ = en.z + (dx / dist) * strafeSign * effEnSpeed * 0.52 * dt;
+                if (getWalkableSurfaceHeight3D(candX, candZ) >= WATER_LEVEL_3D - 0.06) {
+                  en.x = candX;
+                  en.z = candZ;
+                }
               }
-            } else if (en.isTrainer || en.temperament === 'territorial') {
-              // Trainers & territorial Pokémon stroll naturally along their patrol route (avoids water & buildings!)
-              const patrolR = en.isTrainer ? 5.8 : 2.6;
-              const patrolSpd = en.isTrainer ? 0.52 : 0.35;
+            } else if (en.temperament === 'territorial') {
+              // Territorial Pokémon stroll naturally along their patrol route (avoids water & buildings!)
+              const patrolR = 2.6;
+              const patrolSpd = 0.35;
               const pxT = (en.homeX ?? en.x) + Math.sin(en.animTime * 0.52 + en.id) * patrolR;
               const pzT = (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.44 + en.id) * patrolR;
               const pdx = pxT - en.x;
@@ -2085,37 +2481,50 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             en.y = en.isAquatic && enInLake ? WATER_LEVEL_3D + 0.08 + Math.max(0, jumpArc) : rawEnY;
             const enStepDist = Math.hypot(en.x - prevEnX, en.z - prevEnZ);
             const enMoving = enStepDist > dt * 0.35;
-            if (enMoving) {
+            if (enMoving && !en.lungeState) {
               en.faceX = (en.x - prevEnX) / (enStepDist || 1);
               en.faceZ = (en.z - prevEnZ) / (enStepDist || 1);
               en.hopPhase += dt * 7;
             }
             const hop = en.isTrainer
               ? 0
-              : enMoving || en.isAquatic
-                ? Math.abs(Math.sin(en.hopPhase)) * 0.11
-                : 0;
+              : en.lungeState?.phase === 'dash'
+                ? 0.24
+                : enMoving || en.isAquatic
+                  ? Math.abs(Math.sin(en.hopPhase)) * 0.11
+                  : 0;
             const sc = en.worldScale;
             const hitPulse = en.hitFlash > 0 ? Math.sin((en.hitFlash / 0.14) * Math.PI) : 0;
-            const scHitX = sc * (1 + hitPulse * 0.15);
-            const scHitY = sc * (1 - hitPulse * 0.11);
+            const scHitX = sc * (1 + hitPulse * 0.15) * lungeScaleMulX;
+            const scHitY = sc * (1 - hitPulse * 0.11) * lungeScaleMulY;
             if (en.sprite) {
               const edm = prefsRef.current.enemyDisplayMode;
               const showSprite =
                 en.isBoss ||
+                en.isTrainer ||
+                en.isTrainerPet ||
+                en.isStreetDuel ||
                 en.isShiny ||
                 en.quality !== 'normal' ||
                 edm === 'all' ||
                 (edm === 'near' && dist < 24) ||
                 (edm === 'very_near' && dist < 14);
               en.sprite.visible = showSprite;
-              const eFaceX = enMoving && en.faceX !== undefined ? en.faceX : dx / dist;
-              const eFaceZ = enMoving && en.faceZ !== undefined ? en.faceZ : dz / dist;
+              const eFaceX = en.isTrainer
+                ? dx / dist
+                : enMoving && en.faceX !== undefined
+                  ? en.faceX
+                  : dx / dist;
+              const eFaceZ = en.isTrainer
+                ? dz / dist
+                : enMoving && en.faceZ !== undefined
+                  ? en.faceZ
+                  : dz / dist;
               const eRelFwd = eFaceX * camFwdX + eFaceZ * camFwdZ;
               const eRelRight = eFaceX * camRightX + eFaceZ * camRightZ;
               const paraJitter = (en.paralyzeTimer ?? 0) > 0 ? Math.sin(en.animTime * 48) * 0.09 : 0;
               const sleepSway = (en.sleepTimer ?? 0) > 0 && !en.isBoss ? Math.sin(en.animTime * 3.2) * 0.16 : 0;
-              const recoilTilt = en.hitRecoilTilt ?? 0;
+              const recoilTilt = (en.hitRecoilTilt ?? 0) + (eRelRight >= 0 ? -lungeLeanTilt : lungeLeanTilt);
               en.sprite.position.set(en.x + paraJitter, en.y + hop + 0.02, en.z);
               en.sprite.rotation.set(en.isTrainer ? bbTiltX * 0.22 : bbTiltX * 0.45, camYawNow, sleepSway + recoilTilt, 'YXZ');
               if (en.isTrainer) {
@@ -2180,14 +2589,15 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             if (en.isBoss && !en.bossPhase2 && en.hp <= en.maxHp * 0.5) {
               en.bossPhase2 = true;
               en.speed *= 1.24;
+              const bossProf = resolveEnemyCombatProfile3D(en.species, 'adult');
               sound.playCry(getPokemonCryId(en.species, 25));
-              spawnAuraColumn3D?.(en.x, en.y, en.z, 0xe03131, 2.2, 6.4, 0.78);
-              spawnShockwaveTorus3D?.(en.x, en.y, en.z, 0xff5924, 7.6, 0.56);
-              spawnVortex3D?.(en.x, en.y, en.z, 0xe03131, 4.2, 5.4, 0.78, 1);
-              spawnVfxLight3D?.(en.x, en.y, en.z, 0xff5924, 4.2, 22, 0.65);
+              spawnAuraColumn3D?.(en.x, en.y, en.z, bossProf.projColorHex, 2.2, 6.4, 0.78);
+              spawnShockwaveTorus3D?.(en.x, en.y, en.z, bossProf.projColorHex, 7.6, 0.56);
+              spawnVortex3D?.(en.x, en.y, en.z, bossProf.projColorHex, 4.2, 5.4, 0.78, 1);
+              spawnVfxLight3D?.(en.x, en.y, en.z, bossProf.projColorHex, 4.2, 22, 0.65);
               if (prefsRef.current.screenShake) shakeRef.current = Math.max(shakeRef.current, 0.48);
               if (prefsRef.current.bossAlerts) {
-                showBanner('！守护者进入狂暴二阶段！全向螺旋弹幕开启！', 3200);
+                showBanner('！守护者进入狂暴二阶段！全属性必杀连段开启！', 3200);
               }
               // Call 2 wild reinforcements once
               for (let ri = 0; ri < 2; ri++) {
@@ -2204,110 +2614,230 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               }
             }
 
+            // NPC Trainer Summoning & Defeat Management (Throws 3D Poké Balls instead of firing orbs!)
+            if (en.isTrainer) {
+              const activePets = sim.enemies.filter(
+                (pEn: Enemy3D) => pEn.ownerTrainerId === en.id && pEn.hp > 0 && !pEn.knockedOut,
+              );
+              const activePetCount = activePets.length;
+              const pendingCount = en.trainerPendingSummons ?? 0;
+              const queueLen = en.trainerPartyQueue?.length ?? 0;
+              const totalBalls = Math.max(1, en.trainerPartyTotal ?? 1);
+              const remainingBalls = Math.min(totalBalls, activePetCount + pendingCount + queueLen);
+              // Keep trainer nameplate HP bar visually synced to their remaining Pokémon team!
+              if (remainingBalls > 0) {
+                const activeHpFrac = activePets.reduce(
+                  (sum: number, pEn: Enemy3D) => sum + Math.max(0, pEn.hp) / Math.max(1, pEn.maxHp),
+                  0,
+                );
+                const teamFrac = Math.min(1, (queueLen + pendingCount + activeHpFrac) / totalBalls);
+                en.hp = Math.max(1, Math.round(en.maxHp * teamFrac));
+              }
+
+              if (!activeZone && !inTownPeaceZone) {
+                if (activePetCount + pendingCount < (en.trainerMaxActive ?? 1) && queueLen > 0) {
+                  en.trainerSummonCd = (en.trainerSummonCd ?? 0.35) - dt;
+                  if (en.trainerSummonCd <= 0 && distToPlayer < 32) {
+                    const nextMember = en.trainerPartyQueue!.shift()!;
+                    const throwBaseAng = Math.atan2(sim.pz - en.z, sim.px - en.x);
+                    let landX = en.x + Math.cos(throwBaseAng) * 5.2;
+                    let landZ = en.z + Math.sin(throwBaseAng) * 5.2;
+                    for (let attempt = 0; attempt < 6; attempt++) {
+                      const jitter = (attempt === 0 ? 0 : (attempt % 2 === 1 ? 1 : -1) * Math.ceil(attempt / 2) * 0.45) + (Math.random() - 0.5) * 0.25;
+                      const candX = en.x + Math.cos(throwBaseAng + jitter) * (4.6 + Math.random() * 1.8);
+                      const candZ = en.z + Math.sin(throwBaseAng + jitter) * (4.6 + Math.random() * 1.8);
+                      if (getWalkableSurfaceHeight3D(candX, candZ) >= WATER_LEVEL_3D + 0.08) {
+                        landX = candX;
+                        landZ = candZ;
+                        break;
+                      }
+                    }
+                    const landY = getTerrainHeight3D(landX, landZ);
+                    en.trainerPendingSummons = pendingCount + 1;
+                    en.trainerSummonedCount = (en.trainerSummonedCount ?? 0) + 1;
+                    en.trainerSummonCd = 1.05;
+                    const petHp = Math.max(120, en.trainerUnitHp ?? Math.round(en.maxHp / totalBalls));
+                    const petDmg = Math.max(8, en.trainerUnitDmg ?? en.dmg);
+                    spawnTrainerSummonBall3D?.(
+                      en.x,
+                      en.y + 1.55,
+                      en.z,
+                      landX,
+                      landY,
+                      landZ,
+                      {
+                        trainerId: en.id,
+                        trainerName: en.trainerName ?? '训练师',
+                        species: nextMember.species,
+                        stage: nextMember.stage,
+                        hp: petHp,
+                        dmg: petDmg,
+                        speed: 4.35,
+                      },
+                      0.5,
+                    );
+                    const spLabel =
+                      SPECIES_CATALOG[nextMember.species].stageNames[nextMember.stage] ??
+                      SPECIES_CATALOG[nextMember.species].defaultName;
+                    sim.dmgPops.push({
+                      id: sim.nextId++,
+                      wx: en.x,
+                      wy: en.y + 2.45,
+                      wz: en.z,
+                      text: `去吧！${spLabel}！`,
+                      color: '#ffd43b',
+                      life: 1.05,
+                    });
+                    if (en.trainerSummonedCount === 1 && en.trainerSendOutQuote) {
+                      showBanner(`🔴 ${en.trainerName}：「${en.trainerSendOutQuote}」派出 ${spLabel}！`, 2800);
+                    }
+                  }
+                } else if (
+                  (en.trainerSummonedCount ?? 0) > 0 &&
+                  activePetCount === 0 &&
+                  pendingCount === 0 &&
+                  queueLen === 0
+                ) {
+                  // Trainer's entire Pokémon squad has been defeated — trainer concedes & drops rewards/badges!
+                  en.trainerConceding = true;
+                  damageEnemy3D(en, en.hp + 999, '#ffe066');
+                  if (en.hp <= 0) {
+                    if (en.auraRing) scene.remove(en.auraRing);
+                    sim.enemies.splice(i, 1);
+                  }
+                }
+              }
+              // NPC Trainers NEVER fire orbs and NEVER melee body-slam the player!
+              continue;
+            }
+
             const enemyBurnMult = (en.burnTimer ?? 0) > 0 ? 0.6 : 1.0;
             const enemyCastRate = isAsleep ? 0 : (en.paralyzeTimer ?? 0) > 0 ? 0.35 : 1.0;
-            if ((en.isTrainer || en.isBoss) && !activeZone && !inTownPeaceZone) {
+            if (en.isBoss && !activeZone && !inTownPeaceZone && !en.lungeState) {
               en.shootCd -= dt * enemyCastRate;
               if (en.shootCd <= 0 && dist < 24) {
                 const baseAng = Math.atan2(combatTarget.z - en.z, combatTarget.x - en.x);
+                const bossProfile = resolveEnemyCombatProfile3D(en.species, 'adult');
+                const bossFrames = vfxAtlas[bossProfile.projFramesKey];
+                const bossHex = bossProfile.projColorHex;
+                const p2 = Boolean(en.bossPhase2);
                 en.attackCount = (en.attackCount ?? 0) + 1;
-                if (en.isBoss) {
-                  const p2 = Boolean(en.bossPhase2);
-                  en.shootCd = p2 ? 1.25 : 1.68;
-                  if (en.attackCount % 2 === 1) {
-                    // Pattern A: Aimed Multi-Orb Fan Spread (5 orbs P1 / 7 fast orbs P2) + dramatic crimson shockwave cast!
-                    spawnShockwaveTorus3D?.(en.x, en.y, en.z, p2 ? 0xae3ec9 : 0xe03131, 3.8, 0.34);
-                    spawnVfxLight3D?.(en.x, en.y, en.z, p2 ? 0xae3ec9 : 0xe03131, 3.0, 16, 0.32);
-                    spawnPixelParticles(en.x, en.y + 1.0, en.z, p2 ? vfxAtlas.shadowWisp : vfxAtlas.emberPuff, 6, 4.8, 0.78, 3.2, 7.0);
-                    const count = p2 ? 7 : 5;
-                    const spread = p2 ? 0.18 : 0.21;
-                    for (let k = 0; k < count; k++) {
-                      const a = baseAng + (k - (count - 1) / 2) * spread;
-                      spawnSkillProjectile3D({
-                        x: en.x,
-                        y: en.y + 1.15,
-                        z: en.z,
-                        vx: Math.cos(a) * (p2 ? 12.2 : 10.6),
-                        vz: Math.sin(a) * (p2 ? 12.2 : 10.6),
-                        dmg: en.dmg,
-                        radius: 0.52,
-                        pierce: 1,
-                        life: 2.5,
-                        colorHex: p2 ? 0xae3ec9 : 0xe03131,
-                        scale: p2 ? 1.54 : 1.4,
-                        frames: vfxAtlas.enemyOrb,
-                        fromEnemy: true,
-                      });
-                    }
-                  } else {
-                    // Pattern B: 360° Ring Nova (12 orbs P1 / 16 spiral orbs P2) + boss vortex burst!
-                    spawnShockwaveTorus3D?.(en.x, en.y, en.z, 0xf76707, 5.2, 0.42);
-                    spawnVortex3D?.(en.x, en.y, en.z, p2 ? 0xae3ec9 : 0xf76707, 3.2, 4.0, 0.48, p2 ? -1 : 1);
-                    spawnVfxLight3D?.(en.x, en.y, en.z, 0xf76707, 3.4, 18, 0.38);
-                    const count = p2 ? 16 : 12;
-                    const offset = (en.attackCount * 0.35) % (Math.PI * 2);
-                    for (let k = 0; k < count; k++) {
-                      const a = offset + (k * Math.PI * 2) / count;
-                      spawnSkillProjectile3D({
-                        x: en.x,
-                        y: en.y + 1.15,
-                        z: en.z,
-                        vx: Math.cos(a) * (p2 ? 10.6 : 9.2),
-                        vz: Math.sin(a) * (p2 ? 10.6 : 9.2),
-                        spiralRate: p2 ? (en.attackCount % 4 === 0 ? 0.56 : -0.56) : undefined,
-                        dmg: Math.round(en.dmg * 0.9),
-                        radius: 0.48,
-                        pierce: 1,
-                        life: 2.6,
-                        colorHex: 0xf76707,
-                        scale: 1.38,
-                        frames: vfxAtlas.enemyOrb,
-                        fromEnemy: true,
-                      });
-                    }
-                  }
-                } else {
-                  // Enemy Trainer: 3-orb (or 5-orb late) tactical spread volley
-                  en.shootCd = 1.95;
-                  const halfSpread = sim.elapsed > 110 ? 2 : 1;
-                  for (let k = -halfSpread; k <= halfSpread; k++) {
-                    const a = baseAng + k * 0.22;
+                const pattern = pickBossPattern3D(bossProfile, en.attackCount, dist, p2);
+                en.shootCd = (p2 ? 1.32 : 1.72) * bossProfile.cadenceMult;
+
+                if (pattern === 'signature_fan') {
+                  // Boss Signature Elemental Fan Salvo (uses the Boss's own species pixel projectiles — ZERO generic red orbs!)
+                  spawnShockwaveTorus3D?.(en.x, en.y, en.z, bossHex, 3.8, 0.34);
+                  spawnVfxLight3D?.(en.x, en.y, en.z, bossHex, 3.0, 16, 0.32);
+                  spawnPixelParticles(en.x, en.y + 1.0, en.z, vfxAtlas[bossProfile.particleKey], 6, 4.8, 0.78, 3.2, 7.0);
+                  const count = p2 ? 7 : 5;
+                  const spread = p2 ? 0.19 : 0.22;
+                  const fanSpd = Math.max(9.6, bossProfile.projSpeed * (p2 ? 1.18 : 1.04));
+                  for (let k = 0; k < count; k++) {
+                    const a = baseAng + (k - (count - 1) / 2) * spread;
                     spawnSkillProjectile3D({
                       x: en.x,
-                      y: en.y + 1.05,
+                      y: en.y + 1.15,
                       z: en.z,
-                      vx: Math.cos(a) * 11.2,
-                      vz: Math.sin(a) * 11.2,
-                      dmg: en.dmg,
+                      vx: Math.cos(a) * fanSpd,
+                      vz: Math.sin(a) * fanSpd,
+                      spiralRate: bossProfile.projSpiralRate ? bossProfile.projSpiralRate * 0.65 : undefined,
+                      dmg: Math.max(4, Math.round(en.dmg * enemyBurnMult)),
+                      radius: 0.52,
+                      pierce: 1,
+                      life: 2.5,
+                      colorHex: bossHex,
+                      scale: bossProfile.projScale * (p2 ? 1.2 : 1.1),
+                      frames: bossFrames,
+                      skillId: bossProfile.projSkillId,
+                      fromEnemy: true,
+                    });
+                  }
+                } else if (pattern === 'signature_lunge') {
+                  // Boss Telegraphed Heavy Charge / Dive / Ram!
+                  startEnemyLunge(en, bossProfile, combatTarget.x, combatTarget.z, p2 ? 1.22 : 1.08);
+                  en.shootCd = p2 ? 1.65 : 2.1;
+                } else if (pattern === 'telegraph_cluster' && bossProfile.telegraphKind) {
+                  // Boss Staggered Elemental Strike Cluster (2 P1 / 3 P2 ground warning reticles!)
+                  spawnAuraColumn3D?.(en.x, en.y, en.z, bossHex, 1.4, 4.2, 0.48);
+                  const strikeCount = p2 ? 3 : 2;
+                  en.extraTelegraphs ??= [];
+                  for (let si = 0; si < strikeCount; si++) {
+                    const jitterAng = Math.random() * Math.PI * 2;
+                    const jitterR = si === 0 ? 0.4 : 2.1 + Math.random() * 1.8;
+                    const sx = combatTarget.x + Math.cos(jitterAng) * jitterR;
+                    const sz = combatTarget.z + Math.sin(jitterAng) * jitterR;
+                    const gyT = getTerrainHeight3D(sx, sz);
+                    const baseTgDelay = bossProfile.telegraphDelaySec ?? 0.72;
+                    const baseTgRad = bossProfile.telegraphRadius ?? 1.9;
+                    const delay = baseTgDelay + si * 0.24;
+                    en.extraTelegraphs.push({
+                      x: sx,
+                      z: sz,
+                      timer: delay,
+                      dmg: Math.max(5, Math.round(en.dmg * 1.05 * enemyBurnMult)),
+                      radius: baseTgRad * 1.15,
+                      kind: bossProfile.telegraphKind,
+                      colorHex: bossHex,
+                    });
+                    spawnTelegraphRing3D?.(sx, gyT, sz, baseTgRad * 1.2, delay, bossHex);
+                  }
+                } else {
+                  // Pattern: 360° Signature Elemental Spiral Nova!
+                  spawnShockwaveTorus3D?.(en.x, en.y, en.z, bossHex, 5.2, 0.42);
+                  spawnVortex3D?.(en.x, en.y, en.z, bossHex, 3.2, 4.0, 0.48, p2 ? -1 : 1);
+                  spawnVfxLight3D?.(en.x, en.y, en.z, bossHex, 3.4, 18, 0.38);
+                  const count = p2 ? 14 : 10;
+                  const offset = (en.attackCount * 0.35) % (Math.PI * 2);
+                  const novaSpd = Math.max(8.8, bossProfile.projSpeed * (p2 ? 1.08 : 0.94));
+                  for (let k = 0; k < count; k++) {
+                    const a = offset + (k * Math.PI * 2) / count;
+                    spawnSkillProjectile3D({
+                      x: en.x,
+                      y: en.y + 1.15,
+                      z: en.z,
+                      vx: Math.cos(a) * novaSpd,
+                      vz: Math.sin(a) * novaSpd,
+                      spiralRate: p2
+                        ? (en.attackCount % 4 === 0 ? 0.5 : -0.5)
+                        : bossProfile.projSpiralRate
+                          ? bossProfile.projSpiralRate * 0.55
+                          : undefined,
+                      dmg: Math.max(4, Math.round(en.dmg * 0.9 * enemyBurnMult)),
                       radius: 0.48,
                       pierce: 1,
-                      life: 2.2,
-                      colorHex: 0xe03131,
-                      scale: 1.32,
-                      frames: vfxAtlas.enemyOrb,
+                      life: 2.5,
+                      colorHex: bossHex,
+                      scale: bossProfile.projScale * 1.06,
+                      frames: bossFrames,
+                      skillId: bossProfile.projSkillId,
                       fromEnemy: true,
                     });
                   }
                 }
               }
-            } else if (en.aggroed && !activeZone && !inTownPeaceZone) {
-              // Authentic Wild Pokémon Skill Casting! EVERY wild Pokémon casts an elemental skill matching its species!
+            } else if (en.aggroed && canFightHere && !en.lungeState) {
+              // Authentic Species-Signature Combat! Every Wild, Trainer-Summoned & Street-Duel Pokémon fights using its species traits!
+              const prof = resolveEnemyCombatProfile3D(en.species, en.stage);
               en.shootCd -= dt * enemyCastRate;
-              if (en.shootCd <= 0 && dist > 2.3 && dist < 16.5) {
-                en.shootCd =
-                  en.quality === 'epic'
-                    ? 2.45
-                    : en.quality === 'elite'
-                      ? 3.1
-                      : en.quality === 'uncommon'
-                        ? 3.75
-                        : 4.35 + Math.random() * 1.15;
-                castWildPokemonSkill(en, combatTarget.x, combatTarget.y, combatTarget.z);
+              if (en.shootCd <= 0 && dist > 1.8 && dist < prof.attackRange) {
+                const baseCd =
+                  en.isTrainerPet || en.isStreetDuel
+                    ? 2.25 + Math.random() * 0.55
+                    : en.quality === 'epic'
+                      ? 2.35
+                      : en.quality === 'elite'
+                        ? 2.95
+                        : en.quality === 'uncommon'
+                          ? 3.55
+                          : 4.1 + Math.random() * 1.1;
+                en.shootCd = baseCd * prof.cadenceMult;
+                castPokemonSignatureAttack(en, combatTarget.x, combatTarget.y, combatTarget.z, dist);
               }
             }
 
             // Melee Contact Check: living squad Pokémon (especially frontline Tanks!) take melee hits FIRST!
-            if (!activeZone && !inTownPeaceZone && !isAsleep) {
+            if (canFightHere && !isAsleep && !en.isTrainer && en.lungeState?.phase !== 'dash') {
               const effMeleeDmg = Math.max(1, Math.round(en.dmg * enemyBurnMult));
               for (const fl of livingFollowers) {
                 if (fl.fainted || fl.invuln > 0) continue;
@@ -2533,13 +3063,48 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             const v = sim.vfxs[i];
             v.life -= dt;
             if (v.life <= 0) {
+              if (v.kind === 'trainer_summon_ball' && v.summonPayload) {
+                const sp = v.summonPayload;
+                const landX = v.targetX ?? v.mesh.position.x;
+                const landZ = v.targetZ ?? v.mesh.position.z;
+                const landY = getTerrainHeight3D(landX, landZ);
+                const ownerTr = sp.trainerId >= 0 ? sim.enemies.find((e: Enemy3D) => e.id === sp.trainerId) : undefined;
+                if (sp.trainerId >= 0 && ownerTr) {
+                  ownerTr.trainerPendingSummons = Math.max(0, (ownerTr.trainerPendingSummons ?? 1) - 1);
+                }
+                const canSummon = sp.trainerId < 0 || (Boolean(ownerTr) && (ownerTr?.hp ?? 0) > 0 && !ownerTr?.trainerConceding);
+                if (canSummon) {
+                  spawnGlowFlash(landX, landY, landZ, 0xff6b6b, 3.0, 0.36);
+                  spawnShockwaveTorus3D?.(landX, landY + 0.12, landZ, 0xff8787, 3.4, 0.38);
+                  spawnPixelParticles(landX, landY + 0.7, landZ, vfxAtlas.starGlint, 10, 5.2, 0.85, 4.0, 8.5);
+                  sound.playCry(getPokemonCryId(sp.species, 20));
+                  spawnEnemy3D(landX, landZ, sp.species, sp.hp, sp.speed, sp.dmg, {
+                    isTrainerPet: true,
+                    isStreetDuel: sp.isStreetDuel,
+                    ownerTrainerId: sp.trainerId >= 0 ? sp.trainerId : undefined,
+                    ownerTrainerName: sp.trainerName,
+                    forcedStage: sp.stage,
+                    forcedQuality: 'elite',
+                  });
+                }
+              }
               scene.remove(v.mesh);
               disposeVfxMaterials(v.mesh);
               sim.vfxs.splice(i, 1);
             } else {
               const ratio = Math.max(0, v.life / v.maxLife);
               const prog = 1 - ratio;
-              if (v.kind === 'decal_wave') {
+              if (v.kind === 'trainer_summon_ball') {
+                const bx = (v.startX ?? 0) + ((v.targetX ?? 0) - (v.startX ?? 0)) * prog;
+                const bz = (v.startZ ?? 0) + ((v.targetZ ?? 0) - (v.startZ ?? 0)) * prog;
+                const by =
+                  (v.startY ?? 1.5) +
+                  ((v.targetY ?? 0.5) - (v.startY ?? 1.5)) * prog +
+                  Math.sin(prog * Math.PI) * (v.arcHeight ?? 3.1);
+                v.mesh.position.set(bx, by, bz);
+                const sMat = (v.mesh as THREE.Sprite).material as THREE.SpriteMaterial;
+                if (sMat) sMat.rotation -= dt * 18;
+              } else if (v.kind === 'decal_wave') {
                 const eased = 1 - Math.pow(1 - prog, 2.2);
                 const s = Math.max(0.3, eased * (v.maxRadius ?? 5));
                 v.mesh.scale.set(s, s, 1);

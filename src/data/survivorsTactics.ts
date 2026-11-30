@@ -2467,17 +2467,125 @@ export interface LiveRunTacticsBridge {
   onSettleAndExit: () => void;
 }
 
-export const ENEMY_TRAINER_ROSTER: {
+export interface EnemyTrainerSquadMember {
+  species: SpeciesId;
+  stage?: 'baby' | 'teen' | 'adult';
+}
+
+export interface EnemyTrainerRosterEntry {
   key: string;
   name: string;
   sprite: string;
   guardSpecies: SpeciesId;
-}[] = [
-  { key: 'tr_youngster', name: '短裤小子', sprite: '/sprites/trainers/youngster-ow.png', guardSpecies: 'meowth' },
-  { key: 'tr_lass', name: '迷你裙少女', sprite: '/sprites/trainers/lass-ow.png', guardSpecies: 'jigglypuff' },
-  { key: 'tr_brock', name: '馆主 小刚', sprite: '/sprites/trainers/brock-ow.png', guardSpecies: 'munchlax' },
-  { key: 'tr_misty', name: '馆主 小霞', sprite: '/sprites/trainers/misty-ow.png', guardSpecies: 'psyduck' },
-  { key: 'tr_blue', name: '劲敌 小茂', sprite: '/sprites/trainers/blue-ow.png', guardSpecies: 'eevee' },
-  { key: 'tr_ltsurge', name: '馆主 马志士', sprite: '/sprites/trainers/ltsurge-ow.png', guardSpecies: 'pikachu' },
-  { key: 'tr_erika', name: '馆主 莉佳', sprite: '/sprites/trainers/erika-ow.png', guardSpecies: 'bulbasaur' },
+  /** Authentic Pokémon team this trainer sends out via Poké Ball throws */
+  squad: EnemyTrainerSquadMember[];
+  /** How many Pokémon this trainer commands simultaneously on the field */
+  maxActive: number;
+  isGymLeader?: boolean;
+  sendOutQuote: string;
+  defeatQuote: string;
+}
+
+export const ENEMY_TRAINER_ROSTER: EnemyTrainerRosterEntry[] = [
+  {
+    key: 'tr_youngster',
+    name: '短裤小子',
+    sprite: '/sprites/trainers/youngster-ow.png',
+    guardSpecies: 'meowth',
+    squad: [
+      { species: 'rattata', stage: 'baby' },
+      { species: 'meowth', stage: 'teen' },
+    ],
+    maxActive: 1,
+    sendOutQuote: '去吧！我的搭档可不会输！',
+    defeatQuote: '哇啊，我的小队全军覆没了……你真强！',
+  },
+  {
+    key: 'tr_lass',
+    name: '迷你裙少女',
+    sprite: '/sprites/trainers/lass-ow.png',
+    guardSpecies: 'jigglypuff',
+    squad: [
+      { species: 'jigglypuff', stage: 'baby' },
+      { species: 'vulpix', stage: 'teen' },
+    ],
+    maxActive: 1,
+    sendOutQuote: '拜托你了！让大家看看可爱又厉害的招式！',
+    defeatQuote: '输给你了呢，下次一定会赢回来！',
+  },
+  {
+    key: 'tr_brock',
+    name: '馆主 小刚',
+    sprite: '/sprites/trainers/brock-ow.png',
+    guardSpecies: 'onix',
+    squad: [
+      { species: 'geodude', stage: 'teen' },
+      { species: 'rhyhorn', stage: 'teen' },
+      { species: 'onix', stage: 'adult' },
+    ],
+    maxActive: 2,
+    isGymLeader: true,
+    sendOutQuote: '上吧！让他们见识磐石般坚硬的意志！',
+    defeatQuote: '你的羁绊击碎了我的岩石防线，你配得上这份荣誉！',
+  },
+  {
+    key: 'tr_misty',
+    name: '馆主 小霞',
+    sprite: '/sprites/trainers/misty-ow.png',
+    guardSpecies: 'staryu',
+    squad: [
+      { species: 'psyduck', stage: 'teen' },
+      { species: 'staryu', stage: 'teen' },
+      { species: 'squirtle', stage: 'adult' },
+    ],
+    maxActive: 2,
+    isGymLeader: true,
+    sendOutQuote: '全力进攻！像奔腾的波涛一样席卷全场吧！',
+    defeatQuote: '唔……居然连我的王牌水系队伍都被击败了！',
+  },
+  {
+    key: 'tr_blue',
+    name: '劲敌 小茂',
+    sprite: '/sprites/trainers/blue-ow.png',
+    guardSpecies: 'eevee',
+    squad: [
+      { species: 'pidgey', stage: 'teen' },
+      { species: 'growlithe', stage: 'teen' },
+      { species: 'eevee', stage: 'adult' },
+    ],
+    maxActive: 2,
+    isGymLeader: true,
+    sendOutQuote: '可别让我太无聊啊！出来迎战吧！',
+    defeatQuote: '切……这次算你略胜一筹，下次我可不会大意了！',
+  },
+  {
+    key: 'tr_ltsurge',
+    name: '馆主 马志士',
+    sprite: '/sprites/trainers/ltsurge-ow.png',
+    guardSpecies: 'pikachu',
+    squad: [
+      { species: 'voltorb', stage: 'teen' },
+      { species: 'magnemite', stage: 'teen' },
+      { species: 'pikachu', stage: 'adult' },
+    ],
+    maxActive: 2,
+    isGymLeader: true,
+    sendOutQuote: '哈哈！接下这记高压雷霆的洗礼吧！',
+    defeatQuote: '漂亮！连我的电击特种小队都被你彻底击溃了！',
+  },
+  {
+    key: 'tr_erika',
+    name: '馆主 莉佳',
+    sprite: '/sprites/trainers/erika-ow.png',
+    guardSpecies: 'bulbasaur',
+    squad: [
+      { species: 'oddish', stage: 'teen' },
+      { species: 'bellsprout', stage: 'teen' },
+      { species: 'bulbasaur', stage: 'adult' },
+    ],
+    maxActive: 2,
+    isGymLeader: true,
+    sendOutQuote: '请优雅地绽放草木之力吧！',
+    defeatQuote: '真是精彩的指挥呢，请收下我的敬意与徽章。',
+  },
 ];

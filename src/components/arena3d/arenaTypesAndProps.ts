@@ -6,6 +6,7 @@ import type { Pmd8DirSheet3D } from '../../data/pmdSprites3D';
 import type { LiveRunTacticsBridge, PokemonCombatRole, SafeZone3D, SurvivorSkillId } from '../../data/survivorsTactics';
 import type { DynamicLevelChoice, SkillUpgradeState } from '../../data/runSkillUpgrades3D';
 import type { KoExitStyle } from '../../data/koEffects3D';
+import type { EnemyLungeStyle, EnemyTelegraphKind } from '../../data/enemyCombatProfiles3D';
 import type { AnimatedSpriteSheet3D, BiomeId } from '../../data/worldTextures3D';
 import type { AccessoryId, FoodId, GachaBoxId, GamePrefs, GameSave, LcdMode, PetRecord, PetSkinId, RoomThemeId, SpeciesId, TrainerProfile } from '../../types/pet';
 import type { GachaOutcome, GachaTenOutcome, SurvivorsResultPayload } from '../../utils/petEngine';
@@ -169,8 +170,57 @@ export interface Enemy3D {
   trainerSprite?: string;
   trainerName?: string;
   trainerWalkFrames?: Record<string, THREE.CanvasTexture>;
+  /** Authentic NPC Trainer Pokémon squad queue & command state (trainers throw Poké Balls instead of firing orbs!) */
+  trainerPartyQueue?: { species: SpeciesId; stage: 'baby' | 'teen' | 'adult' }[];
+  trainerPartyTotal?: number;
+  trainerMaxActive?: number;
+  trainerSummonCd?: number;
+  trainerPendingSummons?: number;
+  trainerSummonedCount?: number;
+  trainerUnitHp?: number;
+  trainerUnitDmg?: number;
+  trainerSendOutQuote?: string;
+  trainerDefeatQuote?: string;
+  trainerConceding?: boolean;
+  /** Ownership metadata for Pokémon summoned by an NPC Trainer or Street Duelist */
+  ownerTrainerId?: number;
+  ownerTrainerName?: string;
+  isTrainerPet?: boolean;
   shootCd: number;
-  skillTelegraph?: { x: number; z: number; timer: number; dmg: number; radius: number };
+  skillTelegraph?: {
+    x: number;
+    z: number;
+    timer: number;
+    dmg: number;
+    radius: number;
+    kind?: EnemyTelegraphKind;
+    colorHex?: number;
+  };
+  /** Optional queued extra telegraphs for multi-strike Boss/Elite patterns */
+  extraTelegraphs?: {
+    x: number;
+    z: number;
+    timer: number;
+    dmg: number;
+    radius: number;
+    kind: EnemyTelegraphKind;
+    colorHex: number;
+  }[];
+  /** Species-authentic lunge / ram / dive-charge state (readable windup -> fast collision dash -> recovery!) */
+  lungeState?: {
+    phase: 'windup' | 'dash' | 'recover';
+    timer: number;
+    maxTimer: number;
+    dirX: number;
+    dirZ: number;
+    speed: number;
+    dmg: number;
+    colorHex: number;
+    style: EnemyLungeStyle;
+    hitTrainer?: boolean;
+    hitFollowerIds?: Set<string>;
+    trailTick?: number;
+  };
   slowTimer?: number;
   poisonTimer?: number;
   poisonTick?: number;
@@ -302,7 +352,8 @@ export interface Vfx3D {
     | 'ice_cage_3d'
     | 'status_ring_3d'
     | 'charge_sphere_3d'
-    | 'field_zone_3d';
+    | 'field_zone_3d'
+    | 'trainer_summon_ball';
   life: number;
   maxLife: number;
   maxRadius?: number;
@@ -329,8 +380,25 @@ export interface Vfx3D {
   koFloorY?: number;
   koBounceDone?: boolean;
   koPeakBurstDone?: boolean;
+  summonPayload?: {
+    trainerId: number;
+    trainerName: string;
+    species: SpeciesId;
+    stage: 'baby' | 'teen' | 'adult';
+    hp: number;
+    dmg: number;
+    speed: number;
+    isStreetDuel?: boolean;
+  };
   frames?: THREE.CanvasTexture[];
   mesh: THREE.Object3D;
+}
+
+/** Whether an Enemy3D entity can currently be targeted & hit by player Pokémon skills / projectiles. */
+export function isCombatTargetableEnemy3D(en: Enemy3D): boolean {
+  if (en.hp <= 0 || en.knockedOut || en.beingCaptured) return false;
+  if (en.isTrainer) return false;
+  return true;
 }
 
 export interface FollowerReportRow {

@@ -9,7 +9,7 @@ import { GYM_BADGE_CATALOG, getElementalSynergyBonus, getSkinDef, type GymBadgeI
 import { sound } from '../../utils/sound';
 import { getSolarEcologicalSpeciesPool } from '../TimeEcologyModal';
 import { getWeatherCombatBonus } from '../../utils/weatherSystem';
-import { BILLBOARD_PITCH_TILT, SHARED_ENTITY_SHADOW_MAT, UNIT_SHADOW_GEO, rollMonsterQuality, MONSTER_QUALITY_META, type ActiveFollower, type MonsterQuality, type Enemy3D, type Loot3D } from './arenaTypesAndProps';
+import { BILLBOARD_PITCH_TILT, SHARED_ENTITY_SHADOW_MAT, UNIT_SHADOW_GEO, isCombatTargetableEnemy3D, rollMonsterQuality, MONSTER_QUALITY_META, type ActiveFollower, type MonsterQuality, type Enemy3D, type Loot3D, type Vfx3D } from './arenaTypesAndProps';
 import { disposeDynamicSpriteShadowMesh, updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
 import { isDevCheatActive } from '../../utils/devMode';
 import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
@@ -590,6 +590,48 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         colorHex: hex,
         frames,
         mesh: group,
+      });
+    };
+
+    const spawnTrainerSummonBall3D = (
+      sx: number,
+      sy: number,
+      sz: number,
+      tx: number,
+      ty: number,
+      tz: number,
+      summonPayload: NonNullable<Vfx3D['summonPayload']>,
+      duration = 0.52,
+    ) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      const ballUrl = ROOM_CATALOG[0]?.ballSprite ?? '/sprites/items/poke-ball.png';
+      const ballSp = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: getPixelTexture(ballUrl),
+          transparent: true,
+          alphaTest: 0.1,
+        }),
+      );
+      ballSp.scale.set(1.08, 1.08, 1);
+      ballSp.position.set(sx, sy, sz);
+      scene.add(ballSp);
+      sound.play('pokeball');
+      spawnGlowFlash(tx, ty, tz, 0xff8787, 1.85, duration + 0.08);
+      spawnGroundDecalWave(tx, ty, tz, vfxAtlas.arcaneRingDecal, 2.2, duration + 0.06);
+      sim.vfxs.push({
+        kind: 'trainer_summon_ball',
+        life: duration,
+        maxLife: duration,
+        startX: sx,
+        startY: sy,
+        startZ: sz,
+        targetX: tx,
+        targetY: ty + 0.55,
+        targetZ: tz,
+        arcHeight: 3.1,
+        summonPayload,
+        mesh: ballSp,
       });
     };
 
@@ -1736,6 +1778,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
     ) => {
       const sim = simRef.current;
       if (!sim || en.hp <= 0) return;
+      // Backline NPC Trainers cannot be directly attacked — defeat their summoned Pokémon squad to win!
+      if (en.isTrainer && !en.trainerConceding) return;
       const vulnMult = (en.vulnerableTimer ?? 0) > 0 ? 1.28 : 1.0;
       const scaledAmount = Math.max(1, Math.round(rawAmount * vulnMult));
       const amount = isDevCheatActive('oneHitKill')
@@ -1929,9 +1973,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
               unlockedBadges: Array.from(new Set([...(prev.unlockedBadges ?? []), wonBadgeId])),
             }));
             sound.play('levelup');
-            showBanner(`🏅 击败「${en.trainerName}」获得【${bDef?.name}】！${bDef?.perkText}！`, 4200);
+            showBanner(`🏅 击败「${en.trainerName}」全队获得【${bDef?.name}】！${bDef?.perkText}！`, 4400);
           } else {
-            showBanner(`击败敌方训练师「${en.trainerName}」！爆出丰厚金币与树果！`);
+            const quoteTail = en.trainerDefeatQuote ? `「${en.trainerDefeatQuote}」` : '爆出丰厚金币与树果！';
+            showBanner(`🏆 战胜训练师「${en.trainerName}」全队！${quoteTail}`, 3600);
           }
         } else if (en.quality === 'epic' || Math.random() < 0.022) {
           spawnLoot3D(en.x - 0.5, en.z, 'berry', 18);
@@ -1939,10 +1984,12 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           spawnLoot3D(en.x - 0.5, en.z, 'magnet', 1);
         }
 
-        // Defeated Boss / Shiny / Regional-Skin / Elite / Epic Pokémon fall knocked-out on the grass (capped at 2 simultaneous non-Boss catchables so encounters stay special!)
+        // Defeated Boss / Shiny / Regional-Skin / Elite / Epic WILD Pokémon fall knocked-out on the grass (trainer-owned & street-duel Pokémon are NEVER wild-catchable!)
         const activeKoNonBoss = sim.enemies.filter((e) => e.knockedOut && !e.isBoss).length;
         const isCatchableKo =
           !en.isTrainer &&
+          !en.isTrainerPet &&
+          !en.isStreetDuel &&
           (en.isBoss ||
             (activeKoNonBoss < 2 &&
               (en.isShiny || Boolean(en.regionalSkin) || en.quality === 'elite' || en.quality === 'epic')));
@@ -2159,7 +2206,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
     };
 
     const pickTargetForFollower = (f: ActiveFollower, enemies: Enemy3D[], priority: TargetPriority): Enemy3D[] => {
-      const alive = enemies.filter((e) => e.hp > 0 && Math.hypot(e.x - f.x, e.z - f.z) < 23);
+      const alive = enemies.filter((e) => isCombatTargetableEnemy3D(e) && Math.hypot(e.x - f.x, e.z - f.z) < 23);
       if (alive.length === 0) return [];
       if (priority === 'highest_hp') {
         return [...alive].sort((a, b) => (b.isBoss ? 99999 : b.hp) - (a.isBoss ? 99999 : a.hp));
@@ -4150,6 +4197,17 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         isStreetDuel?: boolean;
         trainerSprite?: string;
         trainerName?: string;
+        trainerSquad?: { species: SpeciesId; stage?: 'baby' | 'teen' | 'adult' }[];
+        trainerMaxActive?: number;
+        trainerUnitHp?: number;
+        trainerUnitDmg?: number;
+        trainerSendOutQuote?: string;
+        trainerDefeatQuote?: string;
+        ownerTrainerId?: number;
+        ownerTrainerName?: string;
+        isTrainerPet?: boolean;
+        forcedStage?: 'baby' | 'teen' | 'adult';
+        forcedQuality?: MonsterQuality;
         isAquatic?: boolean;
       },
     ) => {
@@ -4158,27 +4216,30 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const isBoss = Boolean(opts?.isBoss);
       const isTrainer = Boolean(opts?.isTrainer);
       const isStreetDuel = Boolean(opts?.isStreetDuel);
+      const isTrainerPet = Boolean(opts?.isTrainerPet);
       const isAquatic = Boolean(opts?.isAquatic);
       let species: SpeciesId = rawSpecies;
-      if (!isBoss && !isTrainer && !isAquatic && adventureStyleRef.current === 'care_world' && Math.random() < 0.62) {
+      if (!isBoss && !isTrainer && !isTrainerPet && !isStreetDuel && !isAquatic && adventureStyleRef.current === 'care_world' && Math.random() < 0.62) {
         const ecoPool = getSolarEcologicalSpeciesPool(solarInfoRef.current.phase);
         if (ecoPool.length > 0) {
           species = ecoPool[Math.floor(Math.random() * ecoPool.length)];
         }
       }
-      const rawQ: MonsterQuality = isBoss
-        ? 'epic'
-        : isTrainer
-          ? 'elite'
-          : rollMonsterQuality(sim.elapsed);
+      const rawQ: MonsterQuality = opts?.forcedQuality
+        ? opts.forcedQuality
+        : isBoss
+          ? 'epic'
+          : isTrainer || isTrainerPet
+            ? 'elite'
+            : rollMonsterQuality(sim.elapsed);
       // Keep Elite/Epic genuinely special & rare!
       const quality: MonsterQuality =
-        !isBoss && !isTrainer && (rawQ === 'elite' || rawQ === 'epic') && Math.random() < 0.55
+        !isBoss && !isTrainer && !isTrainerPet && !opts?.forcedQuality && (rawQ === 'elite' || rawQ === 'epic') && Math.random() < 0.55
           ? 'normal'
           : rawQ;
-      const isShiny = !isTrainer && (isDevCheatActive('alwaysShiny') || Math.random() < (isBoss ? 0.06 : 0.02));
+      const isShiny = !isTrainer && !isTrainerPet && !isStreetDuel && (isDevCheatActive('alwaysShiny') || Math.random() < (isBoss ? 0.06 : 0.02));
       const cityRegionalSkin =
-        !isTrainer && !isShiny && activeWorldRun
+        !isTrainer && !isTrainerPet && !isStreetDuel && !isShiny && activeWorldRun
           ? (liveOverlandCityRef.current?.regionalSkinId ?? activeWorldRun.regionalSkinId)
           : undefined;
       const regionalSkin: PetSkinId | undefined =
@@ -4187,7 +4248,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const docileSpecies = new Set<SpeciesId>(['munchlax', 'jigglypuff', 'mew', 'psyduck', 'eevee']);
       const territorialSpecies = new Set<SpeciesId>(['bulbasaur', 'squirtle', 'pikachu', 'meowth']);
       const temperament: 'docile' | 'territorial' | 'aggressive' =
-        isBoss || isTrainer
+        isBoss || isTrainer || isTrainerPet || isStreetDuel
           ? 'aggressive'
           : docileSpecies.has(species)
             ? 'docile'
@@ -4195,13 +4256,15 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
               ? 'territorial'
               : 'aggressive';
       const qMeta = MONSTER_QUALITY_META[quality];
-      const stage: 'baby' | 'teen' | 'adult' = isBoss
-        ? 'adult'
-        : quality === 'epic'
+      const stage: 'baby' | 'teen' | 'adult' = opts?.forcedStage
+        ? opts.forcedStage
+        : isBoss
           ? 'adult'
-          : quality === 'elite'
-            ? 'teen'
-            : 'baby';
+          : quality === 'epic'
+            ? 'adult'
+            : quality === 'elite'
+              ? 'teen'
+              : 'baby';
       const stageAsset = SPECIES_CATALOG[species].stageSprites[stage];
       const url = isTrainer ? opts!.trainerSprite! : stageAsset.static;
       const animGif = isTrainer ? undefined : stageAsset.animated;
@@ -4224,19 +4287,21 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       scene.add(sprite, shadow);
 
       let auraRing: THREE.Mesh | undefined;
-      if (!isTrainer && (quality !== 'normal' || isShiny || isBoss || Boolean(regionalSkinDef))) {
-        const ringColor = isShiny
-          ? 0xffe066
-          : regionalSkinDef
-            ? regionalSkinDef.tintHex3D
-            : qMeta.hex;
+      if (!isTrainer && (isTrainerPet || isStreetDuel || quality !== 'normal' || isShiny || isBoss || Boolean(regionalSkinDef))) {
+        const ringColor = isTrainerPet || isStreetDuel
+          ? 0xff6b6b
+          : isShiny
+            ? 0xffe066
+            : regionalSkinDef
+              ? regionalSkinDef.tintHex3D
+              : qMeta.hex;
         auraRing = new THREE.Mesh(
           pxGeos.unitDiscGeo,
           new THREE.MeshBasicMaterial({
             map: pickVfxVar(vfxAtlas.pixelRuneRings),
             color: ringColor,
             transparent: true,
-            opacity: isShiny || isBoss ? 0.84 : regionalSkinDef ? 0.72 : 0.6,
+            opacity: isShiny || isBoss || isTrainerPet ? 0.84 : regionalSkinDef ? 0.72 : 0.6,
             blending: THREE.AdditiveBlending,
             side: THREE.DoubleSide,
             depthWrite: false,
@@ -4248,8 +4313,16 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         scene.add(auraRing);
       }
 
-      const finalHp = Math.round(hp * (isBoss || isTrainer ? 1 : qMeta.hpMult) * (isShiny ? 1.25 : 1));
-      const finalDmg = Math.round(dmg * (isBoss || isTrainer ? 1 : qMeta.dmgMult));
+      const finalHp = Math.round(hp * (isBoss || isTrainer || isTrainerPet || isStreetDuel ? 1 : qMeta.hpMult) * (isShiny ? 1.25 : 1));
+      const finalDmg = Math.round(dmg * (isBoss || isTrainer || isTrainerPet || isStreetDuel ? 1 : qMeta.dmgMult));
+      const trainerPartyQueue = isTrainer
+        ? (opts?.trainerSquad && opts.trainerSquad.length > 0
+            ? opts.trainerSquad.map((m) => ({
+                species: m.species,
+                stage: (m.stage ?? 'teen') as 'baby' | 'teen' | 'adult',
+              }))
+            : [{ species, stage: 'teen' as const }])
+        : undefined;
       if (isShiny && !isBoss) {
         sound.play('levelup');
         showBanner(
@@ -4277,7 +4350,20 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         isStreetDuel,
         trainerSprite: opts?.trainerSprite,
         trainerName: opts?.trainerName,
-        shootCd: isBoss || isTrainer ? 1.8 : 1.7 + Math.random() * 2.4,
+        trainerPartyQueue,
+        trainerPartyTotal: trainerPartyQueue?.length,
+        trainerMaxActive: isTrainer ? Math.max(1, opts?.trainerMaxActive ?? 1) : undefined,
+        trainerSummonCd: isTrainer ? 0.35 : undefined,
+        trainerPendingSummons: isTrainer ? 0 : undefined,
+        trainerSummonedCount: isTrainer ? 0 : undefined,
+        trainerUnitHp: isTrainer ? (opts?.trainerUnitHp ?? Math.max(140, Math.round(finalHp * 0.48))) : undefined,
+        trainerUnitDmg: isTrainer ? (opts?.trainerUnitDmg ?? finalDmg) : undefined,
+        trainerSendOutQuote: opts?.trainerSendOutQuote,
+        trainerDefeatQuote: opts?.trainerDefeatQuote,
+        ownerTrainerId: opts?.ownerTrainerId,
+        ownerTrainerName: opts?.ownerTrainerName,
+        isTrainerPet,
+        shootCd: isBoss ? 1.55 : isTrainerPet || isStreetDuel ? 1.15 + Math.random() * 0.6 : 1.5 + Math.random() * 1.8,
         hitFlash: 0,
         dmg: finalDmg,
         hopPhase: Math.random() * 6,
@@ -4290,7 +4376,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         auraRing,
         shinyTimer: 0.35,
         temperament,
-        aggroed: isBoss || isTrainer || isStreetDuel,
+        aggroed: isBoss || isTrainer || isTrainerPet || isStreetDuel,
         homeX: x,
         homeZ: z,
         isAquatic,
@@ -4502,7 +4588,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           .filter((e) => e.knockedOut && !e.beingCaptured && Math.hypot(e.x - sim.px, e.z - sim.pz) < 16)
           .sort((a, b) => Math.hypot(a.x - sim.px, a.z - sim.pz) - Math.hypot(b.x - sim.px, b.z - sim.pz))[0];
         const liveWild = sim.enemies
-          .filter((e) => !e.isTrainer && !e.isBoss && !e.knockedOut && !e.beingCaptured && e.hp > 0 && Math.hypot(e.x - sim.px, e.z - sim.pz) < 18)
+          .filter((e) => !e.isTrainer && !e.isTrainerPet && !e.isStreetDuel && !e.isBoss && !e.knockedOut && !e.beingCaptured && e.hp > 0 && Math.hypot(e.x - sim.px, e.z - sim.pz) < 18)
           .sort((a, b) => {
             const score = (e: Enemy3D) =>
               (e.isShiny ? 200 : 0) +
@@ -4625,5 +4711,5 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
     };
 
-  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnStatusRing3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D };
+  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnStatusRing3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnGroundPillar3D, spawnSkyMeteor3D, spawnTrainerSummonBall3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D };
 }

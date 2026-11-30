@@ -19,7 +19,7 @@ import {
   type NearbyActionMenuState,
   type ProjectedBubble2D,
 } from './ArenaTownSocialAndBusOverlay';
-import { MONSTER_QUALITY_META, type FloatingTag2D } from './arenaTypesAndProps';
+import { MONSTER_QUALITY_META, type Enemy3D, type FloatingTag2D } from './arenaTypesAndProps';
 import {
   PHYSICAL_BIOME_LABELS_ZH,
   getActiveRogueWorldMap3D,
@@ -467,7 +467,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
             for (const en of sim.enemies) {
               if (en.beingCaptured) continue;
               const showSpecialTag =
-                en.isTrainer || en.knockedOut || en.isShiny || en.quality === 'elite' || en.quality === 'epic';
+                en.isTrainer || en.isTrainerPet || en.isStreetDuel || en.knockedOut || en.isShiny || en.quality === 'elite' || en.quality === 'epic';
               if (!showSpecialTag || (en.hp <= 0 && !en.knockedOut)) continue;
               projVec.set(en.x, en.y + Math.max(2.2, en.worldScale * 0.95), en.z).project(camera);
               const inView = projVec.z < 1 && Math.abs(projVec.x) <= 0.92 && Math.abs(projVec.y) <= 0.9;
@@ -493,17 +493,37 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                   en.knockedOut && !en.isBoss && en.koTimer !== undefined
                     ? ` (${Math.ceil(en.koTimer)}s)`
                     : '';
+                let trainerBallTag = '';
+                if (en.isTrainer) {
+                  const totalBalls = Math.max(1, en.trainerPartyTotal ?? 1);
+                  const activePets = sim.enemies.filter(
+                    (pEn: Enemy3D) => pEn.ownerTrainerId === en.id && pEn.hp > 0 && !pEn.knockedOut,
+                  ).length;
+                  const queued = (en.trainerPartyQueue?.length ?? 0) + (en.trainerPendingSummons ?? 0);
+                  const aliveBalls = Math.min(totalBalls, activePets + queued);
+                  trainerBallTag = ` ${'●'.repeat(aliveBalls)}${'○'.repeat(Math.max(0, totalBalls - aliveBalls))}`;
+                }
+                const ownerShort = en.ownerTrainerName
+                  ? en.ownerTrainerName.replace(/^(馆主|劲敌)\s*/, '')
+                  : undefined;
                 const label = en.knockedOut
                   ? `✨ ${en.isShiny ? '★异色 ' : ''}${spName} · 可收服${koCountdown}`
                   : en.isTrainer
-                    ? (en.trainerName ?? '训练师')
-                    : `${en.isShiny ? '★异色 ' : ''}${qMeta.label ? `[${qMeta.label}] ` : ''}${spName}`;
+                    ? `${en.trainerName ?? '训练师'}${trainerBallTag}`
+                    : en.isTrainerPet || en.isStreetDuel
+                      ? `🔴 ${ownerShort ? `${ownerShort}·` : ''}${spName}`
+                      : `${en.isShiny ? '★异色 ' : ''}${qMeta.label ? `[${qMeta.label}] ` : ''}${spName}`;
                 tags.push({
                   id: 900000 + en.id,
                   sx: ((projVec.x + 1) / 2) * 100,
                   sy: ((-projVec.y + 1) / 2) * 100,
                   text: label,
-                  color: en.knockedOut || en.isShiny ? '#ffe066' : en.isTrainer ? '#ff6b6b' : qMeta.color,
+                  color:
+                    en.knockedOut || en.isShiny
+                      ? '#ffe066'
+                      : en.isTrainer || en.isTrainerPet || en.isStreetDuel
+                        ? '#ff6b6b'
+                        : qMeta.color,
                   isHpBar: !en.knockedOut,
                   hpPct: Math.round((Math.max(0, en.hp) / Math.max(1, en.maxHp)) * 100),
                 });
