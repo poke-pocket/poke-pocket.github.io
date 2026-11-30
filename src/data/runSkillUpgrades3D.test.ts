@@ -223,4 +223,26 @@ describe('Progressive skill unlocking & multi-aspect single-skill upgrades', () 
       expect(cards.every((c) => c.kind !== 'learn_skill')).toBe(true);
     }
   });
+
+  it('strictly enforces hard upper caps across repeated upgrades to prevent late-run stat/FPS overflow', () => {
+    let s = createInitialSkillUpgradeState();
+    const aspects: SkillUpgradeAspectId[] = [
+      'power', 'haste', 'multishot', 'area', 'pierce', 'crit', 'vamp', 'impact', 'ailment',
+    ];
+    for (const aspect of aspects) {
+      for (let i = 0; i < 25; i++) {
+        s = applySkillUpgradeAspect(s, aspect);
+      }
+    }
+    expect(s.dmgBonus).toBeLessThanOrEqual(3.5);
+    expect(s.cdMult).toBeGreaterThanOrEqual(0.42);
+    expect(s.extraCount).toBeLessThanOrEqual(6);
+    expect(s.areaBonus).toBeLessThanOrEqual(1.5);
+    expect(s.extraPierce).toBeLessThanOrEqual(10);
+    expect(s.speedBonus).toBeLessThanOrEqual(1.0);
+    expect(s.critBonus).toBeLessThanOrEqual(0.7);
+    expect(s.lifestealBonus).toBeLessThanOrEqual(0.28);
+    expect(s.knockbackBonus).toBeLessThanOrEqual(5.0);
+    expect(s.ailmentBonus).toBeLessThanOrEqual(72);
+  });
 });

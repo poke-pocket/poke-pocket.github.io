@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SPECIES_CATALOG } from './catalog';
 import { ENEMY_TRAINER_ROSTER } from './survivorsTactics';
 import {
+  COMBAT_PROFILE_SPECIES_SETS,
   pickBossPattern3D,
   pickEnemyAttackStyle3D,
   resolveEnemyCombatProfile3D,
@@ -76,6 +77,14 @@ describe('enemyCombatProfiles3D & trainer squads', () => {
       expect(tr.maxActive).toBeGreaterThanOrEqual(1);
       for (const m of tr.squad) {
         expect(SPECIES_CATALOG[m.species]).toBeDefined();
+      }
+    }
+  });
+
+  it('contains zero invalid or evolved-form dead species IDs in all curated combat profile sets', () => {
+    for (const [setName, spSet] of Object.entries(COMBAT_PROFILE_SPECIES_SETS)) {
+      for (const id of spSet) {
+        expect(SPECIES_CATALOG[id as SpeciesId], `Dead species ID "${id}" in ${setName}`).toBeDefined();
       }
     }
   });

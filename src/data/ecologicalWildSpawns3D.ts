@@ -94,28 +94,28 @@ interface TieredHabitatTable {
  * Curated fine-grained ecological habitat tables across all 17 physical geography biomes.
  * Filtered dynamically against `SPECIES_CATALOG` so every species is 100% valid.
  */
-const PHYSICAL_BIOME_HABITATS: Record<RoguePhysicalBiomeId, TieredHabitatTable> = {
+export const PHYSICAL_BIOME_HABITATS: Record<RoguePhysicalBiomeId, TieredHabitatTable> = {
   deep_ocean: {
-    tier1: ['magikarp', 'tentacool', 'horsea', 'shellder', 'goldeen'],
-    tier2: ['staryu', 'seel', 'slowpoke', 'chinchou', 'carvanha', 'wailmer'],
+    tier1: ['tentacool', 'horsea', 'shellder', 'goldeen', 'remoraid', 'finneon'],
+    tier2: ['magikarp', 'staryu', 'seel', 'slowpoke', 'chinchou', 'carvanha', 'wailmer'],
     tier3: ['lapras', 'omanyte', 'kabuto', 'relicanth', 'dondozo', 'dratini'],
     tier4: ['lapras', 'dratini', 'lugia', 'kyogre'],
   },
   shallow_ocean: {
-    tier1: ['magikarp', 'poliwag', 'tentacool', 'horsea', 'goldeen', 'krabby'],
-    tier2: ['staryu', 'shellder', 'psyduck', 'squirtle', 'slowpoke', 'wingull'],
+    tier1: ['poliwag', 'tentacool', 'horsea', 'goldeen', 'krabby', 'wingull'],
+    tier2: ['magikarp', 'staryu', 'shellder', 'psyduck', 'squirtle', 'slowpoke'],
     tier3: ['lapras', 'seel', 'wailmer', 'omanyte', 'kabuto'],
     tier4: ['lapras', 'dratini', 'suicune'],
   },
   river: {
-    tier1: ['poliwag', 'magikarp', 'psyduck', 'goldeen', 'wooper', 'lotad'],
-    tier2: ['squirtle', 'slowpoke', 'mudkip', 'buizel', 'oshawott', 'totodile'],
+    tier1: ['poliwag', 'psyduck', 'goldeen', 'wooper', 'barboach', 'buizel'],
+    tier2: ['magikarp', 'lotad', 'squirtle', 'slowpoke', 'mudkip', 'oshawott', 'totodile'],
     tier3: ['dratini', 'lapras', 'staryu', 'goomy'],
     tier4: ['dratini', 'suicune'],
   },
   inland_lake: {
-    tier1: ['poliwag', 'psyduck', 'magikarp', 'goldeen', 'wooper', 'marill'],
-    tier2: ['squirtle', 'slowpoke', 'mudkip', 'horsea', 'staryu'],
+    tier1: ['poliwag', 'psyduck', 'goldeen', 'wooper', 'marill', 'surskit'],
+    tier2: ['magikarp', 'squirtle', 'slowpoke', 'mudkip', 'horsea', 'staryu'],
     tier3: ['lapras', 'dratini', 'feebas', 'goomy'],
     tier4: ['dratini', 'lapras', 'suicune'],
   },
@@ -126,28 +126,28 @@ const PHYSICAL_BIOME_HABITATS: Record<RoguePhysicalBiomeId, TieredHabitatTable> 
     tier4: ['zapdos', 'lapras', 'dratini'],
   },
   polar_ice: {
-    tier1: ['seel', 'shellder', 'swinub', 'spheal', 'snorunt', 'snom'],
-    tier2: ['sneasel', 'jynx', 'bergmite', 'cetoddle', 'delibird', 'cubchoo'],
+    tier1: ['seel', 'shellder', 'snorunt', 'snom', 'delibird', 'smoochum'],
+    tier2: ['swinub', 'spheal', 'sneasel', 'jynx', 'bergmite', 'cetoddle', 'cubchoo'],
     tier3: ['lapras', 'frigibax', 'regice', 'glaceon'],
     tier4: ['articuno', 'chienpao', 'lapras'],
   },
   alpine_snow: {
-    tier1: ['swinub', 'snorunt', 'spheal', 'seel', 'zubat', 'clefairy'],
-    tier2: ['sneasel', 'jynx', 'snover', 'bergmite', 'absol', 'vulpix'],
+    tier1: ['snorunt', 'seel', 'zubat', 'clefairy', 'delibird', 'snom'],
+    tier2: ['swinub', 'spheal', 'sneasel', 'jynx', 'snover', 'bergmite', 'absol', 'vulpix'],
     tier3: ['lapras', 'aerodactyl', 'frigibax', 'dratini'],
     tier4: ['articuno', 'mew', 'dratini'],
   },
   tundra: {
-    tier1: ['swinub', 'rattata', 'spearow', 'spheal', 'zubat', 'geodude'],
-    tier2: ['sneasel', 'machop', 'rhyhorn', 'snover', 'teddiursa', 'eevee'],
+    tier1: ['rattata', 'spearow', 'zubat', 'geodude', 'delibird', 'snorunt'],
+    tier2: ['swinub', 'spheal', 'sneasel', 'machop', 'rhyhorn', 'snover', 'teddiursa', 'eevee'],
     tier3: ['lapras', 'onix', 'munchlax', 'tauros'],
     tier4: ['articuno', 'zapdos', 'dratini'],
   },
   alpine_rock: {
-    tier1: ['geodude', 'machop', 'sandshrew', 'zubat', 'spearow', 'cubone'],
-    tier2: ['rhyhorn', 'onix', 'mankey', 'aron', 'larvitar', 'skarmory'],
+    tier1: ['geodude', 'machop', 'sandshrew', 'zubat', 'spearow', 'roggenrola'],
+    tier2: ['cubone', 'rhyhorn', 'onix', 'mankey', 'aron', 'larvitar', 'skarmory'],
     tier3: ['aerodactyl', 'hitmonlee', 'hitmonchan', 'beldum', 'bagon', 'dratini'],
-    tier4: ['zapdos', 'moltres', 'tyranitar', 'mewtwo'],
+    tier4: ['zapdos', 'moltres', 'larvitar', 'mewtwo'],
   },
   taiga: {
     tier1: ['pidgey', 'weedle', 'caterpie', 'rattata', 'oddish', 'hoothoot'],
@@ -162,14 +162,14 @@ const PHYSICAL_BIOME_HABITATS: Record<RoguePhysicalBiomeId, TieredHabitatTable> 
     tier4: ['celebi', 'mew', 'dratini'],
   },
   temperate_grassland: {
-    tier1: ['pidgey', 'rattata', 'meowth', 'nidoranf', 'nidoranm', 'jigglypuff', 'spearow'],
+    tier1: ['pidgey', 'rattata', 'meowth', 'nidoran', 'jigglypuff', 'spearow', 'sentret'],
     tier2: ['eevee', 'pikachu', 'growlithe', 'ponyta', 'doduo', 'clefairy', 'bulbasaur'],
     tier3: ['tauros', 'kangaskhan', 'munchlax', 'scyther', 'chansey', 'riolu'],
     tier4: ['mew', 'dratini', 'zapdos'],
   },
   tropical_rainforest: {
-    tier1: ['oddish', 'bellsprout', 'caterpie', 'paras', 'exeggcute', 'lotad'],
-    tier2: ['bulbasaur', 'tangela', 'venonat', 'treecko', 'pikachu', 'ekans'],
+    tier1: ['oddish', 'bellsprout', 'caterpie', 'paras', 'shroomish', 'wurmple'],
+    tier2: ['lotad', 'exeggcute', 'bulbasaur', 'tangela', 'venonat', 'treecko', 'pikachu', 'ekans'],
     tier3: ['scyther', 'pinsir', 'heracross', 'slakoth', 'axew'],
     tier4: ['mew', 'rayquaza', 'dratini'],
   },
@@ -180,14 +180,14 @@ const PHYSICAL_BIOME_HABITATS: Record<RoguePhysicalBiomeId, TieredHabitatTable> 
     tier4: ['moltres', 'zapdos', 'dratini'],
   },
   desert: {
-    tier1: ['sandshrew', 'diglett', 'ekans', 'geodude', 'cubone', 'trapinch'],
-    tier2: ['vulpix', 'ponyta', 'rhyhorn', 'hippopotas', 'charmander', 'growlithe'],
+    tier1: ['sandshrew', 'diglett', 'ekans', 'geodude', 'sandile', 'cacnea'],
+    tier2: ['cubone', 'trapinch', 'vulpix', 'ponyta', 'rhyhorn', 'hippopotas', 'charmander', 'growlithe'],
     tier3: ['onix', 'gible', 'larvitar', 'kangaskhan', 'tyrunt'],
     tier4: ['moltres', 'gible', 'dratini'],
   },
   cold_desert: {
-    tier1: ['sandshrew', 'geodude', 'cubone', 'spearow', 'diglett', 'rattata'],
-    tier2: ['rhyhorn', 'ponyta', 'machop', 'magnemite', 'aron', 'skarmory'],
+    tier1: ['sandshrew', 'geodude', 'spearow', 'diglett', 'rattata', 'dwebble'],
+    tier2: ['cubone', 'rhyhorn', 'ponyta', 'machop', 'magnemite', 'aron', 'skarmory'],
     tier3: ['onix', 'larvitar', 'beldum', 'aerodactyl'],
     tier4: ['articuno', 'zapdos', 'mewtwo'],
   },
@@ -200,7 +200,7 @@ const PHYSICAL_BIOME_HABITATS: Record<RoguePhysicalBiomeId, TieredHabitatTable> 
 };
 
 /** Weather-featured species that naturally surge into the ecosystem during active weather events */
-const WEATHER_FEATURED_SPECIES: Record<WeatherKind, { tier1: string[]; tier2: string[]; tier3: string[]; tier4: string[] }> = {
+export const WEATHER_FEATURED_SPECIES: Record<WeatherKind, { tier1: string[]; tier2: string[]; tier3: string[]; tier4: string[] }> = {
   rain: {
     tier1: ['poliwag', 'psyduck', 'wooper', 'lotad', 'oddish'],
     tier2: ['squirtle', 'mudkip', 'buizel', 'staryu', 'slowpoke'],
@@ -246,7 +246,7 @@ const WEATHER_FEATURED_SPECIES: Record<WeatherKind, { tier1: string[]; tier2: st
 };
 
 /** Day-night featured species that surge at dawn, dusk, or under starlight */
-const SOLAR_FEATURED_SPECIES: Record<DayNightPhase, { tier1: string[]; tier2: string[]; tier3: string[]; tier4: string[] }> = {
+export const SOLAR_FEATURED_SPECIES: Record<DayNightPhase, { tier1: string[]; tier2: string[]; tier3: string[]; tier4: string[] }> = {
   dawn: {
     tier1: ['pidgey', 'caterpie', 'oddish', 'clefairy', 'eevee'],
     tier2: ['bulbasaur', 'pikachu', 'jigglypuff', 'ponyta', 'ralts'],
@@ -310,27 +310,46 @@ function isCatalogSpecies(id: string): id is SpeciesId {
   return Boolean(SPECIES_CATALOG[id as SpeciesId]);
 }
 
+const ULTRA_BEAST_SPECIES = new Set<string>([
+  'nihilego', 'buzzwole', 'pheromosa', 'xurkitree', 'celesteela', 'kartana',
+  'guzzlord', 'poipole', 'naganadel', 'stakataka', 'blacephalon',
+]);
+
+const PARADOX_SPECIES = new Set<string>([
+  'greattusk', 'screamtail', 'brutebonnet', 'fluttermane', 'slitherwing', 'sandyshocks',
+  'irontreads', 'ironbundle', 'ironhands', 'ironjugulis', 'ironmoth', 'ironthorns',
+  'roaringmoon', 'ironvaliant', 'walkingwake', 'ironleaves', 'gougingfire', 'ragingbolt',
+  'ironboulder', 'ironcrown',
+]);
+
 const PSEUDO_AND_APEX_SPECIES = new Set<string>([
   'dratini', 'larvitar', 'bagon', 'beldum', 'gible', 'deino', 'goomy', 'jangmoo', 'dreepy', 'frigibax',
-  'aerodactyl', 'lapras', 'munchlax', 'snorlax', 'onix', 'scyther', 'pinsir', 'tauros', 'kangaskhan',
+  'aerodactyl', 'lapras', 'munchlax', 'onix', 'scyther', 'pinsir', 'tauros', 'kangaskhan',
   'magmar', 'electabuzz', 'heracross', 'skarmory', 'absol', 'riolu', 'axew', 'tyrunt', 'duraludon', 'dondozo',
+]);
+
+const STANDALONE_EVOLVED_TIER2 = new Set<string>([
+  'crobat', 'slowking', 'steelix', 'scizor', 'kingdra', 'blissey', 'politoed', 'bellossom',
+  'magnezone', 'lickilicky', 'rhyperior', 'tangrowth', 'electivire', 'magmortar', 'gallade',
+  'runerigus', 'spiritomb', 'sneasler', 'perrserker', 'appletun',
 ]);
 
 /**
  * Classifies the minimum ecology progression stage (1..4) required before a species can appear in the wild:
- * - Stage 4 (`10:30+`): ALL `SSR` Legendaries & Mythicals (Arceus, Mewtwo, Rayquaza, Legendary Birds, etc.)
- * - Stage 3 (`6:00+`): Paradox Pokémon (`悖谬宝可梦`), Ultra Beasts, and Pseudo-Legendaries / heavy apex species
- * - Stage 2 (`2:30+`): `SR` rare / evolved / starter-tier species
+ * - Stage 4 (`10:30+`): ALL `SSR` Legendaries, Mythicals, and Ultra Beasts (Arceus, Mewtwo, Rayquaza, Kartana, Pheromosa, etc.)
+ * - Stage 3 (`6:00+`): Paradox Pokémon (`悖谬宝可梦`), Pseudo-Legendaries, and heavy apex species
+ * - Stage 2 (`2:30+`): `SR` rare / starter / standalone final-evolution species
  * - Stage 1 (`0:00+`): Authentic common `'R'` wild Pokémon!
  */
 export function classifySpeciesMinEcologyTier3D(species: SpeciesId): WildEcologyStageId {
+  const spKey = String(species);
   const meta = SPECIES_CATALOG[species];
   if (!meta) return 1;
-  if (meta.rarity === 'SSR') return 4;
+  if (meta.rarity === 'SSR' || ULTRA_BEAST_SPECIES.has(spKey)) return 4;
   const trait = meta.trait ?? '';
-  if (trait.includes('悖谬') || trait.includes('究极')) return 3;
-  if (PSEUDO_AND_APEX_SPECIES.has(String(species))) return 3;
-  if (meta.rarity === 'SR') return 2;
+  if (trait.includes('悖谬') || trait.includes('究极') || PARADOX_SPECIES.has(spKey)) return 3;
+  if (PSEUDO_AND_APEX_SPECIES.has(spKey)) return 3;
+  if (meta.rarity === 'SR' || STANDALONE_EVOLVED_TIER2.has(spKey)) return 2;
   return 1;
 }
 
@@ -409,8 +428,9 @@ export function buildEcologicalSpawnPool3D(params: {
   stage: WildEcologyStageId;
   inWater: boolean;
   fallbackWildPool?: SpeciesId[];
+  rng?: () => number;
 }): EcologicalCandidateEntry[] {
-  const { physicalBiome, weather, dayPhase, stage, inWater, fallbackWildPool } = params;
+  const { physicalBiome, weather, dayPhase, stage, inWater, fallbackWildPool, rng = Math.random } = params;
   const effectiveBiome: RoguePhysicalBiomeId =
     inWater && !WATER_BIOMES.has(physicalBiome) ? 'inland_lake' : physicalBiome;
   const habitat = PHYSICAL_BIOME_HABITATS[effectiveBiome] ?? PHYSICAL_BIOME_HABITATS.temperate_forest;
@@ -465,18 +485,16 @@ export function buildEcologicalSpawnPool3D(params: {
   addList(sFeat.tier3, 3, solarBase * 0.8);
   addList(sFeat.tier4, 4, solarBase * 0.28);
 
-  // 4. Gently mix in stage-appropriate regional National Dex species (STRICTLY excluding SSR legendaries & locked higher tiers!)
+  // 4. Randomly sample up to 8 stage-appropriate regional National Dex species (STRICTLY excluding SSR/UBs & locked higher tiers!)
   if (fallbackWildPool && fallbackWildPool.length > 0 && !inWater) {
     const eligibleFallback = fallbackWildPool.filter((sp) => {
       if (!isCatalogSpecies(sp)) return false;
       const spTier = classifySpeciesMinEcologyTier3D(sp);
-      // Never leak SSR legendaries/mythicals into generic regional fallback pools!
       return spTier < 4 && spTier <= stage;
     });
-    const maxSample = 10;
-    const step = Math.max(1, Math.floor(eligibleFallback.length / maxSample));
-    for (let idx = 0; idx < eligibleFallback.length; idx += step) {
-      const sp = eligibleFallback[idx];
+    const sampleCount = Math.min(8, eligibleFallback.length);
+    for (let s = 0; s < sampleCount; s++) {
+      const sp = eligibleFallback[Math.floor(rng() * eligibleFallback.length)];
       if (!weightBySpecies.has(sp)) {
         const spTier = classifySpeciesMinEcologyTier3D(sp);
         const envMul = computeEnvironmentalWeight(sp, weather, dayPhase, inWater);
@@ -528,14 +546,15 @@ function rollQualityForEcology(
   rng: () => number,
 ): MonsterQuality {
   if (isLeader) {
-    if (stageMeta.stage >= 4) return rng() < 0.45 ? 'epic' : 'elite';
-    if (stageMeta.stage >= 3) return rng() < 0.25 ? 'epic' : 'elite';
-    return rng() < 0.65 ? 'elite' : 'uncommon';
+    if (stageMeta.stage === 1) return 'uncommon';
+    if (stageMeta.stage === 2) return rng() < 0.55 ? 'elite' : 'uncommon';
+    if (stageMeta.stage === 3) return rng() < 0.25 ? 'epic' : 'elite';
+    return rng() < 0.45 ? 'epic' : 'elite';
   }
   const r = rng();
-  const epicC = stageMeta.stage === 4 ? 0.08 : stageMeta.stage === 3 ? 0.045 : stageMeta.stage === 2 ? 0.015 : 0;
-  const eliteC = stageMeta.stage === 4 ? 0.18 : stageMeta.stage === 3 ? 0.13 : stageMeta.stage === 2 ? 0.08 : 0.03;
-  const uncommonC = 0.22;
+  const epicC = stageMeta.stage === 4 ? 0.08 : stageMeta.stage === 3 ? 0.045 : stageMeta.stage === 2 ? 0.012 : 0;
+  const eliteC = stageMeta.stage === 4 ? 0.18 : stageMeta.stage === 3 ? 0.12 : stageMeta.stage === 2 ? 0.07 : 0;
+  const uncommonC = stageMeta.stage === 1 ? 0.15 : 0.22;
   if (r < epicC) return 'epic';
   if (r < epicC + eliteC) return 'elite';
   if (r < epicC + eliteC + uncommonC) return 'uncommon';
@@ -590,6 +609,7 @@ export function planEcologicalSpawnBatch3D(params: {
     stage: stageMeta.stage,
     inWater,
     fallbackWildPool,
+    rng,
   });
 
   if (pool.length === 0) {

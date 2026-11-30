@@ -210,8 +210,18 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               ) {
                 continue;
               }
-              const gSpawn = getTerrainHeight3D(ex, ez);
-              const itemInWater = gSpawn < WATER_LEVEL_3D - 0.1;
+              let gSpawn = getTerrainHeight3D(ex, ez);
+              let itemInWater = gSpawn < WATER_LEVEL_3D - 0.1;
+              // Never spawn a land pack member swimming in deep water or an aquatic member stranded on dry hills!
+              if (itemInWater !== anchorInWater) {
+                ex = anchorX + (Math.random() - 0.5) * 1.6;
+                ez = anchorZ + (Math.random() - 0.5) * 1.6;
+                gSpawn = getTerrainHeight3D(ex, ez);
+                itemInWater = gSpawn < WATER_LEVEL_3D - 0.1;
+                if (itemInWater !== anchorInWater) {
+                  continue;
+                }
+              }
               spawnEnemy3D(
                 ex,
                 ez,
@@ -220,7 +230,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 isRogueMode ? 3.65 + Math.min(1.85, sim.elapsed * 0.014) : 3.05,
                 Math.round(dmgBase * regionMult * diffMeta.enemyDmgMult),
                 {
-                  isAquatic: itemInWater,
+                  isAquatic: anchorInWater && itemInWater,
                   forcedStage: planItem.forcedStage,
                   forcedQuality: planItem.forcedQuality,
                 },
@@ -2252,7 +2262,18 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   lungeLeanTilt = 0.22;
                   const candX = en.x + ls.dirX * ls.speed * dt;
                   const candZ = en.z + ls.dirZ * ls.speed * dt;
-                  if (activeTownNow) {
+                  const candSurfY = getWalkableSurfaceHeight3D(candX, candZ);
+                  const canCrossWater =
+                    en.isAquatic ||
+                    en.isBoss ||
+                    SPECIES_CATALOG[en.species].element === 'water' ||
+                    en.species === 'gastly' ||
+                    en.species === 'dratini' ||
+                    ls.style === 'aerial';
+                  if (!canCrossWater && candSurfY < WATER_LEVEL_3D - 0.12) {
+                    // Stop land lunges cleanly at the shoreline instead of launching into deep water!
+                    ls.timer = 0;
+                  } else if (activeTownNow) {
                     const posObj = { x: candX, z: candZ };
                     resolveTownWallCollisions(posObj, en.radius, activeTownNow.colliders);
                     en.x = posObj.x;

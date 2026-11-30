@@ -100,7 +100,7 @@ const ICE_SPECIES = new Set<string>([
 
 const ROCK_GROUND_SPECIES = new Set<string>([
   'geodude', 'onix', 'rhyhorn', 'sandshrew', 'diglett', 'cubone', 'omanyte', 'kabuto',
-  'sudowoodo', 'wooper', 'phanpy', 'larvitar', 'nosepass', 'trapinch', 'relicanth',
+  'bonsly', 'wooper', 'phanpy', 'larvitar', 'nosepass', 'trapinch', 'relicanth',
   'regirock', 'shieldon', 'hippopotas', 'roggenrola', 'drilbur', 'tirtouga', 'tyrunt',
   'mudbray', 'sandygast', 'rolycoly', 'nacli', 'klawf', 'tinglu', 'clodsire',
 ]);
@@ -111,8 +111,8 @@ const STEEL_SPECIES = new Set<string>([
 ]);
 
 const POISON_SPECIES = new Set<string>([
-  'ekans', 'nidoranf', 'nidoranm', 'oddish', 'bellsprout', 'grimer', 'koffing',
-  'gulpin', 'stunky', 'trubbish', 'mareanie', 'salandit', 'toxel', 'naganadel',
+  'ekans', 'nidoranf', 'nidoran', 'oddish', 'bellsprout', 'grimer', 'koffing',
+  'gulpin', 'stunky', 'trubbish', 'mareanie', 'salandit', 'toxel', 'poipole',
 ]);
 
 const FIGHTING_SPECIES = new Set<string>([
@@ -128,7 +128,7 @@ const FLYING_SWOOP_SPECIES = new Set<string>([
 ]);
 
 const BUG_CLAW_SPECIES = new Set<string>([
-  'scyther', 'pinsir', 'heracross', 'nincada', 'wimpod', 'lokix',
+  'scyther', 'pinsir', 'heracross', 'nincada', 'wimpod', 'nymble',
 ]);
 
 const BUG_RANGED_SPECIES = new Set<string>([
@@ -138,12 +138,12 @@ const BUG_RANGED_SPECIES = new Set<string>([
 
 const CLAW_SKIRMISHER_SPECIES = new Set<string>([
   'meowth', 'rattata', 'eevee', 'zigzagoon', 'teddiursa', 'buneary', 'lillipup',
-  'absol', 'zorua', 'lycanroc', 'sneasel', 'persian',
+  'absol', 'zorua', 'rockruff', 'sneasel',
 ]);
 
 const HEAVY_SLAM_SPECIES = new Set<string>([
-  'munchlax', 'snorlax', 'tauros', 'kangaskhan', 'miltank', 'wailmer',
-  'donphan', 'lechonk', 'dondozo', 'lickitung', 'slakoth',
+  'munchlax', 'tauros', 'kangaskhan', 'miltank', 'wailmer',
+  'phanpy', 'lechonk', 'dondozo', 'lickitung', 'slakoth',
 ]);
 
 const FIRE_BRUISER_SPECIES = new Set<string>([
@@ -159,6 +159,22 @@ const WATER_RAM_SPECIES = new Set<string>([
   'magikarp', 'squirtle', 'mudkip', 'totodile', 'buizel', 'oshawott', 'carvanha',
   'basculin', 'wimpod', 'dondozo',
 ]);
+
+export const COMBAT_PROFILE_SPECIES_SETS: Record<string, ReadonlySet<string>> = {
+  ICE_SPECIES,
+  ROCK_GROUND_SPECIES,
+  STEEL_SPECIES,
+  POISON_SPECIES,
+  FIGHTING_SPECIES,
+  FLYING_SWOOP_SPECIES,
+  BUG_CLAW_SPECIES,
+  BUG_RANGED_SPECIES,
+  CLAW_SKIRMISHER_SPECIES,
+  HEAVY_SLAM_SPECIES,
+  FIRE_BRUISER_SPECIES,
+  ELECTRIC_DASH_SPECIES,
+  WATER_RAM_SPECIES,
+};
 
 const profileCache = new Map<string, EnemyCombatProfile3D>();
 

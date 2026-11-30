@@ -317,24 +317,24 @@ export function applySkillUpgradeAspect(
 
   switch (aspect) {
     case 'power':
-      next.dmgBonus = +(cur.dmgBonus + 0.28).toFixed(3);
+      next.dmgBonus = +Math.min(3.5, cur.dmgBonus + 0.28).toFixed(3);
       break;
     case 'haste':
       next.cdMult = +Math.max(0.42, cur.cdMult * 0.84).toFixed(3);
       break;
     case 'multishot':
-      next.extraCount = cur.extraCount + 1;
+      next.extraCount = Math.min(6, cur.extraCount + 1);
       break;
     case 'area':
       next.areaBonus = +Math.min(1.5, cur.areaBonus + 0.26).toFixed(3);
       break;
     case 'pierce':
-      next.extraPierce = cur.extraPierce + 2;
+      next.extraPierce = Math.min(10, cur.extraPierce + 2);
       next.speedBonus = +Math.min(1.0, cur.speedBonus + 0.18).toFixed(3);
       break;
     case 'crit':
       next.critBonus = +Math.min(0.7, cur.critBonus + 0.18).toFixed(3);
-      next.dmgBonus = +(cur.dmgBonus + 0.12).toFixed(3);
+      next.dmgBonus = +Math.min(3.5, cur.dmgBonus + 0.12).toFixed(3);
       break;
     case 'homing':
       next.homingBoost = true;
@@ -342,12 +342,12 @@ export function applySkillUpgradeAspect(
       break;
     case 'vamp':
       next.lifestealBonus = +Math.min(0.28, cur.lifestealBonus + 0.08).toFixed(3);
-      next.dmgBonus = +(cur.dmgBonus + 0.10).toFixed(3);
+      next.dmgBonus = +Math.min(3.5, cur.dmgBonus + 0.10).toFixed(3);
       break;
     case 'impact':
       next.knockbackBonus = +Math.min(5.0, cur.knockbackBonus + 1.4).toFixed(3);
       next.areaBonus = +Math.min(1.5, cur.areaBonus + 0.15).toFixed(3);
-      next.dmgBonus = +(cur.dmgBonus + 0.12).toFixed(3);
+      next.dmgBonus = +Math.min(3.5, cur.dmgBonus + 0.12).toFixed(3);
       break;
     case 'ailment':
       next.ailmentBonus = Math.min(72, cur.ailmentBonus + 24);

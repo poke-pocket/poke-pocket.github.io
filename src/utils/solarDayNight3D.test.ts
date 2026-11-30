@@ -18,4 +18,18 @@ describe('solar time preview', () => {
     expect(computeSolarDayNight(31.23, 121.47, now, 'auto').localTimeStr).toBe('12:30');
     expect(computeSolarDayNight(31.23, 121.47, now, 'night').phase).toBe('night');
   });
+
+  it('stays completely finite (zero NaN) across extreme polar latitudes and all 24 hours in cycle mode', () => {
+    for (const lat of [-78, -66.5, 0, 31.23, 66.5, 78]) {
+      for (let hr = 0; hr < 24; hr++) {
+        const res = computeSolarDayNight(lat, 120, now, 'cycle', hr * 60);
+        expect(Number.isFinite(res.solarElevationDeg)).toBe(true);
+        expect(Number.isFinite(res.solarAzimuthRad)).toBe(true);
+        expect(Number.isFinite(res.daylightFactor)).toBe(true);
+        expect(Number.isFinite(res.sunIntensity)).toBe(true);
+        expect(res.daylightFactor).toBeGreaterThanOrEqual(0);
+        expect(res.daylightFactor).toBeLessThanOrEqual(1);
+      }
+    }
+  });
 });
