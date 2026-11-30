@@ -4219,7 +4219,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const isTrainerPet = Boolean(opts?.isTrainerPet);
       const isAquatic = Boolean(opts?.isAquatic);
       let species: SpeciesId = rawSpecies;
-      if (!isBoss && !isTrainer && !isTrainerPet && !isStreetDuel && !isAquatic && adventureStyleRef.current === 'care_world' && Math.random() < 0.62) {
+      if (!isBoss && !isTrainer && !isTrainerPet && !isStreetDuel && !isAquatic && !opts?.forcedStage && !opts?.forcedQuality && adventureStyleRef.current === 'care_world' && Math.random() < 0.62) {
         const ecoPool = getSolarEcologicalSpeciesPool(solarInfoRef.current.phase);
         if (ecoPool.length > 0) {
           species = ecoPool[Math.floor(Math.random() * ecoPool.length)];

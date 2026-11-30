@@ -1,7 +1,23 @@
 import * as THREE from 'three';
 
 export type DayNightPhase = 'day' | 'dawn' | 'dusk' | 'night';
-export type WorldTimeOverride = 'auto' | 'day' | 'dusk' | 'night' | 'custom';
+export type WorldTimeOverride = 'auto' | 'cycle' | 'realtime' | 'day' | 'dusk' | 'night' | 'custom';
+
+/** Exact 1:120 accelerated game-world day cycle: 12 real minutes (720s) = 1 full 24-hour (1440-min) in-game day! */
+export const GAME_DAY_CYCLE_REAL_SECONDS = 720;
+export const GAME_DAY_CYCLE_START_MINUTES = 480; // Fresh runs start at bright 08:00 morning!
+
+/** Computes accelerated in-game clock minutes [0, 1440) from elapsed real seconds at 1:120 speed (12 real min = 24h). */
+export function computeAcceleratedDayMinutes(
+  elapsedRealSec: number,
+  startMinutes = GAME_DAY_CYCLE_START_MINUTES,
+  realSecondsPerDay = GAME_DAY_CYCLE_REAL_SECONDS,
+): number {
+  const safeElapsed = Number.isFinite(elapsedRealSec) ? Math.max(0, elapsedRealSec) : 0;
+  const safeSpan = Math.max(60, realSecondsPerDay);
+  const deltaMin = (safeElapsed / safeSpan) * 1440;
+  return (((startMinutes + deltaMin) % 1440) + 1440) % 1440;
+}
 
 export interface SolarDayNightState {
   phase: DayNightPhase;
@@ -103,8 +119,13 @@ export function computeSolarDayNight(
 
   // True solar time & instantaneous solar elevation / azimuth
   let evalLocalMinutes = localMinutes;
-  if (override === 'custom') {
-    evalLocalMinutes = Number.isFinite(customMinutes) ? clamp(Math.round(customMinutes), 0, 1439) : 720;
+  if (override === 'custom' || override === 'cycle') {
+    evalLocalMinutes = Number.isFinite(customMinutes)
+      ? (((customMinutes % 1440) + 1440) % 1440)
+      : 720;
+    if (override === 'custom') {
+      evalLocalMinutes = Number.isFinite(customMinutes) ? clamp(Math.round(customMinutes), 0, 1439) : 720;
+    }
   } else if (override === 'day') {
     evalLocalMinutes = (sunriseLocalMin + sunsetLocalMin) * 0.5;
   } else if (override === 'dusk') {

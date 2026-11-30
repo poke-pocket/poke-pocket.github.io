@@ -9,7 +9,9 @@ import { BIOME_PALETTES, createHorizonBackdropMesh, createPixelWaterMaterial, cr
 import { computeInstantKickoffWaypoints3D, createAutoWalkPathJob3D, findForwardSpliceIndex3D, type AutoNavBuildingPortalInfo, type AutoNavWaypoint, type IncrementalAutoPathJob3D } from '../utils/autoPathfinder3D';
 import { CAM_MODE_LIST, CAM_MODE_SPECS, createCameraRigSmoothState, updatePhysicalCameraRig3D } from '../utils/cameraRig3D';
 import { advanceGroundJump, cameraRelativeMovement, GAME_JUMP_VELOCITY } from '../utils/cameraRigShared3D';
-import { computeSolarDayNight, type SolarDayNightState } from '../utils/solarDayNight3D';
+import { computeAcceleratedDayMinutes, computeSolarDayNight, type SolarDayNightState } from '../utils/solarDayNight3D';
+import { ROGUE_WEATHER_CYCLE_REAL_SEC, resolveRogueDynamicWeather3D } from '../utils/rogueDynamicWeather3D';
+import { PHYSICAL_BIOME_LABELS_ZH, getActiveRogueWorldMap3D, sampleRogueGeography3D } from '../world3d/rogueWorldGen3D';
 import { extractDexIdFromSpriteUrl, getPmd8DirSheet, type Pmd8DirSheet3D } from '../data/pmdSprites3D';
 import { DEFAULT_GEO_ORIGIN, GEO_UNITS_PER_KM, geoToWorld, getActiveGeoTerrainOrigin, getProjectedGeoCities, hasLocalDemCoverage, prefetchGeoDetailAround, setActiveGeoTerrainOrigin, subscribeGeoDemLoaded, worldToGeo, worldYToRealMeters3D } from '../data/geoTerrain3D';
 import { getCompiledInterCityNetwork } from '../utils/interCityHighwayGraph';
@@ -1333,6 +1335,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     helpingHandTimer: number;
     hitstopTimer?: number;
     hitstopCooldown?: number;
+    ecologyStage?: number;
     timers: {
       spawn: number;
       trainer: number;
@@ -3467,6 +3470,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     let smoothGroundLight = initAtm.groundLightScale;
     let smoothWindSway = initAtm.windSwayMult;
 
+    let lastRogueWeatherSlotKey = '';
     const applyLiveSolarAtmosphere = (
       lat: number,
       lng: number,
@@ -3476,12 +3480,23 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       dtSec: number,
       nowMs: number,
     ) => {
+      const rawTimeMode = prefsRef.current.worldTimeMode ?? 'auto';
+      const isRogueRunNow = adventureStyleRef.current === 'vampire_rogue';
+      const useAcceleratedCycle = rawTimeMode === 'cycle' || (rawTimeMode === 'auto' && isRogueRunNow);
+      const effectiveTimeMode = useAcceleratedCycle
+        ? 'cycle'
+        : rawTimeMode === 'realtime'
+          ? 'auto'
+          : rawTimeMode;
+      const effectiveTimeMinutes = useAcceleratedCycle
+        ? computeAcceleratedDayMinutes(simRef.current?.elapsed ?? 0)
+        : prefsRef.current.worldTimeMinutes;
       const solar = computeSolarDayNight(
         lat,
         lng,
         nowMs,
-        prefsRef.current.worldTimeMode ?? 'auto',
-        prefsRef.current.worldTimeMinutes,
+        effectiveTimeMode,
+        effectiveTimeMinutes,
       );
       solarInfoRef.current = solar;
       if (nowMs - lastSolarUiSyncMs > 1800) {
@@ -3489,6 +3504,43 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         setSolarInfo(solar);
         if (Math.abs(lat - activeSeasonLatRef.current) >= 1.5) {
           setActiveSeasonLat(lat);
+        }
+        // Dynamic biome-aware weather rotation in Random Adventure World (when weather is on 'auto'!)
+        if (isRogueRunNow && (prefsRef.current.worldWeatherMode ?? 'auto') === 'auto' && simRef.current) {
+          const activeRogue = getActiveRogueWorldMap3D();
+          const rg = activeRogue ? sampleRogueGeography3D(activeRogue, focusX, focusZ) : null;
+          const physBiome = rg?.physicalBiome ?? 'temperate_forest';
+          const seedKey = activeRogue?.seedKey ?? 'rogue_default';
+          const slotIdx = Math.max(0, Math.floor(Math.max(0, simRef.current.elapsed) / ROGUE_WEATHER_CYCLE_REAL_SEC));
+          const climateBucket =
+            physBiome === 'polar_ice' || physBiome === 'alpine_snow'
+              ? 'cold'
+              : physBiome === 'desert' || physBiome === 'volcanic_caldera'
+                ? 'arid'
+                : 'mild';
+          const slotKey = `${seedKey}:${slotIdx}:${climateBucket}`;
+          if (slotKey !== lastRogueWeatherSlotKey) {
+            const hadPrevSlot = lastRogueWeatherSlotKey.length > 0;
+            const prevKind = liveWeatherRef.current.kind;
+            lastRogueWeatherSlotKey = slotKey;
+            const locLabel = rg ? PHYSICAL_BIOME_LABELS_ZH[rg.physicalBiome] : '随机荒野';
+            const manualTemp =
+              prefsRef.current.worldTempMode === 'manual' ? (prefsRef.current.worldTempC ?? 22) : undefined;
+            const res = resolveRogueDynamicWeather3D({
+              seedKey,
+              elapsedSec: simRef.current.elapsed,
+              physicalBiome: physBiome,
+              phase: solar.phase,
+              locationLabel: locLabel,
+              prevKind: hadPrevSlot ? prevKind : undefined,
+              manualTempC: manualTemp,
+            });
+            liveWeatherRef.current = res.info;
+            setLiveWeather(res.info);
+            if (hadPrevSlot && res.info.kind !== prevKind) {
+              showBanner(res.changeBanner, 3600);
+            }
+          }
         }
       }
 
@@ -4291,7 +4343,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             sim.hitstopTimer = Math.max(0, (sim.hitstopTimer ?? 0) - dt);
             combatDt = dt * 0.16;
           }
-          stepArenaCombatSimulation3D({ activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt: combatDt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas });
+          stepArenaCombatSimulation3D({ activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt: combatDt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, solarInfoRef, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas });
           // Unified Physical 3D Camera Rig (Spring-Arm Wall Zoom-In + Under-Viaduct Ducking + 1F/2F Room Zoom — ZERO Wall Piercing!)
           const occludeTown =
             activeTownNow ??

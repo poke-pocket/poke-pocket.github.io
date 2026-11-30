@@ -4,6 +4,8 @@ import { SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getPokemonCryId, getPok
 import { ENEMY_TRAINER_ROSTER, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, getTerrainHeight3D, getWalkableSurfaceHeight3D, type SurvivorSkillId } from '../../data/survivorsTactics';
 import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
 import { pickBossPattern3D, pickEnemyAttackStyle3D, resolveEnemyCombatProfile3D, type EnemyCombatProfile3D, type EnemyTelegraphKind } from '../../data/enemyCombatProfiles3D';
+import { mapFallbackBiomeToPhysical, planEcologicalSpawnBatch3D } from '../../data/ecologicalWildSpawns3D';
+import { getActiveRogueWorldMap3D, sampleRogueGeography3D } from '../../world3d/rogueWorldGen3D';
 import { getNpcWalkSpriteFrames, getSeamlessBiomeAt3D, sampleAnimatedFrame, sampleHumanWalkFrame } from '../../data/worldTextures3D';
 import { pickPmdDirIndex, samplePmd8DirFrame } from '../../data/pmdSprites3D';
 import { type PetSkinId, type SpeciesId } from '../../types/pet';
@@ -22,7 +24,7 @@ const TAIL_DIR_VEC = new THREE.Vector3();
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, solarInfoRef, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
 
           // 0. Dynamic Pooled 3D Skill Impact Lights + Frame-Synchronized Rhythmic Combat Beat Queue!
           tickVfxLights3D?.(dt);
@@ -147,26 +149,61 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
           if (sim.timers.spawn <= 0 && activeWildCount < maxWildCap) {
             sim.timers.spawn = spawnRate;
             const isRogueSurge = isRogueMode && sim.elapsed > 18 && Math.floor(sim.elapsed) % 24 === 0;
-            const batch = isRogueSurge ? 6 : isRogueMode ? (sim.elapsed > 40 ? 3 : 2) : 1;
-            const waterPool: SpeciesId[] = [
-              'squirtle',
-              'psyduck',
-              'magikarp',
-              'poliwag',
-              'tentacool',
-              'horsea',
-              'staryu',
-              'shellder',
-              'goldeen',
-              'slowpoke',
-              'seel',
-              'lapras',
-            ];
-            for (let b = 0; b < batch; b++) {
-              const ang = isRogueSurge ? (b / batch) * Math.PI * 2 + Math.random() * 0.3 : Math.random() * Math.PI * 2;
-              const dist = isRogueMode ? 14 + Math.random() * 7 : 18 + Math.random() * 9;
-              const ex = sim.px + Math.cos(ang) * dist;
-              const ez = sim.pz + Math.sin(ang) * dist;
+            const batch = isRogueSurge ? 6 : isRogueMode ? (sim.elapsed > 40 ? 3 : 2) : 2;
+            const anchorAng = Math.random() * Math.PI * 2;
+            const anchorDist = isRogueMode ? 15 + Math.random() * 6 : 19 + Math.random() * 8;
+            const anchorX = sim.px + Math.cos(anchorAng) * anchorDist;
+            const anchorZ = sim.pz + Math.sin(anchorAng) * anchorDist;
+            const gAnchor = getTerrainHeight3D(anchorX, anchorZ);
+            const anchorInWater = gAnchor < WATER_LEVEL_3D - 0.1;
+            const localBiomeAtAnchor = isRogueMode
+              ? getSeamlessBiomeAt3D(anchorX, anchorZ, gAnchor, selectedBiome)
+              : selectedBiome;
+            const localRegionPool =
+              MAP_REGIONS.find((r) => r.id === localBiomeAtAnchor)?.wildPool ?? regionMeta.wildPool;
+            const activeWildPool = liveOverlandCityRef.current?.wildPool ?? localRegionPool;
+            const activeRogueMap = isRogueMode ? getActiveRogueWorldMap3D() : null;
+            const rogueGeoAtAnchor = activeRogueMap
+              ? sampleRogueGeography3D(activeRogueMap, anchorX, anchorZ)
+              : null;
+            const physicalBiome = rogueGeoAtAnchor
+              ? rogueGeoAtAnchor.physicalBiome
+              : mapFallbackBiomeToPhysical(localBiomeAtAnchor, anchorInWater);
+            const curWeatherKind = liveWeatherRef?.current?.kind ?? 'clear';
+            const curDayPhase = solarInfoRef?.current?.phase ?? 'day';
+
+            const ecoPlan = planEcologicalSpawnBatch3D({
+              physicalBiome,
+              weather: curWeatherKind,
+              dayPhase: curDayPhase,
+              elapsedSec: sim.elapsed,
+              runLevel: sim.runLevel,
+              inWater: anchorInWater,
+              count: batch,
+              isSurge: isRogueSurge,
+              fallbackWildPool: activeWildPool,
+            });
+
+            if (isRogueMode && ecoPlan.stageMeta.stage > (sim.ecologyStage ?? 1)) {
+              sim.ecologyStage = ecoPlan.stageMeta.stage;
+              showBanner(ecoPlan.stageMeta.announcement, 3800);
+            }
+
+            const hpScale = timeCurve * squadPowerFactor * regionMult * diffMeta.enemyHpMult;
+            const dmgBase = isRogueMode
+              ? 10 + sim.elapsed / 22 + (sim.runLevel - 1) * 0.75
+              : 9 + (sim.runLevel - 1) * 0.6;
+
+            for (let b = 0; b < ecoPlan.spawns.length; b++) {
+              const planItem = ecoPlan.spawns[b];
+              let ex = anchorX + planItem.offsetX;
+              let ez = anchorZ + planItem.offsetZ;
+              if (isRogueSurge) {
+                const ringAng = (b / Math.max(1, ecoPlan.spawns.length)) * Math.PI * 2 + Math.random() * 0.3;
+                const ringDist = 14.5 + Math.random() * 6;
+                ex = sim.px + Math.cos(ringAng) * ringDist;
+                ez = sim.pz + Math.sin(ringAng) * ringDist;
+              }
               if (
                 nearbyZones.some((z) => Math.hypot(ex - z.x, ez - z.z) < z.radius + 1.5) ||
                 (!isRogueMode && isInsideAnyTownPlaza(ex, ez, 8))
@@ -174,29 +211,19 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 continue;
               }
               const gSpawn = getTerrainHeight3D(ex, ez);
-              const inWater = gSpawn < WATER_LEVEL_3D - 0.1;
-              // In Random Adventure Mode, wild Pokémon match the EXACT physical geography biome at `(ex, ez)`!
-              const localBiomeAtSpawn = isRogueMode
-                ? getSeamlessBiomeAt3D(ex, ez, gSpawn, selectedBiome)
-                : selectedBiome;
-              const localRegionPool =
-                MAP_REGIONS.find((r) => r.id === localBiomeAtSpawn)?.wildPool ?? regionMeta.wildPool;
-              const activeWildPool = liveOverlandCityRef.current?.wildPool ?? localRegionPool;
-              const sp = inWater
-                ? waterPool[Math.floor(Math.random() * waterPool.length)]
-                : activeWildPool[Math.floor(Math.random() * activeWildPool.length)];
-              const hpScale = timeCurve * squadPowerFactor * regionMult * diffMeta.enemyHpMult;
-              const dmgBase = isRogueMode
-                ? 10 + sim.elapsed / 22 + (sim.runLevel - 1) * 0.75
-                : 9 + (sim.runLevel - 1) * 0.6;
+              const itemInWater = gSpawn < WATER_LEVEL_3D - 0.1;
               spawnEnemy3D(
                 ex,
                 ez,
-                sp,
+                planItem.species,
                 Math.round((isRogueMode ? 132 : 155) * hpScale),
                 isRogueMode ? 3.65 + Math.min(1.85, sim.elapsed * 0.014) : 3.05,
                 Math.round(dmgBase * regionMult * diffMeta.enemyDmgMult),
-                { isAquatic: inWater },
+                {
+                  isAquatic: itemInWater,
+                  forcedStage: planItem.forcedStage,
+                  forcedQuality: planItem.forcedQuality,
+                },
               );
               if (isRogueMode && sim.enemies.length > 0) {
                 sim.enemies[sim.enemies.length - 1].aggroed = true;

@@ -422,10 +422,12 @@ export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
             {(
               [
-                ['auto', '🌍 经纬度实时'],
-                ['day', '☀️ 白昼体验'],
-                ['dusk', '🌇 黄昏体验'],
-                ['night', '🌙 夜景体验'],
+                ['auto', '✨ 智能昼夜'],
+                ['cycle', '⏱️ 12分钟/天'],
+                ['realtime', '🌍 1:1现实'],
+                ['day', '☀️ 白昼'],
+                ['dusk', '🌇 黄昏'],
+                ['night', '🌙 夜景'],
               ] as [WorldTimeOverride, string][]
             ).map(([mode, label]) => {
               const active = timeOverride === mode;

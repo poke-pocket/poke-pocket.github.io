@@ -923,12 +923,14 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                     <div className="settings-card-head is-stacked">
                       <div>
                         <strong>昼夜与日出日落时间</strong>
-                        <small>默认按当前经纬度实时计算天文日出日落与光影，调试模式下可手动锁定预览</small>
+                        <small>随机世界默认开启 12 分钟/天（1:120）动态昼夜循环，也可切换为 1:1 现实时间或手动锁定</small>
                       </div>
                       <div className="inline-icon-row" style={{ flexWrap: 'wrap' }}>
                         {(
                           [
-                            ['auto', '经纬度实时日出日落', 'clock'],
+                            ['auto', '智能昼夜', 'clock'],
+                            ['cycle', '12分钟/天(1:120)', 'sunrise'],
+                            ['realtime', '1:1 现实同步', 'clock'],
                             ['day', '白天', 'sun'],
                             ['dusk', '黄昏', 'sunset'],
                             ['night', '夜晚', 'moon'],
