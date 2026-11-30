@@ -4,7 +4,7 @@ import { isDevVirtualPetId } from '../utils/devMode';
 import { NEWS_EDITIONS } from '../data/newsEditions';
 import { type PixelIconName } from '../data/pixelIcons';
 import { POOP_SPRITE, type PetAnimPose } from '../data/sprites';
-import { CAST_MODE_OPTIONS, FORMATION_OPTIONS, SURVIVOR_SKILLS, TARGET_PRIORITY_OPTIONS, getLearnableSkillsForPokemon, getPokemonCombatRole, getRequiredLevelForSkillSlot, getUnlockedSkillSlotCount, type CastCadenceMode, type FollowerFormation, type LiveRunTacticsBridge, type SurvivorSkillId, type TargetPriority } from '../data/survivorsTactics';
+import { CAST_MODE_OPTIONS, FORMATION_OPTIONS, SURVIVOR_SKILLS, TARGET_PRIORITY_OPTIONS, getLearnableSkillsForPokemon, getPokemonCombatRole, type CastCadenceMode, type FollowerFormation, type LiveRunTacticsBridge, type SurvivorSkillId, type TargetPriority } from '../data/survivorsTactics';
 import { type AccessoryId, type ActionAnim, type FloatingEffect, type FoodId, type GachaBoxId, type GameSave, type KeyBindings, type LcdMode, type PetRecord, type RoomThemeId, SpeciesId } from '../types/pet';
 import type { BattleResultPayload, GachaOutcome, GachaTenOutcome, SurvivorsResultPayload } from '../utils/petEngine';
 import { DEFAULT_KEY_BINDINGS, MAX_BOND_LEVEL, MAX_PET_SLOTS, STAMINA_COSTS, getPetBondInfo, getPetMood, getStaminaNextRecoverySec } from '../utils/petEngine';
@@ -710,9 +710,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   <div className="lcd-tac-body scroll-y">
                     <div className="tac-squad-l1-grid">
                       {tacticsBridge.followers.map((f) => {
-                        const four = [0, 1, 2, 3].map(
-                          (idx) => SURVIVOR_SKILLS[f.skills[idx] ?? f.skills[0] ?? 'swift_volley'],
-                        );
+                        const firstSk = SURVIVOR_SKILLS[f.skills[0] ?? 'swift_volley'];
                         return (
                           <button
                             key={f.id}
@@ -722,7 +720,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                               setTacticsFollowerId(f.id);
                               setTacticsDetailTab('skills');
                               setSelectedSkillSlot(0);
-                              setInspectedSkillId(four[0].id);
+                              setInspectedSkillId(firstSk.id);
                             }}
                           >
                             <div className="tac-poke-ov-left">
@@ -733,18 +731,37 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                               <strong>{f.name}</strong>
                             </div>
                             <div className="tac-poke-ov-moves is-four">
-                              {four.map((sk, idx) => (
-                                <div
-                                  key={`${f.id}_${idx}`}
-                                  className="tac-ov-move-pill is-compact"
-                                  style={{ borderLeftColor: sk.color }}
-                                >
-                                  <PixelItemImg src={sk.sprite} size={16} />
-                                  <div className="tac-ov-move-txt">
-                                    <strong>{sk.name}</strong>
+                              {[0, 1, 2, 3].map((idx) => {
+                                const sid = f.skills[idx];
+                                const sk = sid ? SURVIVOR_SKILLS[sid] : null;
+                                const upInfo = sid ? f.skillUpgrades?.[sid] : undefined;
+                                return sk ? (
+                                  <div
+                                    key={`${f.id}_${idx}`}
+                                    className="tac-ov-move-pill is-compact"
+                                    style={{ borderLeftColor: sk.color }}
+                                    title={upInfo ? `${sk.name} · ${upInfo.summary}` : sk.name}
+                                  >
+                                    <PixelItemImg src={sk.sprite} size={16} />
+                                    <div className="tac-ov-move-txt">
+                                      <strong>
+                                        {sk.name}
+                                        {upInfo && upInfo.level > 1 ? ` Lv.${upInfo.level}` : ''}
+                                      </strong>
+                                    </div>
                                   </div>
-                                </div>
-                              ))}
+                                ) : (
+                                  <div
+                                    key={`${f.id}_${idx}`}
+                                    className="tac-ov-move-pill is-compact"
+                                    style={{ borderLeftColor: '#868e96', opacity: 0.52 }}
+                                  >
+                                    <div className="tac-ov-move-txt">
+                                      <strong>🔒 待领悟</strong>
+                                    </div>
+                                  </div>
+                                );
+                              })}
                             </div>
                             <span className="tac-ov-enter">配置 ›</span>
                           </button>
@@ -811,19 +828,21 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
 
                   {tacticsDetailTab === 'skills' ? (
                     <>
-                      {/* 4 Equal Move Slots (2x2 Grid — Click any slot to edit it, ZERO 主槽/副槽!) */}
+                      {/* 4 Equal Move Slots (2x2 Grid — Unlocked progressively via level-up!) */}
                       <div className="equipped-slots-row is-four">
                         {[0, 1, 2, 3].map((slot) => {
-                          const sk = SURVIVOR_SKILLS[fourIds[slot]];
-                          const unlockedSlots = getUnlockedSkillSlotCount(curF.level);
-                          const isLockedSlot = slot >= unlockedSlots;
-                          const reqLv = getRequiredLevelForSkillSlot(slot);
-                          const estDmg = Math.round(
-                            tacticsBridge.baseAtk *
-                              tacticsBridge.atkMult *
-                              sk.powerMult *
-                              (0.9 + curF.level * 0.25),
-                          );
+                          const sid = curF.skills[slot];
+                          const sk = sid ? SURVIVOR_SKILLS[sid] : null;
+                          const isLockedSlot = !sk;
+                          const upInfo = sid ? curF.skillUpgrades?.[sid] : undefined;
+                          const estDmg = sk
+                            ? Math.round(
+                                tacticsBridge.baseAtk *
+                                  tacticsBridge.atkMult *
+                                  sk.powerMult *
+                                  (0.94 + Math.max(0, curF.level - 1) * 0.04),
+                              )
+                            : 0;
                           const isTargetSlot = selectedSkillSlot === slot;
                           return (
                             <button
@@ -833,26 +852,30 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                               style={{
                                 borderLeftWidth: 4,
                                 borderLeftColor: isLockedSlot ? '#868e96' : sk.color,
-                                opacity: isLockedSlot ? 0.62 : 1,
+                                opacity: isLockedSlot ? 0.58 : 1,
                               }}
                               onClick={() => {
                                 sound.play('cursor');
-                                setSelectedSkillSlot(slot);
-                                setInspectedSkillId(sk.id);
+                                if (!isLockedSlot && sk) {
+                                  setSelectedSkillSlot(slot);
+                                  setInspectedSkillId(sk.id);
+                                }
                               }}
                             >
                               <div className="eq-slot-ico">
-                                <PixelItemImg src={sk.sprite} size={20} />
+                                {sk ? <PixelItemImg src={sk.sprite} size={20} /> : <span>🔒</span>}
                               </div>
                               <div className="eq-slot-meta">
                                 <small>
                                   {isLockedSlot
-                                    ? `🔒 Lv.${reqLv} 激活`
-                                    : sk.category === 'support' && sk.powerMult === 0
-                                      ? `招式 ${slot + 1} · 变化辅助`
-                                      : `招式 ${slot + 1} · 伤${estDmg}`}
+                                    ? `🔒 升级随机领悟`
+                                    : upInfo && upInfo.level > 1
+                                      ? upInfo.summary
+                                      : sk.category === 'support' && sk.powerMult === 0
+                                        ? `招式 ${slot + 1} · 变化辅助`
+                                        : `招式 ${slot + 1} · 伤${estDmg}`}
                                 </small>
-                                <strong>{sk.name}</strong>
+                                <strong>{sk ? sk.name : `未解锁槽位 ${slot + 1}`}</strong>
                               </div>
                             </button>
                           );

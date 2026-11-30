@@ -3,7 +3,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { computeBattleStats } from '../data/battleMoves';
 import { ROOM_CATALOG, SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getGrowthStage, getPokemonCryId, getPokemonWorldScale3D } from '../data/catalog';
-import { DEFAULT_TACTICAL_CONFIG, DIFFICULTIES, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, WORLD_SECTOR_SIZE, WORLD_TOWNS_3D, clearTerrainHeightCache3D, getDefaultSkillsForElement, getLearnableSkillsForPokemon, getPokemonCombatRole, getRawNaturalTerrainHeight3D, getTerrainHeight3D, getUnlockedSkillSlotCount, getUrbanRegions3D, getWalkableSurfaceHeight3D, isNearAnyRoadOrRailForFlora3D, isRogueWildernessMode3D, registerActiveTownRoadLayouts3D, setRogueWildernessSeed3D, setWalkableBuildingFloorZones3D, type DifficultyId, type PokemonCombatRole, type SafeZone3D, type SurvivorSkillId, type SurvivorsGameMode, type TacticalConfig } from '../data/survivorsTactics';
+import { DEFAULT_TACTICAL_CONFIG, DIFFICULTIES, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, WORLD_SECTOR_SIZE, WORLD_TOWNS_3D, clearTerrainHeightCache3D, getLearnableSkillsForPokemon, getPokemonCombatRole, getRawNaturalTerrainHeight3D, getTerrainHeight3D, getUrbanRegions3D, getWalkableSurfaceHeight3D, isNearAnyRoadOrRailForFlora3D, isRogueWildernessMode3D, registerActiveTownRoadLayouts3D, setRogueWildernessSeed3D, setWalkableBuildingFloorZones3D, type DifficultyId, type PokemonCombatRole, type SafeZone3D, type SurvivorSkillId, type SurvivorsGameMode, type TacticalConfig } from '../data/survivorsTactics';
+import { MAX_FOLLOWER_SKILLS, applySkillUpgradeAspect, buildDynamicLevelChoices, createInitialSkillUpgradeState, describeSkillUpgradeChoice, formatSkillUpgradeSummary, getSkillUpgradeState, getStarterSkillForFollower } from '../data/runSkillUpgrades3D';
 import { BIOME_PALETTES, createHorizonBackdropMesh, createPixelWaterMaterial, createSculptedTerrainMaterial, getAnimatedGifTextures, getBiomeTextures, getHeroSpriteFrames, syncTerrainGeoUniforms3D, syncUrbanTerrainUniforms3D, type AnimatedSpriteSheet3D, type BiomeId } from '../data/worldTextures3D';
 import { computeInstantKickoffWaypoints3D, createAutoWalkPathJob3D, findForwardSpliceIndex3D, type AutoNavBuildingPortalInfo, type AutoNavWaypoint, type IncrementalAutoPathJob3D } from '../utils/autoPathfinder3D';
 import { CAM_MODE_LIST, CAM_MODE_SPECS, createCameraRigSmoothState, updatePhysicalCameraRig3D } from '../utils/cameraRig3D';
@@ -801,6 +802,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       sprite: string;
       staticSprite: string;
       skills: SurvivorSkillId[];
+      skillUpgrades?: Partial<Record<SurvivorSkillId, { level: number; summary: string }>>;
     }[]
   >([]);
   const [floatingTags, setFloatingTags] = useState<FloatingTag2D[]>([]);
@@ -1367,7 +1369,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         name: f.name,
         level: f.level,
         sprite: SPECIES_CATALOG[f.species].stageSprites[f.stage].animated,
-        skills: [...f.skills] as [SurvivorSkillId, SurvivorSkillId],
+        skills: [...f.skills],
         damageDealt: f.damageDealt,
         kills: f.kills,
         casts: f.casts,
@@ -1459,17 +1461,28 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const sim = simRef.current;
     if (!sim) return;
     setFollowersView(
-      sim.followers.map((f) => ({
-        id: f.id,
-        sourcePetId: f.sourcePetId,
-        species: f.species,
-        name: f.name,
-        level: f.level,
-        role: f.role,
-        sprite: SPECIES_CATALOG[f.species].stageSprites[f.stage].animated,
-        staticSprite: SPECIES_CATALOG[f.species].stageSprites[f.stage].static,
-        skills: [...f.skills],
-      })),
+      sim.followers.map((f) => {
+        const upSummary: Partial<Record<SurvivorSkillId, { level: number; summary: string }>> = {};
+        for (const sid of f.skills) {
+          const st = getSkillUpgradeState(f.skillUpgrades, sid);
+          upSummary[sid] = {
+            level: st.level,
+            summary: formatSkillUpgradeSummary(st),
+          };
+        }
+        return {
+          id: f.id,
+          sourcePetId: f.sourcePetId,
+          species: f.species,
+          name: f.name,
+          level: f.level,
+          role: f.role,
+          sprite: SPECIES_CATALOG[f.species].stageSprites[f.stage].animated,
+          staticSprite: SPECIES_CATALOG[f.species].stageSprites[f.stage].static,
+          skills: [...f.skills],
+          skillUpgrades: upSummary,
+        };
+      }),
     );
   };
 
@@ -1551,7 +1564,13 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const fx = sim.px + Math.cos(ang) * 2.8;
     const fz = sim.pz + Math.sin(ang) * 2.8;
     const role = getPokemonCombatRole(species, meta.element);
-    const skills = getDefaultSkillsForElement(meta.element, role);
+    const boxSrc = sourcePetId ? save.pets.find((bp) => bp.id === sourcePetId) : undefined;
+    const starterSkill = getStarterSkillForFollower({
+      species,
+      role,
+      pinnedSkills: boxSrc?.pinnedSkills as SurvivorSkillId[] | undefined,
+      bannedSkills: boxSrc?.bannedSkills as SurvivorSkillId[] | undefined,
+    });
     const fMaxHp = computeFollowerMaxHp3D(sim.maxHp, role, 1, stage);
     const f: ActiveFollower = {
       id: sourcePetId ? `box_${sourcePetId}` : `rec_${Date.now()}_${sim.nextId++}`,
@@ -1569,7 +1588,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       fainted: false,
       reviveTimer: 0,
       tauntCd: role === 'tank' ? 1.2 : 0,
-      skills,
+      skills: [starterSkill],
+      skillUpgrades: { [starterSkill]: createInitialSkillUpgradeState() },
       x: fx,
       y: getTerrainHeight3D(fx, fz),
       z: fz,
@@ -1583,7 +1603,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       damageDealt: 0,
       kills: 0,
       casts: 0,
-      cds: [0.25, 0.8, 1.35, 1.9],
+      cds: [0.25],
       orbitAngle: ang,
       facingLeft: false,
     };
@@ -1631,9 +1651,14 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
   const setFollowerSkillSlot = (followerId: string, slot: number, skillId: SurvivorSkillId) => {
     const sim = simRef.current;
-    if (!sim || slot < 0 || slot >= 4) return;
+    if (!sim || slot < 0 || slot >= MAX_FOLLOWER_SKILLS) return;
     const target = sim.followers.find((f) => f.id === followerId);
     if (!target) return;
+    if (slot >= target.skills.length) {
+      sound.play('error');
+      showBanner('该招式槽尚未解锁，升级时可随机领悟新招式！', 2200);
+      return;
+    }
     const spEl = SPECIES_CATALOG[target.species]?.element ?? 'normal';
     const learnable = getLearnableSkillsForPokemon(target.species, spEl, target.role);
     if (!learnable.includes(skillId)) {
@@ -1641,14 +1666,19 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       return;
     }
     sound.play('confirm');
+    const prevSkillId = target.skills[slot];
     const nextSkills = [...target.skills];
-    while (nextSkills.length < 4) nextSkills.push('swift_volley');
     nextSkills[slot] = skillId;
     if (!nextSkills.includes('razor_leaf') && target.leafMeshes && sceneRef.current) {
       target.leafMeshes.forEach((m) => sceneRef.current?.remove(m));
       target.leafMeshes = [];
     }
     target.skills = nextSkills;
+    if (!target.skillUpgrades[skillId]) {
+      target.skillUpgrades[skillId] = prevSkillId && target.skillUpgrades[prevSkillId]
+        ? { ...target.skillUpgrades[prevSkillId] }
+        : createInitialSkillUpgradeState();
+    }
     syncFollowersView();
   };
 
@@ -1701,15 +1731,20 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         const fx = sim.px + Math.cos(ang) * 2.8;
         const fz = sim.pz + Math.sin(ang) * 2.8;
         const role = getPokemonCombatRole(boxPet.species, spMeta.element);
-        const skills = getDefaultSkillsForElement(spMeta.element, role);
-        const fMaxHp = computeFollowerMaxHp3D(sim.maxHp, role, boxPet.level, stage);
+        const starterSkill = getStarterSkillForFollower({
+          species: boxPet.species,
+          role,
+          pinnedSkills: boxPet.pinnedSkills as SurvivorSkillId[] | undefined,
+          bannedSkills: boxPet.bannedSkills as SurvivorSkillId[] | undefined,
+        });
+        const fMaxHp = computeFollowerMaxHp3D(sim.maxHp, role, 1, stage);
         const fresh: ActiveFollower = {
           id: `box_${boxPet.id}`,
           sourcePetId: boxPet.id,
           species: boxPet.species,
           name: boxPet.name,
           stage,
-          level: boxPet.level,
+          level: 1,
           skin: boxPet.skin,
           role,
           hp: fMaxHp,
@@ -1719,7 +1754,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           fainted: false,
           reviveTimer: 0,
           tauntCd: role === 'tank' ? 1.2 : 0,
-          skills,
+          skills: [starterSkill],
+          skillUpgrades: { [starterSkill]: createInitialSkillUpgradeState() },
           x: fx,
           y: getTerrainHeight3D(fx, fz),
           z: fz,
@@ -1733,7 +1769,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           damageDealt: 0,
           kills: 0,
           casts: 0,
-          cds: [0.25, 0.8, 1.35, 1.9],
+          cds: [0.25],
           orbitAngle: ang,
           facingLeft: false,
         };
@@ -2626,19 +2662,12 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       const fx = Math.cos(ang) * 2.9;
       const fz = Math.sin(ang) * 2.9;
       const role = getPokemonCombatRole(p.species, metaSp.element);
-      const defaults = getDefaultSkillsForElement(metaSp.element, role);
-      const learnable = getLearnableSkillsForPokemon(p.species, metaSp.element, role);
-      const learnableSet = new Set<SurvivorSkillId>(learnable);
-      const banned = new Set(p.bannedSkills ?? []);
-      const pinned = (p.pinnedSkills ?? []).filter(
-        (s): s is SurvivorSkillId => s in SURVIVOR_SKILLS && learnableSet.has(s as SurvivorSkillId),
-      );
-      const fourSkills: SurvivorSkillId[] = [];
-      for (const s of [...pinned, ...defaults, ...learnable]) {
-        if (fourSkills.length >= 4) break;
-        if (!banned.has(s) && !fourSkills.includes(s)) fourSkills.push(s);
-      }
-      while (fourSkills.length < 4) fourSkills.push(defaults[fourSkills.length % defaults.length]);
+      const starterSkill = getStarterSkillForFollower({
+        species: p.species,
+        role,
+        pinnedSkills: p.pinnedSkills as SurvivorSkillId[] | undefined,
+        bannedSkills: p.bannedSkills as SurvivorSkillId[] | undefined,
+      });
       const fMaxHp = computeFollowerMaxHp3D(maxHp, role, 1, stage);
       const f: ActiveFollower = {
         id: `box_${p.id}`,
@@ -2656,7 +2685,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         fainted: false,
         reviveTimer: 0,
         tauntCd: role === 'tank' ? 1.2 : 0,
-        skills: fourSkills,
+        skills: [starterSkill],
+        skillUpgrades: { [starterSkill]: createInitialSkillUpgradeState() },
         x: fx,
         y: getTerrainHeight3D(fx, fz),
         z: fz,
@@ -2670,7 +2700,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         damageDealt: 0,
         kills: 0,
         casts: 0,
-        cds: [0.25 + idx * 0.1, 0.85 + idx * 0.12, 1.45 + idx * 0.12, 2.05 + idx * 0.12],
+        cds: [0.25 + idx * 0.1],
         orbitAngle: ang,
         facingLeft: false,
       };
@@ -3374,134 +3404,26 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const buildLevelChoices = (): LevelChoice[] => {
       const sim = simRef.current;
       if (!sim) return [];
-      const pool: LevelChoice[] = [];
-      const pLv = passiveLevelsRef.current;
-
-      // 1. 升级当前出战精灵（绝不在奖励里凭空获取新精灵）
-      for (const f of sim.followers) {
-        pool.push({
-          kind: 'upgrade_follower',
-          id: `up_${f.id}`,
-          title: `${f.name} 升级 Lv.${f.level + 1}`,
-          desc: '4 个技能威力、范围与弹幕数量全面提升！',
-          sprite: SPECIES_CATALOG[f.species].stageSprites[f.stage].static,
-          badge: `Lv.${f.level}→${f.level + 1}`,
-          color: SURVIVOR_SKILLS[f.skills[0]].color,
-          followerId: f.id,
-        });
-      }
-
-      // 2. 获取 / 提升被动（首次为「新被动」，已有则逐级提升 Lv）
-      const passiveDefs: {
-        id: string;
-        passiveId: NonNullable<LevelChoice['passiveId']>;
-        title: string;
-        desc: string;
-        sprite: string;
-        color: string;
-      }[] = [
-        {
-          id: 'p_atk',
-          passiveId: 'atk',
-          title: '力量头带',
-          desc: '全体出战精灵伤害 +12%（可叠加升级）',
-          sprite: '/sprites/items/life-orb.png',
-          color: '#ff5924',
-        },
-        {
-          id: 'p_haste',
-          passiveId: 'haste',
-          title: '疾风护符',
-          desc: '全体精灵技能冷却 -8%（攻速更快）',
-          sprite: '/sprites/items/light-ball.png',
-          color: '#f59f00',
-        },
-        {
-          id: 'p_spd',
-          passiveId: 'speed',
-          title: '迅捷之靴',
-          desc: '主角移速 +10% · 战利品吸取范围 +22%',
-          sprite: '/sprites/items/choice-scarf.png',
-          color: '#22b8cf',
-        },
-        {
-          id: 'p_vit',
-          passiveId: 'vitality',
-          title: '元气护甲',
-          desc: '最大 HP +14% 并立刻回复 18% 生命值',
-          sprite: '/sprites/items/sitrus-berry.png',
-          color: '#51cf66',
-        },
-        {
-          id: 'p_greed',
-          passiveId: 'greed',
-          title: '护符招财',
-          desc: '本局金币收益 +22% · 拾取磁力 +20%',
-          sprite: '/sprites/items/amulet-coin.png',
-          color: '#fab005',
-        },
-      ];
-      for (const pd of passiveDefs) {
-        const cur = pLv[pd.passiveId] ?? 0;
-        pool.push({
-          kind: 'passive',
-          id: pd.id,
-          title: cur > 0 ? `${pd.title} Lv.${cur + 1}` : pd.title,
-          desc: pd.desc,
-          sprite: pd.sprite,
-          badge: cur > 0 ? `Lv.${cur}→${cur + 1}` : '新被动',
-          color: pd.color,
-          passiveId: pd.passiveId,
-        });
-      }
-
-      // 3. 获取实战道具补给
-      pool.push(
-        {
-          kind: 'item',
-          id: 'it_potion',
-          title: '好伤药补给箱',
-          desc: '获得 +1 瓶实战好伤药，并立刻回复 18% HP！',
-          sprite: '/sprites/items/super-potion.png',
-          badge: '道具 +1',
-          color: '#20c997',
-          itemId: 'super_potion',
-        },
-        {
-          kind: 'item',
-          id: 'it_candy',
-          title: '能量糖果罐',
-          desc: '立刻触发 6 秒全队力量强化（攻击 +35%）并刷新冷却！',
-          sprite: '/sprites/items/rare-candy.png',
-          badge: '强化道具',
-          color: '#7950f2',
-          itemId: 'rare_candy_boost',
-        },
-        {
-          kind: 'item',
-          id: 'it_salvo',
-          title: '全队战术充能仪',
-          desc: '立刻重置「齐射」与「投球」冷却，随时爆发！',
-          sprite: '/sprites/items/vs-seeker.png',
-          badge: '战术道具',
-          color: '#339af0',
-          itemId: 'salvo_charge',
-        },
-        {
-          kind: 'item',
-          id: 'it_coins',
-          title: '宝可币锦囊',
-          desc: '立刻获得 +45 宝可币，并吸取全场掉落经验与金币！',
-          sprite: '/sprites/items/amulet-coin.png',
-          badge: '+45 币',
-          color: '#f08c00',
-          itemId: 'coin_pouch',
-        },
-      );
-
-      const filtered = pool.filter((item) => !banishedIdsRef.current.has(item.id));
-      const finalPool = filtered.length >= 3 ? filtered : pool;
-      return [...finalPool].sort(() => Math.random() - 0.5).slice(0, 3);
+      const petById = new Map(save.pets.map((p) => [p.id, p]));
+      return buildDynamicLevelChoices({
+        followers: sim.followers.map((f) => {
+          const srcPet = f.sourcePetId ? petById.get(f.sourcePetId) : undefined;
+          return {
+            id: f.id,
+            species: f.species,
+            name: f.name,
+            stage: f.stage,
+            level: f.level,
+            role: f.role,
+            skills: f.skills,
+            skillUpgrades: f.skillUpgrades,
+            pinnedSkills: srcPet?.pinnedSkills as SurvivorSkillId[] | undefined,
+            bannedSkills: srcPet?.bannedSkills as SurvivorSkillId[] | undefined,
+          };
+        }),
+        passiveLevels: passiveLevelsRef.current,
+        banishedIds: banishedIdsRef.current,
+      });
     };
     rebuildChoicesRef.current = buildLevelChoices;
 
@@ -4712,26 +4634,65 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const sim = simRef.current;
     if (!sim) return;
     sound.play('confirm');
-    if (choice.kind === 'upgrade_follower' && choice.followerId) {
+    if (choice.kind === 'learn_skill' && choice.followerId && choice.skillId) {
       const f = sim.followers.find((x) => x.id === choice.followerId);
-      if (f) {
-        const prevSlots = getUnlockedSkillSlotCount(f.level);
+      if (f && f.skills.length < MAX_FOLLOWER_SKILLS && !f.skills.includes(choice.skillId)) {
         const prevMaxHp = f.maxHp;
         f.level += 1;
         f.maxHp = computeFollowerMaxHp3D(sim.maxHp, f.role, f.level, f.stage);
-        const hpGain = Math.max(15, f.maxHp - prevMaxHp + Math.round(f.maxHp * 0.2));
+        const hpGain = Math.max(12, f.maxHp - prevMaxHp + Math.round(f.maxHp * 0.14));
         if (f.fainted) {
-          f.reviveTimer = Math.max(0.5, f.reviveTimer - 5.0);
+          f.reviveTimer = Math.max(0.5, f.reviveTimer - 4.0);
         } else {
           f.hp = Math.min(f.maxHp, f.hp + hpGain);
         }
-        const nextSlots = getUnlockedSkillSlotCount(f.level);
-        if (nextSlots > prevSlots) {
-          const unlockedSkill = SURVIVOR_SKILLS[f.skills[nextSlots - 1]];
-          if (unlockedSkill) {
-            showBanner(`✨ ${f.name} 升至 Lv.${f.level}，激活第 ${nextSlots} 招式槽【${unlockedSkill.name}】！`, 3400);
-          }
+        f.skills = [...f.skills, choice.skillId];
+        f.skillUpgrades[choice.skillId] = createInitialSkillUpgradeState();
+        f.cds.push(0.2);
+        const learned = SURVIVOR_SKILLS[choice.skillId];
+        if (learned) {
+          showBanner(
+            `✨ ${f.name} 领悟第 ${f.skills.length} 个新招式【${learned.name}】（${learned.typeLabel}）！`,
+            3400,
+          );
         }
+        syncFollowersView();
+      }
+    } else if (choice.kind === 'upgrade_skill' && choice.followerId && choice.skillId && choice.upgradeAspect) {
+      const f = sim.followers.find((x) => x.id === choice.followerId);
+      if (f) {
+        const prevMaxHp = f.maxHp;
+        f.level += 1;
+        f.maxHp = computeFollowerMaxHp3D(sim.maxHp, f.role, f.level, f.stage);
+        const hpGain = Math.max(10, f.maxHp - prevMaxHp + Math.round(f.maxHp * 0.12));
+        if (f.fainted) {
+          f.reviveTimer = Math.max(0.5, f.reviveTimer - 3.5);
+        } else {
+          f.hp = Math.min(f.maxHp, f.hp + hpGain);
+        }
+        const prevState = getSkillUpgradeState(f.skillUpgrades, choice.skillId);
+        const nextState = applySkillUpgradeAspect(prevState, choice.upgradeAspect);
+        f.skillUpgrades[choice.skillId] = nextState;
+        const copy = describeSkillUpgradeChoice(f.name, choice.skillId, prevState, choice.upgradeAspect);
+        const skMeta = SURVIVOR_SKILLS[choice.skillId];
+        showBanner(
+          `⚡ ${f.name} 的【${skMeta?.name ?? choice.skillId}】升至 Lv.${nextState.level}（${copy.shortEffect}）！`,
+          3000,
+        );
+        syncFollowersView();
+      }
+    } else if (choice.kind === 'upgrade_follower' && choice.followerId) {
+      const f = sim.followers.find((x) => x.id === choice.followerId);
+      if (f) {
+        f.level += 1;
+        f.maxHp = Math.round(f.maxHp * 1.24);
+        const healAmt = Math.max(24, Math.round(f.maxHp * 0.35));
+        if (f.fainted) {
+          f.reviveTimer = Math.max(0.25, f.reviveTimer - 8.0);
+        } else {
+          f.hp = Math.min(f.maxHp, f.hp + healAmt);
+        }
+        showBanner(`💪 ${f.name} 完成体能特训！最大 HP +24% 并恢复 ${healAmt} 体力！`, 2800);
         syncFollowersView();
       }
     } else if (choice.kind === 'passive' && choice.passiveId) {

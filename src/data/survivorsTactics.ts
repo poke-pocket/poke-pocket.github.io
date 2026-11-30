@@ -2438,6 +2438,7 @@ export interface LiveFollowerSummary {
   level: number;
   sprite: string;
   skills: SurvivorSkillId[];
+  skillUpgrades?: Partial<Record<SurvivorSkillId, { level: number; summary: string }>>;
 }
 
 export interface LiveRunTacticsBridge {

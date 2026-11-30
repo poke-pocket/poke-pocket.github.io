@@ -12,6 +12,7 @@ import { getWeatherCombatBonus } from '../../utils/weatherSystem';
 import { BILLBOARD_PITCH_TILT, SHARED_ENTITY_SHADOW_MAT, UNIT_SHADOW_GEO, rollMonsterQuality, MONSTER_QUALITY_META, type ActiveFollower, type MonsterQuality, type Enemy3D, type Loot3D } from './arenaTypesAndProps';
 import { disposeDynamicSpriteShadowMesh, updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
 import { isDevCheatActive } from '../../utils/devMode';
+import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
@@ -1954,11 +1955,64 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       return [...alive].sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z));
     };
 
+    const rawSpawnSkillProjectile3D = spawnSkillProjectile3D;
+    const rawDamageEnemy3D = damageEnemy3D;
+    const rawApplyEnemyKnockback = applyEnemyKnockback;
+
     const fireSkill = (f: ActiveFollower, skillId: SurvivorSkillId, salvoBonus: boolean) => {
       const sim = simRef.current;
       if (!sim) return;
       const meta = SURVIVOR_SKILLS[skillId];
       if (!meta) return;
+      const skUp = getSkillUpgradeState(f.skillUpgrades, skillId);
+      const skAreaMult = 1 + skUp.areaBonus;
+      const skSpeedMult = 1 + skUp.speedBonus;
+      const skExtraCount = skUp.extraCount;
+      const skExtraPierce = skUp.extraPierce;
+      const skExtraKb = skUp.knockbackBonus;
+      const skSupportMult = 1 + skUp.supportPower;
+      const skAilmentBonus = skUp.ailmentBonus;
+      const skLv = skUp.level;
+
+      // Per-skill scoped wrappers so ALL 865+ moves automatically honor projectile speed, area, pierce, homing, lifesteal & knockback upgrades!
+      const spawnSkillProjectile3D: typeof rawSpawnSkillProjectile3D = (opts) =>
+        rawSpawnSkillProjectile3D({
+          ...opts,
+          vx: opts.vx * skSpeedMult,
+          vy: opts.vy !== undefined && !opts.gravity ? opts.vy * skSpeedMult : opts.vy,
+          vz: opts.vz * skSpeedMult,
+          radius: opts.radius * skAreaMult,
+          scale: opts.scale * (1 + skUp.areaBonus * 0.58),
+          pierce: opts.pierce + skExtraPierce,
+          homing: opts.homing || skUp.homingBoost,
+          homingTurnRate: skUp.homingBoost
+            ? Math.max(opts.homingTurnRate ?? 3.8, 5.4)
+            : opts.homingTurnRate,
+          lifestealPct: ((opts.lifestealPct ?? 0) + skUp.lifestealBonus) || undefined,
+          ailmentChance: opts.ailment
+            ? Math.min(95, (opts.ailmentChance ?? 25) + skAilmentBonus)
+            : opts.ailmentChance,
+          knockback: ((opts.knockback ?? 0) + skExtraKb) || undefined,
+          splashRadius: opts.splashRadius
+            ? opts.splashRadius * skAreaMult
+            : skUp.areaBonus >= 0.25
+              ? 1.55 * skAreaMult
+              : undefined,
+        });
+      const damageEnemy3D: typeof rawDamageEnemy3D = (en, rawAmount, color, sourceFollowerId) => {
+        rawDamageEnemy3D(en, rawAmount, color, sourceFollowerId);
+        if (skUp.lifestealBonus > 0 && rawAmount > 0 && !f.fainted) {
+          const drain = Math.max(1, Math.round(rawAmount * skUp.lifestealBonus));
+          f.hp = Math.min(f.maxHp, f.hp + drain);
+          if (sim.hp < sim.maxHp) {
+            sim.hp = Math.min(sim.maxHp, sim.hp + Math.max(1, Math.round(drain * 0.55)));
+          }
+        }
+      };
+      const applyEnemyKnockback: typeof rawApplyEnemyKnockback = (en, dirX, dirZ, strength) => {
+        rawApplyEnemyKnockback(en, dirX, dirZ, strength + skExtraKb);
+      };
+
       f.castHex = blendHitFlashHex(meta.color);
       const tac = tacticsRef.current;
       const modeMult =
@@ -1975,8 +2029,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         liveWeatherRef.current.tempC,
       );
       const stabMult = meta.element === SPECIES_CATALOG[f.species].element ? 1.12 : 1.0;
-      const critChance = ((sim.atkBuffTimer ?? 0) > 0 ? 0.25 : 0) + (meta.critBonus ?? 0);
-      const isCrit = critChance > 0 && Math.random() < Math.min(0.75, critChance);
+      const critChance = ((sim.atkBuffTimer ?? 0) > 0 ? 0.25 : 0) + (meta.critBonus ?? 0) + skUp.critBonus;
+      const isCrit = critChance > 0 && Math.random() < Math.min(0.82, critChance);
       const dmg = Math.round(
         sim.baseAtk *
           sim.atkMult *
@@ -1984,7 +2038,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           wMod.atkMult *
           stabMult *
           meta.powerMult *
-          (0.82 + f.level * 0.14) *
+          (0.94 + Math.max(0, f.level - 1) * 0.04) *
+          (1 + skUp.dmgBonus) *
           modeMult *
           (isCrit ? 1.48 : 1.0),
       );
@@ -2000,19 +2055,19 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const missingHp = Math.max(0, Math.round(sim.maxHp - sim.hp));
         const injuredFollowers = sim.followers.filter((fl) => !fl.fainted && fl.hp < fl.maxHp);
         const faintedFollowers = sim.followers.filter((fl) => fl.fainted);
-        const rad = 4.8 + f.level * 0.65;
+        const rad = (4.8 + skLv * 0.45) * skAreaMult;
         const nearbyEnemies = sim.enemies.filter((en) => en.hp > 0 && Math.hypot(en.x - sim.px, en.z - sim.pz) < rad);
         // Never spam bell icon / green +++ / fake +HP text when everyone is full HP and no enemy is in range!
         if (missingHp <= 0 && injuredFollowers.length === 0 && faintedFollowers.length === 0 && nearbyEnemies.length === 0) {
           return;
         }
-        const rawHeal = Math.round(sim.maxHp * Math.min(0.08, 0.036 + f.level * 0.007));
+        const rawHeal = Math.round(sim.maxHp * Math.min(0.14, (0.042 + skLv * 0.006) * skSupportMult));
         const actualHeal = Math.min(missingHp, rawHeal);
         if (actualHeal > 0) {
           sim.hp = Math.min(sim.maxHp, sim.hp + actualHeal);
         }
         let squadHealedTotal = 0;
-        const fHealPct = Math.min(0.16, 0.08 + f.level * 0.015);
+        const fHealPct = Math.min(0.28, (0.09 + skLv * 0.012) * skSupportMult);
         for (const fl of injuredFollowers) {
           const fAmt = Math.min(fl.maxHp - fl.hp, Math.max(4, Math.round(fl.maxHp * fHealPct)));
           if (fAmt > 0) {
@@ -2065,9 +2120,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         if (nearbyEnemies.length === 0 && f.hp >= f.maxHp) return;
         f.casts += 1;
         f.castAnim = 0.28;
-        f.shieldTimer = Math.max(f.shieldTimer ?? 0, 4.2);
-        f.invuln = Math.max(f.invuln, 0.85);
-        const selfHeal = Math.max(8, Math.round(f.maxHp * 0.12));
+        f.shieldTimer = Math.max(f.shieldTimer ?? 0, 4.2 * skSupportMult);
+        f.invuln = Math.max(f.invuln, 0.85 * skSupportMult);
+        const selfHeal = Math.max(8, Math.round(f.maxHp * Math.min(0.28, 0.12 * skSupportMult)));
         f.hp = Math.min(f.maxHp, f.hp + selfHeal);
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.waterWaveDecal, 5.2, 0.48);
         spawnShieldDome3D(f.x, f.y, f.z, 0x4dabf7, 2.1, 0.68);
@@ -2101,8 +2156,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         if (enemyProjsNear.length === 0 && nearbyEnemies.length === 0 && !anyHurt) return;
         f.casts += 1;
         f.castAnim = 0.28;
-        f.shieldTimer = Math.max(f.shieldTimer ?? 0, 3.5);
-        sim.invuln = Math.max(sim.invuln, 0.85);
+        f.shieldTimer = Math.max(f.shieldTimer ?? 0, 3.5 * skSupportMult);
+        sim.invuln = Math.max(sim.invuln, Math.min(2.2, 0.85 * skSupportMult));
         let clearedShots = 0;
         for (let pi = sim.projectiles.length - 1; pi >= 0; pi--) {
           const pr = sim.projectiles[pi];
@@ -2563,7 +2618,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
 
       const applyEnemyAilment3D = (en: Enemy3D, ail: SkillAilmentKind | undefined, chancePct = 100, srcX = f.x, srcZ = f.z) => {
         if (!ail || en.hp <= 0) return;
-        if (chancePct < 100 && Math.random() * 100 > chancePct) return;
+        const effChance = chancePct >= 100 ? 100 : Math.min(98, chancePct + skAilmentBonus);
+        if (effChance < 100 && Math.random() * 100 > effChance) return;
         if (ail === 'paralyze') {
           en.paralyzeTimer = Math.max(en.paralyzeTimer ?? 0, en.isBoss ? 1.8 : 3.4);
           en.shootCd = Math.max(en.shootCd, 0) + (en.isBoss ? 0.5 : 1.2);
@@ -2781,8 +2837,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         if (nearbyEnemies.length === 0) return;
         f.casts += 1;
         f.castAnim = 0.28;
-        sim.calmMindTimer = Math.max(sim.calmMindTimer ?? 0, 5.0);
-        sim.helpingHandTimer = Math.max(sim.helpingHandTimer ?? 0, 4.0);
+        sim.calmMindTimer = Math.max(sim.calmMindTimer ?? 0, 5.0 * skSupportMult);
+        sim.helpingHandTimer = Math.max(sim.helpingHandTimer ?? 0, 4.0 * skSupportMult);
         for (const fl of sim.followers) {
           if (fl.id !== f.id && !fl.fainted) {
             fl.cds = fl.cds.map((cd) => cd * 0.62);
@@ -2842,7 +2898,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const beh = meta.behavior;
 
         if (beh === 'sky_strike') {
-          const strikeCount = Math.min(targets.length, 1 + Math.floor(f.level / 2) + (charged ? 1 : 0));
+          const strikeCount = Math.min(targets.length, 1 + skExtraCount + (charged ? 1 : 0));
           for (let i = 0; i < strikeCount; i++) {
             const t = targets[i];
             const prev = i > 0 ? targets[i - 1] : undefined;
@@ -2897,7 +2953,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           return;
         }
         if (beh === 'nova_ring' || beh === 'orbit_guard') {
-          const rad = (beh === 'orbit_guard' ? 4.8 : 5.6 + f.level * 0.65) * (charged ? 1.22 : 1.0);
+          const rad = (beh === 'orbit_guard' ? 4.8 : 5.6 + skLv * 0.35) * skAreaMult * (charged ? 1.22 : 1.0);
           spawnGroundDecalWave(f.x, f.y, f.z, tv.decal, rad, 0.46);
           spawnShockwaveTorus3D(f.x, f.y, f.z, meta.hex, rad, 0.44);
           if (
@@ -2926,8 +2982,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           if (beh === 'orbit_guard') {
             spawnSlashArc3D(f.x, f.y, f.z, Math.atan2(targets[0].x - f.x, targets[0].z - f.z), meta.hex, 2.45, 0.16, 1, 0.28);
             spawnSlashArc3D(f.x, f.y + 0.18, f.z, Math.atan2(targets[0].x - f.x, targets[0].z - f.z) + Math.PI, meta.hex, 2.2, -0.16, -1, 0.28);
-            for (let k = 0; k < 4; k++) {
-              const a = (k * Math.PI) / 2 + sim.elapsed * 2.5;
+            const orbBlades = 4 + skExtraCount;
+            for (let k = 0; k < orbBlades; k++) {
+              const a = (k * Math.PI * 2) / orbBlades + sim.elapsed * 2.5;
               spawnSkillProjectile3D({
                 x: f.x, y: f.y + 1.0, z: f.z,
                 vx: Math.cos(a) * 14.5, vz: Math.sin(a) * 14.5,
@@ -3003,7 +3060,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         if (beh === 'multi_hit_burst' || beh === 'fan_cone') {
           const t0 = targets[0];
           const baseAng = Math.atan2(t0.z - f.z, t0.x - f.x);
-          const shots = beh === 'multi_hit_burst' ? Math.min(5, Math.max(2, meta.hitCount ?? 3)) : charged ? 5 : 3;
+          const shots =
+            (beh === 'multi_hit_burst' ? Math.min(5, Math.max(2, meta.hitCount ?? 3)) : charged ? 5 : 3) +
+            skExtraCount;
           const spread = beh === 'multi_hit_burst' ? 0.1 : 0.22;
           const perShotDmg = Math.max(4, Math.round(dmg / (shots * 0.52)));
           for (let k = 0; k < shots; k++) {
@@ -3040,7 +3099,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const isUltBeam = isBeam && meta.rawPower >= 110;
         const isBomb = beh === 'splash_bomb';
         const isDrain = beh === 'drain_siphon';
-        const count = Math.min(targets.length, isBeam || isBomb ? 1 + Math.floor(f.level / 4) : 1 + Math.floor(f.level / 2));
+        const count = Math.min(targets.length, 1 + skExtraCount);
         for (let i = 0; i < count; i++) {
           const t = targets[i];
           const dx = t.x - f.x;
@@ -3110,7 +3169,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
 
       if (skillId === 'thunderbolt') {
-        const count = Math.min(targets.length, f.level + (tac.castMode === 'charged' ? 2 : 1));
+        const count = Math.min(targets.length, 2 + skExtraCount + (tac.castMode === 'charged' ? 1 : 0));
         for (let i = 0; i < count; i++) {
           const t = targets[i];
           const prev = i > 0 ? targets[i - 1] : undefined;
@@ -3128,7 +3187,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         sound.play('thunder');
       } else if (skillId === 'water_pulse') {
-        const rad = (5.4 + f.level * 0.85) * (tac.castMode === 'charged' ? 1.25 : 1.0);
+        const rad = (5.6 + skLv * 0.45) * skAreaMult * (tac.castMode === 'charged' ? 1.25 : 1.0);
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.waterWaveDecal, rad, 0.46);
         spawnShockwaveTorus3D(f.x, f.y, f.z, 0x4dabf7, rad, 0.44);
         scheduleCombatBeat(0.095, () => {
@@ -3150,7 +3209,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         sound.play('water');
       } else if (skillId === 'shadow_star') {
-        const rays = 4 + f.level * 2;
+        const rays = 6 + skExtraCount * 2;
         const sc = tac.castMode === 'charged' ? 1.85 : 1.45;
         const baseSpin = sim.elapsed;
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.arcaneRingDecal, 2.8, 0.36);
@@ -3184,7 +3243,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         scheduleCombatBeat(0.095, () => fireRing(1));
         sound.play('psychic');
       } else if (skillId === 'earthquake') {
-        const rad = (6.0 + f.level * 0.9) * (tac.castMode === 'charged' ? 1.25 : 1.0);
+        const rad = (6.2 + skLv * 0.45) * skAreaMult * (tac.castMode === 'charged' ? 1.25 : 1.0);
         const eqX = f.x;
         const eqY = f.y;
         const eqZ = f.z;
@@ -3228,7 +3287,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         sound.play('quake');
       } else if (skillId === 'sacred_fire') {
-        const count = Math.min(targets.length, 1 + Math.floor((f.level + 1) / 2));
+        const count = Math.min(targets.length, 1 + skExtraCount);
         for (let i = 0; i < count; i++) {
           const t = targets[i];
           const runFlame = () => {
@@ -3261,7 +3320,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const t = targets[0];
         const baseAng = Math.atan2(t.z - f.z, t.x - f.x);
         const darkYaw = Math.atan2(t.x - f.x, t.z - f.z);
-        const rays = 3 + Math.floor(f.level / 2);
+        const rays = 3 + skExtraCount;
         const sc = 1.9 * (tac.castMode === 'charged' ? 1.25 : 1.0);
         spawnCastHalo3D(f.x, f.y, f.z, Math.cos(baseAng), Math.sin(baseAng), 0x7950f2, 1.25, 0.28);
         spawnVortex3D(f.x, f.y, f.z, 0x5f3dc4, 2.35, 3.0, 0.44, -1);
@@ -3300,7 +3359,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       } else if (skillId === 'psychic_nova') {
         const t = targets[0];
         const baseAng = Math.atan2(t.z - f.z, t.x - f.x);
-        const rays = 4 + Math.floor(f.level / 2);
+        const rays = 4 + skExtraCount;
         const sc = 1.65 * (tac.castMode === 'charged' ? 1.25 : 1.0);
         spawnCastHalo3D(f.x, f.y, f.z, Math.cos(baseAng), Math.sin(baseAng), 0xf06595, 1.35, 0.3);
         spawnShockwaveTorus3D(f.x, f.y, f.z, 0xf06595, 4.4, 0.38);
@@ -3335,34 +3394,37 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnGlowFlash(f.x, f.y, f.z, meta.hex, 2.2, 0.26);
         sound.play('psychic');
       } else if (skillId === 'moonblast') {
-        const t = targets[0];
-        const dx = t.x - f.x;
-        const dy = t.y - f.y;
-        const dz = t.z - f.z;
-        const d3 = Math.hypot(dx, dy, dz) || 1;
+        const moonCount = Math.min(targets.length, 1 + skExtraCount);
         spawnAuraColumn3D(f.x, f.y, f.z, 0xffdeeb, 1.2, 4.4, 0.42);
-        spawnCastHalo3D(f.x, f.y, f.z, dx, dz, 0xff85c0, 1.35, 0.3);
         spawnVfxLight3D(f.x, f.y, f.z, 0xff85c0, 2.8, 15, 0.34);
-        spawnSkillProjectile3D({
-          x: f.x,
-          y: f.y + 1.15,
-          z: f.z,
-          vx: (dx / d3) * 15.5,
-          vy: (dy / d3) * 15.5,
-          vz: (dz / d3) * 15.5,
-          homing: true,
-          homingTurnRate: 3.6,
-          dmg,
-          radius: 1.05,
-          pierce: 2,
-          life: 1.45,
-          colorHex: meta.hex,
-          scale: 2.15,
-          frames: vfxAtlas.fairyHeart,
-          ownerId: f.id,
-          skillId,
-          splashRadius: 2.2,
-        });
+        for (let mi = 0; mi < moonCount; mi++) {
+          const t = targets[mi];
+          const dx = t.x - f.x;
+          const dy = t.y - f.y;
+          const dz = t.z - f.z;
+          const d3 = Math.hypot(dx, dy, dz) || 1;
+          if (mi === 0) spawnCastHalo3D(f.x, f.y, f.z, dx, dz, 0xff85c0, 1.35, 0.3);
+          spawnSkillProjectile3D({
+            x: f.x,
+            y: f.y + 1.15,
+            z: f.z,
+            vx: (dx / d3) * 15.5,
+            vy: (dy / d3) * 15.5,
+            vz: (dz / d3) * 15.5,
+            homing: true,
+            homingTurnRate: 3.6,
+            dmg,
+            radius: 1.05,
+            pierce: 2,
+            life: 1.45,
+            colorHex: meta.hex,
+            scale: 2.15,
+            frames: vfxAtlas.fairyHeart,
+            ownerId: f.id,
+            skillId,
+            splashRadius: 2.2,
+          });
+        }
         if (sim.hp < sim.maxHp) {
           sim.hp = Math.min(sim.maxHp, sim.hp + Math.max(1, Math.round(sim.maxHp * 0.012)));
         }
@@ -3377,7 +3439,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnPixelParticles(f.x, f.y + 0.8, f.z, vfxAtlas.heartSpark, 6, 3.4, 0.68, 3.6, 5.0);
         sound.play('fairy');
       } else if (skillId === 'blizzard') {
-        const rad = (6.2 + f.level * 0.85) * (tac.castMode === 'charged' ? 1.25 : 1.0);
+        const rad = (6.2 + skLv * 0.45) * skAreaMult * (tac.castMode === 'charged' ? 1.25 : 1.0);
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.iceFrostDecal, rad, 0.54);
         spawnHazardPool3D(f.x, f.y, f.z, vfxAtlas.iceFrostDecal, 0x99e9f2, rad * 0.82, 2.8, vfxAtlas.iceShard);
         spawnVortex3D(f.x, f.y, f.z, 0x99e9f2, rad * 0.72, 3.8, 0.62, 1);
@@ -3403,7 +3465,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         sound.play('ice');
       } else if (skillId === 'dazzling_gleam') {
-        const rad = (6.5 + f.level * 0.75) * (tac.castMode === 'charged' ? 1.25 : 1.0);
+        const rad = (6.5 + skLv * 0.42) * skAreaMult * (tac.castMode === 'charged' ? 1.25 : 1.0);
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.arcaneRingDecal, rad, 0.48);
         spawnShockwaveTorus3D(f.x, f.y, f.z, 0xf06595, rad, 0.46);
         spawnAuraColumn3D(f.x, f.y, f.z, 0xffdeeb, 1.5, 4.4, 0.46);
@@ -3441,7 +3503,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         sound.play('fairy');
       } else if (skillId === 'bug_buzz') {
-        const rad = (5.8 + f.level * 0.8) * (tac.castMode === 'charged' ? 1.25 : 1.0);
+        const rad = (5.8 + skLv * 0.42) * skAreaMult * (tac.castMode === 'charged' ? 1.25 : 1.0);
         spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.healCircleDecal, rad, 0.46);
         spawnShockwaveTorus3D(f.x, f.y, f.z, 0x94d82d, rad, 0.42);
         // 3-beat concentric lime acoustic sonic ripple!
@@ -3466,7 +3528,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         sound.play('thunder');
       } else if (skillId === 'draco_meteor') {
-        const count = Math.min(targets.length, 2 + Math.min(3, Math.floor((f.level + 1) / 2)));
+        const count = Math.min(targets.length, 2 + skExtraCount);
         for (let i = 0; i < count; i++) {
           const t = targets[i];
           const runMeteor = () => {
@@ -3499,7 +3561,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         sound.play('fireball');
       } else if (skillId === 'stone_edge') {
-        const count = Math.min(targets.length, 2 + Math.floor(f.level / 2));
+        const count = Math.min(targets.length, 2 + skExtraCount);
         for (let i = 0; i < count; i++) {
           const t = targets[i];
           const runPillar = () => {
@@ -3530,7 +3592,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         sound.play('quake');
       } else if (skillId === 'volt_tackle') {
-        const count = Math.min(targets.length, 2 + Math.min(4, f.level));
+        const count = Math.min(targets.length, 2 + skExtraCount);
         if (targets[0]) spawnAfterimageTrail3D(f, targets[0].x, targets[0].z, 0xffe066, 3);
         for (let i = 0; i < count; i++) {
           const t = targets[i];
@@ -3564,7 +3626,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const hitDmg = Math.round(dmg * 0.42);
         const ccYaw = Math.atan2(t.x - f.x, t.z - f.z);
         spawnAfterimageTrail3D(f, t.x, t.z, 0xff6b6b, 3);
-        for (let h = 0; h < 3; h++) {
+        const ccHits = 3 + skExtraCount;
+        for (let h = 0; h < ccHits; h++) {
           const runComboBeat = () => {
             if (t.hp <= 0) return;
             const ox = (Math.random() - 0.5) * 0.9;
@@ -3607,7 +3670,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       } else if (skillId === 'flamethrower') {
         const t = targets[0];
         const baseAng = Math.atan2(t.z - f.z, t.x - f.x);
-        const jets = 4 + Math.min(3, Math.floor(f.level / 2));
+        const jets = 4 + skExtraCount;
         for (let i = 0; i < jets; i++) {
           const offset = (i - (jets - 1) / 2) * 0.14;
           const a = baseAng + offset;
@@ -3643,10 +3706,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       } else {
         const count =
           skillId === 'swift_volley' || skillId === 'giga_drain'
-            ? Math.min(targets.length, 2 + Math.floor(f.level / 2))
-            : skillId === 'hyper_beam' || skillId === 'hydro_pump' || skillId === 'flash_cannon'
-              ? Math.min(targets.length, 1 + Math.floor(f.level / 4))
-              : Math.min(targets.length, 1 + Math.floor((f.level + 1) / 2));
+            ? Math.min(targets.length, 2 + skExtraCount)
+            : Math.min(targets.length, 1 + skExtraCount);
         const speed =
           skillId === 'flash_cannon' || skillId === 'brave_bird'
             ? 24.0

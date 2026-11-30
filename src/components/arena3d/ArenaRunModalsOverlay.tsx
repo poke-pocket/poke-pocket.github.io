@@ -23,13 +23,18 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 <div className="surv-draft-grid">
                   {levelChoices.map((opt, idx) => {
                     const kindLabel =
-                      opt.kind === 'upgrade_follower'
-                        ? '精灵升级'
-                        : opt.kind === 'item'
-                          ? '实战道具'
-                          : opt.badge === '新被动'
-                            ? '获取被动'
-                            : '提升被动';
+                      opt.kindTag ??
+                      (opt.kind === 'learn_skill'
+                        ? '领悟新招'
+                        : opt.kind === 'upgrade_skill'
+                          ? '招式强化'
+                          : opt.kind === 'upgrade_follower'
+                            ? '体能特训'
+                            : opt.kind === 'item'
+                              ? '实战道具'
+                              : opt.badge === '新被动'
+                                ? '获取被动'
+                                : '提升被动');
                     return (
                       <button
                         key={opt.id}
@@ -47,7 +52,9 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                         }}
                       >
                         <div className="draft-card-banner" style={{ '--card-col': opt.color } as React.CSSProperties}>
-                          <span className="draft-tl-tag">{kindLabel}</span>
+                          <span className={`draft-tl-tag ${opt.kind === 'learn_skill' ? 'is-new-skill' : ''}`}>
+                            {kindLabel}
+                          </span>
                           <span className="draft-tr-tag">{opt.badge}</span>
                           <div className="draft-hero-art">
                             <TrimmedSpriteImg
@@ -57,6 +64,11 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                               fillRatio={0.84}
                             />
                           </div>
+                          {opt.skillSprite && (
+                            <span className="draft-skill-pip" title={opt.title}>
+                              <PixelItemImg src={opt.skillSprite} size={22} />
+                            </span>
+                          )}
                         </div>
                         <div className="draft-card-body">
                           <strong>{opt.title}</strong>
@@ -380,8 +392,11 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                       {resultSummary.squadReport.map((row, idx) => {
                         const pctBar = Math.max(4, Math.round((row.damageDealt / maxDmg) * 100));
                         const pctShare = Math.round((row.damageDealt / teamDmg) * 100);
-                        const sk0 = SURVIVOR_SKILLS[row.skills[0]];
-                        const sk1 = SURVIVOR_SKILLS[row.skills[1]];
+                        const learnedSkills = Array.from(new Set(row.skills))
+                          .map((sid) => SURVIVOR_SKILLS[sid])
+                          .filter(Boolean)
+                          .slice(0, 4);
+                        const sk0 = learnedSkills[0] ?? SURVIVOR_SKILLS.swift_volley;
                         const isMvp = idx === 0 && row.damageDealt > 0;
                         return (
                           <div key={row.id} className={`res-poke-card ${isMvp ? 'is-mvp' : ''}`}>
@@ -401,16 +416,12 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                                   <em className="res-poke-lv">Lv.{row.level}</em>
                                 </div>
                                 <div className="res-poke-skills">
-                                  <span style={{ borderColor: sk0.color }}>
-                                    <PixelItemImg src={sk0.sprite} size={11} />
-                                    {sk0.name}
-                                  </span>
-                                  {sk1.id !== sk0.id && (
-                                    <span style={{ borderColor: sk1.color }}>
-                                      <PixelItemImg src={sk1.sprite} size={11} />
-                                      {sk1.name}
+                                  {learnedSkills.map((sk) => (
+                                    <span key={sk.id} style={{ borderColor: sk.color }}>
+                                      <PixelItemImg src={sk.sprite} size={11} />
+                                      {sk.name}
                                     </span>
-                                  )}
+                                  ))}
                                 </div>
                               </div>
                             </div>

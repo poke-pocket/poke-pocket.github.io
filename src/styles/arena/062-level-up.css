@@ -91,10 +91,29 @@
   left: 7px;
 }
 
+.draft-tl-tag.is-new-skill {
+  background: #40c057;
+  color: #161420;
+}
+
 .draft-tr-tag {
   right: 7px;
   background: #ffe066;
   color: #161420;
+}
+
+.draft-skill-pip {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(22, 20, 32, 0.88);
+  border: 2px solid #fffdf5;
+  box-shadow: 2px 2px 0 #161420;
 }
 
 .draft-hero-art .trimmed-sprite-box,

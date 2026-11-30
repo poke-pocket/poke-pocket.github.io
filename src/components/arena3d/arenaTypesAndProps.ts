@@ -4,6 +4,7 @@ import type { AppLang } from '../../data/i18n';
 import type { MetaProgressState } from '../../data/metaProgression';
 import type { Pmd8DirSheet3D } from '../../data/pmdSprites3D';
 import type { LiveRunTacticsBridge, PokemonCombatRole, SafeZone3D, SurvivorSkillId } from '../../data/survivorsTactics';
+import type { DynamicLevelChoice, SkillUpgradeState } from '../../data/runSkillUpgrades3D';
 import type { AnimatedSpriteSheet3D, BiomeId } from '../../data/worldTextures3D';
 import type { AccessoryId, FoodId, GachaBoxId, GamePrefs, GameSave, LcdMode, PetRecord, PetSkinId, RoomThemeId, SpeciesId, TrainerProfile } from '../../types/pet';
 import type { GachaOutcome, GachaTenOutcome, SurvivorsResultPayload } from '../../utils/petEngine';
@@ -110,6 +111,7 @@ export interface ActiveFollower {
   shieldTimer?: number;
   tauntRing?: THREE.Mesh;
   skills: SurvivorSkillId[];
+  skillUpgrades: Partial<Record<SurvivorSkillId, SkillUpgradeState>>;
   x: number;
   y: number;
   z: number;
@@ -331,7 +333,7 @@ export interface FollowerReportRow {
   name: string;
   level: number;
   sprite: string;
-  skills: [SurvivorSkillId, SurvivorSkillId];
+  skills: SurvivorSkillId[];
   damageDealt: number;
   kills: number;
   casts: number;
@@ -356,18 +358,7 @@ export interface FloatingTag2D {
   hpPct?: number;
 }
 
-export interface LevelChoice {
-  kind: 'upgrade_follower' | 'passive' | 'item';
-  id: string;
-  title: string;
-  desc: string;
-  sprite: string;
-  badge: string;
-  color: string;
-  followerId?: string;
-  passiveId?: 'speed' | 'vitality' | 'atk' | 'haste' | 'greed';
-  itemId?: 'super_potion' | 'rare_candy_boost' | 'salvo_charge' | 'coin_pouch';
-}
+export type LevelChoice = DynamicLevelChoice;
 
 export type ArenaScreenPhase = 'hub' | 'map_select' | 'world_map' | 'playing';
 

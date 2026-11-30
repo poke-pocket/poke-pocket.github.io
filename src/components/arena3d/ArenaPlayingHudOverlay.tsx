@@ -898,8 +898,13 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                   <div className="party-skill-icons">
                                     {uniqueSkills.map((sid) => {
                                       const sk = SURVIVOR_SKILLS[sid];
+                                      const upInfo = f.skillUpgrades?.[sid];
                                       return (
-                                        <span key={sid} className="party-sk-dot" title={sk.name}>
+                                        <span
+                                          key={sid}
+                                          className="party-sk-dot"
+                                          title={upInfo ? `${sk.name} · ${upInfo.summary}` : `${sk.name} · Lv.1`}
+                                        >
                                           <PixelItemImg src={sk.sprite} size={12} />
                                         </span>
                                       );

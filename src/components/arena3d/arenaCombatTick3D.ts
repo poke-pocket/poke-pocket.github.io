@@ -1,7 +1,8 @@
 import { MONSTER_QUALITY_META, type ActiveFollower, type ArenaSharedCtx, type Enemy3D } from './arenaTypesAndProps';
 import * as THREE from 'three';
 import { SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getPokemonCryId, getPokemonWorldScale3D } from '../../data/catalog';
-import { ENEMY_TRAINER_ROSTER, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, getTerrainHeight3D, getUnlockedSkillSlotCount, getWalkableSurfaceHeight3D, type SurvivorSkillId } from '../../data/survivorsTactics';
+import { ENEMY_TRAINER_ROSTER, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, getTerrainHeight3D, getWalkableSurfaceHeight3D, type SurvivorSkillId } from '../../data/survivorsTactics';
+import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
 import { getNpcWalkSpriteFrames, getSeamlessBiomeAt3D, sampleAnimatedFrame, sampleHumanWalkFrame } from '../../data/worldTextures3D';
 import { pickPmdDirIndex, samplePmd8DirFrame } from '../../data/pmdSprites3D';
 import { type PetSkinId, type SpeciesId } from '../../types/pet';
@@ -1077,7 +1078,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
 
             const hasLeaf = f.skills.includes('razor_leaf');
             if (hasLeaf) {
-              const bladeCount = 2 + Math.min(4, Math.floor((f.level + 1) / 2));
+              const leafUp = getSkillUpgradeState(f.skillUpgrades, 'razor_leaf');
+              const bladeCount = Math.min(8, 2 + leafUp.extraCount + Math.floor((leafUp.level - 1) / 3));
               if (!f.leafMeshes) f.leafMeshes = [];
               while (f.leafMeshes.length < bladeCount) {
                 const blade = new THREE.Sprite(
@@ -1091,14 +1093,17 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 scene.add(blade);
                 f.leafMeshes.push(blade);
               }
-              f.orbitAngle += dt * (3.6 + f.level * 0.35);
-              const orbitR = 3.0 + Math.min(1.5, f.level * 0.25);
+              const leafAreaMult = 1 + leafUp.areaBonus * 0.55;
+              const bladeScale = 1.25 * (1 + leafUp.areaBonus * 0.45);
+              f.orbitAngle += dt * (3.6 / Math.max(0.45, leafUp.cdMult));
+              const orbitR = (3.0 + Math.min(1.0, (leafUp.level - 1) * 0.14)) * leafAreaMult;
               const leafFrame = vfxAtlas.razorLeaf[Math.floor(sim.elapsed * 10) % vfxAtlas.razorLeaf.length];
               for (let b = 0; b < f.leafMeshes.length; b++) {
                 const a = f.orbitAngle + (b * Math.PI * 2) / f.leafMeshes.length;
                 const bx = f.x + Math.cos(a) * orbitR;
                 const bz = f.z + Math.sin(a) * orbitR;
                 const blade = f.leafMeshes[b];
+                blade.scale.set(bladeScale, bladeScale, 1);
                 blade.position.set(bx, getTerrainHeight3D(bx, bz) + 0.95, bz);
                 (blade.material as THREE.SpriteMaterial).map = leafFrame;
                 (blade.material as THREE.SpriteMaterial).rotation = -a;
@@ -1106,15 +1111,23 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   spawnPixelParticles(bx, blade.position.y - 0.15, bz, vfxAtlas.leafPetal, 1, 0.9, 0.42, 0.8, 2.4);
                 }
                 for (const en of sim.enemies) {
-                  if (en.hp > 0 && en.hitFlash <= 0 && Math.hypot(en.x - bx, en.z - bz) < en.radius + 0.78) {
-                    damageEnemy3D(
-                      en,
-                      Math.round(sim.baseAtk * sim.atkMult * (0.52 + f.level * 0.12)),
-                      '#69db7c',
-                      f.id,
+                  if (en.hp > 0 && en.hitFlash <= 0 && Math.hypot(en.x - bx, en.z - bz) < en.radius + 0.78 * leafAreaMult) {
+                    const isLeafCrit = leafUp.critBonus > 0 && Math.random() < Math.min(0.75, leafUp.critBonus);
+                    const leafDmg = Math.round(
+                      sim.baseAtk *
+                        sim.atkMult *
+                        (0.64 + Math.max(0, f.level - 1) * 0.03) *
+                        (1 + leafUp.dmgBonus) *
+                        (isLeafCrit ? 1.48 : 1.0),
                     );
+                    damageEnemy3D(en, leafDmg, isLeafCrit ? '#ffe066' : '#69db7c', f.id);
+                    if (leafUp.lifestealBonus > 0 && !f.fainted) {
+                      const drain = Math.max(1, Math.round(leafDmg * leafUp.lifestealBonus));
+                      f.hp = Math.min(f.maxHp, f.hp + drain);
+                      sim.hp = Math.min(sim.maxHp, sim.hp + Math.max(1, Math.round(drain * 0.5)));
+                    }
                     if (!prefsRef.current.hidePlayerAttacks) {
-                      spawnSlashArc3D?.(en.x, en.y, en.z, -a, 0x51cf66, 1.65, 0.18, 1, 0.2);
+                      spawnSlashArc3D?.(en.x, en.y, en.z, -a, 0x51cf66, 1.65 * leafAreaMult, 0.18, 1, 0.2);
                       spawnSpriteBurst(en.x, en.y + 1.0, en.z, vfxAtlas.slashSpark, 1.55, 0.22);
                       spawnPixelParticles(en.x, en.y + 0.8, en.z, vfxAtlas.leafPetal, 3, 4.2, 0.62, 3.0, 8.5);
                     }
@@ -1123,7 +1136,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               }
             }
 
-            const activeSlotCount = Math.min(f.skills.length, getUnlockedSkillSlotCount(f.level));
+            const activeSlotCount = f.skills.length;
             if (inTownPeaceZone && !hasStreetDuel) {
               // Complete ceasefire inside peaceful towns unless in a friendly street duel!
             } else if (tac.castMode === 'salvo') {
@@ -1161,11 +1174,17 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     liveWeatherRef.current.intensity,
                     liveWeatherRef.current.tempC,
                   ).cdMult;
+                  const skUp = getSkillUpgradeState(f.skillUpgrades, sid);
                   f.cds[sIdx] = zeroCdCheat
                     ? 0.16
                     : Math.max(
-                        0.42,
-                        SURVIVOR_SKILLS[sid].baseCd * cdFactor * wModCd * slotPace * Math.max(0.6, 1 - f.level * 0.05),
+                        0.34,
+                        SURVIVOR_SKILLS[sid].baseCd *
+                          cdFactor *
+                          wModCd *
+                          slotPace *
+                          skUp.cdMult *
+                          Math.max(0.86, 1 - Math.max(0, f.level - 1) * 0.015),
                       );
                   fireSkill(f, sid, false);
                 }
