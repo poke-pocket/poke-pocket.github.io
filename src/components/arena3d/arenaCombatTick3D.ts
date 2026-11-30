@@ -2611,10 +2611,12 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               if (prefsRef.current.bossAlerts) {
                 showBanner('！守护者进入狂暴二阶段！全属性必杀连段开启！', 3200);
               }
-              // Call 2 wild reinforcements once
+              // Call 2 non-legendary wild reinforcements once
+              const minionPool = regionMeta.wildPool.filter((sid: SpeciesId) => SPECIES_CATALOG[sid]?.rarity !== 'SSR');
+              const safeMinionPool = minionPool.length > 0 ? minionPool : regionMeta.wildPool;
               for (let ri = 0; ri < 2; ri++) {
                 const ra = ri * Math.PI + Math.random();
-                const sp = regionMeta.wildPool[Math.floor(Math.random() * regionMeta.wildPool.length)];
+                const sp = safeMinionPool[Math.floor(Math.random() * safeMinionPool.length)];
                 spawnEnemy3D(
                   en.x + Math.cos(ra) * 3.5,
                   en.z + Math.sin(ra) * 3.5,

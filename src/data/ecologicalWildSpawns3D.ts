@@ -310,6 +310,30 @@ function isCatalogSpecies(id: string): id is SpeciesId {
   return Boolean(SPECIES_CATALOG[id as SpeciesId]);
 }
 
+const PSEUDO_AND_APEX_SPECIES = new Set<string>([
+  'dratini', 'larvitar', 'bagon', 'beldum', 'gible', 'deino', 'goomy', 'jangmoo', 'dreepy', 'frigibax',
+  'aerodactyl', 'lapras', 'munchlax', 'snorlax', 'onix', 'scyther', 'pinsir', 'tauros', 'kangaskhan',
+  'magmar', 'electabuzz', 'heracross', 'skarmory', 'absol', 'riolu', 'axew', 'tyrunt', 'duraludon', 'dondozo',
+]);
+
+/**
+ * Classifies the minimum ecology progression stage (1..4) required before a species can appear in the wild:
+ * - Stage 4 (`10:30+`): ALL `SSR` Legendaries & Mythicals (Arceus, Mewtwo, Rayquaza, Legendary Birds, etc.)
+ * - Stage 3 (`6:00+`): Paradox Pokémon (`悖谬宝可梦`), Ultra Beasts, and Pseudo-Legendaries / heavy apex species
+ * - Stage 2 (`2:30+`): `SR` rare / evolved / starter-tier species
+ * - Stage 1 (`0:00+`): Authentic common `'R'` wild Pokémon!
+ */
+export function classifySpeciesMinEcologyTier3D(species: SpeciesId): WildEcologyStageId {
+  const meta = SPECIES_CATALOG[species];
+  if (!meta) return 1;
+  if (meta.rarity === 'SSR') return 4;
+  const trait = meta.trait ?? '';
+  if (trait.includes('悖谬') || trait.includes('究极')) return 3;
+  if (PSEUDO_AND_APEX_SPECIES.has(String(species))) return 3;
+  if (meta.rarity === 'SR') return 2;
+  return 1;
+}
+
 function computeEnvironmentalWeight(
   species: SpeciesId,
   weather: WeatherKind,
@@ -395,27 +419,28 @@ export function buildEcologicalSpawnPool3D(params: {
 
   const weightBySpecies = new Map<SpeciesId, { weight: number; tier: WildEcologyStageId }>();
   const addList = (list: string[], tier: WildEcologyStageId, baseWeight: number) => {
-    if (tier > stage) return;
-    // Stage progression curve: earlier tiers stay natural but higher unlocked tiers take a stronger spotlight!
-    const tierMul =
-      tier === stage
-        ? 1.45
-        : tier === stage - 1
-          ? 1.05
-          : tier === 4
-            ? 0.42
-            : 0.72;
-    const rarityCap = tier === 4 ? 0.28 : tier === 3 ? 0.72 : 1.0;
     for (const rawId of list) {
       if (!isCatalogSpecies(rawId)) continue;
+      // Enforce strict minimum ecology stage by rarity / Paradox / Pseudo-Legendary / SSR classification!
+      const effectiveTier = Math.max(tier, classifySpeciesMinEcologyTier3D(rawId)) as WildEcologyStageId;
+      if (effectiveTier > stage) continue;
+      const tierMul =
+        effectiveTier === stage
+          ? 1.45
+          : effectiveTier === stage - 1
+            ? 1.05
+            : effectiveTier === 4
+              ? 0.35
+              : 0.72;
+      const rarityCap = effectiveTier === 4 ? 0.16 : effectiveTier === 3 ? 0.68 : 1.0;
       const envMul = computeEnvironmentalWeight(rawId, weather, dayPhase, inWater);
       const contrib = baseWeight * tierMul * rarityCap * envMul;
       const prev = weightBySpecies.get(rawId);
       if (prev) {
         prev.weight += contrib;
-        prev.tier = Math.min(prev.tier, tier) as WildEcologyStageId;
+        prev.tier = Math.min(prev.tier, effectiveTier) as WildEcologyStageId;
       } else {
-        weightBySpecies.set(rawId, { weight: contrib, tier });
+        weightBySpecies.set(rawId, { weight: contrib, tier: effectiveTier });
       }
     }
   };
@@ -424,31 +449,38 @@ export function buildEcologicalSpawnPool3D(params: {
   addList(habitat.tier1, 1, 10.0);
   addList(habitat.tier2, 2, 9.5);
   addList(habitat.tier3, 3, 8.5);
-  addList(habitat.tier4, 4, 4.0);
+  addList(habitat.tier4, 4, 3.2);
 
   // 2. Active weather surge species (rain, storm, snow, hail, wind, sun)
   const weatherBase = weather === 'clear' ? 3.5 : 7.8;
   addList(wFeat.tier1, 1, weatherBase);
   addList(wFeat.tier2, 2, weatherBase * 0.95);
   addList(wFeat.tier3, 3, weatherBase * 0.85);
-  addList(wFeat.tier4, 4, weatherBase * 0.45);
+  addList(wFeat.tier4, 4, weatherBase * 0.32);
 
   // 3. Day-night phase ecology (nocturnal ghosts/psychics at night, birds/fairies at dawn, etc.)
   const solarBase = dayPhase === 'night' ? 8.2 : dayPhase === 'dusk' || dayPhase === 'dawn' ? 5.6 : 3.2;
   addList(sFeat.tier1, 1, solarBase);
   addList(sFeat.tier2, 2, solarBase * 0.95);
   addList(sFeat.tier3, 3, solarBase * 0.8);
-  addList(sFeat.tier4, 4, solarBase * 0.4);
+  addList(sFeat.tier4, 4, solarBase * 0.28);
 
-  // 4. Gently sample up to 12 regional National Dex species from fallbackWildPool so all 1,025 Pokémon stay discoverable!
+  // 4. Gently mix in stage-appropriate regional National Dex species (STRICTLY excluding SSR legendaries & locked higher tiers!)
   if (fallbackWildPool && fallbackWildPool.length > 0 && !inWater) {
-    const step = Math.max(1, Math.floor(fallbackWildPool.length / 12));
-    for (let idx = 0; idx < fallbackWildPool.length; idx += step) {
-      const sp = fallbackWildPool[idx];
-      if (!isCatalogSpecies(sp)) continue;
+    const eligibleFallback = fallbackWildPool.filter((sp) => {
+      if (!isCatalogSpecies(sp)) return false;
+      const spTier = classifySpeciesMinEcologyTier3D(sp);
+      // Never leak SSR legendaries/mythicals into generic regional fallback pools!
+      return spTier < 4 && spTier <= stage;
+    });
+    const maxSample = 10;
+    const step = Math.max(1, Math.floor(eligibleFallback.length / maxSample));
+    for (let idx = 0; idx < eligibleFallback.length; idx += step) {
+      const sp = eligibleFallback[idx];
       if (!weightBySpecies.has(sp)) {
+        const spTier = classifySpeciesMinEcologyTier3D(sp);
         const envMul = computeEnvironmentalWeight(sp, weather, dayPhase, inWater);
-        weightBySpecies.set(sp, { weight: 1.6 * envMul, tier: 1 });
+        weightBySpecies.set(sp, { weight: 1.45 * envMul, tier: spTier });
       }
     }
   }

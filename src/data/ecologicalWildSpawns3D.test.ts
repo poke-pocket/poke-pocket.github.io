@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { SPECIES_CATALOG } from './catalog';
 import {
   buildEcologicalSpawnPool3D,
+  classifySpeciesMinEcologyTier3D,
   planEcologicalSpawnBatch3D,
   resolveWildEcologyStage3D,
 } from './ecologicalWildSpawns3D';
+import type { SpeciesId } from '../types/pet';
 import {
   GAME_DAY_CYCLE_REAL_SECONDS,
   computeAcceleratedDayMinutes,
@@ -144,5 +146,49 @@ describe('12-minute day cycle, dynamic rogue weather & multi-dimensional wild sp
     expect(new Set(plan.spawns.map((s) => s.species)).size).toBe(1);
     expect(plan.spawns[0].isPackLeader).toBe(true);
     expect(plan.spawns.every((s) => Boolean(SPECIES_CATALOG[s.species]))).toBe(true);
+  });
+
+  it('strictly blocks SSR legendaries/mythicals (e.g. Arceus) and Paradox Pokemon from early stages', () => {
+    const allSpecies = Object.keys(SPECIES_CATALOG) as SpeciesId[];
+    if (SPECIES_CATALOG['arceus' as SpeciesId]) {
+      expect(classifySpeciesMinEcologyTier3D('arceus' as SpeciesId)).toBe(4);
+    }
+    if (SPECIES_CATALOG['screamtail' as SpeciesId]) {
+      expect(classifySpeciesMinEcologyTier3D('screamtail' as SpeciesId)).toBe(3);
+    }
+
+    // Even when fallbackWildPool contains ALL 1,025 National Dex species:
+    // Stage 1 must ONLY spawn Tier 1 common 'R' wild Pokémon (ZERO SSR, ZERO SR, ZERO Paradox!)
+    const s1Pool = buildEcologicalSpawnPool3D({
+      physicalBiome: 'temperate_forest',
+      weather: 'clear',
+      dayPhase: 'day',
+      stage: 1,
+      inWater: false,
+      fallbackWildPool: allSpecies,
+    });
+    expect(s1Pool.length).toBeGreaterThan(5);
+    for (const entry of s1Pool) {
+      const m = SPECIES_CATALOG[entry.species];
+      expect(m.rarity).toBe('R');
+      expect(m.trait?.includes('悖谬')).toBeFalsy();
+      expect(classifySpeciesMinEcologyTier3D(entry.species)).toBe(1);
+    }
+
+    // Stage 2 & Stage 3 must STILL contain ZERO SSR legendaries/mythicals!
+    for (const st of [2, 3] as const) {
+      const pool = buildEcologicalSpawnPool3D({
+        physicalBiome: 'temperate_grassland',
+        weather: 'storm',
+        dayPhase: 'night',
+        stage: st,
+        inWater: false,
+        fallbackWildPool: allSpecies,
+      });
+      for (const entry of pool) {
+        expect(SPECIES_CATALOG[entry.species].rarity).not.toBe('SSR');
+        expect(classifySpeciesMinEcologyTier3D(entry.species)).toBeLessThanOrEqual(st);
+      }
+    }
   });
 });
