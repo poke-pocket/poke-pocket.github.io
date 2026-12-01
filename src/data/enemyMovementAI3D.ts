@@ -1,6 +1,7 @@
 import { SPECIES_CATALOG } from './catalog';
 import { resolveEnemyCombatProfile3D } from './enemyCombatProfiles3D';
-import type { SpeciesId } from '../types/pet';
+import { resolveNatureBehavior3D } from './pokemonNatureAI3D';
+import type { NatureId, SpeciesId } from '../types/pet';
 
 /**
  * 8 Species-Authentic Real-Time 3D Combat Movement Behaviors
@@ -617,6 +618,7 @@ const PROUD_AGGRESSIVE_SPECIES_SET = new Set<string>([
 export function rollSafeZoneReaction3D(opts: {
   species: SpeciesId;
   temperament?: 'docile' | 'territorial' | 'aggressive';
+  nature?: NatureId;
   zoneKind: 'safe_camp' | 'town' | 'sanctuary' | 'trainer_duel';
   zoneCenterX: number;
   zoneCenterZ: number;
@@ -634,6 +636,14 @@ export function rollSafeZoneReaction3D(opts: {
     taunt_pace: 11,
     skittish_bolt: 7,
   };
+
+  // Blend authentic Pokémon Nature bias directly into safe-zone reaction weights!
+  if (opts.nature) {
+    const bias = resolveNatureBehavior3D(opts.nature).safeZoneWeightBias;
+    for (const [k, delta] of Object.entries(bias) as [SafeZoneReactionKind3D, number][]) {
+      weights[k] = Math.max(2, weights[k] + delta);
+    }
+  }
 
   // Personality & species nuances while keeping strong genuine variety!
   if (TIMID_SPECIES_SET.has(opts.species)) {

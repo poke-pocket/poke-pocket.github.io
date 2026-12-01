@@ -162,6 +162,10 @@ export interface ActiveFollower {
   abilityCd?: number;
   /** Individual cooldown for per-Pokémon dock quick-command / weather icon button */
   manualCmdCd?: number;
+  /** Authentic Pokémon Nature driving real-time 3D movement, spacing, quirks & combat flair */
+  nature?: import('../../types/pet').NatureId;
+  natureQuirkCd?: number;
+  natureQuirkAnim?: number;
   flyAlt?: number;
   sprite?: THREE.Mesh;
   shadow?: THREE.Mesh;
@@ -288,6 +292,8 @@ export interface Enemy3D {
   shinyTimer?: number;
   knockedOut?: boolean;
   koTimer?: number;
+  /** Authentic Pokémon Nature rolled per wild spawn to diversify aggro, speed, hop & safe-zone reaction */
+  nature?: import('../../types/pet').NatureId;
   /** Organic per-Pokémon randomized boundary reaction when player enters a safe zone / town / sanctuary */
   safeZoneReaction?: import('../../data/enemyMovementAI3D').SafeZoneReactionState3D;
   beingCaptured?: boolean;

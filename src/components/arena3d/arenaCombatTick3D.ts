@@ -38,6 +38,7 @@ import {
   stepEnemyCombatMovement3D,
   stepSafeZoneReaction3D,
 } from '../../data/enemyMovementAI3D';
+import { resolveNatureBehavior3D } from '../../data/pokemonNatureAI3D';
 import { getActiveRogueWorldMap3D, sampleRogueGeography3D } from '../../world3d/rogueWorldGen3D';
 import { getNpcWalkSpriteFrames, getSeamlessBiomeAt3D, sampleAnimatedFrame, sampleHumanWalkFrame } from '../../data/worldTextures3D';
 import { pickPmdDirIndex, samplePmd8DirFrame } from '../../data/pmdSprites3D';
@@ -1368,13 +1369,16 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 }
               }
             } else {
-              // Natural calm escort formation + purposeful combat positioning (Giant partners give the Trainer breathing room!)
+              // Nature-driven escort formation & combat positioning (Adamant leads ahead, Timid tucks behind, Gentle clings close, Naive scouts loot, Relaxed naps!)
+              const natProf = resolveNatureBehavior3D(f.nature);
               const slotAng = sim.facingAngle + Math.PI + ((i - (fCount - 1) / 2) * 0.65);
               const escortScale = getPokemonWorldScale3D(f.species, f.stage, 1.0);
-              const escortR = 2.6 + (i % 2) * 1.15 + Math.max(0, (escortScale - 3.2) * 0.34);
-              let goalX = sim.px + Math.sin(slotAng) * escortR + f.wanderX * 0.35;
-              let goalZ = sim.pz + Math.cos(slotAng) * escortR + f.wanderZ * 0.35;
-              let maxSpd = 7.4 * sim.speedMult;
+              const escortR = (2.6 + (i % 2) * 1.15 + Math.max(0, (escortScale - 3.2) * 0.34)) * natProf.followDistMul;
+              const leadFwdX = Math.sin(sim.facingAngle) * natProf.forwardLeadBias;
+              const leadFwdZ = Math.cos(sim.facingAngle) * natProf.forwardLeadBias;
+              let goalX = sim.px + Math.sin(slotAng) * escortR + leadFwdX + f.wanderX * 0.35;
+              let goalZ = sim.pz + Math.cos(slotAng) * escortR + leadFwdZ + f.wanderZ * 0.35;
+              let maxSpd = 7.4 * sim.speedMult * natProf.speedMul;
 
               if ((f.evadeTimer ?? 0) > 0) {
                 // Tactical Whistle Recall: sprint swiftly back to Trainer's side (physical dash, ZERO teleport!)
@@ -1389,7 +1393,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 const backAng = Math.atan2(f.z - sim.pz, f.x - sim.px);
                 goalX = sim.px + Math.cos(backAng) * 3.4;
                 goalZ = sim.pz + Math.sin(backAng) * 3.4;
-                maxSpd = 10.8 * sim.speedMult;
+                maxSpd = 10.8 * sim.speedMult * Math.max(0.92, natProf.speedMul);
               } else if (isTankRole && !inTownPeaceZone && engageTarget) {
                 // Pure Tank Frontline Interpose: physically step BETWEEN the Trainer and the incoming enemy wave to block shots & hold aggro!
                 const nearby = sim.enemies
@@ -1414,22 +1418,28 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 goalZ = sim.pz + Math.sin(guardAng) * guardDist;
                 f.faceX = Math.cos(baseThreatAng);
                 f.faceZ = Math.sin(baseThreatAng);
-                maxSpd = 9.2 * sim.speedMult;
+                maxSpd = 9.2 * sim.speedMult * natProf.speedMul;
               } else if (engageTarget) {
-                const idealDist = isMeleeCharger ? 2.2 : tac.formation === 'hunt' ? 5.0 : 6.4;
+                const baseIdeal = isMeleeCharger ? 2.2 : tac.formation === 'hunt' ? 5.0 : 6.4;
+                const idealDist = Math.max(1.8, baseIdeal * natProf.idealCombatDistMul);
                 const toEnX = engageTarget.x - f.x;
                 const toEnZ = engageTarget.z - f.z;
                 const dEn = Math.hypot(toEnX, toEnZ) || 1;
-                if (dEn > idealDist + 1.4) {
+                if (natProf.skittishBackpedalDist > 0 && dEn < natProf.skittishBackpedalDist && !isMeleeCharger) {
+                  // Timid / Gentle natures instinctively scurry back behind the Trainer when an enemy rushes close!
+                  goalX = f.x - (toEnX / dEn) * 3.0;
+                  goalZ = f.z - (toEnZ / dEn) * 3.0;
+                  maxSpd = 8.4 * sim.speedMult * natProf.speedMul;
+                } else if (dEn > idealDist + 1.4) {
                   // Purposefully advance toward enemy
                   goalX = engageTarget.x - (toEnX / dEn) * idealDist;
                   goalZ = engageTarget.z - (toEnZ / dEn) * idealDist;
-                  maxSpd = 8.6 * sim.speedMult;
+                  maxSpd = 8.6 * sim.speedMult * natProf.speedMul;
                 } else if (dEn < idealDist - 1.5 && !isMeleeCharger) {
                   // Ranged caster steps back smoothly out of melee reach
                   goalX = f.x - (toEnX / dEn) * 2.2;
                   goalZ = f.z - (toEnZ / dEn) * 2.2;
-                  maxSpd = 5.8 * sim.speedMult;
+                  maxSpd = 5.8 * sim.speedMult * natProf.speedMul;
                 } else {
                   // Hold steady tactical firing stance facing the enemy (no jittery side-to-side pacing!)
                   goalX = f.x;
@@ -1446,19 +1456,66 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   goalZ = sim.pz + (gDz / gDist) * (leashMax - 0.6);
                 }
               } else {
-                // Out of combat: calmly follow Hero when moving, rest quietly when Hero stops (occasional relaxed 5-8s shift)
+                // Out of combat: Nature-authentic curiosity, wandering, resting & periodic charming personality quirks!
                 f.wanderTimer -= dt;
                 if (f.wanderTimer <= 0) {
-                  f.wanderTimer = 4.8 + Math.random() * 3.6;
+                  f.wanderTimer = natProf.wanderIntervalSec * (0.75 + Math.random() * 0.5);
                   const a = Math.random() * Math.PI * 2;
-                  f.wanderX = Math.cos(a) * 1.6;
-                  f.wanderZ = Math.sin(a) * 1.6;
+                  f.wanderX = Math.cos(a) * natProf.wanderRadius;
+                  f.wanderZ = Math.sin(a) * natProf.wanderRadius;
                 }
-                if (mLen < 0.08 && Math.hypot(goalX - f.x, goalZ - f.z) < 2.2) {
-                  goalX = f.x;
-                  goalZ = f.z;
+                // Naive / Naughty / Jolly followers excitedly detour to sniff & scoop nearby dropped loot!
+                let curiousLoot: { x: number; z: number } | null = null;
+                if (natProf.lootCuriosityRadius > 0 && sim.loots.length > 0) {
+                  let bestLD = natProf.lootCuriosityRadius;
+                  for (const lt of sim.loots) {
+                    const ld = Math.hypot(lt.x - f.x, lt.z - f.z);
+                    if (ld < bestLD && Math.hypot(lt.x - sim.px, lt.z - sim.pz) < leashMax * 0.85) {
+                      bestLD = ld;
+                      curiousLoot = lt;
+                    }
+                  }
                 }
-                maxSpd = 6.2 * sim.speedMult;
+                if (curiousLoot) {
+                  goalX = curiousLoot.x;
+                  goalZ = curiousLoot.z;
+                  maxSpd = 7.6 * sim.speedMult * natProf.speedMul;
+                } else {
+                  const restZoneR = natProf.id === 'relaxed' || natProf.id === 'serious' ? 3.2 : 2.1;
+                  if (mLen < 0.08 && Math.hypot(goalX - f.x, goalZ - f.z) < restZoneR) {
+                    goalX = f.x;
+                    goalZ = f.z;
+                  }
+                  maxSpd = 6.2 * sim.speedMult * natProf.speedMul;
+                }
+                // Periodic expressive Nature idle quirks (every 15-26s when calmly exploring!)
+                f.natureQuirkCd = (f.natureQuirkCd ?? 9 + i * 4.5) - dt;
+                if (f.natureQuirkCd <= 0 && mLen < 0.35) {
+                  f.natureQuirkCd = 16 + Math.random() * 11;
+                  f.natureQuirkAnim = 0.9;
+                  if (natProf.idleVfx === 'heart') {
+                    spawnPixelParticles(f.x, f.y + 1.0, f.z, vfxAtlas.heartSpark, 3, 2.0, 0.54, 2.8, 3.6);
+                  } else if (natProf.idleVfx === 'star') {
+                    spawnPixelParticles(f.x, f.y + 0.9, f.z, vfxAtlas.starGlint, 3, 2.4, 0.5, 3.0, 4.2);
+                  } else if (natProf.idleVfx === 'spark') {
+                    spawnPixelParticles(f.x, f.y + 0.85, f.z, vfxAtlas.electricSpark, 3, 2.2, 0.48, 2.6, 5.0);
+                  }
+                  if (prefsRef.current.showDamageNumbers && natProf.idleLines.length > 0 && Math.random() < 0.72) {
+                    const line = natProf.idleLines[Math.floor(Math.random() * natProf.idleLines.length)];
+                    sim.dmgPops.push({
+                      id: sim.nextId++,
+                      wx: f.x,
+                      wy: f.y + 2.05,
+                      wz: f.z,
+                      text: `${natProf.idleVfx === 'sleep' ? '💤 ' : ''}${line}`,
+                      color: natProf.calloutColor,
+                      life: 1.15,
+                    });
+                  }
+                }
+              }
+              if ((f.natureQuirkAnim ?? 0) > 0) {
+                f.natureQuirkAnim = Math.max(0, (f.natureQuirkAnim ?? 0) - dt);
               }
 
               // Gentle separation between companion Pokémon
@@ -1551,11 +1608,22 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             } else {
               f.flyAlt = 0;
             }
+            const fNatStep = resolveNatureBehavior3D(f.nature);
+            const quirkHop =
+              (f.natureQuirkAnim ?? 0) > 0 &&
+              (fNatStep.idleQuirk === 'happy_hop' ||
+                fNatStep.idleQuirk === 'prank_spin' ||
+                fNatStep.idleQuirk === 'sniff_wander' ||
+                fNatStep.idleQuirk === 'flex_stomp')
+                ? Math.abs(Math.sin((f.natureQuirkAnim ?? 0) * Math.PI * 2.2)) * 0.42
+                : 0;
             const stepBob = isFlightForm
               ? (f.flyAlt ?? 1.2) + Math.sin(f.animTime * 5.0) * 0.22
-              : isFollowerWalking
-                ? Math.abs(Math.sin(f.animTime * 9)) * 0.14
-                : 0;
+              : quirkHop > 0.01
+                ? quirkHop
+                : isFollowerWalking
+                  ? Math.abs(Math.sin(f.animTime * 9)) * 0.14 * fNatStep.hopMul
+                  : 0;
             if (f.sprite) {
               // Authentic 8-Direction PMD Overworld / Flight Sprite (Hold neutral standing frame 0 when idle — NEVER walk in place!)
               const fxDir = f.faceX ?? Math.sin(sim.facingAngle);
@@ -2685,6 +2753,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   foe.safeZoneReaction = rollSafeZoneReaction3D({
                     species: foe.species,
                     temperament: foe.temperament,
+                    nature: foe.nature,
                     zoneKind: ord.zoneKind,
                     zoneCenterX: ord.fleeFromX,
                     zoneCenterZ: ord.fleeFromZ,
@@ -2911,9 +2980,11 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               continue;
             }
             const isAsleep = ((en.sleepTimer ?? 0) > 0 && !en.isBoss) || (en.breakTimer ?? 0) > 0;
+            const enNat = en.nature ? resolveNatureBehavior3D(en.nature) : null;
             const effEnSpeed = isAsleep
               ? 0
               : en.speed *
+                (enNat ? enNat.wildSpeedMul : 1.0) *
                 ((en.paralyzeTimer ?? 0) > 0 ? 0.3 : 1.0) *
                 ((en.slowTimer ?? 0) > 0 ? 0.52 : 1.0);
             // Resolve telegraphed species strikes (Thunderbolt / Crag Slam / Ice Burst / Fire Meteor / Draco Meteor / Psychic Nova!)
@@ -2961,13 +3032,14 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               sim.enemies.splice(i, 1);
               continue;
             }
-            // Species Temperament AI: Docile/Territorial wild Pokémon rest or patrol peacefully until approached or provoked!
-            const aggroRange =
+            // Species Temperament + Individual Nature AI: Docile/Relaxed/Timid wild Pokémon stay calm longer; Adamant/Naughty aggro wider!
+            const baseAggroRange =
               en.temperament === 'docile'
                 ? 4.8
                 : en.temperament === 'territorial'
                   ? 11.5
                   : 26.0;
+            const aggroRange = baseAggroRange * (enNat ? enNat.wildAggroRangeMul : 1.0);
             if (
               !en.aggroed &&
               !inTownPeaceZone &&
@@ -3004,6 +3076,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               en.safeZoneReaction = rollSafeZoneReaction3D({
                 species: en.species,
                 temperament: en.temperament,
+                nature: en.nature,
                 zoneKind: zKind,
                 zoneCenterX: zCx,
                 zoneCenterZ: zCz,
@@ -3495,9 +3568,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 en.z += (pdz / pDist) * en.speed * 0.62 * dt;
               }
             } else if (en.temperament === 'territorial') {
-              // Species-authentic idle behavior: sedentary Pokémon rest still; active ones stroll intermittently!
+              // Species + Nature idle behavior: sedentary or relaxed/gentle/serious Pokémon rest still; lively natures stroll intermittently!
               const idleStyle = resolveIdleMovementStyle3D(en.species, Boolean(en.isAerial));
-              if (idleStyle !== 'still_rest' && isIntermittentStrollMoving3D(en.animTime, en.id)) {
+              if (idleStyle !== 'still_rest' && !enNat?.wildPreferStill && isIntermittentStrollMoving3D(en.animTime, en.id)) {
                 const patrolR = 2.6;
                 const patrolSpd = 0.35;
                 const pxT = (en.homeX ?? en.x) + Math.sin(en.animTime * 0.52 + en.id) * patrolR;
@@ -3619,7 +3692,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 : en.lungeState?.phase === 'dash'
                   ? 0.24
                   : enMoving || en.isAquatic
-                    ? Math.abs(Math.sin(en.hopPhase)) * 0.11
+                    ? Math.abs(Math.sin(en.hopPhase)) * 0.11 * (enNat ? enNat.hopMul : 1.0)
                     : 0;
             const sc = en.worldScale;
             const hitPulse = en.hitFlash > 0 ? Math.sin((en.hitFlash / 0.14) * Math.PI) : 0;

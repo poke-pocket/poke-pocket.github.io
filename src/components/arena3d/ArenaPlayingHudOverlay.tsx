@@ -10,6 +10,7 @@ import {
   resolveWeatherSkillForFollower3D,
   type QuickBattleItemId,
 } from '../../data/buffAndStatus3D';
+import { resolveNatureBehavior3D } from '../../data/pokemonNatureAI3D';
 import { GYM_BADGE_CATALOG, getActiveTrainerTagDef, getShowcaseBadgeIds } from '../../data/metaProgression';
 import type { RoomThemeId } from '../../types/pet';
 import { getBallAvailability } from '../../utils/petEngine';
@@ -794,6 +795,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         const abilityInfo = resolvePokemonAbility3D(f.species);
                         const deathrattleInfo = resolvePokemonDeathrattle3D(f.species, roleKey, f.skills);
                         const weatherSkillInfo = resolveWeatherSkillForFollower3D(f.species, f.skills);
+                        const natureInfo = resolveNatureBehavior3D(f.nature);
                         const bondPct = Math.min(100, Math.max(0, hud.bondEnergy ?? 0));
                         const isTeraActive = (hud.teraBurstLeft ?? 0) > 0;
                         const isThisTeraStar = isTeraActive && hud.teraFocusFollowerId === f.id;
@@ -840,7 +842,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                               }}
                               className={`party-ball-slot ${dragOverFollowerIdx === fIdx ? 'is-drag-over' : ''}`}
                               style={{ opacity: isFainted ? 0.56 : 1 }}
-                              title={`${f.name} [${roleInfo.label}] Lv.${f.level} · ${isFainted ? `球内休整中 (${vitals.reviveSec}s)` : `HP ${vitals.hp}/${vitals.maxHp}`}\n特性：${abilityInfo.icon}${abilityInfo.name}（${abilityInfo.desc}）\n亡语：${deathrattleInfo.icon}${deathrattleInfo.name}（${deathrattleInfo.desc}）\n（点击头像查看详情与技能）`}
+                              title={`${f.name} [${roleInfo.label} · ${natureInfo.shortTag}] Lv.${f.level} · ${isFainted ? `球内休整中 (${vitals.reviveSec}s)` : `HP ${vitals.hp}/${vitals.maxHp}`}\n特性：${abilityInfo.icon}${abilityInfo.name}（${abilityInfo.desc}）\n亡语：${deathrattleInfo.icon}${deathrattleInfo.name}（${deathrattleInfo.desc}）\n（点击头像查看详情与技能）`}
                               onClick={() => {
                                 if (f.sourcePetId) {
                                   onOpenPokemonManager('party_detail', true, f.sourcePetId);

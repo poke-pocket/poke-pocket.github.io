@@ -45,6 +45,7 @@ import {
   type TravelMealBuffId,
 } from '../../data/buffAndStatus3D';
 import { getNpcWalkSpriteFrames } from '../../data/worldTextures3D';
+import { resolveNatureBehavior3D, rollWildPokemonNature3D } from '../../data/pokemonNatureAI3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
@@ -2830,10 +2831,16 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const mealDef = sim.mealBuff ? TRAVEL_MEAL_BUFFS[sim.mealBuff.id as TravelMealBuffId] : null;
       const atkStageMult = getStatStageMultiplier3D(sim.atkStage ?? 0);
       const followerBurnMult = (f.burnTimer ?? 0) > 0 ? 0.75 : 1.0;
+      const fNature = resolveNatureBehavior3D(f.nature);
+      const natureBraveMult =
+        fNature.lowHpBraveDmgBonus > 0 && f.hp / Math.max(1, f.maxHp) <= 0.55
+          ? 1 + fNature.lowHpBraveDmgBonus
+          : 1.0;
       const critChance =
         ((sim.atkBuffTimer ?? 0) > 0 ? 0.25 : 0) +
         (mealDef?.critBonus ?? 0) +
         (meta.critBonus ?? 0) +
+        fNature.focusCritBonus +
         skUp.critBonus;
       const isCrit = critChance > 0 && Math.random() < Math.min(0.82, critChance);
       const dmg = Math.round(
@@ -2843,6 +2850,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           wMod.atkMult *
           stabMult *
           abilityPinchMult *
+          natureBraveMult *
           atkStageMult *
           (mealDef?.atkMult ?? 1.0) *
           followerBurnMult *
@@ -5049,6 +5057,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         radius: Math.min(3.5, Math.max(0.82, worldScale * 0.34)),
         species,
         stage,
+        nature: !isTrainer ? rollWildPokemonNature3D(temperament) : undefined,
         worldScale,
         quality,
         isShiny,
