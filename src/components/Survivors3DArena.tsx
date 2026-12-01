@@ -4459,13 +4459,19 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           const mountSpeedFactor = (mountRuntime.spec?.speedMult ?? 1.0) * mountRainBonus;
           const baseGearSpeed =
             curRide === 'jet'
-              ? 320
+              ? isShiftSprint
+                ? 275
+                : 190
               : curRide === 'fly'
-                ? 115
+                ? isShiftSprint
+                  ? 46
+                  : 23.5
                 : curRide === 'dash'
-                  ? 38
+                  ? isShiftSprint
+                    ? 25.5
+                    : 16.5
                   : isShiftSprint
-                    ? 22
+                    ? 15.5
                     : 8.2;
           const moveSpeed =
             baseGearSpeed *
@@ -4527,7 +4533,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
           if (isFlyingNow) {
             jumpQueuedRef.current = false;
-            const climbSpeed = curRide === 'jet' ? 95 : 42;
+            const climbSpeed = curRide === 'jet' ? 58 : isShiftSprint ? 24 : 13.5;
             let vertVel = 0;
             if (ks.has(' ')) vertVel += climbSpeed;
             if (ks.has('x') || ks.has('control')) vertVel -= climbSpeed;
@@ -4570,7 +4576,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             mountRuntime.spec &&
             (mountRuntime.spec.domain === 'land' || mountRuntime.spec.domain === 'water') &&
             mLen > 0.15 &&
-            moveSpeed >= 16 &&
+            moveSpeed >= 13.5 &&
             !activeZone
           ) {
             for (const en of sim.enemies) {

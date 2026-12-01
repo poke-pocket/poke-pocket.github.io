@@ -507,7 +507,7 @@ export function evaluateMountRamImpact3D(params: {
   isTargetTrainer: boolean;
 }): { canRam: boolean; dmg: number; knockback: number; stunSec: number; callout: string; color: string } {
   const { mount, moveSpeed, baseAtk, isTargetBoss, isTargetTrainer } = params;
-  if (isTargetBoss || isTargetTrainer || moveSpeed < 16) {
+  if (isTargetBoss || isTargetTrainer || moveSpeed < 13.5) {
     return { canRam: false, dmg: 0, knockback: 0, stunSec: 0, callout: '', color: '#ffe066' };
   }
   const dmg = Math.max(12, Math.round(baseAtk * 0.95 * mount.ramPower));
