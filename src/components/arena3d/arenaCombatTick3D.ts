@@ -5,6 +5,7 @@ import { ENEMY_TRAINER_ROSTER, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILL
 import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
 import { pickBossPattern3D, pickEnemyAttackStyle3D, resolveEnemyCombatProfile3D, type EnemyCombatProfile3D, type EnemyTelegraphKind } from '../../data/enemyCombatProfiles3D';
 import { isAerialSpecies3D, mapFallbackBiomeToPhysical, planEcologicalSpawnBatch3D } from '../../data/ecologicalWildSpawns3D';
+import { resolveSpecialPokemonVfx3D } from '../../data/specialPokemonVfx3D';
 import { getActiveRogueWorldMap3D, sampleRogueGeography3D } from '../../world3d/rogueWorldGen3D';
 import { getNpcWalkSpriteFrames, getSeamlessBiomeAt3D, sampleAnimatedFrame, sampleHumanWalkFrame } from '../../data/worldTextures3D';
 import { pickPmdDirIndex, samplePmd8DirFrame } from '../../data/pmdSprites3D';
@@ -1147,6 +1148,28 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             if ((sim.regenTimer ?? 0) > 0 && Math.random() < dt * 1.35) {
               spawnPixelParticles(f.x, f.y + 0.55, f.z, vfxAtlas.healPlus, 1, 0.9, 0.48, 2.8, 2.4);
             }
+            // Tailored ambient aura particles for special squad companions (Shiny, Regional/Mythic Skins, SSR Legendaries, UBs, Paradox, Mega)!
+            const fSpecialVfx = resolveSpecialPokemonVfx3D({
+              species: f.species,
+              skinId: f.skin,
+              isMega: sim.boostTimer > 0,
+            });
+            if (fSpecialVfx && Math.random() < dt / Math.max(0.28, fSpecialVfx.intervalSec * 1.25)) {
+              const fyEmit = f.y + (f.flyAlt ?? 0) + 0.58;
+              const useSec = Boolean(fSpecialVfx.secondaryParticle) && Math.random() < 0.4;
+              const pTex = vfxAtlas[useSec ? fSpecialVfx.secondaryParticle! : fSpecialVfx.primaryParticle];
+              spawnPixelParticles(
+                f.x,
+                fyEmit,
+                f.z,
+                pTex,
+                1,
+                fSpecialVfx.spreadSpeed * 0.72,
+                fSpecialVfx.size * 0.85,
+                fSpecialVfx.liftSpeed * 0.85,
+                fSpecialVfx.gravity,
+              );
+            }
 
             const hasLeaf = f.skills.includes('razor_leaf');
             if (hasLeaf) {
@@ -2134,8 +2157,16 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               }
               en.shinyTimer = (en.shinyTimer ?? 0.5) - dt;
               if (en.shinyTimer <= 0) {
-                en.shinyTimer = 0.55;
-                spawnPixelParticles(en.x, en.y + 0.5, en.z, vfxAtlas.starGlint, 2, 1.5, 0.65, 2.4, 3.0);
+                const koVfx = resolveSpecialPokemonVfx3D({
+                  species: en.species,
+                  isShiny: en.isShiny,
+                  skinId: en.regionalSkin,
+                  quality: en.quality,
+                  isBoss: en.isBoss,
+                });
+                en.shinyTimer = koVfx ? Math.max(0.45, koVfx.intervalSec * 1.25) : 0.55;
+                const koTex = vfxAtlas[koVfx ? koVfx.primaryParticle : 'starGlint'];
+                spawnPixelParticles(en.x, en.y + 0.5, en.z, koTex, 2, 1.6, 0.65, 2.4, 3.0);
               }
               continue;
             }
@@ -2719,11 +2750,34 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               en.auraRing.scale.setScalar(pulse);
               en.auraRing.position.set(en.x, en.y + 0.09, en.z);
             }
-            if (en.isShiny) {
-              en.shinyTimer = (en.shinyTimer ?? 0.35) - dt;
-              if (en.shinyTimer <= 0) {
-                en.shinyTimer = 0.42;
-                spawnPixelParticles(en.x, en.y + sc * 0.4, en.z, vfxAtlas.starGlint, 2, 2.2, 0.72, 2.8, 3.5);
+            if (!en.isTrainer && dist < 38) {
+              const enSpecialVfx = resolveSpecialPokemonVfx3D({
+                species: en.species,
+                isShiny: en.isShiny,
+                skinId: en.regionalSkin,
+                quality: en.quality,
+                isBoss: en.isBoss,
+                bossPhase2: en.bossPhase2,
+              });
+              if (enSpecialVfx) {
+                en.shinyTimer = (en.shinyTimer ?? enSpecialVfx.intervalSec) - dt;
+                if (en.shinyTimer <= 0) {
+                  en.shinyTimer = enSpecialVfx.intervalSec;
+                  const emitY = en.y + aerialLiftY + sc * 0.42;
+                  const useSec = Boolean(enSpecialVfx.secondaryParticle) && Math.random() < 0.42;
+                  const pKey = useSec ? enSpecialVfx.secondaryParticle! : enSpecialVfx.primaryParticle;
+                  spawnPixelParticles(
+                    en.x,
+                    emitY,
+                    en.z,
+                    vfxAtlas[pKey],
+                    enSpecialVfx.count,
+                    enSpecialVfx.spreadSpeed,
+                    enSpecialVfx.size,
+                    enSpecialVfx.liftSpeed,
+                    enSpecialVfx.gravity,
+                  );
+                }
               }
             }
 

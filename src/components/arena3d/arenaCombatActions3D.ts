@@ -16,6 +16,7 @@ import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
 import { resolveKoChoreography3D, type KoHitContext } from '../../data/koEffects3D';
 import { getSharedPixelVfxGeometries } from '../../world3d/pixelVfxGeometries3D';
 import { isAerialSpecies3D } from '../../data/ecologicalWildSpawns3D';
+import { resolveSpecialPokemonVfx3D } from '../../data/specialPokemonVfx3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
@@ -4284,15 +4285,20 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       updateDynamicSpriteShadow3D(shadow, sprite, { worldX: x, worldY: gy, worldZ: z });
       scene.add(sprite, shadow);
 
+      const specialVfx = !isTrainer
+        ? resolveSpecialPokemonVfx3D({ species, isShiny, skinId: regionalSkin, quality, isBoss })
+        : null;
       let auraRing: THREE.Mesh | undefined;
-      if (!isTrainer && (isTrainerPet || isStreetDuel || quality !== 'normal' || isShiny || isBoss || Boolean(regionalSkinDef))) {
+      if (!isTrainer && (isTrainerPet || isStreetDuel || quality !== 'normal' || isShiny || isBoss || Boolean(regionalSkinDef) || Boolean(specialVfx))) {
         const ringColor = isTrainerPet || isStreetDuel
           ? 0xff6b6b
           : isShiny
             ? 0xffe066
             : regionalSkinDef
               ? regionalSkinDef.tintHex3D
-              : qMeta.hex;
+              : specialVfx
+                ? specialVfx.accentHex
+                : qMeta.hex;
         auraRing = new THREE.Mesh(
           pxGeos.unitDiscGeo,
           new THREE.MeshBasicMaterial({
@@ -4321,12 +4327,45 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
               }))
             : [{ species, stage: 'teen' as const }])
         : undefined;
+      const initIsAerial = !isTrainer && (opts?.isAerial ?? isAerialSpecies3D(species, stage));
+      const initFlyAlt = initIsAerial ? 2.2 + Math.random() * 2.2 : 0;
       if (isShiny && !isBoss) {
         sound.play('levelup');
         showBanner(
           `✨ 发现【★异色】${SPECIES_CATALOG[species].stageNames[stage] ?? SPECIES_CATALOG[species].defaultName}！削弱或击败后可靠近投球收服！`,
           3400,
         );
+      }
+      if (specialVfx?.entryBurst && !isBoss) {
+        const burstY = gy + initFlyAlt + worldScale * 0.42;
+        spawnShockwaveTorus3D(x, gy + 0.14, z, specialVfx.accentHex, Math.max(2.6, worldScale * 1.15), 0.42);
+        if (specialVfx.entryColumn) {
+          spawnAuraColumn3D(x, gy, z, specialVfx.accentHex, Math.max(1.1, worldScale * 0.45), 4.4, 0.56);
+        }
+        spawnPixelParticles(
+          x,
+          burstY,
+          z,
+          vfxAtlas[specialVfx.primaryParticle],
+          8,
+          specialVfx.spreadSpeed * 1.65,
+          specialVfx.size * 1.12,
+          specialVfx.liftSpeed * 1.25,
+          specialVfx.gravity,
+        );
+        if (specialVfx.secondaryParticle) {
+          spawnPixelParticles(
+            x,
+            burstY,
+            z,
+            vfxAtlas[specialVfx.secondaryParticle],
+            4,
+            specialVfx.spreadSpeed * 1.35,
+            specialVfx.size * 0.96,
+            specialVfx.liftSpeed * 1.1,
+            specialVfx.gravity,
+          );
+        }
       }
       sim.enemies.push({
         id: sim.nextId++,
@@ -4372,18 +4411,18 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         sprite,
         shadow,
         auraRing,
-        shinyTimer: 0.35,
+        shinyTimer: specialVfx ? specialVfx.intervalSec * (0.4 + Math.random() * 0.6) : 0.35,
         temperament,
         aggroed: isBoss || isTrainer || isTrainerPet || isStreetDuel,
         homeX: x,
         homeZ: z,
-        isAquatic: isAquatic && !(opts?.isAerial ?? isAerialSpecies3D(species, stage)),
+        isAquatic: isAquatic && !initIsAerial,
         waterJumpTimer: isAquatic ? 1.2 + Math.random() * 2.5 : undefined,
-        isAerial: !isTrainer && (opts?.isAerial ?? isAerialSpecies3D(species, stage)),
-        flyAlt: !isTrainer && (opts?.isAerial ?? isAerialSpecies3D(species, stage)) ? 2.2 + Math.random() * 2.2 : 0,
-        targetFlyAlt: !isTrainer && (opts?.isAerial ?? isAerialSpecies3D(species, stage)) ? 2.6 + Math.random() * 1.8 : 0,
-        flightMode: !isTrainer && (opts?.isAerial ?? isAerialSpecies3D(species, stage)) ? 'soar_hover' : undefined,
-        flightModeTimer: !isTrainer && (opts?.isAerial ?? isAerialSpecies3D(species, stage)) ? 4.2 + Math.random() * 4.0 : undefined,
+        isAerial: initIsAerial,
+        flyAlt: initFlyAlt,
+        targetFlyAlt: initIsAerial ? 2.6 + Math.random() * 1.8 : 0,
+        flightMode: initIsAerial ? 'soar_hover' : undefined,
+        flightModeTimer: initIsAerial ? 4.2 + Math.random() * 4.0 : undefined,
       });
     };
 
