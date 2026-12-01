@@ -826,6 +826,16 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
               <i style={{ color: '#ffa502' }}>O</i>
               <i style={{ color: '#1e90ff' }}>R</i>
             </span>
+            <button
+              type="button"
+              className="bezel-fs-btn is-mobile-only"
+              onClick={() => onUpdateSettings({ showShell: false })}
+              title={tr(save.prefs?.language ?? 'zh', 'fullscreenBtn')}
+              aria-label={tr(save.prefs?.language ?? 'zh', 'fullscreenBtn')}
+            >
+              <PixelIcon name="fullscreen" size={11} />
+              <span>{tr(save.prefs?.language ?? 'zh', 'shellCharmFull')}</span>
+            </button>
           </div>
         </div>
 

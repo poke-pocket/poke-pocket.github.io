@@ -188,14 +188,6 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 <span>{save.coins}</span>
               </button>
 
-              {devMode && <button
-                type="button"
-                className="pkb-icon-btn pkb-demo-world-btn"
-                onClick={() => { window.location.href = new URL('tools/world-demo/', document.baseURI).href; }}
-                title={tr(lang, 'demoWorldBtn')}
-              >
-                <PixelIcon name="gamepad" size={16} /> <span>{tr(lang, 'demoWorldBtn')}</span>
-              </button>}
               <button
                 type="button"
                 className="pkb-icon-btn is-icon-only"

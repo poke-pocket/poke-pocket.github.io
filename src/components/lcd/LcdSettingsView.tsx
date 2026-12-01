@@ -890,6 +890,20 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                         <small>{demoDebug && !devMode ? '调整 Demo 的昼夜、天气和温度' : '用于调试验证昼夜光影、实时天气与性能指标（仅开发/调试态可见）'}</small>
                       </div>
                       <div className="inline-icon-row">
+                        {devMode && !demoDebug && (
+                          <button
+                            type="button"
+                            className="lcd-subtab inline-icon-btn"
+                            onClick={() => {
+                              sound.play('confirm');
+                              window.location.href = new URL('tools/world-demo/', document.baseURI).href;
+                            }}
+                            title="进入 Demo 世界（道路、建筑与交互测试场）"
+                          >
+                            <PixelIcon name="gamepad" size={11} />
+                            <span>{tr(lang, 'demoWorldBtn')}</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="lcd-subtab"

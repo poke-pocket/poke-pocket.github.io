@@ -25,6 +25,10 @@
   cursor: pointer;
 }
 
+.bezel-fs-btn.is-mobile-only {
+  display: none;
+}
+
 .bezel-fs-btn:hover {
   background: #ffe066;
   color: #161420;

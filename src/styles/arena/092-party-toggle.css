@@ -152,16 +152,6 @@
     display: none !important;
   }
 
-  .pkb-demo-world-btn span {
-    display: none !important;
-  }
-
-  .pkb-demo-world-btn {
-    width: 36px !important;
-    padding: 0 !important;
-    justify-content: center !important;
-  }
-
   .pkb-weather-pill {
     padding: 0 6px !important;
     font-size: 11px !important;

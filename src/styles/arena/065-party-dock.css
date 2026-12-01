@@ -254,10 +254,18 @@
     top: 112px;
     left: 0;
     max-width: calc(100vw - 92px);
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-right: 4px;
+  }
+
+  .surv-party-dock::-webkit-scrollbar {
+    display: none;
   }
 
   .surv-party-compact-row {
-    gap: 3px;
+    gap: 5px;
+    padding-top: 2px;
   }
 
   .party-ball-avatar-wrap,
