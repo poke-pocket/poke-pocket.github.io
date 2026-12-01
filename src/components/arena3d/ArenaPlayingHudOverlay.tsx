@@ -814,6 +814,38 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                       <div className="surv-hero-xp-track" title={`经验 ${hud.xp}/${hud.xpNeed}`}>
                         <div className="surv-hero-xp-fill" style={{ width: `${xpPct}%` }} />
                       </div>
+                      {(() => {
+                        const curStam = hud.stamina ?? 100;
+                        const maxStam = Math.max(1, hud.maxStamina ?? 100);
+                        const stamPct = Math.max(0, Math.min(100, Math.round((curStam / maxStam) * 100)));
+                        const isExh = Boolean(hud.staminaExhausted);
+                        return (
+                          <div
+                            style={{
+                              position: 'relative',
+                              height: 5,
+                              marginTop: 2,
+                              background: '#161420',
+                              border: '1px solid #0c0b12',
+                              overflow: 'hidden',
+                            }}
+                            title={`骑乘体力 ${curStam}/${maxStam}${isExh ? '（力竭休整中）' : ''} · 骑乘奔跑与高空飞行会持续消耗体力，可在研究所「耐力特训」提升上限`}
+                          >
+                            <div
+                              style={{
+                                width: `${stamPct}%`,
+                                height: '100%',
+                                backgroundColor: isExh
+                                  ? '#ff5c5c'
+                                  : stamPct > 35
+                                    ? '#fcc419'
+                                    : '#ff922b',
+                                transition: 'width 0.12s linear',
+                              }}
+                            />
+                          </div>
+                        );
+                      })()}
                       <div
                         className="surv-hero-sub-badges"
                         role="button"

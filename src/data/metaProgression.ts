@@ -18,7 +18,8 @@ export type LabUpgradeId =
   | 'crit_rate'
   | 'armor'
   | 'catch_master'
-  | 'supply_pack';
+  | 'supply_pack'
+  | 'stamina_max';
 
 export interface LabUpgradeDef {
   id: LabUpgradeId;
@@ -227,6 +228,18 @@ export const LAB_UPGRADES: LabUpgradeDef[] = [
     icon: '/sprites/items/super-potion.png',
     accent: '#12b886',
   },
+  {
+    id: 'stamina_max',
+    name: '耐力特训',
+    desc: '提升主角与坐骑的最大体力值上限，骑乘奔跑与高空飞行更持久。',
+    perLevelLabel: '每级最大体力 +25',
+    maxLevel: 10,
+    baseCost: 75,
+    costStep: 130,
+    costCurve: [75, 200, 520, 1250, 3000, 6800, 14500, 29000, 52000, 88000],
+    icon: '/sprites/items/moomoo-milk.png',
+    accent: '#fab005',
+  },
 ];
 
 export function getLabUpgradeCost(def: LabUpgradeDef, currentLv: number): number {
@@ -274,6 +287,8 @@ export function getLabUpgradeEffectSummary(id: LabUpgradeId, lv: number): string
       return `收服率 +${n * 4}% / 留存 +${n * 20}%`;
     case 'supply_pack':
       return `初始伤药 +${n}`;
+    case 'stamina_max':
+      return `骑乘体力上限 +${n * 25}`;
   }
 }
 
@@ -1321,6 +1336,7 @@ export function countClaimableBounties(meta: MetaProgressState): number {
 export interface ComputedCombatBonuses {
   dmgMult: number;
   maxHpFlat: number;
+  maxStaminaBonus: number;
   speedMult: number;
   xpMult: number;
   coinMult: number;
@@ -2406,6 +2422,7 @@ export function computeMetaCombatBonuses(meta: MetaProgressState): ComputedComba
   const catchRateBonus = lv('catch_master') * 0.04;
   const koDurationMult = 1 + lv('catch_master') * 0.2;
   const extraHealCharges = lv('supply_pack');
+  const maxStaminaBonus = lv('stamina_max') * 25;
   let dmgReduction = Math.min(0.32, lv('armor') * 0.03);
   let bossDmgMult = 1.0 + tag.bossBonus;
   let critChance = Math.min(
@@ -2456,6 +2473,7 @@ export function computeMetaCombatBonuses(meta: MetaProgressState): ComputedComba
     catchRateBonus,
     koDurationMult,
     extraHealCharges,
+    maxStaminaBonus,
     heroId: hero.id,
     heroEvoTier: evo.tier,
     redBallLv: hero.id === 'red' ? s1 : 0,

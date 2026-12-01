@@ -135,14 +135,13 @@ export interface BiomeTextureSet {
   bushes: THREE.Texture[];
 }
 
-/** Custom 3D Pixel-Art Animated Wave & Shoreline Foam Water ShaderMaterial (GBA/HD-2D waves, not a flat sliding tile!) */
+/** Custom 3D Pixel-Art Animated Wave & Shoreline Foam Water ShaderMaterial (GBA/HD-2D waves, always natural blue ocean/river water — lava stays strictly inside volcanic craters!) */
 export function createPixelWaterMaterial(biome: BiomeId): THREE.ShaderMaterial {
-  const isLava = biome === 'cinnabar_isle';
   const isIce = biome === 'sky_glacier';
-  const deepCol = new THREE.Color(isLava ? '#9c1d10' : isIce ? '#228be6' : '#1864ab');
-  const midCol = new THREE.Color(isLava ? '#d9480f' : isIce ? '#4dabf7' : '#1c7ed6');
-  const shallowCol = new THREE.Color(isLava ? '#ff922b' : isIce ? '#74c0fc' : '#3bc9db');
-  const foamCol = new THREE.Color(isLava ? '#ffe066' : '#e7f5ff');
+  const deepCol = new THREE.Color(isIce ? '#228be6' : '#1864ab');
+  const midCol = new THREE.Color(isIce ? '#4dabf7' : '#1c7ed6');
+  const shallowCol = new THREE.Color(isIce ? '#74c0fc' : '#3bc9db');
+  const foamCol = new THREE.Color('#e7f5ff');
   const initFogSrgb = new THREE.Color();
   new THREE.Color(BIOME_PALETTES[biome].fogHex).getRGB(initFogSrgb, THREE.SRGBColorSpace);
 
@@ -156,7 +155,7 @@ export function createPixelWaterMaterial(biome: BiomeId): THREE.ShaderMaterial {
       uShallow: { value: shallowCol },
       uFoam: { value: foamCol },
       uFogColor: { value: new THREE.Color().setRGB(initFogSrgb.r, initFogSrgb.g, initFogSrgb.b) },
-      uOpacity: { value: isLava ? 0.94 : 0.86 },
+      uOpacity: { value: 0.86 },
     },
     vertexShader: `
       uniform float uTime;
@@ -250,12 +249,11 @@ const waterTexCache = new Map<string, THREE.CanvasTexture>();
 export function getPixelWaterTexture(biome: BiomeId): THREE.CanvasTexture {
   const cached = waterTexCache.get(biome);
   if (cached) return cached;
-  const isLava = biome === 'cinnabar_isle';
   const isIce = biome === 'sky_glacier';
-  const c0 = isLava ? '#b82514' : isIce ? '#339af0' : '#1c7ed6';
-  const c1 = isLava ? '#e8590c' : isIce ? '#4dabf7' : '#228be6';
-  const c2 = isLava ? '#ff922b' : isIce ? '#a5d8ff' : '#4dabf7';
-  const hi = isLava ? '#ffe066' : '#e7f5ff';
+  const c0 = isIce ? '#339af0' : '#1c7ed6';
+  const c1 = isIce ? '#4dabf7' : '#228be6';
+  const c2 = isIce ? '#a5d8ff' : '#4dabf7';
+  const hi = '#e7f5ff';
   const tex = makePixelCanvas(32, (ctx, s) => {
     ctx.fillStyle = c0;
     ctx.fillRect(0, 0, s, s);

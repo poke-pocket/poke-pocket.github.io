@@ -38,7 +38,7 @@ import { urbanGroundWeight } from '../world3d/urbanGround3D';
 import { createWeatherFloraMaterial3D, syncGlobalFloraWeather3D } from '../world3d/weatherFloraMaterial3D';
 import { buildFallbackWeather, buildWeatherInfo, fetchLiveWeatherAt, getWeatherAtmosphereProfile, resolveGeoSeason, type GeoSeasonInfo, type LiveWeatherInfo, type WeatherIntensity, type WeatherKind } from '../utils/weatherSystem';
 import { BILLBOARD_PITCH_TILT, MAX_CAM_PITCH, MAX_FOLLOWERS, UPRIGHT_QUAD_GEO, createSafeZone3DMesh, isCombatTargetableEnemy3D, removeEnemyClearZoneRing3D, type ActiveCapture3D, type ActiveFollower, type ArenaScreenPhase, type Enemy3D, type FloatingTag2D, type FollowerReportRow, type LevelChoice, type Loot3D, type MonsterQuality, type Projectile3D, type RunResultSummary, type Survivors3DArenaProps, type Vfx3D } from './arena3d/arenaTypesAndProps';
-import { evaluateMountRamImpact3D, resolveBestMountForDomain3D, type ActiveMountSpec3D, type MountDomain3D } from '../data/pokemonMounts3D';
+import { canPokemonJetCruise3D, computeMaxMountStamina3D, evaluateMountRamImpact3D, resolveBestMountForDomain3D, stepMountStamina3D, type ActiveMountSpec3D, type MountDomain3D } from '../data/pokemonMounts3D';
 import { createDynamicSpriteShadowMesh, disposeDynamicSpriteShadowMesh, syncGlobalShadowActiveLamps3D, syncGlobalSpriteShadowEnvironment3D } from '../world3d/dynamicSpriteShadow3D';
 import { setGlobalVehicleInteriorLight3D, setVehicleInteriorLightMode3D } from '../world3d/vehicleInteriorLights3D';
 import { setupHubWildlifeDiorama3D } from './arena3d/arenaWildlifeDiorama3D';
@@ -671,6 +671,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     bondEnergy?: number;
     teraBurstLeft?: number;
     teraFocusFollowerId?: string;
+    stamina?: number;
+    maxStamina?: number;
+    staminaExhausted?: boolean;
     mercyMode?: boolean;
     focusedTargetName?: string;
     activePledgeLabel?: string;
@@ -757,6 +760,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       freeFlightOn ||
       Boolean(sim?.followers.some((f) => canPokemonFly(f.species, f.stage))) ||
       Boolean(save.pets.some((p) => !p.isSleeping && canPokemonFly(p.species, getGrowthStage(p.level, p.species))));
+    const hasJetFlier =
+      freeFlightOn ||
+      Boolean(sim?.followers.some((f) => canPokemonJetCruise3D(f.species, f.stage))) ||
+      Boolean(save.pets.some((p) => !p.isSleeping && canPokemonJetCruise3D(p.species, getGrowthStage(p.level, p.species))));
     const cur = rideModeRef.current;
     let next: RideGearId;
     if (!hasFlier) {
@@ -776,8 +783,13 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         return;
       }
     } else {
-      const order: RideGearId[] = ['walk', 'dash', 'fly', 'jet'];
+      const order: RideGearId[] = hasJetFlier ? ['walk', 'dash', 'fly', 'jet'] : ['walk', 'dash', 'fly'];
       next = order[(order.indexOf(cur) + 1) % order.length];
+    }
+    if (next !== 'walk' && sim && ((sim.staminaExhaustedTimer ?? 0) > 0 || (sim.stamina ?? 100) < 8)) {
+      sound.play('error');
+      showBanner('😮‍💨 体力不足，先徒步缓口气恢复体力再召唤坐骑！（研究所「耐力特训」可提升上限）', 2400);
+      return;
     }
     rideModeRef.current = next;
     setRideMode(next);
@@ -857,6 +869,11 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       showBanner('已收起坐骑，恢复徒步探索！', 1800);
       return;
     }
+    if (sim && ((sim.staminaExhaustedTimer ?? 0) > 0 || (sim.stamina ?? 100) < 8)) {
+      sound.play('error');
+      showBanner('😮‍💨 体力不足，请先稍作休整恢复体力再召唤坐骑！', 2200);
+      return;
+    }
     setPreferredMountSpecies(opt.species);
     preferredMountSpeciesRef.current = opt.species;
     const nextGear: RideGearId = opt.domain === 'sky' ? 'fly' : 'dash';
@@ -906,6 +923,12 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       jumpQueuedRef.current = true;
       sound.play('error');
       showBanner('🦅 需收服飞行系或可飞行宝可梦才能双击起飞！（可在调试作弊开启【自由飞行】）', 2600);
+      return;
+    }
+    if ((sim.staminaExhaustedTimer ?? 0) > 0 || (sim.stamina ?? 100) < 8) {
+      jumpQueuedRef.current = true;
+      sound.play('error');
+      showBanner('😮‍💨 体力不足，稍作休整恢复后再展翼起飞！', 2200);
       return;
     }
     // Double-tap on ground/mid-jump: smoothly launch into Flight right from your jump arc!
@@ -1501,6 +1524,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     teraBurstTimer: number;
     teraFocusFollowerId?: string;
     mountedFollowerId?: string;
+    stamina?: number;
+    maxStamina?: number;
+    staminaExhaustedTimer?: number;
     battleWeatherOverride?: {
       id: string;
       kind: 'clear' | 'rain' | 'snow' | 'windy';
@@ -4460,18 +4486,18 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           const baseGearSpeed =
             curRide === 'jet'
               ? isShiftSprint
-                ? 275
-                : 190
+                ? 240
+                : 165
               : curRide === 'fly'
                 ? isShiftSprint
-                  ? 46
-                  : 23.5
+                  ? 34
+                  : 19.0
                 : curRide === 'dash'
                   ? isShiftSprint
-                    ? 25.5
-                    : 16.5
+                    ? 21.5
+                    : 14.5
                   : isShiftSprint
-                    ? 15.5
+                    ? 13.5
                     : 8.2;
           const moveSpeed =
             baseGearSpeed *
@@ -4533,7 +4559,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
           if (isFlyingNow) {
             jumpQueuedRef.current = false;
-            const climbSpeed = curRide === 'jet' ? 58 : isShiftSprint ? 24 : 13.5;
+            const climbSpeed = curRide === 'jet' ? 52 : isShiftSprint ? 21 : 12.0;
             let vertVel = 0;
             if (ks.has(' ')) vertVel += climbSpeed;
             if (ks.has('x') || ks.has('control')) vertVel -= climbSpeed;
@@ -4710,6 +4736,50 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             rideModeRef.current = 'walk';
             setRideMode('walk');
             setActiveMountLabel('');
+          }
+
+          // Mount & Flight Stamina Tick (drains over time while mounted, faster while moving/sprinting, higher altitude = faster flight drain; Lab 'stamina_max' raises cap!)
+          {
+            const targetMaxStam = computeMaxMountStamina3D(metaBonusesRef.current.maxStaminaBonus);
+            if ((sim.maxStamina ?? 0) !== targetMaxStam) {
+              const prevMax = sim.maxStamina ?? targetMaxStam;
+              sim.maxStamina = targetMaxStam;
+              sim.stamina = Math.min(targetMaxStam, (sim.stamina ?? targetMaxStam) + Math.max(0, targetMaxStam - prevMax));
+            }
+            if ((sim.staminaExhaustedTimer ?? 0) > 0) {
+              sim.staminaExhaustedTimer = Math.max(0, (sim.staminaExhaustedTimer ?? 0) - dt);
+            }
+            const stamOut = stepMountStamina3D({
+              stamina: sim.stamina ?? targetMaxStam,
+              maxStamina: targetMaxStam,
+              rideMode: curRide,
+              isSurfing: surfingNow,
+              isMoving: mLen > 0.08,
+              isSprinting: isShiftSprint,
+              altitudeAboveGround: Math.max(0, sim.py - groundY),
+              inSafeArea: Boolean(activeZone || inTownPeaceZone),
+              infiniteStamina: freeFlightOn && isFlyingNow,
+              dt,
+            });
+            sim.stamina = stamOut.stamina;
+            if (stamOut.exhaustedNow && curRide !== 'walk') {
+              const wasFlying = curRide === 'fly' || curRide === 'jet';
+              rideModeRef.current = 'walk';
+              setRideMode('walk');
+              setActiveMountLabel('');
+              sim.staminaExhaustedTimer = 2.8;
+              if (wasFlying) {
+                flightExitGraceUntilRef.current = now + 1800;
+                sim.vy = Math.min(sim.vy, -1.2);
+              }
+              sound.play('error');
+              showBanner(
+                wasFlying
+                  ? '😮‍💨 高空体力耗尽！坐骑收翼下降休整（研究所「耐力特训」可提升最大体力）'
+                  : '😮‍💨 体力耗尽！坐骑暂时收起休整（研究所「耐力特训」可提升最大体力）',
+                3000,
+              );
+            }
           }
           // Dynamic Zone & Walk-In Building BGM Switching (Town Day/Night, Wilderness, Pokémon Center, Poké Mart, Restaurant, Hotel, House, Boss/Duel!)
           {

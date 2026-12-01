@@ -65,46 +65,83 @@ export interface MountCandidateInput3D {
   isFollower?: boolean;
 }
 
-/** Per-species intrinsic mobility multiplier (reflecting authentic Pokémon Base Speed & body build!) */
+/** Only a select tier of canonical speedsters / pseudo-legendaries / legendaries get high intrinsic speed! */
 const SPECIES_MOUNT_SPEED_BIAS: Partial<Record<SpeciesId, number>> = {
-  // Elite speedsters & agile hunters
-  growlithe: 1.22,
+  // Rare elite speedsters (the genuine fast mounts!)
   ponyta: 1.24,
-  sneasel: 1.2,
-  scyther: 1.18,
-  pidgey: 1.18,
-  dratini: 1.16,
-  gible: 1.16,
-  bagon: 1.14,
-  riolu: 1.14,
-  absol: 1.14,
-  pikachu: 1.12,
-  eevee: 1.1,
-  houndour: 1.12,
-  shinx: 1.1,
-  staryu: 1.12,
-  charmander: 1.1,
+  growlithe: 1.22,
+  sneasel: 1.18,
+  scyther: 1.16,
+  dratini: 1.2,
+  gible: 1.18,
+  bagon: 1.16,
+  pidgey: 1.14,
   magikarp: 1.16,
-  lapras: 1.1,
-  // Balanced all-rounders
-  horsea: 1.06,
-  squirtle: 1.02,
-  bulbasaur: 0.98,
-  poliwag: 1.02,
+  lapras: 1.12,
+  // Normal everyday mounts stay grounded around 0.94..1.04
+  riolu: 1.05,
+  absol: 1.06,
+  pikachu: 1.02,
+  eevee: 1.0,
+  houndour: 1.04,
+  shinx: 1.02,
+  staryu: 1.04,
+  charmander: 1.04,
+  horsea: 0.98,
+  squirtle: 0.96,
+  bulbasaur: 0.94,
+  poliwag: 0.95,
+  psyduck: 0.9,
   // Heavy titans & chill cruisers (slower top speed, massive ram stability!)
-  larvitar: 0.94,
-  rhyhorn: 0.92,
-  onix: 0.9,
-  geodude: 0.88,
-  munchlax: 0.84,
-  shellder: 0.86,
-  psyduck: 0.92,
+  larvitar: 0.92,
+  rhyhorn: 0.9,
+  onix: 0.88,
+  geodude: 0.86,
+  munchlax: 0.82,
+  shellder: 0.84,
 };
 
+/** Only true Mach-speed / Dragon / Legendary fully-evolved fliers unlock the supersonic `jet` cruise gear! */
+const SUPERSONIC_JET_SPECIES = new Set<string>([
+  'dratini',
+  'pidgey',
+  'gible',
+  'bagon',
+  'charmander',
+  'aerodactyl',
+  'articuno',
+  'zapdos',
+  'moltres',
+  'rayquaza',
+  'latios',
+  'latias',
+  'lugia',
+  'ho_oh',
+]);
+
+const SUPERSONIC_LEGENDARY_SPECIES = new Set<string>([
+  'articuno',
+  'zapdos',
+  'moltres',
+  'rayquaza',
+  'latios',
+  'latias',
+  'lugia',
+  'ho_oh',
+  'aerodactyl',
+]);
+
+export function canPokemonJetCruise3D(species: SpeciesId, stage: GrowthStage): boolean {
+  if (!canPokemonFly(species, stage)) return false;
+  if (!SUPERSONIC_JET_SPECIES.has(species)) return false;
+  // Pre-evolution babies/teens of Pidgey/Dratini/Charmander fly normally; Mach jet unlocks at adult evolution!
+  return SUPERSONIC_LEGENDARY_SPECIES.has(species) || stage === 'adult';
+}
+
 const STAGE_SPEED_MULT: Record<GrowthStage, number> = {
-  baby: 0.88,
-  teen: 1.0,
-  adult: 1.12,
+  baby: 0.86,
+  teen: 0.96,
+  adult: 1.05,
 };
 
 const STAGE_RAM_MULT: Record<GrowthStage, number> = {
@@ -180,7 +217,7 @@ export function resolveMountVisualAndTrait3D(
       mountScale: stage === 'adult' ? 3.9 : 3.25,
       riderOffsetY: stage === 'adult' ? 1.12 : 0.92,
       riderOffsetBack: 0.16,
-      speedMult: isDragon ? 1.18 : 1.08,
+      speedMult: isDragon ? 1.1 : 1.0,
       jumpMult: 1.25,
       climbBonus: 8.0,
       ramPower: 1.2,
@@ -199,7 +236,7 @@ export function resolveMountVisualAndTrait3D(
       mountScale: isShellOrGiant ? 3.55 : 3.05,
       riderOffsetY: isShellOrGiant ? 1.08 : 0.88,
       riderOffsetBack: 0.14,
-      speedMult: species === 'lapras' || species === 'magikarp' ? 1.22 : 1.12,
+      speedMult: species === 'lapras' || (species === 'magikarp' && stage === 'adult') ? 1.1 : 0.98,
       jumpMult: 1.15,
       climbBonus: 2.0,
       ramPower: 1.15,
@@ -220,7 +257,7 @@ export function resolveMountVisualAndTrait3D(
       mountScale: stage === 'adult' ? 3.85 : 3.25,
       riderOffsetY: isCrest ? 1.48 : isBelly ? 1.32 : 1.08,
       riderOffsetBack: 0.18,
-      speedMult: 0.96,
+      speedMult: 0.9,
       jumpMult: 1.05,
       climbBonus: 5.5,
       ramPower: 2.35,
@@ -229,6 +266,7 @@ export function resolveMountVisualAndTrait3D(
   }
 
   if (BLAZE_GALLOP_SPECIES.has(species) || el === 'fire') {
+    const isEliteFireSteed = (species === 'ponyta' || species === 'growlithe') && stage === 'adult';
     return {
       trait: 'blaze_gallop',
       traitLabel: '烈焰踏风驰',
@@ -238,7 +276,7 @@ export function resolveMountVisualAndTrait3D(
       mountScale: stage === 'adult' ? 3.45 : 2.95,
       riderOffsetY: stage === 'adult' ? 1.06 : 0.88,
       riderOffsetBack: 0.15,
-      speedMult: 1.24,
+      speedMult: isEliteFireSteed ? 1.16 : 1.04,
       jumpMult: 1.22,
       climbBonus: 5.8,
       ramPower: 1.65,
@@ -256,7 +294,7 @@ export function resolveMountVisualAndTrait3D(
       mountScale: stage === 'adult' ? 3.15 : 2.8,
       riderOffsetY: stage === 'adult' ? 0.94 : 0.82,
       riderOffsetBack: 0.14,
-      speedMult: 1.14,
+      speedMult: 1.03,
       jumpMult: 1.42,
       climbBonus: 7.2,
       ramPower: 1.25,
@@ -273,7 +311,7 @@ export function resolveMountVisualAndTrait3D(
     mountScale: stage === 'adult' ? 3.3 : 2.9,
     riderOffsetY: stage === 'adult' ? 1.0 : 0.86,
     riderOffsetBack: 0.14,
-    speedMult: 1.08,
+    speedMult: 0.98,
     jumpMult: 1.18,
     climbBonus: 5.2,
     ramPower: 1.15,
@@ -539,4 +577,72 @@ export function evaluateMountRamImpact3D(params: {
     callout: `💨 ${mount.name} 疾驰撞开!`,
     color: '#ffe066',
   };
+}
+
+// ==================== MOUNT & FLIGHT STAMINA SYSTEM ====================
+export const BASE_MOUNT_STAMINA = 100;
+
+export function computeMaxMountStamina3D(labStaminaBonus = 0): number {
+  return BASE_MOUNT_STAMINA + Math.max(0, Math.round(labStaminaBonus));
+}
+
+export function stepMountStamina3D(params: {
+  stamina: number;
+  maxStamina: number;
+  rideMode: 'walk' | 'dash' | 'fly' | 'jet';
+  isSurfing: boolean;
+  isMoving: boolean;
+  isSprinting: boolean;
+  altitudeAboveGround: number;
+  inSafeArea: boolean;
+  infiniteStamina?: boolean;
+  dt: number;
+}): { stamina: number; drainPerSec: number; exhaustedNow: boolean } {
+  const {
+    stamina,
+    maxStamina,
+    rideMode,
+    isSurfing,
+    isMoving,
+    isSprinting,
+    altitudeAboveGround,
+    inSafeArea,
+    infiniteStamina = false,
+    dt,
+  } = params;
+
+  if (infiniteStamina) {
+    return { stamina: maxStamina, drainPerSec: 0, exhaustedNow: false };
+  }
+
+  const isFlying = rideMode === 'fly' || rideMode === 'jet';
+  const isMounted = isFlying || rideMode === 'dash' || isSurfing;
+
+  if (isFlying) {
+    // Flight stamina: base hover drain + moving/sprint drain + altitude penalty (higher = faster drain!)
+    const baseHover = rideMode === 'jet' ? 9.5 : 4.2;
+    const moveDrain = isMoving ? (isSprinting ? 9.2 : 4.5) : 0;
+    const altPenalty = Math.min(20, Math.max(0, altitudeAboveGround) * 0.22);
+    const drainPerSec = baseHover + moveDrain + altPenalty;
+    const next = Math.max(0, stamina - drainPerSec * dt);
+    return { stamina: next, drainPerSec, exhaustedNow: stamina > 0 && next <= 0 };
+  }
+
+  if (isMounted) {
+    // Land / Water mount: gentle idle drain over time, noticeably faster while galloping/sprinting!
+    const drainPerSec = isMoving ? (isSprinting ? 8.8 : 5.2) : 1.8;
+    const next = Math.max(0, stamina - drainPerSec * dt);
+    return { stamina: next, drainPerSec, exhaustedNow: stamina > 0 && next <= 0 };
+  }
+
+  // On foot: sprinting lightly uses stamina; walking/standing recovers smoothly (faster in Safe Zone/Town)
+  if (isMoving && isSprinting) {
+    const drainPerSec = 3.2;
+    const next = Math.max(0, stamina - drainPerSec * dt);
+    return { stamina: next, drainPerSec, exhaustedNow: false };
+  }
+
+  const recoverRate = inSafeArea ? 30 : isMoving ? 11.5 : 18.5;
+  const next = Math.min(maxStamina, stamina + recoverRate * dt);
+  return { stamina: next, drainPerSec: -recoverRate, exhaustedNow: false };
 }

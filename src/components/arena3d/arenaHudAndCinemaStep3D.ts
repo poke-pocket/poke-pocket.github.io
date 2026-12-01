@@ -233,6 +233,9 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
               bondEnergy: Math.floor(sim.bondEnergy ?? 0),
               teraBurstLeft: Number((sim.teraBurstTimer ?? 0).toFixed(1)),
               teraFocusFollowerId: (sim.teraBurstTimer ?? 0) > 0 ? (sim.teraFocusFollowerId ?? '') : '',
+              stamina: Math.ceil(sim.stamina ?? 100),
+              maxStamina: Math.round(sim.maxStamina ?? 100),
+              staminaExhausted: (sim.staminaExhaustedTimer ?? 0) > 0,
               mercyMode: Boolean(sim.mercyMode),
               focusedTargetName: (() => {
                 if (!sim.focusedEnemyId) return '';
@@ -313,6 +316,9 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 prev.bondEnergy === nextHud.bondEnergy &&
                 prev.teraBurstLeft === nextHud.teraBurstLeft &&
                 prev.teraFocusFollowerId === nextHud.teraFocusFollowerId &&
+                prev.stamina === nextHud.stamina &&
+                prev.maxStamina === nextHud.maxStamina &&
+                prev.staminaExhausted === nextHud.staminaExhausted &&
                 prev.mercyMode === nextHud.mercyMode &&
                 prev.focusedTargetName === nextHud.focusedTargetName &&
                 prev.activePledgeLabel === nextHud.activePledgeLabel &&
