@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FATIGUED_MOUNT_SPEED_MULT,
+  canPokemonFlyMount3D,
   canPokemonJetCruise3D,
+  canPokemonLandMount3D,
+  canPokemonSurfMount3D,
   computeMaxMountStamina3D,
   evaluateMountRamImpact3D,
+  getMountFatigueSpeedMult3D,
+  isPokemonRideableSize3D,
+  listRideableMountOptions3D,
   resolveBestMountForDomain3D,
   resolveMountVisualAndTrait3D,
   stepMountStamina3D,
@@ -56,13 +63,57 @@ describe('pokemonMounts3D', () => {
     expect(waterMount?.species).toBe('lapras');
     expect(waterMount?.sourceFollowerId).toBeUndefined();
 
-    // Rental fallback for land when no eligible follower/pet exists
+    // Without allowFreeRental and without any large rideable Pokémon, returns null (no fake horse!)
+    const noLargeMount = resolveBestMountForDomain3D({
+      domain: 'land',
+      followers: [{ id: 'f_pika', species: 'pikachu', stage: 'baby', name: '皮卡丘' }],
+    });
+    expect(noLargeMount).toBeNull();
+
+    // Explicit debug rental still works when authorized
     const rental = resolveBestMountForDomain3D({
       domain: 'land',
       followers: [],
+      allowFreeRental: true,
     });
     expect(rental?.isRental).toBe(true);
     expect(rental?.species).toBe('ponyta');
+  });
+
+  it('strictly filters out small Pokémon (Pikachu, Eevee, Charmander, Pidgey, Munchlax) and only permits large rideable species', () => {
+    expect(isPokemonRideableSize3D('pikachu', 'baby')).toBe(false);
+    expect(isPokemonRideableSize3D('pikachu', 'teen')).toBe(false);
+    expect(isPokemonRideableSize3D('pikachu', 'adult')).toBe(false);
+    expect(isPokemonRideableSize3D('eevee', 'baby')).toBe(false);
+    expect(isPokemonRideableSize3D('charmander', 'baby')).toBe(false);
+    expect(isPokemonRideableSize3D('munchlax', 'baby')).toBe(false);
+    expect(isPokemonRideableSize3D('gastly', 'baby')).toBe(false);
+    expect(canPokemonFlyMount3D('pidgey', 'baby')).toBe(false);
+    expect(canPokemonSurfMount3D('squirtle', 'baby')).toBe(false);
+
+    // Large / evolved species ARE rideable
+    expect(canPokemonLandMount3D('ponyta', 'adult')).toBe(true);
+    expect(canPokemonLandMount3D('growlithe', 'adult')).toBe(true);
+    expect(canPokemonLandMount3D('munchlax', 'adult')).toBe(true);
+    expect(canPokemonLandMount3D('riolu', 'adult')).toBe(true);
+    expect(canPokemonSurfMount3D('lapras', 'adult')).toBe(true);
+    expect(canPokemonSurfMount3D('squirtle', 'adult')).toBe(true);
+    expect(canPokemonFlyMount3D('charmander', 'adult')).toBe(true);
+    expect(canPokemonFlyMount3D('pidgey', 'adult')).toBe(true);
+    expect(canPokemonFlyMount3D('dratini', 'adult')).toBe(true);
+
+    // Mount picker completely excludes Pikachu & Eevee, returning only large Pokémon
+    const picker = listRideableMountOptions3D({
+      followers: [
+        { id: 'f_1', species: 'pikachu', stage: 'teen', name: '皮卡丘' },
+        { id: 'f_2', species: 'eevee', stage: 'baby', name: '伊布' },
+        { id: 'f_3', species: 'riolu', stage: 'adult', name: '路卡利欧' },
+        { id: 'f_4', species: 'charmander', stage: 'adult', name: '喷火龙' },
+      ],
+    });
+    expect(picker.map((m) => m.species)).toEqual(['riolu', 'charmander']);
+    expect(picker.find((m) => m.species === 'riolu')?.maxJumps).toBe(2);
+    expect(picker.find((m) => m.species === 'riolu')?.longJumpBoost).toBeGreaterThan(7);
   });
 
   it('triggers bulldozer ram hits on regular wild Pokémon at high gallop speed but never on Boss/Trainers', () => {
@@ -118,20 +169,22 @@ describe('pokemonMounts3D', () => {
     // Adamant boosts ram power above Relaxed on the same species
     expect(adamantSnorlax.ramPower).toBeGreaterThan(relaxedSnorlax.ramPower);
 
-    // Ordinary mounts stay grounded (~0.9..1.1x) while ONLY select elite speedsters & supersonic adult fliers excel
-    const normalPikachu = resolveBestMountForDomain3D({
+    // Ordinary large mounts stay grounded (~0.9..1.1x) while ONLY select elite speedsters & supersonic adult fliers excel
+    const normalVenusaur = resolveBestMountForDomain3D({
       domain: 'land',
-      followers: [{ id: 'f_pika', species: 'pikachu', stage: 'teen', level: 10, nature: 'serious', spdIv: 15 }],
+      followers: [{ id: 'f_venu', species: 'bulbasaur', stage: 'adult', level: 36, nature: 'serious', spdIv: 15 }],
     })!;
-    expect(normalPikachu.speedMult).toBeLessThan(1.15);
-    expect(jollyRapidash.speedMult).toBeGreaterThan(normalPikachu.speedMult + 0.3);
+    expect(normalVenusaur.speedMult).toBeLessThan(1.2);
+    expect(jollyRapidash.speedMult).toBeGreaterThan(normalVenusaur.speedMult + 0.3);
+    expect(jollyRapidash.maxJumps).toBe(2);
+    expect(jollyRapidash.longJumpBoost).toBeGreaterThan(8);
     expect(canPokemonJetCruise3D('dratini', 'adult')).toBe(true);
     expect(canPokemonJetCruise3D('pidgey', 'adult')).toBe(true);
     expect(canPokemonJetCruise3D('pidgey', 'baby')).toBe(false);
     expect(canPokemonJetCruise3D('zubat', 'adult')).toBe(false);
   });
 
-  it('drains stamina over time while mounted, faster when moving, faster at higher flight altitude, and scales cap via Lab upgrade', () => {
+  it('drains stamina over time while mounted, slows mount on 0 stamina instead of force-dismounting, and supports infiniteStamina lock', () => {
     expect(LAB_UPGRADES.some((u) => u.id === 'stamina_max')).toBe(true);
     expect(computeMaxMountStamina3D(0)).toBe(100);
     expect(computeMaxMountStamina3D(100)).toBe(200);
@@ -163,6 +216,19 @@ describe('pokemonMounts3D', () => {
     });
     expect(exhausted.stamina).toBe(0);
     expect(exhausted.exhaustedNow).toBe(true);
+    expect(exhausted.isFatigued).toBe(true);
+
+    // Exhausted mount slows down smoothly instead of forcing walk mode
+    expect(getMountFatigueSpeedMult3D({ stamina: 0, rideMode: 'dash', isSurfing: false })).toBe(FATIGUED_MOUNT_SPEED_MULT);
+    expect(getMountFatigueSpeedMult3D({ stamina: 0, rideMode: 'dash', isSurfing: false, infiniteStamina: true })).toBe(1.0);
+
+    // Infinite stamina debug lock keeps stamina locked at max with zero fatigue
+    const locked = stepMountStamina3D({
+      stamina: 10, maxStamina: 150, rideMode: 'fly', isSurfing: false,
+      isMoving: true, isSprinting: true, altitudeAboveGround: 80, inSafeArea: false, infiniteStamina: true, dt: 1,
+    });
+    expect(locked.stamina).toBe(150);
+    expect(locked.isFatigued).toBe(false);
 
     const recover = stepMountStamina3D({
       stamina: 40, maxStamina: 100, rideMode: 'walk', isSurfing: false,

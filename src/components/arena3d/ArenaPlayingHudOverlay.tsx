@@ -437,6 +437,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
     }),
     ownedPets: save.pets.filter((p) => !p.isSleeping),
     maxCount: 6,
+    allowFreeFlight: isDevCheatActive('freeFlight'),
+    allowFreeWater: isDevCheatActive('freeWater'),
   });
 
   useEffect(() => {
@@ -789,8 +791,9 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                       <div className="surv-hero-top">
                         <strong>{activeHeroDef.name}</strong>
                         {activeMountLabel ? (
-                          <span className="surv-surf-pill" title="当前骑乘宝可梦与专属坐骑特性（按 [T] 切换/收起坐骑）">
+                          <span className="surv-surf-pill" title="当前骑乘宝可梦与专属坐骑特性（按 [T] 切换/收起坐骑，长按跳跃切换坐骑）">
                             {activeMountLabel}
+                            {hud.staminaExhausted && !isDevCheatActive('infiniteStamina') ? ' · 疲惫减速' : ''}
                           </span>
                         ) : isSurfing ? (
                           <span className="surv-surf-pill">
@@ -815,10 +818,11 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         <div className="surv-hero-xp-fill" style={{ width: `${xpPct}%` }} />
                       </div>
                       {(() => {
-                        const curStam = hud.stamina ?? 100;
+                        const staminaLocked = isDevCheatActive('infiniteStamina');
+                        const curStam = staminaLocked ? (hud.maxStamina ?? 100) : (hud.stamina ?? 100);
                         const maxStam = Math.max(1, hud.maxStamina ?? 100);
-                        const stamPct = Math.max(0, Math.min(100, Math.round((curStam / maxStam) * 100)));
-                        const isExh = Boolean(hud.staminaExhausted);
+                        const stamPct = staminaLocked ? 100 : Math.max(0, Math.min(100, Math.round((curStam / maxStam) * 100)));
+                        const isExh = !staminaLocked && Boolean(hud.staminaExhausted);
                         return (
                           <div
                             style={{
@@ -826,20 +830,26 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                               height: 5,
                               marginTop: 2,
                               background: '#161420',
-                              border: '1px solid #0c0b12',
+                              border: `1px solid ${staminaLocked ? '#3bc9db' : '#0c0b12'}`,
                               overflow: 'hidden',
                             }}
-                            title={`骑乘体力 ${curStam}/${maxStam}${isExh ? '（力竭休整中）' : ''} · 骑乘奔跑与高空飞行会持续消耗体力，可在研究所「耐力特训」提升上限`}
+                            title={
+                              staminaLocked
+                                ? '骑乘体力 ∞（调试无限体力锁已开启）'
+                                : `骑乘体力 ${curStam}/${maxStam}${isExh ? '（力竭减速中 · 徒步或安全区休整可恢复）' : ''} · 骑乘奔跑与高空飞行会持续消耗体力，可在研究所「耐力特训」提升上限`
+                            }
                           >
                             <div
                               style={{
                                 width: `${stamPct}%`,
                                 height: '100%',
-                                backgroundColor: isExh
-                                  ? '#ff5c5c'
-                                  : stamPct > 35
-                                    ? '#fcc419'
-                                    : '#ff922b',
+                                backgroundColor: staminaLocked
+                                  ? '#22b8cf'
+                                  : isExh
+                                    ? '#ff5c5c'
+                                    : stamPct > 35
+                                      ? '#fcc419'
+                                      : '#ff922b',
                                 transition: 'width 0.12s linear',
                               }}
                             />
@@ -2193,12 +2203,28 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         徒步
                       </button>
                     )}
+                    {rideableMountOptions.length === 0 && (
+                      <div
+                        style={{
+                          padding: '6px 10px',
+                          background: 'rgba(18,16,26,0.92)',
+                          border: '2px solid #495057',
+                          color: '#dee2e6',
+                          fontSize: 11,
+                          fontWeight: 800,
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        暂无大型可骑乘宝可梦（需进化/收服大体型）
+                      </div>
+                    )}
                     {rideableMountOptions.map((opt, mIdx) => {
                       const isCurMount =
                         (rawCtx as any).rideMode !== 'walk' &&
                         (rawCtx as any).preferredMountSpecies === opt.species;
                       const domTag = opt.domain === 'sky' ? '空' : opt.domain === 'water' ? '水' : '陆';
                       const domColor = opt.domain === 'sky' ? '#22b8cf' : opt.domain === 'water' ? '#339af0' : '#f76707';
+                      const hasDoubleJump = opt.domain === 'land' && opt.maxJumps >= 2;
                       return (
                         <button
                           key={`${opt.species}-${opt.stage}-${opt.domain}`}
@@ -2213,9 +2239,28 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                             e.stopPropagation();
                             chooseMountFromPicker(opt);
                           }}
-                          title={`骑乘「${opt.name}」[${domTag}] · ${opt.traitLabel} · ${opt.speedSummary}`}
+                          title={`骑乘「${opt.name}」[${domTag}] · ${opt.traitLabel} · ${opt.mobilityTags.join(' / ')} · ${opt.speedSummary}`}
                         >
                           <TrimmedSpriteImg src={opt.spriteUrl} alt={opt.name} size={40} fillRatio={0.9} />
+                          {hasDoubleJump && (
+                            <span
+                              style={{
+                                position: 'absolute',
+                                left: 1,
+                                top: 1,
+                                fontSize: 8,
+                                fontWeight: 900,
+                                lineHeight: '10px',
+                                padding: '0 2px',
+                                background: '#1c1926',
+                                color: '#ffd43b',
+                                border: '1px solid #ffd43b',
+                                pointerEvents: 'none',
+                              }}
+                            >
+                              2段
+                            </span>
+                          )}
                           <span
                             style={{
                               position: 'absolute',

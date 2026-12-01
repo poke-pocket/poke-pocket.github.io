@@ -1,4 +1,4 @@
-import { SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getGrowthStage } from './catalog';
+import { SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getGrowthStage, getPokemonPhysicalMetrics } from './catalog';
 import { NATURE_CATALOG } from './catalog/naturesAndMetrics';
 import type { GrowthStage, NatureId, PetRecord, SpeciesId } from '../types/pet';
 
@@ -43,6 +43,12 @@ export interface ActiveMountSpec3D {
   riderOffsetBack: number;
   speedMult: number;
   jumpMult: number;
+  /** Extra horizontal leap burst (m/s) applied on jump takeoff for long-jumping ground mounts */
+  longJumpBoost: number;
+  /** Total jump count before touching ground (1 = standard jump, 2 = mid-air double jump!) */
+  maxJumps: number;
+  /** Short UI tags highlighting special mount mobility perks (e.g. 二段跳 / 远跳 / 重装撞飞 / 飞行) */
+  mobilityTags: string[];
   climbBonus: number;
   ramPower: number;
   ramKnockback: number;
@@ -131,8 +137,73 @@ const SUPERSONIC_LEGENDARY_SPECIES = new Set<string>([
   'aerodactyl',
 ]);
 
+/** Canonical compact ~1.0–1.15m quadruped/equine/steed species bred for riding despite slightly compact height */
+const CANONICAL_COMPACT_MOUNT_SPECIES = new Set<string>([
+  'ponyta',
+  'rhyhorn',
+  'gogoat',
+  'skiddo',
+  'mudbray',
+  'cyclizar',
+  'stantler',
+  'wyrdeer',
+]);
+
+/** Purely helpless/flopping fish species that should not serve as land steeds */
+const NON_LAND_AQUATIC_SPECIES = new Set<string>([
+  'magikarp',
+  'goldeen',
+  'feebas',
+  'finneon',
+  'luvdisc',
+  'remoraid',
+  'barboach',
+  'wishiwashi',
+  'qwilfish',
+  'basculin',
+  'alomomola',
+  'bruxish',
+  'veluza',
+]);
+
+/**
+ * Checks whether a Pokémon at the given growth stage has a large, sturdy enough canonical Pokédex body
+ * to carry a human trainer! Tiny/lightweight Pokémon (e.g. Pikachu 0.4m/6kg, Eevee 0.3m/6.5kg,
+ * Charmander 0.6m/8.5kg, Pidgey 0.3m/1.8kg, Gastly 0.1kg, Munchlax 0.6m) CANNOT be ridden.
+ */
+export function isPokemonRideableSize3D(
+  species: SpeciesId,
+  stage: GrowthStage,
+  domain?: MountDomain3D,
+): boolean {
+  const { heightM, weightKg } = getPokemonPhysicalMetrics(species, stage);
+  if (weightKg < 28) return false;
+  if (heightM < 1.0) return false;
+  if (heightM < 1.2) {
+    if (domain === 'sky') return false;
+    return weightKg >= 55 || CANONICAL_COMPACT_MOUNT_SPECIES.has(species);
+  }
+  if (domain === 'sky') {
+    return heightM >= 1.3 && weightKg >= 35;
+  }
+  return weightKg >= 35;
+}
+
+export function canPokemonLandMount3D(species: SpeciesId, stage: GrowthStage): boolean {
+  if (NON_LAND_AQUATIC_SPECIES.has(species) && stage === 'baby') return false;
+  return isPokemonRideableSize3D(species, stage, 'land');
+}
+
+export function canPokemonSurfMount3D(species: SpeciesId, stage: GrowthStage): boolean {
+  return canPokemonSurf(species) && isPokemonRideableSize3D(species, stage, 'water');
+}
+
+export function canPokemonFlyMount3D(species: SpeciesId, stage: GrowthStage): boolean {
+  return canPokemonFly(species, stage) && isPokemonRideableSize3D(species, stage, 'sky');
+}
+
 export function canPokemonJetCruise3D(species: SpeciesId, stage: GrowthStage): boolean {
-  if (!canPokemonFly(species, stage)) return false;
+  if (!canPokemonFlyMount3D(species, stage)) return false;
   if (!SUPERSONIC_JET_SPECIES.has(species)) return false;
   // Pre-evolution babies/teens of Pidgey/Dratini/Charmander fly normally; Mach jet unlocks at adult evolution!
   return SUPERSONIC_LEGENDARY_SPECIES.has(species) || stage === 'adult';
@@ -170,15 +241,18 @@ const HEAVY_RAM_SPECIES = new Set<string>([
 ]);
 
 const AGILE_LEAP_SPECIES = new Set<string>([
-  'pikachu', 'eevee', 'scyther', 'sneasel', 'absol', 'riolu', 'shinx', 'meowth', 'mankey', 'ekans', 'espeon', 'umbreon', 'jolteon',
+  'scyther', 'sneasel', 'absol', 'riolu', 'shinx', 'kangaskhan', 'blaziken', 'torchic',
+  'froakie', 'scorbunny', 'chimchar', 'mienfoo', 'buneary', 'ralts', 'zorua', 'zeraora',
+  'raikou', 'suicune', 'chienpao', 'koraidon', 'miraidon', 'sawsbuck', 'zebstrika', 'lycanroc',
+  'cinderace', 'greninja', 'lucario', 'gallade', 'lopunny', 'breloom', 'mienshao', 'zoroark',
 ]);
 
 const ICONIC_LAND_PRIORITY = new Set<string>([
-  'growlithe', 'ponyta', 'munchlax', 'onix', 'rhyhorn', 'larvitar', 'gible', 'houndour', 'absol', 'riolu', 'eevee', 'scyther',
+  'growlithe', 'ponyta', 'munchlax', 'onix', 'rhyhorn', 'larvitar', 'gible', 'houndour', 'absol', 'riolu', 'scyther', 'tauros', 'kangaskhan',
 ]);
 
 const ICONIC_WATER_PRIORITY = new Set<string>([
-  'lapras', 'magikarp', 'squirtle', 'staryu', 'horsea', 'poliwag', 'vaporeon', 'marill', 'shellder',
+  'lapras', 'magikarp', 'squirtle', 'staryu', 'horsea', 'poliwag', 'shellder',
 ]);
 
 const STAGE_RANK: Record<GrowthStage, number> = { baby: 1, teen: 2, adult: 3 };
@@ -199,6 +273,9 @@ export function resolveMountVisualAndTrait3D(
   | 'riderOffsetBack'
   | 'speedMult'
   | 'jumpMult'
+  | 'longJumpBoost'
+  | 'maxJumps'
+  | 'mobilityTags'
   | 'climbBonus'
   | 'ramPower'
   | 'ramKnockback'
@@ -219,6 +296,9 @@ export function resolveMountVisualAndTrait3D(
       riderOffsetBack: 0.16,
       speedMult: isDragon ? 1.1 : 1.0,
       jumpMult: 1.25,
+      longJumpBoost: 5.2,
+      maxJumps: 2,
+      mobilityTags: canPokemonJetCruise3D(species, stage) ? ['高空飞行', '极速巡航'] : ['高空飞行'],
       climbBonus: 8.0,
       ramPower: 1.2,
       ramKnockback: 6.0,
@@ -237,14 +317,17 @@ export function resolveMountVisualAndTrait3D(
       riderOffsetY: isShellOrGiant ? 1.08 : 0.88,
       riderOffsetBack: 0.14,
       speedMult: species === 'lapras' || (species === 'magikarp' && stage === 'adult') ? 1.1 : 0.98,
-      jumpMult: 1.15,
+      jumpMult: 1.18,
+      longJumpBoost: 4.5,
+      maxJumps: 1,
+      mobilityTags: ['水面冲浪', '浪跃'],
       climbBonus: 2.0,
       ramPower: 1.15,
       ramKnockback: 7.5,
     };
   }
 
-  // Land mounts: 4 authentic tactile mount archetypes!
+  // Land mounts: 4 authentic tactile mount archetypes with distinct jump/double-jump mobility!
   if (HEAVY_RAM_SPECIES.has(species) || el === 'rock' || el === 'steel' || el === 'ground') {
     const isBelly = species === 'munchlax';
     const isCrest = species === 'onix';
@@ -258,7 +341,10 @@ export function resolveMountVisualAndTrait3D(
       riderOffsetY: isCrest ? 1.48 : isBelly ? 1.32 : 1.08,
       riderOffsetBack: 0.18,
       speedMult: 0.9,
-      jumpMult: 1.05,
+      jumpMult: 1.06,
+      longJumpBoost: 2.4,
+      maxJumps: 1,
+      mobilityTags: ['重装撞飞', '稳步爬坡'],
       climbBonus: 5.5,
       ramPower: 2.35,
       ramKnockback: 14.5,
@@ -277,17 +363,20 @@ export function resolveMountVisualAndTrait3D(
       riderOffsetY: stage === 'adult' ? 1.06 : 0.88,
       riderOffsetBack: 0.15,
       speedMult: isEliteFireSteed ? 1.16 : 1.04,
-      jumpMult: 1.22,
+      jumpMult: 1.28,
+      longJumpBoost: isEliteFireSteed ? 9.4 : 7.6,
+      maxJumps: 2,
+      mobilityTags: ['二段跳', '烈焰远跳'],
       climbBonus: 5.8,
       ramPower: 1.65,
       ramKnockback: 10.5,
     };
   }
 
-  if (AGILE_LEAP_SPECIES.has(species) || el === 'electric' || el === 'dark' || el === 'fighting') {
+  if (AGILE_LEAP_SPECIES.has(species) || el === 'electric' || el === 'dark' || el === 'fighting' || el === 'psychic') {
     return {
       trait: 'agile_leap',
-      traitLabel: el === 'electric' ? '迅雷腾跃' : '灵动攀跃',
+      traitLabel: el === 'electric' ? '迅雷二段跃' : '灵动二段跃',
       pose: 'saddle_back',
       trailKind: el === 'electric' ? 'spark' : 'dust',
       trailColorHex: el === 'electric' ? 0xffd43b : 0xb2f2bb,
@@ -295,7 +384,10 @@ export function resolveMountVisualAndTrait3D(
       riderOffsetY: stage === 'adult' ? 0.94 : 0.82,
       riderOffsetBack: 0.14,
       speedMult: 1.03,
-      jumpMult: 1.42,
+      jumpMult: 1.46,
+      longJumpBoost: 9.6,
+      maxJumps: 2,
+      mobilityTags: ['二段跳', '高跃远跳'],
       climbBonus: 7.2,
       ramPower: 1.25,
       ramKnockback: 8.5,
@@ -304,7 +396,7 @@ export function resolveMountVisualAndTrait3D(
 
   return {
     trait: 'swift_stride',
-    traitLabel: '旷野疾驰',
+    traitLabel: '旷野远跃驰',
     pose: 'saddle_back',
     trailKind: 'dust',
     trailColorHex: 0xffe066,
@@ -312,7 +404,10 @@ export function resolveMountVisualAndTrait3D(
     riderOffsetY: stage === 'adult' ? 1.0 : 0.86,
     riderOffsetBack: 0.14,
     speedMult: 0.98,
-    jumpMult: 1.18,
+    jumpMult: 1.24,
+    longJumpBoost: 6.4,
+    maxJumps: 1,
+    mobilityTags: ['远跳', '疾驰'],
     climbBonus: 5.2,
     ramPower: 1.15,
     ramKnockback: 7.5,
@@ -351,12 +446,15 @@ function buildMountSpec(
     Math.max(0.72, Math.min(1.85, visual.speedMult * speciesSpd * stageSpd * natMod.speed * lvBonus * ivBonus)).toFixed(2),
   );
   const finalJumpMult = Number(
-    Math.max(0.85, Math.min(1.65, visual.jumpMult * natMod.jump)).toFixed(2),
+    Math.max(0.85, Math.min(1.68, visual.jumpMult * natMod.jump)).toFixed(2),
+  );
+  const finalLongJump = Number(
+    Math.max(0, Math.min(13.5, visual.longJumpBoost * natMod.jump)).toFixed(2),
   );
   const finalRamPower = Number((visual.ramPower * stageRam * natMod.ram).toFixed(2));
   const finalClimbBonus = Number(Math.max(1.0, visual.climbBonus + natMod.climb).toFixed(2));
   const natLabel = opts.nature ? `${NATURE_CATALOG[opts.nature]?.name ?? opts.nature}` : '';
-  const speedSummary = [natLabel, `速${finalSpeedMult.toFixed(2)}×`].filter(Boolean).join(' · ');
+  const speedSummary = [natLabel, `速${finalSpeedMult.toFixed(2)}×`, ...visual.mobilityTags.slice(0, 1)].filter(Boolean).join(' · ');
 
   return {
     domain,
@@ -371,6 +469,7 @@ function buildMountSpec(
     ...visual,
     speedMult: finalSpeedMult,
     jumpMult: finalJumpMult,
+    longJumpBoost: finalLongJump,
     climbBonus: finalClimbBonus,
     ramPower: finalRamPower,
     nature: opts.nature,
@@ -380,8 +479,9 @@ function buildMountSpec(
 }
 
 /**
- * Picks the best Pokémon mount for Land / Water / Sky from the player's active followers first (seamlessly merging the follower under the trainer!),
- * then falls back to any owned Pokémon in storage (`ownedPets`), and for Land falls back to a Guild Rental Rapidash if needed.
+ * Picks the best large rideable Pokémon mount for Land / Water / Sky from the player's active followers first
+ * (seamlessly merging the follower under the trainer!), then owned storage pets.
+ * Small Pokémon (e.g. Pikachu, Eevee, Charmander, Pidgey, Munchlax) are strictly excluded.
  */
 export function resolveBestMountForDomain3D(params: {
   domain: MountDomain3D;
@@ -412,11 +512,9 @@ export function resolveBestMountForDomain3D(params: {
 
   const isEligible = (c: MountCandidateInput3D): boolean => {
     if (c.fainted) return false;
-    if (domain === 'sky') return canPokemonFly(c.species, c.stage);
-    if (domain === 'water') return canPokemonSurf(c.species);
-    // Land: prefer non-tiny aquatic fish; almost all terrestrial species (especially teen/adult) can carry!
-    if (c.species === 'magikarp' && c.stage === 'baby') return false;
-    return true;
+    if (domain === 'sky') return canPokemonFlyMount3D(c.species, c.stage);
+    if (domain === 'water') return canPokemonSurfMount3D(c.species, c.stage);
+    return canPokemonLandMount3D(c.species, c.stage);
   };
 
   const scoreCandidate = (c: MountCandidateInput3D): number => {
@@ -446,8 +544,8 @@ export function resolveBestMountForDomain3D(params: {
     });
   }
 
-  // Fallback rental mounts when free cheat is active OR for basic Land riding so players always have a crisp mount visual!
-  if (domain === 'land') {
+  // Fallback rental mounts ONLY when explicitly authorized (e.g. debug freeFlight / freeWater cheats)
+  if (allowFreeRental && domain === 'land') {
     return buildMountSpec('land', 'ponyta', 'adult', {
       name: '协会烈焰马',
       isRental: true,
@@ -469,15 +567,17 @@ export function resolveBestMountForDomain3D(params: {
 }
 
 /**
- * Lists up to 6 distinct rideable Pokémon options (followers first, then owned box pets, plus Guild Rental fallback)
- * for the long-press Jump mount picker bar.
+ * Lists up to 6 distinct LARGE rideable Pokémon options (followers first, then owned box pets)
+ * for the long-press Jump mount picker bar. Small Pokémon (Pikachu, Eevee, etc.) are filtered out.
  */
 export function listRideableMountOptions3D(params: {
   followers: MountCandidateInput3D[];
   ownedPets?: PetRecord[];
   maxCount?: number;
+  allowFreeFlight?: boolean;
+  allowFreeWater?: boolean;
 }): ActiveMountSpec3D[] {
-  const { followers, ownedPets = [], maxCount = 6 } = params;
+  const { followers, ownedPets = [], maxCount = 6, allowFreeFlight = false, allowFreeWater = false } = params;
   const rawPool: MountCandidateInput3D[] = [
     ...followers.map((f) => ({ ...f, isFollower: true })),
     ...ownedPets
@@ -500,12 +600,14 @@ export function listRideableMountOptions3D(params: {
   const seenKeys = new Set<string>();
   for (const c of rawPool) {
     if (c.fainted) continue;
-    if (c.species === 'magikarp' && c.stage === 'baby') continue;
-    const domain: MountDomain3D = canPokemonFly(c.species, c.stage)
+    const domain: MountDomain3D | null = canPokemonFlyMount3D(c.species, c.stage)
       ? 'sky'
-      : canPokemonSurf(c.species)
+      : canPokemonSurfMount3D(c.species, c.stage)
         ? 'water'
-        : 'land';
+        : canPokemonLandMount3D(c.species, c.stage)
+          ? 'land'
+          : null;
+    if (!domain) continue;
     const key = `${c.species}:${c.stage}:${domain}`;
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
@@ -523,10 +625,18 @@ export function listRideableMountOptions3D(params: {
     if (out.length >= maxCount) break;
   }
 
-  if (out.length === 0) {
+  if (allowFreeFlight && !out.some((m) => m.domain === 'sky') && out.length < maxCount) {
     out.push(
-      buildMountSpec('land', 'ponyta', 'adult', {
-        name: '协会烈焰马',
+      buildMountSpec('sky', 'charmander', 'adult', {
+        name: '协会喷火龙',
+        isRental: true,
+      }),
+    );
+  }
+  if (allowFreeWater && !out.some((m) => m.domain === 'water') && out.length < maxCount) {
+    out.push(
+      buildMountSpec('water', 'lapras', 'adult', {
+        name: '协会拉普拉斯',
         isRental: true,
       }),
     );
@@ -581,9 +691,24 @@ export function evaluateMountRamImpact3D(params: {
 
 // ==================== MOUNT & FLIGHT STAMINA SYSTEM ====================
 export const BASE_MOUNT_STAMINA = 100;
+/** Speed multiplier applied when mount stamina hits 0 (slows mount instead of abruptly dismounting!) */
+export const FATIGUED_MOUNT_SPEED_MULT = 0.46;
+export const FATIGUED_FLY_SPEED_MULT = 0.44;
 
 export function computeMaxMountStamina3D(labStaminaBonus = 0): number {
   return BASE_MOUNT_STAMINA + Math.max(0, Math.round(labStaminaBonus));
+}
+
+export function getMountFatigueSpeedMult3D(params: {
+  stamina: number;
+  rideMode: 'walk' | 'dash' | 'fly' | 'jet';
+  isSurfing: boolean;
+  infiniteStamina?: boolean;
+}): number {
+  if (params.infiniteStamina || params.stamina > 0) return 1.0;
+  if (params.rideMode === 'fly' || params.rideMode === 'jet') return FATIGUED_FLY_SPEED_MULT;
+  if (params.rideMode === 'dash' || params.isSurfing) return FATIGUED_MOUNT_SPEED_MULT;
+  return 1.0;
 }
 
 export function stepMountStamina3D(params: {
@@ -597,7 +722,7 @@ export function stepMountStamina3D(params: {
   inSafeArea: boolean;
   infiniteStamina?: boolean;
   dt: number;
-}): { stamina: number; drainPerSec: number; exhaustedNow: boolean } {
+}): { stamina: number; drainPerSec: number; exhaustedNow: boolean; isFatigued: boolean } {
   const {
     stamina,
     maxStamina,
@@ -612,7 +737,7 @@ export function stepMountStamina3D(params: {
   } = params;
 
   if (infiniteStamina) {
-    return { stamina: maxStamina, drainPerSec: 0, exhaustedNow: false };
+    return { stamina: maxStamina, drainPerSec: 0, exhaustedNow: false, isFatigued: false };
   }
 
   const isFlying = rideMode === 'fly' || rideMode === 'jet';
@@ -625,24 +750,30 @@ export function stepMountStamina3D(params: {
     const altPenalty = Math.min(20, Math.max(0, altitudeAboveGround) * 0.22);
     const drainPerSec = baseHover + moveDrain + altPenalty;
     const next = Math.max(0, stamina - drainPerSec * dt);
-    return { stamina: next, drainPerSec, exhaustedNow: stamina > 0 && next <= 0 };
+    return { stamina: next, drainPerSec, exhaustedNow: stamina > 0 && next <= 0, isFatigued: next <= 0 };
   }
 
   if (isMounted) {
+    // Resting stationary inside Town / Safe Zone gently recovers mount stamina!
+    if (inSafeArea && !isMoving && !isSprinting) {
+      const recoverRate = 18;
+      const next = Math.min(maxStamina, stamina + recoverRate * dt);
+      return { stamina: next, drainPerSec: -recoverRate, exhaustedNow: false, isFatigued: next <= 0 };
+    }
     // Land / Water mount: gentle idle drain over time, noticeably faster while galloping/sprinting!
-    const drainPerSec = isMoving ? (isSprinting ? 8.8 : 5.2) : 1.8;
+    const drainPerSec = isMoving ? (isSprinting ? 8.8 : 5.2) : 1.5;
     const next = Math.max(0, stamina - drainPerSec * dt);
-    return { stamina: next, drainPerSec, exhaustedNow: stamina > 0 && next <= 0 };
+    return { stamina: next, drainPerSec, exhaustedNow: stamina > 0 && next <= 0, isFatigued: next <= 0 };
   }
 
   // On foot: sprinting lightly uses stamina; walking/standing recovers smoothly (faster in Safe Zone/Town)
   if (isMoving && isSprinting) {
     const drainPerSec = 3.2;
     const next = Math.max(0, stamina - drainPerSec * dt);
-    return { stamina: next, drainPerSec, exhaustedNow: false };
+    return { stamina: next, drainPerSec, exhaustedNow: false, isFatigued: false };
   }
 
   const recoverRate = inSafeArea ? 30 : isMoving ? 11.5 : 18.5;
   const next = Math.min(maxStamina, stamina + recoverRate * dt);
-  return { stamina: next, drainPerSec: -recoverRate, exhaustedNow: false };
+  return { stamina: next, drainPerSec: -recoverRate, exhaustedNow: false, isFatigued: false };
 }

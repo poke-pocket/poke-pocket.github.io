@@ -2,7 +2,7 @@ import { stepArenaCombatSimulation3D } from './arena3d/arenaCombatTick3D';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { computeBattleStats } from '../data/battleMoves';
-import { ROOM_CATALOG, SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getGrowthStage, getPokemonCryId, getPokemonWorldScale3D } from '../data/catalog';
+import { ROOM_CATALOG, SPECIES_CATALOG, getGrowthStage, getPokemonCryId, getPokemonWorldScale3D } from '../data/catalog';
 import { DEFAULT_TACTICAL_CONFIG, DIFFICULTIES, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, WORLD_SECTOR_SIZE, WORLD_TOWNS_3D, clearTerrainHeightCache3D, getLearnableSkillsForPokemon, getPokemonCombatRole, getRawNaturalTerrainHeight3D, getTerrainHeight3D, getUrbanRegions3D, getWalkableSurfaceHeight3D, isNearAnyRoadOrRailForFlora3D, isRogueWildernessMode3D, registerActiveTownRoadLayouts3D, setRogueWildernessSeed3D, setWalkableBuildingFloorZones3D, type DifficultyId, type PokemonCombatRole, type SafeZone3D, type SurvivorSkillId, type SurvivorsGameMode, type TacticalConfig } from '../data/survivorsTactics';
 import { MAX_FOLLOWER_SKILLS, applySkillUpgradeAspect, buildDynamicLevelChoices, createInitialSkillUpgradeState, describeSkillUpgradeChoice, formatSkillUpgradeSummary, getSkillUpgradeState, getStarterSkillForFollower } from '../data/runSkillUpgrades3D';
 import { BIOME_PALETTES, createHorizonBackdropMesh, createPixelWaterMaterial, createSculptedTerrainMaterial, getAnimatedGifTextures, getBiomeTextures, getHeroSpriteFrames, syncTerrainGeoUniforms3D, syncUrbanTerrainUniforms3D, type AnimatedSpriteSheet3D, type BiomeId } from '../data/worldTextures3D';
@@ -38,7 +38,7 @@ import { urbanGroundWeight } from '../world3d/urbanGround3D';
 import { createWeatherFloraMaterial3D, syncGlobalFloraWeather3D } from '../world3d/weatherFloraMaterial3D';
 import { buildFallbackWeather, buildWeatherInfo, fetchLiveWeatherAt, getWeatherAtmosphereProfile, resolveGeoSeason, type GeoSeasonInfo, type LiveWeatherInfo, type WeatherIntensity, type WeatherKind } from '../utils/weatherSystem';
 import { BILLBOARD_PITCH_TILT, MAX_CAM_PITCH, MAX_FOLLOWERS, UPRIGHT_QUAD_GEO, createSafeZone3DMesh, isCombatTargetableEnemy3D, removeEnemyClearZoneRing3D, type ActiveCapture3D, type ActiveFollower, type ArenaScreenPhase, type Enemy3D, type FloatingTag2D, type FollowerReportRow, type LevelChoice, type Loot3D, type MonsterQuality, type Projectile3D, type RunResultSummary, type Survivors3DArenaProps, type Vfx3D } from './arena3d/arenaTypesAndProps';
-import { canPokemonJetCruise3D, computeMaxMountStamina3D, evaluateMountRamImpact3D, resolveBestMountForDomain3D, stepMountStamina3D, type ActiveMountSpec3D, type MountDomain3D } from '../data/pokemonMounts3D';
+import { canPokemonFlyMount3D, canPokemonJetCruise3D, canPokemonLandMount3D, canPokemonSurfMount3D, computeMaxMountStamina3D, evaluateMountRamImpact3D, getMountFatigueSpeedMult3D, resolveBestMountForDomain3D, stepMountStamina3D, type ActiveMountSpec3D, type MountDomain3D } from '../data/pokemonMounts3D';
 import { createDynamicSpriteShadowMesh, disposeDynamicSpriteShadowMesh, syncGlobalShadowActiveLamps3D, syncGlobalSpriteShadowEnvironment3D } from '../world3d/dynamicSpriteShadow3D';
 import { setGlobalVehicleInteriorLight3D, setVehicleInteriorLightMode3D } from '../world3d/vehicleInteriorLights3D';
 import { setupHubWildlifeDiorama3D } from './arena3d/arenaWildlifeDiorama3D';
@@ -756,18 +756,26 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
   const cycleRideMode = () => {
     const sim = simRef.current;
     const freeFlightOn = isDevCheatActive('freeFlight');
+    const hasLandMount =
+      Boolean(sim?.followers.some((f) => !f.fainted && canPokemonLandMount3D(f.species, f.stage))) ||
+      Boolean(save.pets.some((p) => !p.isSleeping && canPokemonLandMount3D(p.species, getGrowthStage(p.level, p.species))));
     const hasFlier =
       freeFlightOn ||
-      Boolean(sim?.followers.some((f) => canPokemonFly(f.species, f.stage))) ||
-      Boolean(save.pets.some((p) => !p.isSleeping && canPokemonFly(p.species, getGrowthStage(p.level, p.species))));
+      Boolean(sim?.followers.some((f) => !f.fainted && canPokemonFlyMount3D(f.species, f.stage))) ||
+      Boolean(save.pets.some((p) => !p.isSleeping && canPokemonFlyMount3D(p.species, getGrowthStage(p.level, p.species))));
     const hasJetFlier =
       freeFlightOn ||
-      Boolean(sim?.followers.some((f) => canPokemonJetCruise3D(f.species, f.stage))) ||
+      Boolean(sim?.followers.some((f) => !f.fainted && canPokemonJetCruise3D(f.species, f.stage))) ||
       Boolean(save.pets.some((p) => !p.isSleeping && canPokemonJetCruise3D(p.species, getGrowthStage(p.level, p.species))));
     const cur = rideModeRef.current;
     let next: RideGearId;
     if (!hasFlier) {
       if (cur === 'walk') {
+        if (!hasLandMount) {
+          sound.play('error');
+          showBanner('🐴 队伍中还没有体型足够大的可骑乘宝可梦！（需进化或收服大型宝可梦，如烈焰马、风速狗、喷火龙、卡比兽等）', 3200);
+          return;
+        }
         next = 'dash';
       } else {
         if (cur === 'fly' || cur === 'jet') {
@@ -779,17 +787,18 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         setRideMode(next);
         lastNavDistSyncMsRef.current = 0;
         sound.play('cursor');
-        showBanner('🦅 需收服飞行系或可飞行的宝可梦才能升空！（可在调试作弊开启【自由飞行】跳过限制）', 3200);
+        showBanner('🚶 已收起坐骑，切换为【徒步探索】（收服大型飞行宝可梦后可升空）', 2600);
         return;
       }
     } else {
-      const order: RideGearId[] = hasJetFlier ? ['walk', 'dash', 'fly', 'jet'] : ['walk', 'dash', 'fly'];
+      const order: RideGearId[] = hasLandMount
+        ? hasJetFlier
+          ? ['walk', 'dash', 'fly', 'jet']
+          : ['walk', 'dash', 'fly']
+        : hasJetFlier
+          ? ['walk', 'fly', 'jet']
+          : ['walk', 'fly'];
       next = order[(order.indexOf(cur) + 1) % order.length];
-    }
-    if (next !== 'walk' && sim && ((sim.staminaExhaustedTimer ?? 0) > 0 || (sim.stamina ?? 100) < 8)) {
-      sound.play('error');
-      showBanner('😮‍💨 体力不足，先徒步缓口气恢复体力再召唤坐骑！（研究所「耐力特训」可提升上限）', 2400);
-      return;
     }
     rideModeRef.current = next;
     setRideMode(next);
@@ -822,12 +831,13 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               };
             }),
             ownedPets: save.pets.filter((p) => !p.isSleeping),
-            allowFreeRental: freeFlightOn,
+            preferredSpecies: preferredMountSpeciesRef.current,
+            allowFreeRental: next !== 'dash' && freeFlightOn,
           });
     const labels: Record<RideGearId, string> = {
       walk: '🚶 已收起坐骑，切换为【徒步探索】',
       dash: resolvedPreview
-        ? `🐎 唤出陆地坐骑【${resolvedPreview.name} · ${resolvedPreview.traitLabel} · ${resolvedPreview.speedSummary}】！疾驰冲撞可撞飞拦路小野怪！`
+        ? `🐎 唤出陆地坐骑【${resolvedPreview.name} · ${resolvedPreview.traitLabel} · ${resolvedPreview.speedSummary}】！${resolvedPreview.maxJumps >= 2 ? '支持空中二段跳与远跳！' : '疾驰冲撞可撞飞拦路小野怪！'}`
         : '🐎 召唤陆地坐骑！【疾驰模式】轻松翻越山坡与城际大道！',
       fly: resolvedPreview
         ? `🦅 唤出苍穹坐骑【${resolvedPreview.name} · ${resolvedPreview.traitLabel} · ${resolvedPreview.speedSummary}】！（空格拔高 / X键下降）`
@@ -869,11 +879,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       showBanner('已收起坐骑，恢复徒步探索！', 1800);
       return;
     }
-    if (sim && ((sim.staminaExhaustedTimer ?? 0) > 0 || (sim.stamina ?? 100) < 8)) {
-      sound.play('error');
-      showBanner('😮‍💨 体力不足，请先稍作休整恢复体力再召唤坐骑！', 2200);
-      return;
-    }
     setPreferredMountSpecies(opt.species);
     preferredMountSpeciesRef.current = opt.species;
     const nextGear: RideGearId = opt.domain === 'sky' ? 'fly' : 'dash';
@@ -886,7 +891,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       sim.vy = 0;
     }
     sound.play('pokeball');
-    showBanner(`已切换骑乘【${opt.name} · ${opt.traitLabel} · ${opt.speedSummary}】！`, 2400);
+    const perkHint = opt.mobilityTags.length > 0 ? `（${opt.mobilityTags.join(' / ')}）` : '';
+    showBanner(`已切换骑乘【${opt.name} · ${opt.traitLabel} · ${opt.speedSummary}】${perkHint}！`, 2600);
   };
   const lastJumpTapMsRef = useRef(0);
   const flightExitGraceUntilRef = useRef(0);
@@ -894,6 +900,19 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const sim = simRef.current;
     if (!sim || pausedRef.current || endedRef.current) return;
     const nowMs = performance.now();
+    const cur = rideModeRef.current;
+
+    // Ground mounts with Double Jump (maxJumps >= 2): pressing Jump while airborne performs mid-air Double Jump instead of hijacking into Flight!
+    if (cur === 'dash' && (sim.activeMountMaxJumps ?? 1) >= 2) {
+      const floorNow = Math.max(WATER_LEVEL_3D + 0.12, getWalkableSurfaceHeight3D(sim.px, sim.pz, sim.py));
+      const isAirborne = sim.py > floorNow + 0.18 || sim.vy > 0.5;
+      if (isAirborne && (sim.airJumpsUsed ?? 0) < (sim.activeMountMaxJumps ?? 1) - 1) {
+        lastJumpTapMsRef.current = 0;
+        jumpQueuedRef.current = true;
+        return;
+      }
+    }
+
     const isDoubleTap = nowMs - lastJumpTapMsRef.current <= 360;
     if (!isDoubleTap) {
       lastJumpTapMsRef.current = nowMs;
@@ -901,7 +920,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       return;
     }
     lastJumpTapMsRef.current = 0;
-    const cur = rideModeRef.current;
     if (cur === 'fly' || cur === 'jet') {
       // Double-tap while airborne: exit flight & descend smoothly under gravity (no sudden snap!)
       rideModeRef.current = 'walk';
@@ -917,18 +935,12 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const freeFlightOn = isDevCheatActive('freeFlight');
     const hasFlier =
       freeFlightOn ||
-      Boolean(sim.followers.some((f) => !f.fainted && canPokemonFly(f.species, f.stage))) ||
-      Boolean(save.pets.some((p) => !p.isSleeping && canPokemonFly(p.species, getGrowthStage(p.level, p.species))));
+      Boolean(sim.followers.some((f) => !f.fainted && canPokemonFlyMount3D(f.species, f.stage))) ||
+      Boolean(save.pets.some((p) => !p.isSleeping && canPokemonFlyMount3D(p.species, getGrowthStage(p.level, p.species))));
     if (!hasFlier) {
       jumpQueuedRef.current = true;
       sound.play('error');
-      showBanner('🦅 需收服飞行系或可飞行宝可梦才能双击起飞！（可在调试作弊开启【自由飞行】）', 2600);
-      return;
-    }
-    if ((sim.staminaExhaustedTimer ?? 0) > 0 || (sim.stamina ?? 100) < 8) {
-      jumpQueuedRef.current = true;
-      sound.play('error');
-      showBanner('😮‍💨 体力不足，稍作休整恢复后再展翼起飞！', 2200);
+      showBanner('🦅 需收服体型足够大的可飞行宝可梦（如喷火龙、大比鸟、快龙）才能双击起飞！（可在调试作弊开启【自由飞行】）', 2800);
       return;
     }
     // Double-tap on ground/mid-jump: smoothly launch into Flight right from your jump arc!
@@ -957,6 +969,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         };
       }),
       ownedPets: save.pets.filter((p) => !p.isSleeping),
+      preferredSpecies: preferredMountSpeciesRef.current,
       allowFreeRental: freeFlightOn,
     });
     showBanner(
@@ -1527,6 +1540,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     stamina?: number;
     maxStamina?: number;
     staminaExhaustedTimer?: number;
+    jumpVx?: number;
+    jumpVz?: number;
+    airJumpsUsed?: number;
+    activeMountMaxJumps?: number;
     battleWeatherOverride?: {
       id: string;
       kind: 'clear' | 'rain' | 'snow' | 'windy';
@@ -2839,7 +2856,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       const allCols = proceduralTowns.flatMap((t) => t.colliders);
       const portals = getBuildingPortals();
       const canSurf =
-        isDevCheatActive('freeWater') || curSim.followers.some((f) => canPokemonSurf(f.species));
+        isDevCheatActive('freeWater') || curSim.followers.some((f) => canPokemonSurfMount3D(f.species, f.stage));
       // 1. Instant `< 0.15ms` macro-heading kickoff so protagonist starts walking on Frame 1!
       const kickoffWaypoints = computeInstantKickoffWaypoints3D(
         curSim.px,
@@ -3025,7 +3042,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     let startPz = isPureRogueWilderness ? 0 : 12;
     let startFacing = 0;
     const hasInitialWaterSurfer =
-      isDevCheatActive('freeWater') || initialFollowers.some((f) => canPokemonSurf(f.species));
+      isDevCheatActive('freeWater') || initialFollowers.some((f) => canPokemonSurfMount3D(f.species, f.stage));
     if (!isPureRogueWilderness) {
       const cp = loadWorldCheckpoint();
       const geoOrigin = getActiveGeoTerrainOrigin();
@@ -4346,7 +4363,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
                 const allCols = proceduralTowns.flatMap((t) => t.colliders);
                 const portals = getBuildingPortals();
                 const canSurf =
-                  isDevCheatActive('freeWater') || sim.followers.some((f) => canPokemonSurf(f.species));
+                  isDevCheatActive('freeWater') || sim.followers.some((f) => canPokemonSurfMount3D(f.species, f.stage));
                 navNow.planningJob = createAutoWalkPathJob3D(
                   sim.px,
                   sim.pz,
@@ -4407,7 +4424,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
                   const allCols = proceduralTowns.flatMap((t) => t.colliders);
                   const portals = getBuildingPortals();
                   const canSurf =
-                  isDevCheatActive('freeWater') || sim.followers.some((f) => canPokemonSurf(f.species));
+                  isDevCheatActive('freeWater') || sim.followers.some((f) => canPokemonSurfMount3D(f.species, f.stage));
                   navNow.waypoints = computeInstantKickoffWaypoints3D(
                     sim.px,
                     sim.pz,
@@ -4439,24 +4456,39 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
           const freeFlightOn = isDevCheatActive('freeFlight');
           const freeWaterOn = isDevCheatActive('freeWater');
+          const infiniteStaminaOn = isDevCheatActive('infiniteStamina');
           const ownedAwakePets = save.pets.filter((p) => !p.isSleeping);
+          const hasLandMountNow =
+            sim.followers.some((f) => !f.fainted && canPokemonLandMount3D(f.species, f.stage)) ||
+            ownedAwakePets.some((p) => canPokemonLandMount3D(p.species, getGrowthStage(p.level, p.species)));
           const hasFlierNow =
             freeFlightOn ||
-            sim.followers.some((f) => !f.fainted && canPokemonFly(f.species, f.stage)) ||
-            ownedAwakePets.some((p) => canPokemonFly(p.species, getGrowthStage(p.level, p.species)));
+            sim.followers.some((f) => !f.fainted && canPokemonFlyMount3D(f.species, f.stage)) ||
+            ownedAwakePets.some((p) => canPokemonFlyMount3D(p.species, getGrowthStage(p.level, p.species)));
           let curRide = rideModeRef.current;
           if ((curRide === 'fly' || curRide === 'jet') && !hasFlierNow) {
             curRide = 'walk';
             rideModeRef.current = 'walk';
             setRideMode('walk');
             sim.vy = 0;
+          } else if (curRide === 'dash' && !hasLandMountNow) {
+            curRide = 'walk';
+            rideModeRef.current = 'walk';
+            setRideMode('walk');
           }
           let isFlyingNow = curRide === 'fly' || curRide === 'jet';
-          const isShiftSprint = ks.has('shift');
+          const isStaminaLockedNow = infiniteStaminaOn || (freeFlightOn && isFlyingNow);
+          const isFatiguedNow = !isStaminaLockedNow && (sim.stamina ?? 100) <= 0;
+          if (isFatiguedNow && curRide === 'jet') {
+            curRide = 'fly';
+            rideModeRef.current = 'fly';
+            setRideMode('fly');
+          }
+          const isShiftSprint = ks.has('shift') && !isFatiguedNow;
           const hasWaterSurfer =
             freeWaterOn ||
-            sim.followers.some((f) => !f.fainted && canPokemonSurf(f.species)) ||
-            ownedAwakePets.some((p) => canPokemonSurf(p.species));
+            sim.followers.some((f) => !f.fainted && canPokemonSurfMount3D(f.species, f.stage)) ||
+            ownedAwakePets.some((p) => canPokemonSurfMount3D(p.species, getGrowthStage(p.level, p.species)));
           const preRawGroundY = getWalkableSurfaceHeight3D(sim.px, sim.pz, sim.py);
           const preSurfingNow = !isFlyingNow && preRawGroundY < WATER_LEVEL_3D - 0.1 && hasWaterSurfer;
           const desiredMountDomain: MountDomain3D | null = isFlyingNow
@@ -4486,7 +4518,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
                 ownedPets: ownedAwakePets,
                 preferredSpecies: preferredMountSpeciesRef.current,
                 allowFreeRental:
-                  desiredMountDomain === 'land' ||
                   (desiredMountDomain === 'water' && freeWaterOn) ||
                   (desiredMountDomain === 'sky' && freeFlightOn),
               })
@@ -4522,13 +4553,20 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             mountRuntime.summonAnim = Math.max(0, mountRuntime.summonAnim - dt);
           }
           sim.mountedFollowerId = mountRuntime.spec?.sourceFollowerId ?? '';
+          sim.activeMountMaxJumps = mountRuntime.spec && !isFlyingNow ? mountRuntime.spec.maxJumps : 1;
 
           const mountRainBonus =
             mountRuntime.spec?.domain === 'water' &&
             (liveWeatherRef.current.kind === 'rain' || liveWeatherRef.current.kind === 'storm')
               ? 1.2
               : 1.0;
-          const mountSpeedFactor = (mountRuntime.spec?.speedMult ?? 1.0) * mountRainBonus;
+          const fatigueSpeedMult = getMountFatigueSpeedMult3D({
+            stamina: sim.stamina ?? 100,
+            rideMode: curRide,
+            isSurfing: preSurfingNow,
+            infiniteStamina: isStaminaLockedNow,
+          });
+          const mountSpeedFactor = (mountRuntime.spec?.speedMult ?? 1.0) * mountRainBonus * fatigueSpeedMult;
           const baseGearSpeed =
             curRide === 'jet'
               ? isShiftSprint
@@ -4551,8 +4589,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             sim.speedMult *
             (sim.tailwindTimer > 0 ? 1.35 : 1.0) *
             (isDevCheatActive('superSpeed') ? 2.0 : 1.0);
-          const nextPx = sim.px + worldMx * moveSpeed * dt;
-          const nextPz = sim.pz + worldMz * moveSpeed * dt;
+          const jumpVxNow = isFlyingNow ? 0 : (sim.jumpVx ?? 0);
+          const jumpVzNow = isFlyingNow ? 0 : (sim.jumpVz ?? 0);
+          const nextPx = sim.px + (worldMx * moveSpeed + jumpVxNow) * dt;
+          const nextPz = sim.pz + (worldMz * moveSpeed + jumpVzNow) * dt;
           const nextGroundY = getWalkableSurfaceHeight3D(nextPx, nextPz, sim.py);
           const enteringDeepWater = nextGroundY < WATER_LEVEL_3D - 0.14;
           const climbLimit =
@@ -4565,7 +4605,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             if (surfWarnCdRef.current <= 0 && mLen > 0.1) {
               surfWarnCdRef.current = 3.5;
               sound.play('error');
-              showBanner('🌊 前方是深水！走桥梁、收服水系宝可梦自动冲浪，或按 T 唤出飞行坐骑飞越！', 3200);
+              showBanner('🌊 前方是深水！走桥梁、收服大型水系宝可梦（如拉普拉斯、暴鲤龙、水箭龟）冲浪，或按 T 飞越！', 3200);
             }
           } else if (isFlyingNow || nextGroundY <= sim.py + climbLimit) {
             sim.px = nextPx;
@@ -4605,10 +4645,17 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
           if (isFlyingNow) {
             jumpQueuedRef.current = false;
-            const climbSpeed = curRide === 'jet' ? 52 : isShiftSprint ? 21 : 12.0;
+            sim.jumpVx = 0;
+            sim.jumpVz = 0;
+            sim.airJumpsUsed = 0;
+            const climbSpeed = (curRide === 'jet' ? 52 : isShiftSprint ? 21 : 12.0) * (isFatiguedNow ? 0.38 : 1.0);
             let vertVel = 0;
             if (ks.has(' ')) vertVel += climbSpeed;
             if (ks.has('x') || ks.has('control')) vertVel -= climbSpeed;
+            // Gentle fatigue glide sink when flying with 0 stamina (stays mounted, never abruptly kicks player off!)
+            if (isFatiguedNow && !ks.has(' ') && sim.py > groundY + 4.5) {
+              vertVel -= 2.6;
+            }
             // Pitch-assisted glide when pressing forward (`W` / Up)
             if (mLen > 0.12 && mz < -0.1) {
               vertVel += (0.22 - camOrbitRef.current.pitch) * moveSpeed * 0.65;
@@ -4626,17 +4673,58 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               f.y += (sim.py - 0.35 + Math.sin(sim.elapsed * 4 + idx) * 0.28 - f.y) * Math.min(1, dt * 12);
             });
           } else {
-            // 3D Ground & Jump physics (Agile Leap mounts jump notably higher!)
+            // 3D Ground, Long-Jump & Mid-Air Double-Jump physics!
+            const groundedNow = sim.py <= groundY + 0.18;
+            if (groundedNow && sim.vy <= 0) {
+              sim.airJumpsUsed = 0;
+            }
             if (jumpQueuedRef.current) {
               jumpQueuedRef.current = false;
-              if (sim.py <= groundY + 0.18) {
-                sim.vy = GAME_JUMP_VELOCITY * (mountRuntime.spec?.jumpMult ?? 1.0);
+              const fatigueJumpScale = isFatiguedNow ? 0.76 : 1.0;
+              if (groundedNow) {
+                sim.vy = GAME_JUMP_VELOCITY * (mountRuntime.spec?.jumpMult ?? 1.0) * fatigueJumpScale;
+                sim.airJumpsUsed = 0;
+                const ljBoost = (mountRuntime.spec?.longJumpBoost ?? 0) * fatigueJumpScale;
+                if (ljBoost > 0.5 && mLen > 0.08) {
+                  sim.jumpVx = worldMx * ljBoost;
+                  sim.jumpVz = worldMz * ljBoost;
+                  spawnShockwaveTorus3D(sim.px, groundY + 0.16, sim.pz, mountRuntime.spec?.trailColorHex ?? 0xffe066, 2.3, 0.28);
+                }
+                sound.play('jump');
+              } else if (
+                mountRuntime.spec &&
+                mountRuntime.spec.domain === 'land' &&
+                (sim.airJumpsUsed ?? 0) < Math.max(0, mountRuntime.spec.maxJumps - 1)
+              ) {
+                // Mid-air Double Jump (二段跳) for agile/galloping ground mounts!
+                sim.airJumpsUsed = (sim.airJumpsUsed ?? 0) + 1;
+                sim.vy = GAME_JUMP_VELOCITY * mountRuntime.spec.jumpMult * 0.94 * fatigueJumpScale;
+                const jDirX = mLen > 0.08 ? worldMx : Math.sin(sim.facingAngle);
+                const jDirZ = mLen > 0.08 ? worldMz : Math.cos(sim.facingAngle);
+                const ljBoost = Math.max(4.5, mountRuntime.spec.longJumpBoost * 0.92) * fatigueJumpScale;
+                sim.jumpVx = jDirX * ljBoost;
+                sim.jumpVz = jDirZ * ljBoost;
+                if (!isStaminaLockedNow) {
+                  sim.stamina = Math.max(0, (sim.stamina ?? 100) - 4.5);
+                }
+                spawnShockwaveTorus3D(sim.px, sim.py + 0.12, sim.pz, mountRuntime.spec.trailColorHex, 2.9, 0.34);
+                spawnPixelParticles(sim.px, sim.py + 0.2, sim.pz, vfxAtlas.starGlint, 8, 4.2, 0.55, 2.8, 6.0);
                 sound.play('jump');
               }
             }
             const jump = advanceGroundJump(sim.py - groundY, sim.vy, dt);
             sim.py = groundY + jump.height;
             sim.vy = jump.velocity;
+            const jumpDrag = jump.height > 0.04 ? Math.exp(-2.1 * dt) : Math.exp(-14.0 * dt);
+            sim.jumpVx = (sim.jumpVx ?? 0) * jumpDrag;
+            sim.jumpVz = (sim.jumpVz ?? 0) * jumpDrag;
+            if (Math.hypot(sim.jumpVx, sim.jumpVz) < 0.08) {
+              sim.jumpVx = 0;
+              sim.jumpVz = 0;
+            }
+            if (jump.height <= 0.01 && jump.velocity <= 0) {
+              sim.airJumpsUsed = 0;
+            }
           }
 
           // Mounted Bulldozer Ram: galloping/surfing fast into regular wild Pokémon knocks them aside with trait VFX!
@@ -4784,7 +4872,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             setActiveMountLabel('');
           }
 
-          // Mount & Flight Stamina Tick (drains over time while mounted, faster while moving/sprinting, higher altitude = faster flight drain; Lab 'stamina_max' raises cap!)
+          // Mount & Flight Stamina Tick (drains over time while mounted; hitting 0 slows mount speed instead of force-dismounting! Debug 'infiniteStamina' locks full!)
           {
             const targetMaxStam = computeMaxMountStamina3D(metaBonusesRef.current.maxStaminaBonus);
             if ((sim.maxStamina ?? 0) !== targetMaxStam) {
@@ -4792,38 +4880,29 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               sim.maxStamina = targetMaxStam;
               sim.stamina = Math.min(targetMaxStam, (sim.stamina ?? targetMaxStam) + Math.max(0, targetMaxStam - prevMax));
             }
-            if ((sim.staminaExhaustedTimer ?? 0) > 0) {
-              sim.staminaExhaustedTimer = Math.max(0, (sim.staminaExhaustedTimer ?? 0) - dt);
-            }
             const stamOut = stepMountStamina3D({
               stamina: sim.stamina ?? targetMaxStam,
               maxStamina: targetMaxStam,
               rideMode: curRide,
               isSurfing: surfingNow,
               isMoving: mLen > 0.08,
-              isSprinting: isShiftSprint,
+              isSprinting: ks.has('shift'),
               altitudeAboveGround: Math.max(0, sim.py - groundY),
               inSafeArea: Boolean(activeZone || inTownPeaceZone),
-              infiniteStamina: freeFlightOn && isFlyingNow,
+              infiniteStamina: infiniteStaminaOn || (freeFlightOn && isFlyingNow),
               dt,
             });
             sim.stamina = stamOut.stamina;
-            if (stamOut.exhaustedNow && curRide !== 'walk') {
-              const wasFlying = curRide === 'fly' || curRide === 'jet';
-              rideModeRef.current = 'walk';
-              setRideMode('walk');
-              setActiveMountLabel('');
-              sim.staminaExhaustedTimer = 2.8;
-              if (wasFlying) {
-                flightExitGraceUntilRef.current = now + 1800;
-                sim.vy = Math.min(sim.vy, -1.2);
+            sim.staminaExhaustedTimer = stamOut.isFatigued ? 1 : 0;
+            if (stamOut.exhaustedNow && (curRide !== 'walk' || surfingNow)) {
+              if (curRide === 'jet') {
+                rideModeRef.current = 'fly';
+                setRideMode('fly');
               }
               sound.play('error');
               showBanner(
-                wasFlying
-                  ? '😮‍💨 高空体力耗尽！坐骑收翼下降休整（研究所「耐力特训」可提升最大体力）'
-                  : '😮‍💨 体力耗尽！坐骑暂时收起休整（研究所「耐力特训」可提升最大体力）',
-                3000,
+                '😮‍💨 坐骑体力耗尽，速度大幅降低！（徒步休整或进入城镇安全区可恢复体力，调试面板可开【无限体力】）',
+                3200,
               );
             }
           }

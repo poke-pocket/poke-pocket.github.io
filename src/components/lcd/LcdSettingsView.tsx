@@ -1241,6 +1241,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                               allSkinsUnlocked: true,
                               freeFlight: true,
                               freeWater: true,
+                              infiniteStamina: true,
                             });
                           }}
                         >
@@ -1705,6 +1706,27 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                           }}
                         >
                           {devGrants.freeWater ? '开' : '关'}
+                        </button>
+                      </div>
+
+                      <div
+                        className={`debug-cc-tile ${devGrants.infiniteStamina ? 'is-active' : ''}`}
+                        title="开启后锁定骑乘与飞行体力为满值，奔跑、二段跳与高空飞行均不消耗体力"
+                      >
+                        <div className="debug-cc-ico">
+                          <PixelItemImg src="/sprites/items/leppa-berry.png" size={30} />
+                        </div>
+                        <strong className="debug-cc-name">无限体力</strong>
+                        <button
+                          type="button"
+                          className={`px-switch debug-cc-sw ${devGrants.infiniteStamina ? 'is-on' : ''}`}
+                          onClick={() => {
+                            const next = !devGrants.infiniteStamina;
+                            sound.play(next ? 'levelup' : 'cancel');
+                            setDevGrants({ infiniteStamina: next });
+                          }}
+                        >
+                          {devGrants.infiniteStamina ? '开' : '关'}
                         </button>
                       </div>
                     </div>

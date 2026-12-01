@@ -49,6 +49,7 @@ const ALL_OFF: DevGrantsState = {
   allSkinsUnlocked: false,
   freeFlight: false,
   freeWater: false,
+  infiniteStamina: false,
 };
 
 describe('devMode reversible grants & rollback safety', () => {
@@ -308,26 +309,30 @@ describe('devMode reversible grants & rollback safety', () => {
     expect(freshVirtual?.level).toBeLessThan(100);
   });
 
-  it('toggles freeFlight and freeWater cheat switches cleanly and resets them on rollback', () => {
+  it('toggles freeFlight, freeWater, and infiniteStamina cheat switches cleanly and resets them on rollback', () => {
     setDevModeEnabled(true);
     resetDevGrants();
     expect(isDevCheatActive('freeFlight')).toBe(false);
     expect(isDevCheatActive('freeWater')).toBe(false);
+    expect(isDevCheatActive('infiniteStamina')).toBe(false);
 
-    setDevGrants({ freeFlight: true, freeWater: true });
+    setDevGrants({ freeFlight: true, freeWater: true, infiniteStamina: true });
     expect(isDevCheatActive('freeFlight')).toBe(true);
     expect(isDevCheatActive('freeWater')).toBe(true);
+    expect(isDevCheatActive('infiniteStamina')).toBe(true);
 
     // Disabling devMode suppresses cheats immediately
     setDevModeEnabled(false);
     expect(isDevCheatActive('freeFlight')).toBe(false);
     expect(isDevCheatActive('freeWater')).toBe(false);
+    expect(isDevCheatActive('infiniteStamina')).toBe(false);
 
     // Re-enabling + resetDevGrants clears persisted switches
     setDevModeEnabled(true);
     resetDevGrants();
     expect(isDevCheatActive('freeFlight')).toBe(false);
     expect(isDevCheatActive('freeWater')).toBe(false);
+    expect(isDevCheatActive('infiniteStamina')).toBe(false);
     setDevModeEnabled(false);
   });
 
