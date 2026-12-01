@@ -299,6 +299,36 @@ export function trTrainerName(lang: AppLang, zhName: string): string {
   return table[zhName.trim()] ?? zhName;
 }
 
+const ITEM_EN_FIXES: Record<string, string> = {
+  'poke-ball': 'Poké Ball',
+  'kings-rock': "King's Rock",
+  'exp-share': 'Exp. Share',
+  'rage-candy-bar': 'Rage Candy Bar',
+  'old-gateau': 'Old Gateau',
+  'lumiose-galette': 'Lumiose Galette',
+  'big-malasada': 'Big Malasada',
+  'moomoo-milk': 'Moomoo Milk',
+};
+
+/**
+ * Item / berry / held-item / Poké Ball display name for EN & JA modes.
+ * The catalogs only carry Chinese names, but every entry points at an official-English sprite slug
+ * (e.g. `/sprites/items/oran-berry.png` → "Oran Berry"), so the English name is derived from that.
+ */
+export function trItemLabel(lang: AppLang, zhName: string, spritePath?: string, idFallback?: string): string {
+  if (lang === 'zh' || !zhName) return zhName;
+  const base = spritePath
+    ? (spritePath.split('/').pop() ?? '').replace(/\.[a-z0-9]+$/i, '')
+    : (idFallback ?? '').replace(/_/g, '-');
+  if (!base) return zhName;
+  if (ITEM_EN_FIXES[base]) return ITEM_EN_FIXES[base];
+  return base
+    .split('-')
+    .filter(Boolean)
+    .map((w) => (w === 'poke' ? 'Poké' : w.charAt(0).toUpperCase() + w.slice(1)))
+    .join(' ');
+}
+
 /**
  * Translates dynamic 3D world labels (off-screen edge indicators, floating combat callouts,
  * enemy/trainer nameplates, and tactical hazard tags) for EN/JA modes cleanly.

@@ -6,11 +6,16 @@ import { resolvePokemonDisplayVisual } from '../../data/shinySprites';
 import { getAccessoryAvailability, getBallAvailability, getPetIVs, getPetNature, getPetTalent, getReleaseReward } from '../../utils/petEngine';
 import { PixelIcon, PixelItemImg, PixelPetIcon, PixelPetSprite } from '../PixelSprite';
 import { type AppLang, tr } from '../../data/i18n';
+import { trItemLabel } from '../../data/i18nGame';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
   const { bagTab, gachaBoxMeta, gachaPhase, gachaReleased, gachaResult, gachaTenResult, handleStartGacha, handleStartGachaTen, marketTab, mode, onBuyAccessory, onBuyFood, onBuyPokeball, onEquipAccessory, onExitMode, onGoBack, onHealPet, onNavigateMode, onReleasePet, onSelectFood, onUpdatePetConfig, pet, releasedTenIds, save, setBagTab, setDetailReturnMode, setGachaPhase, setGachaReleased, setMarketTab, setPartyDetailTab, setReleasedTenIds, setSelectedPartyPetId, speciesMeta } = ctx;
   const lang: AppLang = save.prefs?.language ?? 'zh';
+  const isEn = lang === 'en';
+  const isJa = lang === 'ja';
+  const l = (zh: string, en: string, ja: string) => (isEn ? en : isJa ? ja : zh);
+  const itemName = (zh: string, sprite?: string, id?: string) => trItemLabel(lang, zh, sprite, id);
   return (
     <>
         {/* BAG & WAREHOUSE (树果 + 道具，无独立精灵球 tab) */}
@@ -68,17 +73,17 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                       onClick={() => onSelectFood(food.id)}
                       title={
                         empty
-                          ? `${food.name} 库存不足`
+                          ? l(`${food.name} 库存不足`, `Out of ${itemName(food.name, food.itemSprite)}`, `${itemName(food.name, food.itemSprite)}が足りません`)
                           : !canApply
                             ? pet.isSleeping
-                              ? '睡眠中无法喂食'
-                              : '饱食度已满，无需喂食'
-                            : food.description
+                              ? l('睡眠中无法喂食', 'Sleeping — cannot feed', '睡眠中は与えられません')
+                              : l('饱食度已满，无需喂食', 'Already full', 'おなかいっぱいです')
+                            : lang === 'zh' ? food.description : itemName(food.name, food.itemSprite)
                       }
                     >
                       {isFav && <em className="tile-fav">{tr(lang, 'bagFavTag')}</em>}
                       <PixelItemImg src={food.itemSprite} size={30} />
-                      <strong>{food.name}</strong>
+                      <strong>{itemName(food.name, food.itemSprite)}</strong>
                       <small>{!empty && !canApply ? tr(lang, 'bagFullTag') : `×${count}`}</small>
                     </button>
                   );
@@ -99,14 +104,14 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                       onClick={onHealPet}
                       title={
                         canHeal
-                          ? `为 ${pet.name} 使用伤药恢复全部 HP 并治愈生病`
-                          : `${pet.name} 当前 HP 满格，无需治疗`
+                          ? l(`为 ${pet.name} 使用伤药恢复全部 HP 并治愈生病`, `Use a Potion on ${pet.name}: full HP + cure sickness`, `${pet.name}にきずぐすりを使う`)
+                          : l(`${pet.name} 当前 HP 满格，无需治疗`, `${pet.name} is at full HP`, `${pet.name}のHPは満タンです`)
                       }
                     >
                       <span className="tile-stock">×∞</span>
                       <PixelItemImg src="/sprites/items/potion.png" size={30} />
-                      <strong>伤药治疗</strong>
-                      <small>{canHeal ? (pet.isSick ? '治愈生病' : '回复HP') : 'HP已满'}</small>
+                      <strong>{l('伤药治疗', 'Potion', 'きずぐすり')}</strong>
+                      <small>{canHeal ? (pet.isSick ? l('治愈生病', 'Cure', '治療') : l('回复HP', 'Heal HP', 'HP回復')) : l('HP已满', 'HP full', 'HP満タン')}</small>
                     </button>
                   );
                 })()}
@@ -125,21 +130,21 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                       disabled={noSpare}
                       className={`lcd-grid-tile compact ${equipped ? 'is-selected' : ''}`}
                       onClick={() => onEquipAccessory(pet.id, acc.id)}
-                      title={acc.description}
+                      title={lang === 'zh' ? acc.description : itemName(acc.name, acc.itemSprite, acc.id)}
                     >
                       {acc.id !== 'none' && (
                         <span className="tile-stock">×{avail.total}</span>
                       )}
                       <PixelItemImg src={acc.itemSprite} size={30} />
-                      <strong>{acc.name}</strong>
+                      <strong>{acc.id === 'none' ? l(acc.name, 'No item', 'なし') : itemName(acc.name, acc.itemSprite, acc.id)}</strong>
                       <small>
                         {equipped
-                          ? '✓ 携带中'
+                          ? l('✓ 携带中', '✓ Equipped', '✓ 装備中')
                           : acc.id === 'none'
-                            ? '卸下道具'
+                            ? l('卸下道具', 'Unequip', '外す')
                             : avail.available > 0
-                              ? `余${avail.available} · 携带`
-                              : '已全装备'}
+                              ? l(`余${avail.available} · 携带`, `${avail.available} left · Equip`, `残${avail.available} · 装備`)
+                              : l('已全装备', 'All equipped', '全て装備中')}
                       </small>
                     </button>
                   );
@@ -161,17 +166,17 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                         setDetailReturnMode('home');
                         onNavigateMode('party_detail');
                       }}
-                      title="前往精灵详情页分配球舱"
+                      title={l('前往精灵详情页分配球舱', 'Go to the Pokémon page to assign balls', 'ポケモン詳細でボールを割り当て')}
                     >
                       <span className="tile-stock">
                         {rm.id === 'pokeball_room' ? '×∞' : `×${avail.total}`}
                       </span>
                       <PixelItemImg src={rm.ballSprite} size={30} />
-                      <strong>{rm.shortName}</strong>
+                      <strong>{itemName(rm.shortName, rm.ballSprite, rm.id)}</strong>
                       <small>
                         {rm.id === 'pokeball_room'
-                          ? '基础球舱'
-                          : `闲${avail.available} · 详情换球`}
+                          ? l('基础球舱', 'Basic ball', '基本ボール')
+                          : l(`闲${avail.available} · 详情换球`, `${avail.available} spare · swap in details`, `空${avail.available} · 詳細で交換`)}
                       </small>
                     </button>
                   );
@@ -509,9 +514,9 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                       disabled={save.coins < food.price}
                       className="lcd-grid-tile market-hero-tile"
                       onClick={() => onBuyFood(food.id)}
-                      title={`${food.name} · ${food.description}`}
+                      title={lang === 'zh' ? `${food.name} · ${food.description}` : itemName(food.name, food.itemSprite)}
                     >
-                      <span className="mk-corner-stock">存{stock}</span>
+                      <span className="mk-corner-stock">{l('存', '×', '×')}{stock}</span>
                       <span className="mk-corner-price">
                         <PixelItemImg src="/sprites/items/amulet-coin.png" size={12} />
                         <em>{food.price}</em>
@@ -519,7 +524,7 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                       <div className="mk-hero-img">
                         <PixelItemImg src={food.itemSprite} size={42} />
                       </div>
-                      <span className="tile-corner-name">{food.name}</span>
+                      <span className="tile-corner-name">{itemName(food.name, food.itemSprite)}</span>
                     </button>
                   );
                 })}
@@ -538,9 +543,9 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                       disabled={save.coins < rm.price}
                       className="lcd-grid-tile market-hero-tile"
                       onClick={() => onBuyPokeball(rm.id)}
-                      title={`${rm.shortName} · ${rm.description}`}
+                      title={lang === 'zh' ? `${rm.shortName} · ${rm.description}` : itemName(rm.shortName, rm.ballSprite, rm.id)}
                     >
-                      <span className="mk-corner-stock">存{avail.total}</span>
+                      <span className="mk-corner-stock">{l('存', '×', '×')}{avail.total}</span>
                       <span className="mk-corner-price">
                         <PixelItemImg src="/sprites/items/amulet-coin.png" size={12} />
                         <em>{rm.price}</em>
@@ -548,7 +553,7 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                       <div className="mk-hero-img">
                         <PixelItemImg src={rm.ballSprite} size={42} />
                       </div>
-                      <span className="tile-corner-name">{rm.shortName}</span>
+                      <span className="tile-corner-name">{itemName(rm.shortName, rm.ballSprite, rm.id)}</span>
                     </button>
                   );
                 })}
@@ -563,9 +568,9 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                       disabled={save.coins < acc.price}
                       className="lcd-grid-tile market-hero-tile"
                       onClick={() => onBuyAccessory(acc.id)}
-                      title={`${acc.name} · ${acc.description}`}
+                      title={lang === 'zh' ? `${acc.name} · ${acc.description}` : itemName(acc.name, acc.itemSprite, acc.id)}
                     >
-                      <span className="mk-corner-stock">存{avail.total}</span>
+                      <span className="mk-corner-stock">{l('存', '×', '×')}{avail.total}</span>
                       <span className="mk-corner-price">
                         <PixelItemImg src="/sprites/items/amulet-coin.png" size={12} />
                         <em>{acc.price}</em>
@@ -573,7 +578,7 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                       <div className="mk-hero-img">
                         <PixelItemImg src={acc.itemSprite} size={42} />
                       </div>
-                      <span className="tile-corner-name">{acc.name}</span>
+                      <span className="tile-corner-name">{itemName(acc.name, acc.itemSprite, acc.id)}</span>
                     </button>
                   );
                 })}

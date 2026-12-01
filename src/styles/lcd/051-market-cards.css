@@ -76,3 +76,29 @@
   color: #ffffff;
 }
 
+
+/* Mart tiles: icon sits above a full-width name footer (same treatment as Dex / Box cards),
+   so long item names never cover the icon or get clipped in a floating corner label. */
+.market-hero-tile {
+  min-height: 94px !important;
+  padding: 14px 0 21px !important;
+}
+
+.market-hero-tile .mk-hero-img img {
+  width: 46px !important;
+  height: 46px !important;
+}
+
+.market-hero-tile .tile-corner-name {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: block;
+  max-width: none;
+  padding: 2px 3px 3px;
+  text-align: center;
+  font-size: 10px;
+  line-height: 1.25;
+  border-left: 0;
+  background: #fffdf5;
+}

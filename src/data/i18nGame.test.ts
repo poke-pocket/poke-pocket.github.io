@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { trDraftTag, trSpeciesName, trTrainerName, trWorldOverlayText } from './i18nGame';
+import { trDraftTag, trItemLabel, trSpeciesName, trTrainerName, trWorldOverlayText } from './i18nGame';
 
 describe('i18nGame runtime translators', () => {
   it('translates Pokemon species names from SPECIES_CATALOG automatically', () => {
@@ -22,5 +22,17 @@ describe('i18nGame runtime translators', () => {
     expect(trWorldOverlayText('en', '守护者 妙蛙种子')).toBe('Guardian Bulbasaur');
     expect(trDraftTag('en', '领悟新招')).toBe('New Move');
     expect(trDraftTag('en', '新招式 2/4')).toBe('NEW 2/4');
+  });
+});
+
+describe('trItemLabel', () => {
+  it('derives official English item names from sprite slugs and leaves zh untouched', () => {
+    expect(trItemLabel('en', '橙橙果', '/sprites/items/oran-berry.png')).toBe('Oran Berry');
+    expect(trItemLabel('en', '安抚铃', '/sprites/items/soothe-bell.png')).toBe('Soothe Bell');
+    expect(trItemLabel('en', '精灵球', '/sprites/items/poke-ball.png')).toBe('Poké Ball');
+    expect(trItemLabel('en', '王者之证', '/sprites/items/kings-rock.png')).toBe("King's Rock");
+    expect(trItemLabel('en', '某道具', undefined, 'life_orb')).toBe('Life Orb');
+    expect(trItemLabel('en', '未知')).toBe('未知');
+    expect(trItemLabel('zh', '橙橙果', '/sprites/items/oran-berry.png')).toBe('橙橙果');
   });
 });
