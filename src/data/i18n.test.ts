@@ -32,7 +32,7 @@ describe('i18n helpers', () => {
     expect(trTypeLabel('en', '火/飞行')).toBe('Fire/Flying');
     expect(trTypeLabel('ja', '水/冰')).toBe('みず/こおり');
     expect(trTypeLabel('zh', '格斗/钢')).toBe('格斗/钢');
-    expect(trHudBuffLabel('en', '🌈 彩虹誓约场')).toBe('🌈 Rainbow Pledge');
+    expect(trHudBuffLabel('en', '🌈 彩虹誓约场')).toBe('🌈 Rainbow');
   });
 
   it('translates heroes, locations, BGM tracks, and default trainer profile labels', () => {

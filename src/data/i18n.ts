@@ -515,14 +515,14 @@ export function trTypeLabel(lang: AppLang, zhTypeLabel: string): string {
 }
 
 const HUD_BUFF_EN: Record<string, string> = {
-  '🌈 彩虹誓约场': '🌈 Rainbow Pledge',
-  '🔥 火海誓约场': '🔥 Sea of Fire',
-  '🌿 湿原誓约场': '🌿 Swamp Pledge',
-  '☀️ 大晴天': '☀️ Sunny Day',
-  '🌧️ 求雨': '🌧️ Rain Dance',
-  '❄️ 降雪': '❄️ Snowscape',
-  '🌪️ 沙暴': '🌪️ Sandstorm',
-  '⚡ 太晶爆气': '⚡ Tera Burst',
+  '🌈 彩虹誓约场': '🌈 Rainbow',
+  '🔥 火海誓约场': '🔥 Fire Sea',
+  '🌿 湿原誓约场': '🌿 Swamp',
+  '☀️ 大晴天': '☀️ Sunny',
+  '🌧️ 求雨': '🌧️ Rain',
+  '❄️ 降雪': '❄️ Snow',
+  '🌪️ 沙暴': '🌪️ Sand',
+  '⚡ 太晶爆气': '⚡ Tera',
 };
 
 const HUD_BUFF_JA: Record<string, string> = {
