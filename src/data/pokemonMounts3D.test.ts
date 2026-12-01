@@ -7,10 +7,12 @@ import {
   canPokemonSurfMount3D,
   computeMaxMountStamina3D,
   evaluateMountRamImpact3D,
+  evaluateMountTerrainAffinity3D,
   getMountFatigueSpeedMult3D,
   isPokemonRideableSize3D,
   listRideableMountOptions3D,
   resolveBestMountForDomain3D,
+  resolveMountTerrainKind3D,
   resolveMountVisualAndTrait3D,
   stepMountStamina3D,
 } from './pokemonMounts3D';
@@ -235,5 +237,46 @@ describe('pokemonMounts3D', () => {
       isMoving: false, isSprinting: false, altitudeAboveGround: 0, inSafeArea: true, dt: 1,
     });
     expect(recover.stamina).toBeGreaterThan(60);
+  });
+
+  it('applies authentic per-terrain speed bonuses (snow, desert, grassland, road) and amphibious faster-on-sea surges', () => {
+    // Terrain classification priority: sky > water > snow > desert > road > mountain > grassland
+    expect(resolveMountTerrainKind3D({ isFlying: false, isSurfing: true, biome: 'verdant_forest', isOnRoad: false, isSnowWeather: false, groundElevation: -1 })).toBe('water');
+    expect(resolveMountTerrainKind3D({ isFlying: false, isSurfing: false, biome: 'sky_glacier', isOnRoad: false, isSnowWeather: false, groundElevation: 2 })).toBe('snow');
+    expect(resolveMountTerrainKind3D({ isFlying: false, isSurfing: false, biome: 'verdant_forest', isOnRoad: false, isSnowWeather: true, groundElevation: 2 })).toBe('snow');
+    expect(resolveMountTerrainKind3D({ isFlying: false, isSurfing: false, biome: 'rocky_desert', isOnRoad: false, isSnowWeather: false, groundElevation: 2 })).toBe('desert');
+    expect(resolveMountTerrainKind3D({ isFlying: false, isSurfing: false, biome: 'verdant_forest', isOnRoad: true, isSnowWeather: false, groundElevation: 2 })).toBe('road');
+
+    // Amphibious Lapras & Blastoise can ride on BOTH land & sea, and move dramatically faster on water!
+    const laprasLand = resolveBestMountForDomain3D({
+      domain: 'land',
+      followers: [{ id: 'f_lap', species: 'lapras', stage: 'adult', name: '拉普拉斯' }],
+    })!;
+    expect(laprasLand.isAmphibious).toBe(true);
+    expect(laprasLand.favoredTerrainSummary).toContain('水陆两栖');
+
+    const laprasOnSea = evaluateMountTerrainAffinity3D({ species: 'lapras', stage: 'adult', terrain: 'water' });
+    const laprasOnLand = evaluateMountTerrainAffinity3D({ species: 'lapras', stage: 'adult', terrain: 'grassland' });
+    const laprasOnSnow = evaluateMountTerrainAffinity3D({ species: 'lapras', stage: 'adult', terrain: 'snow' });
+    expect(laprasOnSea.mult).toBeGreaterThan(1.3);
+    expect(laprasOnSea.mult).toBeGreaterThan(laprasOnLand.mult + 0.4);
+    expect(laprasOnSnow.mult).toBeGreaterThan(1.25); // Water/Ice also glides fast on snow!
+
+    const blastoiseSea = evaluateMountTerrainAffinity3D({ species: 'squirtle', stage: 'adult', terrain: 'water' });
+    const blastoiseLand = evaluateMountTerrainAffinity3D({ species: 'squirtle', stage: 'adult', terrain: 'grassland' });
+    expect(blastoiseSea.mult).toBeGreaterThan(blastoiseLand.mult + 0.2);
+
+    // Snow specialists beat regular plains mounts on snow, while plains runners excel on roads/grassland
+    const weavileSnow = evaluateMountTerrainAffinity3D({ species: 'sneasel', stage: 'adult', terrain: 'snow' });
+    const venusaurSnow = evaluateMountTerrainAffinity3D({ species: 'bulbasaur', stage: 'adult', terrain: 'snow' });
+    const venusaurGrass = evaluateMountTerrainAffinity3D({ species: 'bulbasaur', stage: 'adult', terrain: 'grassland' });
+    expect(weavileSnow.mult).toBeGreaterThan(venusaurSnow.mult + 0.2);
+    expect(venusaurGrass.mult).toBeGreaterThan(1.2);
+
+    // Ground/Rock titans excel in desert & mountain terrain
+    const tyranitarDesert = evaluateMountTerrainAffinity3D({ species: 'larvitar', stage: 'adult', terrain: 'desert' });
+    const onixMountain = evaluateMountTerrainAffinity3D({ species: 'onix', stage: 'adult', terrain: 'mountain' });
+    expect(tyranitarDesert.mult).toBeGreaterThan(1.2);
+    expect(onixMountain.mult).toBeGreaterThan(1.2);
   });
 });

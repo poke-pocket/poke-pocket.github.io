@@ -4,6 +4,26 @@ import type { GrowthStage, NatureId, PetRecord, SpeciesId } from '../types/pet';
 
 export type MountDomain3D = 'land' | 'water' | 'sky';
 
+export type MountTerrainKind3D =
+  | 'water'
+  | 'snow'
+  | 'desert'
+  | 'volcano'
+  | 'mountain'
+  | 'grassland'
+  | 'coast'
+  | 'road'
+  | 'sky';
+
+export interface MountTerrainAffinity3D {
+  terrain: MountTerrainKind3D;
+  mult: number;
+  /** Short Chinese terrain bonus/penalty callout, e.g. '海上疾航 +38%' or '雪地疾滑 +32%' */
+  label: string;
+  isBonus: boolean;
+  isPenalty: boolean;
+}
+
 export type MountTraitKind3D =
   | 'blaze_gallop'
   | 'heavy_ram'
@@ -49,6 +69,10 @@ export interface ActiveMountSpec3D {
   maxJumps: number;
   /** Short UI tags highlighting special mount mobility perks (e.g. 二段跳 / 远跳 / 重装撞飞 / 飞行) */
   mobilityTags: string[];
+  /** True if this Pokémon can carry the trainer on BOTH land and water (moving noticeably faster on water!) */
+  isAmphibious: boolean;
+  /** Short Chinese summary of favored terrain(s), e.g. '水陆两栖·海上更快' or '雪地疾滑' */
+  favoredTerrainSummary: string;
   climbBonus: number;
   ramPower: number;
   ramKnockback: number;
@@ -453,6 +477,8 @@ function buildMountSpec(
   );
   const finalRamPower = Number((visual.ramPower * stageRam * natMod.ram).toFixed(2));
   const finalClimbBonus = Number(Math.max(1.0, visual.climbBonus + natMod.climb).toFixed(2));
+  const isAmphibious = canPokemonLandMount3D(species, stage) && canPokemonSurfMount3D(species, stage);
+  const favoredTerrainSummary = describeMountTerrainSpecialty3D(species, stage, domain);
   const natLabel = opts.nature ? `${NATURE_CATALOG[opts.nature]?.name ?? opts.nature}` : '';
   const speedSummary = [natLabel, `速${finalSpeedMult.toFixed(2)}×`, ...visual.mobilityTags.slice(0, 1)].filter(Boolean).join(' · ');
 
@@ -467,6 +493,8 @@ function buildMountSpec(
     sourceFollowerId: opts.sourceFollowerId,
     isRental: opts.isRental,
     ...visual,
+    isAmphibious,
+    favoredTerrainSummary,
     speedMult: finalSpeedMult,
     jumpMult: finalJumpMult,
     longJumpBoost: finalLongJump,
@@ -776,4 +804,186 @@ export function stepMountStamina3D(params: {
   const recoverRate = inSafeArea ? 30 : isMoving ? 11.5 : 18.5;
   const next = Math.min(maxStamina, stamina + recoverRate * dt);
   return { stamina: next, drainPerSec: -recoverRate, exhaustedNow: false, isFatigued: false };
+}
+
+// ==================== PER-TERRAIN MOUNT SPEED AFFINITY & AMPHIBIOUS BONUS ====================
+
+/** Sea-specialist swimmers that can still lumber onto land (amphibious) but surge dramatically faster once in water! */
+const SEA_SPECIALIST_SPECIES = new Set<string>([
+  'lapras', 'magikarp', 'horsea', 'shellder', 'staryu', 'tentacool', 'seel', 'wailmer', 'wailord',
+  'feebas', 'milotic', 'kyogre', 'carvanha', 'sharpedo', 'spheal', 'walrein', 'mantine', 'dondozo',
+  'dracovish', 'arctovish', 'kingdra', 'dewgong', 'cloyster', 'gyarados',
+]);
+
+/** Arctic / thick-fur / alpine land Pokémon that excel on snow even without Ice typing */
+const SNOW_APT_SPECIES = new Set<string>([
+  'sneasel', 'swinub', 'snover', 'cubchoo', 'bergmite', 'amaura', 'lapras', 'seel', 'spheal',
+  'articuno', 'kyurem', 'chienpao', 'growlithe', 'munchlax', 'teddiursa', 'stantler', 'wyrdeer', 'sawsbuck',
+]);
+
+/** Fast plains/road quadrupeds, bikes & runners */
+const PLAINS_ROAD_RUNNER_SPECIES = new Set<string>([
+  'ponyta', 'growlithe', 'tauros', 'houndour', 'shinx', 'absol', 'blitzle', 'zebstrika',
+  'mudbray', 'mudsdale', 'gogoat', 'cyclizar', 'koraidon', 'miraidon', 'raikou', 'entei', 'suicune',
+  'scorbunny', 'cinderace', 'riolu', 'lucario', 'lycanroc', 'sawsbuck', 'pyroar',
+]);
+
+function hasSpeciesTypeTag(species: SpeciesId, el: string, zhKeyword: string): boolean {
+  const meta = SPECIES_CATALOG[species];
+  if (!meta) return false;
+  return meta.element === el || Boolean(meta.typeLabel?.includes(zhKeyword));
+}
+
+export function resolveMountTerrainKind3D(params: {
+  isFlying: boolean;
+  isSurfing: boolean;
+  biome: string;
+  isOnRoad: boolean;
+  isSnowWeather: boolean;
+  groundElevation: number;
+  slope?: number;
+}): MountTerrainKind3D {
+  if (params.isFlying) return 'sky';
+  if (params.isSurfing) return 'water';
+  if (params.isSnowWeather || params.biome === 'sky_glacier') return 'snow';
+  if (params.biome === 'cinnabar_isle') return 'volcano';
+  if (params.biome === 'rocky_desert') return 'desert';
+  if (params.isOnRoad) return 'road';
+  if (params.biome === 'storm_coast') return 'coast';
+  if ((params.slope ?? 0) >= 0.42 || params.groundElevation >= 14) return 'mountain';
+  return 'grassland';
+}
+
+export function describeMountTerrainSpecialty3D(
+  species: SpeciesId,
+  stage: GrowthStage,
+  domain?: MountDomain3D,
+): string {
+  const amphibious = canPokemonLandMount3D(species, stage) && canPokemonSurfMount3D(species, stage);
+  const isIce = hasSpeciesTypeTag(species, 'ice', '冰') || SNOW_APT_SPECIES.has(species);
+  const isWater = hasSpeciesTypeTag(species, 'water', '水');
+  const isGroundOrRock =
+    hasSpeciesTypeTag(species, 'ground', '地面') || hasSpeciesTypeTag(species, 'rock', '岩石');
+  const isFire = hasSpeciesTypeTag(species, 'fire', '火');
+  const isGrass = hasSpeciesTypeTag(species, 'grass', '草');
+  const isElecOrSteel =
+    hasSpeciesTypeTag(species, 'electric', '电') || hasSpeciesTypeTag(species, 'steel', '钢');
+
+  if (domain === 'sky') return isIce ? '苍穹/雪原加速' : '苍穹御风';
+  if (amphibious && isIce) return '水陆两栖·海上/雪地加速';
+  if (amphibious || isWater) return '水陆两栖·海上更快';
+  if (isIce) return '雪地疾滑加速';
+  if (isGroundOrRock) return '沙漠/山地加速';
+  if (isFire) return '原野/火山加速';
+  if (isGrass) return '草原/林野加速';
+  if (isElecOrSteel || PLAINS_ROAD_RUNNER_SPECIES.has(species)) return '大道/陆地加速';
+  return '陆地稳步疾驰';
+}
+
+function fmtPctTag(baseLabel: string, mult: number): string {
+  const pct = Math.round((mult - 1) * 100);
+  if (pct > 0) return `${baseLabel} +${pct}%`;
+  if (pct < 0) return `${baseLabel} ${pct}%`;
+  return baseLabel;
+}
+
+/**
+ * Evaluates a mount's speed multiplier and HUD label on the current 3D terrain.
+ * - Amphibious water mounts (Lapras, Blastoise, Gyarados, Swampert, Suicune, etc.) work on BOTH land & sea and surge much faster in water!
+ * - Ice / arctic mounts glide fast on snow (`+28%~+32%`), while non-arctic mounts feel mild snow drag (`-12%`).
+ * - Ground / Rock mounts excel in desert & mountain terrain; Grass / plains steeds excel on grassland & roads!
+ */
+export function evaluateMountTerrainAffinity3D(params: {
+  species: SpeciesId;
+  stage: GrowthStage;
+  terrain: MountTerrainKind3D;
+  weatherKind?: string;
+}): MountTerrainAffinity3D {
+  const { species, stage, terrain, weatherKind } = params;
+  const isWater = hasSpeciesTypeTag(species, 'water', '水');
+  const isIce = hasSpeciesTypeTag(species, 'ice', '冰');
+  const isFire = hasSpeciesTypeTag(species, 'fire', '火');
+  const isGrass = hasSpeciesTypeTag(species, 'grass', '草');
+  const isGround = hasSpeciesTypeTag(species, 'ground', '地面');
+  const isRock = hasSpeciesTypeTag(species, 'rock', '岩石');
+  const isSteel = hasSpeciesTypeTag(species, 'steel', '钢');
+  const isElectric = hasSpeciesTypeTag(species, 'electric', '电');
+  const isFighting = hasSpeciesTypeTag(species, 'fighting', '格斗');
+  const isDragon = hasSpeciesTypeTag(species, 'dragon', '龙');
+  const isFlying = hasSpeciesTypeTag(species, 'flying', '飞行') || canPokemonFly(species, stage);
+  const isBugOrFairy =
+    hasSpeciesTypeTag(species, 'bug', '虫') || hasSpeciesTypeTag(species, 'fairy', '妖精');
+  const isSeaSpecialist = SEA_SPECIALIST_SPECIES.has(species);
+  const isSnowApt = isIce || SNOW_APT_SPECIES.has(species);
+  const isPlainsRunner = PLAINS_ROAD_RUNNER_SPECIES.has(species);
+
+  const make = (mult: number, baseLabel: string): MountTerrainAffinity3D => ({
+    terrain,
+    mult: Number(mult.toFixed(2)),
+    label: fmtPctTag(baseLabel, mult),
+    isBonus: mult > 1.03,
+    isPenalty: mult < 0.96,
+  });
+
+  if (terrain === 'water') {
+    if (isWater && isSeaSpecialist) return make(1.38, '海上疾航');
+    if (isWater) return make(1.30, '水陆两栖·海速');
+    if (isIce) return make(1.16, '踏冰破浪');
+    return make(1.0, '水面航行');
+  }
+
+  if (terrain === 'snow') {
+    if (isIce) return make(1.32, '雪地疾滑');
+    if (isSnowApt) return make(1.16, '踏雪稳行');
+    if (isFire) return make(1.04, '暖焰融雪');
+    if (isSteel || isRock) return make(0.95, '踏雪缓行');
+    return make(0.88, '深雪略滞');
+  }
+
+  if (terrain === 'desert') {
+    if (isGround || isRock) return make(1.26, '沙海疾驰');
+    if (isFire || isSteel) return make(1.14, '热沙适应');
+    if (isWater || isIce) return make(0.88, '燥沙略缓');
+    return make(0.96, '沙地行进');
+  }
+
+  if (terrain === 'volcano') {
+    if (isFire) return make(1.30, '烈焰灼驰');
+    if (isRock || isGround || isDragon) return make(1.22, '熔岩适应');
+    if (isIce || isGrass) return make(0.85, '炽地略缓');
+    return make(0.95, '火山行进');
+  }
+
+  if (terrain === 'mountain') {
+    if (isRock || isGround || isFighting || isSteel) return make(1.24, '山地攀行');
+    if (isPlainsRunner || isIce) return make(1.12, '山脊腾跃');
+    if (isSeaSpecialist) return make(0.84, '陆行略缓');
+    return make(1.0, '山地行进');
+  }
+
+  if (terrain === 'coast') {
+    if (isWater && isSeaSpecialist) return make(1.12, '临海提速');
+    if (isWater || isGround) return make(1.20, '踏滩疾走');
+    if (isPlainsRunner) return make(1.10, '海岸驰骋');
+    return make(1.0, '海岸行进');
+  }
+
+  if (terrain === 'road') {
+    if (isSeaSpecialist) return make(0.86, '陆行略缓');
+    if (isElectric || isSteel || isPlainsRunner) return make(1.22, '大道全速');
+    return make(1.10, '大道提速');
+  }
+
+  if (terrain === 'sky') {
+    if (weatherKind === 'windy' && (isFlying || isDragon)) return make(1.18, '顺风翱翔');
+    if (isFlying || isDragon) return make(1.06, '苍穹御风');
+    return make(1.0, '高空巡航');
+  }
+
+  // grassland / forest / plains
+  if (isSeaSpecialist) return make(0.84, '陆行略缓');
+  if (isGrass || isBugOrFairy) return make(1.24, '林野疾奔');
+  if (isPlainsRunner || isFire || isElectric) return make(1.18, '原野飞驰');
+  if (isWater) return make(1.02, '水陆两栖');
+  return make(1.06, '陆地疾行');
 }

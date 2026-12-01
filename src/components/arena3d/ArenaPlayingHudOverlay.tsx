@@ -2222,8 +2222,22 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                       const isCurMount =
                         (rawCtx as any).rideMode !== 'walk' &&
                         (rawCtx as any).preferredMountSpecies === opt.species;
-                      const domTag = opt.domain === 'sky' ? '空' : opt.domain === 'water' ? '水' : '陆';
-                      const domColor = opt.domain === 'sky' ? '#22b8cf' : opt.domain === 'water' ? '#339af0' : '#f76707';
+                      const domTag =
+                        opt.domain === 'sky'
+                          ? '空'
+                          : opt.isAmphibious
+                            ? '水陆'
+                            : opt.domain === 'water'
+                              ? '水'
+                              : '陆';
+                      const domColor =
+                        opt.domain === 'sky'
+                          ? '#22b8cf'
+                          : opt.isAmphibious
+                            ? '#0ca678'
+                            : opt.domain === 'water'
+                              ? '#339af0'
+                              : '#f76707';
                       const hasDoubleJump = opt.domain === 'land' && opt.maxJumps >= 2;
                       return (
                         <button
@@ -2232,14 +2246,14 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                           role="option"
                           data-mount-idx={String(mIdx)}
                           aria-selected={isCurMount}
-                          aria-label={`骑乘 ${opt.name}（${opt.traitLabel} · ${opt.speedSummary}）`}
+                          aria-label={`骑乘 ${opt.name}（${opt.favoredTerrainSummary} · ${opt.speedSummary}）`}
                           className={`moba-ball-opt is-icon-only ${isCurMount ? 'is-active' : ''}`}
                           style={{ '--ball-accent': domColor, position: 'relative' } as React.CSSProperties}
                           onClick={(e) => {
                             e.stopPropagation();
                             chooseMountFromPicker(opt);
                           }}
-                          title={`骑乘「${opt.name}」[${domTag}] · ${opt.traitLabel} · ${opt.mobilityTags.join(' / ')} · ${opt.speedSummary}`}
+                          title={`骑乘「${opt.name}」[${domTag}] · ${opt.favoredTerrainSummary} · ${opt.mobilityTags.join(' / ')} · ${opt.speedSummary}`}
                         >
                           <TrimmedSpriteImg src={opt.spriteUrl} alt={opt.name} size={40} fillRatio={0.9} />
                           {hasDoubleJump && (

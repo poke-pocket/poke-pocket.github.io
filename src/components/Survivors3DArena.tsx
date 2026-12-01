@@ -6,6 +6,7 @@ import { ROOM_CATALOG, SPECIES_CATALOG, getGrowthStage, getPokemonCryId, getPoke
 import { DEFAULT_TACTICAL_CONFIG, DIFFICULTIES, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, WORLD_SECTOR_SIZE, WORLD_TOWNS_3D, clearTerrainHeightCache3D, getLearnableSkillsForPokemon, getPokemonCombatRole, getRawNaturalTerrainHeight3D, getTerrainHeight3D, getUrbanRegions3D, getWalkableSurfaceHeight3D, isNearAnyRoadOrRailForFlora3D, isRogueWildernessMode3D, registerActiveTownRoadLayouts3D, setRogueWildernessSeed3D, setWalkableBuildingFloorZones3D, type DifficultyId, type PokemonCombatRole, type SafeZone3D, type SurvivorSkillId, type SurvivorsGameMode, type TacticalConfig } from '../data/survivorsTactics';
 import { MAX_FOLLOWER_SKILLS, applySkillUpgradeAspect, buildDynamicLevelChoices, createInitialSkillUpgradeState, describeSkillUpgradeChoice, formatSkillUpgradeSummary, getSkillUpgradeState, getStarterSkillForFollower } from '../data/runSkillUpgrades3D';
 import { BIOME_PALETTES, createHorizonBackdropMesh, createPixelWaterMaterial, createSculptedTerrainMaterial, getAnimatedGifTextures, getBiomeTextures, getHeroSpriteFrames, syncTerrainGeoUniforms3D, syncUrbanTerrainUniforms3D, type AnimatedSpriteSheet3D, type BiomeId } from '../data/worldTextures3D';
+import { getSeamlessBiomeAt3D } from '../data/textures3d/terrainShader3D';
 import { computeInstantKickoffWaypoints3D, createAutoWalkPathJob3D, findForwardSpliceIndex3D, type AutoNavBuildingPortalInfo, type AutoNavWaypoint, type IncrementalAutoPathJob3D } from '../utils/autoPathfinder3D';
 import { CAM_MODE_LIST, CAM_MODE_SPECS, createCameraRigSmoothState, updatePhysicalCameraRig3D } from '../utils/cameraRig3D';
 import { advanceGroundJump, cameraRelativeMovement, GAME_JUMP_VELOCITY } from '../utils/cameraRigShared3D';
@@ -38,7 +39,7 @@ import { urbanGroundWeight } from '../world3d/urbanGround3D';
 import { createWeatherFloraMaterial3D, syncGlobalFloraWeather3D } from '../world3d/weatherFloraMaterial3D';
 import { buildFallbackWeather, buildWeatherInfo, fetchLiveWeatherAt, getWeatherAtmosphereProfile, resolveGeoSeason, type GeoSeasonInfo, type LiveWeatherInfo, type WeatherIntensity, type WeatherKind } from '../utils/weatherSystem';
 import { BILLBOARD_PITCH_TILT, MAX_CAM_PITCH, MAX_FOLLOWERS, UPRIGHT_QUAD_GEO, createSafeZone3DMesh, isCombatTargetableEnemy3D, removeEnemyClearZoneRing3D, type ActiveCapture3D, type ActiveFollower, type ArenaScreenPhase, type Enemy3D, type FloatingTag2D, type FollowerReportRow, type LevelChoice, type Loot3D, type MonsterQuality, type Projectile3D, type RunResultSummary, type Survivors3DArenaProps, type Vfx3D } from './arena3d/arenaTypesAndProps';
-import { canPokemonFlyMount3D, canPokemonJetCruise3D, canPokemonLandMount3D, canPokemonSurfMount3D, computeMaxMountStamina3D, evaluateMountRamImpact3D, getMountFatigueSpeedMult3D, resolveBestMountForDomain3D, stepMountStamina3D, type ActiveMountSpec3D, type MountDomain3D } from '../data/pokemonMounts3D';
+import { canPokemonFlyMount3D, canPokemonJetCruise3D, canPokemonLandMount3D, canPokemonSurfMount3D, computeMaxMountStamina3D, evaluateMountRamImpact3D, evaluateMountTerrainAffinity3D, getMountFatigueSpeedMult3D, resolveBestMountForDomain3D, resolveMountTerrainKind3D, stepMountStamina3D, type ActiveMountSpec3D, type MountDomain3D } from '../data/pokemonMounts3D';
 import { createDynamicSpriteShadowMesh, disposeDynamicSpriteShadowMesh, syncGlobalShadowActiveLamps3D, syncGlobalSpriteShadowEnvironment3D } from '../world3d/dynamicSpriteShadow3D';
 import { setGlobalVehicleInteriorLight3D, setVehicleInteriorLightMode3D } from '../world3d/vehicleInteriorLights3D';
 import { setupHubWildlifeDiorama3D } from './arena3d/arenaWildlifeDiorama3D';
@@ -891,8 +892,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       sim.vy = 0;
     }
     sound.play('pokeball');
-    const perkHint = opt.mobilityTags.length > 0 ? `（${opt.mobilityTags.join(' / ')}）` : '';
-    showBanner(`已切换骑乘【${opt.name} · ${opt.traitLabel} · ${opt.speedSummary}】${perkHint}！`, 2600);
+    const perkParts = [opt.favoredTerrainSummary, ...opt.mobilityTags].filter(Boolean);
+    const perkHint = perkParts.length > 0 ? `（${perkParts.join(' · ')}）` : '';
+    showBanner(`已切换骑乘【${opt.name} · ${opt.traitLabel}】${perkHint}！`, 2800);
   };
   const lastJumpTapMsRef = useRef(0);
   const flightExitGraceUntilRef = useRef(0);
@@ -4566,7 +4568,41 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             isSurfing: preSurfingNow,
             infiniteStamina: isStaminaLockedNow,
           });
-          const mountSpeedFactor = (mountRuntime.spec?.speedMult ?? 1.0) * mountRainBonus * fatigueSpeedMult;
+          let terrainSpeedMult = 1.0;
+          if (mountRuntime.spec) {
+            const onRoadNow = !isFlyingNow && !preSurfingNow && isNearAnyRoadOrRailForFlora3D(sim.px, sim.pz);
+            const curBiome = getSeamlessBiomeAt3D(sim.px, sim.pz, preRawGroundY, selectedBiome);
+            const localSlope =
+              !isFlyingNow && !preSurfingNow && !onRoadNow
+                ? Math.max(
+                    Math.abs(getTerrainHeight3D(sim.px + 2.5, sim.pz) - preRawGroundY),
+                    Math.abs(getTerrainHeight3D(sim.px, sim.pz + 2.5) - preRawGroundY),
+                  ) / 2.5
+                : 0;
+            const terrainKind = resolveMountTerrainKind3D({
+              isFlying: isFlyingNow,
+              isSurfing: preSurfingNow,
+              biome: curBiome,
+              isOnRoad: onRoadNow,
+              isSnowWeather: liveWeatherRef.current.kind === 'snow' || liveWeatherRef.current.kind === 'hail',
+              groundElevation: preRawGroundY,
+              slope: localSlope,
+            });
+            const terrainAff = evaluateMountTerrainAffinity3D({
+              species: mountRuntime.spec.species,
+              stage: mountRuntime.spec.stage,
+              terrain: terrainKind,
+              weatherKind: liveWeatherRef.current.kind,
+            });
+            terrainSpeedMult = terrainAff.mult;
+            const liveMountLabel =
+              terrainAff.isBonus || terrainAff.isPenalty
+                ? `${mountRuntime.spec.name} · ${terrainAff.label}`
+                : `${mountRuntime.spec.name} · ${mountRuntime.spec.speedSummary}`;
+            setActiveMountLabel((prev) => (prev === liveMountLabel ? prev : liveMountLabel));
+          }
+          const mountSpeedFactor =
+            (mountRuntime.spec?.speedMult ?? 1.0) * mountRainBonus * fatigueSpeedMult * terrainSpeedMult;
           const baseGearSpeed =
             curRide === 'jet'
               ? isShiftSprint
