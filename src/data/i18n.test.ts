@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   tr,
+  trBattleBannerMsg,
   trBgmTrackLabel,
   trCombatRoleTag,
   trDifficultyLabel,
@@ -40,6 +41,8 @@ describe('i18n helpers', () => {
     expect(trLocationLabel('en', '随机秘境 · 岩石沙漠')).toBe('Wilds · Rocky Desert');
     expect(trLocationLabel('en', '上海市')).toBe('Shanghai');
     expect(trBgmTrackLabel('en', '翠绿原野 · 郊外远征')).toBe('Verdant Wilds');
+    expect(trBgmTrackLabel('en', '碧海晴岚 · 环海公路')).toBe('Coastal Highway');
+    expect(trBattleBannerMsg('en', '🌈 彩虹誓约场 发动（10秒）！全队伤害 +22%')).toContain('Rainbow Pledge');
     expect(trTrainerNameDisplay('en', '训练家赤红')).toBe('Trainer Red');
     expect(trTrainerNameDisplay('en', 'Ash')).toBe('Ash');
     expect(trTrainerTitleDisplay('en', '关都新锐训练家')).toBe('Kanto Rising Ace');

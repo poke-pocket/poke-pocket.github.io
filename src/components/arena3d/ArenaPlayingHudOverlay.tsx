@@ -24,8 +24,16 @@ import { TrimmedSpriteImg } from '../TrimmedSpriteImg';
 import { ArenaTownSocialAndBusOverlay } from './ArenaTownSocialAndBusOverlay';
 import { MOBA_CIRCLE_GRID, MOBA_CIRCLE_PALETTES, WorldStatusMain, WorldMenuButton, WorldJumpButton, worldWeatherIcon, worldPhaseIcon } from './ArenaHudParts';
 import {
+  createInitialMobileReadyPromptState,
+  dismissMobileReadyPrompt,
+  stepMobileReadyPrompts,
+  type MobileReadyCandidate,
+  type MobileReadyPromptState,
+} from './mobileReadyPrompts';
+import {
   type AppLang,
   tr,
+  trBattleBannerMsg,
   trBgmTrackLabel,
   trCombatRoleTag,
   trHeroName,
@@ -427,6 +435,10 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
   const [mountPickerOpen, setMountPickerOpen] = useState(false);
   const [mobileStatusExpanded, setMobileStatusExpanded] = useState(false);
   const statusDeckRef = useRef<HTMLDivElement | null>(null);
+  const [mobileReadyState, setMobileReadyState] = useState<MobileReadyPromptState>(() =>
+    createInitialMobileReadyPromptState(),
+  );
+  const mobileReadyCandidatesRef = useRef<MobileReadyCandidate[]>([]);
   const jumpPressTimerRef = useRef<number | null>(null);
   const jumpLongPressedRef = useRef(false);
   const jumpPointerDownRef = useRef<number | null>(null);
@@ -462,6 +474,47 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
     window.addEventListener('pointerdown', onDocDown, true);
     return () => window.removeEventListener('pointerdown', onDocDown, true);
   }, [mobileStatusExpanded]);
+
+  // Keep right-edge mobile ready-action slide-in prompts synchronized with cooldowns/bond energy & auto-hide timer
+  const bondPctNow = Math.min(100, Math.max(0, hud.bondEnergy ?? 0));
+  const isTeraActiveNow = (hud.teraBurstLeft ?? 0) > 0;
+  mobileReadyCandidatesRef.current = followersView.map((f) => {
+    const vit = hud.followerVitals[f.id];
+    const isFainted = Boolean(vit?.fainted);
+    const ws = resolveWeatherSkillForFollower3D(f.species, f.skills);
+    const cmdIcon: 'sun' | 'rain' | 'snow' | 'sand' | 'bolt' =
+      ws?.id === 'sunny_day'
+        ? 'sun'
+        : ws?.id === 'rain_dance'
+          ? 'rain'
+          : ws?.id === 'snowscape'
+            ? 'snow'
+            : ws?.id === 'sandstorm'
+              ? 'sand'
+              : 'bolt';
+    return {
+      followerId: f.id,
+      name: f.name,
+      sprite: f.staticSprite ?? f.sprite,
+      fainted: isFainted,
+      teraReady: !isFainted && bondPctNow >= 100 && !isTeraActiveNow,
+      cmdReady: !isFainted && (vit?.manualCmdCd ?? 0) <= 0,
+      hasWeatherSkill: Boolean(ws),
+      cmdIcon,
+      accentColor: ws?.color ?? '#fcc419',
+    };
+  });
+
+  useEffect(() => {
+    const tickPrompts = () => {
+      setMobileReadyState((prev) =>
+        stepMobileReadyPrompts(prev, mobileReadyCandidatesRef.current, Date.now()),
+      );
+    };
+    tickPrompts();
+    const timer = window.setInterval(tickPrompts, 250);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (!mountPickerOpen) return;
@@ -1827,6 +1880,41 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
             </div>
           )}
 
+          {/* Mobile-Only Right-Edge Ready-Action Slide-In Prompts (Tera Burst / Weather / Instant Skill -> Tap to Cast, Auto-Slide Right to Hide!) */}
+          {!externalPaused && !levelChoices && !shopOpen && !resultModal && !captureOffer && mobileReadyState.items.length > 0 && (
+            <div className="surv-mobile-ready-rail" aria-live="polite">
+              {mobileReadyState.items.map((item) => {
+                const ico = DOCK_PIXEL_ICONS[item.icon];
+                const isTera = item.kind === 'tera';
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className={`mobile-ready-pill ${isTera ? 'is-tera' : 'is-cmd'} ${item.phase === 'hiding' ? 'is-hiding' : ''}`}
+                    style={{ '--ready-accent': item.accentColor } as React.CSSProperties}
+                    aria-label={isTera ? `${item.name} Tera Burst` : `${item.name} Skill`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      triggerBattleActionRef.current?.(
+                        isTera ? 'bond_burst' : 'follower_cmd',
+                        undefined,
+                        item.followerId,
+                      );
+                      setMobileReadyState((prev) => dismissMobileReadyPrompt(prev, item.key));
+                    }}
+                  >
+                    <span className="mobile-ready-ava">
+                      <TrimmedSpriteImg src={item.sprite} alt={item.name} size={24} fillRatio={0.9} />
+                    </span>
+                    <span className="mobile-ready-ico">
+                      <PixelGrid grid={ico.grid} palette={ico.palette} size={15} />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Interactive World & NPC Prompts now render directly beside the target in 3D space via ArenaTownSocialAndBusOverlay! */}
 
           {/* Mobile-Only Floating Dynamic Left-Area 360° Joystick (Hidden when idle & hidden on Desktop!) */}
@@ -2414,7 +2502,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
           {/* Event Toast Banner — Positioned cleanly at TOP below Status Deck (Zero bottom clutter!) */}
           {bannerMsg && !externalPaused && !levelChoices && !shopOpen && !resultModal && !captureOffer && (
             <div className={`surv-event-banner is-wide is-top-banner ${!prefs.largeBanners ? 'is-compact' : ''}`}>
-              {bannerMsg}
+              {trBattleBannerMsg(lang, bannerMsg)}
             </div>
           )}
 

@@ -371,8 +371,13 @@
 
   .hud-col-left {
     order: 1;
-    flex: 1 1 0;
+    flex: 0 1 206px;
+    width: min(206px, calc(100vw - 154px));
+    max-width: 206px;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
   }
 
   .hud-col-right {
@@ -384,26 +389,26 @@
   .surv-hero-card {
     min-width: 0;
     width: 100%;
-    height: 48px;
-    min-height: 48px;
-    padding: 3px 6px 3px 4px;
-    gap: 6px;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 4px 6px 4px 4px;
+    gap: 5px;
   }
 
   .surv-hero-avatar {
-    width: 38px;
-    height: 38px;
+    width: 34px;
+    height: 34px;
   }
 
   .surv-hero-avatar img {
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
   }
 
   .surv-hero-info {
     min-width: 0;
-    height: 38px;
-    gap: 0;
+    height: auto !important;
+    gap: 2px;
   }
 
   .hero-badge-slot {
@@ -613,20 +618,20 @@
   }
 
   .surv-fps-badge {
-    top: calc(max(6px, env(safe-area-inset-top)) + 144px);
+    top: calc(max(6px, env(safe-area-inset-top)) + 128px);
     left: max(6px, env(safe-area-inset-left));
     font-size: 9px;
   }
 
   .surv-boss-bar.is-wide {
-    top: calc(max(6px, env(safe-area-inset-top)) + 144px);
-    width: min(280px, calc(100vw - 166px));
-    min-width: 170px;
+    top: calc(max(6px, env(safe-area-inset-top)) + 128px);
+    width: min(260px, calc(100vw - 160px));
+    min-width: 160px;
   }
 
   .surv-center-buff-strip {
     position: fixed;
-    top: calc(max(6px, env(safe-area-inset-top)) + 140px);
+    top: calc(max(6px, env(safe-area-inset-top)) + 148px);
     left: 50%;
     transform: translateX(-50%);
     max-width: calc(100vw - 156px);
@@ -634,12 +639,20 @@
     z-index: 12;
   }
 
+  /* Slim, translucent single-line mobile toast banner (never blocks center combat view!) */
   .surv-event-banner.is-top-banner {
     top: calc(max(6px, env(safe-area-inset-top)) + 168px) !important;
-    max-width: calc(100vw - 168px) !important;
-    max-width: calc(100vw - 24px);
-    font-size: 11px !important;
-    white-space: normal;
+    max-width: calc(100vw - 110px) !important;
+    padding: 2px 9px !important;
+    font-size: 9.5px !important;
+    line-height: 1.3 !important;
+    white-space: nowrap !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background: rgba(16, 20, 34, 0.72) !important;
+    border-width: 1.5px !important;
+    box-shadow: none !important;
+    pointer-events: none;
     text-align: center;
   }
 

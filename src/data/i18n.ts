@@ -698,6 +698,73 @@ const BGM_TRACK_EN: Record<string, string> = {
   '八音盒小夜曲 · 驿站酒店': 'Inn Lullaby',
   '温馨日常 · 居民公寓': 'Cozy Home',
   '热血激战 · 切磋与首领': 'Boss Battle',
+  // Extended playlist tracks
+  '启程之风 · 旅伴晴歌': 'Journey Breeze',
+  '石桥流水 · 水巷晨歌': 'Canal Morning',
+  '阳光广场 · 钟楼集市': 'Sunlit Plaza',
+  '月映江畔 · 霓虹夜曲': 'Moonlit River',
+  '灯火阑珊 · 夜巷小调': 'Lantern Alley',
+  '风过山岗 · 旷野巡游': 'Hilltop Trail',
+  '碧海晴岚 · 环海公路': 'Coastal Highway',
+  '暖灯安眠曲 · 休整大厅': 'Warm Rest Hall',
+  '树果货架 · 商店街晨曲': 'Berry Market',
+  '甜香下午茶 · 烘焙小馆': 'Sweet Bakery',
+  '晚安大堂 · 丝绒钢琴': 'Velvet Lobby',
+  '窗边午睡 · 晴日书房': 'Sunny Study',
+  '巅峰对决 · 道馆与冠军': 'Champion Clash',
+  '云端微风 · 冒险序章': 'Cloud Prologue',
+  '星空相册 · 羁绊记忆': 'Starry Album',
+  '口袋晴空 · 新的旅程': 'Pocket Sky',
+  '世界地图 · 远方呼唤': 'World Horizon',
+  '白鸽喷泉 · 晨间林荫': 'Fountain Walk',
+  '青砖红瓦 · 老街漫游': 'Old Town Stroll',
+  '海风码头 · 港口长廊': 'Harbor Pier',
+  '樱花坡道 · 校园钟声': 'Sakura Hill',
+  '电车叮当 · 站前大道': 'Tramway Avenue',
+  '午后花市 · 暖阳街角': 'Flower Market',
+  '山城缆车 · 梯田眺望': 'Hillside Cable',
+  '天台星河 · 午夜微光': 'Rooftop Stars',
+  '便利店暖灯 · 归途漫步': 'Night Walk Home',
+  '摩天轮倒影 · 港湾夜色': 'Harbor Ferris',
+  '末班电车 · 轨道余晖': 'Last Train',
+  '夜市烟火 · 暖风串巷': 'Night Market',
+  '雨后霓虹 · 城市倒影': 'Neon After Rain',
+  '钟楼零点 · 静谧星穹': 'Midnight Bell',
+  '林间秘径 · 晨雾溪谷': 'Misty Forest',
+  '向阳牧场 · 草浪翻涌': 'Sunlit Meadow',
+  '竹海听风 · 翠峰古道': 'Bamboo Ridge',
+  '落日荒原 · 远行车辙': 'Sunset Steppe',
+  '雪岭云海 · 冰川天路': 'Glacier Peak',
+  '红叶峡谷 · 秋风山路': 'Autumn Canyon',
+  '风车高原 · 蓝天白帆': 'Windmill Mesa',
+  '萤火湿地 · 暮色芦苇': 'Firefly Marsh',
+  '跨海大桥 · 驰骋地平线': 'Ocean Bridge',
+  '微笑疗愈 · 精灵恢复室': 'Healing Smile',
+  '温柔守护 · 午后候诊厅': 'Gentle Care',
+  '羁绊回响 · 元气满满': 'Bond Echoes',
+  '星光夜班 · 守候之歌': 'Night Watch',
+  '新品上架 · 精灵球专柜': 'Poké Ball Counter',
+  '假日特惠 · 欢乐收银台': 'Holiday Mart',
+  '旅人补给 · 便携百宝箱': 'Traveler Pack',
+  '满载而归 · 集市轻快调': 'Market Stroll',
+  '海盐焦糖 · 爵士咖啡角': 'Jazz Café',
+  '炉火浓汤 · 街角小酒馆': 'Hearth Bistro',
+  '莓果松饼 · 晨光早午餐': 'Berry Brunch',
+  '烛光晚餐 · 窗边吉他曲': 'Candlelight Guitar',
+  '水晶吊灯 · 典雅大堂': 'Crystal Lobby',
+  '枕边星语 · 旅途好梦': 'Starry Dreams',
+  '观景阳台 · 暮色琴声': 'Dusk Balcony',
+  '月光走廊 · 静夜摇篮': 'Moonlit Hall',
+  '晒暖被子 · 阳台微风': 'Breezy Balcony',
+  '茶香袅袅 · 邻居串门': 'Afternoon Tea',
+  '木地板回声 · 闲适周末': 'Lazy Weekend',
+  '晚风书桌 · 日记时光': 'Diary Desk',
+  '疾风突袭 · 劲敌挑战': 'Rival Strike',
+  '电光石火 · 街头快打': 'Quick Spark',
+  '烈焰意志 · 馆主试炼': 'Gym Leader Trial',
+  '风暴降临 · 传说压迫': 'Legend Rising',
+  '逆转王牌 · 全力一击': 'Final Ace',
+  '冠军荣耀 · 宿命终战': 'Champion Glory',
 };
 
 const BGM_TRACK_JA: Record<string, string> = {
@@ -711,11 +778,114 @@ const BGM_TRACK_JA: Record<string, string> = {
   '八音盒小夜曲 · 驿站酒店': 'ホテルの夜曲',
   '温馨日常 · 居民公寓': 'おうちタイム',
   '热血激战 · 切磋与首领': 'ボスバトル！',
+  '碧海晴岚 · 环海公路': '海沿いの道',
+  '林间秘径 · 晨雾溪谷': '朝霧の森',
+  '风过山岗 · 旷野巡游': '風の丘',
+  '向阳牧场 · 草浪翻涌': 'ひだまり牧場',
+  '雪岭云海 · 冰川天路': '雪山の雲海',
+  '跨海大桥 · 驰骋地平线': '海の大橋',
+  '巅峰对决 · 道馆与冠军': 'チャンピオン戦',
 };
 
 export function trBgmTrackLabel(lang: AppLang, zhLabel: string): string {
   if (lang === 'zh' || !zhLabel) return zhLabel;
-  return (lang === 'ja' ? BGM_TRACK_JA[zhLabel] : BGM_TRACK_EN[zhLabel]) ?? zhLabel;
+  const hit = lang === 'ja' ? BGM_TRACK_JA[zhLabel] : BGM_TRACK_EN[zhLabel];
+  if (hit) return hit;
+  // Fallback: never leak raw Chinese in EN mode if a future playlist title isn't listed yet
+  if (lang === 'en' && /[\u4e00-\u9fff]/.test(zhLabel)) return 'Poké BGM';
+  return zhLabel;
+}
+
+export function trBattleBannerMsg(lang: AppLang, msg: string): string {
+  if (lang === 'zh' || !msg) return msg;
+  if (msg.includes('彩虹誓约场')) {
+    return lang === 'ja'
+      ? '🌈 にじの誓い発動(10s)！味方ダメージ +22%'
+      : '🌈 Rainbow Pledge (10s)! Team DMG +22% & Status++';
+  }
+  if (msg.includes('火海誓约场')) {
+    return lang === 'ja'
+      ? '🔥 ひのうみ発動(10s)！敵に継続ダメージ'
+      : '🔥 Sea of Fire (10s)! Burns nearby wild foes';
+  }
+  if (msg.includes('湿原誓约场')) {
+    return lang === 'ja'
+      ? '🌿 しつげん発動(10s)！敵の移動速度ダウン'
+      : '🌿 Swamp Pledge (10s)! Slows nearby wild foes';
+  }
+  if (msg.includes('发现【★异色】')) {
+    return lang === 'ja'
+      ? '✨ 色違いポケモン発見！弱らせてゲットしよう！'
+      : '✨ Wild ★Shiny spotted! Weaken & throw a Poké Ball!';
+  }
+  if (msg.includes('羁绊能量已满')) {
+    return lang === 'ja'
+      ? '💎 きずな100%！テラスタル発動可能！'
+      : '💎 Bond 100%! Tap Tera icon to unleash Tera Burst!';
+  }
+  if (msg.includes('护盾击破 BREAK')) {
+    return lang === 'ja'
+      ? '💥 シールドブレイク！敵がスタン！'
+      : '💥 Shield BREAK! Stunned & vulnerable!';
+  }
+  if (msg.includes('倒地昏迷')) {
+    return lang === 'ja'
+      ? '✨ 野生ポケモン気絶！近づいてボールで捕まえよう！'
+      : '✨ Wild Pokémon KO’d! Approach & throw a Poké Ball!';
+  }
+  if (msg.includes('倒下休整')) {
+    return lang === 'ja'
+      ? '💫 仲間がボール内で休養中...'
+      : '💫 Partner resting in Poké Ball...';
+  }
+  if (msg.includes('吹哨完美闪避')) {
+    return lang === 'ja'
+      ? '✨ 完璧回避！CD短縮・きずな +22%！'
+      : '✨ Perfect Dodge! Skill CD -2.5s & Bond +22%!';
+  }
+  if (msg.includes('吹响战术口哨')) {
+    return lang === 'ja'
+      ? '🚨 ホイッスル！全員緊急回避！'
+      : '🚨 Tactical Recall! Squad dodges together!';
+  }
+  if (msg.includes('使用好伤药')) {
+    return lang === 'ja'
+      ? '🧪 いいきずぐすり使用！全員HP回復！'
+      : '🧪 Super Potion used! Squad HP restored!';
+  }
+  if (msg.includes('力量强化激活')) {
+    return lang === 'ja'
+      ? '⚡ パワーアップ！味方ATK +35%'
+      : '⚡ Power Boost! Squad ATK +35% for 6s!';
+  }
+  if (msg.includes('随机秘境')) {
+    return lang === 'ja'
+      ? '🎲 ランダム秘境へ突入！群れを倒して進化しよう！'
+      : '🎲 Entered Random Wilds! Battle waves & evolve!';
+  }
+  if (msg.includes('发动天气招式')) {
+    if (msg.includes('大晴天')) return lang === 'ja' ? '☀️ にほんばれ発動！' : '☀️ Sunny Day activated!';
+    if (msg.includes('求雨')) return lang === 'ja' ? '🌧️ あまごい発動！' : '🌧️ Rain Dance activated!';
+    if (msg.includes('降雪')) return lang === 'ja' ? '❄️ ゆきげしき発動！' : '❄️ Snowscape activated!';
+    if (msg.includes('沙暴')) return lang === 'ja' ? '🌪️ すなあらし発動！' : '🌪️ Sandstorm activated!';
+    return lang === 'ja' ? '✨ 天気わざ発動！' : '✨ Weather Move activated!';
+  }
+  if (msg.includes('集火锁定')) {
+    return lang === 'ja' ? '🎯 ターゲットロック！' : '🎯 Focus Target locked!';
+  }
+  if (msg.includes('取消集火锁定') || msg.includes('解除集火标记')) {
+    return lang === 'ja' ? '🎯 ロック解除' : '🎯 Target lock cleared';
+  }
+  if (msg.includes('附近没有可投球')) {
+    return lang === 'ja' ? '近くに捕まえられるポケモンがいません' : 'No catchable wild Pokémon nearby!';
+  }
+  if (msg.includes('击败') && msg.includes('全队')) {
+    return lang === 'ja' ? '🏆 トレーナーに勝利！' : '🏆 Trainer squad defeated!';
+  }
+  if (msg.includes('街头切磋获胜')) {
+    return lang === 'ja' ? '🏆 ストリートバトル勝利！+95G' : '🏆 Street Battle won! +95G';
+  }
+  return msg;
 }
 
 const COMBAT_ROLE_SHORT: Record<AppLang, Record<string, string>> = {
