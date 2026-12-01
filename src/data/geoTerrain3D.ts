@@ -1081,8 +1081,16 @@ function sampleContinentalRiverFactor(lat: number, lng: number): number {
     const pz = (wLat - sg.lat1) * KM_PER_DEG_LAT;
     const lenSq = vx * vx + vz * vz;
     const t = lenSq > 0.0001 ? Math.max(0, Math.min(1, (px * vx + pz * vz) / lenSq)) : 0;
-    const distKm = Math.hypot(px - vx * t, pz - vz * t);
-    const ratio = distKm / Math.max(0.12, sg.halfWidthKm);
+    const offX = px - vx * t;
+    const offZ = pz - vz * t;
+    const distKm = Math.hypot(offX, offZ);
+    const sideSign = offX * -vz + offZ * vx >= 0 ? 1 : -1;
+    // Organic pool-and-narrow + asymmetric riverbank width variation (0.68x..1.38x)
+    const widthVar =
+      1.0 +
+      Math.sin(wLat * 52.0 + wLng * 47.0) * 0.22 +
+      Math.cos(wLat * 118.0 - wLng * 104.0 + sideSign * 1.4) * 0.14;
+    const ratio = distKm / Math.max(0.10, sg.halfWidthKm * Math.max(0.65, widthVar));
     if (ratio < bestRatio) bestRatio = ratio;
   }
   if (bestRatio >= 1.0) return 0;
@@ -1178,7 +1186,7 @@ export function sampleGeoTerrainHeight3D(
       const plainMask =
         (1 - smoothstepLocal(1850, 2250, distFromOrigin)) *
         (distFromOrigin < 145 ? 1 : 1 - smoothstepLocal(16, 36, Math.max(relReliefM, namedHillLift - 6)));
-      if (plainMask > 0.001 || rivSigned < 2.8) {
+      if (plainMask > 0.001 || rivSigned < 6.8) {
         const gentlePlainM = originBaseM + Math.max(-3.0, Math.min(12.0, relReliefM * 0.35));
         const basePlainY = Math.max(1.65, realMetersToWorldY3D(gentlePlainM));
         const broadDistrictContour =
@@ -1188,8 +1196,9 @@ export function sampleGeoTerrainHeight3D(
         if (rivSigned < 0) {
           return riverElev;
         }
-        if (rivSigned < 2.8) {
-          const bankT = rivSigned / 2.8;
+        const bankSlopeW = 3.2 + (Math.sin(wx * 0.037 + wz * 0.029) * 0.5 + 0.5) * 3.4;
+        if (rivSigned < bankSlopeW) {
+          const bankT = rivSigned / bankSlopeW;
           const smoothBank = bankT * bankT * (3 - 2 * bankT);
           const shoreTopY = Math.max(0.95, elev) * (1 - plainMask) + dryCityY * plainMask;
           return riverElev * (1 - smoothBank) + shoreTopY * smoothBank;

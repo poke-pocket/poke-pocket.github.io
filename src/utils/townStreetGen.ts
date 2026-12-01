@@ -299,7 +299,7 @@ export function getCityHydrography(cityId: string): { rivers: TownRiverSpline[];
       const len = Math.hypot(bx - ax, bz - az) || 1;
       const nx = -(bz - az) / len;
       const nz = (bx - ax) / len;
-      const halfSpan = riv.width * 0.5 + 10.5;
+      const halfSpan = riv.width * 0.68 + 12.5;
       const x1 = Math.round(mx - nx * halfSpan);
       const z1 = Math.round(mz - nz * halfSpan);
       const x2 = Math.round(mx + nx * halfSpan);
@@ -321,17 +321,43 @@ export function getCityHydrography(cityId: string): { rivers: TownRiverSpline[];
   return res;
 }
 
-/** Signed distance to ANY city's unique procedural river network (negative = inside river water!) */
+/** Signed distance to ANY city's unique procedural river network (negative = inside river water!) with organic varying width & asymmetric banks */
 export function getShanghaiRiverSignedDist(dx: number, dz: number, cityId = 'shanghai'): number {
   const cleanId = cityId.replace(/^geo_city_/, '').replace(/^city_/, '');
   const { rivers } = getCityHydrography(cleanId);
   let minSigned = 9999;
-  for (const riv of rivers) {
-    const halfW = riv.width * 0.5;
+  for (let rIdx = 0; rIdx < rivers.length; rIdx++) {
+    const riv = rivers[rIdx];
+    const baseHalfW = riv.width * 0.5;
+    const segCount = Math.max(1, riv.points.length - 1);
+    const seedPhase = rIdx * 2.17 + baseHalfW * 0.13;
     for (let i = 0; i < riv.points.length - 1; i++) {
       const [ax, az] = riv.points[i];
       const [bx, bz] = riv.points[i + 1];
-      const d = distToSeg(dx, dz, ax, az, bx, bz) - halfW;
+      const vx = bx - ax;
+      const vz = bz - az;
+      const lenSq = vx * vx + vz * vz;
+      const t = lenSq < 0.001 ? 0 : Math.max(0, Math.min(1, ((dx - ax) * vx + (dz - az) * vz) / lenSq));
+      const qx = ax + t * vx;
+      const qz = az + t * vz;
+      const offX = dx - qx;
+      const offZ = dz - qz;
+      const dist = Math.hypot(offX, offZ);
+      // Signed bank side (+1 left bank, -1 right bank) so left & right riverbanks erode asymmetrically instead of mirroring like a straight canal!
+      const sideSign = offX * -vz + offZ * vx >= 0 ? 1 : -1;
+      const alongProg = (i + t) / segCount;
+      // 1) Natural downstream widening (0.82x upstream -> 1.18x downstream)
+      const downstreamScale = 0.82 + 0.36 * alongProg;
+      // 2) Broad river pools & narrow straits (coves/bends every ~140-260m)
+      const poolWave =
+        Math.sin(qx * 0.017 + qz * 0.014 + seedPhase) * 0.22 +
+        Math.cos(qx * 0.031 - qz * 0.026 + seedPhase * 1.7) * 0.11;
+      // 3) Asymmetric left/right bank indentation & point-bar shoals
+      const bankShift =
+        Math.sin(qx * 0.048 - qz * 0.041 + sideSign * 1.35 + seedPhase) * 0.13 +
+        Math.cos(qx * 0.092 + qz * 0.084 - sideSign * 0.85) * 0.06;
+      const localHalfW = Math.max(5.2, baseHalfW * downstreamScale * (1.0 + poolWave + bankShift));
+      const d = dist - localHalfW;
       if (d < minSigned) minSigned = d;
     }
   }

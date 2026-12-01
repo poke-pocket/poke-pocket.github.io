@@ -1249,8 +1249,17 @@ export function sampleRogueHeight3D(
         const t = lenSq > 1e-4 ? clamp01(((wx - seg.x1) * vx + (wz - seg.z1) * vz) / lenSq) : 0;
         const qx = seg.x1 + vx * t;
         const qz = seg.z1 + vz * t;
-        const d = Math.hypot(wx - qx, wz - qz);
-        const hw = seg.halfWidth1 + (seg.halfWidth2 - seg.halfWidth1) * t;
+        const offX = wx - qx;
+        const offZ = wz - qz;
+        const d = Math.hypot(offX, offZ);
+        const sideSign = offX * -vz + offZ * vx >= 0 ? 1 : -1;
+        const baseHw = seg.halfWidth1 + (seg.halfWidth2 - seg.halfWidth1) * t;
+        // Organic river width variation: natural narrow rapids, broad pools & asymmetric bank coves (0.68x..1.42x)
+        const poolWave =
+          Math.sin(qx * 0.015 + qz * 0.013) * 0.24 +
+          Math.cos(qx * 0.037 - qz * 0.031 + sideSign * 1.3) * 0.14 +
+          Math.sin(qx * 0.082 + qz * 0.074 - sideSign * 0.9) * 0.06;
+        const hw = Math.max(3.6, baseHw * Math.max(0.65, 1.0 + poolWave));
         const valleyHalfW = hw * 2.5 + Math.min(44.0, Math.max(0, h) * 1.35);
 
         if (d < valleyHalfW) {
