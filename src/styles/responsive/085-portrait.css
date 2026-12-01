@@ -183,14 +183,17 @@
     overflow: hidden;
   }
 
-  /* 7-Tile Dock: crisp 4-column grid instead of overflowing 590px flex row! */
+  /* Priority+ Single-Row Hub Dock: honor inline repeat(visibleItems.length, 1fr) with zero forced wrapping! */
   .pkb-dock-row,
   .pkb-dock-row.is-7 {
     display: grid !important;
-    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
     gap: 8px !important;
     width: 100%;
     max-width: 100% !important;
+  }
+
+  .pkb-dock-row.is-7:not(.is-single-row) {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
   }
 
   .pkb-dock-row .pkb-dock-tile,
@@ -470,8 +473,8 @@
   .surv-top-btn.is-lg.is-tactics,
   .surv-top-btn.is-lg.is-care-btn,
   .surv-top-btn.is-lg.is-gear-btn {
-    width: 24px;
-    height: 24px;
+    width: 29px;
+    height: 29px;
     padding: 0;
     font-size: 9px;
     gap: 0;
@@ -628,7 +631,7 @@
 
   .surv-minimap-box {
     position: fixed;
-    top: calc(max(6px, env(safe-area-inset-top)) + 59px);
+    top: calc(max(6px, env(safe-area-inset-top)) + 64px);
     right: max(6px, env(safe-area-inset-right));
     width: 72px;
     height: 72px;

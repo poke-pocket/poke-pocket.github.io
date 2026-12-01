@@ -163,6 +163,53 @@
   }
 }
 
+@media (max-width: 420px) {
+  .pkb-topbar {
+    flex-wrap: nowrap !important;
+    gap: 4px !important;
+  }
+
+  .pkb-top-right {
+    flex-wrap: nowrap !important;
+    gap: 4px !important;
+  }
+
+  .pkb-squad-entry-btn {
+    height: 32px !important;
+    padding: 0 5px 0 3px !important;
+    gap: 3px !important;
+  }
+
+  .pkb-squad-entry-ava {
+    width: 20px !important;
+    height: 20px !important;
+  }
+
+  .pkb-squad-entry-btn strong {
+    font-size: 10px !important;
+  }
+
+  .pkb-squad-entry-count {
+    font-size: 8.5px !important;
+    padding: 1px 3px !important;
+  }
+
+  .pkb-profile-pill,
+  .pkb-icon-btn {
+    width: 32px !important;
+    height: 32px !important;
+    padding: 0 !important;
+  }
+
+  .pkb-weather-pill,
+  .pkb-coin-standalone {
+    height: 32px !important;
+    padding: 0 5px !important;
+    font-size: 10px !important;
+    gap: 3px !important;
+  }
+}
+
 @media (max-height: 560px) and (orientation: landscape) {
   .pkb-topbar {
     flex-wrap: nowrap !important;

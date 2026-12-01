@@ -603,7 +603,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 <div className="surv-upgrade-head shop-head-row">
                   <span className="inline-icon-row">
                     <PixelItemImg src="/sprites/items/town-map.png" size={18} />
-                    <span>更多功能</span>
+                    <span>{tr(lang, 'moreBtn')}</span>
                   </span>
                   <button
                     type="button"

@@ -2085,24 +2085,29 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     return () => window.clearInterval(timer);
   }, [phase]);
 
-  // Responsive Priority+ single-row Hub dock measurement (packs as many tiles as fit, overflows ONLY the rest into "More")
+  // Responsive Priority+ single-row Hub dock measurement (packs as many tiles as fit in 1 row, overflows the rest into "More")
   useEffect(() => {
-    if (phase !== 'hub') return;
+    if (phase !== 'hub' || worldMapOpen || externalPaused) return;
     const el = dockRowRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
+    if (!el) return;
     const recalc = () => {
-      const w = el.clientWidth;
+      const w = el.clientWidth || window.innerWidth - 24;
       if (w <= 0) return;
-      const TILE_MIN_W = 84;
+      const TILE_MIN_W = 88;
       const GAP = 8;
-      const fit = Math.max(3, Math.min(8, Math.floor((w + GAP) / (TILE_MIN_W + GAP))));
+      const maxSingleRow = w <= 560 ? 4 : 8;
+      const fit = Math.max(3, Math.min(maxSingleRow, Math.floor((w + GAP) / (TILE_MIN_W + GAP))));
       setVisibleDockCount(fit);
     };
     recalc();
-    const ro = new ResizeObserver(recalc);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [phase]);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(recalc) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', recalc);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', recalc);
+    };
+  }, [phase, worldMapOpen, externalPaused]);
 
   // Sync Difficulty, Mode & Weather Override cleanly with Minecraft-style World Settings!
   useEffect(() => {

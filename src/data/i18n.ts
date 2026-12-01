@@ -818,6 +818,11 @@ export function trBattleBannerMsg(lang: AppLang, msg: string): string {
       ? '✨ 色違いポケモン発見！弱らせてゲットしよう！'
       : '✨ Wild ★Shiny spotted! Weaken & throw a Poké Ball!';
   }
+  if (msg.includes('附近原野出现了一只温和的') || msg.includes('温和的【')) {
+    return lang === 'ja'
+      ? '🌿 おだやかなポケモンが現れた！近づいて仲良くなろう！'
+      : '🌿 A gentle Pokémon appeared nearby! Approach & [E] to befriend!';
+  }
   if (msg.includes('羁绊能量已满')) {
     return lang === 'ja'
       ? '💎 きずな100%！テラスタル発動可能！'

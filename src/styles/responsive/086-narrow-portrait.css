@@ -1,12 +1,25 @@
 /* Extra-narrow phones & Fold cover screens (320px–390px): keep top HUD & cards ultra-crisp */
 @media (max-width: 390px) {
-  .pkb-hero-subcol {
-    grid-template-columns: 1fr;
+  .pkb-sub-cta {
+    padding: 8px 8px;
   }
 
-  .pkb-dock-row,
-  .pkb-dock-row.is-7 {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  .pkb-sub-cta strong {
+    font-size: 12px;
+  }
+
+  .pkb-sub-cta small {
+    font-size: 9.5px;
+  }
+
+  .pkb-hero-ico-box {
+    width: 30px;
+    height: 30px;
+  }
+
+  .pkb-hero-ico-box img {
+    width: 26px !important;
+    height: 26px !important;
   }
 
   .top-deck-wing.is-right {
@@ -60,8 +73,8 @@
   .surv-top-btn.is-lg.is-tactics,
   .surv-top-btn.is-lg.is-care-btn,
   .surv-top-btn.is-lg.is-gear-btn {
-    width: 22px;
-    height: 22px;
+    width: 26px;
+    height: 26px;
     padding: 0;
     font-size: 9px;
     gap: 0;
