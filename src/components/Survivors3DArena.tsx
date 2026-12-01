@@ -97,6 +97,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
   const [ballPickerOpen, setBallPickerOpen] = useState(false);
   const selectedBallIdRef = useRef<RoomThemeId>('pokeball_room');
   selectedBallIdRef.current = selectedBallId;
+  const [selectedQuickItemId, setSelectedQuickItemId] = useState<import('../data/buffAndStatus3D').QuickBattleItemId>('super_potion');
+  const [itemPickerOpen, setItemPickerOpen] = useState(false);
+  const selectedQuickItemIdRef = useRef<import('../data/buffAndStatus3D').QuickBattleItemId>('super_potion');
+  selectedQuickItemIdRef.current = selectedQuickItemId;
   useEffect(() => {
     if (selectedBallId === 'pokeball_room') return;
     const stillHeld =
@@ -656,9 +660,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         role: PokemonCombatRole;
         fainted: boolean;
         reviveSec: number;
+        ailments?: string[];
       }
     >;
-    actionCds: { ball: number; heal: number; boost: number; salvo: number; whistle?: number };
+    actionCds: { ball: number; heal: number; boost: number; salvo: number; whistle?: number; item?: number };
     healCharges: number;
     boostLeft: number;
     bondEnergy?: number;
@@ -687,7 +692,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     fps: 60,
     combo: 0,
     followerVitals: {},
-    actionCds: { ball: 0, heal: 0, boost: 0, salvo: 0, whistle: 0 },
+    actionCds: { ball: 0, heal: 0, boost: 0, salvo: 0, whistle: 0, item: 0 },
     healCharges: 3,
     boostLeft: 0,
     bondEnergy: 0,
@@ -813,7 +818,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         | 'focus_target'
         | 'mercy_toggle'
         | 'bond_burst'
-        | 'rescue_capture',
+        | 'rescue_capture'
+        | 'use_quick_item',
       enemyId?: number,
     ) => void) | null
   >(null);
@@ -1346,13 +1352,18 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     vfxs: Vfx3D[];
     delayedEvents?: { delay: number; run: () => void }[];
     activeCaptures: ActiveCapture3D[];
-    actionCds: { ball: number; heal: number; boost: number; salvo: number; whistle: number };
+    actionCds: { ball: number; heal: number; boost: number; salvo: number; whistle: number; item: number };
     healCharges: number;
     revivesLeft: number;
     boostTimer: number;
     bondEnergy: number;
     teraBurstTimer: number;
     mercyMode: boolean;
+    atkStage: number;
+    defStage: number;
+    spdStage: number;
+    stageDecayTimer: number;
+    mealBuff: { id: import('../data/buffAndStatus3D').TravelMealBuffId; timer: number; regenAccum?: number } | null;
     focusedEnemyId: number | null;
     focusRingMesh?: THREE.Object3D;
     activePledge?: import('./arena3d/arenaTypesAndProps').ActivePledgeField3D | null;
@@ -2916,13 +2927,18 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       loots: [],
       vfxs: [],
       activeCaptures: [],
-      actionCds: { ball: 0, heal: 0, boost: 0, salvo: 0, whistle: 0 },
+      actionCds: { ball: 0, heal: 0, boost: 0, salvo: 0, whistle: 0, item: 0 },
       healCharges: 2 + mb.extraHealCharges + Math.min(2, (save.inventory?.oran_berry ?? 0) + (save.inventory?.sitrus_berry ?? 0)),
       revivesLeft: mb.revives,
       boostTimer: 0,
       bondEnergy: 0,
       teraBurstTimer: 0,
-      mercyMode: false,
+      mercyMode: Boolean(tacticsRef.current.mercyMode),
+      atkStage: 0,
+      defStage: 0,
+      spdStage: 0,
+      stageDecayTimer: 0,
+      mealBuff: null,
       focusedEnemyId: null,
       activePledge: null,
       tacticalHazards: [],
@@ -3137,7 +3153,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     }, { localOnly: true });
     syncSafeZones3D(0, 0);
 
-    const { vfxAtlas, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnStatusRing3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnGroundPillar3D, spawnSkyMeteor3D, spawnTrainerSummonBall3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, detonateTacticalHazard3D } = createArenaCombatActions3D({ activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef });
+    const { vfxAtlas, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnStatusRing3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnGroundPillar3D, spawnSkyMeteor3D, spawnTrainerSummonBall3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, detonateTacticalHazard3D } = createArenaCombatActions3D({ activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef });
 
     startStreetDuelRef.current = ({ npcName, species, x, z }) => {
       const curSim = simRef.current;
@@ -5104,6 +5120,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       onChangeTactics: (patch) => {
         sound.play('cursor');
         setTactics((t) => ({ ...t, ...patch }));
+        if (patch.mercyMode !== undefined && simRef.current) {
+          simRef.current.mercyMode = Boolean(patch.mercyMode);
+        }
       },
       onChangeCamPreset: (preset) => {
         applyCameraFollowMode(preset === 'close' ? 'chase' : 'hd2d', true);
@@ -5121,7 +5140,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
   useArenaKeyboardHotkeys({ CAM_MODE_META, activeBusStopModal, askQuickNavOpen, ballPickerOpen, banishMode, banishedIdsRef, buySafeShopItem, camFollowModeRef, camOrbitRef, canvasRef, captureOffer, closeHubModal, closeMapSelect, closeProfileModal, closeResultAndRun, closeShopModal, closeSquadEditor, cycleCameraFollowMode, cycleInteractOptionRef, cycleRideMode, dismissInteractionRef, endedRef, externalPausedRef, handleCaptureBossConfirm, handleChooseUpgrade, handleLaunchRandomRogueRun, handleLaunchRun, hubModal, hud, inRunTownShopOpen, jumpQueuedRef, keysRef, levelChoices, mobilePartyOpen, nearbyKoIdRef, onFinish, onOpenPokemonManager, pausedRef, pet, phase, profileOpen, programmaticUnlockRef, rebuildChoicesRef, rerollsLeft, restorePointerLockRef, resultSummary, save, setActiveBusStopModal, setAskQuickNavOpen, setBallPickerOpen, setBanishMode, setClosingLevelUp, setInRunTownShopOpen, setLevelChoices, setMobilePartyOpen, setPhase, setRerollsLeft, setRunNonce, setShopOpen, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, simRef, squadEditorOpen, timeAlmanacOpenRef, toggleWorldMap, triggerBattleActionRef, triggerInteractRef, triggerSafeHeal, tryRestorePointerLock, worldMapOpenRef });
   const bgmTrackLabel = bgmState.songTitle || '晴空微风 · 城镇漫步';
-  const arenaUiCtx = { activeBgmTrack, activeBusStopModal, activeHeroDef, activeRoom, activeSquadIdx, activeSquadPreset, activeWorldRun, adventureStyle, askQuickNavOpen, autoNavActiveLabel, autoNavDistM, autoNavEtaSec, autoNavTargetsRef, ballPickerOpen, banishMode, banishedIdsRef, bannerMsg, bgmState, bgmTrackLabel, bindMultiTouchAction, buySafeShopItem, captureCutscene, captureOffer, claimableBountyCount, closeHubModal, closeMapSelect, closeProfileModal, closeResultAndRun, closeShopModal, closeSquadEditor, closingCapture, closingHubModal, closingLevelUp, closingMapSelect, closingProfile, closingResult, closingShop, closingSquadEditor, cycleLanguage, cycleRideMode, diffMeta, difficultyId, dockRowRef, dragFollowerIdxRef, dragOverFollowerIdx, edgeIndicators, effectiveSquadPets, endedRef, executeInteractActionRef, externalPaused, floatingTags, followersView, gameMode, handleBgmCycleMode, handleBgmNext, handleBgmPlayPause, handleBgmPrev, handleBuyLabUpgrade, handleCaptureBossConfirm, handleChooseUpgrade, handleClaimBonusChest, handleClaimBounty, handleFastTravelCity, handleLaunchRandomRogueRun, handleLaunchRun, handleLaunchWorldRun, handleRerollBounty, handleUnlockOrSelectHero, handleUpgradeHeroSkill, hpPct, hubModal, hud, inRunTownShopOpen, interactOptionIdx, isFullscreen, isSurfing, jumpQueuedRef, labInitialTab, landRideMode, lang, levelChoices, liveOverlandCity, liveWeather, mapSnapshot, maxFollowers, meta, minStr, mobilePartyOpen, nearbyInteract, nearbyKoTarget, newsTickerIdx, onBuyAccessory, onBuyFood, onBuyPokeball, onFinish, onOpenPokemonManager, onPullGacha, onPullGachaTen, onToggleBgm, onToggleFullscreen, onUpdateMeta, onUpdatePetConfig, onUpdatePrefs, onUpdateProfile, openHeroOrBadgeOverlay, pausedRef, pet, petMeta, petStage, phase, playerAltitudeM, prefs, profileDraft, profileOpen, projectedBubbles, pwaInstallPrompt, rebuildChoicesRef, regionMeta, removeBattleFollower, reorderBattleFollowers, rerollsLeft, resetVirtualPad, resultModal, resultSummary, rideMode, save, selectSquadPreset, selectedBallId, selectedBiome, setActiveBusStopModal, setAskQuickNavOpen, setBallPickerOpen, setBanishMode, setClosingLevelUp, setDifficultyId, setDragOverFollowerIdx, setGameMode, setHubModal, setInRunTownShopOpen, setInteractOptionIdx, setLabInitialTab, setLevelChoices, setMobilePartyOpen, setPhase, setProfileDraft, setPwaInstallPrompt, setRerollsLeft, setRunNonce, setSelectedBallId, setSquadEditorOpen, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, simRef, solarInfo, squadEditorOpen, squadPresets, startAutoNavRef, startStreetDuelRef, startVirtualPad, stopAutoNavRef, teleportIntraCityBusRef, timeAlmanacOpen, togglePetInActiveSquad, toggleWorldMap, totalSpendableCoins, trainerProfile, triggerBattleActionRef, triggerInteractRef, tryRestorePointerLock, updateVirtualPad, vPad, vPadPointerRef, visibleDockCount, worldBubblesRef, worldMapOpen, xpPct };
+  const arenaUiCtx = { activeBgmTrack, activeBusStopModal, activeHeroDef, activeRoom, activeSquadIdx, activeSquadPreset, activeWorldRun, adventureStyle, askQuickNavOpen, autoNavActiveLabel, autoNavDistM, autoNavEtaSec, autoNavTargetsRef, ballPickerOpen, banishMode, banishedIdsRef, bannerMsg, bgmState, bgmTrackLabel, bindMultiTouchAction, buySafeShopItem, captureCutscene, captureOffer, claimableBountyCount, closeHubModal, closeMapSelect, closeProfileModal, closeResultAndRun, closeShopModal, closeSquadEditor, closingCapture, closingHubModal, closingLevelUp, closingMapSelect, closingProfile, closingResult, closingShop, closingSquadEditor, cycleLanguage, cycleRideMode, diffMeta, difficultyId, dockRowRef, dragFollowerIdxRef, dragOverFollowerIdx, edgeIndicators, effectiveSquadPets, endedRef, executeInteractActionRef, externalPaused, floatingTags, followersView, gameMode, handleBgmCycleMode, handleBgmNext, handleBgmPlayPause, handleBgmPrev, handleBuyLabUpgrade, handleCaptureBossConfirm, handleChooseUpgrade, handleClaimBonusChest, handleClaimBounty, handleFastTravelCity, handleLaunchRandomRogueRun, handleLaunchRun, handleLaunchWorldRun, handleRerollBounty, handleUnlockOrSelectHero, handleUpgradeHeroSkill, hpPct, hubModal, hud, inRunTownShopOpen, interactOptionIdx, isFullscreen, isSurfing, itemPickerOpen, jumpQueuedRef, labInitialTab, landRideMode, lang, levelChoices, liveOverlandCity, liveWeather, mapSnapshot, maxFollowers, meta, minStr, mobilePartyOpen, nearbyInteract, nearbyKoTarget, newsTickerIdx, onBuyAccessory, onBuyFood, onBuyPokeball, onFinish, onOpenPokemonManager, onPullGacha, onPullGachaTen, onToggleBgm, onToggleFullscreen, onUpdateMeta, onUpdatePetConfig, onUpdatePrefs, onUpdateProfile, openHeroOrBadgeOverlay, pausedRef, pet, petMeta, petStage, phase, playerAltitudeM, prefs, profileDraft, profileOpen, projectedBubbles, pwaInstallPrompt, rebuildChoicesRef, regionMeta, removeBattleFollower, reorderBattleFollowers, rerollsLeft, resetVirtualPad, resultModal, resultSummary, rideMode, save, selectSquadPreset, selectedBallId, selectedBiome, selectedQuickItemId, setActiveBusStopModal, setAskQuickNavOpen, setBallPickerOpen, setBanishMode, setClosingLevelUp, setDifficultyId, setDragOverFollowerIdx, setGameMode, setHubModal, setInRunTownShopOpen, setInteractOptionIdx, setItemPickerOpen, setLabInitialTab, setLevelChoices, setMobilePartyOpen, setPhase, setProfileDraft, setPwaInstallPrompt, setRerollsLeft, setRunNonce, setSelectedBallId, setSelectedQuickItemId, setSquadEditorOpen, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, simRef, solarInfo, squadEditorOpen, squadPresets, startAutoNavRef, startStreetDuelRef, startVirtualPad, stopAutoNavRef, teleportIntraCityBusRef, timeAlmanacOpen, togglePetInActiveSquad, toggleWorldMap, totalSpendableCoins, trainerProfile, triggerBattleActionRef, triggerInteractRef, tryRestorePointerLock, updateVirtualPad, vPad, vPadPointerRef, visibleDockCount, worldBubblesRef, worldMapOpen, xpPct };
 
   const hide3dViewport =
     worldMapOpen || inRunTownShopOpen || (externalPaused && !save.showShell);

@@ -21,6 +21,12 @@ import {
   pickRescueTargetSpecies3D,
   type TacticalHazardKind,
 } from '../../data/combatEnhancements3D';
+import {
+  TRAVEL_MEAL_BUFFS,
+  clampStatStage3D,
+  resolvePokemonAbility3D,
+  type TravelMealBuffId,
+} from '../../data/buffAndStatus3D';
 import { getActiveRogueWorldMap3D, sampleRogueGeography3D } from '../../world3d/rogueWorldGen3D';
 import { getNpcWalkSpriteFrames, getSeamlessBiomeAt3D, sampleAnimatedFrame, sampleHumanWalkFrame } from '../../data/worldTextures3D';
 import { pickPmdDirIndex, samplePmd8DirFrame } from '../../data/pmdSprites3D';
@@ -808,12 +814,130 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             sim.actionCds.boost = 0;
             sim.actionCds.salvo = 0;
             sim.actionCds.whistle = 0;
+            sim.actionCds.item = 0;
           } else {
             sim.actionCds.ball = Math.max(0, sim.actionCds.ball - dt);
             sim.actionCds.heal = Math.max(0, sim.actionCds.heal - dt);
             sim.actionCds.boost = Math.max(0, sim.actionCds.boost - dt);
             sim.actionCds.salvo = Math.max(0, sim.actionCds.salvo - dt);
             sim.actionCds.whistle = Math.max(0, (sim.actionCds.whistle ?? 0) - dt);
+            sim.actionCds.item = Math.max(0, (sim.actionCds.item ?? 0) - dt);
+          }
+          // Tick stackable Pokémon Stat Stages decay (-4..+6 smoothly step toward 0 every 16s!)
+          if ((sim.atkStage ?? 0) !== 0 || (sim.defStage ?? 0) !== 0 || (sim.spdStage ?? 0) !== 0) {
+            sim.stageDecayTimer = (sim.stageDecayTimer ?? 16) - dt;
+            if (sim.stageDecayTimer <= 0) {
+              sim.stageDecayTimer = 16;
+              if ((sim.atkStage ?? 0) > 0) sim.atkStage -= 1;
+              else if ((sim.atkStage ?? 0) < 0) sim.atkStage += 1;
+              if ((sim.defStage ?? 0) > 0) sim.defStage -= 1;
+              else if ((sim.defStage ?? 0) < 0) sim.defStage += 1;
+              if ((sim.spdStage ?? 0) > 0) sim.spdStage -= 1;
+              else if ((sim.spdStage ?? 0) < 0) sim.spdStage += 1;
+            }
+          }
+          // Tick 5-minute Travel Meal Buff (passive HP regen + expiration)
+          if (sim.mealBuff) {
+            sim.mealBuff.timer -= dt;
+            const mealDef = TRAVEL_MEAL_BUFFS[sim.mealBuff.id as TravelMealBuffId];
+            if (mealDef && mealDef.regenPerSec > 0 && sim.hp < sim.maxHp) {
+              sim.hp = Math.min(sim.maxHp, sim.hp + mealDef.regenPerSec * dt);
+            }
+            if (sim.mealBuff.timer <= 0) {
+              sim.mealBuff = null;
+            }
+          }
+          // Tick Follower Status Ailments (Burn/Poison DoT, Paralyze, Sleep) & Periodic Signature Ability Auras (Healer / Intimidate / Speed Boost)!
+          const spdStageBonus = Math.max(0, (sim.spdStage ?? 0) * 0.08);
+          for (const fl of sim.followers) {
+            if (fl.fainted) continue;
+            const ab = resolvePokemonAbility3D(fl.species);
+            if ((fl.burnTimer ?? 0) > 0) {
+              fl.burnTimer = Math.max(0, (fl.burnTimer ?? 0) - dt);
+              fl.burnTick = (fl.burnTick ?? 1.1) - dt;
+              if (fl.burnTick <= 0 && ab.id !== 'magic_guard') {
+                fl.burnTick = 1.25;
+                fl.hp = Math.max(1, fl.hp - Math.max(1, Math.round(fl.maxHp * 0.028)));
+              }
+            }
+            if ((fl.poisonTimer ?? 0) > 0) {
+              fl.poisonTimer = Math.max(0, (fl.poisonTimer ?? 0) - dt);
+              fl.poisonTick = (fl.poisonTick ?? 1.1) - dt;
+              if (fl.poisonTick <= 0 && ab.id !== 'magic_guard') {
+                fl.poisonTick = 1.25;
+                fl.hp = Math.max(1, fl.hp - Math.max(1, Math.round(fl.maxHp * 0.032)));
+              }
+            }
+            if ((fl.paralyzeTimer ?? 0) > 0) {
+              fl.paralyzeTimer = Math.max(0, (fl.paralyzeTimer ?? 0) - dt);
+            }
+            if ((fl.sleepTimer ?? 0) > 0) {
+              fl.sleepTimer = Math.max(0, (fl.sleepTimer ?? 0) - dt);
+              // Pause skill cooldown recovery while asleep
+              fl.cds = fl.cds.map((c: number) => c + dt * 0.85);
+            } else {
+              const cdAccel =
+                ((fl.paralyzeTimer ?? 0) > 0 ? -0.35 : 0) +
+                (ab.id === 'speed_boost' ? 0.12 : 0) +
+                spdStageBonus;
+              if (cdAccel !== 0) {
+                fl.cds = fl.cds.map((c: number) => Math.max(0, c - dt * cdAccel));
+              }
+            }
+            // Periodic signature auras: Healer & Intimidate!
+            if (ab.id === 'healer' || ab.id === 'intimidate') {
+              fl.abilityCd = (fl.abilityCd ?? (ab.id === 'healer' ? 5.5 : 7.0)) - dt;
+              if (fl.abilityCd <= 0) {
+                if (ab.id === 'healer') {
+                  fl.abilityCd = 7.0;
+                  const needCure = sim.followers.find(
+                    (ally: ActiveFollower) =>
+                      !ally.fainted &&
+                      ((ally.burnTimer ?? 0) > 0 ||
+                        (ally.poisonTimer ?? 0) > 0 ||
+                        (ally.paralyzeTimer ?? 0) > 0 ||
+                        (ally.sleepTimer ?? 0) > 0 ||
+                        ally.hp < ally.maxHp * 0.72),
+                  );
+                  if (needCure) {
+                    needCure.burnTimer = 0;
+                    needCure.poisonTimer = 0;
+                    needCure.paralyzeTimer = 0;
+                    needCure.sleepTimer = 0;
+                    needCure.hp = Math.min(needCure.maxHp, needCure.hp + Math.round(needCure.maxHp * 0.14));
+                    spawnPixelParticles(needCure.x, needCure.y + 0.9, needCure.z, vfxAtlas.heartSpark, 4, 2.2, 0.56, 3.0, 4.0);
+                    sim.dmgPops.push({
+                      id: sim.nextId++,
+                      wx: needCure.x,
+                      wy: needCure.y + 2.0,
+                      wz: needCure.z,
+                      text: '💗 治愈之心!',
+                      color: '#f783ac',
+                      life: 0.85,
+                    });
+                  }
+                } else if (ab.id === 'intimidate') {
+                  fl.abilityCd = 9.0;
+                  const nearFoes = (sim.enemies as Enemy3D[])
+                    .filter((e) => isCombatTargetableEnemy3D(e) && Math.hypot(e.x - fl.x, e.z - fl.z) <= 12.5)
+                    .slice(0, 5);
+                  if (nearFoes.length > 0) {
+                    for (const nf of nearFoes) {
+                      nf.atkStage = clampStatStage3D((nf.atkStage ?? 0) - 1);
+                    }
+                    sim.dmgPops.push({
+                      id: sim.nextId++,
+                      wx: fl.x,
+                      wy: fl.y + 2.1,
+                      wz: fl.z,
+                      text: `🦁 威吓 (${nearFoes.length}敌攻-1)`,
+                      color: '#ffa94d',
+                      life: 0.95,
+                    });
+                  }
+                }
+              }
+            }
           }
           if ((sim.teraBurstTimer ?? 0) > 0) {
             sim.teraBurstTimer = Math.max(0, sim.teraBurstTimer - dt);

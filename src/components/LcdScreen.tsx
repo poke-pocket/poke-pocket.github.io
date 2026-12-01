@@ -1257,6 +1257,25 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                     </button>
                   ))}
                 </div>
+                <div className="mode-sec-title">捕捉保护 · 手下留情模式</div>
+                <div className="mode-opt-grid two-col">
+                  <button
+                    type="button"
+                    className={`mode-opt-btn ${!tacticsBridge.tactics.mercyMode ? 'is-on' : ''}`}
+                    onClick={() => tacticsBridge.onChangeTactics({ mercyMode: false })}
+                  >
+                    <strong>⚔️ 全力输出</strong>
+                    <small>正常击败野生宝可梦</small>
+                  </button>
+                  <button
+                    type="button"
+                    className={`mode-opt-btn ${tacticsBridge.tactics.mercyMode ? 'is-on' : ''}`}
+                    onClick={() => tacticsBridge.onChangeTactics({ mercyMode: true })}
+                  >
+                    <strong>🤝 手下留情 [O]</strong>
+                    <small>可捕捉野怪保底留 1 HP</small>
+                  </button>
+                </div>
                 <div className="lcd-tac-quicklinks">
                   <button
                     type="button"

@@ -346,12 +346,12 @@ export function useArenaKeyboardHotkeys(rawCtx: Record<string, any>) {
         }
         if (k === 'v' || k === 'h') {
           e.preventDefault();
-          triggerBattleActionRef.current?.('heal');
+          triggerBattleActionRef.current?.('use_quick_item');
           return;
         }
         if (k === 'b') {
           e.preventDefault();
-          triggerBattleActionRef.current?.('boost');
+          triggerBattleActionRef.current?.('recall_dodge');
           return;
         }
         if (k === 'u') {

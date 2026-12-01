@@ -13,6 +13,10 @@ import {
   getVillainSlackingDialogues3D,
 } from '../../data/sanctuaryPokemon3D';
 import { disposeDynamicSpriteShadowMesh } from '../../world3d/dynamicSpriteShadow3D';
+import {
+  TRAVEL_MEAL_BUFFS,
+  type TravelMealBuffId,
+} from '../../data/buffAndStatus3D';
 import { getActiveGeoTerrainOrigin, worldToGeo } from '../../data/geoTerrain3D';
 import type { SpeciesId } from '../../types/pet';
 import { orientDoorSwingAwayFromActor, updateProximityAutoDoors3D } from '../../utils/architecturalBuildings3D';
@@ -644,6 +648,12 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
       if (chosen.id === 'heal') {
         sim.hp = sim.maxHp;
         sim.healCharges = Math.max(sim.healCharges, 4);
+        for (const fl of sim.followers) {
+          fl.burnTimer = 0;
+          fl.poisonTimer = 0;
+          fl.paralyzeTimer = 0;
+          fl.sleepTimer = 0;
+        }
         onHealParty();
         sound.play('levelup');
         spawnPixelParticles(sim.px, sim.py + 1.2, sim.pz, vfxAtlas.starGlint, 16, 3.6, 0.85, 5.2, 6.2);
@@ -662,7 +672,12 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
       if (chosen.id === 'dine') {
         sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.45));
         sim.boostTimer = Math.max(sim.boostTimer, 28);
+        const mealPool: TravelMealBuffId[] = ['spicy_curry', 'lucky_dessert', 'herb_tea'];
+        const chosenMealId = mealPool[Math.floor(Math.random() * mealPool.length)];
+        const mealDef = TRAVEL_MEAL_BUFFS[chosenMealId];
+        sim.mealBuff = { id: chosenMealId, timer: mealDef.durationSec, regenAccum: 0 };
         sound.play('happy');
+        showBanner(`🍽️ 享用了招牌套餐！获得 5 分钟旅途料理 Buff：${mealDef.label}（${mealDef.desc}）！`, 3400);
         pushWorldSpeechBubble(bubblesList, {
           speakerId: tp.id,
           speakerName: '树果饭店店员',

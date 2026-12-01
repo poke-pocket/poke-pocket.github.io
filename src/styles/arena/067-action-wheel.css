@@ -177,6 +177,24 @@
   bottom: 118px;
 }
 
+.moba-item-anchor {
+  position: absolute;
+  right: 118px;
+  bottom: 118px;
+  width: 82px;
+  height: 82px;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.moba-item-anchor > .moba-btn.is-sat-45 {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  width: 82px;
+  height: 82px;
+}
+
 .moba-btn.is-sat-90 {
   right: 14px;
   bottom: 156px;

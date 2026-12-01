@@ -28,11 +28,22 @@ import {
   evaluatePledgeCombo3D,
   initEnemyShield3D,
 } from '../../data/combatEnhancements3D';
+import {
+  FOLLOWER_AILMENT_META,
+  QUICK_BATTLE_ITEMS_3D,
+  TRAVEL_MEAL_BUFFS,
+  clampStatStage3D,
+  getStatStageMultiplier3D,
+  resolvePokemonAbility3D,
+  rollEnemyInflictedAilment3D,
+  type QuickBattleItemId,
+  type TravelMealBuffId,
+} from '../../data/buffAndStatus3D';
 import { getNpcWalkSpriteFrames } from '../../data/worldTextures3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
-  const { activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx;
+  const { activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx & { selectedQuickItemIdRef?: { current: QuickBattleItemId }; setTactics?: (updater: (t: any) => any) => void };
     const triggerFovPunch = (deltaDeg: number) => {
       if (!fovPunchRef || !prefsRef.current.screenShake) return;
       if (Math.abs(deltaDeg) > Math.abs(fovPunchRef.current)) {
@@ -1839,7 +1850,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         ? Math.max(scaledAmount * 99, Math.ceil(en.hp) + 999)
         : scaledAmount;
       const mercy = computeMercyClampedDamage3D({
-        mercyMode: Boolean(sim.mercyMode),
+        mercyMode: Boolean(sim.mercyMode || tacticsRef.current.mercyMode),
         currentHp: en.hp,
         incomingDmg: rawFinalAmount,
         isBoss: en.isBoss,
@@ -2011,7 +2022,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
 
         const qMeta = MONSTER_QUALITY_META[en.quality];
-        const lootMult = qMeta.lootMult * (en.isShiny ? 2.2 : 1.0);
+        const mealCoinMult = sim.mealBuff ? TRAVEL_MEAL_BUFFS[sim.mealBuff.id as TravelMealBuffId]?.coinMult ?? 1.0 : 1.0;
+        const lootMult = qMeta.lootMult * (en.isShiny ? 2.2 : 1.0) * mealCoinMult;
         const isEliteOrEpic = en.quality === 'elite' || en.quality === 'epic';
         const isSpecialTarget = en.isBoss || en.isShiny || isEliteOrEpic;
         const ko = resolveKoChoreography3D({
@@ -2348,6 +2360,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const screenBonus = (sim.screenTimer ?? 0) > 0 ? 0.35 : 0;
       const calmBonus = (sim.calmMindTimer ?? 0) > 0 ? 0.18 : 0;
       const teraBurstBonus = (sim.teraBurstTimer ?? 0) > 0 ? 0.25 : 0;
+      const defStageBonus = Math.max(0, (sim.defStage ?? 0) * 0.06);
+      const mealDefBonus = sim.mealBuff ? TRAVEL_MEAL_BUFFS[sim.mealBuff.id as TravelMealBuffId]?.dmgReduction ?? 0 : 0;
+      const followerAbility = resolvePokemonAbility3D(f.species);
+      const thickFatBonus = followerAbility.id === 'thick_fat' ? 0.22 : 0;
       const srcPet = f.sourcePetId ? save.pets.find((p: any) => p.id === f.sourcePetId) : undefined;
       const itemArmorBonus =
         srcPet?.accessory === 'assault_vest' || srcPet?.accessory === 'eviolite'
@@ -2356,17 +2372,68 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             ? 0.08
             : 0;
       const totalMitigation = Math.min(
-        0.82,
+        0.84,
         roleMeta.armorReduction +
           shieldBonus +
           screenBonus +
           calmBonus +
           teraBurstBonus +
+          defStageBonus +
+          mealDefBonus +
+          thickFatBonus +
           itemArmorBonus +
           metaBonusesRef.current.dmgReduction * 0.5,
       );
       const burnAttackerMult = attacker && (attacker.burnTimer ?? 0) > 0 ? 0.6 : 1.0;
-      const takenDmg = Math.max(1, Math.round(rawDmg * burnAttackerMult * (1 - totalMitigation)));
+      const enemyAtkStageMult = attacker ? getStatStageMultiplier3D(attacker.atkStage ?? 0) : 1.0;
+      const takenDmg = Math.max(1, Math.round(rawDmg * burnAttackerMult * enemyAtkStageMult * (1 - totalMitigation)));
+      // Static Ability: 35% chance to paralyze melee attackers!
+      if (!isProjectile && attacker && attacker.hp > 0 && followerAbility.id === 'static' && Math.random() < 0.35) {
+        attacker.paralyzeTimer = Math.max(attacker.paralyzeTimer ?? 0, 2.8);
+        spawnStatusRing3D?.(attacker, 0xffd43b, 0.72);
+        sim.dmgPops.push({
+          id: sim.nextId++,
+          wx: attacker.x,
+          wy: attacker.y + 2.1,
+          wz: attacker.z,
+          text: '⚡ 静电反麻!',
+          color: '#ffe066',
+          life: 0.85,
+        });
+      }
+      // Enemy elemental attacks can inflict status ailments on followers (resisted by Magic Guard / Thick Fat / Herb Tea)!
+      if (attacker && attacker.hp > 0 && !f.fainted) {
+        const atkEl = SPECIES_CATALOG[attacker.species]?.element ?? 'normal';
+        const resistAilment = sim.mealBuff?.id === 'herb_tea' && Math.random() < 0.55;
+        const inflicted = resistAilment ? null : rollEnemyInflictedAilment3D(atkEl);
+        if (inflicted) {
+          const immuneBurn = inflicted === 'burn' && (followerAbility.id === 'thick_fat' || followerAbility.id === 'magic_guard');
+          const immunePoison = inflicted === 'poison' && followerAbility.id === 'magic_guard';
+          if (!immuneBurn && !immunePoison) {
+            const aMeta = FOLLOWER_AILMENT_META[inflicted];
+            if (inflicted === 'burn') {
+              f.burnTimer = Math.max(f.burnTimer ?? 0, aMeta.defaultDurationSec);
+              f.burnTick = f.burnTick ?? 1.1;
+            } else if (inflicted === 'poison') {
+              f.poisonTimer = Math.max(f.poisonTimer ?? 0, aMeta.defaultDurationSec);
+              f.poisonTick = f.poisonTick ?? 1.1;
+            } else if (inflicted === 'paralyze') {
+              f.paralyzeTimer = Math.max(f.paralyzeTimer ?? 0, aMeta.defaultDurationSec);
+            } else if (inflicted === 'sleep') {
+              f.sleepTimer = Math.max(f.sleepTimer ?? 0, aMeta.defaultDurationSec);
+            }
+            sim.dmgPops.push({
+              id: sim.nextId++,
+              wx: f.x,
+              wy: f.y + 2.1,
+              wz: f.z,
+              text: `${aMeta.shortIcon} ${aMeta.label}!`,
+              color: aMeta.color,
+              life: 0.9,
+            });
+          }
+        }
+      }
       // Rocky Helmet melee thorns reflect!
       if (!isProjectile && attacker && attacker.hp > 0 && srcPet?.accessory === 'rocky_helmet') {
         const reflectDmg = Math.max(4, Math.round(rawDmg * 0.45));
@@ -2591,8 +2658,26 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         liveWeatherRef.current.intensity,
         liveWeatherRef.current.tempC,
       );
-      const stabMult = meta.element === SPECIES_CATALOG[f.species].element ? 1.12 : 1.0;
-      const critChance = ((sim.atkBuffTimer ?? 0) > 0 ? 0.25 : 0) + (meta.critBonus ?? 0) + skUp.critBonus;
+      const fAbility = resolvePokemonAbility3D(f.species);
+      const lowHpPinch = f.hp / Math.max(1, f.maxHp) <= 0.45;
+      const abilityPinchMult =
+        lowHpPinch && (fAbility.id === 'blaze' || fAbility.id === 'torrent' || fAbility.id === 'overgrow')
+          ? 1.38
+          : 1.0;
+      const stabMult =
+        meta.element === SPECIES_CATALOG[f.species].element
+          ? fAbility.id === 'adaptability'
+            ? 1.26
+            : 1.12
+          : 1.0;
+      const mealDef = sim.mealBuff ? TRAVEL_MEAL_BUFFS[sim.mealBuff.id as TravelMealBuffId] : null;
+      const atkStageMult = getStatStageMultiplier3D(sim.atkStage ?? 0);
+      const followerBurnMult = (f.burnTimer ?? 0) > 0 ? 0.75 : 1.0;
+      const critChance =
+        ((sim.atkBuffTimer ?? 0) > 0 ? 0.25 : 0) +
+        (mealDef?.critBonus ?? 0) +
+        (meta.critBonus ?? 0) +
+        skUp.critBonus;
       const isCrit = critChance > 0 && Math.random() < Math.min(0.82, critChance);
       const dmg = Math.round(
         sim.baseAtk *
@@ -2600,6 +2685,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           syn.atkMult *
           wMod.atkMult *
           stabMult *
+          abilityPinchMult *
+          atkStageMult *
+          (mealDef?.atkMult ?? 1.0) *
+          followerBurnMult *
           meta.powerMult *
           (0.94 + Math.max(0, f.level - 1) * 0.04) *
           (1 + skUp.dmgBonus) *
@@ -2669,6 +2758,15 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
 
       if (skillId === 'heal_bell') {
+        // Cure all follower status ailments immediately!
+        for (const fl of sim.followers) {
+          if (!fl.fainted) {
+            fl.burnTimer = 0;
+            fl.poisonTimer = 0;
+            fl.paralyzeTimer = 0;
+            fl.sleepTimer = 0;
+          }
+        }
         const missingHp = Math.max(0, Math.round(sim.maxHp - sim.hp));
         const injuredFollowers = sim.followers.filter((fl) => !fl.fainted && fl.hp < fl.maxHp);
         const faintedFollowers = sim.followers.filter((fl) => fl.fainted);
@@ -2864,6 +2962,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         f.casts += 1;
         f.castAnim = 0.28;
         sim.tailwindTimer = Math.max(sim.tailwindTimer ?? 0, 5.5);
+        sim.spdStage = clampStatStage3D((sim.spdStage ?? 0) + 1);
+        sim.stageDecayTimer = 18.0;
         spawnAuraColumn3D(sim.px, sim.py, sim.pz, 0x66d9e8, 1.75, 4.8, 0.58);
         spawnFieldZone3D(sim.px, sim.py, sim.pz, 0x66d9e8, 8.2, 2.4, vfxAtlas.starGlint);
         spawnVortex3D(sim.px, sim.py, sim.pz, 0x66d9e8, 2.5, 3.8, 0.64, 1);
@@ -2889,6 +2989,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         f.casts += 1;
         f.castAnim = 0.3;
         sim.atkBuffTimer = Math.max(sim.atkBuffTimer ?? 0, 5.8);
+        sim.atkStage = clampStatStage3D((sim.atkStage ?? 0) + 2);
+        sim.stageDecayTimer = 18.0;
         spawnAuraColumn3D(f.x, f.y, f.z, 0xff6b6b, 1.5, 4.8, 0.6);
         spawnOrbitBlades3D(f.x, f.y, f.z, 0xff6b6b, 5, 1.65, 0.72);
         spawnVortex3D(f.x, f.y, f.z, 0xff6b6b, 2.15, 3.2, 0.56, -1);
@@ -2910,6 +3012,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         f.casts += 1;
         f.castAnim = 0.28;
         sim.calmMindTimer = Math.max(sim.calmMindTimer ?? 0, 6.0);
+        sim.atkStage = clampStatStage3D((sim.atkStage ?? 0) + 1);
+        sim.defStage = clampStatStage3D((sim.defStage ?? 0) + 1);
+        sim.stageDecayTimer = 18.0;
         f.shieldTimer = Math.max(f.shieldTimer ?? 0, 3.6);
         spawnAuraColumn3D(sim.px, sim.py, sim.pz, 0xda77f2, 1.65, 5.0, 0.64);
         spawnFieldZone3D(sim.px, sim.py, sim.pz, 0xda77f2, 7.6, 2.2, vfxAtlas.heartSpark);
@@ -3042,6 +3147,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         f.casts += 1;
         f.castAnim = 0.28;
         sim.screenTimer = Math.max(sim.screenTimer ?? 0, 6.5);
+        sim.defStage = clampStatStage3D((sim.defStage ?? 0) + 2);
+        sim.stageDecayTimer = 18.0;
         for (const fl of sim.followers) {
           if (!fl.fainted) {
             fl.shieldTimer = Math.max(fl.shieldTimer ?? 0, 4.5);
@@ -4601,8 +4708,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           : isTrainer || isTrainerPet
             ? 'elite'
             : rollMonsterQuality(sim.elapsed);
-      // Keep Shiny & Regional Skins genuinely rare and exciting! (Wild Shiny ~0.35% = 1/285, Boss 1.5%; Regional Skin 6% / 18%)
-      const isShiny = !isTrainer && !isTrainerPet && !isStreetDuel && (isDevCheatActive('alwaysShiny') || Math.random() < (isBoss ? 0.015 : 0.0035));
+      // Keep Shiny & Regional Skins genuinely rare and exciting! (Boosted ×2 while Lucky Dessert meal buff is active!)
+      const mealShinyMult = sim.mealBuff ? TRAVEL_MEAL_BUFFS[sim.mealBuff.id as TravelMealBuffId]?.shinyRateMult ?? 1.0 : 1.0;
+      const isShiny = !isTrainer && !isTrainerPet && !isStreetDuel && (isDevCheatActive('alwaysShiny') || Math.random() < (isBoss ? 0.015 : 0.0035) * mealShinyMult);
       const cityRegionalSkin =
         !isTrainer && !isTrainerPet && !isStreetDuel && !isShiny && activeWorldRun
           ? (liveOverlandCityRef.current?.regionalSkinId ?? activeWorldRun.regionalSkinId)
@@ -5105,6 +5213,74 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         return;
       }
 
+      if (kind === 'use_quick_item') {
+        const chosenItemId: QuickBattleItemId = selectedQuickItemIdRef?.current ?? 'super_potion';
+        if (chosenItemId === 'super_potion') {
+          triggerBattleActionRef.current?.('heal');
+          return;
+        }
+        if (chosenItemId === 'power_candy') {
+          triggerBattleActionRef.current?.('boost');
+          return;
+        }
+        const itemDef = QUICK_BATTLE_ITEMS_3D.find((x) => x.id === chosenItemId);
+        if (!itemDef) return;
+        const zeroCd = isDevCheatActive('zeroCooldown');
+        if (!zeroCd && (sim.actionCds.item ?? 0) > 0) {
+          sound.play('error');
+          return;
+        }
+        if (!zeroCd && itemDef.coinCost && sim.coins < itemDef.coinCost) {
+          sound.play('error');
+          showBanner(`💰 金币不足！使用【${itemDef.shortName}】需要 ${itemDef.coinCost}G（当前 ${sim.coins}G）`, 2200);
+          return;
+        }
+        if (!zeroCd && itemDef.coinCost) {
+          sim.coins -= itemDef.coinCost;
+        }
+        sim.actionCds.item = zeroCd ? 0 : itemDef.cdSec;
+        if (chosenItemId === 'lum_cure') {
+          let curedCount = 0;
+          const healAmt = Math.round(sim.maxHp * 0.18);
+          sim.hp = Math.min(sim.maxHp, sim.hp + healAmt);
+          for (const fl of sim.followers) {
+            if (fl.fainted) continue;
+            const hadAilment =
+              (fl.burnTimer ?? 0) > 0 ||
+              (fl.poisonTimer ?? 0) > 0 ||
+              (fl.paralyzeTimer ?? 0) > 0 ||
+              (fl.sleepTimer ?? 0) > 0;
+            if (hadAilment) curedCount++;
+            fl.burnTimer = 0;
+            fl.poisonTimer = 0;
+            fl.paralyzeTimer = 0;
+            fl.sleepTimer = 0;
+            fl.hp = Math.min(fl.maxHp, fl.hp + Math.round(fl.maxHp * 0.2));
+          }
+          sound.play('heal_jingle');
+          spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.healCircleDecal, 5.4, 0.56);
+          spawnPixelParticles(sim.px, sim.py + 0.9, sim.pz, vfxAtlas.healPlus, 10, 3.2, 0.72, 4.4, 4.2);
+          showBanner(
+            curedCount > 0
+              ? `🫐 服用木子果解药！净化 ${curedCount} 只伙伴的全部异常状态并回复体力！`
+              : '🫐 服用木子果解药！全队状态清新并回复 18% 体力！',
+            2400,
+          );
+          return;
+        }
+        if (chosenItemId === 'spicy_meal' || chosenItemId === 'lucky_meal') {
+          const mealId: TravelMealBuffId = chosenItemId === 'spicy_meal' ? 'spicy_curry' : 'lucky_dessert';
+          const mealDef = TRAVEL_MEAL_BUFFS[mealId];
+          sim.mealBuff = { id: mealId, timer: mealDef.durationSec, regenAccum: 0 };
+          sound.play('levelup');
+          spawnShockwaveTorus3D(sim.px, sim.py + 0.16, sim.pz, chosenItemId === 'spicy_meal' ? 0xff6b35 : 0xffd43b, 5.2, 0.48);
+          spawnPixelParticles(sim.px, sim.py + 0.9, sim.pz, vfxAtlas.starGlint, 12, 4.2, 0.78, 4.6, 4.6);
+          showBanner(`${mealDef.label} 生效（5分钟）！${mealDef.desc}！`, 3000);
+          return;
+        }
+        return;
+      }
+
       if (kind === 'heal') {
         const zeroCd = isDevCheatActive('zeroCooldown');
         if ((!zeroCd && sim.actionCds.heal > 0) || (!zeroCd && sim.healCharges <= 0)) {
@@ -5164,7 +5340,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           return;
         }
         sim.actionCds.boost = 26;
-        sim.boostTimer = 6.0;
+        sim.boostTimer = 8.0;
+        sim.atkStage = clampStatStage3D((sim.atkStage ?? 0) + 1);
+        sim.stageDecayTimer = 18.0;
         sound.play('levelup');
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.electricRingDecal, 5.6, 0.52);
         spawnAuraColumn3D(sim.px, sim.py, sim.pz, 0xffd43b, 1.85, 5.4, 0.62);
@@ -5324,10 +5502,12 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
 
       if (kind === 'mercy_toggle') {
-        sim.mercyMode = !sim.mercyMode;
-        sound.play(sim.mercyMode ? 'confirm' : 'cancel');
+        const nextMercy = !Boolean(sim.mercyMode || tacticsRef.current.mercyMode);
+        sim.mercyMode = nextMercy;
+        setTactics?.((t: any) => ({ ...t, mercyMode: nextMercy }));
+        sound.play(nextMercy ? 'confirm' : 'cancel');
         showBanner(
-          sim.mercyMode
+          nextMercy
             ? '🤝 已开启【手下留情模式】！普通/新图鉴/异色野生怪最低保留 1 HP，绝不误杀！'
             : '⚔️ 已关闭【手下留情模式】，恢复全力输出！',
           2600,

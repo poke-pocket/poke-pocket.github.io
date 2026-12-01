@@ -3,6 +3,7 @@ import type { ArenaSharedCtx } from './arenaTypesAndProps';
 import React, { useEffect, useRef } from 'react';
 import { POKEBALL_CATCH_STATS, ROOM_CATALOG } from '../../data/catalog';
 import { POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WORLD_TOWNS_3D, type PokemonCombatRole } from '../../data/survivorsTactics';
+import { QUICK_BATTLE_ITEMS_3D, resolvePokemonAbility3D, type QuickBattleItemId } from '../../data/buffAndStatus3D';
 import { GYM_BADGE_CATALOG, getActiveTrainerTagDef, getShowcaseBadgeIds } from '../../data/metaProgression';
 import type { RoomThemeId } from '../../types/pet';
 import { getBallAvailability } from '../../utils/petEngine';
@@ -285,13 +286,37 @@ function formatHudEta(sec: number): string {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({ ctx: rawCtx }) => {
   const ctx = rawCtx as ArenaSharedCtx;
-  const { activeHeroDef, activeRoom, activeWorldRun, adventureStyle, autoNavActiveLabel, autoNavDistM, autoNavEtaSec, ballPickerOpen, bannerMsg, bgmState, bgmTrackLabel, bindMultiTouchAction, captureCutscene, captureOffer, diffMeta, difficultyId, dragFollowerIdxRef, dragOverFollowerIdx, edgeIndicators, externalPaused, floatingTags, followersView, handleBgmCycleMode, handleBgmNext, handleBgmPlayPause, handleBgmPrev, hpPct, hud, inRunTownShopOpen, isSurfing, jumpQueuedRef, levelChoices, liveOverlandCity, liveWeather, mapSnapshot, meta, minStr, mobilePartyOpen, nearbyKoTarget, onBuyAccessory, onBuyFood, onBuyPokeball, onOpenPokemonManager, onPullGacha, onPullGachaTen, onToggleBgm, onUpdatePetConfig, openHeroOrBadgeOverlay, pet, prefs, regionMeta, removeBattleFollower, reorderBattleFollowers, resetVirtualPad, resultModal, save, selectedBallId, selectedBiome, setBallPickerOpen, setDragOverFollowerIdx, setInRunTownShopOpen, setMobilePartyOpen, setSelectedBallId, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, solarInfo, startVirtualPad, stopAutoNavRef, toggleWorldMap, triggerBattleActionRef, tryRestorePointerLock, updateVirtualPad, vPad, vPadPointerRef, xpPct } = ctx;
+  const { activeHeroDef, activeRoom, activeWorldRun, adventureStyle, autoNavActiveLabel, autoNavDistM, autoNavEtaSec, ballPickerOpen, bannerMsg, bgmState, bgmTrackLabel, bindMultiTouchAction, captureCutscene, captureOffer, diffMeta, difficultyId, dragFollowerIdxRef, dragOverFollowerIdx, edgeIndicators, externalPaused, floatingTags, followersView, handleBgmCycleMode, handleBgmNext, handleBgmPlayPause, handleBgmPrev, hpPct, hud, inRunTownShopOpen, isSurfing, itemPickerOpen, jumpQueuedRef, levelChoices, liveOverlandCity, liveWeather, mapSnapshot, meta, minStr, mobilePartyOpen, nearbyKoTarget, onBuyAccessory, onBuyFood, onBuyPokeball, onOpenPokemonManager, onPullGacha, onPullGachaTen, onToggleBgm, onUpdatePetConfig, openHeroOrBadgeOverlay, pet, prefs, regionMeta, removeBattleFollower, reorderBattleFollowers, resetVirtualPad, resultModal, save, selectedBallId, selectedBiome, selectedQuickItemId, setBallPickerOpen, setDragOverFollowerIdx, setInRunTownShopOpen, setItemPickerOpen, setMobilePartyOpen, setSelectedBallId, setSelectedQuickItemId, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, solarInfo, startVirtualPad, stopAutoNavRef, toggleWorldMap, triggerBattleActionRef, tryRestorePointerLock, updateVirtualPad, vPad, vPadPointerRef, xpPct } = ctx as ArenaSharedCtx & { itemPickerOpen?: boolean; setItemPickerOpen?: React.Dispatch<React.SetStateAction<boolean>>; selectedQuickItemId?: QuickBattleItemId; setSelectedQuickItemId?: React.Dispatch<React.SetStateAction<QuickBattleItemId>> };
 
   // Owned Poké Ball types + Long-press left-side Poké Ball switcher refs (state hoisted to Survivors3DArena so ESC/Back dismisses it first!)
   const ballAnchorRef = useRef<HTMLDivElement | null>(null);
+  const itemAnchorRef = useRef<HTMLDivElement | null>(null);
   const ballPressTimerRef = useRef<number | null>(null);
   const ballLongPressedRef = useRef(false);
   const ballPointerDownRef = useRef<number | null>(null);
+
+  const activeQuickItem =
+    QUICK_BATTLE_ITEMS_3D.find((it) => it.id === (selectedQuickItemId ?? 'super_potion')) ??
+    QUICK_BATTLE_ITEMS_3D[0];
+  const activeItemCd =
+    activeQuickItem.id === 'super_potion'
+      ? hud.actionCds.heal
+      : activeQuickItem.id === 'power_candy'
+        ? hud.actionCds.boost
+        : (hud.actionCds.item ?? 0);
+  const activeItemDisabled =
+    activeItemCd > 0 || (Boolean(activeQuickItem.usesHealCharge) && hud.healCharges <= 0);
+
+  useEffect(() => {
+    if (!itemPickerOpen) return;
+    const onDocDown = (ev: PointerEvent) => {
+      if (itemAnchorRef.current && !itemAnchorRef.current.contains(ev.target as Node)) {
+        setItemPickerOpen?.(false);
+      }
+    };
+    window.addEventListener('pointerdown', onDocDown);
+    return () => window.removeEventListener('pointerdown', onDocDown);
+  }, [itemPickerOpen, setItemPickerOpen]);
 
   const ownedBalls = ROOM_CATALOG.filter(
     (rm) =>
@@ -710,7 +735,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                             }}
                             className={`party-ball-slot ${dragOverFollowerIdx === fIdx ? 'is-drag-over' : ''}`}
                             style={{ opacity: isFainted ? 0.56 : 1 }}
-                            title={`${f.name} [${roleInfo.label}] Lv.${f.level} · ${isFainted ? `球内休整中 (${vitals.reviveSec}s)` : `HP ${vitals.hp}/${vitals.maxHp}`}（点击查看详情与技能）`}
+                            title={`${f.name} [${roleInfo.label} · ${resolvePokemonAbility3D(f.species).icon}${resolvePokemonAbility3D(f.species).name}] Lv.${f.level} · ${isFainted ? `球内休整中 (${vitals.reviveSec}s)` : `HP ${vitals.hp}/${vitals.maxHp}`}（点击查看详情与技能）`}
                             onClick={() => {
                               if (f.sourcePetId) {
                                 onOpenPokemonManager('party_detail', true, f.sourcePetId);
@@ -756,6 +781,25 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                               >
                                 {isFainted ? `${vitals.reviveSec}s` : roleInfo.shortTag}
                               </span>
+                              {!isFainted && vitals.ailments && vitals.ailments.length > 0 && (
+                                <span
+                                  style={{
+                                    position: 'absolute',
+                                    left: -3,
+                                    bottom: -2,
+                                    fontSize: 10,
+                                    lineHeight: '12px',
+                                    padding: '0 2px',
+                                    borderRadius: 3,
+                                    background: 'rgba(18,16,26,0.9)',
+                                    border: '1px solid #ffd43b',
+                                    zIndex: 5,
+                                    pointerEvents: 'none',
+                                  }}
+                                >
+                                  {vitals.ailments.join('')}
+                                </span>
+                              )}
                             </span>
                             <span className="party-ball-bars">
                               <span className="party-ball-bar-track is-hp">
@@ -970,6 +1014,104 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                       </div>
                     </div>
                   )}
+
+                  {/* Directly beneath Left Squad Poké Ball Dock: Squad Tera Bond Bar ([Y]) + Compact Focus Lock ([I]) */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      marginTop: 5,
+                      flexWrap: 'wrap',
+                      pointerEvents: 'auto',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      disabled={(hud.bondEnergy ?? 0) < 100 && (hud.teraBurstLeft ?? 0) <= 0}
+                      {...bindMultiTouchAction(
+                        () => triggerBattleActionRef.current?.('bond_burst'),
+                        (hud.bondEnergy ?? 0) < 100,
+                      )}
+                      title="太晶结晶爆气 [Y]：羁绊蓄满 100% 发动 18 秒结晶高光形态（威力 +55%、冷却 -30%、减伤 25%）"
+                      style={{
+                        position: 'relative',
+                        overflow: 'hidden',
+                        padding: '3px 9px',
+                        fontSize: 11,
+                        fontWeight: 800,
+                        color: (hud.bondEnergy ?? 0) >= 100 || (hud.teraBurstLeft ?? 0) > 0 ? '#0b1320' : '#e7f5ff',
+                        background:
+                          (hud.teraBurstLeft ?? 0) > 0
+                            ? 'linear-gradient(90deg, #66d9e8, #b197fc)'
+                            : (hud.bondEnergy ?? 0) >= 100
+                              ? 'linear-gradient(90deg, #ffe066, #66d9e8)'
+                              : 'rgba(18, 22, 36, 0.86)',
+                        border: '2px solid #12101a',
+                        borderRadius: 5,
+                        cursor: (hud.bondEnergy ?? 0) >= 100 ? 'pointer' : 'default',
+                        boxShadow: '0 2px 0 #12101a',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {(hud.teraBurstLeft ?? 0) <= 0 && (hud.bondEnergy ?? 0) < 100 && (
+                        <span
+                          style={{
+                            position: 'absolute',
+                            left: 0,
+                            top: 0,
+                            bottom: 0,
+                            width: `${Math.min(100, hud.bondEnergy ?? 0)}%`,
+                            background: 'linear-gradient(90deg, rgba(102,217,232,0.42), rgba(177,151,252,0.5))',
+                            pointerEvents: 'none',
+                          }}
+                        />
+                      )}
+                      <span style={{ position: 'relative', zIndex: 1 }}>
+                        💎 [Y]{' '}
+                        {(hud.teraBurstLeft ?? 0) > 0
+                          ? `太晶 ${Math.ceil(hud.teraBurstLeft ?? 0)}s`
+                          : `太晶 ${hud.bondEnergy ?? 0}%`}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('focus_target'))}
+                      title="集火锁敌 [I]：循环锁定附近目标（优先异色/新图鉴/Boss），投球也优先捕捉锁定怪！"
+                      style={{
+                        padding: '3px 8px',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: '#fff',
+                        background: hud.focusedTargetName ? 'rgba(224,49,49,0.92)' : 'rgba(18, 22, 36, 0.84)',
+                        border: '2px solid #12101a',
+                        borderRadius: 5,
+                        cursor: 'pointer',
+                        boxShadow: '0 2px 0 #12101a',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      🎯 [I] {hud.focusedTargetName ? hud.focusedTargetName : '锁敌'}
+                    </button>
+                    {hud.mercyMode && (
+                      <span
+                        title="已在「战斗配置」中开启手下留情模式（可按 [O] 快速切换）"
+                        style={{
+                          padding: '3px 7px',
+                          fontSize: 10,
+                          fontWeight: 800,
+                          color: '#0b1320',
+                          background: '#69db7c',
+                          border: '2px solid #12101a',
+                          borderRadius: 5,
+                          boxShadow: '0 2px 0 #12101a',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        🤝 留情中
+                      </span>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -1538,44 +1680,121 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                 )}
               </button>
 
-              {/* Arc Satellite 2 (45° Upper-Left): Heal Potion */}
-              <button
-                type="button"
-                className={`moba-btn is-pixel-circle is-sat is-sat-45 is-heal ${hud.actionCds.heal > 0 || hud.healCharges <= 0 ? 'is-cd' : ''}`}
-                disabled={hud.actionCds.heal > 0 || hud.healCharges <= 0}
-                {...bindMultiTouchAction(
-                  () => triggerBattleActionRef.current?.('heal'),
-                  hud.actionCds.heal > 0 || hud.healCharges <= 0,
+              {/* Arc Satellite 2 (45° Upper-Left): Expandable Quick Battle Item Picker (Super Potion / Lum Cure / Power Candy / Meals!) */}
+              <div ref={itemAnchorRef} className="moba-item-anchor">
+                {itemPickerOpen && (
+                  <div
+                    className="moba-ball-picker is-icon-only"
+                    role="listbox"
+                    aria-label="切换快捷战斗物品"
+                    onPointerDown={(e) => e.stopPropagation()}
+                  >
+                    {QUICK_BATTLE_ITEMS_3D.map((item) => {
+                      const isCur = item.id === activeQuickItem.id;
+                      const qtyBadge = item.usesHealCharge
+                        ? `×${hud.healCharges}`
+                        : item.coinCost
+                          ? `${item.coinCost}G`
+                          : '免费';
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="option"
+                          aria-selected={isCur}
+                          aria-label={`${item.shortName}（${item.desc}，${qtyBadge}）`}
+                          className={`moba-ball-opt is-icon-only ${isCur ? 'is-active' : ''}`}
+                          style={{ '--ball-accent': item.accent } as React.CSSProperties}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            sound.play('confirm');
+                            setSelectedQuickItemId?.(item.id);
+                            setItemPickerOpen?.(false);
+                            showBanner(`🎒 已切换默认快捷物品为【${item.shortName}】（${item.desc}）`, 2200);
+                          }}
+                          title={`${item.shortName}（${qtyBadge}）· ${item.desc}`}
+                        >
+                          <TrimmedSpriteImg src={item.sprite} alt={item.shortName} size={38} fillRatio={0.9} />
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
-                aria-label="伤药"
-                title="伤药：使用好伤药立即回复全队 45% 生命值"
-              >
-                <PixelGrid
-                  grid={MOBA_CIRCLE_GRID}
-                  palette={MOBA_CIRCLE_PALETTES.heal}
-                  size={82}
-                  className="moba-circle-bg"
-                />
-                <TrimmedSpriteImg
-                  src="/sprites/items/super-potion.png"
-                  alt="伤药"
-                  size={54}
-                  fillRatio={0.9}
-                  className="moba-icon-fill"
-                />
-                <em className="moba-badge">
-                  {hud.actionCds.heal > 0 ? `${Math.ceil(hud.actionCds.heal)}s` : `×${hud.healCharges}`}
-                </em>
-              </button>
 
-              {/* Arc Satellite 3 (90° Top): Team Overdrive Boost */}
+                <button
+                  type="button"
+                  className={`moba-ball-switch-arc ${itemPickerOpen ? 'is-open' : ''}`}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    sound.play(itemPickerOpen ? 'cancel' : 'cursor');
+                    setItemPickerOpen?.((v) => !v);
+                  }}
+                  aria-label={itemPickerOpen ? '收起快捷物品切换栏' : '展开快捷物品切换栏'}
+                  aria-expanded={Boolean(itemPickerOpen)}
+                  title={itemPickerOpen ? '收起快捷物品切换栏' : '切换默认战斗物品（伤药/解药/强化糖/料理）'}
+                >
+                  <svg viewBox="0 0 7 24" shapeRendering="crispEdges" aria-hidden="true">
+                    <path className="moba-ball-arc-hit" d={MOBA_BALL_ARC_PATHS.hit} fill="transparent" />
+                    <path className="moba-ball-arc-k" d={MOBA_BALL_ARC_PATHS.K} fill="#12101a" />
+                    <path className="moba-ball-arc-h" d={MOBA_BALL_ARC_PATHS.H} fill="#d3f9d8" />
+                    <path className="moba-ball-arc-f" d={MOBA_BALL_ARC_PATHS.F} fill="#69db7c" />
+                    <path className="moba-ball-arc-s" d={MOBA_BALL_ARC_PATHS.S} fill="#2f9e44" />
+                  </svg>
+                </button>
+
+                <button
+                  type="button"
+                  className={`moba-btn is-pixel-circle is-sat is-sat-45 is-heal ${activeItemDisabled ? 'is-cd' : ''} ${itemPickerOpen ? 'is-picker-open' : ''}`}
+                  disabled={activeItemDisabled}
+                  {...bindMultiTouchAction(
+                    () => triggerBattleActionRef.current?.('use_quick_item'),
+                    activeItemDisabled,
+                  )}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    sound.play('cursor');
+                    setItemPickerOpen?.((v) => !v);
+                  }}
+                  aria-label="伤药"
+                  title={`${activeQuickItem.shortName}：${activeQuickItem.desc}（点左侧弧线切换其他物品）`}
+                >
+                  <PixelGrid
+                    grid={MOBA_CIRCLE_GRID}
+                    palette={MOBA_CIRCLE_PALETTES.heal}
+                    size={82}
+                    className="moba-circle-bg"
+                  />
+                  <TrimmedSpriteImg
+                    src={activeQuickItem.sprite}
+                    alt={activeQuickItem.shortName}
+                    size={54}
+                    fillRatio={0.9}
+                    className="moba-icon-fill"
+                  />
+                  <em className="moba-badge">
+                    {activeItemCd > 0
+                      ? `${Math.ceil(activeItemCd)}s`
+                      : activeQuickItem.usesHealCharge
+                        ? `×${hud.healCharges}`
+                        : activeQuickItem.coinCost
+                          ? `${activeQuickItem.coinCost}G`
+                          : activeQuickItem.tag}
+                  </em>
+                </button>
+              </div>
+
+              {/* Arc Satellite 3 (90° Top): Tactical Whistle Recall & Perfect Dodge (replaces old Boost button!) */}
               <button
                 type="button"
-                className={`moba-btn is-pixel-circle is-sat is-sat-90 is-boost ${hud.actionCds.boost > 0 ? 'is-cd' : ''} ${hud.boostLeft > 0 ? 'is-active' : ''}`}
-                disabled={hud.actionCds.boost > 0}
-                {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('boost'), hud.actionCds.boost > 0)}
-                aria-label="强化"
-                title="强化：激活 8 秒力量强化（全队攻击 +55%、充能加速）"
+                className={`moba-btn is-pixel-circle is-sat is-sat-90 is-boost ${(hud.actionCds.whistle ?? 0) > 0 ? 'is-cd' : ''}`}
+                disabled={(hud.actionCds.whistle ?? 0) > 0}
+                {...bindMultiTouchAction(
+                  () => triggerBattleActionRef.current?.('recall_dodge'),
+                  (hud.actionCds.whistle ?? 0) > 0,
+                )}
+                aria-label="吹哨回撤"
+                title="吹哨回撤 [J]：紧急拉回全队躲避红圈大招，完美闪避减冷却并涨 22% 羁绊！"
               >
                 <PixelGrid
                   grid={MOBA_CIRCLE_GRID}
@@ -1584,120 +1803,19 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   className="moba-circle-bg"
                 />
                 <TrimmedSpriteImg
-                  src="/sprites/items/rare-candy.png"
-                  alt="强化"
-                  size={54}
-                  fillRatio={0.9}
+                  src="/sprites/items/soothe-bell.png"
+                  alt="吹哨回撤"
+                  size={50}
+                  fillRatio={0.88}
                   className="moba-icon-fill"
                 />
-                {(hud.boostLeft > 0 || hud.actionCds.boost > 0) && (
-                  <em className="moba-badge">
-                    {hud.boostLeft > 0 ? `${Math.ceil(hud.boostLeft)}s` : `${Math.ceil(hud.actionCds.boost)}s`}
-                  </em>
-                )}
+                <em className="moba-badge">
+                  {(hud.actionCds.whistle ?? 0) > 0 ? `${Math.ceil(hud.actionCds.whistle ?? 0)}s` : '吹哨'}
+                </em>
               </button>
 
               {/* Primary Corner Main Button (112x112): 3D Jump */}
               <WorldJumpButton handlers={bindMultiTouchAction(() => { jumpQueuedRef.current = true; })} />
-
-              {/* Compact Tactical Command Strip (Whistle Recall [J] / Focus Lock [I] / Mercy Mode [O] / Tera Bond Burst [Y]) */}
-              <div
-                style={{
-                  position: 'absolute',
-                  right: 6,
-                  bottom: 248,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                  alignItems: 'flex-end',
-                  pointerEvents: 'auto',
-                  zIndex: 6,
-                }}
-              >
-                <button
-                  type="button"
-                  disabled={(hud.actionCds.whistle ?? 0) > 0}
-                  {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('recall_dodge'), (hud.actionCds.whistle ?? 0) > 0)}
-                  title="吹哨回撤 [J]：紧急拉回全队闪避红圈，完美闪避减冷却并涨羁绊！"
-                  style={{
-                    padding: '4px 9px',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: '#fff',
-                    background: (hud.actionCds.whistle ?? 0) > 0 ? 'rgba(30,41,59,0.72)' : 'rgba(21,170,191,0.9)',
-                    border: '2px solid #0b1320',
-                    borderRadius: 6,
-                    cursor: (hud.actionCds.whistle ?? 0) > 0 ? 'not-allowed' : 'pointer',
-                    boxShadow: '0 2px 0 #0b1320',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  🚨 [J] 吹哨{(hud.actionCds.whistle ?? 0) > 0 ? ` ${Math.ceil(hud.actionCds.whistle ?? 0)}s` : ''}
-                </button>
-                <button
-                  type="button"
-                  {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('focus_target'))}
-                  title="集火锁定 [I]：循环锁定目标（优先异色/新图鉴/Boss），投球也优先捕捉锁定怪！"
-                  style={{
-                    padding: '4px 9px',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: '#fff',
-                    background: hud.focusedTargetName ? 'rgba(224,49,49,0.92)' : 'rgba(30,41,59,0.82)',
-                    border: '2px solid #0b1320',
-                    borderRadius: 6,
-                    cursor: 'pointer',
-                    boxShadow: '0 2px 0 #0b1320',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  🎯 [I] {hud.focusedTargetName ? `锁:${hud.focusedTargetName}` : '集火锁敌'}
-                </button>
-                <button
-                  type="button"
-                  {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('mercy_toggle'))}
-                  title="手下留情 [O]：开启后野生宝可梦最低保底 1 HP 绝不误杀，方便收服普通/新图鉴/异色怪！"
-                  style={{
-                    padding: '4px 9px',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: hud.mercyMode ? '#0b1320' : '#fff',
-                    background: hud.mercyMode ? '#69db7c' : 'rgba(30,41,59,0.82)',
-                    border: '2px solid #0b1320',
-                    borderRadius: 6,
-                    cursor: 'pointer',
-                    boxShadow: '0 2px 0 #0b1320',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  🤝 [O] {hud.mercyMode ? '留情:开' : '手下留情'}
-                </button>
-                <button
-                  type="button"
-                  disabled={(hud.bondEnergy ?? 0) < 100 && (hud.teraBurstLeft ?? 0) <= 0}
-                  {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('bond_burst'), (hud.bondEnergy ?? 0) < 100)}
-                  title="太晶结晶爆气 [Y]：羁绊满 100% 发动 18 秒结晶高光形态（威力 +55%、冷却 -30%）"
-                  style={{
-                    padding: '4px 9px',
-                    fontSize: 11,
-                    fontWeight: 800,
-                    color: (hud.bondEnergy ?? 0) >= 100 || (hud.teraBurstLeft ?? 0) > 0 ? '#0b1320' : '#d0ebff',
-                    background:
-                      (hud.teraBurstLeft ?? 0) > 0
-                        ? 'linear-gradient(90deg, #66d9e8, #b197fc)'
-                        : (hud.bondEnergy ?? 0) >= 100
-                          ? 'linear-gradient(90deg, #ffe066, #66d9e8)'
-                          : 'rgba(30,41,59,0.82)',
-                    border: '2px solid #0b1320',
-                    borderRadius: 6,
-                    cursor: (hud.bondEnergy ?? 0) >= 100 ? 'pointer' : 'default',
-                    boxShadow: '0 2px 0 #0b1320',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  💎 [Y] {(hud.teraBurstLeft ?? 0) > 0 ? `太晶 ${Math.ceil(hud.teraBurstLeft ?? 0)}s` : `太晶 ${hud.bondEnergy ?? 0}%`}
-                </button>
-              </div>
             </div>
           )}
 

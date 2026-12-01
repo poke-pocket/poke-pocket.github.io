@@ -1589,12 +1589,15 @@ export interface TacticalConfig {
   targetPriority: TargetPriority;
   formation: FollowerFormation;
   castMode: CastCadenceMode;
+  /** When enabled, attacks never drop catchable wild Pokémon below 1 HP so you can safely catch them! */
+  mercyMode?: boolean;
 }
 
 export const DEFAULT_TACTICAL_CONFIG: TacticalConfig = {
   targetPriority: 'nearest',
   formation: 'guard',
   castMode: 'auto',
+  mercyMode: false,
 };
 
 export const TARGET_PRIORITY_OPTIONS: { id: TargetPriority; label: string; desc: string }[] = [

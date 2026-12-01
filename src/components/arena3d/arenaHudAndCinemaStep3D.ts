@@ -21,6 +21,7 @@ import {
 } from './ArenaTownSocialAndBusOverlay';
 import { MONSTER_QUALITY_META, removeEnemyClearZoneRing3D, type Enemy3D, type FloatingTag2D, type TacticalHazardNode3D } from './arenaTypesAndProps';
 import { PLEDGE_FIELD_META, TACTICAL_HAZARD_META, formatWeakTypesBadge3D, type PledgeFieldKind } from '../../data/combatEnhancements3D';
+import { TRAVEL_MEAL_BUFFS, formatStatStageBadge3D, type TravelMealBuffId } from '../../data/buffAndStatus3D';
 import {
   PHYSICAL_BIOME_LABELS_ZH,
   getActiveRogueWorldMap3D,
@@ -164,6 +165,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 role: import('../../data/survivorsTactics').PokemonCombatRole;
                 fainted: boolean;
                 reviveSec: number;
+                ailments?: string[];
               }
             > = {};
             for (const f of sim.followers) {
@@ -173,6 +175,13 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
               const maxCd = Math.max(0.25, (skMeta?.baseCd ?? 1.4) * sim.cdMult);
               const mpRatio = f.fainted ? 0 : Math.max(0, Math.min(1, 1 - Math.max(0, f.cds[0] ?? 0) / maxCd));
               const fMaxMp = 100;
+              const ailments: string[] = [];
+              if (!f.fainted) {
+                if ((f.burnTimer ?? 0) > 0) ailments.push('🔥');
+                if ((f.poisonTimer ?? 0) > 0) ailments.push('☠️');
+                if ((f.paralyzeTimer ?? 0) > 0) ailments.push('⚡');
+                if ((f.sleepTimer ?? 0) > 0) ailments.push('💤');
+              }
               followerVitals[f.id] = {
                 hp: fHp,
                 maxHp: fMaxHp,
@@ -181,6 +190,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 role: f.role,
                 fainted: Boolean(f.fainted),
                 reviveSec: f.fainted ? Math.max(1, Math.ceil(f.reviveTimer)) : 0,
+                ailments,
               };
             }
 
@@ -214,6 +224,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 boost: Number(sim.actionCds.boost.toFixed(1)),
                 salvo: Number(sim.actionCds.salvo.toFixed(1)),
                 whistle: Number((sim.actionCds.whistle ?? 0).toFixed(1)),
+                item: Number((sim.actionCds.item ?? 0).toFixed(1)),
               },
               healCharges: sim.healCharges,
               boostLeft: Number(sim.boostTimer.toFixed(1)),
@@ -231,6 +242,15 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 : '',
               activeBuffs: [
                 ...((sim.teraBurstTimer ?? 0) > 0 ? [{ label: '💎太晶爆气', sec: Math.ceil(sim.teraBurstTimer), color: '#66d9e8' }] : []),
+                ...(sim.mealBuff
+                  ? [
+                      {
+                        label: TRAVEL_MEAL_BUFFS[sim.mealBuff.id as TravelMealBuffId].shortLabel,
+                        sec: Math.ceil(sim.mealBuff.timer),
+                        color: TRAVEL_MEAL_BUFFS[sim.mealBuff.id as TravelMealBuffId].color,
+                      },
+                    ]
+                  : []),
                 ...(sim.activePledge
                   ? [
                       {
@@ -240,6 +260,9 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                       },
                     ]
                   : []),
+                ...((sim.atkStage ?? 0) !== 0 ? [{ label: formatStatStageBadge3D('⚔️攻', sim.atkStage), sec: Math.ceil(sim.stageDecayTimer ?? 16), color: '#fa5252' }] : []),
+                ...((sim.defStage ?? 0) !== 0 ? [{ label: formatStatStageBadge3D('🛡️防', sim.defStage), sec: Math.ceil(sim.stageDecayTimer ?? 16), color: '#4c6ef5' }] : []),
+                ...((sim.spdStage ?? 0) !== 0 ? [{ label: formatStatStageBadge3D('💨速', sim.spdStage), sec: Math.ceil(sim.stageDecayTimer ?? 16), color: '#15aabf' }] : []),
                 ...((sim.tailwindTimer ?? 0) > 0 ? [{ label: '💨顺风', sec: Math.ceil(sim.tailwindTimer), color: '#15aabf' }] : []),
                 ...((sim.atkBuffTimer ?? 0) > 0 ? [{ label: '⚔️增攻', sec: Math.ceil(sim.atkBuffTimer), color: '#e03131' }] : []),
                 ...((sim.calmMindTimer ?? 0) > 0 ? [{ label: '🔮冥想', sec: Math.ceil(sim.calmMindTimer), color: '#ae3ec9' }] : []),
@@ -286,6 +309,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 prev.actionCds.boost === nextHud.actionCds.boost &&
                 prev.actionCds.salvo === nextHud.actionCds.salvo &&
                 prev.actionCds.whistle === nextHud.actionCds.whistle &&
+                prev.actionCds.item === nextHud.actionCds.item &&
                 Object.keys(nextHud.followerVitals).length === Object.keys(prev.followerVitals ?? {}).length &&
                 Object.entries(nextHud.followerVitals).every(([fid, v]) => {
                   const pv = prev.followerVitals?.[fid];
@@ -295,6 +319,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                     pv.maxHp === v.maxHp &&
                     pv.fainted === v.fainted &&
                     pv.reviveSec === v.reviveSec &&
+                    (pv.ailments?.join('') ?? '') === (v.ailments?.join('') ?? '') &&
                     Math.abs(pv.mp - v.mp) <= 6
                   );
                 })
