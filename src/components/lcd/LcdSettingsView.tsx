@@ -8,6 +8,7 @@ import { sound } from '../../utils/sound';
 import { getTemperatureBand, getWeatherIntensityOptions, hasWeatherIntensity, resolveGeoSeason, type WeatherKind } from '../../utils/weatherSystem';
 import { PixelIcon, PixelItemImg } from '../PixelSprite';
 import { SaveManagerPanel } from './LcdSaveManagerView';
+import { type AppLang, tr } from '../../data/i18n';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest?: { seq: number; category: 'time' | 'weather' }; demoDebug?: boolean }> = ({ ctx, debugSettingsRequest, demoDebug = false }) => {
@@ -54,6 +55,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
           const cryVol = save.cryVolume ?? 60;
           const combatSfxOn = save.combatSfxEnabled ?? true;
           const prefs: GamePrefs = { ...DEFAULT_GAME_PREFS, ...(save.prefs ?? {}) };
+          const lang: AppLang = prefs.language ?? 'zh';
           const customMinutes = Number.isFinite(prefs.worldTimeMinutes) ? Math.max(0, Math.min(1439, Math.round(prefs.worldTimeMinutes!))) : 720;
           const setPref = (p: Partial<GamePrefs>) => onUpdateSettings({ prefs: p });
           return (
@@ -69,7 +71,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                     }}
                   >
                     <PixelIcon name="sound_on" size={11} />
-                    <span>音频</span>
+                    <span>{tr(lang, 'settingsTabAudio')}</span>
                   </button>
                   <button
                     type="button"
@@ -80,7 +82,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                     }}
                   >
                     <PixelIcon name="trophy" size={11} />
-                    <span>界面</span>
+                    <span>{tr(lang, 'settingsTabHud')}</span>
                   </button>
                   <button
                     type="button"
@@ -91,7 +93,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                     }}
                   >
                     <PixelIcon name="bolt" size={11} />
-                    <span>画面</span>
+                    <span>{tr(lang, 'settingsTabPerf')}</span>
                   </button>
                   <button
                     type="button"
@@ -102,7 +104,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                     }}
                   >
                     <PixelIcon name="sparkle" size={11} />
-                    <span>外观</span>
+                    <span>{tr(lang, 'settingsTabShell')}</span>
                   </button>
                   <button
                     type="button"
@@ -110,7 +112,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                     onClick={() => setSettingsTab('keys')}
                   >
                     <PixelIcon name="gamepad" size={11} />
-                    <span>按键</span>
+                    <span>{tr(lang, 'settingsTabKeys')}</span>
                   </button>
                   {!demoDebug && <button
                     type="button"
@@ -121,7 +123,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                     }}
                   >
                     <PixelIcon name="house" size={11} />
-                    <span>世界</span>
+                    <span>{lang === 'en' ? 'World' : lang === 'ja' ? '世界' : '世界'}</span>
                   </button>}
                   {!demoDebug && <button
                     type="button"
@@ -132,7 +134,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                     }}
                   >
                     <PixelIcon name="book" size={11} />
-                    <span>存档</span>
+                    <span>{tr(lang, 'settingsTabSaves')}</span>
                   </button>}
                   {debugAvailable && (
                     <button
@@ -144,7 +146,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                       }}
                     >
                       <PixelIcon name="bulb" size={11} />
-                      <span>调试</span>
+                      <span>{tr(lang, 'settingsTabDebug')}</span>
                     </button>
                   )}
                 </div>
@@ -157,7 +159,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                     onGoBack();
                   }}
                 >
-                  返回
+                  {tr(lang, 'back')}
                 </button>
               </div>
 

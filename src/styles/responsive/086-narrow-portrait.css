@@ -56,9 +56,12 @@
     gap: 3px;
   }
 
-  .surv-top-btn.is-lg {
-    width: 44px;
-    height: 50px;
+  .surv-top-btn.is-lg,
+  .surv-top-btn.is-lg.is-tactics,
+  .surv-top-btn.is-lg.is-care-btn,
+  .surv-top-btn.is-lg.is-gear-btn {
+    width: 40px;
+    height: 46px;
     padding: 0;
     font-size: 9.5px;
     gap: 2px;

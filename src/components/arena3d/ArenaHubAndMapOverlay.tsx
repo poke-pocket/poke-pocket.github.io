@@ -6,7 +6,14 @@ import { MAX_PET_SLOTS } from '../../utils/petEngine';
 import { WorldMapOverlay } from '../WorldMapOverlay';
 import { DEFAULT_TRAINER_PROFILE, type PetRecord } from '../../types/pet';
 import { type TrainerTagId } from '../../data/metaProgression';
-import { LANG_LABELS, tr } from '../../data/i18n';
+import {
+  LANG_LABELS,
+  tr,
+  trPhaseLabel,
+  trTrainerNameDisplay,
+  trTrainerTitleDisplay,
+  trWeatherLabel,
+} from '../../data/i18n';
 import { BountiesOverlay, HubInfoModal, LATEST_TICKER_ANNOUNCEMENTS, LabOverlay } from '../MetaOverlays';
 import { ShopOverlay } from '../ShopOverlay';
 import { sound } from '../../utils/sound';
@@ -25,15 +32,16 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
   const [debugHint, setDebugHint] = useState('');
   useEffect(() => { if (!devMode) { titleTapCount.current = 0; setDebugHint(''); } }, [devMode]);
   const handleTitleTap = () => {
-    if (devMode) { setDebugHint('调试模式已开启'); return; }
+    if (devMode) { setDebugHint(tr(lang, 'debugModeOn')); return; }
     titleTapCount.current += 1;
     if (titleTapCount.current >= 10) {
       titleTapCount.current = 0;
       setDevMode(true);
-      setDebugHint('调试模式已开启');
+      setDebugHint(tr(lang, 'debugModeOn'));
       sound.play('confirm');
     } else if (titleTapCount.current >= 6) {
-      setDebugHint(`再点 ${10 - titleTapCount.current} 次开启调试模式`);
+      const rem = 10 - titleTapCount.current;
+      setDebugHint(lang === 'en' ? `${rem} more taps for Debug Mode` : lang === 'ja' ? `あと ${rem} 回でデバッグON` : `再点 ${rem} 次开启调试模式`);
     }
   };
   const canAccessOpenWorld = useCanAccessOpenWorldAdventure();
@@ -139,12 +147,12 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     }}
                     title={
                       canAccessOpenWorld
-                        ? `${liveWeather.locationLabel ?? '当地'} ${liveWeather.label} ${liveWeather.tempC}°C · ${solarInfo.phaseLabel}（日出 ${solarInfo.sunriseStr} / 日落 ${solarInfo.sunsetStr}）\n点击打开全球地图`
-                        : `${liveWeather.label} ${liveWeather.tempC}°C · ${solarInfo.phaseLabel}（日出 ${solarInfo.sunriseStr} / 日落 ${solarInfo.sunsetStr}）\n点击查看天气生态图鉴`
+                        ? `${liveWeather.locationLabel ?? ''} ${trWeatherLabel(lang, liveWeather.kind, liveWeather.label)} ${liveWeather.tempC}°C · ${trPhaseLabel(lang, solarInfo.phase, solarInfo.phaseLabel)} (${solarInfo.sunriseStr} / ${solarInfo.sunsetStr})`
+                        : `${trWeatherLabel(lang, liveWeather.kind, liveWeather.label)} ${liveWeather.tempC}°C · ${trPhaseLabel(lang, solarInfo.phase, solarInfo.phaseLabel)} (${solarInfo.sunriseStr} / ${solarInfo.sunsetStr})`
                     }
                   >
                     <PixelIcon name={hubWeatherIcon} size={15} />
-                    <strong>{liveWeather.label} {liveWeather.tempC}°C</strong>
+                    <strong>{trWeatherLabel(lang, liveWeather.kind, liveWeather.label)} {liveWeather.tempC}°C</strong>
                   </button>
                 );
               })()}
@@ -153,7 +161,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 type="button"
                 className="pkb-profile-pill is-clickable"
                 onClick={() => onOpenPokemonManager('profile', false)}
-                title="点击在掌机中查看与编辑训练家名片"
+                title={tr(lang, 'trainerProfileTitle')}
               >
                 <img
                   src={petMeta.stageSprites[petStage].static}
@@ -162,8 +170,8 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                   draggable={false}
                 />
                 <div className="pkb-trainer-meta">
-                  <span className="pkb-trainer-name">{trainerProfile.name}</span>
-                  <small className="pkb-trainer-sub">{trainerProfile.title}</small>
+                  <span className="pkb-trainer-name">{trTrainerNameDisplay(lang, trainerProfile.name)}</span>
+                  <small className="pkb-trainer-sub">{trTrainerTitleDisplay(lang, trainerProfile.title)}</small>
                 </div>
               </button>
 
@@ -174,7 +182,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                   sound.play('confirm');
                   setHubModal('shop');
                 }}
-                title="当前持有金币 · 点击打开宝可梦精品商店"
+                title={tr(lang, 'dockShop')}
               >
                 <PixelItemImg src="/sprites/items/amulet-coin.png" size={18} />
                 <span>{save.coins}</span>
@@ -182,18 +190,18 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
 
               {devMode && <button
                 type="button"
-                className="pkb-icon-btn"
+                className="pkb-icon-btn pkb-demo-world-btn"
                 onClick={() => { window.location.href = new URL('tools/world-demo/', document.baseURI).href; }}
-                title="进入 Demo 世界，测试道路、建筑与交互"
+                title={tr(lang, 'demoWorldBtn')}
               >
-                <PixelIcon name="gamepad" size={16} /> <span>Demo 世界</span>
+                <PixelIcon name="gamepad" size={16} /> <span>{tr(lang, 'demoWorldBtn')}</span>
               </button>}
               <button
                 type="button"
                 className="pkb-icon-btn is-icon-only"
                 onClick={() => onOpenPokemonManager('settings', false)}
-                title="系统设置（分轨音频 / 界面 / 画面性能 / 外观 / 按键 / 存档）"
-                aria-label="系统设置"
+                title={tr(lang, 'settingsTitle')}
+                aria-label={tr(lang, 'settingsTitle')}
               >
                 <PixelItemImg src="/sprites/items/settings-gear.png" size={24} />
               </button>
@@ -212,14 +220,14 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 <div className="surv-upgrade-head shop-head-row">
                   <span className="inline-icon-row">
                     <PixelIcon name="crown" size={15} />
-                    <span>训练家详情与名片设置</span>
+                    <span>{tr(lang, 'trainerProfileTitle')}</span>
                   </span>
                   <button
                     type="button"
                     className="lcd-mini-close"
                     onClick={closeProfileModal}
                   >
-                    关闭
+                    {tr(lang, 'close')}
                   </button>
                 </div>
                 <div className="pkb-prof-body">
@@ -232,46 +240,46 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                       />
                     </div>
                     <div className="pkb-prof-stats">
-                      <strong>{profileDraft.name.trim() || DEFAULT_TRAINER_PROFILE.name}</strong>
-                      <span className="pkb-prof-title-badge">{profileDraft.title.trim() || DEFAULT_TRAINER_PROFILE.title}</span>
-                      <p>{profileDraft.bio.trim() || DEFAULT_TRAINER_PROFILE.bio}</p>
+                      <strong>{trTrainerNameDisplay(lang, profileDraft.name.trim() || DEFAULT_TRAINER_PROFILE.name)}</strong>
+                      <span className="pkb-prof-title-badge">{trTrainerTitleDisplay(lang, profileDraft.title.trim() || DEFAULT_TRAINER_PROFILE.title)}</span>
+                      <p>{profileDraft.bio.trim() || tr(lang, 'defaultTrainerBio')}</p>
                       <div className="pkb-prof-kpis">
-                        <span>图鉴 {save.discoveredSpecies.length}/{POKEDEX_ORDER.length}</span>
-                        <span>伙伴 {save.pets.length} 只</span>
-                        <span>徽章 {save.unlockedAchievements.length} 枚</span>
+                        <span>{tr(lang, 'dockDex')} {save.discoveredSpecies.length}/{POKEDEX_ORDER.length}</span>
+                        <span>{tr(lang, 'squadBtn')} {save.pets.length}</span>
+                        <span>{tr(lang, 'dockAchieve')} {save.unlockedAchievements.length}</span>
                       </div>
                     </div>
                   </div>
 
                   <div className="pkb-prof-form">
                     <label>
-                      <span>训练家昵称</span>
+                      <span>{tr(lang, 'trainerNickname')}</span>
                       <input
                         type="text"
                         maxLength={14}
                         value={profileDraft.name}
                         onChange={(e) => setProfileDraft((d) => ({ ...d, name: e.target.value }))}
-                        placeholder="输入你的训练家昵称"
+                        placeholder={tr(lang, 'defaultTrainerName')}
                       />
                     </label>
                     <label>
-                      <span>展示称号</span>
+                      <span>{tr(lang, 'trainerTitleLabel')}</span>
                       <input
                         type="text"
                         maxLength={16}
                         value={profileDraft.title}
                         onChange={(e) => setProfileDraft((d) => ({ ...d, title: e.target.value }))}
-                        placeholder="例如：关都新锐训练家 / 森林守护者"
+                        placeholder={tr(lang, 'defaultTrainerTitle')}
                       />
                     </label>
                     <label>
-                      <span>个人展示签名</span>
+                      <span>{tr(lang, 'trainerBioLabel')}</span>
                       <input
                         type="text"
                         maxLength={40}
                         value={profileDraft.bio}
                         onChange={(e) => setProfileDraft((d) => ({ ...d, bio: e.target.value }))}
-                        placeholder="向其他训练家展示你的冒险宣言..."
+                        placeholder={tr(lang, 'defaultTrainerBio')}
                       />
                     </label>
                   </div>
@@ -290,7 +298,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                         closeProfileModal();
                       }}
                     >
-                      保存训练家名片
+                      {tr(lang, 'saveTrainerProfile')}
                     </button>
                   </div>
                 </div>

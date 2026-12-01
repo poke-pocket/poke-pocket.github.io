@@ -5,10 +5,12 @@ import { POKEMON_SKIN_CATALOG, ensureFreshMetaProgress } from '../../data/metaPr
 import { resolvePokemonDisplayVisual } from '../../data/shinySprites';
 import { getAccessoryAvailability, getBallAvailability, getPetIVs, getPetNature, getPetTalent, getReleaseReward } from '../../utils/petEngine';
 import { PixelIcon, PixelItemImg, PixelPetIcon, PixelPetSprite } from '../PixelSprite';
+import { type AppLang, tr } from '../../data/i18n';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
   const { bagTab, gachaBoxMeta, gachaPhase, gachaReleased, gachaResult, gachaTenResult, handleStartGacha, handleStartGachaTen, marketTab, mode, onBuyAccessory, onBuyFood, onBuyPokeball, onEquipAccessory, onExitMode, onGoBack, onHealPet, onNavigateMode, onReleasePet, onSelectFood, onUpdatePetConfig, pet, releasedTenIds, save, setBagTab, setDetailReturnMode, setGachaPhase, setGachaReleased, setMarketTab, setPartyDetailTab, setReleasedTenIds, setSelectedPartyPetId, speciesMeta } = ctx;
+  const lang: AppLang = save.prefs?.language ?? 'zh';
   return (
     <>
         {/* BAG & WAREHOUSE (树果 + 道具，无独立精灵球 tab) */}
@@ -22,7 +24,7 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                   onClick={() => setBagTab('berries')}
                 >
                   <PixelItemImg src="/sprites/items/oran-berry.png" size={15} />
-                  <span>树果</span>
+                  <span>{tr(lang, 'bagBerriesTab')}</span>
                 </button>
                 <button
                   type="button"
@@ -30,7 +32,7 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                   onClick={() => setBagTab('items')}
                 >
                   <PixelItemImg src="/sprites/items/kings-rock.png" size={15} />
-                  <span>道具</span>
+                  <span>{tr(lang, 'bagItemsTab')}</span>
                 </button>
               </div>
               <div className="lcd-head-actions">
@@ -39,7 +41,7 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                   className="lcd-mini-close"
                   onClick={() => onGoBack()}
                 >
-                  返回
+                  {tr(lang, 'back')}
                 </button>
               </div>
             </div>
@@ -74,10 +76,10 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                             : food.description
                       }
                     >
-                      {isFav && <em className="tile-fav">最爱</em>}
+                      {isFav && <em className="tile-fav">{tr(lang, 'bagFavTag')}</em>}
                       <PixelItemImg src={food.itemSprite} size={30} />
                       <strong>{food.name}</strong>
-                      <small>{!empty && !canApply ? '饱食已满' : `×${count}`}</small>
+                      <small>{!empty && !canApply ? tr(lang, 'bagFullTag') : `×${count}`}</small>
                     </button>
                   );
                 })}

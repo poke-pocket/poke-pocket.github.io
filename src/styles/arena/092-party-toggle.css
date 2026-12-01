@@ -28,8 +28,10 @@
 
 @media (max-width: 768px) {
   .pkb-topbar {
-    flex-wrap: nowrap !important;
-    gap: 6px !important;
+    flex-wrap: wrap !important;
+    row-gap: 6px !important;
+    column-gap: 6px !important;
+    align-items: center;
   }
 
   .pkb-top-squad {
@@ -41,36 +43,41 @@
 
   .pkb-squad-entry-btn {
     height: 36px;
-    padding: 0 8px 0 4px;
-    gap: 5px;
+    padding: 0 7px 0 4px;
+    gap: 4px;
+    white-space: nowrap;
   }
 
   .pkb-squad-entry-ava {
     width: 24px;
     height: 24px;
+    flex-shrink: 0;
   }
 
   .pkb-squad-entry-btn strong {
     font-size: 11px;
+    white-space: nowrap;
   }
 
   .pkb-squad-entry-count {
     font-size: 9px;
     padding: 1px 4px;
+    white-space: nowrap;
   }
 
   .pkb-top-right {
     order: 0 !important;
     width: auto !important;
-    flex: 1;
+    flex: 1 1 auto;
     min-width: 0;
+    flex-wrap: wrap;
     justify-content: flex-end !important;
     gap: 5px !important;
   }
 
   .pkb-profile-pill {
     height: 36px !important;
-    flex: 0 1 138px;
+    flex: 0 1 124px;
     min-width: 0;
   }
 
@@ -82,6 +89,7 @@
   .pkb-coin-standalone,
   .pkb-icon-btn {
     height: 36px !important;
+    white-space: nowrap;
   }
 
   .pkb-hub-bar {
@@ -128,6 +136,40 @@
     box-sizing: border-box;
     max-height: 44dvh;
     overflow-y: auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .pkb-profile-pill {
+    flex: 0 0 auto !important;
+    width: 36px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+    gap: 0 !important;
+  }
+
+  .pkb-profile-pill .pkb-trainer-meta {
+    display: none !important;
+  }
+
+  .pkb-demo-world-btn span {
+    display: none !important;
+  }
+
+  .pkb-demo-world-btn {
+    width: 36px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+  }
+
+  .pkb-weather-pill {
+    padding: 0 6px !important;
+    font-size: 11px !important;
+  }
+
+  .pkb-coin-standalone {
+    padding: 0 6px !important;
+    font-size: 11px !important;
   }
 }
 

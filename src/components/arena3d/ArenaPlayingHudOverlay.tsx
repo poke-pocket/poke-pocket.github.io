@@ -23,6 +23,14 @@ import { PixelGrid, PixelIcon, PixelItemImg } from '../PixelSprite';
 import { TrimmedSpriteImg } from '../TrimmedSpriteImg';
 import { ArenaTownSocialAndBusOverlay } from './ArenaTownSocialAndBusOverlay';
 import { MOBA_CIRCLE_GRID, MOBA_CIRCLE_PALETTES, WorldStatusMain, WorldMenuButton, WorldJumpButton, worldWeatherIcon, worldPhaseIcon } from './ArenaHudParts';
+import {
+  type AppLang,
+  tr,
+  trBgmTrackLabel,
+  trCombatRoleTag,
+  trHeroName,
+  trHudBuffLabel,
+} from '../../data/i18n';
 
 const POKEBALL_RING_PALETTE: Record<string, string> = {
   K: '#12101a',
@@ -650,6 +658,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
       ballPressTimerRef.current = null;
     }
   };
+  const lang: AppLang = save.prefs?.language ?? 'zh';
   const isBgmOn = Boolean(save.bgmEnabled && !save.muted && save.bgmVolume > 0 && (prefs.masterVolume ?? 80) > 0);
   const locationLabel =
     adventureStyle === 'vampire_rogue'
@@ -789,18 +798,18 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     </div>
                     <div className="surv-hero-info">
                       <div className="surv-hero-top">
-                        <strong>{activeHeroDef.name}</strong>
+                        <strong>{trHeroName(lang, activeHeroDef.id, activeHeroDef.name)}</strong>
                         {activeMountLabel ? (
-                          <span className="surv-surf-pill" title="当前骑乘宝可梦与专属坐骑特性（按 [T] 切换/收起坐骑，长按跳跃切换坐骑）">
+                          <span className="surv-surf-pill" title="Mount">
                             {activeMountLabel}
-                            {hud.staminaExhausted && !isDevCheatActive('infiniteStamina') ? ' · 疲惫减速' : ''}
+                            {hud.staminaExhausted && !isDevCheatActive('infiniteStamina') ? ` · ${tr(lang, 'mountFatigued')}` : ''}
                           </span>
                         ) : isSurfing ? (
                           <span className="surv-surf-pill">
-                            {isDevCheatActive('freeWater') ? '自由涉水' : '水系冲浪'}
+                            {isDevCheatActive('freeWater') ? tr(lang, 'surfFreeWater') : tr(lang, 'surfWater')}
                           </span>
                         ) : hud.boostLeft > 0 ? (
-                          <span className="surv-boost-pill">强化 {Math.ceil(hud.boostLeft)}s</span>
+                          <span className="surv-boost-pill">{tr(lang, 'boostTag')} {Math.ceil(hud.boostLeft)}s</span>
                         ) : (
                           <span className="surv-hero-hp-num">{hud.hp}/{hud.maxHp}</span>
                         )}
@@ -1041,7 +1050,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                     pointerEvents: 'none',
                                   }}
                                 >
-                                  {isFainted ? `${vitals.reviveSec}s` : roleInfo.shortTag}
+                                  {isFainted ? `${vitals.reviveSec}s` : trCombatRoleTag(lang, roleInfo.shortTag)}
                                 </span>
                                 {!isFainted && vitals.ailments && vitals.ailments.length > 0 && (
                                   <span
@@ -1396,9 +1405,10 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
             <div className="hud-col-center">
               <div className="surv-top-status-deck">
                 <WorldStatusMain
+                  lang={lang}
                   locationLabel={locationLabel} weather={liveWeather} weatherIcon={weatherPixelIcon} weatherColor={weatherChipBg}
                   difficultyId={difficultyId} difficultyLabel={diffMeta.label} isBgmOn={isBgmOn} bgmTrackLabel={bgmTrackLabel}
-                  clock={adventureStyle === 'vampire_rogue' ? minStr : solarInfo.localTimeStr} phaseLabel={solarInfo.phaseLabel}
+                  clock={adventureStyle === 'vampire_rogue' ? minStr : solarInfo.localTimeStr} phase={solarInfo.phase} phaseLabel={solarInfo.phaseLabel}
                   phaseIcon={phasePixelIcon} sunrise={solarInfo.sunriseStr} sunset={solarInfo.sunsetStr}
                   onLocation={() => { sound.play('confirm'); if (adventureStyle === 'vampire_rogue') toggleWorldMap(); else setWorldMapOpen(true); }}
                   onMusic={() => onToggleBgm?.()} onTime={() => { sound.play('confirm'); setTimeAlmanacOpen(true); }}
@@ -1408,8 +1418,13 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     const isPlayingNow = isBgmOn && !playerState.paused;
                     const modeNow: BgmPlayMode = playerState.playMode;
                     const modeShortLabel =
-                      modeNow === 'single_loop' ? '单曲' : modeNow === 'shuffle' ? '随机' : '循环';
-                    const modeTitle = `播放模式：${BGM_PLAY_MODE_LABELS[modeNow]}（点击切换：列表循环 / 单曲循环 / 随机播放）`;
+                      modeNow === 'single_loop'
+                        ? tr(lang, 'bgmModeSingle')
+                        : modeNow === 'shuffle'
+                          ? tr(lang, 'bgmModeShuffle')
+                          : tr(lang, 'bgmModeLoop');
+                    const bgmDisplayLabel = trBgmTrackLabel(lang, bgmTrackLabel);
+                    const modeTitle = `${BGM_PLAY_MODE_LABELS[modeNow]}`;
                     return (
                       <div
                         className={`top-deck-center is-bgm-deck ${isPlayingNow ? 'is-playing' : 'is-muted'}`}
@@ -1423,10 +1438,10 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                           }}
                           title={
                             isPlayingNow
-                              ? `正在播放：${bgmTrackLabel}（${playerState.songIndex + 1}/${playerState.playlistLength}）· 点击暂停`
+                              ? `${tr(lang, 'nowPlaying')}: ${bgmDisplayLabel} (${playerState.songIndex + 1}/${playerState.playlistLength})`
                               : isConfigMuted
-                                ? '背景音乐已静音（点击开启音乐）'
-                                : `已暂停：${bgmTrackLabel}（点击继续播放）`
+                                ? tr(lang, 'bgmMuted')
+                                : bgmDisplayLabel
                           }
                         >
                           {isPlayingNow ? (
@@ -1439,7 +1454,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                             <PixelIcon name={isConfigMuted ? 'sound_off' : 'music_note'} size={11} />
                           )}
                           <strong className="top-bgm-title">
-                            {isConfigMuted ? '点击开启音乐' : bgmTrackLabel}
+                            {isConfigMuted ? tr(lang, 'clickToPlayBgm') : bgmDisplayLabel}
                           </strong>
                           {playerState.playlistLength > 1 && (
                             <span className="top-bgm-idx">
@@ -1565,18 +1580,18 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                       title={`正在前往：${autoNavActiveLabel}（点击打开地图）`}
                     >
                       <span className="surv-top-nav-compass">🧭</span>
-                      <span className="surv-top-nav-name">前往「{autoNavActiveLabel}」</span>
+                      <span className="surv-top-nav-name">{tr(lang, 'navGoingTo')} {autoNavActiveLabel}</span>
                     </div>
                     <div className="surv-top-nav-right">
                       {autoNavDistM !== null && autoNavDistM !== undefined && (
-                        <strong className="surv-top-nav-dist" title="距离目标剩余实时距离">
-                          距离 {formatHudDistance(autoNavDistM)}
+                        <strong className="surv-top-nav-dist" title={tr(lang, 'navDist')}>
+                          {tr(lang, 'navDist')} {formatHudDistance(autoNavDistM)}
                         </strong>
                       )}
                       {autoNavEtaSec !== null && autoNavEtaSec !== undefined && (
                         <span
                           className="surv-top-nav-eta"
-                          title="按当前移动/骑乘档位速度实时估算的抵达耗时（按 T 切换骑乘/飞行会立即缩短）"
+                          title="ETA"
                         >
                           ⏱ {formatHudEta(autoNavEtaSec)}
                         </span>
@@ -1585,9 +1600,9 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         type="button"
                         className="surv-top-nav-cancel"
                         onClick={() => stopAutoNavRef.current(false)}
-                        title="停止自动寻路"
+                        title={tr(lang, 'navCancel')}
                       >
-                        取消
+                        {tr(lang, 'navCancel')}
                       </button>
                     </div>
                   </div>
@@ -1611,9 +1626,9 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                       boxShadow: '0 2px 0 #161420',
                     }}
                   >
-                    <span>⚠️ 未开放禁区 · {hud.anomalyHazard.zoneName}</span>
+                    <span>⚠️ {tr(lang, 'hazardZonePrefix')} · {hud.anomalyHazard.zoneName}</span>
                     <span style={{ color: '#ffe066' }}>
-                      {hud.anomalyHazard.shortTag} {hud.anomalyHazard.causeLabel} (-5% HP/秒)
+                      {hud.anomalyHazard.shortTag} {hud.anomalyHazard.causeLabel} ({tr(lang, 'hazardHpLoss')})
                     </span>
                   </div>
                 )}
@@ -1622,6 +1637,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
               {/* Relocated Centered Active Buff, Weather Override, Focus Target & Mercy Status Strip directly beneath Top-Center Header */}
               {((hud.activeBuffs && hud.activeBuffs.length > 0) || hud.focusedTargetName || hud.mercyMode) && (
                 <div
+                  className="surv-center-buff-strip"
                   style={{
                     display: 'flex',
                     flexWrap: 'wrap',
@@ -1648,7 +1664,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         lineHeight: 1.25,
                       }}
                     >
-                      🎯 锁定：{hud.focusedTargetName}
+                      🎯 {lang === 'en' ? 'Target:' : lang === 'ja' ? 'ロック:' : '锁定：'}{hud.focusedTargetName}
                     </span>
                   )}
                   {hud.mercyMode && (
@@ -1667,7 +1683,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         lineHeight: 1.25,
                       }}
                     >
-                      🤝 手下留情
+                      🤝 {lang === 'en' ? 'Mercy' : lang === 'ja' ? 'みねうち' : '手下留情'}
                     </span>
                   )}
                   {(hud.activeBuffs ?? []).map((bf: { label: string; sec: number; color: string }) => (
@@ -1687,7 +1703,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         lineHeight: 1.25,
                       }}
                     >
-                      {bf.label} {bf.sec}s
+                      {trHudBuffLabel(lang, bf.label)} {bf.sec}s
                     </span>
                   ))}
                 </div>
@@ -1726,6 +1742,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
 
               {!resultModal && !externalPaused && (
                 <WorldMapHud
+                  lang={lang}
                   biome={selectedBiome}
                   regionName={regionMeta.name}
                   snapshot={mapSnapshot}
@@ -1761,7 +1778,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
           )}
           {prefs.showComboCounter && hud.combo >= 1 && (
             <div className="surv-combo-badge">
-              <em>连续击败数</em>
+              <em>{tr(lang, 'comboStreak')}</em>
               <strong>×{hud.combo}</strong>
             </div>
           )}
@@ -2145,8 +2162,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   () => triggerBattleActionRef.current?.('recall_dodge'),
                   (hud.actionCds.whistle ?? 0) > 0,
                 )}
-                aria-label="吹哨回撤"
-                title="吹哨回撤 [J]：紧急拉回全队躲避红圈大招，完美闪避减冷却并涨 22% 羁绊！"
+                aria-label={tr(lang, 'whistleAria')}
+                title={tr(lang, 'whistleAria')}
               >
                 <PixelGrid
                   grid={MOBA_CIRCLE_GRID}
@@ -2156,13 +2173,13 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                 />
                 <TrimmedSpriteImg
                   src="/sprites/items/soothe-bell.png"
-                  alt="吹哨回撤"
+                  alt={tr(lang, 'whistleAria')}
                   size={50}
                   fillRatio={0.88}
                   className="moba-icon-fill"
                 />
                 <em className="moba-badge">
-                  {(hud.actionCds.whistle ?? 0) > 0 ? `${Math.ceil(hud.actionCds.whistle ?? 0)}s` : '吹哨'}
+                  {(hud.actionCds.whistle ?? 0) > 0 ? `${Math.ceil(hud.actionCds.whistle ?? 0)}s` : tr(lang, 'whistleBtn')}
                 </em>
               </button>
                 </>
@@ -2198,9 +2215,9 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                           e.stopPropagation();
                           chooseMountFromPicker(null);
                         }}
-                        title="收起坐骑，恢复徒步探索"
+                        title={tr(lang, 'walkBtn')}
                       >
-                        徒步
+                        {tr(lang, 'walkBtn')}
                       </button>
                     )}
                     {rideableMountOptions.length === 0 && (
@@ -2215,7 +2232,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        暂无大型可骑乘宝可梦（需进化/收服大体型）
+                        {tr(lang, 'noRideableMounts')}
                       </div>
                     )}
                     {rideableMountOptions.map((opt, mIdx) => {
@@ -2224,12 +2241,12 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         (rawCtx as any).preferredMountSpecies === opt.species;
                       const domTag =
                         opt.domain === 'sky'
-                          ? '空'
+                          ? tr(lang, 'mountDomSky')
                           : opt.isAmphibious
-                            ? '水陆'
+                            ? tr(lang, 'mountDomAmphib')
                             : opt.domain === 'water'
-                              ? '水'
-                              : '陆';
+                              ? tr(lang, 'mountDomWater')
+                              : tr(lang, 'mountDomLand');
                       const domColor =
                         opt.domain === 'sky'
                           ? '#22b8cf'
@@ -2272,7 +2289,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                 pointerEvents: 'none',
                               }}
                             >
-                              2段
+                              {tr(lang, 'doubleJumpTag')}
                             </span>
                           )}
                           <span
@@ -2299,6 +2316,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                 )}
 
                 <WorldJumpButton
+                  lang={lang}
                   isFlying={(rawCtx as any).rideMode === 'fly' || (rawCtx as any).rideMode === 'jet'}
                   handlers={{
                     onPointerDown: handleJumpBtnPointerDown,
@@ -2323,12 +2341,27 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
             <div className={`surv-capture-cutscene is-phase-${captureCutscene.phase}`}>
               <div className="cap-letterbox is-top" />
               <div className="cap-cinema-subtitle">
-                {captureCutscene.phase === 'throw' && `去吧！${captureCutscene.ballName ?? '精灵球'}！瞄准 ${captureCutscene.name}！`}
-                {captureCutscene.phase === 'absorb' && `命中！正在将 ${captureCutscene.name} 收入球中...`}
+                {captureCutscene.phase === 'throw' &&
+                  (lang === 'en'
+                    ? `Go! ${captureCutscene.ballName ?? 'Poké Ball'}! Aiming at ${captureCutscene.name}!`
+                    : lang === 'ja'
+                      ? `ゆけっ！${captureCutscene.ballName ?? 'モンスターボール'}！${captureCutscene.name}をねらえ！`
+                      : `去吧！${captureCutscene.ballName ?? '精灵球'}！瞄准 ${captureCutscene.name}！`)}
+                {captureCutscene.phase === 'absorb' &&
+                  (lang === 'en'
+                    ? `Hit! Capturing ${captureCutscene.name}...`
+                    : lang === 'ja'
+                      ? `ヒット！${captureCutscene.name}をボールに収容中...`
+                      : `命中！正在将 ${captureCutscene.name} 收入球中...`)}
                 {captureCutscene.phase === 'wobble' &&
-                  `摇晃中 ${'● '.repeat(Math.max(1, captureCutscene.wobbleCount))}${'○ '.repeat(Math.max(0, 3 - captureCutscene.wobbleCount))}`}
-                {captureCutscene.phase === 'caught' && `★ 叮咚！成功收服了 ${captureCutscene.name}！正在同步图鉴...`}
-                {captureCutscene.phase === 'escaped' && '糟糕！野生宝可梦挣脱了精灵球！'}
+                  `${lang === 'en' ? 'Wobbling ' : lang === 'ja' ? 'ゆれちゅう ' : '摇晃中 '}${'● '.repeat(Math.max(1, captureCutscene.wobbleCount))}${'○ '.repeat(Math.max(0, 3 - captureCutscene.wobbleCount))}`}
+                {captureCutscene.phase === 'caught' &&
+                  (lang === 'en'
+                    ? `★ Gotcha! ${captureCutscene.name} was caught!`
+                    : lang === 'ja'
+                      ? `★ やったー！${captureCutscene.name}をゲットした！`
+                      : `★ 叮咚！成功收服了 ${captureCutscene.name}！正在同步图鉴...`)}
+                {captureCutscene.phase === 'escaped' && tr(lang, 'captureEscaped')}
               </div>
               <div className="cap-letterbox is-bottom" />
             </div>

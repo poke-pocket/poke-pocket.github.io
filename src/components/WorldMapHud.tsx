@@ -45,6 +45,7 @@ import {
 import { canAccessOpenWorldAdventure, useDevGrants, useDevMode } from '../utils/devMode';
 import { sound } from '../utils/sound';
 import { PixelItemImg } from './PixelSprite';
+import { type AppLang, tr } from '../data/i18n';
 
 export interface MapMarkerDot {
   x: number;
@@ -171,6 +172,7 @@ interface WorldMapHudProps {
   regionName: string;
   snapshot: LiveMapSnapshot;
   onToggleExpand: () => void;
+  lang?: AppLang;
 }
 
 const POI_META: Record<WorldPoi['type'], { label: string; color: string; sprite: string }> = {
@@ -1701,6 +1703,7 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
   biome,
   snapshot,
   onToggleExpand,
+  lang = 'zh',
 }) => {
   const miniCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rogueVer = getRogueWildernessSeedVersion3D();
@@ -1841,11 +1844,11 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
       type="button"
       className="surv-minimap-box"
       onClick={onToggleExpand}
-      title="点击或按 M / ~ 键在掌机中打开交互式地形地图"
+      title={tr(lang, 'minimapBtn')}
     >
-      <span className="mm-cardinal is-n">北</span>
+      <span className="mm-cardinal is-n">{tr(lang, 'compassNorth')}</span>
       <canvas ref={miniCanvasRef} width={116} height={116} className="surv-minimap-canvas" />
-      <span className="mm-tab-chip">M 掌机地图</span>
+      <span className="mm-tab-chip">{tr(lang, 'minimapBtn')}</span>
     </button>
   );
 });

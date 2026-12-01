@@ -26,6 +26,7 @@ import { LcdPartyDetailView } from './lcd/LcdPartyDetailView';
 import { LcdPokedexAndRecordsView } from './lcd/LcdPokedexAndRecordsView';
 import { LcdSaveManagerView } from './lcd/LcdSaveManagerView';
 import { SkillDetailModal } from './lcd/SkillDetailModal';
+import { type AppLang, tr, trTypeLabel } from '../data/i18n';
 export type HomeIconActionId = 'clean' | 'light' | 'play' | 'recall';
 
 // Bottom Dock: 4 direct Pet Actions (Bag, Shop Coin, and Menu are all Level-1 top-right buttons!)
@@ -609,6 +610,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
     }
   };
 
+  const lang: AppLang = save.prefs?.language ?? 'zh';
   const lcdSubCtx = { STAT_BAR_ROWS, achCategory, activeSlotId, bagTab, batchFeedback, batchSelectedIds, confirmBatchDeposit, confirmBatchRelease, confirmBatchWithdraw, confirmReleaseId, confirmReset, connectedGamepadName, detailReturnMode, dexCardOpen, dexCardStage, dexDetailTab, dexDiscovered, dexSpeciesMeta, dexTab, feedbackSent, feedbackText, gachaBoxMeta, gachaPhase, gachaReleased, gachaResult, gachaTenResult, handleStartGacha, handleStartGachaTen, isFullscreen, keysSubTab, marketTab, menuCursor, mode, newsPhotoIdx, onApplySaveBundle, onAssignPetRoom, onBuyAccessory, onBuyFood, onBuyPokeball, onCloseHandheldTo3D, onCareSquad, onDepositPet, onDepositPetsBatch, onDevFullCareAllPets, onDevGrantCoins99999, onDevGrantItems99, onDevGrantPokeballs99, onDevGrantStardust99999, onDevMaxBondPets, onDevMaxEnhancePets, onDevMaxLevelPets, onEquipAccessory, onExitMode, onFeedSquad, onGoBack: handleGoBack, onHealParty, onHealPet, onNavigateMode: navigateWithHistory, onQuickCarePet, onReleasePet, onReleasePetsBatch, onReleaseStoredPet, onReleaseStoredPetsBatch, onResetSave, onSelectFood, onStartGame, onSwitchPet, onSwitchSlot, onToggleDexCard, onToggleFullscreen, onUpdateMeta, onUpdatePetConfig, onUpdateSettings, onWithdrawPet, onWithdrawPetsBatch, openedEntryMode, openedFromBattle, partyBatchMode, partyBoxTab, partyDetailIsStored, partyDetailPet, partyDetailTab, partyGradeFilter, partySearch, partySortBy, pet, petActionMenuOpen, realSave, rebindingAction, releasedTenIds, save, saveConflictInfo, selectedDexSpecies, selectedNewsEditionId, selectedNewsId, setAchCategory, setBagTab, setBatchFeedback, setBatchSelectedIds, setConfirmBatchDeposit, setConfirmBatchRelease, setConfirmBatchWithdraw, setConfirmReleaseId, setConfirmReset, setDetailReturnMode, setDexDetailTab, setDexTab, setFeedbackSent, setFeedbackText, setGachaPhase, setGachaReleased, setKeysSubTab, setMarketTab, setNewsPhotoIdx, setPartyBatchMode, setPartyBoxTab, setPartyDetailTab, setPartyGradeFilter, setPartySearch, setPartySortBy, setPetActionMenuOpen, setRebindingAction, setReleasedTenIds, setSelectedDexSpecies, setSelectedNewsEditionId, setSelectedNewsId, setSelectedPartyPetId, setSettingsTab, setSquadPickerSlot, settingsTab, slotLocks, speciesMeta, squadPickerSlot, worldMapData };
   return (
     <div
@@ -622,17 +624,17 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
         <div className="lcd-fs-native-bar">
           <span className="inline-icon-row">
             <PixelItemImg src="/sprites/items/poke-radar.png" size={13} />
-            <strong>POKé POCKET 终端</strong>
+            <strong>{tr(lang, 'lcdOsTitle')}</strong>
           </span>
           <div className="lcd-head-actions">
             <button
               type="button"
               className="lcd-subtab inline-icon-row"
               onClick={() => onUpdateSettings({ showShell: true })}
-              title="切换回掌机外壳模式"
+              title={tr(lang, 'shellModeBtn')}
             >
               <PixelIcon name="shrink" size={10} />
-              <span>掌机外壳</span>
+              <span>{tr(lang, 'shellModeBtn')}</span>
             </button>
             {mode !== 'save_conflict' && (
               <button
@@ -641,7 +643,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                 onClick={onCloseHandheldTo3D}
               >
                 <PixelIcon name="play" size={10} />
-                <span>{openedFromBattle ? '继续战斗' : '返回 3D'}</span>
+                <span>{openedFromBattle ? tr(lang, 'resumeBattle') : tr(lang, 'returnTo3d')}</span>
               </button>
             )}
           </div>
@@ -659,21 +661,21 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   className={`lcd-subtab ${tacticsTab === 'skills' ? 'active' : ''}`}
                   onClick={() => setTacticsTab('skills')}
                 >
-                  招式
+                  {tr(lang, 'tacticsMovesTab')}
                 </button>
                 <button
                   type="button"
                   className={`lcd-subtab ${tacticsTab === 'squad' ? 'active' : ''}`}
                   onClick={() => setTacticsTab('squad')}
                 >
-                  编队({tacticsBridge.followers.length}/6)
+                  {tr(lang, 'tacticsSquadTab')}({tacticsBridge.followers.length}/6)
                 </button>
                 <button
                   type="button"
                   className={`lcd-subtab ${tacticsTab === 'mode' ? 'active' : ''}`}
                   onClick={() => setTacticsTab('mode')}
                 >
-                  策略
+                  {tr(lang, 'tacticsAiTab')}
                 </button>
               </div>
               <div className="lcd-head-actions">
@@ -681,10 +683,10 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   type="button"
                   className="lcd-subtab lcd-fs-toggle-btn inline-icon-row"
                   onClick={() => onUpdateSettings({ showShell: !save.showShell })}
-                  title={save.showShell ? '展开为全屏模式' : '切换为掌机外壳模式'}
+                  title={save.showShell ? tr(lang, 'fullscreenBtn') : tr(lang, 'shellModeBtn')}
                 >
                   <PixelIcon name={save.showShell ? 'fullscreen' : 'shrink'} size={10} />
-                  <span>{save.showShell ? '全屏' : '外壳'}</span>
+                  <span>{save.showShell ? tr(lang, 'shellCharmFull') : tr(lang, 'shellShortBtn')}</span>
                 </button>
                 <button
                   type="button"
@@ -695,7 +697,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   }}
                 >
                   <PixelIcon name="play" size={10} />
-                  <span>继续战斗</span>
+                  <span>{tr(lang, 'resumeBattle')}</span>
                 </button>
               </div>
             </div>
@@ -1369,7 +1371,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
             header={<>
               <span className="inline-icon-row">
                 <PixelItemImg src="/sprites/items/poke-radar.png" size={15} />
-                <span>训练家菜单</span>
+                <span>{tr(lang, 'trainerMenuTitle')}</span>
               </span>
               <span className="lcd-wallet-mini inline-icon-row">
                 <PixelItemImg src="/sprites/items/amulet-coin.png" size={15} />
@@ -1385,7 +1387,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                       : onExitMode
                   }
                 >
-                  返回
+                  {tr(lang, 'back')}
                 </button>
               )}
             </>}
@@ -1399,19 +1401,19 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                 setNewsPhotoIdx(0);
                 navigateWithHistory('news');
               }}
-              title="查看全球宝可梦中心历期日报"
+              title={tr(lang, 'pokeCenterNewsSub')}
             >
-              <span className="menu-news-badge">NEWS</span>
+              <span className="menu-news-badge">{tr(lang, 'newsTag')}</span>
               <PixelItemImg src="/sprites/items/poke-newspaper.png" size={20} />
               <div className="menu-news-copy">
-                <strong>宝可梦中心新闻</strong>
+                <strong>{tr(lang, 'pokeCenterNews')}</strong>
                 <small>
-                  {NEWS_EDITIONS[0]
+                  {lang === 'zh' && NEWS_EDITIONS[0]
                     ? `第 ${NEWS_EDITIONS[0].issueNo} 期 · ${NEWS_EDITIONS[0].title}`
-                    : '查看全球宝可梦中心历期日报'}
+                    : tr(lang, 'pokeCenterNewsSub')}
                 </small>
               </div>
-              <span className="menu-news-arrow">查看 ›</span>
+              <span className="menu-news-arrow">{tr(lang, 'openArrow')}</span>
             </button>
             )}
             footer={tacticsBridge?.inBattle && (
@@ -1425,7 +1427,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   }}
                 >
                   <PixelIcon name="arrow_left" size={11} />
-                  <span>返回菜单</span>
+                  <span>{tr(lang, 'exitRunToMenu')}</span>
                 </button>
                 <button
                   type="button"
@@ -1433,7 +1435,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   onClick={() => onCloseHandheldTo3D?.()}
                 >
                   <PixelIcon name="play" size={11} />
-                  <span>继续冒险</span>
+                  <span>{tr(lang, 'resumeAdventure')}</span>
                 </button>
               </div>
             )}
@@ -1445,9 +1447,9 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   onClick={() => navigateWithHistory('party')}
                 >
                   <PixelItemImg src="/sprites/items/ball-box.png" size={28} />
-                  <strong>精灵球盒</strong>
+                  <strong>{tr(lang, 'menuBoxTitle')}</strong>
                   <small>
-                    {save.pets.filter((p) => !isDevVirtualPetId(p.id)).length}/{MAX_PET_SLOTS} 只
+                    {save.pets.filter((p) => !isDevVirtualPetId(p.id)).length}/{MAX_PET_SLOTS}
                   </small>
                 </button>
                 <button
@@ -1456,8 +1458,8 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   onClick={() => navigateWithHistory('squad')}
                 >
                   <PixelItemImg src="/sprites/items/party-belt.png" size={28} />
-                  <strong>队伍管理</strong>
-                  <small>调整出战阵容</small>
+                  <strong>{tr(lang, 'menuSquadTitle')}</strong>
+                  <small>{tr(lang, 'menuSquadSub')}</small>
                 </button>
                 <button
                   type="button"
@@ -1465,8 +1467,8 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   onClick={() => navigateWithHistory('pokedex')}
                 >
                   <PixelItemImg src="/sprites/items/town-map.png" size={28} />
-                  <strong>宝可梦图鉴</strong>
-                  <small>{save.discoveredSpecies.length}/{POKEDEX_ORDER.length} 收录</small>
+                  <strong>{tr(lang, 'menuDexTitle')}</strong>
+                  <small>{save.discoveredSpecies.length}/{POKEDEX_ORDER.length} {tr(lang, 'menuDexSub')}</small>
                 </button>
                 <button
                   type="button"
@@ -1480,8 +1482,8 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   }}
                 >
                   <PixelItemImg src="/sprites/items/life-orb.png" size={28} />
-                  <strong>大木研究所</strong>
-                  <small>强化 / 主角 / 徽章</small>
+                  <strong>{tr(lang, 'menuLabTitle')}</strong>
+                  <small>{tr(lang, 'menuLabSub')}</small>
                 </button>
               </div>
               <div className="menu-row is-4">
@@ -1491,7 +1493,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   onClick={() => navigateWithHistory('achievements')}
                 >
                   <PixelItemImg src="/sprites/items/kings-rock.png" size={28} />
-                  <strong>成就徽章</strong>
+                  <strong>{tr(lang, 'menuAchieveTitle')}</strong>
                   <small>{save.unlockedAchievements.length}/{ACHIEVEMENTS.length}</small>
                 </button>
                 <button
@@ -1500,8 +1502,8 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   onClick={() => navigateWithHistory('diary')}
                 >
                   <PixelItemImg src="/sprites/items/adventure-diary.png" size={28} />
-                  <strong>冒险日记</strong>
-                  <small>成长记录</small>
+                  <strong>{tr(lang, 'menuDiaryTitle')}</strong>
+                  <small>{tr(lang, 'menuDiarySub')}</small>
                 </button>
                 <button
                   type="button"
@@ -1509,8 +1511,8 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   onClick={() => navigateWithHistory('saves')}
                 >
                   <PixelItemImg src="/sprites/items/save-cartridge.png" size={28} />
-                  <strong>存档管理</strong>
-                  <small>多槽位 / 导入导出</small>
+                  <strong>{tr(lang, 'menuSavesTitle')}</strong>
+                  <small>{tr(lang, 'menuSavesSub')}</small>
                 </button>
                 <button
                   type="button"
@@ -1518,8 +1520,8 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   onClick={() => navigateWithHistory('settings')}
                 >
                   <PixelItemImg src="/sprites/items/settings-gear.png" size={28} />
-                  <strong>系统设置</strong>
-                  <small>音频 / 画面 / 存档</small>
+                  <strong>{tr(lang, 'menuSettingsTitle')}</strong>
+                  <small>{tr(lang, 'menuSettingsSub')}</small>
                 </button>
               </div>
           </HandheldMainMenu>
@@ -1536,10 +1538,10 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                 <PixelItemImg src="/sprites/items/poke-ball.png" size={15} />
                 <span>
                   {captureWhoStage
-                    ? '我是谁？！· 新图鉴发现！'
+                    ? tr(lang, 'captureNewTitle')
                     : captureReveal.isNewSpecies
-                      ? '图鉴新收录！'
-                      : '收服成功！'}
+                      ? tr(lang, 'captureRegisteredTitle')
+                      : tr(lang, 'captureCaughtTitle')}
                 </span>
               </div>
               <button
@@ -1548,12 +1550,12 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                 onClick={() => onCloseHandheldTo3D?.()}
               >
                 <PixelIcon name="play" size={10} />
-                <span>继续冒险</span>
+                <span>{tr(lang, 'resumeAdventure')}</span>
               </button>
             </div>
             <div className="cap-lcd-body">
               <div className="cap-head-strip">
-                {captureReveal.isShiny && <span className="ko-badge is-shiny">★异色</span>}
+                {captureReveal.isShiny && <span className="ko-badge is-shiny">{tr(lang, 'shinyTag')}</span>}
                 {captureReveal.qualityLabel && (
                   <span className="ko-badge" style={{ backgroundColor: captureReveal.qualityColor }}>
                     {captureReveal.qualityLabel}
@@ -1680,7 +1682,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                     style={{ backgroundColor: speciesMeta.typeColor }}
                   >
                     <PixelIcon name={speciesMeta.typeIcon} size={9} />
-                    <span>{speciesMeta.typeLabel}</span>
+                    <span>{trTypeLabel(lang, speciesMeta.typeLabel)}</span>
                   </span>
                   {equippedAcc && (
                     <span
@@ -1722,15 +1724,15 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   </div>
 
                   <div className="hud-mini-meters">
-                    <PixelFillMeter name="meat" value={pet.hunger} label="饱食" size={14} />
+                    <PixelFillMeter name="meat" value={pet.hunger} label={tr(lang, 'hungerLabel')} size={14} />
                     <PixelFillMeter
                       name="heart"
                       value={getPetBondInfo(pet).progressPct}
-                      label={`亲密 Lv.${getPetBondInfo(pet).level}`}
+                      label={`${tr(lang, 'bondLabel')} Lv.${getPetBondInfo(pet).level}`}
                       size={14}
                     />
-                    <PixelFillMeter name="bubble" value={pet.cleanliness} label="清洁" size={14} />
-                    <PixelFillMeter name="bolt" value={pet.energy} label="体力" size={14} />
+                    <PixelFillMeter name="bubble" value={pet.cleanliness} label={tr(lang, 'cleanLabel')} size={14} />
+                    <PixelFillMeter name="bolt" value={pet.energy} label={tr(lang, 'energyLabel')} size={14} />
                   </div>
                 </div>
               </button>
@@ -1784,7 +1786,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                           <span className="inline-icon-row">
                             <PixelIcon name="bolt" size={10} />
                             <span>
-                              体力 {save.stamina}/{save.maxStamina}
+                              {tr(lang, 'staminaLabel')} {save.stamina}/{save.maxStamina}
                             </span>
                           </span>
                           {save.stamina < save.maxStamina && (
@@ -1821,7 +1823,11 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                     size={12}
                   />
                   <span>
-                    {mood === 'sick' ? '需要伤药' : mood === 'dirty' ? '想要洗澡' : '饿肚肚啦'}
+                    {mood === 'sick'
+                      ? tr(lang, 'alertSick')
+                      : mood === 'dirty'
+                        ? tr(lang, 'alertDirty')
+                        : tr(lang, 'alertHungry')}
                   </span>
                 </div>
               )

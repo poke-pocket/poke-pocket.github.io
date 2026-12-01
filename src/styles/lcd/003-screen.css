@@ -161,6 +161,8 @@
   border: 2px solid var(--ink);
   border-radius: 0;
   box-shadow: 2px 2px 0 var(--ink);
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
 .gba-name-line {
@@ -169,6 +171,8 @@
   gap: 4px;
   font-size: 12px;
   margin-bottom: 2px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .hud-click-zone {
@@ -248,6 +252,10 @@
 
 .gba-name-line strong {
   font-size: 12px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .gba-lv {
@@ -255,6 +263,8 @@
   font-family: var(--font-pixel);
   font-size: 12px;
   font-weight: 400;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .poke-type-pill {
@@ -266,12 +276,16 @@
   color: #fff;
   border: 2px solid var(--ink);
   border-radius: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .poke-type-pill.mini {
   font-size: 12px;
   padding: 0 4px;
   border-width: 1.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .gba-hp-line {

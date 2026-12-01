@@ -29,6 +29,7 @@ import { PokedexCollectibleCard } from './PokedexCollectibleCard';
 import { PixelIcon } from './PixelSprite';
 import { sound } from '../utils/sound';
 import { toggleDevMode, useDevMode } from '../utils/devMode';
+import { tr } from '../data/i18n';
 
 export interface AppSettingsPatch {
   muted?: boolean;
@@ -857,13 +858,13 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
               type="button"
               className="shell-side-charm-card"
               onClick={() => onUpdateSettings({ showShell: false })}
-              title="点击侧边挂坠：展开全屏像素掌机屏幕"
-              aria-label="全屏展开"
+              title={tr(save.prefs?.language ?? 'zh', 'fullscreenBtn')}
+              aria-label={tr(save.prefs?.language ?? 'zh', 'fullscreenBtn')}
             >
               <span className="charm-acrylic-sheen" aria-hidden="true" />
               <span className="charm-pin-hole" aria-hidden="true" />
               <PixelIcon name="fullscreen" size={16} />
-              <span className="charm-fs-label">全屏</span>
+              <span className="charm-fs-label">{tr(save.prefs?.language ?? 'zh', 'shellCharmFull')}</span>
             </button>
           </div>
         </div>

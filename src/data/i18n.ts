@@ -36,6 +36,105 @@ const DICT: Record<AppLang, Record<string, string>> = {
     settingsTitle: '系统设置',
     close: '关闭',
     back: '返回',
+    demoWorldBtn: 'Demo 世界',
+    debugModeOn: '调试模式已开启',
+    trainerProfileTitle: '训练家详情与名片设置',
+    trainerNickname: '训练家昵称',
+    trainerTitleLabel: '展示称号',
+    trainerBioLabel: '个人展示签名',
+    saveTrainerProfile: '保存训练家名片',
+    defaultTrainerName: '训练家赤红',
+    defaultTrainerTitle: '关都新锐训练家',
+    defaultTrainerBio: '和最爱的像素宝可梦一起探索世界，收集全部图鉴与徽章！',
+    // Handheld Shell & LCD Home
+    shellCharmFull: '全屏',
+    shellModeBtn: '掌机外壳',
+    shellShortBtn: '外壳',
+    lcdOsTitle: 'POKé POCKET 终端',
+    resumeBattle: '继续战斗',
+    returnTo3d: '返回 3D',
+    resumeAdventure: '继续冒险',
+    exitRunToMenu: '返回菜单',
+    staminaLabel: '体力',
+    hungerLabel: '饱食',
+    bondLabel: '亲密',
+    cleanLabel: '清洁',
+    energyLabel: '活力',
+    alertSick: '需要伤药',
+    alertDirty: '想要洗澡',
+    alertHungry: '饿肚肚啦',
+    // Handheld Main Menu & Subtabs
+    trainerMenuTitle: '训练家菜单',
+    pokeCenterNews: '宝可梦中心新闻',
+    pokeCenterNewsSub: '查看全球宝可梦中心历期日报',
+    openArrow: '查看 ›',
+    menuBoxTitle: '精灵球盒',
+    menuSquadTitle: '队伍管理',
+    menuSquadSub: '调整出战阵容',
+    menuDexTitle: '宝可梦图鉴',
+    menuDexSub: '收录',
+    menuLabTitle: '大木研究所',
+    menuLabSub: '强化 / 主角 / 徽章',
+    menuAchieveTitle: '成就徽章',
+    menuDiaryTitle: '冒险日记',
+    menuDiarySub: '成长记录',
+    menuSavesTitle: '存档管理',
+    menuSavesSub: '多槽位 / 导入导出',
+    menuSettingsTitle: '系统设置',
+    menuSettingsSub: '音频 / 画面 / 存档',
+    tacticsMovesTab: '招式',
+    tacticsSquadTab: '编队',
+    tacticsAiTab: '策略',
+    bagBerriesTab: '树果',
+    bagItemsTab: '道具',
+    bagFavTag: '最爱',
+    bagFullTag: '饱食已满',
+    settingsTabAudio: '音频',
+    settingsTabHud: '界面',
+    settingsTabPerf: '画面',
+    settingsTabShell: '外观',
+    settingsTabKeys: '按键',
+    settingsTabDebug: '调试',
+    settingsTabSaves: '存档',
+    // 3D Playing HUD
+    nowPlaying: '正在播放',
+    bgmMuted: '音乐已静音',
+    clickToPlayBgm: '点击开启音乐',
+    bgmModeLoop: '循环',
+    bgmModeSingle: '单曲',
+    bgmModeShuffle: '随机',
+    comboStreak: '连续击败数',
+    compassNorth: '北',
+    minimapBtn: 'M 掌机地图',
+    whistleBtn: '吹哨',
+    whistleAria: '吹哨回撤',
+    walkBtn: '徒步',
+    landBtn: '降落',
+    jumpAria: '跳跃',
+    landAria: '双击降落',
+    doubleJumpTag: '2段',
+    mountDomSky: '空',
+    mountDomWater: '水',
+    mountDomAmphib: '水陆',
+    mountDomLand: '陆',
+    mountFatigued: '疲惫减速',
+    surfFreeWater: '自由涉水',
+    surfWater: '水系冲浪',
+    boostTag: '强化',
+    noRideableMounts: '暂无大型可骑乘宝可梦（需进化/收服大体型）',
+    navGoingTo: '前往',
+    navDist: '距离',
+    navCancel: '取消',
+    hazardZonePrefix: '未开放禁区',
+    hazardHpLoss: '-5% HP/秒',
+    wildsPrefix: '随机秘境',
+    captureNewTitle: '我是谁？！· 新图鉴发现！',
+    captureRegisteredTitle: '图鉴新收录！',
+    captureCaughtTitle: '收服成功！',
+    captureNewBadge: 'NEW 图鉴收录',
+    captureSentBox: '★ 已送入球盒',
+    captureEscaped: '糟糕！野生宝可梦挣脱了精灵球！',
+    shinyTag: '★异色',
   },
   en: {
     startAdventure: 'ADVENTURE',
@@ -66,6 +165,105 @@ const DICT: Record<AppLang, Record<string, string>> = {
     settingsTitle: 'Settings',
     close: 'Close',
     back: 'Back',
+    demoWorldBtn: 'Demo',
+    debugModeOn: 'Debug Mode ON',
+    trainerProfileTitle: 'Trainer Card & Profile',
+    trainerNickname: 'Trainer Name',
+    trainerTitleLabel: 'Title',
+    trainerBioLabel: 'Bio',
+    saveTrainerProfile: 'Save Trainer Card',
+    defaultTrainerName: 'Trainer Red',
+    defaultTrainerTitle: 'Kanto Rising Ace',
+    defaultTrainerBio: 'Exploring the 3D pixel world with my Pokémon squad to complete the Pokédex!',
+    // Handheld Shell & LCD Home
+    shellCharmFull: 'FULL',
+    shellModeBtn: 'Shell',
+    shellShortBtn: 'Shell',
+    lcdOsTitle: 'POKé POCKET OS',
+    resumeBattle: 'Resume',
+    returnTo3d: 'Back 3D',
+    resumeAdventure: 'Resume',
+    exitRunToMenu: 'Exit Run',
+    staminaLabel: 'STA',
+    hungerLabel: 'Food',
+    bondLabel: 'Bond',
+    cleanLabel: 'Clean',
+    energyLabel: 'Energy',
+    alertSick: 'Needs Potion',
+    alertDirty: 'Needs Bath',
+    alertHungry: 'Hungry!',
+    // Handheld Main Menu & Subtabs
+    trainerMenuTitle: 'Trainer Menu',
+    pokeCenterNews: 'Poké Center News',
+    pokeCenterNewsSub: 'Read latest League & world dispatches',
+    openArrow: 'Open ›',
+    menuBoxTitle: 'Poké Box',
+    menuSquadTitle: 'Squad',
+    menuSquadSub: 'Edit battle party',
+    menuDexTitle: 'Pokédex',
+    menuDexSub: 'Caught',
+    menuLabTitle: "Oak's Lab",
+    menuLabSub: 'Upgrades · Heroes',
+    menuAchieveTitle: 'Badges',
+    menuDiaryTitle: 'Diary',
+    menuDiarySub: 'Growth log',
+    menuSavesTitle: 'Saves',
+    menuSavesSub: 'Slots · Import',
+    menuSettingsTitle: 'Settings',
+    menuSettingsSub: 'Audio · Video · Keys',
+    tacticsMovesTab: 'Moves',
+    tacticsSquadTab: 'Squad',
+    tacticsAiTab: 'AI',
+    bagBerriesTab: 'Berries',
+    bagItemsTab: 'Items',
+    bagFavTag: 'FAV',
+    bagFullTag: 'Full',
+    settingsTabAudio: 'Audio',
+    settingsTabHud: 'HUD',
+    settingsTabPerf: 'Video',
+    settingsTabShell: 'Shell',
+    settingsTabKeys: 'Keys',
+    settingsTabDebug: 'Debug',
+    settingsTabSaves: 'Saves',
+    // 3D Playing HUD
+    nowPlaying: 'PLAYING',
+    bgmMuted: 'MUTED',
+    clickToPlayBgm: 'Tap for BGM',
+    bgmModeLoop: 'Loop',
+    bgmModeSingle: '1x',
+    bgmModeShuffle: 'Shuf',
+    comboStreak: 'KO STREAK',
+    compassNorth: 'N',
+    minimapBtn: 'M MAP',
+    whistleBtn: 'Recall',
+    whistleAria: 'Recall Squad',
+    walkBtn: 'Walk',
+    landBtn: 'Land',
+    jumpAria: 'Jump',
+    landAria: 'Double-tap to Land',
+    doubleJumpTag: '2x',
+    mountDomSky: 'SKY',
+    mountDomWater: 'SEA',
+    mountDomAmphib: 'L+S',
+    mountDomLand: 'LAND',
+    mountFatigued: 'Tired',
+    surfFreeWater: 'Free Surf',
+    surfWater: 'Surfing',
+    boostTag: 'Boost',
+    noRideableMounts: 'No large rideable Pokémon yet',
+    navGoingTo: 'To',
+    navDist: 'Dist',
+    navCancel: 'Stop',
+    hazardZonePrefix: 'Restricted Zone',
+    hazardHpLoss: '-5% HP/s',
+    wildsPrefix: 'Wilds',
+    captureNewTitle: "Who's That Pokémon?!",
+    captureRegisteredTitle: 'New Pokédex Entry!',
+    captureCaughtTitle: 'Caught!',
+    captureNewBadge: 'NEW DEX',
+    captureSentBox: '★ Sent to Box',
+    captureEscaped: 'Oh no! The wild Pokémon broke free!',
+    shinyTag: '★SHINY',
   },
   ja: {
     startAdventure: 'ぼうけん',
@@ -96,9 +294,448 @@ const DICT: Record<AppLang, Record<string, string>> = {
     settingsTitle: '設定',
     close: '閉じる',
     back: '戻る',
+    demoWorldBtn: 'デモ',
+    debugModeOn: 'デバッグON',
+    trainerProfileTitle: 'トレーナーカード設定',
+    trainerNickname: 'トレーナー名',
+    trainerTitleLabel: '称号',
+    trainerBioLabel: 'ひとこと',
+    saveTrainerProfile: '保存する',
+    defaultTrainerName: 'トレーナー レッド',
+    defaultTrainerTitle: 'カントー新鋭トレーナー',
+    defaultTrainerBio: '大好きなドット絵ポケモンと世界を旅して、図鑑とバッジをコンプしよう！',
+    // Handheld Shell & LCD Home
+    shellCharmFull: '全画面',
+    shellModeBtn: '本体枠',
+    shellShortBtn: '本体',
+    lcdOsTitle: 'POKé POCKET 端末',
+    resumeBattle: '戦闘再開',
+    returnTo3d: '3Dへ',
+    resumeAdventure: '冒険再開',
+    exitRunToMenu: 'メニューへ',
+    staminaLabel: 'スタミナ',
+    hungerLabel: '満腹',
+    bondLabel: 'なかよし',
+    cleanLabel: '清潔',
+    energyLabel: '元気',
+    alertSick: 'きずぐすり',
+    alertDirty: 'おふろ',
+    alertHungry: 'おなかぺこ',
+    // Handheld Main Menu & Subtabs
+    trainerMenuTitle: 'トレーナーメニュー',
+    pokeCenterNews: 'ポケセン新聞',
+    pokeCenterNewsSub: '世界の最新ニュースを読む',
+    openArrow: '開く ›',
+    menuBoxTitle: 'ボックス',
+    menuSquadTitle: 'パーティ',
+    menuSquadSub: '出撃メンバー編成',
+    menuDexTitle: 'ポケモン図鑑',
+    menuDexSub: '登録',
+    menuLabTitle: 'オーキド研究所',
+    menuLabSub: '強化・主人公・バッジ',
+    menuAchieveTitle: '実績バッジ',
+    menuDiaryTitle: '冒険日記',
+    menuDiarySub: '成長の記録',
+    menuSavesTitle: 'セーブ管理',
+    menuSavesSub: 'スロット・入出力',
+    menuSettingsTitle: 'システム設定',
+    menuSettingsSub: '音声・映像・操作',
+    tacticsMovesTab: 'わざ',
+    tacticsSquadTab: '編成',
+    tacticsAiTab: '作戦',
+    bagBerriesTab: 'きのみ',
+    bagItemsTab: 'どうぐ',
+    bagFavTag: '好物',
+    bagFullTag: '満腹',
+    settingsTabAudio: '音声',
+    settingsTabHud: '画面',
+    settingsTabPerf: '映像',
+    settingsTabShell: '外装',
+    settingsTabKeys: '操作',
+    settingsTabDebug: 'デバッグ',
+    settingsTabSaves: 'セーブ',
+    // 3D Playing HUD
+    nowPlaying: '再生中',
+    bgmMuted: 'ミュート',
+    clickToPlayBgm: 'BGMをオン',
+    bgmModeLoop: '循環',
+    bgmModeSingle: '1曲',
+    bgmModeShuffle: 'ランダム',
+    comboStreak: '連続撃破',
+    compassNorth: '北',
+    minimapBtn: 'M マップ',
+    whistleBtn: '笛',
+    whistleAria: '呼び戻し',
+    walkBtn: '徒歩',
+    landBtn: '着陸',
+    jumpAria: 'ジャンプ',
+    landAria: '2回押しで着陸',
+    doubleJumpTag: '2段',
+    mountDomSky: '空',
+    mountDomWater: '水',
+    mountDomAmphib: '水陸',
+    mountDomLand: '陸',
+    mountFatigued: '疲労',
+    surfFreeWater: '水上移動',
+    surfWater: 'なみのり',
+    boostTag: '強化',
+    noRideableMounts: '騎乗できる大型ポケモンがいません',
+    navGoingTo: '目的地',
+    navDist: '距離',
+    navCancel: '中止',
+    hazardZonePrefix: '立入禁止区域',
+    hazardHpLoss: '-5% HP/秒',
+    wildsPrefix: '秘境',
+    captureNewTitle: 'だーれだ？！・新図鑑発見！',
+    captureRegisteredTitle: '図鑑に新規登録！',
+    captureCaughtTitle: 'ゲット成功！',
+    captureNewBadge: 'NEW 図鑑',
+    captureSentBox: '★ ボックスへ転送',
+    captureEscaped: 'しまった！野生のポケモンはボールから出てしまった！',
+    shinyTag: '★色違い',
   },
 };
 
 export function tr(lang: AppLang, key: string): string {
   return DICT[lang]?.[key] ?? DICT.zh[key] ?? key;
+}
+
+const WEATHER_LABELS: Record<AppLang, Record<string, string>> = {
+  zh: {
+    clear: '晴朗',
+    cloudy: '多云',
+    rain: '降雨',
+    storm: '雷暴',
+    hail: '冰雹',
+    snow: '降雪',
+    windy: '大风',
+  },
+  en: {
+    clear: 'Clear',
+    cloudy: 'Cloudy',
+    rain: 'Rain',
+    storm: 'Storm',
+    hail: 'Hail',
+    snow: 'Snow',
+    windy: 'Windy',
+  },
+  ja: {
+    clear: 'はれ',
+    cloudy: 'くもり',
+    rain: 'あめ',
+    storm: 'らいう',
+    hail: 'あられ',
+    snow: 'ゆき',
+    windy: 'きょうふう',
+  },
+};
+
+export function trWeatherLabel(lang: AppLang, kind: string, fallback?: string): string {
+  if (lang === 'zh' && fallback) return fallback;
+  return WEATHER_LABELS[lang]?.[kind] ?? fallback ?? WEATHER_LABELS.zh[kind] ?? kind;
+}
+
+const PHASE_LABELS: Record<AppLang, Record<string, string>> = {
+  zh: { day: '白天', dawn: '黎明', dusk: '黄昏', night: '夜晚' },
+  en: { day: 'Day', dawn: 'Dawn', dusk: 'Dusk', night: 'Night' },
+  ja: { day: 'ひる', dawn: 'あさ', dusk: 'ゆうがた', night: 'よる' },
+};
+
+export function trPhaseLabel(lang: AppLang, phase: string, fallback?: string): string {
+  if (lang === 'zh' && fallback) return fallback;
+  return PHASE_LABELS[lang]?.[phase] ?? fallback ?? PHASE_LABELS.zh[phase] ?? phase;
+}
+
+const DIFFICULTY_LABELS: Record<AppLang, Record<string, string>> = {
+  zh: { casual: '休闲', normal: '普通', hard: '困难', nightmare: '噩梦' },
+  en: { casual: 'Casual', normal: 'Normal', hard: 'Hard', nightmare: 'Master' },
+  ja: { casual: 'カジュアル', normal: 'ノーマル', hard: 'ハード', nightmare: 'マスター' },
+};
+
+export function trDifficultyLabel(lang: AppLang, diffId?: string, fallback?: string): string {
+  if (!diffId) return fallback ?? '';
+  if (lang === 'zh' && fallback) return fallback;
+  return DIFFICULTY_LABELS[lang]?.[diffId] ?? fallback ?? diffId;
+}
+
+const TYPE_MAP_EN: Record<string, string> = {
+  一般: 'Normal',
+  火: 'Fire',
+  水: 'Water',
+  草: 'Grass',
+  电: 'Elec',
+  冰: 'Ice',
+  格斗: 'Fight',
+  毒: 'Poison',
+  地面: 'Ground',
+  飞行: 'Flying',
+  超能: 'Psychic',
+  超能力: 'Psychic',
+  虫: 'Bug',
+  岩石: 'Rock',
+  幽灵: 'Ghost',
+  龙: 'Dragon',
+  恶: 'Dark',
+  钢: 'Steel',
+  妖精: 'Fairy',
+};
+
+const TYPE_MAP_JA: Record<string, string> = {
+  一般: 'ノーマル',
+  火: 'ほのお',
+  水: 'みず',
+  草: 'くさ',
+  电: 'でんき',
+  冰: 'こおり',
+  格斗: 'かくとう',
+  毒: 'どく',
+  地面: 'じめん',
+  飞行: 'ひこう',
+  超能: 'エスパー',
+  超能力: 'エスパー',
+  虫: 'むし',
+  岩石: 'いわ',
+  幽灵: 'ゴースト',
+  龙: 'ドラゴン',
+  恶: 'あく',
+  钢: 'はがね',
+  妖精: 'フェアリー',
+};
+
+export function trTypeLabel(lang: AppLang, zhTypeLabel: string): string {
+  if (lang === 'zh' || !zhTypeLabel) return zhTypeLabel;
+  const table = lang === 'ja' ? TYPE_MAP_JA : TYPE_MAP_EN;
+  return zhTypeLabel
+    .split('/')
+    .map((part) => {
+      const clean = part.trim().replace(/系$/, '');
+      return table[clean] ?? part.trim();
+    })
+    .join('/');
+}
+
+const HUD_BUFF_EN: Record<string, string> = {
+  '🌈 彩虹誓约场': '🌈 Rainbow Pledge',
+  '🔥 火海誓约场': '🔥 Sea of Fire',
+  '🌿 湿原誓约场': '🌿 Swamp Pledge',
+  '☀️ 大晴天': '☀️ Sunny Day',
+  '🌧️ 求雨': '🌧️ Rain Dance',
+  '❄️ 降雪': '❄️ Snowscape',
+  '🌪️ 沙暴': '🌪️ Sandstorm',
+  '⚡ 太晶爆气': '⚡ Tera Burst',
+};
+
+const HUD_BUFF_JA: Record<string, string> = {
+  '🌈 彩虹誓约场': '🌈 にじの誓い',
+  '🔥 火海誓约场': '🔥 ひのうみ',
+  '🌿 湿原誓约场': '🌿 しつげん',
+  '☀️ 大晴天': '☀️ にほんばれ',
+  '🌧️ 求雨': '🌧️ あまごい',
+  '❄️ 降雪': '❄️ ゆきげしき',
+  '🌪️ 沙暴': '🌪️ すなあらし',
+  '⚡ 太晶爆气': '⚡ テラバースト',
+};
+
+export function trHudBuffLabel(lang: AppLang, zhLabel: string): string {
+  if (lang === 'zh' || !zhLabel) return zhLabel;
+  const table = lang === 'ja' ? HUD_BUFF_JA : HUD_BUFF_EN;
+  return table[zhLabel] ?? zhLabel;
+}
+
+const HERO_NAMES: Record<AppLang, Record<string, string>> = {
+  zh: {
+    red: '赤红',
+    misty: '小霞',
+    brock: '小刚',
+    blue: '小茂',
+    leaf: '叶子',
+    cynthia: '竹兰',
+  },
+  en: {
+    red: 'Red',
+    misty: 'Misty',
+    brock: 'Brock',
+    blue: 'Blue',
+    leaf: 'Leaf',
+    cynthia: 'Cynthia',
+  },
+  ja: {
+    red: 'レッド',
+    misty: 'カスミ',
+    brock: 'タケシ',
+    blue: 'グリーン',
+    leaf: 'リーフ',
+    cynthia: 'シロナ',
+  },
+};
+
+export function trHeroName(lang: AppLang, heroId: string, fallback: string): string {
+  if (lang === 'zh') return fallback;
+  return HERO_NAMES[lang]?.[heroId] ?? fallback;
+}
+
+const REGION_NAMES: Record<AppLang, Record<string, string>> = {
+  zh: {
+    青翠森林: '青翠森林',
+    岩石沙漠: '岩石沙漠',
+    风暴海岸: '风暴海岸',
+    天空冰川: '天空冰川',
+    红莲火山: '红莲火山',
+  },
+  en: {
+    青翠森林: 'Verdant Forest',
+    岩石沙漠: 'Rocky Desert',
+    风暴海岸: 'Storm Coast',
+    天空冰川: 'Sky Glacier',
+    红莲火山: 'Cinnabar Volcano',
+  },
+  ja: {
+    青翠森林: 'みどりの森',
+    岩石沙漠: 'いわの砂漠',
+    风暴海岸: 'あらしの海岸',
+    天空冰川: 'てんくう氷河',
+    红莲火山: 'グレン火山',
+  },
+};
+
+const CITY_AND_BIOME_EN: Record<string, string> = {
+  上海市: 'Shanghai',
+  上海: 'Shanghai',
+  北京市: 'Beijing',
+  北京: 'Beijing',
+  杭州市: 'Hangzhou',
+  苏州市: 'Suzhou',
+  南京市: 'Nanjing',
+  深圳市: 'Shenzhen',
+  广州市: 'Guangzhou',
+  成都市: 'Chengdu',
+  重庆市: 'Chongqing',
+  香港: 'Hong Kong',
+  台北市: 'Taipei',
+  东京: 'Tokyo',
+  大阪: 'Osaka',
+  京都: 'Kyoto',
+  首尔: 'Seoul',
+  新加坡: 'Singapore',
+  纽约: 'New York',
+  伦敦: 'London',
+  巴黎: 'Paris',
+  悉尼: 'Sydney',
+  深海海域: 'Deep Ocean',
+  浅海大陆架: 'Shallow Sea',
+  奔流河道: 'River Valley',
+  内陆湖泊: 'Inland Lake',
+  白沙海岸: 'Sandy Coast',
+  极地冰原: 'Polar Ice',
+  高山雪峰: 'Alpine Snow',
+  寒带冻原: 'Tundra',
+  峻岭岩脉: 'Alpine Ridge',
+  北方针叶林: 'Taiga',
+  温带森林: 'Temperate Forest',
+  温带草原: 'Grassland',
+  热带雨林: 'Rainforest',
+  稀树草原: 'Savanna',
+  雨影沙漠: 'Desert',
+  戈壁荒漠: 'Cold Desert',
+  火山岛弧: 'Volcanic Caldera',
+};
+
+const CITY_AND_BIOME_JA: Record<string, string> = {
+  上海市: '上海',
+  北京市: '北京',
+  杭州市: '杭州',
+  苏州市: '蘇州',
+  南京市: '南京',
+  深圳市: '深圳',
+  广州市: '広州',
+  成都市: '成都',
+  重庆市: '重慶',
+  东京: '東京',
+  首尔: 'ソウル',
+  纽约: 'ニューヨーク',
+  伦敦: 'ロンドン',
+  巴黎: 'パリ',
+};
+
+export function trRegionName(lang: AppLang, zhName: string): string {
+  if (lang === 'zh') return zhName;
+  return REGION_NAMES[lang]?.[zhName] ?? zhName;
+}
+
+export function trLocationLabel(lang: AppLang, zhLabel: string): string {
+  if (lang === 'zh' || !zhLabel) return zhLabel;
+  const wildsPrefix = '随机秘境 · ';
+  if (zhLabel.startsWith(wildsPrefix)) {
+    const rest = zhLabel.slice(wildsPrefix.length).trim();
+    const mapped =
+      REGION_NAMES[lang]?.[rest] ??
+      (lang === 'en' ? CITY_AND_BIOME_EN[rest] : CITY_AND_BIOME_JA[rest]) ??
+      rest;
+    return `${tr(lang, 'wildsPrefix')} · ${mapped}`;
+  }
+  const map = lang === 'en' ? CITY_AND_BIOME_EN : CITY_AND_BIOME_JA;
+  if (map[zhLabel]) return map[zhLabel];
+  if (REGION_NAMES[lang]?.[zhLabel]) return REGION_NAMES[lang][zhLabel];
+  // Handle "上海 · 人民广场" style compound labels
+  if (zhLabel.includes(' · ')) {
+    const parts = zhLabel.split(' · ').map((p) => {
+      const trimmed = p.trim();
+      return map[trimmed] ?? REGION_NAMES[lang]?.[trimmed] ?? trimmed;
+    });
+    return parts.join(' · ');
+  }
+  return zhLabel;
+}
+
+const BGM_TRACK_EN: Record<string, string> = {
+  '晨曦序曲 · 掌上世界': 'Dawn Overture',
+  '晴空微风 · 城镇漫步': 'Town Breeze',
+  '星夜霓虹 · 都市晚风': 'Starlight City',
+  '翠绿原野 · 郊外远征': 'Verdant Wilds',
+  '乔伊治愈曲 · 宝可梦中心': 'Poké Center',
+  '轻快购物曲 · 友好百货': 'Poké Mart',
+  '午后波萨 · 树果料理屋': 'Berry Café',
+  '八音盒小夜曲 · 驿站酒店': 'Inn Lullaby',
+  '温馨日常 · 居民公寓': 'Cozy Home',
+  '热血激战 · 切磋与首领': 'Boss Battle',
+};
+
+const BGM_TRACK_JA: Record<string, string> = {
+  '晨曦序曲 · 掌上世界': 'あさひの序曲',
+  '晴空微风 · 城镇漫步': 'まちのそよ風',
+  '星夜霓虹 · 都市晚风': 'ほしぞらの街',
+  '翠绿原野 · 郊外远征': 'みどりの原野',
+  '乔伊治愈曲 · 宝可梦中心': 'ポケモンセンター',
+  '轻快购物曲 · 友好百货': 'フレンドリィショップ',
+  '午后波萨 · 树果料理屋': 'きのみカフェ',
+  '八音盒小夜曲 · 驿站酒店': 'ホテルの夜曲',
+  '温馨日常 · 居民公寓': 'おうちタイム',
+  '热血激战 · 切磋与首领': 'ボスバトル！',
+};
+
+export function trBgmTrackLabel(lang: AppLang, zhLabel: string): string {
+  if (lang === 'zh' || !zhLabel) return zhLabel;
+  return (lang === 'ja' ? BGM_TRACK_JA[zhLabel] : BGM_TRACK_EN[zhLabel]) ?? zhLabel;
+}
+
+const COMBAT_ROLE_SHORT: Record<AppLang, Record<string, string>> = {
+  zh: { 盾: '盾', 战: '战', 辅: '辅', 攻: '攻' },
+  en: { 盾: 'DEF', 战: 'BRU', 辅: 'SUP', 攻: 'DPS' },
+  ja: { 盾: '盾', 战: '戦', 辅: '補', 攻: '攻' },
+};
+
+export function trCombatRoleTag(lang: AppLang, zhShortTag: string): string {
+  return COMBAT_ROLE_SHORT[lang]?.[zhShortTag] ?? zhShortTag;
+}
+
+export function trTrainerNameDisplay(lang: AppLang, name: string): string {
+  if (lang === 'zh') return name;
+  if (name === '训练家赤红' || name === '赤红') return tr(lang, 'defaultTrainerName');
+  return name;
+}
+
+export function trTrainerTitleDisplay(lang: AppLang, title: string): string {
+  if (lang === 'zh') return title;
+  if (title === '关都新锐训练家') return tr(lang, 'defaultTrainerTitle');
+  return title;
 }
