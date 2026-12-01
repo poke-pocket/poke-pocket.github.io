@@ -60,11 +60,11 @@
   .surv-top-btn.is-lg.is-tactics,
   .surv-top-btn.is-lg.is-care-btn,
   .surv-top-btn.is-lg.is-gear-btn {
-    width: 40px;
-    height: 46px;
+    width: 22px;
+    height: 22px;
     padding: 0;
-    font-size: 9.5px;
-    gap: 2px;
+    font-size: 9px;
+    gap: 0;
   }
 
   .surv-moba-wheel {
