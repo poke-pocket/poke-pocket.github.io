@@ -2009,8 +2009,16 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                 </em>
               </button>
 
-              {/* Primary Corner Main Button (112x112): 3D Jump */}
-              <WorldJumpButton handlers={bindMultiTouchAction(() => { jumpQueuedRef.current = true; })} />
+              {/* Primary Corner Main Button (112x112): 3D Jump (Double-tap to enter / exit Flight!) */}
+              <WorldJumpButton
+                handlers={bindMultiTouchAction(() => {
+                  if (typeof (rawCtx as any).handleJumpTap === 'function') {
+                    (rawCtx as any).handleJumpTap();
+                  } else {
+                    jumpQueuedRef.current = true;
+                  }
+                })}
+              />
             </div>
           )}
 

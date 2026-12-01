@@ -836,6 +836,78 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     sound.play('confirm');
     showBanner('🛬 已平稳降落至地面！', 1600);
   };
+  const lastJumpTapMsRef = useRef(0);
+  const flightExitGraceUntilRef = useRef(0);
+  const handleJumpTap = () => {
+    const sim = simRef.current;
+    if (!sim || pausedRef.current || endedRef.current) return;
+    const nowMs = performance.now();
+    const isDoubleTap = nowMs - lastJumpTapMsRef.current <= 360;
+    if (!isDoubleTap) {
+      lastJumpTapMsRef.current = nowMs;
+      jumpQueuedRef.current = true;
+      return;
+    }
+    lastJumpTapMsRef.current = 0;
+    const cur = rideModeRef.current;
+    if (cur === 'fly' || cur === 'jet') {
+      // Double-tap while airborne: exit flight & descend smoothly under gravity (no sudden snap!)
+      rideModeRef.current = 'walk';
+      setRideMode('walk');
+      lastNavDistSyncMsRef.current = 0;
+      flightExitGraceUntilRef.current = nowMs + 950;
+      sim.vy = Math.min(sim.vy, -1.2);
+      jumpQueuedRef.current = false;
+      sound.play('cancel');
+      showBanner('🪂 已退出飞行，开始自然下落！（空中再次双击跳跃可重新展翼）', 2200);
+      return;
+    }
+    const freeFlightOn = isDevCheatActive('freeFlight');
+    const hasFlier =
+      freeFlightOn ||
+      Boolean(sim.followers.some((f) => !f.fainted && canPokemonFly(f.species, f.stage))) ||
+      Boolean(save.pets.some((p) => !p.isSleeping && canPokemonFly(p.species, getGrowthStage(p.level, p.species))));
+    if (!hasFlier) {
+      jumpQueuedRef.current = true;
+      sound.play('error');
+      showBanner('🦅 需收服飞行系或可飞行宝可梦才能双击起飞！（可在调试作弊开启【自由飞行】）', 2600);
+      return;
+    }
+    // Double-tap on ground/mid-jump: smoothly launch into Flight right from your jump arc!
+    const floorNow = getWalkableSurfaceHeight3D(sim.px, sim.pz, sim.py);
+    rideModeRef.current = 'fly';
+    setRideMode('fly');
+    lastNavDistSyncMsRef.current = 0;
+    jumpQueuedRef.current = false;
+    sim.py = Math.max(sim.py + 1.6, floorNow + 4.4);
+    sim.vy = 0;
+    sound.play('pokeball');
+    const flyMount = resolveBestMountForDomain3D({
+      domain: 'sky',
+      followers: sim.followers.map((f) => {
+        const srcPet = f.sourcePetId ? save.pets.find((p) => p.id === f.sourcePetId) : undefined;
+        return {
+          id: f.id,
+          species: f.species,
+          stage: f.stage,
+          name: f.name,
+          level: srcPet?.level ?? f.level,
+          nature: f.nature ?? srcPet?.nature,
+          spdIv: srcPet?.ivs?.spd,
+          isShiny: f.skin === 'shiny',
+          fainted: f.fainted,
+        };
+      }),
+      ownedPets: save.pets.filter((p) => !p.isSleeping),
+      allowFreeRental: freeFlightOn,
+    });
+    showBanner(
+      flyMount
+        ? `🦅 双击起飞！【${flyMount.name} · ${flyMount.speedSummary}】展翼升空！（再次双击跳跃退出飞行下降）`
+        : '🦅 双击起飞！已进入飞行模式（再次双击跳跃即可退出飞行并下落）',
+      2600,
+    );
+  };
   const surfWarnCdRef = useRef(0);
   const triggerBattleActionRef = useRef<
     ((
@@ -4399,8 +4471,15 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           }
           setIsSurfing((prev) => (prev === surfingNow ? prev : surfingNow));
 
-          // Cliff-jump auto-glide: dropping > 3.6m off a ridge while holding Space auto-deploys Sky Mount!
-          if (!isFlyingNow && hasFlierNow && sim.py - groundY > 3.6 && sim.vy < -2.4 && ks.has(' ')) {
+          // Cliff-jump auto-glide: dropping > 3.6m off a ridge while holding Space auto-deploys Sky Mount (respecting voluntary double-tap exit grace)!
+          if (
+            !isFlyingNow &&
+            hasFlierNow &&
+            now > flightExitGraceUntilRef.current &&
+            sim.py - groundY > 3.6 &&
+            sim.vy < -2.4 &&
+            ks.has(' ')
+          ) {
             curRide = 'fly';
             isFlyingNow = true;
             rideModeRef.current = 'fly';
@@ -5371,9 +5450,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, externalPaused, externalPaused ? hud : null, followersView, tactics, camPreset, regionMeta.name, diffMeta.label, save.pets]);
 
-  useArenaKeyboardHotkeys({ CAM_MODE_META, activeBusStopModal, askQuickNavOpen, ballPickerOpen, banishMode, banishedIdsRef, buySafeShopItem, camFollowModeRef, camOrbitRef, canvasRef, captureOffer, closeHubModal, closeMapSelect, closeProfileModal, closeResultAndRun, closeShopModal, closeSquadEditor, cycleCameraFollowMode, cycleInteractOptionRef, cycleRideMode, dismissInteractionRef, endedRef, externalPausedRef, handleCaptureBossConfirm, handleChooseUpgrade, handleLaunchRandomRogueRun, handleLaunchRun, hubModal, hud, inRunTownShopOpen, jumpQueuedRef, keysRef, levelChoices, mobilePartyOpen, nearbyKoIdRef, onFinish, onOpenPokemonManager, pausedRef, pet, phase, profileOpen, programmaticUnlockRef, rebuildChoicesRef, rerollsLeft, restorePointerLockRef, resultSummary, save, setActiveBusStopModal, setAskQuickNavOpen, setBallPickerOpen, setBanishMode, setClosingLevelUp, setInRunTownShopOpen, setLevelChoices, setMobilePartyOpen, setPhase, setRerollsLeft, setRunNonce, setShopOpen, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, simRef, squadEditorOpen, timeAlmanacOpenRef, toggleWorldMap, triggerBattleActionRef, triggerInteractRef, triggerSafeHeal, tryRestorePointerLock, worldMapOpenRef });
+  useArenaKeyboardHotkeys({ CAM_MODE_META, activeBusStopModal, askQuickNavOpen, ballPickerOpen, banishMode, banishedIdsRef, buySafeShopItem, camFollowModeRef, camOrbitRef, canvasRef, captureOffer, closeHubModal, closeMapSelect, closeProfileModal, closeResultAndRun, closeShopModal, closeSquadEditor, cycleCameraFollowMode, cycleInteractOptionRef, cycleRideMode, dismissInteractionRef, endedRef, externalPausedRef, handleCaptureBossConfirm, handleChooseUpgrade, handleJumpTap, handleLaunchRandomRogueRun, handleLaunchRun, hubModal, hud, inRunTownShopOpen, jumpQueuedRef, keysRef, levelChoices, mobilePartyOpen, nearbyKoIdRef, onFinish, onOpenPokemonManager, pausedRef, pet, phase, profileOpen, programmaticUnlockRef, rebuildChoicesRef, rerollsLeft, restorePointerLockRef, resultSummary, save, setActiveBusStopModal, setAskQuickNavOpen, setBallPickerOpen, setBanishMode, setClosingLevelUp, setInRunTownShopOpen, setLevelChoices, setMobilePartyOpen, setPhase, setRerollsLeft, setRunNonce, setShopOpen, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, simRef, squadEditorOpen, timeAlmanacOpenRef, toggleWorldMap, triggerBattleActionRef, triggerInteractRef, triggerSafeHeal, tryRestorePointerLock, worldMapOpenRef });
   const bgmTrackLabel = bgmState.songTitle || '晴空微风 · 城镇漫步';
-  const arenaUiCtx = { activeBgmTrack, activeBusStopModal, activeHeroDef, activeMountLabel, activeRoom, activeSquadIdx, activeSquadPreset, activeWorldRun, adventureStyle, askQuickNavOpen, autoNavActiveLabel, autoNavDistM, autoNavEtaSec, autoNavTargetsRef, ballPickerOpen, banishMode, banishedIdsRef, bannerMsg, bgmState, bgmTrackLabel, bindMultiTouchAction, buySafeShopItem, captureCutscene, captureOffer, claimableBountyCount, closeHubModal, closeMapSelect, closeProfileModal, closeResultAndRun, closeShopModal, closeSquadEditor, closingCapture, closingHubModal, closingLevelUp, closingMapSelect, closingProfile, closingResult, closingShop, closingSquadEditor, cycleLanguage, cycleRideMode, diffMeta, difficultyId, dockRowRef, dragFollowerIdxRef, dragOverFollowerIdx, edgeIndicators, effectiveSquadPets, endedRef, executeInteractActionRef, externalPaused, floatingTags, followersView, gameMode, handleBgmCycleMode, handleBgmNext, handleBgmPlayPause, handleBgmPrev, handleBuyLabUpgrade, handleCaptureBossConfirm, handleChooseUpgrade, handleClaimBonusChest, handleClaimBounty, handleFastTravelCity, handleLaunchRandomRogueRun, handleLaunchRun, handleLaunchWorldRun, handleRerollBounty, handleUnlockOrSelectHero, handleUpgradeHeroSkill, hpPct, hubModal, hud, inRunTownShopOpen, interactOptionIdx, isFullscreen, isSurfing, itemPickerOpen, jumpQueuedRef, labInitialTab, landRideMode, lang, levelChoices, liveOverlandCity, liveWeather, mapSnapshot, maxFollowers, meta, minStr, mobilePartyOpen, nearbyInteract, nearbyKoTarget, newsTickerIdx, onBuyAccessory, onBuyFood, onBuyPokeball, onFinish, onOpenPokemonManager, onPullGacha, onPullGachaTen, onToggleBgm, onToggleFullscreen, onUpdateMeta, onUpdatePetConfig, onUpdatePrefs, onUpdateProfile, openHeroOrBadgeOverlay, pausedRef, pet, petMeta, petStage, phase, playerAltitudeM, prefs, profileDraft, profileOpen, projectedBubbles, pwaInstallPrompt, rebuildChoicesRef, regionMeta, removeBattleFollower, reorderBattleFollowers, rerollsLeft, resetVirtualPad, resultModal, resultSummary, rideMode, save, selectSquadPreset, selectedBallId, selectedBiome, selectedQuickItemId, setActiveBusStopModal, setAskQuickNavOpen, setBallPickerOpen, setBanishMode, setClosingLevelUp, setDifficultyId, setDragOverFollowerIdx, setGameMode, setHubModal, setInRunTownShopOpen, setInteractOptionIdx, setItemPickerOpen, setLabInitialTab, setLevelChoices, setMobilePartyOpen, setPhase, setProfileDraft, setPwaInstallPrompt, setRerollsLeft, setRunNonce, setSelectedBallId, setSelectedQuickItemId, setSquadEditorOpen, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, simRef, solarInfo, squadEditorOpen, squadPresets, startAutoNavRef, startStreetDuelRef, startVirtualPad, stopAutoNavRef, teleportIntraCityBusRef, timeAlmanacOpen, togglePetInActiveSquad, toggleWorldMap, totalSpendableCoins, trainerProfile, triggerBattleActionRef, triggerInteractRef, tryRestorePointerLock, updateVirtualPad, vPad, vPadPointerRef, visibleDockCount, worldBubblesRef, worldMapOpen, xpPct };
+  const arenaUiCtx = { activeBgmTrack, activeBusStopModal, activeHeroDef, activeMountLabel, activeRoom, activeSquadIdx, activeSquadPreset, activeWorldRun, adventureStyle, askQuickNavOpen, autoNavActiveLabel, autoNavDistM, autoNavEtaSec, autoNavTargetsRef, ballPickerOpen, banishMode, banishedIdsRef, bannerMsg, bgmState, bgmTrackLabel, bindMultiTouchAction, buySafeShopItem, captureCutscene, captureOffer, claimableBountyCount, closeHubModal, closeMapSelect, closeProfileModal, closeResultAndRun, closeShopModal, closeSquadEditor, closingCapture, closingHubModal, closingLevelUp, closingMapSelect, closingProfile, closingResult, closingShop, closingSquadEditor, cycleLanguage, cycleRideMode, diffMeta, difficultyId, dockRowRef, dragFollowerIdxRef, dragOverFollowerIdx, edgeIndicators, effectiveSquadPets, endedRef, executeInteractActionRef, externalPaused, floatingTags, followersView, gameMode, handleBgmCycleMode, handleBgmNext, handleBgmPlayPause, handleBgmPrev, handleBuyLabUpgrade, handleCaptureBossConfirm, handleChooseUpgrade, handleClaimBonusChest, handleClaimBounty, handleFastTravelCity, handleJumpTap, handleLaunchRandomRogueRun, handleLaunchRun, handleLaunchWorldRun, handleRerollBounty, handleUnlockOrSelectHero, handleUpgradeHeroSkill, hpPct, hubModal, hud, inRunTownShopOpen, interactOptionIdx, isFullscreen, isSurfing, itemPickerOpen, jumpQueuedRef, labInitialTab, landRideMode, lang, levelChoices, liveOverlandCity, liveWeather, mapSnapshot, maxFollowers, meta, minStr, mobilePartyOpen, nearbyInteract, nearbyKoTarget, newsTickerIdx, onBuyAccessory, onBuyFood, onBuyPokeball, onFinish, onOpenPokemonManager, onPullGacha, onPullGachaTen, onToggleBgm, onToggleFullscreen, onUpdateMeta, onUpdatePetConfig, onUpdatePrefs, onUpdateProfile, openHeroOrBadgeOverlay, pausedRef, pet, petMeta, petStage, phase, playerAltitudeM, prefs, profileDraft, profileOpen, projectedBubbles, pwaInstallPrompt, rebuildChoicesRef, regionMeta, removeBattleFollower, reorderBattleFollowers, rerollsLeft, resetVirtualPad, resultModal, resultSummary, rideMode, save, selectSquadPreset, selectedBallId, selectedBiome, selectedQuickItemId, setActiveBusStopModal, setAskQuickNavOpen, setBallPickerOpen, setBanishMode, setClosingLevelUp, setDifficultyId, setDragOverFollowerIdx, setGameMode, setHubModal, setInRunTownShopOpen, setInteractOptionIdx, setItemPickerOpen, setLabInitialTab, setLevelChoices, setMobilePartyOpen, setPhase, setProfileDraft, setPwaInstallPrompt, setRerollsLeft, setRunNonce, setSelectedBallId, setSelectedQuickItemId, setSquadEditorOpen, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, simRef, solarInfo, squadEditorOpen, squadPresets, startAutoNavRef, startStreetDuelRef, startVirtualPad, stopAutoNavRef, teleportIntraCityBusRef, timeAlmanacOpen, togglePetInActiveSquad, toggleWorldMap, totalSpendableCoins, trainerProfile, triggerBattleActionRef, triggerInteractRef, tryRestorePointerLock, updateVirtualPad, vPad, vPadPointerRef, visibleDockCount, worldBubblesRef, worldMapOpen, xpPct };
 
   const hide3dViewport =
     worldMapOpen || inRunTownShopOpen || (externalPaused && !save.showShell);

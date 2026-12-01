@@ -335,7 +335,13 @@ export function useArenaKeyboardHotkeys(rawCtx: Record<string, any>) {
       if (e.key === ' ') {
         e.preventDefault();
         keysRef.current.add(' ');
-        if (!pausedRef.current) jumpQueuedRef.current = true;
+        if (!pausedRef.current && !e.repeat) {
+          if (typeof (rawCtx as any).handleJumpTap === 'function') {
+            (rawCtx as any).handleJumpTap();
+          } else {
+            jumpQueuedRef.current = true;
+          }
+        }
         return;
       }
       if (!pausedRef.current) {
