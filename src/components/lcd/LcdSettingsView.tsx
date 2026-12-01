@@ -807,6 +807,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                       <div className="inline-icon-row">
                         {(
                           [
+                            ['easy', '简单', 'heart'],
                             ['normal', '普通', 'sprout'],
                             ['hard', '困难', 'sword'],
                             ['nightmare', '噩梦', 'fire'],

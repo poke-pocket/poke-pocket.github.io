@@ -54,7 +54,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             const totalTrainerMit = Math.min(0.78, metaBonusesRef.current.dmgReduction + screenMit + calmMit);
             const takenDmg = Math.max(1, Math.round(rawDmg * (1 - totalTrainerMit)));
             sim.hp = Math.max(0, sim.hp - takenDmg);
-            sim.invuln = 0.62;
+            sim.invuln = difficultyId === 'easy' ? 0.85 : 0.62;
             if (shakeAmp > 0 && prefsRef.current.screenShake) {
               shakeRef.current = Math.max(shakeRef.current, shakeAmp);
             }
@@ -119,37 +119,57 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             return false;
           };
 
+          // Gentle difficulty-scaled passive recovery so Easy/Normal runs feel welcoming and fair!
+          if (!endedRef.current && diffMeta.playerRegenPerSec > 0) {
+            if (sim.hp > 0 && sim.hp < sim.maxHp) {
+              sim.hp = Math.min(sim.maxHp, sim.hp + diffMeta.playerRegenPerSec * dt);
+            }
+            for (const fl of sim.followers) {
+              if (!fl.fainted && fl.hp > 0 && fl.hp < fl.maxHp) {
+                fl.hp = Math.min(fl.maxHp, fl.hp + diffMeta.playerRegenPerSec * 1.15 * dt);
+              }
+            }
+          }
+
           // 2. Mode-Specific Spawning:
           //    - 'vampire_rogue' (随机冒险模式): Classic Vampire-Survivors monster waves, ring surges, XP gem rain & fast Bosses!
           //    - 'care_world' (默认开始冒险 · 养成实景模式): Peaceful cities + calm, sparse natural wild encounters outside town!
           const isRogueMode = adventureStyleRef.current === 'vampire_rogue';
           const regionIdx = Math.max(0, MAP_REGIONS.findIndex((r) => r.id === selectedBiome));
           const regionMult = 1 + regionIdx * 0.22;
-          // Dynamic squad-aware + smooth quadratic-time scaling: challenging and tactical without frustrating instant deaths!
+          // Dynamic squad-aware + smooth quadratic-time scaling: punchy early waves without early bullet-sponge spikes!
           const squadPowerFactor = Math.max(
             1.0,
             0.62 +
-              (sim.baseAtk / 26) * 0.38 +
-              Math.max(0, sim.followers.length - 1) * 0.20 +
-              Math.max(0, sim.runLevel - 1) * 0.12,
+              (sim.baseAtk / 26) * 0.34 +
+              Math.max(0, sim.followers.length - 1) * 0.16 +
+              Math.max(0, sim.runLevel - 1) * 0.10,
           );
           const timeCurve = isRogueMode
-            ? 1 + sim.elapsed / 32 + Math.pow(sim.elapsed / 105, 2)
-            : 1 + sim.elapsed / 48 + Math.pow(sim.elapsed / 160, 2);
+            ? 1 + sim.elapsed / 52 + Math.pow(sim.elapsed / 145, 2)
+            : 1 + sim.elapsed / 60 + Math.pow(sim.elapsed / 180, 2);
           sim.timers.spawn -= dt;
           const spawnRate = isRogueMode
             ? Math.max(
-                0.46,
-                (0.96 - sim.elapsed * 0.0038) /
-                  (difficultyId === 'nightmare' ? 1.32 : difficultyId === 'hard' ? 1.16 : 1),
+                0.52,
+                (1.08 - Math.min(0.45, sim.elapsed * 0.0028)) / Math.max(0.5, diffMeta.spawnRateMult),
               )
-            : 4.0;
-          const maxWildCap = isRogueMode ? 44 : 8;
+            : 4.0 / Math.max(0.65, diffMeta.spawnRateMult);
+          const maxWildCap = isRogueMode ? diffMeta.maxWildCap : 8;
           const activeWildCount = sim.enemies.filter((e) => !e.knockedOut && !e.isBoss).length;
           if (sim.timers.spawn <= 0 && activeWildCount < maxWildCap) {
             sim.timers.spawn = spawnRate;
-            const isRogueSurge = isRogueMode && sim.elapsed > 18 && Math.floor(sim.elapsed) % 24 === 0;
-            const batch = isRogueSurge ? 6 : isRogueMode ? (sim.elapsed > 40 ? 3 : 2) : 2;
+            const isRogueSurge = isRogueMode && sim.elapsed > 28 && Math.floor(sim.elapsed) % 30 === 0;
+            const surgeCount = difficultyId === 'easy' ? 3 : difficultyId === 'normal' ? 4 : 6;
+            const normalBatch =
+              difficultyId === 'easy'
+                ? sim.elapsed > 90
+                  ? 2
+                  : 1
+                : sim.elapsed > 50
+                  ? 3
+                  : 2;
+            const batch = isRogueSurge ? surgeCount : isRogueMode ? normalBatch : 2;
             const anchorAng = Math.random() * Math.PI * 2;
             const anchorDist = isRogueMode ? 15 + Math.random() * 6 : 19 + Math.random() * 8;
             const anchorX = sim.px + Math.cos(anchorAng) * anchorDist;
@@ -226,8 +246,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 ex,
                 ez,
                 planItem.species,
-                Math.round((isRogueMode ? 132 : 155) * hpScale),
-                isRogueMode ? 3.65 + Math.min(1.85, sim.elapsed * 0.014) : 3.05,
+                Math.round((isRogueMode ? 108 : 138) * hpScale),
+                (isRogueMode ? 3.55 + Math.min(1.65, sim.elapsed * 0.012) : 3.0) * diffMeta.enemySpeedMult,
                 Math.round(dmgBase * regionMult * diffMeta.enemyDmgMult),
                 {
                   isAquatic: anchorInWater && itemInWater,
@@ -254,8 +274,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 ? 62
                 : difficultyId === 'hard'
                   ? 75
-                  : 88
-              : 140;
+                  : difficultyId === 'easy'
+                    ? 118
+                    : 95
+              : 145;
             const tr = ENEMY_TRAINER_ROSTER[sim.trainerWaveIdx % ENEMY_TRAINER_ROSTER.length];
             sim.trainerWaveIdx += 1;
             let tx = 0;
@@ -329,7 +351,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               sim.wildStaySec += dt;
             }
             const nextWaitSec =
-              GUARDIAN_WAIT_SCHEDULE_SEC[Math.min(sim.guardianWaveCount, GUARDIAN_WAIT_SCHEDULE_SEC.length - 1)];
+              GUARDIAN_WAIT_SCHEDULE_SEC[Math.min(sim.guardianWaveCount, GUARDIAN_WAIT_SCHEDULE_SEC.length - 1)] *
+              diffMeta.guardianDelayMult;
             if (sim.wildStaySec >= nextWaitSec) {
               sim.wildStaySec = 0;
               sim.guardianWaveCount += 1;
@@ -359,7 +382,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 bz,
                 bossSp,
                 guardianHp,
-                Math.min(5.6, 4.35 + tier * 0.2),
+                Math.min(5.6, (4.25 + tier * 0.2) * diffMeta.enemySpeedMult),
                 guardianDmg,
                 { isBoss: true },
               );
@@ -2776,7 +2799,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 const p2 = Boolean(en.bossPhase2);
                 en.attackCount = (en.attackCount ?? 0) + 1;
                 const pattern = pickBossPattern3D(bossProfile, en.attackCount, dist, p2);
-                en.shootCd = (p2 ? 1.32 : 1.72) * bossProfile.cadenceMult;
+                en.shootCd = (p2 ? 1.38 : 1.8) * bossProfile.cadenceMult * diffMeta.enemyAttackCdMult;
 
                 if (pattern === 'signature_fan') {
                   // Boss Signature Elemental Fan Salvo (uses the Boss's own species pixel projectiles — ZERO generic red orbs!)
@@ -2809,7 +2832,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 } else if (pattern === 'signature_lunge') {
                   // Boss Telegraphed Heavy Charge / Dive / Ram!
                   startEnemyLunge(en, bossProfile, combatTarget.x, combatTarget.z, p2 ? 1.22 : 1.08);
-                  en.shootCd = p2 ? 1.65 : 2.1;
+                  en.shootCd = (p2 ? 1.65 : 2.1) * diffMeta.enemyAttackCdMult;
                 } else if (pattern === 'telegraph_cluster' && bossProfile.telegraphKind) {
                   // Boss Staggered Elemental Strike Cluster (2 P1 / 3 P2 ground warning reticles!)
                   spawnAuraColumn3D?.(en.x, en.y, en.z, bossHex, 1.4, 4.2, 0.48);
@@ -2884,7 +2907,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                         : en.quality === 'uncommon'
                           ? 3.55
                           : 4.1 + Math.random() * 1.1;
-                en.shootCd = baseCd * prof.cadenceMult;
+                en.shootCd = baseCd * prof.cadenceMult * diffMeta.enemyAttackCdMult;
                 castPokemonSignatureAttack(en, combatTarget.x, combatTarget.y, combatTarget.z, dist);
               }
             }

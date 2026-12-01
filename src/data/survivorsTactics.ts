@@ -2486,7 +2486,7 @@ export function isInsideLake3D(wx: number, wz: number): boolean {
 }
 
 export type SurvivorsGameMode = 'story' | 'endless';
-export type DifficultyId = 'normal' | 'hard' | 'nightmare';
+export type DifficultyId = 'easy' | 'normal' | 'hard' | 'nightmare';
 
 export interface DifficultyMeta {
   id: DifficultyId;
@@ -2494,36 +2494,81 @@ export interface DifficultyMeta {
   rewardMult: number;
   enemyHpMult: number;
   enemyDmgMult: number;
+  /** Multiplier on wild monster spawn frequency (< 1 = slower/calmer spawns) */
+  spawnRateMult: number;
+  /** Max concurrent non-boss wild monsters in Rogue mode */
+  maxWildCap: number;
+  /** Multiplier on enemy & boss attack/projectile cooldown (> 1 = calmer barrage) */
+  enemyAttackCdMult: number;
+  /** Multiplier on enemy movement & lunge speed */
+  enemySpeedMult: number;
+  /** Multiplier on Guardian boss wait schedule (> 1 = arrives later) */
+  guardianDelayMult: number;
+  /** Gentle passive HP/s recovery for trainer & living followers */
+  playerRegenPerSec: number;
   desc: string;
   badgeText: string;
 }
 
 export const DIFFICULTIES: DifficultyMeta[] = [
   {
+    id: 'easy',
+    label: '简单',
+    rewardMult: 0.9,
+    enemyHpMult: 0.52,
+    enemyDmgMult: 0.55,
+    spawnRateMult: 0.68,
+    maxWildCap: 24,
+    enemyAttackCdMult: 1.45,
+    enemySpeedMult: 0.84,
+    guardianDelayMult: 1.45,
+    playerRegenPerSec: 2.2,
+    desc: '轻松休闲体验 · 敌群血量 -48% / 攻击 -45% / 弹幕稀疏，自带缓慢回血',
+    badgeText: '金币经验 ×0.9',
+  },
+  {
     id: 'normal',
     label: '普通',
     rewardMult: 1.0,
-    enemyHpMult: 1.0,
-    enemyDmgMult: 1.0,
-    desc: '标准战术挑战 · 需走位躲弹幕与合理构筑，90秒起迎战守护者',
+    enemyHpMult: 0.82,
+    enemyDmgMult: 0.82,
+    spawnRateMult: 0.9,
+    maxWildCap: 34,
+    enemyAttackCdMult: 1.15,
+    enemySpeedMult: 0.94,
+    guardianDelayMult: 1.15,
+    playerRegenPerSec: 0.8,
+    desc: '标准战术体验 · 节奏平滑，兼顾割草爽感与走位构筑',
     badgeText: '金币经验 ×1',
   },
   {
     id: 'hard',
     label: '困难',
     rewardMult: 1.75,
-    enemyHpMult: 1.65,
-    enemyDmgMult: 1.5,
-    desc: '敌群血量 +65% / 攻击 +50% · 精英远程弹幕更密集',
+    enemyHpMult: 1.45,
+    enemyDmgMult: 1.38,
+    spawnRateMult: 1.15,
+    maxWildCap: 44,
+    enemyAttackCdMult: 0.92,
+    enemySpeedMult: 1.06,
+    guardianDelayMult: 0.95,
+    playerRegenPerSec: 0,
+    desc: '敌群血量 +45% / 攻击 +38% · 精英远程弹幕更密集',
     badgeText: '金币经验 ×1.75',
   },
   {
     id: 'nightmare',
     label: '噩梦',
     rewardMult: 2.5,
-    enemyHpMult: 2.65,
-    enemyDmgMult: 2.15,
-    desc: '敌群血量 +165% / 攻击 +115% · 炼狱高压极限试炼',
+    enemyHpMult: 2.35,
+    enemyDmgMult: 1.95,
+    spawnRateMult: 1.32,
+    maxWildCap: 50,
+    enemyAttackCdMult: 0.82,
+    enemySpeedMult: 1.14,
+    guardianDelayMult: 0.88,
+    playerRegenPerSec: 0,
+    desc: '敌群血量 +135% / 攻击 +95% · 炼狱高压极限试炼',
     badgeText: '金币经验 ×2.5',
   },
 ];

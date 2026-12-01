@@ -126,6 +126,7 @@
   color: rgba(255, 255, 255, 0.92);
 }
 
+.pkb-diff-btn.is-on.diff-easy { background: #15aabf; }
 .pkb-diff-btn.is-on.diff-normal { background: #37b24d; }
 .pkb-diff-btn.is-on.diff-hard { background: #e8590c; }
 .pkb-diff-btn.is-on.diff-nightmare { background: #c92a2a; }

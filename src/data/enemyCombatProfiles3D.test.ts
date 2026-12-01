@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SPECIES_CATALOG } from './catalog';
-import { ENEMY_TRAINER_ROSTER } from './survivorsTactics';
+import { DIFFICULTIES, ENEMY_TRAINER_ROSTER } from './survivorsTactics';
 import {
   COMBAT_PROFILE_SPECIES_SETS,
   pickBossPattern3D,
@@ -87,5 +87,21 @@ describe('enemyCombatProfiles3D & trainer squads', () => {
         expect(SPECIES_CATALOG[id as SpeciesId], `Dead species ID "${id}" in ${setName}`).toBeDefined();
       }
     }
+  });
+
+  it('orders DIFFICULTIES monotonically from relaxed Easy to intense Nightmare', () => {
+    expect(DIFFICULTIES.map((d) => d.id)).toEqual(['easy', 'normal', 'hard', 'nightmare']);
+    for (let i = 0; i < DIFFICULTIES.length - 1; i++) {
+      const a = DIFFICULTIES[i];
+      const b = DIFFICULTIES[i + 1];
+      expect(a.enemyHpMult).toBeLessThan(b.enemyHpMult);
+      expect(a.enemyDmgMult).toBeLessThan(b.enemyDmgMult);
+      expect(a.spawnRateMult).toBeLessThan(b.spawnRateMult);
+      expect(a.maxWildCap).toBeLessThan(b.maxWildCap);
+      expect(a.enemySpeedMult).toBeLessThan(b.enemySpeedMult);
+      expect(a.enemyAttackCdMult).toBeGreaterThan(b.enemyAttackCdMult);
+      expect(a.guardianDelayMult).toBeGreaterThan(b.guardianDelayMult);
+    }
+    expect(DIFFICULTIES[0].playerRegenPerSec).toBeGreaterThan(DIFFICULTIES[1].playerRegenPerSec);
   });
 });

@@ -502,7 +502,7 @@ export interface GamePrefs {
   reduceFlashes: boolean;
   showFps: boolean;
   // Minecraft-style World Settings (Difficulty, Mode, Weather Override, Temperature, Peaceful Towns)
-  worldDifficulty?: 'normal' | 'hard' | 'nightmare';
+  worldDifficulty?: 'easy' | 'normal' | 'hard' | 'nightmare';
   worldGameMode?: 'story' | 'endless';
   worldWeatherMode?: 'auto' | 'clear' | 'cloudy' | 'rain' | 'storm' | 'hail' | 'snow' | 'windy';
   worldWeatherIntensity?: 'light' | 'moderate' | 'heavy';

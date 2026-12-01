@@ -158,6 +158,10 @@
   border: 1px solid #12101a;
 }
 
+.top-diff-tag.is-easy {
+  background: #66d9e8;
+}
+
 .top-diff-tag.is-hard {
   background: #ffa94d;
 }
