@@ -29,11 +29,12 @@ echo "==> [1/4] Rendering pixel-art overlays & outro from $CONFIG_PATH..."
 swift "$SCRIPT_DIR/render_overlays.swift" "$CONFIG_PATH" "$WORK_DIR/overlays"
 
 echo "==> [2/4] Preparing chiptune BGM..."
+TOTAL_SEC="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); t=float(d.get("transition",0.18)); durs=[float(s["duration"]) for s in d["scenes"]]+[float(d["outro"]["duration"])]; print(f"{sum(durs)-t*(len(durs)-1):.2f}")' "$CONFIG_PATH")"
 BGM_PATH="$(python3 -c 'import json,os,sys; d=json.load(open(sys.argv[1])); print(os.path.expandvars(d.get("bgmPath") or ""))' "$CONFIG_PATH")"
 if [ -z "$BGM_PATH" ] || [ ! -f "$BGM_PATH" ]; then
-  BGM_PATH="$WORK_DIR/chiptune_bgm.wav"
+  BGM_PATH="$WORK_DIR/chiptune_bgm_${TOTAL_SEC}s.wav"
   if [ ! -f "$BGM_PATH" ]; then
-    python3 "$SCRIPT_DIR/synth_bgm.py" "$BGM_PATH"
+    python3 "$SCRIPT_DIR/synth_bgm.py" "$BGM_PATH" "$TOTAL_SEC"
   fi
 fi
 
@@ -157,6 +158,6 @@ PY
 
 echo "==> [4/4] Generating verification contact sheet..."
 PREVIEW_JPG="${OUT_MP4%.mp4}_preview.jpg"
-ffmpeg -y -v error -i "$OUT_MP4" -vf "fps=1,scale=216:384,tile=6x4" -frames:v 1 "$PREVIEW_JPG"
+ffmpeg -y -v error -i "$OUT_MP4" -vf "fps=1,scale=180:320,tile=7x4" -frames:v 1 "$PREVIEW_JPG"
 ls -lh "$OUT_MP4" "$PREVIEW_JPG"
 echo "Done! Video: $OUT_MP4"

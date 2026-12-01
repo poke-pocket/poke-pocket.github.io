@@ -32,14 +32,14 @@ export function createCameraRigSmoothState(): CameraRigSmoothState {
 /**
  * Portrait aspect compensation: Three.js PerspectiveCamera fixes vertical FOV,
  * so narrow mobile portrait viewports (`aspect < 1.15`) lose horizontal framing.
- * Pulling default camera distance back smoothly (~1.5x at 9:16) keeps the trainer,
- * full 6-Pokémon squad, and surrounding world framed cleanly while keeping desktop 1.0x.
+ * Pulling default camera distance back smoothly (~1.78x at 9:16) keeps the trainer,
+ * full 6-Pokémon squad, wild waves, and riding/flying vista framed cleanly while keeping desktop 1.0x.
  */
 export function computePortraitCameraDistMult3D(aspect: number): number {
   if (!Number.isFinite(aspect) || aspect >= 1.15) return 1.0;
   const clamped = Math.max(0.42, aspect);
   const t = (1.15 - clamped) / (1.15 - 0.52);
-  return Math.min(1.62, 1.0 + Math.max(0, t) * 0.54);
+  return Math.min(1.92, 1.0 + Math.max(0, t) * 0.84);
 }
 
 /**

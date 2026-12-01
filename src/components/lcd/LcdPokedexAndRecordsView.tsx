@@ -8,25 +8,31 @@ import { POKEMON_TYPE_PIXEL_GRIDS, getPokemonTypePixelPalette } from '../../data
 import type { SpeciesId } from '../../types/pet';
 import { getAccessoryAvailability, getBallAvailability, getPetIVs } from '../../utils/petEngine';
 import { sound } from '../../utils/sound';
+import { type AppLang } from '../../data/i18n';
+import { trSpeciesName } from '../../data/i18nGame';
 import { PixelGrid, PixelIcon, PixelItemImg, PixelPetPortrait, PixelPetSprite } from '../PixelSprite';
 import { SkillDetailModal } from './SkillDetailModal';
 
-const DEX_GEN_TABS: { gen: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9; label: string }[] = [
-  { gen: 0, label: '全部' },
-  { gen: 1, label: '关都' },
-  { gen: 2, label: '城都' },
-  { gen: 3, label: '丰缘' },
-  { gen: 4, label: '神奥' },
-  { gen: 5, label: '合众' },
-  { gen: 6, label: '卡洛斯' },
-  { gen: 7, label: '阿罗拉' },
-  { gen: 8, label: '伽勒尔' },
-  { gen: 9, label: '帕底亚' },
+const DEX_GEN_TABS: { gen: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9; zh: string; en: string; ja: string }[] = [
+  { gen: 0, zh: '全部', en: 'All', ja: 'すべて' },
+  { gen: 1, zh: '关都', en: 'Kanto', ja: 'カントー' },
+  { gen: 2, zh: '城都', en: 'Johto', ja: 'ジョウト' },
+  { gen: 3, zh: '丰缘', en: 'Hoenn', ja: 'ホウエン' },
+  { gen: 4, zh: '神奥', en: 'Sinnoh', ja: 'シンオウ' },
+  { gen: 5, zh: '合众', en: 'Unova', ja: 'イッシュ' },
+  { gen: 6, zh: '卡洛斯', en: 'Kalos', ja: 'カロス' },
+  { gen: 7, zh: '阿罗拉', en: 'Alola', ja: 'アローラ' },
+  { gen: 8, zh: '伽勒尔', en: 'Galar', ja: 'ガラル' },
+  { gen: 9, zh: '帕底亚', en: 'Paldea', ja: 'パルデア' },
 ];
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
   const { achCategory, confirmReset, dexCardOpen, dexCardStage, dexDetailTab, dexDiscovered, dexSpeciesMeta, dexTab, menuCursor, mode, onExitMode, onGoBack, onNavigateMode, onResetSave, onStartGame, onToggleDexCard, pet, save, selectedDexSpecies, setAchCategory, setConfirmReleaseId, setConfirmReset, setDetailReturnMode, setDexDetailTab, setDexTab, setPartyDetailTab, setPetActionMenuOpen, setSelectedDexSpecies, setSelectedPartyPetId } = ctx;
+  const lang: AppLang = save.prefs?.language ?? 'zh';
+  const isEn = lang === 'en';
+  const isJa = lang === 'ja';
+  const l = (zh: string, en: string, ja: string) => (isEn ? en : isJa ? ja : zh);
   const [dexGenFilter, setDexGenFilter] = useState<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>(0);
   const [dexSearch, setDexSearch] = useState('');
   const [dexSkillFilter, setDexSkillFilter] = useState<'all' | 'physical' | 'special' | 'status'>('all');
@@ -182,7 +188,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     onClick={() => setDexTab('overview')}
                   >
                     <PixelIcon name="chart" size={11} />
-                    <span>总览</span>
+                    <span>{l('总览', 'Hub', '概要')}</span>
                   </button>
                   <button
                     type="button"
@@ -190,7 +196,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     onClick={() => setDexTab('pokemon')}
                   >
                     <PixelItemImg src="/sprites/items/poke-ball.png" size={12} />
-                    <span>宝可梦</span>
+                    <span>{l('宝可梦', 'Dex', '図鑑')}</span>
                   </button>
                   <button
                     type="button"
@@ -198,7 +204,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     onClick={() => setDexTab('skills')}
                   >
                     <PixelIcon name="bolt" size={11} />
-                    <span>招式</span>
+                    <span>{l('招式', 'Moves', 'わざ')}</span>
                   </button>
                   <button
                     type="button"
@@ -206,7 +212,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     onClick={() => setDexTab('items')}
                   >
                     <PixelItemImg src="/sprites/items/berry-pouch.png" size={12} />
-                    <span>道具</span>
+                    <span>{l('道具', 'Items', '道具')}</span>
                   </button>
                   <button
                     type="button"
@@ -214,7 +220,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     onClick={() => setDexTab('journey')}
                   >
                     <PixelIcon name="trophy" size={11} />
-                    <span>历程</span>
+                    <span>{l('历程', 'Log', '記録')}</span>
                   </button>
                 </div>
                 <button
@@ -225,7 +231,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     onGoBack();
                   }}
                 >
-                  返回
+                  {l('返回', 'Back', '戻る')}
                 </button>
               </div>
 
@@ -307,7 +313,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                           className={`dex-gen-pill ${dexGenFilter === t.gen ? 'is-active' : ''}`}
                           onClick={() => setDexGenFilter(t.gen)}
                         >
-                          {t.label}
+                          {l(t.zh, t.en, t.ja)}
                         </button>
                       ))}
                     </div>
@@ -317,8 +323,8 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                         className="dex-search-input"
                         value={dexSearch}
                         onChange={(e) => setDexSearch(e.target.value)}
-                        placeholder="搜宝可梦名 / 属性 / 编号 (如 384 / 阿尔宙斯)"
-                        aria-label="搜索宝可梦图鉴"
+                        placeholder={l('搜宝可梦名 / 属性 / 编号 (如 384 / 阿尔宙斯)', 'Search Pokémon, type, or #No...', 'ポケモン名・タイプ・図鑑番号で検索...')}
+                        aria-label={l('搜索宝可梦图鉴', 'Search Pokédex', '図鑑検索')}
                       />
                       {dexSearch && (
                         <button
@@ -364,7 +370,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                             <div className={`dex-sprite-hero ${unlocked ? '' : 'silhouette-wrap'}`}>
                               <PixelPetSprite species={sp} stage="baby" size={56} pose="idle0" useStatic />
                             </div>
-                            <span className="tile-corner-name">{unlocked ? spMeta.title : '???'}</span>
+                            <span className="tile-corner-name">{unlocked ? trSpeciesName(lang, spMeta.title) : '???'}</span>
                           </button>
                         );
                       })

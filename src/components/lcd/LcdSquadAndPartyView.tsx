@@ -6,11 +6,16 @@ import { type PetRecord } from '../../types/pet';
 import { isDevVirtualPetId } from '../../utils/devMode';
 import { MAX_PET_SLOTS, getPetIVs, getPetNature, getReleaseReward } from '../../utils/petEngine';
 import { sound } from '../../utils/sound';
+import { type AppLang, trTypeLabel } from '../../data/i18n';
 import { PixelIcon, PixelItemImg, PixelPetSprite } from '../PixelSprite';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
   const { batchFeedback, batchSelectedIds, confirmBatchDeposit, confirmBatchRelease, confirmBatchWithdraw, mode, onCareSquad, onDepositPetsBatch, onFeedSquad, onGoBack, onHealParty, onNavigateMode, onReleasePetsBatch, onReleaseStoredPetsBatch, onSwitchPet, onUpdateMeta, onWithdrawPetsBatch, openedFromBattle, partyBatchMode, partyBoxTab, partyGradeFilter, partySearch, partySortBy, pet, save, setBatchFeedback, setBatchSelectedIds, setConfirmBatchDeposit, setConfirmBatchRelease, setConfirmBatchWithdraw, setConfirmReleaseId, setDetailReturnMode, setPartyBatchMode, setPartyBoxTab, setPartyDetailTab, setPartyGradeFilter, setPartySearch, setPartySortBy, setPetActionMenuOpen, setSelectedPartyPetId, setSquadPickerSlot, squadPickerSlot } = ctx;
+  const lang: AppLang = save.prefs?.language ?? 'zh';
+  const isEn = lang === 'en';
+  const isJa = lang === 'ja';
+  const l = (zh: string, en: string, ja: string) => (isEn ? en : isJa ? ja : zh);
   const [batchToastKind, setBatchToastKind] = React.useState<'ok' | 'warn'>('ok');
   const batchToastTimerRef = React.useRef<number | null>(null);
 
@@ -347,7 +352,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
               <div className="lcd-submenu-head">
                 <div className="lcd-subtabs">
                   <button type="button" className="lcd-subtab active">
-                    当前队伍 ({activeTeamPets.length}/{maxSquadSize})
+                    {l('当前队伍', 'Squad', 'パーティ')} ({activeTeamPets.length}/{maxSquadSize})
                   </button>
                   <button
                     type="button"
@@ -357,7 +362,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                       onNavigateMode('party');
                     }}
                   >
-                    全部球盒 ({save.pets.length})
+                    {l('全部球盒', 'Box', 'ボックス')} ({save.pets.length})
                   </button>
                 </div>
                 <button
@@ -368,7 +373,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                     onGoBack();
                   }}
                 >
-                  返回
+                  {l('返回', 'Back', '戻る')}
                 </button>
               </div>
 
@@ -409,20 +414,20 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                     <button
                       type="button"
                       className="squad-op-btn"
-                      title="一键移出当前队伍全部成员"
+                      title={l('一键移出当前队伍全部成员', 'Remove all squad members', '全員を外す')}
                       onClick={clearAllMembers}
                     >
-                      清空成员
+                      {l('清空成员', 'Clear', 'クリア')}
                     </button>
                   )}
                   {presets.length > 1 && (
                     <button
                       type="button"
                       className="squad-op-btn is-danger"
-                      title={`删除「${curPreset.name}」`}
+                      title={l(`删除「${curPreset.name}」`, `Delete preset`, `プリセット削除`)}
                       onClick={deleteCurrentPreset}
                     >
-                      删队
+                      {l('删队', 'Del', '削除')}
                     </button>
                   )}
                 </div>
@@ -462,21 +467,21 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                     const xpNeed = Math.max(1, getXpForNextLevel(p.level));
                     const xpPct = Math.max(0, Math.min(100, Math.round((p.xp / xpNeed) * 100)));
                     const alertTag = p.isSick
-                      ? { text: '生病', cls: 'is-danger' }
+                      ? { text: l('生病', 'Sick', '病気'), cls: 'is-danger' }
                       : hpVal < 60
-                        ? { text: '残血', cls: 'is-danger' }
+                        ? { text: l('残血', 'Low HP', '瀕死'), cls: 'is-danger' }
                         : p.poopCount > 0
-                          ? { text: '待清理', cls: 'is-info' }
+                          ? { text: l('待清理', 'Clean', '掃除'), cls: 'is-info' }
                           : hungerVal < 45
-                            ? { text: '饥饿', cls: 'is-warn' }
+                            ? { text: l('饥饿', 'Hungry', '空腹'), cls: 'is-warn' }
                             : cleanVal < 45
-                              ? { text: '待洗', cls: 'is-info' }
+                              ? { text: l('待洗', 'Wash', '入浴'), cls: 'is-info' }
                               : happyVal < 45
-                                ? { text: '低落', cls: 'is-mood' }
+                                ? { text: l('低落', 'Sad', '不機嫌'), cls: 'is-mood' }
                                 : p.isSleeping
-                                  ? { text: '休眠', cls: 'is-sleep' }
+                                  ? { text: l('休眠', 'Sleep', '睡眠'), cls: 'is-sleep' }
                                   : energyVal < 35
-                                    ? { text: '困倦', cls: 'is-sleep' }
+                                    ? { text: l('困倦', 'Tired', '眠い'), cls: 'is-sleep' }
                                     : null;
                     return (
                       <div
@@ -522,7 +527,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                                 className="squad-type-chip"
                                 style={{ backgroundColor: spMeta.typeColor }}
                               >
-                                {spMeta.typeLabel}
+                                {trTypeLabel(lang, spMeta.typeLabel)}
                               </span>
                             </span>
                             <em className="tile-tr-lv">Lv.{p.level}</em>
@@ -553,7 +558,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                               <em>{hpVal}</em>
                             </div>
                             <div className="squad-stat-row">
-                              <span>饱</span>
+                              <span>{l('饱', 'FD', '腹')}</span>
                               <div className="squad-stat-track">
                                 <div
                                   className="squad-stat-fill"
@@ -567,7 +572,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                             </div>
                             <div className="squad-stat-pair">
                               <div className="squad-stat-mini">
-                                <span>洁</span>
+                                <span>{l('洁', 'CL', '潔')}</span>
                                 <div className="squad-stat-track">
                                   <div
                                     className="squad-stat-fill"
@@ -581,7 +586,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                                 <em>{cleanVal}</em>
                               </div>
                               <div className="squad-stat-mini">
-                                <span>心</span>
+                                <span>{l('心', 'MD', '心')}</span>
                                 <div className="squad-stat-track">
                                   <div
                                     className="squad-stat-fill"
@@ -611,30 +616,30 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                             <button
                               type="button"
                               className="squad-mini-btn"
-                              title="设为领队主角伙伴"
+                              title={l('设为领队主角伙伴', 'Set as Lead Partner', '先頭にする')}
                               onClick={() => onSwitchPet(p.id)}
                             >
-                              领队
+                              {l('领队', 'Lead', '先頭')}
                             </button>
                           )}
                           <button
                             type="button"
                             className="squad-mini-btn"
-                            title="从球盒替换此位置宝可梦"
+                            title={l('从球盒替换此位置宝可梦', 'Swap Pokémon from Box', '入替')}
                             onClick={() => {
                               sound.play('cursor');
                               setSquadPickerSlot(slotIdx);
                             }}
                           >
-                            替换
+                            {l('替换', 'Swap', '入替')}
                           </button>
                           <button
                             type="button"
                             className="squad-mini-btn is-rm"
-                            title="移出当前队伍"
+                            title={l('移出当前队伍', 'Remove from Squad', '外す')}
                             onClick={() => removeMemberAt(p.id)}
                           >
-                            移出
+                            {l('移出', 'Out', '外す')}
                           </button>
                         </div>
                       </div>
@@ -649,7 +654,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                 </div>
               )}
 
-              {/* Bottom One-Click Squad Operations Bar (4x2: Care Actions + Full Care + Formation) */}
+              {/* Bottom Compact 1-Row Pixel-Icon Toolbar (Care + Auto-Fill + Sort) */}
               <div className="squad-quick-bar">
                 <button
                   type="button"
@@ -657,81 +662,91 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                   disabled={activeTeamPets.length === 0 || injuredCount === 0}
                   onClick={() => {
                     onHealParty?.();
-                    showBatchToast('叮咚～全队宝可梦 HP 与异常状态已完全恢复！', 'ok', 2400);
+                    showBatchToast(
+                      l('叮咚～全队宝可梦 HP 与异常状态已完全恢复！', 'All squad Pokémon HP & status fully restored!', 'パーティ全員を回復しました！'),
+                      'ok',
+                      2400,
+                    );
                   }}
-                  title="一键治愈全队生病并恢复满格 HP"
+                  title={l('一键治愈全队生病并恢复满格 HP', 'Heal Squad HP & Status', '全員回復')}
+                  aria-label={l('一键治疗', 'Heal Squad', '全員回復')}
                 >
-                  <PixelItemImg src="/sprites/items/potion.png" size={14} />
-                  <span>{injuredCount > 0 ? `一键治疗 (${injuredCount})` : '全队满血'}</span>
+                  <PixelItemImg src="/sprites/items/potion.png" size={18} />
+                  {injuredCount > 0 && <em className="squad-quick-cnt">{injuredCount}</em>}
                 </button>
                 <button
                   type="button"
                   className={`squad-quick-btn is-feed ${hungryCount > 0 ? 'is-needed' : ''}`}
                   disabled={activeTeamPets.length === 0 || hungryCount === 0}
                   onClick={() => runSquadCare('feed')}
-                  title="一键使用橙橙果为当前队伍所有饥饿伙伴补满饱食度"
+                  title={l('一键喂食全部饥饿伙伴', 'Feed Hungry Squad', '全員にきのみ')}
+                  aria-label={l('一键喂食', 'Feed Squad', '全員にきのみ')}
                 >
-                  <PixelItemImg src="/sprites/items/oran-berry.png" size={14} />
-                  <span>{hungryCount > 0 ? `一键喂食 (${hungryCount})` : '全队已饱'}</span>
+                  <PixelItemImg src="/sprites/items/oran-berry.png" size={18} />
+                  {hungryCount > 0 && <em className="squad-quick-cnt">{hungryCount}</em>}
                 </button>
                 <button
                   type="button"
                   className={`squad-quick-btn is-clean ${dirtyCount > 0 ? 'is-needed' : ''}`}
                   disabled={activeTeamPets.length === 0 || dirtyCount === 0}
                   onClick={() => runSquadCare('clean')}
-                  title="一键为当前队伍所有待洗/待清理伙伴洗澡并打扫卫生"
+                  title={l('一键清洁全部伙伴', 'Clean & Bathe Squad', '全員を清潔に')}
+                  aria-label={l('一键清洁', 'Clean Squad', '全員を清潔に')}
                 >
-                  <PixelItemImg src="/sprites/items/fresh-water.png" size={14} />
-                  <span>{dirtyCount > 0 ? `一键清洁 (${dirtyCount})` : '全队洁净'}</span>
+                  <PixelItemImg src="/sprites/items/fresh-water.png" size={18} />
+                  {dirtyCount > 0 && <em className="squad-quick-cnt">{dirtyCount}</em>}
                 </button>
                 <button
                   type="button"
                   className={`squad-quick-btn is-pat ${unhappyCount > 0 ? 'is-needed' : ''}`}
                   disabled={activeTeamPets.length === 0 || unhappyCount === 0}
                   onClick={() => runSquadCare('pat')}
-                  title="一键安抚当前队伍所有伙伴，补满心情并提升亲密度"
+                  title={l('一键安抚全部伙伴', 'Soothe & Pat Squad', '全員をなでる')}
+                  aria-label={l('一键安抚', 'Pat Squad', '全員をなでる')}
                 >
-                  <PixelItemImg src="/sprites/items/soothe-bell.png" size={14} />
-                  <span>{unhappyCount > 0 ? `一键安抚 (${unhappyCount})` : '心情满格'}</span>
+                  <PixelItemImg src="/sprites/items/soothe-bell.png" size={18} />
+                  {unhappyCount > 0 && <em className="squad-quick-cnt">{unhappyCount}</em>}
                 </button>
                 <button
                   type="button"
                   className={`squad-quick-btn is-rest ${tiredCount > 0 ? 'is-needed' : ''}`}
                   disabled={activeTeamPets.length === 0 || tiredCount === 0}
                   onClick={() => runSquadCare('rest')}
-                  title="一键为当前队伍恢复全部体力并唤醒休眠中的伙伴"
+                  title={l('一键补能恢复体力', 'Restore Squad Energy', '全員の元気回復')}
+                  aria-label={l('一键补能', 'Restore Energy', '元気回復')}
                 >
-                  <PixelItemImg src="/sprites/items/lemonade.png" size={14} />
-                  <span>{tiredCount > 0 ? `一键补能 (${tiredCount})` : '精力充沛'}</span>
+                  <PixelItemImg src="/sprites/items/lemonade.png" size={18} />
+                  {tiredCount > 0 && <em className="squad-quick-cnt">{tiredCount}</em>}
                 </button>
                 <button
                   type="button"
                   className={`squad-quick-btn is-care-all ${needAnyCareCount > 0 ? 'is-needed' : ''}`}
                   disabled={activeTeamPets.length === 0 || needAnyCareCount === 0}
                   onClick={() => runSquadCare('all')}
-                  title="一键全套护理：同时回满血量、饱食、清洁、心情与精力"
+                  title={l('一键全套护理', 'Full Care All', '一括フルケア')}
+                  aria-label={l('一键全护理', 'Full Care All', '一括フルケア')}
                 >
-                  <PixelItemImg src="/sprites/items/lum-berry.png" size={14} />
-                  <span>{needAnyCareCount > 0 ? `一键全护理 (${needAnyCareCount})` : '状态全满'}</span>
+                  <PixelItemImg src="/sprites/items/lum-berry.png" size={18} />
+                  {needAnyCareCount > 0 && <em className="squad-quick-cnt">{needAnyCareCount}</em>}
                 </button>
                 <button
                   type="button"
                   className="squad-quick-btn is-auto"
                   onClick={autoFillBestSquad}
-                  title="根据等级与个体评级一键编入最强主力阵容"
+                  title={l('自动编入最强主力阵容', 'Auto-Fill Best Squad', '最強自動編成')}
+                  aria-label={l('自动编队', 'Auto Squad', '自動編成')}
                 >
-                  <PixelIcon name="sparkle" size={12} />
-                  <span>自动编队</span>
+                  <PixelIcon name="sparkle" size={14} />
                 </button>
                 <button
                   type="button"
                   className="squad-quick-btn is-sort"
                   disabled={activeTeamPets.length <= 1}
                   onClick={sortSquadByLevel}
-                  title="将当前出战队伍按等级从高到低排序"
+                  title={l('按等级从高到低排序', 'Sort by Level', 'Lv順ソート')}
+                  aria-label={l('按级排序', 'Sort by Level', 'Lv順')}
                 >
-                  <PixelIcon name="arrow_up" size={11} />
-                  <span>按级排序</span>
+                  <PixelIcon name="arrow_up" size={13} />
                 </button>
               </div>
             </div>

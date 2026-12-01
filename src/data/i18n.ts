@@ -519,10 +519,20 @@ const HUD_BUFF_EN: Record<string, string> = {
   '🔥 火海誓约场': '🔥 Fire Sea',
   '🌿 湿原誓约场': '🌿 Swamp',
   '☀️ 大晴天': '☀️ Sunny',
+  '☀️大晴天': '☀️ Sunny',
   '🌧️ 求雨': '🌧️ Rain',
+  '🌧️求雨': '🌧️ Rain',
   '❄️ 降雪': '❄️ Snow',
+  '❄️降雪': '❄️ Snow',
   '🌪️ 沙暴': '🌪️ Sand',
+  '🌪️沙暴': '🌪️ Sand',
   '⚡ 太晶爆气': '⚡ Tera',
+  '💎太晶爆气': '💎 Tera',
+  '💨顺风': '💨 Tailwind',
+  '⚔️增攻': '⚔️ ATK Up',
+  '🔮冥想': '🔮 Calm Mind',
+  '🔷反射壁': '🔷 Reflect',
+  '🌿再生': '🌿 Regen',
 };
 
 const HUD_BUFF_JA: Record<string, string> = {
@@ -530,16 +540,36 @@ const HUD_BUFF_JA: Record<string, string> = {
   '🔥 火海誓约场': '🔥 ひのうみ',
   '🌿 湿原誓约场': '🌿 しつげん',
   '☀️ 大晴天': '☀️ にほんばれ',
+  '☀️大晴天': '☀️ にほんばれ',
   '🌧️ 求雨': '🌧️ あまごい',
+  '🌧️求雨': '🌧️ あまごい',
   '❄️ 降雪': '❄️ ゆきげしき',
+  '❄️降雪': '❄️ ゆきげしき',
   '🌪️ 沙暴': '🌪️ すなあらし',
+  '🌪️沙暴': '🌪️ すなあらし',
   '⚡ 太晶爆气': '⚡ テラバースト',
+  '💎太晶爆气': '💎 テラバースト',
+  '💨顺风': '💨 おいかぜ',
+  '⚔️增攻': '⚔️ 攻撃↑',
+  '🔮冥想': '🔮 めいそう',
+  '🔷反射壁': '🔷 リフレクター',
+  '🌿再生': '🌿 再生',
 };
 
 export function trHudBuffLabel(lang: AppLang, zhLabel: string): string {
   if (lang === 'zh' || !zhLabel) return zhLabel;
   const table = lang === 'ja' ? HUD_BUFF_JA : HUD_BUFF_EN;
-  return table[zhLabel] ?? zhLabel;
+  if (table[zhLabel]) return table[zhLabel];
+  if (lang === 'en') {
+    return zhLabel
+      .replace('⚔️攻', '⚔️ATK ')
+      .replace('🛡️防', '🛡️DEF ')
+      .replace('💨速', '💨SPD ');
+  }
+  return zhLabel
+    .replace('⚔️攻', '⚔️攻撃')
+    .replace('🛡️防', '🛡️防御')
+    .replace('💨速', '💨素早');
 }
 
 const HERO_NAMES: Record<AppLang, Record<string, string>> = {
@@ -889,6 +919,81 @@ export function trBattleBannerMsg(lang: AppLang, msg: string): string {
   }
   if (msg.includes('街头切磋获胜')) {
     return lang === 'ja' ? '🏆 ストリートバトル勝利！+95G' : '🏆 Street Battle won! +95G';
+  }
+  if (msg.includes('号令【') && msg.includes('立刻发动')) {
+    const m = msg.match(/号令【([^】]+)】/);
+    const name = m?.[1] ?? 'Partner';
+    return lang === 'ja' ? `⚡ ${name} にコンボ発動を指示！` : `⚡ Ordered ${name} to unleash a combo!`;
+  }
+  if (msg.includes('专属号令冷却中')) {
+    const m = msg.match(/剩余\s*(\d+)s/);
+    const sec = m?.[1] ?? '';
+    return lang === 'ja'
+      ? `⏱ スキル指示クールダウン中${sec ? ` (${sec}s)` : ''}`
+      : `⏱ Skill command on cooldown${sec ? ` (${sec}s)` : ''}`;
+  }
+  if (msg.includes('正在精灵球内休整')) {
+    return lang === 'ja' ? '💫 ボール内で休養中のため応答できません' : '💫 Partner is resting in its Poké Ball!';
+  }
+  if (msg.includes('太晶结晶化发动') || msg.includes('太晶结晶爆气发动')) {
+    const m = msg.match(/【([^】]+)】/);
+    const name = m?.[1];
+    return lang === 'ja'
+      ? `💎 ${name ? `${name} ` : ''}テラバースト発動(18s)！全員威力 +55%・CD -30%！`
+      : `💎 ${name ? `${name} ` : ''}Tera Burst (18s)! Squad DMG +55%, CD -30%!`;
+  }
+  if (msg.includes('羁绊能量尚需蓄满')) {
+    const m = msg.match(/(\d+)%/);
+    const pct = m?.[1] ?? '0';
+    return lang === 'ja'
+      ? `💎 きずなエネルギー不足（現在 ${pct}%）`
+      : `💎 Bond Energy needs 100% (now ${pct}%)!`;
+  }
+  if (msg.includes('极巨齐射爆发') || msg.includes('超进化 / 极巨齐射')) {
+    return lang === 'ja'
+      ? '✨ 全隊一斉バースト発動(5s)！必殺技を連発！'
+      : '✨ Squad Salvo Burst (5s)! Full team unleashes signature moves!';
+  }
+  if (msg.includes('已开启【手下留情模式】')) {
+    return lang === 'ja'
+      ? '🤝 みねうちモード ON（野生ポケモンをHP1で残す）'
+      : '🤝 Mercy Mode ON! Wild Pokémon stay at 1 HP for catching!';
+  }
+  if (msg.includes('已关闭【手下留情模式】')) {
+    return lang === 'ja' ? '⚔️ みねうちモード OFF（全力攻撃）' : '⚔️ Mercy Mode OFF! Full power attack!';
+  }
+  if (msg.includes('唤出陆地坐骑')) {
+    const m = msg.match(/【([^·】]+)/);
+    const name = m?.[1]?.trim() ?? 'Mount';
+    return lang === 'ja' ? `🐎 陸上ライド【${name}】出撃！` : `🐎 Mounted ${name} (Land Ride)!`;
+  }
+  if (msg.includes('唤出苍穹坐骑')) {
+    const m = msg.match(/【([^·】]+)/);
+    const name = m?.[1]?.trim() ?? 'Mount';
+    return lang === 'ja' ? `🦅 飛行ライド【${name}】出撃！` : `🦅 Mounted ${name} (Sky Soar)!`;
+  }
+  if (msg.includes('唤出水上坐骑')) {
+    return lang === 'ja' ? '🌊 水上ライド発動！' : '🌊 Surf Mount active!';
+  }
+  if (msg.includes('收起坐骑') || msg.includes('下马')) {
+    return lang === 'ja' ? 'ライド解除' : 'Mount recalled';
+  }
+  if (msg.includes('野外训练家') && msg.includes('出现在附近')) {
+    return lang === 'ja'
+      ? '🎒 野生トレーナーが現れた！近づいて [E] でバトル！'
+      : '🎒 Wild Trainer appeared nearby! Approach & [E] to battle!';
+  }
+  if (msg.includes('被引爆')) {
+    return lang === 'ja' ? '💥 ギミック起爆！敵群に大ダメージ！' : '💥 Tactical hazard detonated!';
+  }
+  if (msg.includes('精灵球盒已满')) {
+    return lang === 'ja' ? '📦 ポケモンボックスが満杯です！' : '📦 Poké Box is full!';
+  }
+  if (msg.includes('金币不足')) {
+    return lang === 'ja' ? '💰 コインが足りません！' : '💰 Not enough coins!';
+  }
+  if (msg.includes('已切换默认快捷物品')) {
+    return lang === 'ja' ? '🎒 クイックアイテムを切り替えました' : '🎒 Quick item switched!';
   }
   return msg;
 }

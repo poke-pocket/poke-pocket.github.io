@@ -10,11 +10,11 @@ describe('computePortraitCameraDistMult3D', () => {
 
   it('zooms out smoothly on mobile portrait viewports to restore horizontal framing', () => {
     const mult916 = computePortraitCameraDistMult3D(9 / 16);
-    expect(mult916).toBeGreaterThan(1.45);
-    expect(mult916).toBeLessThan(1.56);
+    expect(mult916).toBeGreaterThan(1.72);
+    expect(mult916).toBeLessThan(1.85);
 
     const multTallPhone = computePortraitCameraDistMult3D(9 / 19.5);
     expect(multTallPhone).toBeGreaterThan(mult916);
-    expect(multTallPhone).toBeLessThanOrEqual(1.62);
+    expect(multTallPhone).toBeLessThanOrEqual(1.92);
   });
 });

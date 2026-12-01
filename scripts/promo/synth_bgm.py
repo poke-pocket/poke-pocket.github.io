@@ -8,7 +8,7 @@ SR = 44100
 BPM = 140.0
 BEAT = 60.0 / BPM
 STEP = BEAT / 4.0  # 16th note
-TOTAL_SEC = 21.4
+TOTAL_SEC = float(sys.argv[2]) if len(sys.argv) > 2 else 25.8
 N_SAMPLES = int(SR * TOTAL_SEC)
 
 def midi_to_hz(m):
@@ -165,8 +165,8 @@ for loop_idx in range(2):
             buf_l[idx] += s * 1.05
             buf_r[idx] += s * 0.95
 
-# 3. Triumphant Final F-Major Fanfare Chord on the Outro Title Card (18.6s -> 21.4s)
-outro_i0 = int(18.6 * SR)
+# 3. Triumphant Final F-Major Fanfare Chord on the Outro Title Card
+outro_i0 = int(max(0.0, TOTAL_SEC - 3.0) * SR)
 outro_len = N_SAMPLES - outro_i0
 outro_notes = [53, 65, 69, 72, 77, 81, 84]
 for n_idx, nm in enumerate(outro_notes):

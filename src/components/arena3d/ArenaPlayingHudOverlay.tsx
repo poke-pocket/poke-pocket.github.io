@@ -869,7 +869,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         <strong>{trHeroName(lang, activeHeroDef.id, activeHeroDef.name)}</strong>
                         {activeMountLabel ? (
                           <span className="surv-surf-pill" title="Mount">
-                            {activeMountLabel}
+                            {trWorldOverlayText(lang, activeMountLabel)}
                             {hud.staminaExhausted && !isDevCheatActive('infiniteStamina') ? ` · ${tr(lang, 'mountFatigued')}` : ''}
                           </span>
                         ) : isSurfing ? (
