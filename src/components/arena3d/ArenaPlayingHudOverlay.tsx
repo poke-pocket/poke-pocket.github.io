@@ -40,6 +40,7 @@ import {
   trHudBuffLabel,
   trLocationLabel,
 } from '../../data/i18n';
+import { trWorldOverlayText } from '../../data/i18nGame';
 
 const POKEBALL_RING_PALETTE: Record<string, string> = {
   K: '#12101a',
@@ -785,7 +786,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   className={`surv-float-tag ${t.isHpBar ? 'is-trainer-tag' : ''} ${isCallout ? 'is-callout' : ''}`}
                   style={{ left: `${t.sx}%`, top: `${t.sy}%`, color: t.color }}
                 >
-                  <span>{t.text}</span>
+                  <span>{trWorldOverlayText(lang, t.text)}</span>
                   {t.isHpBar && (
                     <div className="tag-hp-track">
                       <div className="tag-hp-fill" style={{ width: `${t.hpPct ?? 100}%` }} />
@@ -813,7 +814,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     ▶
                   </span>
                   <PixelItemImg src={ind.icon} size={15} />
-                  <strong>{ind.label}</strong>
+                  <strong>{trWorldOverlayText(lang, ind.label)}</strong>
                   <em>{formatHudDistance(ind.distM)}</em>
                 </div>
               ))}
@@ -1482,7 +1483,15 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     setMobileStatusExpanded((v) => !v);
                   }}
                 >
-                  <span className="mstat-loc">{trLocationLabel(lang, locationLabel)}</span>
+                  <span className={`mstat-loc ${bannerMsg ? 'is-ticker-msg' : ''}`}>
+                    {bannerMsg ? (
+                      <span key={bannerMsg} className="mstat-marquee-track">
+                        {trBattleBannerMsg(lang, bannerMsg)}
+                      </span>
+                    ) : (
+                      trLocationLabel(lang, locationLabel)
+                    )}
+                  </span>
                   <span className="mstat-sep" aria-hidden="true">·</span>
                   <span className="mstat-weather" style={{ color: '#ffe066' }}>
                     <PixelIcon name={weatherPixelIcon} size={11} />
@@ -1873,47 +1882,49 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
           {prefs.showFps && (
             <div className="surv-fps-badge">{hud.fps} FPS</div>
           )}
-          {prefs.showComboCounter && hud.combo >= 1 && (
-            <div className="surv-combo-badge">
-              <em>{tr(lang, 'comboStreak')}</em>
-              <strong>×{hud.combo}</strong>
-            </div>
-          )}
+          <div className="surv-right-center-stack">
+            {prefs.showComboCounter && hud.combo >= 1 && (
+              <div className="surv-combo-badge">
+                <em>{tr(lang, 'comboStreak')}</em>
+                <strong>×{hud.combo}</strong>
+              </div>
+            )}
 
-          {/* Mobile-Only Right-Edge Ready-Action Slide-In Prompts (Tera Burst / Weather / Instant Skill -> Tap to Cast, Auto-Slide Right to Hide!) */}
-          {!externalPaused && !levelChoices && !shopOpen && !resultModal && !captureOffer && mobileReadyState.items.length > 0 && (
-            <div className="surv-mobile-ready-rail" aria-live="polite">
-              {mobileReadyState.items.map((item) => {
-                const ico = DOCK_PIXEL_ICONS[item.icon];
-                const isTera = item.kind === 'tera';
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    className={`mobile-ready-pill ${isTera ? 'is-tera' : 'is-cmd'} ${item.phase === 'hiding' ? 'is-hiding' : ''}`}
-                    style={{ '--ready-accent': item.accentColor } as React.CSSProperties}
-                    aria-label={isTera ? `${item.name} Tera Burst` : `${item.name} Skill`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      triggerBattleActionRef.current?.(
-                        isTera ? 'bond_burst' : 'follower_cmd',
-                        undefined,
-                        item.followerId,
-                      );
-                      setMobileReadyState((prev) => dismissMobileReadyPrompt(prev, item.key));
-                    }}
-                  >
-                    <span className="mobile-ready-ava">
-                      <TrimmedSpriteImg src={item.sprite} alt={item.name} size={24} fillRatio={0.9} />
-                    </span>
-                    <span className="mobile-ready-ico">
-                      <PixelGrid grid={ico.grid} palette={ico.palette} size={15} />
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+            {/* Mobile-Only Right-Edge Ready-Action Slide-In Prompts (Tera Burst / Weather / Instant Skill -> Tap to Cast, Auto-Slide Right to Hide!) */}
+            {!externalPaused && !levelChoices && !shopOpen && !resultModal && !captureOffer && mobileReadyState.items.length > 0 && (
+              <div className="surv-mobile-ready-rail" aria-live="polite">
+                {mobileReadyState.items.map((item) => {
+                  const ico = DOCK_PIXEL_ICONS[item.icon];
+                  const isTera = item.kind === 'tera';
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      className={`mobile-ready-pill ${isTera ? 'is-tera' : 'is-cmd'} ${item.phase === 'hiding' ? 'is-hiding' : ''}`}
+                      style={{ '--ready-accent': item.accentColor } as React.CSSProperties}
+                      aria-label={isTera ? `${item.name} Tera Burst` : `${item.name} Skill`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        triggerBattleActionRef.current?.(
+                          isTera ? 'bond_burst' : 'follower_cmd',
+                          undefined,
+                          item.followerId,
+                        );
+                        setMobileReadyState((prev) => dismissMobileReadyPrompt(prev, item.key));
+                      }}
+                    >
+                      <span className="mobile-ready-ava">
+                        <TrimmedSpriteImg src={item.sprite} alt={item.name} size={24} fillRatio={0.9} />
+                      </span>
+                      <span className="mobile-ready-ico">
+                        <PixelGrid grid={ico.grid} palette={ico.palette} size={15} />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           {/* Interactive World & NPC Prompts now render directly beside the target in 3D space via ArenaTownSocialAndBusOverlay! */}
 

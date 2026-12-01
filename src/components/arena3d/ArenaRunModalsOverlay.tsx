@@ -5,11 +5,16 @@ import { SURVIVOR_SKILLS } from '../../data/survivorsTactics';
 import { sound } from '../../utils/sound';
 import { PixelIcon, PixelItemImg } from '../PixelSprite';
 import { TrimmedSpriteImg } from '../TrimmedSpriteImg';
+import { type AppLang, trDifficultyLabel, trRegionName } from '../../data/i18n';
+import { trDraftTag, trWorldOverlayText } from '../../data/i18nGame';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ ctx: rawCtx }) => {
   const ctx = rawCtx as ArenaSharedCtx;
-  const { activeRoom, banishMode, banishedIdsRef, buySafeShopItem, captureOffer, closeResultAndRun, closeShopModal, closingCapture, closingLevelUp, closingResult, closingShop, diffMeta, endedRef, followersView, gameMode, handleCaptureBossConfirm, handleChooseUpgrade, hud, levelChoices, onFinish, pausedRef, pet, rebuildChoicesRef, regionMeta, rerollsLeft, resultModal, resultSummary, setBanishMode, setClosingLevelUp, setLevelChoices, setPhase, setRerollsLeft, setRunNonce, shopOpen, simRef, totalSpendableCoins, tryRestorePointerLock } = ctx;
+  const { activeRoom, banishMode, banishedIdsRef, buySafeShopItem, captureOffer, closeResultAndRun, closeShopModal, closingCapture, closingLevelUp, closingResult, closingShop, diffMeta, endedRef, followersView, gameMode, handleCaptureBossConfirm, handleChooseUpgrade, hud, levelChoices, onFinish, pausedRef, pet, rebuildChoicesRef, regionMeta, rerollsLeft, resultModal, resultSummary, save, setBanishMode, setClosingLevelUp, setLevelChoices, setPhase, setRerollsLeft, setRunNonce, shopOpen, simRef, totalSpendableCoins, tryRestorePointerLock } = ctx;
+  const lang: AppLang = save?.prefs?.language ?? 'zh';
+  const isEn = lang === 'en';
+  const isJa = lang === 'ja';
   return (
     <>
           {/* Horizontal 3-Card Neo-Brutalist Pixel Level-Up Draft (Hotkeys [1/2/3], [F] Reroll, [X] Skip, [Z] Banish!) */}
@@ -17,24 +22,26 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
             <div className={`surv-modal-backdrop ${closingLevelUp ? 'is-closing' : ''}`}>
               <div className="surv-draft-stage">
                 <div className="surv-draft-ribbon">
-                  <span>等级 {hud.runLevel}！</span>
+                  <span>{isEn ? `LEVEL ${hud.runLevel}!` : isJa ? `レベル ${hud.runLevel}！` : `等级 ${hud.runLevel}！`}</span>
                 </div>
 
                 <div className="surv-draft-grid">
                   {levelChoices.map((opt, idx) => {
-                    const kindLabel =
+                    const kindLabel = trDraftTag(
+                      lang,
                       opt.kindTag ??
-                      (opt.kind === 'learn_skill'
-                        ? '领悟新招'
-                        : opt.kind === 'upgrade_skill'
-                          ? '招式强化'
-                          : opt.kind === 'upgrade_follower'
-                            ? '体能特训'
-                            : opt.kind === 'item'
-                              ? '实战道具'
-                              : opt.badge === '新被动'
-                                ? '获取被动'
-                                : '提升被动');
+                        (opt.kind === 'learn_skill'
+                          ? '领悟新招'
+                          : opt.kind === 'upgrade_skill'
+                            ? '招式强化'
+                            : opt.kind === 'upgrade_follower'
+                              ? '体能特训'
+                              : opt.kind === 'item'
+                                ? '实战道具'
+                                : opt.badge === '新被动'
+                                  ? '获取被动'
+                                  : '提升被动'),
+                    );
                     return (
                       <button
                         key={opt.id}
@@ -55,7 +62,7 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                           <span className={`draft-tl-tag ${opt.kind === 'learn_skill' ? 'is-new-skill' : ''}`}>
                             {kindLabel}
                           </span>
-                          <span className="draft-tr-tag">{opt.badge}</span>
+                          <span className="draft-tr-tag">{trDraftTag(lang, opt.badge)}</span>
                           <div className="draft-hero-art">
                             <TrimmedSpriteImg
                               src={opt.sprite}
@@ -71,11 +78,13 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                           )}
                         </div>
                         <div className="draft-card-body">
-                          <strong>{opt.title}</strong>
-                          <p>{opt.desc}</p>
+                          <strong>{trWorldOverlayText(lang, opt.title)}</strong>
+                          <p>{trWorldOverlayText(lang, opt.desc)}</p>
                           <div className="draft-card-foot">
                             <span className="draft-action-hint">
-                              {banishMode ? '点击放逐此选项' : '点击或按键选择'}
+                              {banishMode
+                                ? isEn ? 'Tap to banish' : isJa ? 'タップして除外' : '点击放逐此选项'
+                                : isEn ? 'Tap or press key' : isJa ? 'タップ・キーで選択' : '点击或按键选择'}
                             </span>
                             <kbd className="px-keycap is-lg">{idx + 1}</kbd>
                           </div>
@@ -99,7 +108,7 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     }}
                   >
                     <PixelIcon name="replay" size={12} />
-                    <span>刷新 ({rerollsLeft})</span>
+                    <span>{isEn ? `Reroll (${rerollsLeft})` : isJa ? `更新 (${rerollsLeft})` : `刷新 (${rerollsLeft})`}</span>
                     <kbd className="px-keycap">F</kbd>
                   </button>
                   <button
@@ -117,7 +126,7 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                       }, 155);
                     }}
                   >
-                    <span>跳过 (+15 金币)</span>
+                    <span>{isEn ? 'Skip (+15G)' : isJa ? 'スキップ (+15G)' : '跳过 (+15 金币)'}</span>
                     <kbd className="px-keycap">X</kbd>
                   </button>
                   <button
@@ -128,7 +137,11 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                       setBanishMode((b) => !b);
                     }}
                   >
-                    <span>{banishMode ? '取消放逐' : '放逐'}</span>
+                    <span>
+                      {banishMode
+                        ? isEn ? 'Cancel' : isJa ? 'キャンセル' : '取消放逐'
+                        : isEn ? 'Banish' : isJa ? '除外' : '放逐'}
+                    </span>
                     <kbd className="px-keycap">Z</kbd>
                   </button>
                 </div>
@@ -140,7 +153,9 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
           {captureOffer && !resultModal && (
             <div className={`surv-modal-backdrop ${closingCapture ? 'is-closing' : ''}`}>
               <div className="surv-upgrade-box is-result">
-                <div className="surv-upgrade-head">击败区域守护者！投掷精灵球收服？</div>
+                <div className="surv-upgrade-head">
+                  {isEn ? 'Guardian Defeated! Throw Poké Ball?' : isJa ? '守護者撃破！ボールを投げる？' : '击败区域守护者！投掷精灵球收服？'}
+                </div>
                 <div className="capture-offer-body">
                   <img
                     src={SPECIES_CATALOG[captureOffer.species].stageSprites.adult.animated}
@@ -148,8 +163,10 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     className="capture-boss-img"
                     draggable={false}
                   />
-                  <strong>{captureOffer.name} (Lv.{captureOffer.level})</strong>
-                  <small>收服后将永久加入你的精灵球盒，并立刻并肩作战！</small>
+                  <strong>{trWorldOverlayText(lang, captureOffer.name)} (Lv.{captureOffer.level})</strong>
+                  <small>
+                    {isEn ? 'Joins your Poké Box permanently and fights alongside your squad!' : isJa ? 'ボックスに加わり、すぐに一緒に戦えます！' : '收服后将永久加入你的精灵球盒，并立刻并肩作战！'}
+                  </small>
                 </div>
                 <div className="capture-btn-row">
                   <button
@@ -158,7 +175,7 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     onClick={() => handleCaptureBossConfirm(true)}
                   >
                     <kbd className="px-keycap">1</kbd>
-                    <span>投掷精灵球收服！</span>
+                    <span>{isEn ? 'Throw Poké Ball!' : isJa ? 'ボールを投げる！' : '投掷精灵球收服！'}</span>
                   </button>
                   <button
                     type="button"
@@ -166,7 +183,7 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     onClick={() => handleCaptureBossConfirm(false)}
                   >
                     <kbd className="px-keycap">2</kbd>
-                    <span>跳过</span>
+                    <span>{isEn ? 'Skip' : isJa ? 'スキップ' : '跳过'}</span>
                   </button>
                 </div>
               </div>
@@ -178,15 +195,15 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
             <div className={`surv-modal-backdrop ${closingShop ? 'is-closing' : ''}`}>
               <div className="surv-upgrade-box is-shop-modal is-wide-modal">
                 <div className="surv-upgrade-head shop-head-row">
-                  <span>3D 安全区 · 友好商店</span>
-                  <span className="shop-coin-badge">金币：{totalSpendableCoins}</span>
+                  <span>{isEn ? 'Safe Zone · Poké Mart' : isJa ? '安全区・フレンドリィショップ' : '3D 安全区 · 友好商店'}</span>
+                  <span className="shop-coin-badge">{isEn ? `Coins: ${totalSpendableCoins}` : isJa ? `コイン: ${totalSpendableCoins}` : `金币：${totalSpendableCoins}`}</span>
                   <button
                     type="button"
                     className="lcd-mini-close inline-icon-row"
                     onClick={closeShopModal}
                   >
                     <kbd className="px-keycap">ESC</kbd>
-                    <span>继续</span>
+                    <span>{isEn ? 'Resume' : isJa ? '続ける' : '继续'}</span>
                   </button>
                 </div>
                 <div className="surv-choice-list">
@@ -267,18 +284,34 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                       />
                       <h3>
                         {resultSummary.payload.cleared
-                          ? `${regionMeta.name} · 守护者讨伐胜利！`
+                          ? isEn
+                            ? `${trRegionName(lang, regionMeta.name)} · Victory!`
+                            : isJa
+                              ? `${trRegionName(lang, regionMeta.name)}・勝利！`
+                              : `${regionMeta.name} · 守护者讨伐胜利！`
                           : gameMode === 'endless'
-                            ? '无尽征途 · 战绩结算'
-                            : `${regionMeta.name} · 探索战绩结算`}
+                            ? isEn ? 'Endless · Run Summary' : isJa ? 'エンドレス・結果' : '无尽征途 · 战绩结算'
+                            : isEn
+                              ? `${trRegionName(lang, regionMeta.name)} · Run Summary`
+                              : isJa
+                                ? `${trRegionName(lang, regionMeta.name)}・探検結果`
+                                : `${regionMeta.name} · 探索战绩结算`}
                       </h3>
                     </div>
                     <div className="res-badge-strip">
-                      <span className="res-meta-pill">{gameMode === 'story' ? '剧情模式' : '无尽模式'}</span>
-                      <span className="res-meta-pill is-diff">{diffMeta.label} {diffMeta.badgeText}</span>
+                      <span className="res-meta-pill">
+                        {gameMode === 'story'
+                          ? isEn ? 'Adventure' : isJa ? 'ストーリー' : '剧情模式'
+                          : isEn ? 'Endless' : isJa ? 'エンドレス' : '无尽模式'}
+                      </span>
+                      <span className="res-meta-pill is-diff">
+                        {trDifficultyLabel(lang, diffMeta.id, diffMeta.label)} {diffMeta.badgeText}
+                      </span>
                       <span className="res-meta-pill is-lv">Lv.{resultSummary.payload.runLevel}</span>
                       {resultSummary.trainersDefeated > 0 && (
-                        <span className="res-meta-pill is-tr">击败训练师 ×{resultSummary.trainersDefeated}</span>
+                        <span className="res-meta-pill is-tr">
+                          {isEn ? `Trainers ×${resultSummary.trainersDefeated}` : isJa ? `トレーナー撃破 ×${resultSummary.trainersDefeated}` : `击败训练师 ×${resultSummary.trainersDefeated}`}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -291,10 +324,10 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     />
                     <em className={`res-boss-stamp ${resultSummary.capturedBoss ? 'is-caught' : resultSummary.payload.cleared ? 'is-ko' : ''}`}>
                       {resultSummary.capturedBoss
-                        ? '已收服!'
+                        ? isEn ? 'Caught!' : isJa ? 'ゲット！' : '已收服!'
                         : resultSummary.payload.cleared
-                          ? '已讨伐'
-                          : regionMeta.bossName}
+                          ? isEn ? 'Defeated' : isJa ? '撃破済' : '已讨伐'
+                          : trWorldOverlayText(lang, regionMeta.bossName)}
                     </em>
                   </div>
                 </header>
@@ -311,21 +344,21 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                             {Math.floor(resultSummary.payload.survivedSec / 60)}:
                             {String(resultSummary.payload.survivedSec % 60).padStart(2, '0')}
                           </strong>
-                          <small>探索时长</small>
+                          <small>{isEn ? 'Duration' : isJa ? '探検時間' : '探索时长'}</small>
                         </div>
                       </div>
                       <div className="res-kpi-card">
                         <div className="res-kpi-ico"><PixelIcon name="sword" size={18} /></div>
                         <div className="res-kpi-val">
                           <strong>{resultSummary.payload.kills}</strong>
-                          <small>击败对手</small>
+                          <small>{isEn ? 'Defeated' : isJa ? '撃破数' : '击败对手'}</small>
                         </div>
                       </div>
                       <div className="res-kpi-card">
                         <div className="res-kpi-ico"><PixelIcon name="bolt" size={18} /></div>
                         <div className="res-kpi-val">
                           <strong>{resultSummary.totalDamage.toLocaleString()}</strong>
-                          <small>总伤害 · {resultSummary.dps}/秒</small>
+                          <small>{isEn ? `Damage · ${resultSummary.dps}/s` : isJa ? `総ダメ・${resultSummary.dps}/s` : `总伤害 · ${resultSummary.dps}/秒`}</small>
                         </div>
                       </div>
                       <div className="res-kpi-card is-gold">
@@ -334,7 +367,7 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                         </div>
                         <div className="res-kpi-val">
                           <strong>+{resultSummary.payload.coinsCollected}</strong>
-                          <small>获得金币</small>
+                          <small>{isEn ? 'Coins Earned' : isJa ? '獲得コイン' : '获得金币'}</small>
                         </div>
                       </div>
                     </div>
@@ -344,8 +377,8 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                       <div className="res-mvp-spotlight">
                         <div className="res-mvp-head">
                           <PixelIcon name="crown" size={14} />
-                          <span>本局输出 MVP</span>
-                          <em>{Math.round((mvpRow.damageDealt / teamDmg) * 100)}% 团队贡献</em>
+                          <span>{isEn ? 'Run MVP' : isJa ? '本戦MVP' : '本局输出 MVP'}</span>
+                          <em>{Math.round((mvpRow.damageDealt / teamDmg) * 100)}% {isEn ? 'Team Share' : isJa ? '貢献' : '团队贡献'}</em>
                         </div>
                         <div className="res-mvp-body">
                           <div className="res-mvp-img-wrap">
@@ -354,8 +387,8 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                           <div className="res-mvp-meta">
                             <strong>{mvpRow.name} <small>Lv.{mvpRow.level}</small></strong>
                             <div className="res-mvp-nums">
-                              <span>总伤害 <b>{mvpRow.damageDealt.toLocaleString()}</b></span>
-                              <span>击败 <b>{mvpRow.kills}</b></span>
+                              <span>{isEn ? 'DMG' : isJa ? 'ダメージ' : '总伤害'} <b>{mvpRow.damageDealt.toLocaleString()}</b></span>
+                              <span>{isEn ? 'KOs' : isJa ? '撃破' : '击败'} <b>{mvpRow.kills}</b></span>
                             </div>
                           </div>
                         </div>
@@ -384,9 +417,9 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     <div className="res-sec-head">
                       <span className="inline-icon-row">
                         <PixelIcon name="chart" size={14} />
-                        <span>出战精灵伤害贡献 ({resultSummary.squadReport.length}/6)</span>
+                        <span>{isEn ? `Squad Damage (${resultSummary.squadReport.length}/6)` : isJa ? `パーティ貢献 (${resultSummary.squadReport.length}/6)` : `出战精灵伤害贡献 (${resultSummary.squadReport.length}/6)`}</span>
                       </span>
-                      <small>按总输出排序</small>
+                      <small>{isEn ? 'Sorted by DMG' : isJa ? 'ダメージ順' : '按总输出排序'}</small>
                     </div>
                     <div className="res-squad-grid-2x3">
                       {resultSummary.squadReport.map((row, idx) => {
@@ -459,7 +492,7 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                   >
                     <kbd className="px-keycap">1</kbd>
                     <PixelIcon name="replay" size={14} />
-                    <span>再来一局</span>
+                    <span>{isEn ? 'Play Again' : isJa ? 'もう一度' : '再来一局'}</span>
                   </button>
                   <button
                     type="button"
@@ -473,7 +506,7 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                   >
                     <kbd className="px-keycap">2</kbd>
                     <PixelIcon name="trophy" size={14} />
-                    <span>领奖并返回 3D 大厅</span>
+                    <span>{isEn ? 'Claim & Hub' : isJa ? '報酬を受取り戻る' : '领奖并返回 3D 大厅'}</span>
                   </button>
                   <button
                     type="button"
@@ -486,7 +519,7 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                   >
                     <kbd className="px-keycap">3</kbd>
                     <PixelItemImg src={activeRoom.ballSprite} size={16} />
-                    <span>前往宝可梦管理</span>
+                    <span>{isEn ? 'Handheld' : isJa ? '携帯機へ' : '前往宝可梦管理'}</span>
                   </button>
                 </footer>
               </div>
