@@ -15,6 +15,7 @@ import { isDevCheatActive } from '../../utils/devMode';
 import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
 import { resolveKoChoreography3D, type KoHitContext } from '../../data/koEffects3D';
 import { getSharedPixelVfxGeometries } from '../../world3d/pixelVfxGeometries3D';
+import { isAerialSpecies3D } from '../../data/ecologicalWildSpawns3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
@@ -4209,6 +4210,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         forcedStage?: 'baby' | 'teen' | 'adult';
         forcedQuality?: MonsterQuality;
         isAquatic?: boolean;
+        isAerial?: boolean;
       },
     ) => {
       const sim = simRef.current;
@@ -4225,25 +4227,21 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           species = ecoPool[Math.floor(Math.random() * ecoPool.length)];
         }
       }
-      const rawQ: MonsterQuality = opts?.forcedQuality
+      const quality: MonsterQuality = opts?.forcedQuality
         ? opts.forcedQuality
         : isBoss
           ? 'epic'
           : isTrainer || isTrainerPet
             ? 'elite'
             : rollMonsterQuality(sim.elapsed);
-      // Keep Elite/Epic genuinely special & rare!
-      const quality: MonsterQuality =
-        !isBoss && !isTrainer && !isTrainerPet && !opts?.forcedQuality && (rawQ === 'elite' || rawQ === 'epic') && Math.random() < 0.55
-          ? 'normal'
-          : rawQ;
-      const isShiny = !isTrainer && !isTrainerPet && !isStreetDuel && (isDevCheatActive('alwaysShiny') || Math.random() < (isBoss ? 0.06 : 0.02));
+      // Keep Shiny & Regional Skins genuinely rare and exciting! (Wild Shiny ~0.35% = 1/285, Boss 1.5%; Regional Skin 6% / 18%)
+      const isShiny = !isTrainer && !isTrainerPet && !isStreetDuel && (isDevCheatActive('alwaysShiny') || Math.random() < (isBoss ? 0.015 : 0.0035));
       const cityRegionalSkin =
         !isTrainer && !isTrainerPet && !isStreetDuel && !isShiny && activeWorldRun
           ? (liveOverlandCityRef.current?.regionalSkinId ?? activeWorldRun.regionalSkinId)
           : undefined;
       const regionalSkin: PetSkinId | undefined =
-        cityRegionalSkin && Math.random() < (isBoss ? 0.5 : 0.3) ? cityRegionalSkin : undefined;
+        cityRegionalSkin && Math.random() < (isBoss ? 0.18 : 0.06) ? cityRegionalSkin : undefined;
       const regionalSkinDef = regionalSkin ? getSkinDef(regionalSkin) : undefined;
       const docileSpecies = new Set<SpeciesId>(['munchlax', 'jigglypuff', 'mew', 'psyduck', 'eevee']);
       const territorialSpecies = new Set<SpeciesId>(['bulbasaur', 'squirtle', 'pikachu', 'meowth']);
@@ -4379,8 +4377,13 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         aggroed: isBoss || isTrainer || isTrainerPet || isStreetDuel,
         homeX: x,
         homeZ: z,
-        isAquatic,
+        isAquatic: isAquatic && !(opts?.isAerial ?? isAerialSpecies3D(species, stage)),
         waterJumpTimer: isAquatic ? 1.2 + Math.random() * 2.5 : undefined,
+        isAerial: !isTrainer && (opts?.isAerial ?? isAerialSpecies3D(species, stage)),
+        flyAlt: !isTrainer && (opts?.isAerial ?? isAerialSpecies3D(species, stage)) ? 2.2 + Math.random() * 2.2 : 0,
+        targetFlyAlt: !isTrainer && (opts?.isAerial ?? isAerialSpecies3D(species, stage)) ? 2.6 + Math.random() * 1.8 : 0,
+        flightMode: !isTrainer && (opts?.isAerial ?? isAerialSpecies3D(species, stage)) ? 'soar_hover' : undefined,
+        flightModeTimer: !isTrainer && (opts?.isAerial ?? isAerialSpecies3D(species, stage)) ? 4.2 + Math.random() * 4.0 : undefined,
       });
     };
 

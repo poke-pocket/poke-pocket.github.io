@@ -3,9 +3,13 @@ import { SPECIES_CATALOG } from './catalog';
 import {
   PHYSICAL_BIOME_HABITATS,
   SOLAR_FEATURED_SPECIES,
+  SYMBIOTIC_COMPANION_GROUPS,
   WEATHER_FEATURED_SPECIES,
   buildEcologicalSpawnPool3D,
   classifySpeciesMinEcologyTier3D,
+  classifySpeciesSocialEcology3D,
+  getSymbioticPartners3D,
+  isAerialSpecies3D,
   planEcologicalSpawnBatch3D,
   resolveWildEcologyStage3D,
 } from './ecologicalWildSpawns3D';
@@ -291,5 +295,62 @@ describe('12-minute day cycle, dynamic rogue weather & multi-dimensional wild sp
       }
     }
     expect(sawLeader).toBe(true);
+  });
+
+  it('classifies gregarious herds, symbiotic companions, solitary apexes, and aerial sky species accurately', () => {
+    // 1. Every species in SYMBIOTIC_COMPANION_GROUPS must exist in SPECIES_CATALOG
+    for (const grp of SYMBIOTIC_COMPANION_GROUPS) {
+      for (const id of grp) {
+        expect(SPECIES_CATALOG[id as SpeciesId], `Dead symbiotic species ID "${id}"`).toBeDefined();
+      }
+    }
+
+    // 2. Social grouping instincts
+    expect(classifySpeciesSocialEcology3D('tauros')).toBe('herd');
+    expect(classifySpeciesSocialEcology3D('pidgey')).toBe('herd');
+    expect(classifySpeciesSocialEcology3D('scyther')).toBe('solitary');
+    expect(classifySpeciesSocialEcology3D('plusle' as SpeciesId)).toBe('symbiotic');
+    expect(getSymbioticPartners3D('tauros', 3)).toContain('miltank');
+    expect(getSymbioticPartners3D('caterpie', 1)).toContain('weedle');
+    expect(getSymbioticPartners3D('nidoran', 2)).toContain('nidoranf');
+
+    // 3. Aerial flight detection (birds, levitators, winged adult evolutions; excludes flightless Doduo)
+    expect(isAerialSpecies3D('pidgey', 'baby')).toBe(true);
+    expect(isAerialSpecies3D('zubat', 'baby')).toBe(true);
+    expect(isAerialSpecies3D('gastly', 'baby')).toBe(true);
+    expect(isAerialSpecies3D('charmander', 'baby')).toBe(false);
+    expect(isAerialSpecies3D('charmander', 'adult')).toBe(true);
+    expect(isAerialSpecies3D('doduo', 'baby')).toBe(false);
+
+    // 4. Open-sky biomes naturally spawn both aerial flocks & symbiotic mixed communities over repeated batches
+    let s = 20261201;
+    const rng = () => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    let sawAerial = 0;
+    let sawSymbiotic = 0;
+    let sawHerd = 0;
+    for (let i = 0; i < 120; i++) {
+      const plan = planEcologicalSpawnBatch3D({
+        physicalBiome: 'temperate_grassland',
+        weather: i % 3 === 0 ? 'windy' : 'clear',
+        dayPhase: i % 4 === 0 ? 'night' : 'day',
+        elapsedSec: 260,
+        runLevel: 3,
+        inWater: false,
+        count: 4,
+        isSurge: false,
+        rng,
+      });
+      for (const sp of plan.spawns) {
+        if (sp.isAerial) sawAerial += 1;
+        if (sp.socialGroupKind === 'symbiotic') sawSymbiotic += 1;
+        if (sp.socialGroupKind === 'herd') sawHerd += 1;
+      }
+    }
+    expect(sawAerial).toBeGreaterThan(25);
+    expect(sawSymbiotic).toBeGreaterThan(5);
+    expect(sawHerd).toBeGreaterThan(25);
   });
 });

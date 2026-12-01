@@ -33,6 +33,10 @@ import {
   computeWildPropScale3D,
   computeWildTreeScale3D,
 } from '../../world3d/floraSizing3D';
+import {
+  pickEcologicalTreeSpriteIdx3D,
+  resolveFloraEcologyAt3D,
+} from '../../world3d/floraEcology3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
@@ -55,7 +59,6 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
     terrainGeo,
     terrainMesh,
     terrainPosAttr,
-    tex,
     waterPlaneMesh,
   } = rawCtx as ArenaSharedCtx;
 
@@ -465,18 +468,36 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
         }
 
         const gy = getTerrainHeight3D(wx, wz);
-        // Shallow organic lake/river shoreline: gentle floating lily pads, lotus & swaying cattail reeds (50% lighter density!)
+        const activeRogue = getActiveRogueWorldMap3D();
+        const rogueSample = activeRogue ? sampleRogueGeography3D(activeRogue, wx, wz) : null;
+        const roguePhysicalBiome: RoguePhysicalBiomeId | null = rogueSample ? rogueSample.physicalBiome : null;
+        const localBiomeCell = getSeamlessBiomeAt3D(wx, wz, gy, selectedBiome);
+        const localTexCell = getBiomeTextures(localBiomeCell);
+
+        // Shallow organic lake/river shoreline: ecologically gated floating lily pads, lotus & swaying cattail reeds
         if (gy < WATER_LEVEL_3D + 0.16) {
           if (!existing && wantTier === 'full') {
             const objsW: THREE.Object3D[] = [];
             const bbsW: THREE.Mesh[] = [];
             const liliesW: { mesh: THREE.Mesh; baseY: number; phase: number }[] = [];
+            const waterEco = resolveFloraEcologyAt3D({
+              gy,
+              slope: 0,
+              biome: localBiomeCell,
+              physicalBiome: roguePhysicalBiome,
+              isRogueWorld: activeRogue !== null,
+              moisture: rogueSample?.moist,
+              temperature: rogueSample?.temp,
+            });
+            const lilyCut = Math.round(18 * waterEco.aquatic);
+            const reedCut = lilyCut + Math.round(15 * waterEco.aquatic);
             const nearShore =
-              getTerrainHeight3D(wx + 4.0, wz) > WATER_LEVEL_3D + 0.04 ||
-              getTerrainHeight3D(wx - 4.0, wz) > WATER_LEVEL_3D + 0.04 ||
-              getTerrainHeight3D(wx, wz + 4.0) > WATER_LEVEL_3D + 0.04 ||
-              getTerrainHeight3D(wx, wz - 4.0) > WATER_LEVEL_3D + 0.04;
-            if (nearShore && gy < WATER_LEVEL_3D - 0.05 && h < 20) {
+              waterEco.aquatic > 0.02 &&
+              (getTerrainHeight3D(wx + 4.0, wz) > WATER_LEVEL_3D + 0.04 ||
+                getTerrainHeight3D(wx - 4.0, wz) > WATER_LEVEL_3D + 0.04 ||
+                getTerrainHeight3D(wx, wz + 4.0) > WATER_LEVEL_3D + 0.04 ||
+                getTerrainHeight3D(wx, wz - 4.0) > WATER_LEVEL_3D + 0.04);
+            if (nearShore && gy < WATER_LEVEL_3D - 0.05 && h < lilyCut) {
               const isLotus = h % 3 === 0;
               const padMesh = new THREE.Mesh(lilyGeo, isLotus ? lotusMat : lilyMat);
               const padSize = computeWildPropScale3D('lily_pad', gx, gz);
@@ -490,7 +511,7 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
               const lpObj = { mesh: padMesh, baseY, phase: wx * 0.32 + wz * 0.24 };
               floatingLilyPads.add(lpObj);
               liliesW.push(lpObj);
-            } else if (nearShore && gy >= WATER_LEVEL_3D - 0.16 && h >= 20 && h < 36) {
+            } else if (nearShore && gy >= WATER_LEVEL_3D - 0.16 && h >= lilyCut && h < reedCut) {
               const reedMesh = new THREE.Mesh(UPRIGHT_QUAD_GEO, cattailMat);
               reedMesh.rotation.order = 'YXZ';
               const reedSize = computeWildPropScale3D('reed', gx, gz);
@@ -523,8 +544,7 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
           continue;
         }
 
-        // Smooth macro-habitat noise fields (creates natural woods, open grassy glades, rocky hillsides & wildflower meadows
-        // at ~45% of the previous overall density so landscapes look authentic & breathable!)
+        // Smooth macro-habitat noise fields (creates natural woods, open grassy glades, rocky hillsides & wildflower meadows)
         const groveNoise = Math.sin(wx * 0.048 + wz * 0.036) + Math.cos(wx * 0.029 - wz * 0.052);
         const speciesPatch =
           Math.sin(wx * 0.019 - wz * 0.014 + 1.3) * 0.65 + Math.cos(wx * 0.012 + wz * 0.021 - 0.7) * 0.35;
@@ -536,35 +556,40 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
         const nodeIds = existing ? existing.nodeIds : [];
         const isUpgradeFromFar = Boolean(existing);
 
-        const localBiomeCell = getSeamlessBiomeAt3D(wx, wz, gy, selectedBiome);
-        const localTexCell = getBiomeTextures(localBiomeCell);
+        // Full multi-layer ecological plant community profile (17 physical biomes + altitude zonation + moisture + slope!)
+        const eco = resolveFloraEcologyAt3D({
+          gy,
+          slope,
+          biome: localBiomeCell,
+          physicalBiome: roguePhysicalBiome,
+          isRogueWorld: activeRogue !== null,
+          moisture: rogueSample?.moist,
+          temperature: rogueSample?.temp,
+        });
 
-        // 1. NATURAL WOODLAND GROVES (Respects alpine treeline, polar ice, desert aridity & lush rainforests!)
-        const activeRogue = getActiveRogueWorldMap3D();
-        let rogueTreeDensityMult = 1.0;
-        let rogueAboveTreeline = false;
-        let roguePhysicalBiome: RoguePhysicalBiomeId | null = null;
-        if (activeRogue) {
-          const rg = sampleRogueGeography3D(activeRogue, wx, wz);
-          const pb = rg.physicalBiome;
-          roguePhysicalBiome = pb;
-          if (pb === 'polar_ice' || pb === 'alpine_snow' || pb === 'alpine_rock' || gy > 36.0) {
-            rogueAboveTreeline = true;
-          } else if (pb === 'desert' || pb === 'cold_desert' || pb === 'beach' || pb === 'volcanic_caldera') {
-            rogueTreeDensityMult = 0.14;
-          } else if (pb === 'tundra' || pb === 'temperate_grassland' || pb === 'savanna') {
-            rogueTreeDensityMult = 0.42;
-          } else if (pb === 'tropical_rainforest' || pb === 'temperate_forest' || pb === 'taiga') {
-            rogueTreeDensityMult = 1.35;
-          }
-        }
-        const treeHiThresh = Math.round(16 * rogueTreeDensityMult);
-        const treeLoThresh = Math.round(5 * rogueTreeDensityMult);
+        // 1. NATURAL WOODLAND GROVES (Alpine meadows, tundra, grasslands & deserts have ultra-sparse isolated trees; nival peaks have 0!)
+        const treeHiThresh = eco.tree <= 0.005 ? 0 : Math.min(24, Math.round(16 * eco.tree));
+        const treeLoThresh = eco.tree <= 0.005 ? 0 : Math.min(10, Math.round(5 * eco.tree));
+        // For ultra-sparse habitats (e.g. alpine_meadow 0.06x or desert 0.09x), allow rare isolated solitary trees via h2 sub-roll
+        const solitaryTreeHit =
+          treeHiThresh === 0 &&
+          eco.tree > 0.01 &&
+          groveNoise > 0.55 &&
+          h === 0 &&
+          h2 < Math.round(eco.tree * 380);
         const isTreeCell =
-          !rogueAboveTreeline &&
-          gy < 355.0 &&
-          ((groveNoise > 0.45 && h < treeHiThresh) || (groveNoise > -0.15 && h < treeLoThresh)) &&
+          eco.tree > 0.01 &&
+          (((groveNoise > 0.45 && h < treeHiThresh) || (groveNoise > -0.15 && h < treeLoThresh)) || solitaryTreeHit) &&
           (gy > 0.42 || Math.hypot(wx, wz) > 10.5);
+
+        // Ecological probability thresholds for rocks & understory plant layers (each independently gated by biome & altitude!)
+        const rockSpan = eco.rock <= 0.02 ? 0 : Math.min(9, Math.round(4 * eco.rock));
+        const shrubSpan = eco.shrub <= 0.02 ? 0 : Math.min(7, Math.round(4 * eco.shrub));
+        const tallGrassSpan = eco.tallGrass <= 0.02 ? 0 : Math.min(11, Math.round(5.5 * eco.tallGrass));
+        const flowerSpan = eco.flower <= 0.02 ? 0 : Math.min(14, Math.round(8.5 * eco.flower));
+        const mushroomSpan = eco.mushroom <= 0.05 ? 0 : Math.min(4, Math.round(2 * eco.mushroom));
+        const grassTuftSpan = eco.grassTuft <= 0.02 ? 0 : Math.min(8, Math.round(3.5 * eco.grassTuft));
+        const allowStump = eco.stump >= 0.25 && groveNoise > 0.35 && h === 29 && h2 < Math.min(100, Math.round(100 * eco.stump));
 
         if (isTreeCell) {
           const tx = wx + ((h % 3) - 1) * 0.55;
@@ -572,10 +597,13 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
           if (!isUrbanWildTreeExcluded3D(tx,tz) && !isNearAnyRoadOrRailForFlora3D(tx, tz, 1.5)) {
             if (!isUpgradeFromFar) {
               const spriteCount = localTexCell.treeSprites.length;
-              const domIdx =
-                Math.floor(((speciesPatch + 1.0) * 0.5) * spriteCount * 1.99) % Math.max(1, spriteCount);
-              // 85% cohesive grove species, 15% natural neighbor variation!
-              const vIdx = h2 < 85 ? domIdx : (domIdx + 1) % Math.max(1, spriteCount);
+              const vIdx = pickEcologicalTreeSpriteIdx3D(
+                localBiomeCell,
+                eco.treeGuild,
+                spriteCount,
+                speciesPatch,
+                h2,
+              );
               const { group: tree, billboard: treeBb, baseH } = createLushTreeSprite3D(
                 getSharedFloraMat(localTexCell.treeSprites[vIdx], 0.12),
                 vIdx,
@@ -608,10 +636,10 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
               objs.push(tree);
               bbs.push(treeBb);
 
-              if (h2 % 4 === 0) {
+              if (eco.allowBerryTree && h2 % 4 === 0) {
                 const berryY = gy + baseH * treeSizing.scaleY * treeSizing.berryYRatio;
                 const berryMesh = makeUprightProp(
-                  tex.berryCluster,
+                  localTexCell.berryCluster,
                   treeSizing.berryScale,
                   treeSizing.berryScale,
                   tx + 0.15,
@@ -643,14 +671,14 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
                 nodeIds.push(nid);
               }
             }
-            // Subtle understory mushroom (only ~20% of trees instead of 50% × 2!)
-            if (wantTier === 'full' && h2 % 5 === 1) {
+            // Ecologically gated understory mushroom (abundant in damp forests/taiga, 0 in deserts/alpine/volcano!)
+            if (wantTier === 'full' && eco.mushroom >= 0.35 && h2 % 5 === 1) {
               const ma = h2 * 0.7;
               const mx = tx + Math.cos(ma) * 1.5;
               const mz = tz + Math.sin(ma) * 1.5;
               if (!isNearAnyRoadOrRailForFlora3D(mx, mz, 1.0)) {
                 const my = getTerrainHeight3D(mx, mz);
-                const mTex = tex.mushrooms[h2 % tex.mushrooms.length];
+                const mTex = localTexCell.mushrooms[h2 % localTexCell.mushrooms.length];
                 const mSize = computeWildPropScale3D('mushroom', gx, gz, 1);
                 const ms = makeUprightProp(
                   mTex,
@@ -685,8 +713,8 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
               }
             }
           }
-        } else if ((rockPatch > 0.68 || slope > 0.24) && h >= 20 && h < 24) {
-          // 2. ROCKY OUTCROP CLUSTERS (~1.6% overall, strictly on slopes & rocky ridges instead of random flat grass!)
+        } else if (rockSpan > 0 && (rockPatch > 0.55 || slope > 0.22 || eco.rock >= 1.35) && h >= 20 && h < 20 + rockSpan) {
+          // 2. ROCKY OUTCROP CLUSTERS (Abundant on alpine ridges, desert/caldera crags & slopes; sparse on flat meadows)
           if (!isUpgradeFromFar) {
             const bIdx = h2 % 4;
             const isMineable = bIdx === 2 || h2 % 3 === 0;
@@ -720,10 +748,10 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
               nodeIds.push(nid);
             }
           }
-        } else if (groveNoise > 0.15 && h >= 24 && h < 28) {
-          // 3. SHRUBS ALONG WOODLAND EDGES (~2.5% vs 8% previously)
+        } else if (shrubSpan > 0 && (groveNoise > 0.05 || eco.shrub >= 1.2) && h >= 30 && h < 30 + shrubSpan) {
+          // 3. SHRUBS & FERNS (Lush in rainforests & woodland edges, absent on snow peaks & lava slopes!)
           if (!isUpgradeFromFar) {
-            const bushTex = tex.bushes[h2 % tex.bushes.length];
+            const bushTex = localTexCell.bushes[h2 % localTexCell.bushes.length];
             const bSize = computeWildPropScale3D('bush', gx, gz);
             const bs = makeUprightProp(
               bushTex,
@@ -740,13 +768,13 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
             bbs.push(bs);
           }
         } else if (wantTier === 'full') {
-          // 4. BREATHABLE MEADOW DETAILS (Cut by >50% so ~64% of cells remain clean natural grass/earth!)
-          if (groveNoise > 0.35 && h === 29) {
+          // 4. ECOLOGICAL UNDERSTORY & MEADOW LAYERS (Steppes/alpine meadows rich in grass & wildflowers; ice/desert/volcano clean!)
+          if (allowStump) {
             const stSize = computeWildPropScale3D('stump', gx, gz);
-            const st = makeUprightProp(tex.stump, stSize.width, stSize.height, wx - 0.2, gy, wz + 0.2, 0.14);
+            const st = makeUprightProp(localTexCell.stump, stSize.width, stSize.height, wx - 0.2, gy, wz + 0.2, 0.14);
             objs.push(st);
             bbs.push(st);
-          } else if (h >= 31 && h < 36) {
+          } else if (tallGrassSpan > 0 && h >= 38 && h < 38 + tallGrassSpan) {
             const gCount = 1 + (h2 % 2);
             for (let gi = 0; gi < gCount; gi++) {
               const gxOff = (gi - 0.3) * 0.85;
@@ -754,7 +782,7 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
               if (isNearAnyRoadOrRailForFlora3D(wx + gxOff, wz + gzOff, 0.5)) continue;
               const tgSize = computeWildPropScale3D('tall_grass', gx, gz, gi);
               const tg = makeUprightProp(
-                tex.tallGrass,
+                localTexCell.tallGrass,
                 ((h2 + gi) & 1) === 1 ? -tgSize.width : tgSize.width,
                 tgSize.height,
                 wx + gxOff,
@@ -767,14 +795,14 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
               objs.push(tg);
               bbs.push(tg);
             }
-          } else if (flowerMeadow > 0.42 && h >= 36 && h < 45) {
+          } else if (flowerSpan > 0 && (flowerMeadow > 0.36 || eco.flower >= 1.35) && h >= 50 && h < 50 + flowerSpan) {
             const flCount = 1 + (h2 % 2);
             for (let fi = 0; fi < flCount; fi++) {
               const fa = (fi * Math.PI * 2) / flCount + h2;
               const fx = wx + Math.cos(fa) * 0.68;
               const fz = wz + Math.sin(fa) * 0.68;
               if (isNearAnyRoadOrRailForFlora3D(fx, fz, 0.5)) continue;
-              const fTex = tex.flowers[(h2 + fi) % tex.flowers.length];
+              const fTex = localTexCell.flowers[(h2 + fi) % localTexCell.flowers.length];
               const flSize = computeWildPropScale3D('flower', gx, gz, fi);
               const fl = makeUprightProp(
                 fTex,
@@ -790,12 +818,12 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
               objs.push(fl);
               bbs.push(fl);
             }
-          } else if (groveNoise > 0.25 && h >= 45 && h < 47) {
+          } else if (mushroomSpan > 0 && groveNoise > 0.25 && h >= 66 && h < 66 + mushroomSpan) {
             const mSize = computeWildPropScale3D('mushroom', gx, gz, 2);
             const mx = wx + 0.2;
             const mz = wz + 0.2;
             const ms = makeUprightProp(
-              tex.mushrooms[h2 % tex.mushrooms.length],
+              localTexCell.mushrooms[h2 % localTexCell.mushrooms.length],
               (h2 & 1) === 1 ? -mSize.width : mSize.width,
               mSize.height,
               mx,
@@ -824,10 +852,10 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
               icon: '/sprites/items/oran-berry.png',
             });
             nodeIds.push(nid);
-          } else if (h >= 47 && h < 50) {
+          } else if (grassTuftSpan > 0 && h >= 72 && h < 72 + grassTuftSpan) {
             const gtSize = computeWildPropScale3D('grass_tuft', gx, gz);
             const gt = makeUprightProp(
-              tex.grassTuft,
+              localTexCell.grassTuft,
               (h2 & 1) === 1 ? -gtSize.width : gtSize.width,
               gtSize.height,
               wx + 0.2,

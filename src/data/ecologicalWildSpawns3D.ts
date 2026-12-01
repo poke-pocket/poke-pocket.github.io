@@ -334,6 +334,149 @@ const STANDALONE_EVOLVED_TIER2 = new Set<string>([
   'runerigus', 'spiritomb', 'sneasler', 'perrserker', 'appletun',
 ]);
 
+export type SpeciesSocialKind = 'herd' | 'symbiotic' | 'solitary' | 'pair';
+
+/** Gregarious herd/flock/school species that naturally gather in tight groups (cattle, sheep, birds, fish, rodents) */
+const HERD_SPECIES = new Set<string>([
+  'tauros', 'miltank', 'mareep', 'wooloo', 'swinub', 'lechonk', 'deerling', 'stantler', 'skiddo', 'mudbray', 'ponyta', 'blitzle',
+  'pidgey', 'spearow', 'zubat', 'wingull', 'taillow', 'swablu', 'starly', 'pidove', 'fletchling', 'pikipek', 'rookidee', 'wattrel',
+  'combee', 'caterpie', 'weedle', 'ledyba', 'wurmple', 'hoppip',
+  'magikarp', 'goldeen', 'horsea', 'poliwag', 'tentacool', 'remoraid', 'finneon', 'spheal', 'wishiwashi', 'barboach',
+  'rattata', 'sentret', 'zigzagoon', 'bidoof', 'lillipup', 'pikachu', 'oddish', 'wooper', 'exeggcute', 'diglett', 'magnemite',
+]);
+
+/** Solitary apex predators & rare loners that patrol solo or at most in pairs rather than crowding into big packs */
+const SOLITARY_SPECIES = new Set<string>([
+  'scyther', 'pinsir', 'heracross', 'kangaskhan', 'aerodactyl', 'absol', 'munchlax', 'lapras',
+  'dratini', 'larvitar', 'bagon', 'beldum', 'gible', 'deino', 'dreepy', 'frigibax', 'dondozo',
+  'zangoose', 'seviper', 'skarmory', 'onix', 'hitmonlee', 'hitmonchan', 'magmar', 'electabuzz',
+]);
+
+/** Ecological symbiotic companion pairs/groups that naturally co-occur together in the wild */
+export const SYMBIOTIC_COMPANION_GROUPS: ReadonlyArray<readonly string[]> = [
+  ['tauros', 'miltank'],
+  ['nidoran', 'nidoranf'],
+  ['plusle', 'minun'],
+  ['volbeat', 'illumise'],
+  ['remoraid', 'mantyke'],
+  ['caterpie', 'weedle'],
+  ['oddish', 'bellsprout'],
+  ['combee', 'oddish', 'sunkern'],
+  ['shroomish', 'paras'],
+  ['pidgey', 'spearow'],
+  ['starly', 'fletchling'],
+  ['wingull', 'wattrel'],
+  ['geodude', 'zubat'],
+  ['diglett', 'sandshrew'],
+  ['spheal', 'seel'],
+  ['swinub', 'snorunt'],
+  ['poliwag', 'wooper'],
+  ['psyduck', 'lotad'],
+  ['krabby', 'wingull'],
+  ['vulpix', 'growlithe'],
+  ['clefairy', 'jigglypuff'],
+  ['gastly', 'zubat'],
+  ['meowth', 'rattata'],
+  ['pikachu', 'pachirisu'],
+  ['eevee', 'vulpix'],
+  ['mareep', 'wooloo'],
+];
+
+const SYMBIOTIC_LOOKUP = (() => {
+  const m = new Map<string, string[]>();
+  for (const grp of SYMBIOTIC_COMPANION_GROUPS) {
+    for (const sp of grp) {
+      const others = grp.filter((o) => o !== sp);
+      const prev = m.get(sp) ?? [];
+      for (const o of others) {
+        if (!prev.includes(o)) prev.push(o);
+      }
+      m.set(sp, prev);
+    }
+  }
+  return m;
+})();
+
+const FLIGHTLESS_WING_SPECIES = new Set<string>(['doduo', 'eiscue', 'piplup', 'torchic']);
+
+const LEVITATING_AND_WINGED_SPECIES = new Set<string>([
+  'gastly', 'magnemite', 'koffing', 'unown', 'bronzor', 'cryogonal', 'chingling', 'celebi', 'mew',
+  'solrock', 'lunatone', 'baltoy', 'shuppet', 'duskull', 'misdreavus', 'drifloon', 'beldum', 'porygon',
+  'latias', 'latios', 'rayquaza', 'giratina', 'cresselia', 'deoxys', 'jirachi', 'victini', 'scyther',
+  'combee', 'ledyba', 'yanma', 'hoppip', 'zubat', 'hoothoot', 'pidgey', 'spearow', 'wingull', 'taillow',
+  'swablu', 'starly', 'pidove', 'fletchling', 'pikipek', 'rookidee', 'wattrel', 'skarmory', 'aerodactyl',
+  'zapdos', 'articuno', 'moltres', 'lugia', 'hooh', 'chatot', 'mothim', 'volbeat', 'illumise', 'tropius',
+]);
+
+const ADULT_FLIER_SPECIES = new Set<string>([
+  'charmander', 'dratini', 'bagon', 'caterpie', 'weedle', 'venonat', 'wurmple', 'trapinch', 'nincada',
+  'surskit', 'larvesta', 'deino', 'dreepy',
+]);
+
+/**
+ * Classifies whether a Pokémon species/stage naturally flies or levitates in the 3D sky!
+ * Covers all Flying-type species (excluding flightless birds like Doduo), classic levitators,
+ * and winged adult evolutions (Charizard, Dragonite, Butterfree, Beedrill, Flygon, etc.).
+ */
+export function isAerialSpecies3D(
+  species: SpeciesId,
+  stage: 'baby' | 'teen' | 'adult' = 'baby',
+): boolean {
+  const spKey = String(species);
+  if (FLIGHTLESS_WING_SPECIES.has(spKey)) return false;
+  if (LEVITATING_AND_WINGED_SPECIES.has(spKey)) return true;
+  if (stage === 'adult' && ADULT_FLIER_SPECIES.has(spKey)) return true;
+  const trait = SPECIES_CATALOG[species]?.trait ?? '';
+  return trait.includes('飞行');
+}
+
+/** Classifies a species' natural social grouping instinct: gregarious herd, symbiotic companion, solitary apex, or casual pair. */
+export function classifySpeciesSocialEcology3D(species: SpeciesId): SpeciesSocialKind {
+  const spKey = String(species);
+  if (classifySpeciesMinEcologyTier3D(species) >= 4 || SOLITARY_SPECIES.has(spKey)) return 'solitary';
+  const hasSymbiotic = SYMBIOTIC_LOOKUP.has(spKey);
+  if (HERD_SPECIES.has(spKey)) return hasSymbiotic ? 'herd' : 'herd';
+  if (hasSymbiotic) return 'symbiotic';
+  return 'pair';
+}
+
+/** Returns valid catalog symbiotic companions for a species that are unlocked at the current ecology stage. */
+export function getSymbioticPartners3D(species: SpeciesId, maxStage: WildEcologyStageId): SpeciesId[] {
+  const raw = SYMBIOTIC_LOOKUP.get(String(species));
+  if (!raw || raw.length === 0) return [];
+  const res: SpeciesId[] = [];
+  for (const id of raw) {
+    if (!isCatalogSpecies(id)) continue;
+    if (classifySpeciesMinEcologyTier3D(id) <= maxStage) {
+      res.push(id);
+    }
+  }
+  return res;
+}
+
+const AERIAL_SKY_FLOCK_POOL: Record<DayNightPhase, { tier1: string[]; tier2: string[]; tier3: string[] }> = {
+  dawn: {
+    tier1: ['pidgey', 'spearow', 'taillow', 'swablu', 'fletchling', 'hoppip', 'ledyba'],
+    tier2: ['starly', 'wingull', 'rookidee', 'combee', 'magnemite'],
+    tier3: ['skarmory', 'aerodactyl', 'scyther'],
+  },
+  day: {
+    tier1: ['pidgey', 'spearow', 'wingull', 'taillow', 'swablu', 'fletchling', 'hoppip'],
+    tier2: ['starly', 'rookidee', 'combee', 'wattrel', 'magnemite'],
+    tier3: ['aerodactyl', 'skarmory', 'scyther'],
+  },
+  dusk: {
+    tier1: ['zubat', 'hoothoot', 'pidgey', 'spearow', 'drifloon'],
+    tier2: ['gastly', 'misdreavus', 'starly', 'wingull', 'magnemite'],
+    tier3: ['aerodactyl', 'skarmory', 'duskull'],
+  },
+  night: {
+    tier1: ['zubat', 'hoothoot', 'gastly', 'drifloon', 'shuppet'],
+    tier2: ['misdreavus', 'duskull', 'magnemite', 'koffing'],
+    tier3: ['aerodactyl', 'lunatone', 'skarmory'],
+  },
+};
+
 /**
  * Classifies the minimum ecology progression stage (1..4) required before a species can appear in the wild:
  * - Stage 4 (`10:30+`): ALL `SSR` Legendaries, Mythicals, and Ultra Beasts (Arceus, Mewtwo, Rayquaza, Kartana, Pheromosa, etc.)
@@ -485,6 +628,15 @@ export function buildEcologicalSpawnPool3D(params: {
   addList(sFeat.tier3, 3, solarBase * 0.8);
   addList(sFeat.tier4, 4, solarBase * 0.28);
 
+  // 3B. Open-sky aerial flocks & soaring Pokémon (ensures the 3D sky feels alive across biomes!)
+  if (!inWater) {
+    const aerialPool = AERIAL_SKY_FLOCK_POOL[dayPhase] ?? AERIAL_SKY_FLOCK_POOL.day;
+    const skyBase = weather === 'windy' ? 5.4 : weather === 'clear' ? 3.9 : 2.8;
+    addList(aerialPool.tier1, 1, skyBase);
+    addList(aerialPool.tier2, 2, skyBase * 0.9);
+    addList(aerialPool.tier3, 3, skyBase * 0.72);
+  }
+
   // 4. Randomly sample up to 8 stage-appropriate regional National Dex species (STRICTLY excluding SSR/UBs & locked higher tiers!)
   if (fallbackWildPool && fallbackWildPool.length > 0 && !inWater) {
     const eligibleFallback = fallbackWildPool.filter((sp) => {
@@ -547,14 +699,18 @@ function rollQualityForEcology(
 ): MonsterQuality {
   if (isLeader) {
     if (stageMeta.stage === 1) return 'uncommon';
-    if (stageMeta.stage === 2) return rng() < 0.55 ? 'elite' : 'uncommon';
-    if (stageMeta.stage === 3) return rng() < 0.25 ? 'epic' : 'elite';
-    return rng() < 0.45 ? 'epic' : 'elite';
+    if (stageMeta.stage === 2) return rng() < 0.25 ? 'elite' : 'uncommon';
+    if (stageMeta.stage === 3) {
+      const rL = rng();
+      return rL < 0.10 ? 'epic' : rL < 0.70 ? 'elite' : 'uncommon';
+    }
+    const rL4 = rng();
+    return rL4 < 0.22 ? 'epic' : rL4 < 0.90 ? 'elite' : 'uncommon';
   }
   const r = rng();
-  const epicC = stageMeta.stage === 4 ? 0.08 : stageMeta.stage === 3 ? 0.045 : stageMeta.stage === 2 ? 0.012 : 0;
-  const eliteC = stageMeta.stage === 4 ? 0.18 : stageMeta.stage === 3 ? 0.12 : stageMeta.stage === 2 ? 0.07 : 0;
-  const uncommonC = stageMeta.stage === 1 ? 0.15 : 0.22;
+  const epicC = stageMeta.stage === 4 ? 0.018 : stageMeta.stage === 3 ? 0.010 : stageMeta.stage === 2 ? 0.003 : 0;
+  const eliteC = stageMeta.stage === 4 ? 0.065 : stageMeta.stage === 3 ? 0.045 : stageMeta.stage === 2 ? 0.025 : 0;
+  const uncommonC = stageMeta.stage === 1 ? 0.08 : stageMeta.stage === 2 ? 0.12 : stageMeta.stage === 3 ? 0.14 : 0.15;
   if (r < epicC) return 'epic';
   if (r < epicC + eliteC) return 'elite';
   if (r < epicC + eliteC + uncommonC) return 'uncommon';
@@ -566,6 +722,10 @@ export interface PlannedWildSpawn3D {
   forcedStage: 'baby' | 'teen' | 'adult';
   forcedQuality: MonsterQuality;
   isAquatic: boolean;
+  /** True when this Pokémon naturally flies/levitates in the 3D sky */
+  isAerial: boolean;
+  /** Social ecology formation that produced this spawn */
+  socialGroupKind: 'herd' | 'symbiotic' | 'solitary' | 'roamer';
   /** Local horizontal offset (meters) around the batch anchor */
   offsetX: number;
   offsetZ: number;
@@ -573,8 +733,11 @@ export interface PlannedWildSpawn3D {
 }
 
 /**
- * Plans a coherent ecological wild Pokémon spawn batch (either a cohesive same-species pack with
- * optional Alpha leader, or themed biome/weather/time roamers) scaled to the current stage!
+ * Plans a coherent ecological wild Pokémon spawn batch honoring each species' true social instinct:
+ * - Gregarious herds/flocks/schools (Tauros, Mareep, Pidgey, Wingull, Magikarp) gather in tight packs
+ * - Symbiotic companions (Tauros+Miltank, Plusle+Minun, Nidoran♂+♀, Oddish+Bellsprout) co-occur together
+ * - Solitary apex species (Scyther, Absol, Kangaskhan, Legendaries) roam solo instead of crowding
+ * - Aerial species spawn with `isAerial: true` to soar & fight dynamically in 3D airspace!
  */
 export function planEcologicalSpawnBatch3D(params: {
   physicalBiome: RoguePhysicalBiomeId;
@@ -619,24 +782,61 @@ export function planEcologicalSpawnBatch3D(params: {
   const spawns: PlannedWildSpawn3D[] = [];
   const safeCount = Math.max(1, Math.min(8, Math.round(count)));
 
-  // Surge waves split into 2 cohesive habitat/weather packs; normal batches roll packChance!
-  const usePack = isSurge || (safeCount >= 2 && rng() < stageMeta.packChance);
+  const leadFirst = pickWeightedCandidate(pool, rng);
+  const leadSocial = classifySpeciesSocialEcology3D(leadFirst.species);
+  const effectivePackChance =
+    leadSocial === 'herd'
+      ? Math.max(0.84, stageMeta.packChance)
+      : leadSocial === 'symbiotic'
+        ? Math.max(0.76, stageMeta.packChance)
+        : leadSocial === 'solitary'
+          ? 0.0
+          : stageMeta.packChance;
+
+  const usePack = isSurge || (safeCount >= 2 && rng() < effectivePackChance);
   if (usePack) {
     const packCount = isSurge && safeCount >= 4 ? 2 : 1;
     const perPack = Math.ceil(safeCount / packCount);
     for (let p = 0; p < packCount; p++) {
-      const lead = pickWeightedCandidate(pool, rng);
+      const lead = p === 0 ? leadFirst : pickWeightedCandidate(pool, rng);
+      const social = classifySpeciesSocialEcology3D(lead.species);
+      const symPartners = getSymbioticPartners3D(lead.species, stageMeta.stage).filter((pid) => {
+        // Keep water batches aquatic-compatible
+        if (!inWater) return true;
+        return SPECIES_CATALOG[pid]?.element === 'water' || isAerialSpecies3D(pid, 'baby');
+      });
+      // Decide whether this group is a pure herd/pack OR an ecological symbiotic mixed community!
+      const formSymbiotic =
+        symPartners.length > 0 &&
+        (social === 'symbiotic' ? rng() < 0.72 : rng() > 0.68);
       const hasAlpha = rng() < stageMeta.alphaLeaderChance;
-      const members = Math.min(perPack, safeCount - spawns.length);
+      const rawMembers = Math.min(perPack, safeCount - spawns.length);
+      // Solitary apex predators never clone into huge 4-member packs (cap at 1, or 2 during surges)
+      const members = social === 'solitary' ? Math.min(rawMembers, isSurge ? 2 : 1) : rawMembers;
+      const groupKind: PlannedWildSpawn3D['socialGroupKind'] =
+        social === 'solitary' ? 'solitary' : formSymbiotic ? 'symbiotic' : 'herd';
+
       for (let m = 0; m < members; m++) {
         const isLeader = m === 0 && hasAlpha;
+        const memberSpecies =
+          formSymbiotic && m > 0 && m % 2 === 1
+            ? symPartners[(m - 1) % symPartners.length]
+            : lead.species;
+        const memberTier =
+          memberSpecies === lead.species
+            ? lead.tier
+            : classifySpeciesMinEcologyTier3D(memberSpecies);
+        const forcedStage = rollEvolutionStageForEcology(stageMeta, memberTier, isLeader, rng);
         const spreadAng = (m / Math.max(1, members)) * Math.PI * 2 + rng() * 0.7;
-        const spreadR = m === 0 ? 0 : 2.1 + rng() * 1.9;
+        const spreadR = m === 0 ? 0 : (social === 'herd' ? 1.85 : 2.2) + rng() * 1.7;
+        const isAerial = isAerialSpecies3D(memberSpecies, forcedStage);
         spawns.push({
-          species: lead.species,
-          forcedStage: rollEvolutionStageForEcology(stageMeta, lead.tier, isLeader, rng),
+          species: memberSpecies,
+          forcedStage,
           forcedQuality: rollQualityForEcology(stageMeta, isLeader, rng),
-          isAquatic: inWater,
+          isAquatic: inWater && !isAerial,
+          isAerial,
+          socialGroupKind: groupKind,
           offsetX: Math.cos(spreadAng) * spreadR + (packCount > 1 ? (p === 0 ? -3.0 : 3.0) : 0),
           offsetZ: Math.sin(spreadAng) * spreadR + (packCount > 1 ? (p === 0 ? -2.2 : 2.2) : 0),
           isPackLeader: isLeader,
@@ -644,15 +844,21 @@ export function planEcologicalSpawnBatch3D(params: {
       }
     }
   } else {
+    // Solitary apex / scattered habitat roamers
     for (let i = 0; i < safeCount; i++) {
-      const picked = pickWeightedCandidate(pool, rng);
+      const picked = i === 0 ? leadFirst : pickWeightedCandidate(pool, rng);
+      const social = classifySpeciesSocialEcology3D(picked.species);
+      const forcedStage = rollEvolutionStageForEcology(stageMeta, picked.tier, false, rng);
       const ang = (i / Math.max(1, safeCount)) * Math.PI * 2 + rng() * 1.1;
       const rad = i === 0 ? 0 : 3.2 + rng() * 3.0;
+      const isAerial = isAerialSpecies3D(picked.species, forcedStage);
       spawns.push({
         species: picked.species,
-        forcedStage: rollEvolutionStageForEcology(stageMeta, picked.tier, false, rng),
+        forcedStage,
         forcedQuality: rollQualityForEcology(stageMeta, false, rng),
-        isAquatic: inWater,
+        isAquatic: inWater && !isAerial,
+        isAerial,
+        socialGroupKind: social === 'solitary' ? 'solitary' : 'roamer',
         offsetX: Math.cos(ang) * rad,
         offsetZ: Math.sin(ang) * rad,
         isPackLeader: false,

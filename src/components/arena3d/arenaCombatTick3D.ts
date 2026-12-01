@@ -4,7 +4,7 @@ import { SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getPokemonCryId, getPok
 import { ENEMY_TRAINER_ROSTER, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, getTerrainHeight3D, getWalkableSurfaceHeight3D, type SurvivorSkillId } from '../../data/survivorsTactics';
 import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
 import { pickBossPattern3D, pickEnemyAttackStyle3D, resolveEnemyCombatProfile3D, type EnemyCombatProfile3D, type EnemyTelegraphKind } from '../../data/enemyCombatProfiles3D';
-import { mapFallbackBiomeToPhysical, planEcologicalSpawnBatch3D } from '../../data/ecologicalWildSpawns3D';
+import { isAerialSpecies3D, mapFallbackBiomeToPhysical, planEcologicalSpawnBatch3D } from '../../data/ecologicalWildSpawns3D';
 import { getActiveRogueWorldMap3D, sampleRogueGeography3D } from '../../world3d/rogueWorldGen3D';
 import { getNpcWalkSpriteFrames, getSeamlessBiomeAt3D, sampleAnimatedFrame, sampleHumanWalkFrame } from '../../data/worldTextures3D';
 import { pickPmdDirIndex, samplePmd8DirFrame } from '../../data/pmdSprites3D';
@@ -232,8 +232,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               }
               let gSpawn = getTerrainHeight3D(ex, ez);
               let itemInWater = gSpawn < WATER_LEVEL_3D - 0.1;
-              // Never spawn a land pack member swimming in deep water or an aquatic member stranded on dry hills!
-              if (itemInWater !== anchorInWater) {
+              // Never spawn a non-flying land pack member swimming in deep water or an aquatic member stranded on dry hills!
+              if (!planItem.isAerial && itemInWater !== anchorInWater) {
                 ex = anchorX + (Math.random() - 0.5) * 1.6;
                 ez = anchorZ + (Math.random() - 0.5) * 1.6;
                 gSpawn = getTerrainHeight3D(ex, ez);
@@ -250,7 +250,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 (isRogueMode ? 3.55 + Math.min(1.65, sim.elapsed * 0.012) : 3.0) * diffMeta.enemySpeedMult,
                 Math.round(dmgBase * regionMult * diffMeta.enemyDmgMult),
                 {
-                  isAquatic: anchorInWater && itemInWater,
+                  isAquatic: !planItem.isAerial && anchorInWater && itemInWater,
+                  isAerial: planItem.isAerial,
                   forcedStage: planItem.forcedStage,
                   forcedQuality: planItem.forcedQuality,
                 },
@@ -1046,17 +1047,20 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               f.castLungeX = 0;
               f.castLungeZ = 0;
             }
-            const isFlightForm =
-              (f.species === 'charmander' && f.stage === 'adult') ||
-              (f.species === 'dratini' && f.stage === 'adult') ||
-              f.species === 'gastly' ||
-              f.species === 'mew';
+            const isFlightForm = isAerialSpecies3D(f.species, f.stage);
             const isFollowerWalking = spdNow > 0.45;
             if (isFollowerWalking || f.castAnim > 0 || isFlightForm) {
               f.animTime += dt;
             }
+            if (isFlightForm) {
+              // Friendly flying companions hover/soar autonomously and swoop low during melee charge dashes!
+              const goalFlyAlt = (f.dashTimer ?? 0) > 0 ? 0.35 : f.castAnim > 0 ? 1.85 : 1.35;
+              f.flyAlt = (f.flyAlt ?? goalFlyAlt) + (goalFlyAlt - (f.flyAlt ?? goalFlyAlt)) * Math.min(1, dt * 5.0);
+            } else {
+              f.flyAlt = 0;
+            }
             const stepBob = isFlightForm
-              ? 0.78 + Math.sin(f.animTime * 4.8) * 0.2
+              ? (f.flyAlt ?? 1.2) + Math.sin(f.animTime * 5.0) * 0.22
               : isFollowerWalking
                 ? Math.abs(Math.sin(f.animTime * 9)) * 0.14
                 : 0;
@@ -1304,6 +1308,21 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
             if (p.gravity) {
               p.vy -= p.gravity * dt;
+            } else if (!p.fromEnemy) {
+              // Friendly ranged projectiles smoothly tilt upward toward airborne Pokémon in their flight path!
+              let airTargetY: number | null = null;
+              let bestAirD = 12.0;
+              for (const en of sim.enemies) {
+                if (!en.isAerial || !isCombatTargetableEnemy3D(en) || (en.flyAlt ?? 0) < 0.5) continue;
+                const ed = Math.hypot(en.x - p.x, en.z - p.z);
+                if (ed < bestAirD) {
+                  bestAirD = ed;
+                  airTargetY = en.y + (en.flyAlt ?? 0) + 0.85;
+                }
+              }
+              if (airTargetY !== null) {
+                p.y += (airTargetY - p.y) * Math.min(1, dt * 6.5);
+              }
             }
             p.x += p.vx * dt;
             p.y += p.vy * dt;
@@ -2009,10 +2028,11 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             // Cap active enemy skill projectiles at 24 so battles stay crisp, readable & responsive!
             if (activeEnemyProjCount >= 24) return;
 
+            const enAirY = en.y + (en.flyAlt ?? 0);
             const frames = vfxAtlas[profile.projFramesKey];
             const spdMult = en.quality === 'epic' ? 1.12 : en.quality === 'elite' || en.isTrainerPet ? 1.06 : 1.0;
-            spawnGlowFlash(en.x, en.y, en.z, profile.projColorHex, 1.5, 0.22);
-            if (profile.decalKey === 'waterWaveDecal' || profile.decalKey === 'fireBlastDecal') {
+            spawnGlowFlash(en.x, enAirY, en.z, profile.projColorHex, 1.5, 0.22);
+            if (!en.isAerial && (profile.decalKey === 'waterWaveDecal' || profile.decalKey === 'fireBlastDecal')) {
               spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas[profile.decalKey], 2.1, 0.28);
             }
 
@@ -2024,10 +2044,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 const spd = profile.projSpeed * spdMult;
                 const grav = profile.projGravity ?? 12.5;
                 const travelTime = Math.max(0.55, Math.min(1.45, distToTarget / Math.max(5.5, spd)));
-                const vyLob = 0.5 * grav * travelTime;
+                const vyLob = 0.5 * grav * travelTime + ((_ty + 0.6) - (enAirY + 1.05)) / travelTime;
                 spawnSkillProjectile3D({
                   x: en.x,
-                  y: en.y + 1.05,
+                  y: enAirY + 1.05,
                   z: en.z,
                   vx: Math.cos(a) * spd,
                   vy: vyLob,
@@ -2049,7 +2069,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               return;
             }
 
-            // Species-signature elemental barrage (1-3 shots depending on quality & species!)
+            // Species-signature elemental barrage (angled downward from true 3D sky altitude when aerial!)
             const shots =
               en.quality === 'epic'
                 ? Math.max(3, profile.baseShots + 1)
@@ -2058,15 +2078,19 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   : profile.baseShots;
             const spiralSign = (en.attackCount ?? 0) % 2 === 0 ? 1 : -1;
             en.attackCount = (en.attackCount ?? 0) + 1;
+            const barrageSpd = profile.projSpeed * spdMult;
+            const barrageTravel = Math.max(0.32, distToTarget / Math.max(4.5, barrageSpd));
+            const barrageVy = ((_ty + 0.85) - (enAirY + 0.95)) / barrageTravel;
             for (let k = 0; k < shots; k++) {
               if (activeEnemyProjCount >= 24) break;
               const a = baseAng + (k - (shots - 1) / 2) * profile.spreadRad;
               spawnSkillProjectile3D({
                 x: en.x,
-                y: en.y + 0.95,
+                y: enAirY + 0.95,
                 z: en.z,
-                vx: Math.cos(a) * profile.projSpeed * spdMult,
-                vz: Math.sin(a) * profile.projSpeed * spdMult,
+                vx: Math.cos(a) * barrageSpd,
+                vy: barrageVy,
+                vz: Math.sin(a) * barrageSpd,
                 spiralRate: profile.projSpiralRate ? profile.projSpiralRate * spiralSign : undefined,
                 dmg: skillDmg,
                 radius: 0.42,
@@ -2288,6 +2312,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   const candSurfY = getWalkableSurfaceHeight3D(candX, candZ);
                   const canCrossWater =
                     en.isAquatic ||
+                    en.isAerial ||
                     en.isBoss ||
                     SPECIES_CATALOG[en.species].element === 'water' ||
                     en.species === 'gastly' ||
@@ -2441,17 +2466,20 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 en.z += (sdz / sDist) * swimSpeed * dt;
               }
             } else if (en.aggroed) {
-              // Ranged casters hold slight breathing room while melee strikers press in to lunge range!
+              // Aerial fliers autonomously prefer aerial kiting during 'soar_hover' and close skirmishing during 'ground_skirmish'!
               const enProf = resolveEnemyCombatProfile3D(en.species, en.stage);
               const keepDist =
-                enProf.archetype === 'ranged_barrage' || enProf.archetype === 'telegraph_caster' || enProf.archetype === 'lob_artillery'
-                  ? 5.8
-                  : 1.4;
+                en.isAerial && en.flightMode === 'soar_hover'
+                  ? 7.2
+                  : enProf.archetype === 'ranged_barrage' || enProf.archetype === 'telegraph_caster' || enProf.archetype === 'lob_artillery'
+                    ? 5.8
+                    : 1.4;
               if (dist > keepDist) {
                 const candX = en.x + (dx / dist) * effEnSpeed * dt;
                 const candZ = en.z + (dz / dist) * effEnSpeed * dt;
                 const candY = getWalkableSurfaceHeight3D(candX, candZ);
                 const isWaterOrFlyEn =
+                  Boolean(en.isAerial) ||
                   SPECIES_CATALOG[en.species].element === 'water' ||
                   en.species === 'gastly' ||
                   en.species === 'dratini' ||
@@ -2463,14 +2491,27 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   en.z += (dz / dist) * effEnSpeed * wadeFactor * dt;
                 }
               } else {
-                // Strafe around target between ranged casts instead of mindlessly piling on top!
+                // Strafe/circle smoothly around target (soaring fliers orbit freely over land & water!)
                 const strafeSign = en.id % 2 === 0 ? 1 : -1;
-                const candX = en.x + (-dz / dist) * strafeSign * effEnSpeed * 0.52 * dt;
-                const candZ = en.z + (dx / dist) * strafeSign * effEnSpeed * 0.52 * dt;
-                if (getWalkableSurfaceHeight3D(candX, candZ) >= WATER_LEVEL_3D - 0.06) {
+                const strafeSpd = en.isAerial && en.flightMode === 'soar_hover' ? 0.85 : 0.52;
+                const candX = en.x + (-dz / dist) * strafeSign * effEnSpeed * strafeSpd * dt;
+                const candZ = en.z + (dx / dist) * strafeSign * effEnSpeed * strafeSpd * dt;
+                if (en.isAerial || getWalkableSurfaceHeight3D(candX, candZ) >= WATER_LEVEL_3D - 0.06) {
                   en.x = candX;
                   en.z = candZ;
                 }
+              }
+            } else if (en.isAerial) {
+              // Unaggroed wild flying Pokémon soar gracefully in wide sky circles overhead!
+              const patrolR = 6.2;
+              const pxT = (en.homeX ?? en.x) + Math.sin(en.animTime * 0.58 + en.id) * patrolR;
+              const pzT = (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.48 + en.id) * patrolR;
+              const pdx = pxT - en.x;
+              const pdz = pzT - en.z;
+              const pDist = Math.hypot(pdx, pdz) || 1;
+              if (pDist > 0.25) {
+                en.x += (pdx / pDist) * en.speed * 0.62 * dt;
+                en.z += (pdz / pDist) * en.speed * 0.62 * dt;
               }
             } else if (en.temperament === 'territorial') {
               // Territorial Pokémon stroll naturally along their patrol route (avoids water & buildings!)
@@ -2534,7 +2575,52 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               en.isAquatic && enInLake && (en.waterJumpTimer ?? 3) > 2.0
                 ? Math.sin(((en.waterJumpTimer! - 2.0) / 0.85) * Math.PI) * 2.15
                 : 0;
-            en.y = en.isAquatic && enInLake ? WATER_LEVEL_3D + 0.08 + Math.max(0, jumpArc) : rawEnY;
+            en.y = en.isAerial
+              ? Math.max(WATER_LEVEL_3D + 0.05, rawEnY)
+              : en.isAquatic && enInLake
+                ? WATER_LEVEL_3D + 0.08 + Math.max(0, jumpArc)
+                : rawEnY;
+
+            // Autonomous Aerial Flight Mode State Machine (Soar & Kite / Dive-Bomb Swoop / Low Skirmish!)
+            let aerialLiftY = 0;
+            if (en.isAerial && !en.isTrainer) {
+              en.flightModeTimer = (en.flightModeTimer ?? 5.0) - dt;
+              if (isAsleep || (en.paralyzeTimer ?? 0) > 0) {
+                en.targetFlyAlt = 0.25;
+              } else if (en.lungeState) {
+                en.flightMode = 'swoop_dive';
+                if (en.lungeState.phase === 'windup') {
+                  en.targetFlyAlt = Math.max(2.9, (en.flyAlt ?? 2.4) + 0.7);
+                } else if (en.lungeState.phase === 'dash') {
+                  en.targetFlyAlt = 0.35;
+                } else {
+                  en.targetFlyAlt = 2.75;
+                }
+              } else {
+                if (!en.aggroed) {
+                  en.flightMode = 'soar_hover';
+                  if ((en.targetFlyAlt ?? 0) < 2.2) {
+                    en.targetFlyAlt = 2.8 + (en.id % 5) * 0.42;
+                  }
+                } else if (en.flightModeTimer <= 0) {
+                  // Autonomously pick between high aerial kiting ('soar_hover') and low-skimming close skirmish ('ground_skirmish')!
+                  en.flightModeTimer = 4.4 + Math.random() * 4.2;
+                  const preferHigh = en.flightMode === 'ground_skirmish' ? Math.random() < 0.76 : Math.random() < 0.56;
+                  en.flightMode = preferHigh ? 'soar_hover' : 'ground_skirmish';
+                  en.targetFlyAlt = preferHigh
+                    ? 2.5 + Math.random() * 1.9
+                    : 0.35 + Math.random() * 0.55;
+                } else if (en.flightMode === 'swoop_dive') {
+                  en.flightMode = 'soar_hover';
+                  en.targetFlyAlt = 2.7 + Math.random() * 1.4;
+                }
+              }
+              const altRate = en.lungeState?.phase === 'dash' ? 9.5 : 3.2;
+              en.flyAlt = (en.flyAlt ?? 2.4) + ((en.targetFlyAlt ?? 2.6) - (en.flyAlt ?? 2.4)) * Math.min(1, dt * altRate);
+              const wingBob = isAsleep ? 0 : Math.sin(en.animTime * 5.2 + en.id) * (en.flyAlt > 1.2 ? 0.24 : 0.1);
+              aerialLiftY = Math.max(0, en.flyAlt + wingBob);
+            }
+
             const enStepDist = Math.hypot(en.x - prevEnX, en.z - prevEnZ);
             const enMoving = enStepDist > dt * 0.35;
             if (enMoving && !en.lungeState) {
@@ -2542,7 +2628,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               en.faceZ = (en.z - prevEnZ) / (enStepDist || 1);
               en.hopPhase += dt * 7;
             }
-            const hop = en.isTrainer
+            const hop = en.isTrainer || en.isAerial
               ? 0
               : en.lungeState?.phase === 'dash'
                 ? 0.24
@@ -2581,7 +2667,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               const paraJitter = (en.paralyzeTimer ?? 0) > 0 ? Math.sin(en.animTime * 48) * 0.09 : 0;
               const sleepSway = (en.sleepTimer ?? 0) > 0 && !en.isBoss ? Math.sin(en.animTime * 3.2) * 0.16 : 0;
               const recoilTilt = (en.hitRecoilTilt ?? 0) + (eRelRight >= 0 ? -lungeLeanTilt : lungeLeanTilt);
-              en.sprite.position.set(en.x + paraJitter, en.y + hop + 0.02, en.z);
+              en.sprite.position.set(en.x + paraJitter, en.y + aerialLiftY + hop + 0.02, en.z);
               en.sprite.rotation.set(en.isTrainer ? bbTiltX * 0.22 : bbTiltX * 0.45, camYawNow, sleepSway + recoilTilt, 'YXZ');
               if (en.isTrainer) {
                 if (showSprite) {
@@ -2598,7 +2684,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               } else if (en.pmdSheet?.ready) {
                 if (showSprite) {
                   const dirIdx = pickPmdDirIndex(eRelFwd, eRelRight);
-                  const enAnimT = enMoving || en.isAquatic ? en.animTime * 1.15 : 0;
+                  const enAnimT = enMoving || en.isAquatic || en.isAerial ? en.animTime * 1.15 : 0;
                   (en.sprite.material as THREE.MeshBasicMaterial).map = samplePmd8DirFrame(
                     en.pmdSheet,
                     dirIdx,
@@ -2610,7 +2696,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 const useBack = eRelFwd > 0.28 && Boolean(en.backAnimSheet);
                 const activeSheet = useBack ? en.backAnimSheet : en.animSheet;
                 if (showSprite && activeSheet) {
-                  const enAnimT = enMoving || en.isAquatic ? en.animTime * 1.15 : 0;
+                  const enAnimT = enMoving || en.isAquatic || en.isAerial ? en.animTime * 1.15 : 0;
                   (en.sprite.material as THREE.MeshBasicMaterial).map = sampleAnimatedFrame(
                     activeSheet,
                     enAnimT,
@@ -2913,7 +2999,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
 
             // Melee Contact Check: living squad Pokémon (especially frontline Tanks!) take melee hits FIRST!
-            if (canFightHere && !isAsleep && !en.isTrainer && en.lungeState?.phase !== 'dash') {
+            // High-soaring aerial Pokémon overhead (>1.35m above ground) do not deal phantom ground contact hits unless diving!
+            if (canFightHere && !isAsleep && !en.isTrainer && en.lungeState?.phase !== 'dash' && (en.flyAlt ?? 0) <= 1.35) {
               const effMeleeDmg = Math.max(1, Math.round(en.dmg * enemyBurnMult));
               for (const fl of livingFollowers) {
                 if (fl.fainted || fl.invuln > 0) continue;

@@ -46,9 +46,10 @@ export const MONSTER_QUALITY_META: Record<
 
 export function rollMonsterQuality(elapsedSec: number): MonsterQuality {
   const r = Math.random();
-  const epicChance = Math.min(0.08, 0.025 + elapsedSec * 0.00028);
-  const eliteChance = Math.min(0.20, 0.095 + elapsedSec * 0.00052);
-  const uncommonChance = 0.22;
+  // Keep Epic (0.4%->2.5%) & Elite (2.5%->7.5%) genuinely special instead of flooding the screen!
+  const epicChance = Math.min(0.025, 0.004 + elapsedSec * 0.00004);
+  const eliteChance = Math.min(0.075, 0.025 + elapsedSec * 0.00012);
+  const uncommonChance = 0.14;
   if (r < epicChance) return 'epic';
   if (r < epicChance + eliteChance) return 'elite';
   if (r < epicChance + eliteChance + uncommonChance) return 'uncommon';
@@ -146,6 +147,7 @@ export interface ActiveFollower {
   dashVx?: number;
   dashVz?: number;
   dashHitIds?: Set<number>;
+  flyAlt?: number;
   sprite?: THREE.Mesh;
   shadow?: THREE.Mesh;
   leafMeshes?: THREE.Sprite[];
@@ -262,6 +264,12 @@ export interface Enemy3D {
   homeZ?: number;
   isAquatic?: boolean;
   waterJumpTimer?: number;
+  /** True when this Pokémon flies/levitates in 3D airspace with autonomous combat mode switching */
+  isAerial?: boolean;
+  flyAlt?: number;
+  targetFlyAlt?: number;
+  flightMode?: 'soar_hover' | 'swoop_dive' | 'ground_skirmish';
+  flightModeTimer?: number;
 }
 
 export interface ActiveCapture3D {
