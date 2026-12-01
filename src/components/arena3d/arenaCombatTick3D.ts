@@ -1,4 +1,4 @@
-import { MONSTER_QUALITY_META, isCombatTargetableEnemy3D, type ActiveFollower, type ArenaSharedCtx, type Enemy3D } from './arenaTypesAndProps';
+import { MONSTER_QUALITY_META, isCombatTargetableEnemy3D, removeEnemyClearZoneRing3D, type ActiveFollower, type ArenaSharedCtx, type Enemy3D } from './arenaTypesAndProps';
 import * as THREE from 'three';
 import { SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getPokemonCryId, getPokemonWorldScale3D } from '../../data/catalog';
 import { ENEMY_TRAINER_ROSTER, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, getTerrainHeight3D, getWalkableSurfaceHeight3D, type SurvivorSkillId } from '../../data/survivorsTactics';
@@ -6,6 +6,14 @@ import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
 import { pickBossPattern3D, pickEnemyAttackStyle3D, resolveEnemyCombatProfile3D, type EnemyCombatProfile3D, type EnemyTelegraphKind } from '../../data/enemyCombatProfiles3D';
 import { isAerialSpecies3D, mapFallbackBiomeToPhysical, planEcologicalSpawnBatch3D } from '../../data/ecologicalWildSpawns3D';
 import { resolveSpecialPokemonVfx3D } from '../../data/specialPokemonVfx3D';
+import {
+  DUEL_CLEAR_ZONE_RADIUS_3D,
+  SANCTUARY_AURA_RADIUS_3D,
+  findClearZoneDispelTargets3D,
+  pickNextWildTrainer3D,
+  pickSanctuarySpecies3D,
+  type ActiveClearZone3D,
+} from '../../data/sanctuaryPokemon3D';
 import { getActiveRogueWorldMap3D, sampleRogueGeography3D } from '../../world3d/rogueWorldGen3D';
 import { getNpcWalkSpriteFrames, getSeamlessBiomeAt3D, sampleAnimatedFrame, sampleHumanWalkFrame } from '../../data/worldTextures3D';
 import { pickPmdDirIndex, samplePmd8DirFrame } from '../../data/pmdSprites3D';
@@ -263,24 +271,34 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
           }
 
-          // 2B. Spawn Enemy Trainers (At most 1 active trainer at a time; next cooldown starts only after defeating or leaving them!)
-          const activeTrainerCount = sim.enemies.filter(
-            (e: Enemy3D) => e.isTrainer && e.hp > 0 && !e.trainerConceding,
+          // 2B. Spawn Dual Wild Trainers: Team Rocket (attacks on sight!) & Friendly Wild Trainers (Tab+E interactive + clear-zone duel!)
+          const activeRocketCount = sim.enemies.filter(
+            (e: Enemy3D) => e.isTrainer && e.trainerFaction === 'rocket' && e.hp > 0 && !e.trainerConceding,
           ).length;
-          if ((isRogueMode || !inTownPeaceZone) && activeTrainerCount === 0) {
-            sim.timers.trainer -= dt * (isRogueMode ? 1.0 : 0.65);
+          const activeFriendlyTrainerCount = sim.enemies.filter(
+            (e: Enemy3D) => e.isTrainer && e.trainerFaction !== 'rocket' && e.hp > 0 && !e.trainerConceding,
+          ).length;
+          const activeTrainerCount = activeRocketCount + activeFriendlyTrainerCount;
+          if ((isRogueMode || !inTownPeaceZone) && activeTrainerCount < 2) {
+            sim.timers.trainer -= dt * (isRogueMode ? 1.0 : 0.72);
           }
-          if (sim.timers.trainer <= 0 && activeTrainerCount === 0 && (isRogueMode || !inTownPeaceZone)) {
+          if (sim.timers.trainer <= 0 && activeTrainerCount < 2 && (isRogueMode || !inTownPeaceZone)) {
             sim.timers.trainer = isRogueMode
               ? difficultyId === 'nightmare'
-                ? 62
+                ? 54
                 : difficultyId === 'hard'
-                  ? 75
+                  ? 66
                   : difficultyId === 'easy'
-                    ? 118
-                    : 95
-              : 145;
-            const tr = ENEMY_TRAINER_ROSTER[sim.trainerWaveIdx % ENEMY_TRAINER_ROSTER.length];
+                    ? 92
+                    : 78
+              : 105;
+            const preferFaction =
+              activeFriendlyTrainerCount === 0 && activeRocketCount > 0
+                ? 'friendly'
+                : activeRocketCount === 0 && activeFriendlyTrainerCount > 0
+                  ? 'rocket'
+                  : undefined;
+            const tr = pickNextWildTrainer3D(ENEMY_TRAINER_ROSTER, sim.trainerWaveIdx, preferFaction);
             sim.trainerWaveIdx += 1;
             let tx = 0;
             let tz = 0;
@@ -316,6 +334,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 trDmg,
                 {
                   isTrainer: true,
+                  trainerFaction: tr.faction,
                   trainerSprite: tr.sprite,
                   trainerName: tr.name,
                   trainerSquad: tr.squad,
@@ -324,10 +343,66 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   trainerUnitDmg: Math.round(trDmg * 0.92),
                   trainerSendOutQuote: tr.sendOutQuote,
                   trainerDefeatQuote: tr.defeatQuote,
+                  trainerFriendlyChatQuote: tr.friendlyChatQuote,
+                  trainerFriendlyAidQuote: tr.friendlyAidQuote,
                 },
               );
               sound.play('confirm');
-              showBanner(`！敌方训练师「${tr.name}」（携 ${tr.squad.length} 只宝可梦）出现在附近原野！`, 3400);
+              if (tr.faction === 'rocket') {
+                showBanner(`🚀 警告！火箭队「${tr.name}」（携 ${tr.squad.length} 只宝可梦）正在附近巡逻！被看到会立刻发动袭击！`, 3600);
+              } else {
+                showBanner(`🎒 野外训练家「${tr.name}」出现在附近原野！靠近按 [E] 可发起清场对战或友好补给。`, 3400);
+              }
+            }
+          }
+
+          // 2B-2. Spawn Peaceful Interactive Sanctuary Wild Pokémon (Tab+E interactive / optional battle + aggro-clearing aura!)
+          const activeSanctuaryCount = sim.enemies.filter(
+            (e: Enemy3D) => e.isSanctuaryFriendly && !e.sanctuaryHostile && e.hp > 0 && !e.knockedOut && !e.beingCaptured,
+          ).length;
+          if (!inTownPeaceZone && activeSanctuaryCount === 0) {
+            sim.timers.sanctuary = (sim.timers.sanctuary ?? 16) - dt;
+          }
+          if (!inTownPeaceZone && activeSanctuaryCount === 0 && (sim.timers.sanctuary ?? 16) <= 0) {
+            sim.timers.sanctuary = isRogueMode ? 48 : 56;
+            const curBiomeForSanctuary = getSeamlessBiomeAt3D(sim.px, sim.pz, sim.py, selectedBiome);
+            const sPick = pickSanctuarySpecies3D(sim.elapsed, curBiomeForSanctuary);
+            let sx = 0;
+            let sz = 0;
+            let foundSpot = false;
+            const sBaseAng = Math.random() * Math.PI * 2;
+            for (let attempt = 0; attempt < 10; attempt++) {
+              const ang = sBaseAng + (attempt * Math.PI * 2) / 10;
+              const candX = sim.px + Math.cos(ang) * (18 + (attempt % 2) * 6);
+              const candZ = sim.pz + Math.sin(ang) * (18 + (attempt % 2) * 6);
+              const gy = getTerrainHeight3D(candX, candZ);
+              const gyGuard = getTerrainHeight3D(candX + 2.0, candZ + 1.5);
+              if (
+                gy >= WATER_LEVEL_3D + 0.35 &&
+                gyGuard >= WATER_LEVEL_3D + 0.35 &&
+                !nearbyZones.some((z) => Math.hypot(candX - z.x, candZ - z.z) < z.radius + 3)
+              ) {
+                sx = candX;
+                sz = candZ;
+                foundSpot = true;
+                break;
+              }
+            }
+            if (foundSpot) {
+              const sancScale = timeCurve * squadPowerFactor * regionMult * diffMeta.enemyHpMult;
+              const sancHp = Math.round(135 * sancScale);
+              const sancDmg = Math.round((10 + sim.elapsed / 26 + (sim.runLevel - 1) * 0.65) * regionMult * diffMeta.enemyDmgMult);
+              spawnEnemy3D(sx, sz, sPick.species, sancHp, 3.8, sancDmg, {
+                isSanctuaryFriendly: true,
+                sanctuaryRadius: SANCTUARY_AURA_RADIUS_3D,
+                forcedStage: sPick.stage,
+                forcedQuality: sPick.minElapsedSec >= 120 ? 'elite' : 'uncommon',
+              });
+              const spLabel =
+                SPECIES_CATALOG[sPick.species]?.stageNames[sPick.stage] ??
+                SPECIES_CATALOG[sPick.species]?.defaultName ??
+                sPick.species;
+              showBanner(`🌿 附近原野出现了一只温和的【${spLabel}】！靠近按 [E] 可互动或挑战，走入翠绿庇护圈可驱散追击敌群。`, 3400);
             }
           }
 
@@ -497,6 +572,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                       if (en.sprite) scene.remove(en.sprite);
                       if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
                       if (en.auraRing) scene.remove(en.auraRing);
+                      removeEnemyClearZoneRing3D(scene, en);
                       sim.enemies.splice(ei, 1);
                     }
                     onHealParty();
@@ -2129,6 +2205,108 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
           };
 
+          // 4Z. Sanctuary Aura & Honorable Wild Trainer Duel Clear-Zone Dispel Pass!
+          // Walking into a peaceful Sanctuary Pokémon's radius OR battling a Friendly Wild Trainer automatically
+          // clears aggro and drives away chasing regular wild Pokémon!
+          const activeClearZones: ActiveClearZone3D[] = [];
+          for (const en of sim.enemies as Enemy3D[]) {
+            if ((en.sanctuaryPulseCd ?? 0) > 0) {
+              en.sanctuaryPulseCd = Math.max(0, (en.sanctuaryPulseCd ?? 0) - dt);
+            }
+            if (en.hp <= 0 || en.knockedOut || en.beingCaptured || en.trainerConceding) continue;
+            if (en.isSanctuaryFriendly && !en.sanctuaryHostile) {
+              const spName =
+                SPECIES_CATALOG[en.species]?.stageNames[en.stage] ??
+                SPECIES_CATALOG[en.species]?.defaultName ??
+                en.species;
+              activeClearZones.push({
+                ownerId: en.id,
+                kind: 'sanctuary',
+                x: en.x,
+                z: en.z,
+                radius: en.sanctuaryRadius ?? SANCTUARY_AURA_RADIUS_3D,
+                ownerName: spName,
+              });
+            } else if (en.isTrainer && en.trainerFaction === 'friendly' && en.trainerBattleActive) {
+              activeClearZones.push({
+                ownerId: en.id,
+                kind: 'trainer_duel',
+                x: en.x,
+                z: en.z,
+                radius: en.sanctuaryRadius ?? DUEL_CLEAR_ZONE_RADIUS_3D,
+                ownerName: en.trainerName ?? '野外训练家',
+              });
+            }
+          }
+          if (activeClearZones.length > 0) {
+            const dispelOrders = findClearZoneDispelTargets3D(activeClearZones, sim.px, sim.pz, sim.enemies);
+            if (dispelOrders.length > 0) {
+              const newlyDispelledByZone = new Map<number, { count: number; kind: 'sanctuary' | 'trainer_duel'; ownerName: string }>();
+              for (const ord of dispelOrders) {
+                const foe = (sim.enemies as Enemy3D[]).find((e) => e.id === ord.enemyId);
+                if (!foe) continue;
+                const wasNotFleeing = (foe.fleeTimer ?? 0) <= 0.1;
+                foe.aggroed = false;
+                foe.lungeState = undefined;
+                foe.skillTelegraph = undefined;
+                foe.extraTelegraphs = undefined;
+                foe.forcedTargetId = undefined;
+                foe.fleeTimer = Math.max(foe.fleeTimer ?? 0, 4.8);
+                foe.fleeFromX = ord.fleeFromX;
+                foe.fleeFromZ = ord.fleeFromZ;
+                if (wasNotFleeing) {
+                  sim.dmgPops.push({
+                    id: sim.nextId++,
+                    wx: foe.x,
+                    wy: foe.y + 1.9,
+                    wz: foe.z,
+                    text: ord.zoneKind === 'sanctuary' ? '💨 退散' : '💨 避让对战',
+                    color: ord.zoneKind === 'sanctuary' ? '#69db7c' : '#74c0fc',
+                    life: 0.9,
+                  });
+                  const cur = newlyDispelledByZone.get(ord.zoneOwnerId) ?? {
+                    count: 0,
+                    kind: ord.zoneKind,
+                    ownerName: ord.zoneOwnerName,
+                  };
+                  cur.count += 1;
+                  newlyDispelledByZone.set(ord.zoneOwnerId, cur);
+                }
+              }
+              for (const [ownerId, info] of newlyDispelledByZone.entries()) {
+                const owner = (sim.enemies as Enemy3D[]).find((e) => e.id === ownerId);
+                if (!owner || (owner.sanctuaryPulseCd ?? 0) > 0) continue;
+                owner.sanctuaryPulseCd = 3.4;
+                const waveHex = info.kind === 'sanctuary' ? 0x69db7c : 0x4dabf7;
+                spawnShockwaveTorus3D?.(
+                  owner.x,
+                  owner.y + 0.14,
+                  owner.z,
+                  waveHex,
+                  owner.sanctuaryRadius ?? (info.kind === 'sanctuary' ? SANCTUARY_AURA_RADIUS_3D : DUEL_CLEAR_ZONE_RADIUS_3D),
+                  0.54,
+                );
+                spawnPixelParticles(
+                  owner.x,
+                  owner.y + 1.0,
+                  owner.z,
+                  info.kind === 'sanctuary' ? vfxAtlas.healPlus : vfxAtlas.starGlint,
+                  7,
+                  2.8,
+                  0.65,
+                  3.8,
+                  4.5,
+                );
+                showBanner(
+                  info.kind === 'sanctuary'
+                    ? `🌿 进入【${info.ownerName}】的温和庇护圈！追击的 ${info.count} 只野生宝可梦纷纷离开！`
+                    : `⚔️ 正规对战清场结界生效！${info.count} 只周边野生宝可梦退散避让！`,
+                  2600,
+                );
+              }
+            }
+          }
+
           for (let i = sim.enemies.length - 1; i >= 0; i--) {
             const en = sim.enemies[i];
             if (en.beingCaptured) continue;
@@ -2140,6 +2318,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   if (en.sprite) scene.remove(en.sprite);
                   if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
                   if (en.auraRing) scene.remove(en.auraRing);
+                  removeEnemyClearZoneRing3D(scene, en);
                   sim.enemies.splice(i, 1);
                   continue;
                 }
@@ -2172,6 +2351,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
             if (en.hp <= 0) {
               if (en.auraRing) scene.remove(en.auraRing);
+              removeEnemyClearZoneRing3D(scene, en);
               sim.enemies.splice(i, 1);
               continue;
             }
@@ -2285,6 +2465,23 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             const dx = combatTarget.x - en.x;
             const dz = combatTarget.z - en.z;
             const dist = combatTarget.dist;
+            if ((en.fleeTimer ?? 0) > 0) {
+              en.fleeTimer = Math.max(0, (en.fleeTimer ?? 0) - dt);
+              en.aggroed = false;
+            }
+            const isPeacefulSanctuary = Boolean(en.isSanctuaryFriendly && !en.sanctuaryHostile);
+            const isPeacefulFriendlyTrainer = Boolean(
+              en.isTrainer && en.trainerFaction === 'friendly' && !en.trainerBattleActive,
+            );
+            // Despawn peaceful Sanctuary Pokémon if the player wanders far away so fresh encounters can spawn ahead!
+            if (isPeacefulSanctuary && distToPlayer > 82) {
+              if (en.sprite) scene.remove(en.sprite);
+              if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
+              if (en.auraRing) scene.remove(en.auraRing);
+              removeEnemyClearZoneRing3D(scene, en);
+              sim.enemies.splice(i, 1);
+              continue;
+            }
             // Species Temperament AI: Docile/Territorial wild Pokémon rest or patrol peacefully until approached or provoked!
             const aggroRange =
               en.temperament === 'docile'
@@ -2292,10 +2489,17 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 : en.temperament === 'territorial'
                   ? 11.5
                   : 26.0;
-            if (!en.aggroed && !inTownPeaceZone && Math.min(distToPlayer, dist) < aggroRange) {
+            if (
+              !en.aggroed &&
+              !inTownPeaceZone &&
+              !isPeacefulSanctuary &&
+              !isPeacefulFriendlyTrainer &&
+              (en.fleeTimer ?? 0) <= 0 &&
+              Math.min(distToPlayer, dist) < aggroRange
+            ) {
               en.aggroed = true;
             }
-            if (inTownPeaceZone && !en.isBoss && !en.isStreetDuel) {
+            if ((inTownPeaceZone && !en.isBoss && !en.isStreetDuel) || isPeacefulSanctuary || isPeacefulFriendlyTrainer) {
               en.aggroed = false;
             }
             const prevEnX = en.x;
@@ -2426,25 +2630,83 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   }
                 }
               }
+            } else if ((en.fleeTimer ?? 0) > 0 && !en.isTrainer && !en.isBoss) {
+              // Dispelled by a Sanctuary Pokémon or Honorable Trainer Duel Clear-Zone: briskly retreat away!
+              const fx = en.x - (en.fleeFromX ?? sim.px);
+              const fz = en.z - (en.fleeFromZ ?? sim.pz);
+              const fLen = Math.hypot(fx, fz) || 1;
+              const fleeSpd = Math.max(3.8, effEnSpeed * 1.28);
+              const candX = en.x + (fx / fLen) * fleeSpd * dt;
+              const candZ = en.z + (fz / fLen) * fleeSpd * dt;
+              if (en.isAerial || en.isAquatic || getWalkableSurfaceHeight3D(candX, candZ) >= WATER_LEVEL_3D - 0.08) {
+                en.x = candX;
+                en.z = candZ;
+                en.homeX = en.x;
+                en.homeZ = en.z;
+              }
+            } else if (isPeacefulSanctuary) {
+              // Peaceful Sanctuary Pokémon strolls gently inside its home meadow and emits soothing sparkles
+              const patrolR = 2.4;
+              const pxT = (en.homeX ?? en.x) + Math.sin(en.animTime * 0.46 + en.id) * patrolR;
+              const pzT = (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.38 + en.id) * patrolR;
+              const pdx = pxT - en.x;
+              const pdz = pzT - en.z;
+              const pDist = Math.hypot(pdx, pdz) || 1;
+              if (pDist > 0.25) {
+                const nX = en.x + (pdx / pDist) * en.speed * 0.34 * dt;
+                const nZ = en.z + (pdz / pDist) * en.speed * 0.34 * dt;
+                if (en.isAerial || getWalkableSurfaceHeight3D(nX, nZ) >= WATER_LEVEL_3D + 0.06) {
+                  en.x = nX;
+                  en.z = nZ;
+                }
+              }
             } else if (en.isTrainer) {
-              // Authentic NPC Trainer Backline Command Positioning! Never rushes in to melee or fire orbs!
+              // Dual Wild Trainer AI:
+              // - Team Rocket ('rocket'): spots the player automatically on sight (<= 24m) and immediately attacks!
+              // - Friendly Wild Trainer ('friendly'): strolls peacefully until the player chooses Duel via Tab+E!
+              if (
+                en.trainerFaction === 'rocket' &&
+                !en.trainerBattleActive &&
+                !inTownPeaceZone &&
+                !activeZone &&
+                distToPlayer <= 24
+              ) {
+                en.trainerBattleActive = true;
+                en.aggroed = true;
+                en.trainerSummonCd = 0.22;
+                sound.play('confirm');
+                sim.dmgPops.push({
+                  id: sim.nextId++,
+                  wx: en.x,
+                  wy: en.y + 2.55,
+                  wz: en.z,
+                  text: '！发现目标！',
+                  color: '#ff6b6b',
+                  life: 1.05,
+                });
+                showBanner(
+                  `🚀 ${en.trainerName ?? '火箭队'}发现了你！立刻掏出精灵球发动袭击！`,
+                  2600,
+                );
+              }
               const toPlayerX = sim.px - en.x;
               const toPlayerZ = sim.pz - en.z;
               const pLen = Math.hypot(toPlayerX, toPlayerZ) || 1;
               let moveX = 0;
               let moveZ = 0;
               let moveSpd = 0;
-              if (inTownPeaceZone) {
-                // Peaceful stroll outside towns
-                const pxT = (en.homeX ?? en.x) + Math.sin(en.animTime * 0.52 + en.id) * 5.2;
-                const pzT = (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.44 + en.id) * 5.2;
+              if (inTownPeaceZone || !en.trainerBattleActive) {
+                // Calm stroll around home camp (never runs away while waiting for player E-key interaction!)
+                const patrolR = en.trainerFaction === 'rocket' ? 4.8 : 2.2;
+                const pxT = (en.homeX ?? en.x) + Math.sin(en.animTime * 0.45 + en.id) * patrolR;
+                const pzT = (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.38 + en.id) * patrolR;
                 const pdx = pxT - en.x;
                 const pdz = pzT - en.z;
                 const pDist = Math.hypot(pdx, pdz) || 1;
-                if (pDist > 0.3) {
+                if (pDist > 0.35) {
                   moveX = pdx / pDist;
                   moveZ = pdz / pDist;
-                  moveSpd = en.speed * 0.48;
+                  moveSpd = en.speed * (en.trainerFaction === 'rocket' ? 0.52 : 0.3);
                 }
               } else if (distToPlayer < 9.5) {
                 // Kite back to safe command range while facing the battle!
@@ -2750,6 +3012,28 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               en.auraRing.scale.setScalar(pulse);
               en.auraRing.position.set(en.x, en.y + 0.09, en.z);
             }
+            if (en.sanctuaryRingMesh) {
+              const ringPulse = 0.985 + Math.sin(en.animTime * 2.4) * 0.022;
+              en.sanctuaryRingMesh.scale.set(ringPulse, 1, ringPulse);
+              en.sanctuaryRingMesh.position.set(en.x, en.y + 0.09, en.z);
+            }
+            if (isPeacefulSanctuary && distToPlayer < 36) {
+              en.shinyTimer = (en.shinyTimer ?? 0.65) - dt;
+              if (en.shinyTimer <= 0) {
+                en.shinyTimer = 0.75 + Math.random() * 0.35;
+                spawnPixelParticles(
+                  en.x + (Math.random() - 0.5) * 1.1,
+                  en.y + aerialLiftY + sc * 0.45,
+                  en.z + (Math.random() - 0.5) * 1.1,
+                  Math.random() < 0.55 ? vfxAtlas.healPlus : vfxAtlas.heartSpark,
+                  1,
+                  1.1,
+                  0.58,
+                  2.1,
+                  1.8,
+                );
+              }
+            }
             if (!en.isTrainer && dist < 38) {
               const enSpecialVfx = resolveSpecialPokemonVfx3D({
                 species: en.species,
@@ -2828,6 +3112,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 if (en.sprite) scene.remove(en.sprite);
                 if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
                 if (en.auraRing) scene.remove(en.auraRing);
+                removeEnemyClearZoneRing3D(scene, en);
                 en.hp = 0;
                 sim.enemies.splice(i, 1);
                 continue;
@@ -2850,7 +3135,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 en.hp = Math.max(1, Math.round(en.maxHp * teamFrac));
               }
 
-              if (!activeZone && !inTownPeaceZone) {
+              if (en.trainerBattleActive && !activeZone && !inTownPeaceZone) {
                 if (activePetCount + pendingCount < (en.trainerMaxActive ?? 1) && queueLen > 0) {
                   en.trainerSummonCd = (en.trainerSummonCd ?? 0.35) - dt;
                   if (en.trainerSummonCd <= 0 && distToPlayer < 32) {
@@ -2916,9 +3201,11 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 ) {
                   // Trainer's entire Pokémon squad has been defeated — trainer concedes & drops rewards/badges!
                   en.trainerConceding = true;
+                  removeEnemyClearZoneRing3D(scene, en);
                   damageEnemy3D(en, en.hp + 999, '#ffe066');
                   if (en.hp <= 0) {
                     if (en.auraRing) scene.remove(en.auraRing);
+                    removeEnemyClearZoneRing3D(scene, en);
                     sim.enemies.splice(i, 1);
                   }
                 }
@@ -3032,7 +3319,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   }
                 }
               }
-            } else if (en.aggroed && canFightHere && !en.lungeState) {
+            } else if (en.aggroed && canFightHere && !en.lungeState && !isPeacefulSanctuary && (en.fleeTimer ?? 0) <= 0) {
               // Authentic Species-Signature Combat! Every Wild, Trainer-Summoned & Street-Duel Pokémon fights using its species traits!
               const prof = resolveEnemyCombatProfile3D(en.species, en.stage);
               en.shootCd -= dt * enemyCastRate;
@@ -3053,8 +3340,16 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
 
             // Melee Contact Check: living squad Pokémon (especially frontline Tanks!) take melee hits FIRST!
-            // High-soaring aerial Pokémon overhead (>1.35m above ground) do not deal phantom ground contact hits unless diving!
-            if (canFightHere && !isAsleep && !en.isTrainer && en.lungeState?.phase !== 'dash' && (en.flyAlt ?? 0) <= 1.35) {
+            // High-soaring aerial Pokémon overhead (>1.35m above ground), peaceful sanctuary Pokémon & fleeing wild Pokémon do not deal contact damage!
+            if (
+              canFightHere &&
+              !isAsleep &&
+              !en.isTrainer &&
+              !isPeacefulSanctuary &&
+              (en.fleeTimer ?? 0) <= 0 &&
+              en.lungeState?.phase !== 'dash' &&
+              (en.flyAlt ?? 0) <= 1.35
+            ) {
               const effMeleeDmg = Math.max(1, Math.round(en.dmg * enemyBurnMult));
               for (const fl of livingFollowers) {
                 if (fl.fainted || fl.invuln > 0) continue;
@@ -3168,6 +3463,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   if (en.sprite) scene.remove(en.sprite);
                   if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
                   if (en.auraRing) scene.remove(en.auraRing);
+                  removeEnemyClearZoneRing3D(scene, en);
                   const eIdx = sim.enemies.indexOf(en);
                   if (eIdx !== -1) sim.enemies.splice(eIdx, 1);
                 } else {

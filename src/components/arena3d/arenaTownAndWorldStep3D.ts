@@ -1,8 +1,15 @@
 import type { FacingDir } from '../../data/overworldTiles';
-import type { ArenaSharedCtx } from './arenaTypesAndProps';
+import { createClearZoneBoundaryRing3D, removeEnemyClearZoneRing3D, type ArenaSharedCtx, type Enemy3D } from './arenaTypesAndProps';
 import * as THREE from 'three';
 import { sampleHumanWalkFrame } from '../../data/worldTextures3D';
 import { LAKE_BASINS_3D, WATER_LEVEL_3D, getTerrainHeight3D, getWalkableSurfaceHeight3D } from '../../data/survivorsTactics';
+import { SPECIES_CATALOG, getPokemonCryId } from '../../data/catalog';
+import {
+  DUEL_CLEAR_ZONE_RADIUS_3D,
+  SANCTUARY_AURA_RADIUS_3D,
+  findClearZoneDispelTargets3D,
+  getSanctuaryLines3D,
+} from '../../data/sanctuaryPokemon3D';
 import { getActiveGeoTerrainOrigin, worldToGeo } from '../../data/geoTerrain3D';
 import type { SpeciesId } from '../../types/pet';
 import { orientDoorSwingAwayFromActor, updateProximityAutoDoors3D } from '../../utils/architecturalBuildings3D';
@@ -71,6 +78,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
     playerSpriteMat,
     prefsRef,
     proceduralTowns,
+    scene,
     setActiveBusStopModal,
     setAskQuickNavOpen,
     setInRunTownShopOpen,
@@ -79,6 +87,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
     sim,
     spawnGroundDecalWave,
     spawnPixelParticles,
+    spawnShockwaveTorus3D,
     startStreetDuelRef,
     surfingNow,
     teleportIntraCityBusRef,
@@ -500,6 +509,55 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
     if (!dismissed && nd < closestNodeDist) {
       closestNodeDist = nd;
       closestNode = node;
+    }
+  }
+
+  // Also detect nearby Peaceful Interactive Sanctuary Pokémon & Friendly Wild Trainers via the exact same universal `Tab + E` pipeline!
+  for (const en of sim.enemies as Enemy3D[]) {
+    if (en.hp <= 0 || en.knockedOut || en.beingCaptured || en.trainerConceding) continue;
+    const isPeacefulSanctuary = Boolean(en.isSanctuaryFriendly && !en.sanctuaryHostile);
+    const isPeacefulFriendlyTrainer = Boolean(
+      en.isTrainer && en.trainerFaction === 'friendly' && !en.trainerBattleActive,
+    );
+    if (!isPeacefulSanctuary && !isPeacefulFriendlyTrainer) continue;
+    const ed = Math.hypot(en.x - sim.px, en.z - sim.pz);
+    const nodeId = isPeacefulSanctuary ? `sanctuary_${en.id}` : `wild_trainer_${en.id}`;
+    const dismissed = interactionDismissalsRef.current.isDismissed(nodeId, ed < 5.6);
+    if (!dismissed && ed < Math.min(4.9, closestNodeDist + 0.8)) {
+      closestNodeDist = ed;
+      if (isPeacefulSanctuary) {
+        const spName = SPECIES_CATALOG[en.species]?.stageNames[en.stage] ?? SPECIES_CATALOG[en.species]?.defaultName ?? en.species;
+        closestNode = {
+          id: nodeId,
+          kind: 'sanctuary_pokemon',
+          enemy: en,
+          x: en.x,
+          y: en.y,
+          z: en.z,
+          cooldown: 0,
+          hp: 1,
+          maxHp: 1,
+          label: spName,
+          interacted: Boolean(en.sanctuaryInteracted),
+          icon: '/sprites/items/soothe-bell.png',
+        };
+      } else {
+        closestNode = {
+          id: nodeId,
+          kind: 'friendly_wild_trainer',
+          enemy: en,
+          x: en.x,
+          y: en.y,
+          z: en.z,
+          cooldown: 0,
+          hp: 1,
+          maxHp: 1,
+          label: en.trainerName ?? '野外训练家',
+          squadCount: en.trainerPartyTotal ?? en.trainerPartyQueue?.length ?? 2,
+          interacted: Boolean(en.trainerInteracted),
+          icon: '/sprites/items/vs-seeker.png',
+        };
+      }
     }
   }
 
@@ -1206,6 +1264,255 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
     if (closestNode) {
       const target = closestNode;
       if (target.cooldown > 0) return;
+      if (target.kind === 'sanctuary_pokemon') {
+        const en = target.enemy as Enemy3D;
+        if (!en || en.hp <= 0 || en.sanctuaryHostile) return;
+        const spName = target.label as string;
+        const lines = getSanctuaryLines3D(en.species, en.stage, spName);
+        const bubbleY = en.y + Math.max(2.1, en.worldScale * 0.95);
+        if (chosen.id === 'sanctuary_attack') {
+          en.sanctuaryHostile = true;
+          en.aggroed = true;
+          en.temperament = 'aggressive';
+          if (scene) removeEnemyClearZoneRing3D(scene, en);
+          if (en.auraRing) {
+            (en.auraRing.material as THREE.MeshBasicMaterial).color.setHex(0xff6b6b);
+          }
+          sound.play('confirm');
+          sound.playCry(getPokemonCryId(en.species, 25));
+          spawnShockwaveTorus3D?.(en.x, en.y + 0.14, en.z, 0xff6b6b, 4.2, 0.36);
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: target.id,
+            speakerName: spName,
+            emote: 'exclaim',
+            text: lines.attackLine,
+            wx: en.x,
+            wy: bubbleY,
+            wz: en.z,
+            isPlayerDialog: true,
+          });
+          showBanner(`⚔️ 已向温和的【${spName}】发起野生对战！削弱后可投球收服！`, 2800);
+          return;
+        }
+        if (chosen.id === 'sanctuary_observe') {
+          sound.playCry(getPokemonCryId(en.species, 25));
+          spawnPixelParticles(en.x, en.y + 1.0, en.z, vfxAtlas.heartSpark, 6, 2.2, 0.65, 3.4, 4.0);
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: target.id,
+            speakerName: `🌿 ${spName}`,
+            emote: 'music',
+            text: lines.observeLine,
+            wx: en.x,
+            wy: bubbleY,
+            wz: en.z,
+            isPlayerDialog: true,
+          });
+          return;
+        }
+        // Default: `sanctuary_soothe` — gentle healing + wide soothing dispel pulse!
+        const firstTime = !en.sanctuaryInteracted;
+        en.sanctuaryInteracted = true;
+        const healPct = firstTime ? 0.32 : 0.12;
+        const trainerHeal = Math.min(Math.round(sim.maxHp - sim.hp), Math.max(12, Math.round(sim.maxHp * healPct)));
+        if (trainerHeal > 0) sim.hp = Math.min(sim.maxHp, sim.hp + trainerHeal);
+        for (const fl of sim.followers) {
+          if (!fl.fainted) {
+            fl.hp = Math.min(fl.maxHp, fl.hp + Math.round(fl.maxHp * healPct));
+          }
+        }
+        if (firstTime) {
+          sim.healCharges = Math.min(9, sim.healCharges + 1);
+          sim.coins += 35;
+        }
+        const dispelOrders = findClearZoneDispelTargets3D(
+          [
+            {
+              ownerId: en.id,
+              kind: 'sanctuary',
+              x: en.x,
+              z: en.z,
+              radius: (en.sanctuaryRadius ?? SANCTUARY_AURA_RADIUS_3D) + 5.0,
+              ownerName: spName,
+            },
+          ],
+          sim.px,
+          sim.pz,
+          sim.enemies,
+        );
+        for (const ord of dispelOrders) {
+          const foe = (sim.enemies as Enemy3D[]).find((e) => e.id === ord.enemyId);
+          if (!foe) continue;
+          foe.aggroed = false;
+          foe.lungeState = undefined;
+          foe.skillTelegraph = undefined;
+          foe.extraTelegraphs = undefined;
+          foe.fleeTimer = Math.max(foe.fleeTimer ?? 0, 5.2);
+          foe.fleeFromX = ord.fleeFromX;
+          foe.fleeFromZ = ord.fleeFromZ;
+          sim.dmgPops.push({
+            id: sim.nextId++,
+            wx: foe.x,
+            wy: foe.y + 1.9,
+            wz: foe.z,
+            text: '💨 退散',
+            color: '#69db7c',
+            life: 0.9,
+          });
+        }
+        sound.play('happy');
+        sound.playCry(getPokemonCryId(en.species, 25));
+        spawnShockwaveTorus3D?.(en.x, en.y + 0.14, en.z, 0x69db7c, en.sanctuaryRadius ?? SANCTUARY_AURA_RADIUS_3D, 0.58);
+        spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.healCircleDecal, 5.2, 0.6);
+        spawnPixelParticles(en.x, en.y + 1.0, en.z, vfxAtlas.heartSpark, 10, 3.2, 0.72, 4.2, 4.5);
+        spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.healPlus, 8, 2.6, 0.65, 4.0, 4.2);
+        pushWorldSpeechBubble(bubblesList, {
+          speakerId: target.id,
+          speakerName: `🌿 ${spName}`,
+          emote: 'heart',
+          text: lines.sootheLine,
+          wx: en.x,
+          wy: bubbleY,
+          wz: en.z,
+          isPlayerDialog: true,
+        });
+        showBanner(
+          firstTime
+            ? `🌿 轻抚【${spName}】！全队恢复体力、伤药 +1、金币 +35${dispelOrders.length > 0 ? `，并驱散了 ${dispelOrders.length} 只追击野怪` : ''}！`
+            : `🌿 【${spName}】散发安抚波动！${dispelOrders.length > 0 ? `驱散了 ${dispelOrders.length} 只周边追击野怪！` : '周边空气一片宁静！'}`,
+          2800,
+        );
+        return;
+      }
+      if (target.kind === 'friendly_wild_trainer') {
+        const en = target.enemy as Enemy3D;
+        if (!en || en.hp <= 0 || en.trainerBattleActive || en.trainerConceding) return;
+        const trName = en.trainerName ?? '野外训练家';
+        const bubbleY = en.y + 2.65;
+        if (chosen.id === 'wild_trainer_duel') {
+          en.trainerBattleActive = true;
+          en.aggroed = true;
+          en.trainerSummonCd = 0.25;
+          en.sanctuaryRadius = DUEL_CLEAR_ZONE_RADIUS_3D;
+          if (scene) {
+            removeEnemyClearZoneRing3D(scene, en);
+            const duelRing = createClearZoneBoundaryRing3D(
+              en.x,
+              en.y,
+              en.z,
+              DUEL_CLEAR_ZONE_RADIUS_3D,
+              0x4dabf7,
+              0.07,
+              0.6,
+            );
+            scene.add(duelRing);
+            en.sanctuaryRingMesh = duelRing;
+          }
+          const dispelOrders = findClearZoneDispelTargets3D(
+            [
+              {
+                ownerId: en.id,
+                kind: 'trainer_duel',
+                x: en.x,
+                z: en.z,
+                radius: DUEL_CLEAR_ZONE_RADIUS_3D,
+                ownerName: trName,
+              },
+            ],
+            sim.px,
+            sim.pz,
+            sim.enemies,
+          );
+          for (const ord of dispelOrders) {
+            const foe = (sim.enemies as Enemy3D[]).find((e) => e.id === ord.enemyId);
+            if (!foe) continue;
+            foe.aggroed = false;
+            foe.lungeState = undefined;
+            foe.skillTelegraph = undefined;
+            foe.extraTelegraphs = undefined;
+            foe.fleeTimer = Math.max(foe.fleeTimer ?? 0, 5.2);
+            foe.fleeFromX = ord.fleeFromX;
+            foe.fleeFromZ = ord.fleeFromZ;
+            sim.dmgPops.push({
+              id: sim.nextId++,
+              wx: foe.x,
+              wy: foe.y + 1.9,
+              wz: foe.z,
+              text: '💨 避让对战',
+              color: '#74c0fc',
+              life: 0.9,
+            });
+          }
+          sound.play('confirm');
+          spawnShockwaveTorus3D?.(en.x, en.y + 0.14, en.z, 0x4dabf7, DUEL_CLEAR_ZONE_RADIUS_3D, 0.56);
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: target.id,
+            speakerName: trName,
+            emote: 'exclaim',
+            text: en.trainerSendOutQuote ?? '太好了！我们来堂堂正正比一场吧！',
+            wx: en.x,
+            wy: bubbleY,
+            wz: en.z,
+            isPlayerDialog: true,
+          });
+          showBanner(
+            `⚔️ 与野外训练家「${trName}」展开正式对战！清场结界已开启${dispelOrders.length > 0 ? `，${dispelOrders.length} 只野生宝可梦退散避让` : ''}！`,
+            3400,
+          );
+          return;
+        }
+        if (chosen.id === 'wild_trainer_aid') {
+          const firstAid = !en.trainerInteracted;
+          en.trainerInteracted = true;
+          const healPct = firstAid ? 0.36 : 0.12;
+          sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * healPct));
+          for (const fl of sim.followers) {
+            if (!fl.fainted) {
+              fl.hp = Math.min(fl.maxHp, fl.hp + Math.round(fl.maxHp * healPct));
+            }
+          }
+          if (firstAid) {
+            sim.healCharges = Math.min(9, sim.healCharges + 1);
+            sim.coins += 30;
+          }
+          sound.play('happy');
+          spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.healPlus, 9, 2.8, 0.68, 4.2, 4.4);
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: target.id,
+            speakerName: trName,
+            emote: 'heart',
+            text:
+              en.trainerFriendlyAidQuote ??
+              '出门在外互相照应！帮你恢复一下体力，随时欢迎找我切磋哦！',
+            wx: en.x,
+            wy: bubbleY,
+            wz: en.z,
+            isPlayerDialog: true,
+          });
+          showBanner(
+            firstAid
+              ? `🎒 「${trName}」热心分享旅途补给！全队恢复体力、伤药 +1、金币 +30！`
+              : `🎒 与「${trName}」简短整备，恢复了少许体力！`,
+            2600,
+          );
+          return;
+        }
+        // `wild_trainer_chat`
+        sound.play('cursor');
+        spawnPixelParticles(en.x, en.y + 1.4, en.z, vfxAtlas.starGlint, 5, 2.0, 0.56, 3.2, 4.2);
+        pushWorldSpeechBubble(bubblesList, {
+          speakerId: target.id,
+          speakerName: trName,
+          emote: 'music',
+          text:
+            en.trainerFriendlyChatQuote ??
+            '你好呀！在这片原野旅行真畅快，想切磋的话随时选「发起正式对战」吧！',
+          wx: en.x,
+          wy: bubbleY,
+          wz: en.z,
+          isPlayerDialog: true,
+        });
+        return;
+      }
       if (target.kind === 'signpost') {
         sound.play('cursor');
         let bestLk = LAKE_BASINS_3D[0];

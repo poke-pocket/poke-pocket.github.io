@@ -9,7 +9,7 @@ import { GYM_BADGE_CATALOG, getElementalSynergyBonus, getSkinDef, type GymBadgeI
 import { sound } from '../../utils/sound';
 import { getSolarEcologicalSpeciesPool } from '../TimeEcologyModal';
 import { getWeatherCombatBonus } from '../../utils/weatherSystem';
-import { BILLBOARD_PITCH_TILT, SHARED_ENTITY_SHADOW_MAT, UNIT_SHADOW_GEO, isCombatTargetableEnemy3D, rollMonsterQuality, MONSTER_QUALITY_META, type ActiveFollower, type MonsterQuality, type Enemy3D, type Loot3D, type Vfx3D } from './arenaTypesAndProps';
+import { BILLBOARD_PITCH_TILT, SHARED_ENTITY_SHADOW_MAT, UNIT_SHADOW_GEO, createClearZoneBoundaryRing3D, isCombatTargetableEnemy3D, removeEnemyClearZoneRing3D, rollMonsterQuality, MONSTER_QUALITY_META, type ActiveFollower, type MonsterQuality, type Enemy3D, type Loot3D, type Vfx3D } from './arenaTypesAndProps';
 import { disposeDynamicSpriteShadowMesh, updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
 import { isDevCheatActive } from '../../utils/devMode';
 import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
@@ -17,6 +17,8 @@ import { resolveKoChoreography3D, type KoHitContext } from '../../data/koEffects
 import { getSharedPixelVfxGeometries } from '../../world3d/pixelVfxGeometries3D';
 import { isAerialSpecies3D } from '../../data/ecologicalWildSpawns3D';
 import { resolveSpecialPokemonVfx3D } from '../../data/specialPokemonVfx3D';
+import { SANCTUARY_AURA_RADIUS_3D } from '../../data/sanctuaryPokemon3D';
+import { getNpcWalkSpriteFrames } from '../../data/worldTextures3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
@@ -1780,8 +1782,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
     ) => {
       const sim = simRef.current;
       if (!sim || en.hp <= 0) return;
-      // Backline NPC Trainers cannot be directly attacked — defeat their summoned Pokémon squad to win!
+      // Backline NPC Trainers & Peaceful Sanctuary Pokémon cannot be directly harmed unless provoked via Tab+E!
       if (en.isTrainer && !en.trainerConceding) return;
+      if (en.isSanctuaryFriendly && !en.sanctuaryHostile) return;
       const vulnMult = (en.vulnerableTimer ?? 0) > 0 ? 1.28 : 1.0;
       const scaledAmount = Math.max(1, Math.round(rawAmount * vulnMult));
       const amount = isDevCheatActive('oneHitKill')
@@ -1994,7 +1997,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           !en.isStreetDuel &&
           (en.isBoss ||
             (activeKoNonBoss < 2 &&
-              (en.isShiny || Boolean(en.regionalSkin) || en.quality === 'elite' || en.quality === 'epic')));
+              (en.isShiny || Boolean(en.regionalSkin) || Boolean(en.isSanctuaryFriendly) || en.quality === 'elite' || en.quality === 'epic')));
         if (isCatchableKo) {
           en.knockedOut = true;
           const koMult = metaBonusesRef.current.koDurationMult;
@@ -2122,6 +2125,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           }
           if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
           if (en.auraRing) scene.remove(en.auraRing);
+          removeEnemyClearZoneRing3D(scene, en);
         }
       }
     };
@@ -4196,6 +4200,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       opts?: {
         isBoss?: boolean;
         isTrainer?: boolean;
+        trainerFaction?: 'rocket' | 'friendly';
+        trainerFriendlyChatQuote?: string;
+        trainerFriendlyAidQuote?: string;
         isStreetDuel?: boolean;
         trainerSprite?: string;
         trainerName?: string;
@@ -4212,17 +4219,23 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         forcedQuality?: MonsterQuality;
         isAquatic?: boolean;
         isAerial?: boolean;
+        isSanctuaryFriendly?: boolean;
+        sanctuaryRadius?: number;
       },
     ) => {
       const sim = simRef.current;
       if (!sim) return;
       const isBoss = Boolean(opts?.isBoss);
       const isTrainer = Boolean(opts?.isTrainer);
+      const trainerFaction: 'rocket' | 'friendly' | undefined = isTrainer
+        ? (opts?.trainerFaction ?? 'friendly')
+        : undefined;
       const isStreetDuel = Boolean(opts?.isStreetDuel);
       const isTrainerPet = Boolean(opts?.isTrainerPet);
       const isAquatic = Boolean(opts?.isAquatic);
+      const isSanctuaryFriendly = Boolean(opts?.isSanctuaryFriendly) && !isBoss && !isTrainer && !isTrainerPet && !isStreetDuel;
       let species: SpeciesId = rawSpecies;
-      if (!isBoss && !isTrainer && !isTrainerPet && !isStreetDuel && !isAquatic && !opts?.forcedStage && !opts?.forcedQuality && adventureStyleRef.current === 'care_world' && Math.random() < 0.62) {
+      if (!isBoss && !isTrainer && !isTrainerPet && !isStreetDuel && !isAquatic && !isSanctuaryFriendly && !opts?.forcedStage && !opts?.forcedQuality && adventureStyleRef.current === 'care_world' && Math.random() < 0.62) {
         const ecoPool = getSolarEcologicalSpeciesPool(solarInfoRef.current.phase);
         if (ecoPool.length > 0) {
           species = ecoPool[Math.floor(Math.random() * ecoPool.length)];
@@ -4247,13 +4260,15 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const docileSpecies = new Set<SpeciesId>(['munchlax', 'jigglypuff', 'mew', 'psyduck', 'eevee']);
       const territorialSpecies = new Set<SpeciesId>(['bulbasaur', 'squirtle', 'pikachu', 'meowth']);
       const temperament: 'docile' | 'territorial' | 'aggressive' =
-        isBoss || isTrainer || isTrainerPet || isStreetDuel
-          ? 'aggressive'
-          : docileSpecies.has(species)
-            ? 'docile'
-            : territorialSpecies.has(species)
-              ? 'territorial'
-              : 'aggressive';
+        isSanctuaryFriendly
+          ? 'docile'
+          : isBoss || isTrainer || isTrainerPet || isStreetDuel
+            ? 'aggressive'
+            : docileSpecies.has(species)
+              ? 'docile'
+              : territorialSpecies.has(species)
+                ? 'territorial'
+                : 'aggressive';
       const qMeta = MONSTER_QUALITY_META[quality];
       const stage: 'baby' | 'teen' | 'adult' = opts?.forcedStage
         ? opts.forcedStage
@@ -4276,6 +4291,14 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         animGif,
         isShiny,
       );
+      let initTrainerWalkFrames: Record<string, THREE.CanvasTexture> | undefined;
+      if (isTrainer && opts?.trainerSprite && typeof document !== 'undefined') {
+        initTrainerWalkFrames = getNpcWalkSpriteFrames(opts.trainerSprite);
+        if (initTrainerWalkFrames.down_idle0) {
+          (sprite.material as THREE.MeshBasicMaterial).map = initTrainerWalkFrames.down_idle0;
+          (sprite.material as THREE.MeshBasicMaterial).needsUpdate = true;
+        }
+      }
       if (regionalSkinDef && regionalSkinDef.id !== 'classic') {
         (sprite.material as THREE.MeshBasicMaterial).color.setHex(regionalSkinDef.tintHex3D);
       }
@@ -4289,23 +4312,29 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         ? resolveSpecialPokemonVfx3D({ species, isShiny, skinId: regionalSkin, quality, isBoss })
         : null;
       let auraRing: THREE.Mesh | undefined;
-      if (!isTrainer && (isTrainerPet || isStreetDuel || quality !== 'normal' || isShiny || isBoss || Boolean(regionalSkinDef) || Boolean(specialVfx))) {
-        const ringColor = isTrainerPet || isStreetDuel
-          ? 0xff6b6b
-          : isShiny
-            ? 0xffe066
-            : regionalSkinDef
-              ? regionalSkinDef.tintHex3D
-              : specialVfx
-                ? specialVfx.accentHex
-                : qMeta.hex;
+      if (isTrainer || isSanctuaryFriendly || isTrainerPet || isStreetDuel || quality !== 'normal' || isShiny || isBoss || Boolean(regionalSkinDef) || Boolean(specialVfx)) {
+        const ringColor = isTrainer
+          ? trainerFaction === 'rocket'
+            ? 0xff4d4f
+            : 0x4dabf7
+          : isSanctuaryFriendly
+            ? 0x69db7c
+            : isTrainerPet || isStreetDuel
+              ? 0xff6b6b
+              : isShiny
+                ? 0xffe066
+                : regionalSkinDef
+                  ? regionalSkinDef.tintHex3D
+                  : specialVfx
+                    ? specialVfx.accentHex
+                    : qMeta.hex;
         auraRing = new THREE.Mesh(
           pxGeos.unitDiscGeo,
           new THREE.MeshBasicMaterial({
             map: pickVfxVar(vfxAtlas.pixelRuneRings),
             color: ringColor,
             transparent: true,
-            opacity: isShiny || isBoss || isTrainerPet ? 0.84 : regionalSkinDef ? 0.72 : 0.6,
+            opacity: isTrainer || isSanctuaryFriendly ? 0.78 : isShiny || isBoss || isTrainerPet ? 0.84 : regionalSkinDef ? 0.72 : 0.6,
             blending: THREE.AdditiveBlending,
             side: THREE.DoubleSide,
             depthWrite: false,
@@ -4315,6 +4344,12 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         auraRing.scale.setScalar(worldScale * 0.5);
         auraRing.position.set(x, gy + 0.09, z);
         scene.add(auraRing);
+      }
+      const sanctuaryRadius = isSanctuaryFriendly ? (opts?.sanctuaryRadius ?? SANCTUARY_AURA_RADIUS_3D) : undefined;
+      let sanctuaryRingMesh: THREE.Object3D | undefined;
+      if (isSanctuaryFriendly && sanctuaryRadius) {
+        sanctuaryRingMesh = createClearZoneBoundaryRing3D(x, gy, z, sanctuaryRadius, 0x69db7c, 0.06, 0.52);
+        scene.add(sanctuaryRingMesh);
       }
 
       const finalHp = Math.round(hp * (isBoss || isTrainer || isTrainerPet || isStreetDuel ? 1 : qMeta.hpMult) * (isShiny ? 1.25 : 1));
@@ -4384,9 +4419,15 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         regionalSkin,
         isBoss,
         isTrainer,
+        trainerFaction,
+        trainerBattleActive: false,
+        trainerInteracted: false,
+        trainerFriendlyChatQuote: opts?.trainerFriendlyChatQuote,
+        trainerFriendlyAidQuote: opts?.trainerFriendlyAidQuote,
         isStreetDuel,
         trainerSprite: opts?.trainerSprite,
         trainerName: opts?.trainerName,
+        trainerWalkFrames: initTrainerWalkFrames,
         trainerPartyQueue,
         trainerPartyTotal: trainerPartyQueue?.length,
         trainerMaxActive: isTrainer ? Math.max(1, opts?.trainerMaxActive ?? 1) : undefined,
@@ -4413,7 +4454,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         auraRing,
         shinyTimer: specialVfx ? specialVfx.intervalSec * (0.4 + Math.random() * 0.6) : 0.35,
         temperament,
-        aggroed: isBoss || isTrainer || isTrainerPet || isStreetDuel,
+        aggroed: !isSanctuaryFriendly && (isBoss || (isTrainer && trainerFaction === 'rocket') || isTrainerPet || isStreetDuel),
         homeX: x,
         homeZ: z,
         isAquatic: isAquatic && !initIsAerial,
@@ -4423,6 +4464,12 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         targetFlyAlt: initIsAerial ? 2.6 + Math.random() * 1.8 : 0,
         flightMode: initIsAerial ? 'soar_hover' : undefined,
         flightModeTimer: initIsAerial ? 4.2 + Math.random() * 4.0 : undefined,
+        isSanctuaryFriendly,
+        sanctuaryHostile: false,
+        sanctuaryRadius,
+        sanctuaryInteracted: false,
+        sanctuaryPulseCd: 0,
+        sanctuaryRingMesh,
       });
     };
 
@@ -4582,6 +4629,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           if (en.sprite) scene.remove(en.sprite);
           if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
           if (en.auraRing) scene.remove(en.auraRing);
+          removeEnemyClearZoneRing3D(scene, en);
           sim.enemies.splice(idx, 1);
           setNearbyKoTarget(null);
           sound.play('cancel');

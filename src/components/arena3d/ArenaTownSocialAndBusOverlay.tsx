@@ -191,7 +191,16 @@ export function pushWorldSpeechBubble(
  */
 export function buildInteractActionsForTarget(
   tp: TownInteractPoint | null,
-  node: { id: string; kind: string; label: string; hp: number; maxHp: number; icon: string } | null,
+  node: {
+    id: string;
+    kind: string;
+    label: string;
+    hp: number;
+    maxHp: number;
+    icon: string;
+    interacted?: boolean;
+    squadCount?: number;
+  } | null,
 ): { speakerName: string; actions: InteractActionItem[] } {
   if (tp) {
     if (tp.kind === 'pokemon_center') {
@@ -327,6 +336,39 @@ export function buildInteractActionsForTarget(
     }
   }
   if (node) {
+    if (node.kind === 'sanctuary_pokemon') {
+      return {
+        speakerName: `🌿 温和野生宝可梦 · ${node.label}`,
+        actions: [
+          {
+            id: 'sanctuary_soothe',
+            label: node.interacted ? '轻抚安抚 · 驱散周围追击敌群' : '轻抚安抚 · 治愈回血并驱散敌群',
+            icon: '/sprites/items/soothe-bell.png',
+          },
+          { id: 'sanctuary_observe', label: '友好观察 · 聆听叫声', icon: '/sprites/items/oran-berry.png' },
+          { id: 'sanctuary_attack', label: '发起野生对战（转为可攻击/收服）', icon: '/sprites/items/poke-ball.png' },
+        ],
+      };
+    }
+    if (node.kind === 'friendly_wild_trainer') {
+      const squadCount = Math.max(1, node.squadCount ?? 2);
+      return {
+        speakerName: `🎒 野外训练家 · ${node.label}`,
+        actions: [
+          {
+            id: 'wild_trainer_duel',
+            label: `发起正式对战（${squadCount}只 · 清场结界）`,
+            icon: '/sprites/items/vs-seeker.png',
+          },
+          {
+            id: 'wild_trainer_aid',
+            label: node.interacted ? '旅途交流 · 简短整备回复' : '旅途互助 · 恢复体力并获赠补给',
+            icon: '/sprites/items/potion.png',
+          },
+          { id: 'wild_trainer_chat', label: '友好闲聊打招呼', icon: '/sprites/items/soothe-bell.png' },
+        ],
+      };
+    }
     const suffix = node.maxHp > 1 ? ` (${node.hp}/${node.maxHp})` : '';
     return {
       speakerName: node.kind === 'road_supply' ? '公路专属补给' : '野外探索交互',

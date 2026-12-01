@@ -170,6 +170,14 @@ export interface Enemy3D {
   regionalSkin?: PetSkinId;
   isBoss: boolean;
   isTrainer: boolean;
+  /** 'rocket' attacks on sight; 'friendly' is peaceful until interacted via Tab+E and projects a clear duel zone! */
+  trainerFaction?: 'rocket' | 'friendly';
+  /** True once a wild trainer has actively engaged in battle (Rocket triggers on sight; Friendly triggers via Tab+E) */
+  trainerBattleActive?: boolean;
+  /** Tracks whether a friendly wild trainer has already shared their one-time travel aid */
+  trainerInteracted?: boolean;
+  trainerFriendlyChatQuote?: string;
+  trainerFriendlyAidQuote?: string;
   isStreetDuel?: boolean;
   trainerSprite?: string;
   trainerName?: string;
@@ -270,6 +278,17 @@ export interface Enemy3D {
   targetFlyAlt?: number;
   flightMode?: 'soar_hover' | 'swoop_dive' | 'ground_skirmish';
   flightModeTimer?: number;
+  /** Peaceful interactive wild sanctuary Pokémon: non-hostile unless provoked via Tab+E, projects an aggro-clearing aura! */
+  isSanctuaryFriendly?: boolean;
+  sanctuaryHostile?: boolean;
+  sanctuaryRadius?: number;
+  sanctuaryInteracted?: boolean;
+  sanctuaryPulseCd?: number;
+  sanctuaryRingMesh?: THREE.Object3D;
+  /** Temporary retreat state when dispelled by a sanctuary Pokémon or honorable trainer duel clear-zone */
+  fleeTimer?: number;
+  fleeFromX?: number;
+  fleeFromZ?: number;
 }
 
 export interface ActiveCapture3D {
@@ -408,7 +427,66 @@ export interface Vfx3D {
 export function isCombatTargetableEnemy3D(en: Enemy3D): boolean {
   if (en.hp <= 0 || en.knockedOut || en.beingCaptured) return false;
   if (en.isTrainer) return false;
+  if (en.isSanctuaryFriendly && !en.sanctuaryHostile) return false;
   return true;
+}
+
+/** Creates a wide translucent ground halo ring visualizing a sanctuary aura or honorable trainer duel clear-zone. */
+export function createClearZoneBoundaryRing3D(
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  colorHex: number,
+  fillOpacity = 0.08,
+  rimOpacity = 0.62,
+): THREE.Group {
+  const group = new THREE.Group();
+  const outerRim = new THREE.Mesh(
+    new THREE.RingGeometry(Math.max(0.4, radius - 0.36), radius, 48),
+    new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: rimOpacity,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  outerRim.rotation.x = -Math.PI / 2;
+  group.add(outerRim);
+
+  const innerFill = new THREE.Mesh(
+    new THREE.CircleGeometry(Math.max(0.4, radius - 0.36), 40),
+    new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: fillOpacity,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  innerFill.rotation.x = -Math.PI / 2;
+  innerFill.position.y = -0.01;
+  group.add(innerFill);
+
+  group.position.set(x, y + 0.09, z);
+  return group;
+}
+
+/** Cleanly removes and disposes any sanctuary / duel clear-zone boundary ring attached to an Enemy3D. */
+export function removeEnemyClearZoneRing3D(scene: THREE.Scene, en: Enemy3D): void {
+  if (!en.sanctuaryRingMesh) return;
+  scene.remove(en.sanctuaryRingMesh);
+  en.sanctuaryRingMesh.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    mesh.geometry?.dispose?.();
+    if (Array.isArray(mesh.material)) {
+      mesh.material.forEach((m) => m?.dispose?.());
+    } else {
+      mesh.material?.dispose?.();
+    }
+  });
+  en.sanctuaryRingMesh = undefined;
 }
 
 export interface FollowerReportRow {

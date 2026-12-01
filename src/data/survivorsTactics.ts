@@ -2747,9 +2747,13 @@ export interface EnemyTrainerSquadMember {
   stage?: 'baby' | 'teen' | 'adult';
 }
 
+export type WildTrainerFaction = 'rocket' | 'friendly';
+
 export interface EnemyTrainerRosterEntry {
   key: string;
   name: string;
+  /** 'rocket' attacks on sight; 'friendly' is peaceful until interacted via Tab+E and opens an aggro-clearing duel zone! */
+  faction: WildTrainerFaction;
   sprite: string;
   guardSpecies: SpeciesId;
   /** Authentic Pokémon team this trainer sends out via Poké Ball throws */
@@ -2759,12 +2763,81 @@ export interface EnemyTrainerRosterEntry {
   isGymLeader?: boolean;
   sendOutQuote: string;
   defeatQuote: string;
+  /** Friendly wild trainer greeting when chatting via Tab+E */
+  friendlyChatQuote?: string;
+  /** Friendly wild trainer gift/help line when exchanging supplies via Tab+E */
+  friendlyAidQuote?: string;
 }
 
 export const ENEMY_TRAINER_ROSTER: EnemyTrainerRosterEntry[] = [
+  // ==================== FACTION 1: TEAM ROCKET (Attacks on Sight!) ====================
+  {
+    key: 'tr_rocket_grunt_m',
+    name: '火箭队手下',
+    faction: 'rocket',
+    sprite: '/sprites/people/rocket_m.png',
+    guardSpecies: 'ekans',
+    squad: [
+      { species: 'ekans', stage: 'teen' },
+      { species: 'zubat', stage: 'teen' },
+      { species: 'koffing', stage: 'teen' },
+    ],
+    maxActive: 2,
+    sendOutQuote: '站住小鬼！把你的稀有宝可梦通通交出来！',
+    defeatQuote: '可恶……火箭队还会卷土重来的！',
+  },
+  {
+    key: 'tr_rocket_grunt_f',
+    name: '火箭队女队员',
+    faction: 'rocket',
+    sprite: '/sprites/people/rocket_f.png',
+    guardSpecies: 'meowth',
+    squad: [
+      { species: 'meowth', stage: 'teen' },
+      { species: 'rattata', stage: 'teen' },
+      { species: 'ekans', stage: 'adult' },
+    ],
+    maxActive: 2,
+    sendOutQuote: '既然撞见了我们火箭队，就乖乖把宝可梦留下吧！',
+    defeatQuote: '呜哇，好讨厌的感觉——！',
+  },
+  {
+    key: 'tr_rocket_exec',
+    name: '火箭队精锐干部',
+    faction: 'rocket',
+    sprite: '/sprites/people/rocket_m.png',
+    guardSpecies: 'houndour',
+    squad: [
+      { species: 'houndour', stage: 'teen' },
+      { species: 'sneasel', stage: 'teen' },
+      { species: 'koffing', stage: 'adult' },
+    ],
+    maxActive: 2,
+    sendOutQuote: '哼，敢阻挠火箭队行动的家伙，直接碾碎！',
+    defeatQuote: '啧……今天先撤退，记着这笔账！',
+  },
+  {
+    key: 'tr_rocket_giovanni',
+    name: '火箭队老大 坂木',
+    faction: 'rocket',
+    sprite: '/sprites/people/giovanni.png',
+    guardSpecies: 'rhyhorn',
+    squad: [
+      { species: 'meowth', stage: 'adult' },
+      { species: 'nidoran', stage: 'adult' },
+      { species: 'rhyhorn', stage: 'adult' },
+    ],
+    maxActive: 2,
+    isGymLeader: true,
+    sendOutQuote: '不知天高地厚的小家伙……见识一下火箭队真正的力量吧！',
+    defeatQuote: '哼……真是有意思的训练家，这次算你赢了。',
+  },
+
+  // ==================== FACTION 2: FRIENDLY WILD TRAINERS (Interactive via Tab+E, Clear-Zone Duels!) ====================
   {
     key: 'tr_youngster',
     name: '短裤小子',
+    faction: 'friendly',
     sprite: '/sprites/trainers/youngster-ow.png',
     guardSpecies: 'meowth',
     squad: [
@@ -2772,12 +2845,15 @@ export const ENEMY_TRAINER_ROSTER: EnemyTrainerRosterEntry[] = [
       { species: 'meowth', stage: 'teen' },
     ],
     maxActive: 1,
-    sendOutQuote: '去吧！我的搭档可不会输！',
+    sendOutQuote: '太好了！我们来堂堂正正比一场吧，我的搭档可不会输！',
     defeatQuote: '哇啊，我的小队全军覆没了……你真强！',
+    friendlyChatQuote: '穿短裤既凉快又方便在草地上奔跑！随时欢迎找我切磋哦！',
+    friendlyAidQuote: '出门在外互相照应！这瓶伤药和一点零花钱分你补给一下！',
   },
   {
     key: 'tr_lass',
     name: '迷你裙少女',
+    faction: 'friendly',
     sprite: '/sprites/trainers/lass-ow.png',
     guardSpecies: 'jigglypuff',
     squad: [
@@ -2787,10 +2863,61 @@ export const ENEMY_TRAINER_ROSTER: EnemyTrainerRosterEntry[] = [
     maxActive: 1,
     sendOutQuote: '拜托你了！让大家看看可爱又厉害的招式！',
     defeatQuote: '输给你了呢，下次一定会赢回来！',
+    friendlyChatQuote: '这片原野的风景真美呀，遇到温和的野生宝可梦还可以靠过去歇歇脚呢。',
+    friendlyAidQuote: '你的伙伴们辛苦啦，让我帮大家简单擦药恢复一下元气吧！',
+  },
+  {
+    key: 'tr_bug_catcher',
+    name: '捕虫少年',
+    faction: 'friendly',
+    sprite: '/sprites/people/bug_catcher.png',
+    guardSpecies: 'caterpie',
+    squad: [
+      { species: 'caterpie', stage: 'teen' },
+      { species: 'weedle', stage: 'adult' },
+    ],
+    maxActive: 1,
+    sendOutQuote: '看招！我辛苦养大的虫系拍档可不弱哦！',
+    defeatQuote: '唔哇！看来我还要多在森林里修行！',
+    friendlyChatQuote: '听说森林里经常有成群结队出现的虫宝可梦，小心别被火箭队盯上了！',
+    friendlyAidQuote: '刚才采到几颗新鲜树果，分你一颗补补体力吧！',
+  },
+  {
+    key: 'tr_picnicker',
+    name: '野餐少女',
+    faction: 'friendly',
+    sprite: '/sprites/people/picnicker.png',
+    guardSpecies: 'clefairy',
+    squad: [
+      { species: 'pikachu', stage: 'baby' },
+      { species: 'clefairy', stage: 'teen' },
+    ],
+    maxActive: 1,
+    sendOutQuote: '野餐后的热身赛开始啦！我会全力以赴的！',
+    defeatQuote: '真是一场酣畅淋漓的对战，谢谢你！',
+    friendlyChatQuote: '在野外和正规训练家对战时，周围的野生宝可梦都会礼貌退散不会来捣乱哦！',
+    friendlyAidQuote: '刚泡好的花草茶和便当，快和你的宝可梦一起补充体力吧！',
+  },
+  {
+    key: 'tr_hiker',
+    name: '登山男',
+    faction: 'friendly',
+    sprite: '/sprites/people/hiker.png',
+    guardSpecies: 'geodude',
+    squad: [
+      { species: 'geodude', stage: 'teen' },
+      { species: 'machop', stage: 'teen' },
+    ],
+    maxActive: 2,
+    sendOutQuote: '哈哈哈！在大自然里痛快打一场才是男子汉的浪漫！',
+    defeatQuote: '痛快！你的实力像大山一样稳健！',
+    friendlyChatQuote: '翻山越岭讲究体力分配，看到坏家伙火箭队可要提前做好迎战准备！',
+    friendlyAidQuote: '来来来，喝口山泉水恢复体力，顺便把多余的补给分你一份！',
   },
   {
     key: 'tr_brock',
     name: '馆主 小刚',
+    faction: 'friendly',
     sprite: '/sprites/trainers/brock-ow.png',
     guardSpecies: 'onix',
     squad: [
@@ -2802,10 +2929,13 @@ export const ENEMY_TRAINER_ROSTER: EnemyTrainerRosterEntry[] = [
     isGymLeader: true,
     sendOutQuote: '上吧！让他们见识磐石般坚硬的意志！',
     defeatQuote: '你的羁绊击碎了我的岩石防线，你配得上这份荣誉！',
+    friendlyChatQuote: '作为培育家兼道馆馆主，我随时乐意接受认真训练家的正式挑战！',
+    friendlyAidQuote: '我随身带了特制宝可梦营养餐，帮你和伙伴们恢复状态！',
   },
   {
     key: 'tr_misty',
     name: '馆主 小霞',
+    faction: 'friendly',
     sprite: '/sprites/trainers/misty-ow.png',
     guardSpecies: 'staryu',
     squad: [
@@ -2817,10 +2947,13 @@ export const ENEMY_TRAINER_ROSTER: EnemyTrainerRosterEntry[] = [
     isGymLeader: true,
     sendOutQuote: '全力进攻！像奔腾的波涛一样席卷全场吧！',
     defeatQuote: '唔……居然连我的王牌水系队伍都被击败了！',
+    friendlyChatQuote: '水系宝可梦既优雅又有爆发力，要不要和我来场正式对战检验一下？',
+    friendlyAidQuote: '看你一路赶路挺累的，这瓶清凉补给就送给你应急吧！',
   },
   {
     key: 'tr_blue',
     name: '劲敌 小茂',
+    faction: 'friendly',
     sprite: '/sprites/trainers/blue-ow.png',
     guardSpecies: 'eevee',
     squad: [
@@ -2832,10 +2965,13 @@ export const ENEMY_TRAINER_ROSTER: EnemyTrainerRosterEntry[] = [
     isGymLeader: true,
     sendOutQuote: '可别让我太无聊啊！出来迎战吧！',
     defeatQuote: '切……这次算你略胜一筹，下次我可不会大意了！',
+    friendlyChatQuote: '哟，这不是老对手嘛！准备好了就随时选「发起对战」，可别退缩啊！',
+    friendlyAidQuote: '喂，先把状态补满再跟我打，赢了残血的你可没意思！',
   },
   {
     key: 'tr_ltsurge',
     name: '馆主 马志士',
+    faction: 'friendly',
     sprite: '/sprites/trainers/ltsurge-ow.png',
     guardSpecies: 'pikachu',
     squad: [
@@ -2847,10 +2983,13 @@ export const ENEMY_TRAINER_ROSTER: EnemyTrainerRosterEntry[] = [
     isGymLeader: true,
     sendOutQuote: '哈哈！接下这记高压雷霆的洗礼吧！',
     defeatQuote: '漂亮！连我的电击特种小队都被你彻底击溃了！',
+    friendlyChatQuote: 'Hey 士兵！想检验雷霆般的配合就来找我正式对决吧！',
+    friendlyAidQuote: '战前整备很重要！拿去这批行军伤药，保持满状态！',
   },
   {
     key: 'tr_erika',
     name: '馆主 莉佳',
+    faction: 'friendly',
     sprite: '/sprites/trainers/erika-ow.png',
     guardSpecies: 'bulbasaur',
     squad: [
@@ -2862,5 +3001,7 @@ export const ENEMY_TRAINER_ROSTER: EnemyTrainerRosterEntry[] = [
     isGymLeader: true,
     sendOutQuote: '请优雅地绽放草木之力吧！',
     defeatQuote: '真是精彩的指挥呢，请收下我的敬意与徽章。',
+    friendlyChatQuote: '原野里的花草与宝可梦都在静静呼吸，若是兴致所至，不妨切磋一局？',
+    friendlyAidQuote: '这束芳香草药能舒缓旅途疲劳，请收下这份微薄心意。',
   },
 ];

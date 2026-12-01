@@ -37,7 +37,7 @@ import { setRoadTerrainGrid } from '../world3d/roadKitSurface';
 import { urbanGroundWeight } from '../world3d/urbanGround3D';
 import { createWeatherFloraMaterial3D, syncGlobalFloraWeather3D } from '../world3d/weatherFloraMaterial3D';
 import { buildFallbackWeather, buildWeatherInfo, fetchLiveWeatherAt, getWeatherAtmosphereProfile, resolveGeoSeason, type GeoSeasonInfo, type LiveWeatherInfo, type WeatherIntensity, type WeatherKind } from '../utils/weatherSystem';
-import { BILLBOARD_PITCH_TILT, MAX_CAM_PITCH, MAX_FOLLOWERS, UPRIGHT_QUAD_GEO, createSafeZone3DMesh, type ActiveCapture3D, type ActiveFollower, type ArenaScreenPhase, type Enemy3D, type FloatingTag2D, type FollowerReportRow, type LevelChoice, type Loot3D, type MonsterQuality, type Projectile3D, type RunResultSummary, type Survivors3DArenaProps, type Vfx3D } from './arena3d/arenaTypesAndProps';
+import { BILLBOARD_PITCH_TILT, MAX_CAM_PITCH, MAX_FOLLOWERS, UPRIGHT_QUAD_GEO, createSafeZone3DMesh, removeEnemyClearZoneRing3D, type ActiveCapture3D, type ActiveFollower, type ArenaScreenPhase, type Enemy3D, type FloatingTag2D, type FollowerReportRow, type LevelChoice, type Loot3D, type MonsterQuality, type Projectile3D, type RunResultSummary, type Survivors3DArenaProps, type Vfx3D } from './arena3d/arenaTypesAndProps';
 import { createDynamicSpriteShadowMesh, disposeDynamicSpriteShadowMesh, syncGlobalShadowActiveLamps3D, syncGlobalSpriteShadowEnvironment3D } from '../world3d/dynamicSpriteShadow3D';
 import { setGlobalVehicleInteriorLight3D, setVehicleInteriorLightMode3D } from '../world3d/vehicleInteriorLights3D';
 import { setupHubWildlifeDiorama3D } from './arena3d/arenaWildlifeDiorama3D';
@@ -1339,6 +1339,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     timers: {
       spawn: number;
       trainer: number;
+      sanctuary: number;
       safeHealCd: number;
       hudSync: number;
     };
@@ -2892,7 +2893,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       regenTimer: 0,
       regenTick: 0.9,
       helpingHandTimer: 0,
-      timers: { spawn: 0.55, trainer: 52, safeHealCd: 0, hudSync: 0 },
+      timers: { spawn: 0.55, trainer: 28, sanctuary: 16, safeHealCd: 0, hudSync: 0 },
       trainerWaveIdx: 0,
       trainersDefeated: 0,
       capturedBoss: null,
@@ -3143,6 +3144,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           if (en.sprite) scene.remove(en.sprite);
           if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
           if (en.auraRing) scene.remove(en.auraRing);
+          removeEnemyClearZoneRing3D(scene, en);
           curSim.enemies.splice(ei, 1);
         }
       }
@@ -3224,6 +3226,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           if (en.sprite) scene.remove(en.sprite);
           if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
           if (en.auraRing) scene.remove(en.auraRing);
+          removeEnemyClearZoneRing3D(scene, en);
           curSim.enemies.splice(ei, 1);
         }
       }
@@ -4297,7 +4300,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               }
             }
           }
-          const { closestTownPoint, activeTownNow, activeInteriorNow, closestNode, inTownPeaceZone } = stepArenaTownAndWorldNodes3D({ activeTownIdRef, activeZone, applyLiveSolarAtmosphere, autoNavTargetsRef, bbTiltX, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, damageEnemy3D, dt, executeInteractActionRef, groundY, heroFrames, interactionDismissalsRef, interactOptionIdxRef, lastEnteredInteriorIdRef, liveWeatherRef, mLen, metaBonusesRef, metaRef, now, npcSocialTimerRef, onHealParty, onUpdateMeta, persistState, playerShadow, playerSprite, playerSpriteMat, prefsRef, proceduralTowns, safeZoneMeshes, setActiveBusStopModal, setAskQuickNavOpen, setInRunTownShopOpen, setWorldMapOpen, showBanner, sim, spawnGroundDecalWave, spawnPixelParticles, spawnSkillProjectile3D, startStreetDuelRef, sun, surfingNow, syncSafeZones3D, teleportIntraCityBusRef, triggerInteractRef, updateWorldAround, vfxAtlas, windClock, worldBubblesRef, worldInteractNodes });
+          const { closestTownPoint, activeTownNow, activeInteriorNow, closestNode, inTownPeaceZone } = stepArenaTownAndWorldNodes3D({ activeTownIdRef, activeZone, applyLiveSolarAtmosphere, autoNavTargetsRef, bbTiltX, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, damageEnemy3D, dt, executeInteractActionRef, groundY, heroFrames, interactionDismissalsRef, interactOptionIdxRef, lastEnteredInteriorIdRef, liveWeatherRef, mLen, metaBonusesRef, metaRef, now, npcSocialTimerRef, onHealParty, onUpdateMeta, persistState, playerShadow, playerSprite, playerSpriteMat, prefsRef, proceduralTowns, safeZoneMeshes, scene, setActiveBusStopModal, setAskQuickNavOpen, setInRunTownShopOpen, setWorldMapOpen, showBanner, sim, spawnGroundDecalWave, spawnPixelParticles, spawnShockwaveTorus3D, spawnSkillProjectile3D, startStreetDuelRef, sun, surfingNow, syncSafeZones3D, teleportIntraCityBusRef, triggerInteractRef, updateWorldAround, vfxAtlas, windClock, worldBubblesRef, worldInteractNodes });
           if (activeInteriorNow && rideModeRef.current !== 'walk') {
             rideModeRef.current = 'walk';
             setRideMode('walk');
@@ -4308,7 +4311,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             if (inRunTownShopOpenRef.current || shopOpenRef.current) {
               desiredBgm = 'poke_mart';
             } else if (
-              sim.enemies.some((e) => !e.knockedOut && e.hp > 0 && (e.isBoss || e.isStreetDuel))
+              sim.enemies.some((e) => !e.knockedOut && e.hp > 0 && (e.isBoss || e.isStreetDuel || (e.isTrainer && e.trainerBattleActive)))
             ) {
               desiredBgm = 'battle';
             } else if (activeInteriorNow) {

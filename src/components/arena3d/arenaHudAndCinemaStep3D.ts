@@ -19,7 +19,7 @@ import {
   type NearbyActionMenuState,
   type ProjectedBubble2D,
 } from './ArenaTownSocialAndBusOverlay';
-import { MONSTER_QUALITY_META, type Enemy3D, type FloatingTag2D } from './arenaTypesAndProps';
+import { MONSTER_QUALITY_META, removeEnemyClearZoneRing3D, type Enemy3D, type FloatingTag2D } from './arenaTypesAndProps';
 import {
   PHYSICAL_BIOME_LABELS_ZH,
   getActiveRogueWorldMap3D,
@@ -467,7 +467,14 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
             for (const en of sim.enemies) {
               if (en.beingCaptured) continue;
               const showSpecialTag =
-                en.isTrainer || en.isTrainerPet || en.isStreetDuel || en.knockedOut || en.isShiny || en.quality === 'elite' || en.quality === 'epic';
+                en.isTrainer ||
+                en.isTrainerPet ||
+                en.isStreetDuel ||
+                en.knockedOut ||
+                en.isShiny ||
+                Boolean(en.isSanctuaryFriendly && !en.sanctuaryHostile) ||
+                en.quality === 'elite' ||
+                en.quality === 'epic';
               if (!showSpecialTag || (en.hp <= 0 && !en.knockedOut)) continue;
               projVec.set(en.x, en.y + Math.max(2.2, en.worldScale * 0.95), en.z).project(camera);
               const inView = projVec.z < 1 && Math.abs(projVec.x) <= 0.92 && Math.abs(projVec.y) <= 0.9;
@@ -506,13 +513,29 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 const ownerShort = en.ownerTrainerName
                   ? en.ownerTrainerName.replace(/^(馆主|劲敌)\s*/, '')
                   : undefined;
+                const isPeacefulSanctuary = Boolean(en.isSanctuaryFriendly && !en.sanctuaryHostile);
+                const isPeacefulFriendlyTrainer = Boolean(
+                  en.isTrainer && en.trainerFaction === 'friendly' && !en.trainerBattleActive,
+                );
+                const isActiveFriendlyDuel = Boolean(
+                  en.isTrainer && en.trainerFaction === 'friendly' && en.trainerBattleActive,
+                );
+                const isRocketTrainer = Boolean(en.isTrainer && en.trainerFaction === 'rocket');
                 const label = en.knockedOut
                   ? `✨ ${en.isShiny ? '★异色 ' : ''}${spName} · 可收服${koCountdown}`
-                  : en.isTrainer
-                    ? `${en.trainerName ?? '训练师'}${trainerBallTag}`
-                    : en.isTrainerPet || en.isStreetDuel
-                      ? `🔴 ${ownerShort ? `${ownerShort}·` : ''}${spName}`
-                      : `${en.isShiny ? '★异色 ' : ''}${qMeta.label ? `[${qMeta.label}] ` : ''}${spName}`;
+                  : isPeacefulSanctuary
+                    ? `🌿 温和·${spName} [E交互]`
+                    : isPeacefulFriendlyTrainer
+                      ? `🎒 ${en.trainerName ?? '野外训练家'} [E交互]`
+                      : isActiveFriendlyDuel
+                        ? `⚔️ ${en.trainerName ?? '野外训练家'}${trainerBallTag} · 清场对战`
+                        : isRocketTrainer
+                          ? `🚀 ${en.trainerName ?? '火箭队'}${trainerBallTag}`
+                          : en.isTrainer
+                            ? `${en.trainerName ?? '训练师'}${trainerBallTag}`
+                            : en.isTrainerPet || en.isStreetDuel
+                              ? `🔴 ${ownerShort ? `${ownerShort}·` : ''}${spName}`
+                              : `${en.isShiny ? '★异色 ' : ''}${qMeta.label ? `[${qMeta.label}] ` : ''}${spName}`;
                 tags.push({
                   id: 900000 + en.id,
                   sx: ((projVec.x + 1) / 2) * 100,
@@ -521,13 +544,17 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                   color:
                     en.knockedOut || en.isShiny
                       ? '#ffe066'
-                      : en.isTrainer || en.isTrainerPet || en.isStreetDuel
-                        ? '#ff6b6b'
-                        : qMeta.color,
-                  isHpBar: !en.knockedOut,
+                      : isPeacefulSanctuary
+                        ? '#69db7c'
+                        : isPeacefulFriendlyTrainer || isActiveFriendlyDuel
+                          ? '#74c0fc'
+                          : en.isTrainer || en.isTrainerPet || en.isStreetDuel
+                            ? '#ff6b6b'
+                            : qMeta.color,
+                  isHpBar: !en.knockedOut && !isPeacefulSanctuary && !isPeacefulFriendlyTrainer,
                   hpPct: Math.round((Math.max(0, en.hp) / Math.max(1, en.maxHp)) * 100),
                 });
-              } else if (en.isBoss || en.knockedOut || en.isShiny || en.isTrainer) {
+              } else if (en.isBoss || en.knockedOut || en.isShiny || en.isTrainer || (en.isSanctuaryFriendly && !en.sanctuaryHostile)) {
                 // Screen-perimeter directional arrow pointing toward off-screen priority targets!
                 let nx = projVec.x;
                 let ny = projVec.y;
@@ -557,14 +584,20 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                       ? `守护者 ${spName}`
                       : en.isShiny
                         ? `★异色 ${spName}`
-                        : (en.trainerName ?? '训练师'),
+                        : en.isSanctuaryFriendly && !en.sanctuaryHostile
+                          ? `温和·${spName}`
+                          : en.isTrainer && en.trainerFaction === 'rocket'
+                            ? `火箭队·${en.trainerName ?? '手下'}`
+                            : (en.trainerName ?? '训练师'),
                   icon: en.knockedOut
                     ? '/sprites/items/poke-ball.png'
                     : en.isBoss
                       ? '/sprites/items/master-ball.png'
                       : en.isShiny
                         ? '/sprites/items/bright-powder.png'
-                        : '/sprites/items/vs-seeker.png',
+                        : en.isSanctuaryFriendly && !en.sanctuaryHostile
+                          ? '/sprites/items/soothe-bell.png'
+                          : '/sprites/items/vs-seeker.png',
                   });
                 }
               }
@@ -704,6 +737,7 @@ export function stepArenaCaptureCinema3D(rawCtx: Record<string, any>): void {
               if (en.sprite) scene.remove(en.sprite);
               if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
               if (en.auraRing) scene.remove(en.auraRing);
+              removeEnemyClearZoneRing3D(scene, en);
               const eIdx = sim.enemies.indexOf(en);
               if (eIdx !== -1) sim.enemies.splice(eIdx, 1);
 
