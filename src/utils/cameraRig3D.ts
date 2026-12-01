@@ -30,6 +30,19 @@ export function createCameraRigSmoothState(): CameraRigSmoothState {
 }
 
 /**
+ * Portrait aspect compensation: Three.js PerspectiveCamera fixes vertical FOV,
+ * so narrow mobile portrait viewports (`aspect < 1.15`) lose horizontal framing.
+ * Pulling default camera distance back smoothly (~1.5x at 9:16) keeps the trainer,
+ * full 6-Pokémon squad, and surrounding world framed cleanly while keeping desktop 1.0x.
+ */
+export function computePortraitCameraDistMult3D(aspect: number): number {
+  if (!Number.isFinite(aspect) || aspect >= 1.15) return 1.0;
+  const clamped = Math.max(0.42, aspect);
+  const t = (1.15 - clamped) / (1.15 - 0.52);
+  return Math.min(1.62, 1.0 + Math.max(0, t) * 0.54);
+}
+
+/**
  * Unified Physical 3D Camera Rig Solver:
  * 1. Outdoors: honors user's selected CameraFollowMode (`hd2d` / `chase` / `free` / `overhead`) WITH
  *    smooth 3D Spring-Arm Wall Zoom-In (`缩放放大`, ZERO wall piercing & ZERO transparent neighbor buildings!).
@@ -99,7 +112,8 @@ export function updatePhysicalCameraRig3D(opts: {
   }
 
   const spec = CAM_MODE_SPECS[mode];
-  let wantDist = spec.dist * orbit.zoom;
+  const portraitDistMult = computePortraitCameraDistMult3D(camera.aspect);
+  let wantDist = spec.dist * orbit.zoom * portraitDistMult;
   let wantPitch = Math.max(-0.16, orbit.pitch);
   let overheadCeilingY = 9999;
 

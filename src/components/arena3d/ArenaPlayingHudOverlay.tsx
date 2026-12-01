@@ -30,6 +30,7 @@ import {
   trCombatRoleTag,
   trHeroName,
   trHudBuffLabel,
+  trLocationLabel,
 } from '../../data/i18n';
 
 const POKEBALL_RING_PALETTE: Record<string, string> = {
@@ -424,6 +425,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
   const ballLongPressedRef = useRef(false);
   const ballPointerDownRef = useRef<number | null>(null);
   const [mountPickerOpen, setMountPickerOpen] = useState(false);
+  const [mobileStatusExpanded, setMobileStatusExpanded] = useState(false);
+  const statusDeckRef = useRef<HTMLDivElement | null>(null);
   const jumpPressTimerRef = useRef<number | null>(null);
   const jumpLongPressedRef = useRef(false);
   const jumpPointerDownRef = useRef<number | null>(null);
@@ -448,6 +451,17 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
     allowFreeFlight: isDevCheatActive('freeFlight'),
     allowFreeWater: isDevCheatActive('freeWater'),
   });
+
+  useEffect(() => {
+    if (!mobileStatusExpanded) return;
+    const onDocDown = (ev: PointerEvent) => {
+      if (statusDeckRef.current && !statusDeckRef.current.contains(ev.target as Node)) {
+        setMobileStatusExpanded(false);
+      }
+    };
+    window.addEventListener('pointerdown', onDocDown, true);
+    return () => window.removeEventListener('pointerdown', onDocDown, true);
+  }, [mobileStatusExpanded]);
 
   useEffect(() => {
     if (!mountPickerOpen) return;
@@ -1034,6 +1048,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                   className="party-ball-ring-svg"
                                 />
                                 <span
+                                  className="party-ball-role-badge"
                                   style={{
                                     position: 'absolute',
                                     right: -2,
@@ -1402,8 +1417,36 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
             </div>
 
             {/* Top-Center: Left = Location & Pixel Weather (Map); Center = Now Playing BGM; Right = Time & Day/Night Almanac */}
-            <div className="hud-col-center">
-              <div className="surv-top-status-deck">
+            <div className="hud-col-center" ref={statusDeckRef}>
+              <div className={`surv-top-status-deck ${mobileStatusExpanded ? 'is-mobile-expanded' : 'is-mobile-collapsed'}`}>
+                {/* Mobile-Only Slim 1-Line Top Status Bar (Tap to drop down full Status Deck!) */}
+                <button
+                  type="button"
+                  className="surv-mobile-status-strip"
+                  aria-expanded={mobileStatusExpanded}
+                  onClick={() => {
+                    sound.play('cursor');
+                    setMobileStatusExpanded((v) => !v);
+                  }}
+                >
+                  <span className="mstat-loc">{trLocationLabel(lang, locationLabel)}</span>
+                  <span className="mstat-sep" aria-hidden="true">·</span>
+                  <span className="mstat-weather" style={{ color: '#ffe066' }}>
+                    <PixelIcon name={weatherPixelIcon} size={11} />
+                    <span>{liveWeather.tempC}°C</span>
+                  </span>
+                  <span className="mstat-sep" aria-hidden="true">·</span>
+                  <span className="mstat-bgm">
+                    <PixelIcon name={isBgmOn ? 'music_note' : 'sound_off'} size={10} />
+                    <span>{isBgmOn ? trBgmTrackLabel(lang, bgmTrackLabel) : tr(lang, 'bgmMuted')}</span>
+                  </span>
+                  <span className="mstat-clock">
+                    {adventureStyle === 'vampire_rogue' ? minStr : solarInfo.localTimeStr}
+                  </span>
+                  <em className="mstat-caret" aria-hidden="true">{mobileStatusExpanded ? '▴' : '▾'}</em>
+                </button>
+
+                <div className="surv-status-expand-body">
                 <WorldStatusMain
                   lang={lang}
                   locationLabel={locationLabel} weather={liveWeather} weatherIcon={weatherPixelIcon} weatherColor={weatherChipBg}
@@ -1569,6 +1612,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     );
                   })()}
                 />
+                </div>
                 {autoNavActiveLabel && (
                   <div className="surv-top-nav-strip">
                     <div

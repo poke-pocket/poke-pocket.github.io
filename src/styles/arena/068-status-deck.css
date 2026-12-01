@@ -11,6 +11,10 @@
   pointer-events: auto;
 }
 
+.surv-mobile-status-strip {
+  display: none;
+}
+
 .surv-top-status-main {
   display: flex;
   align-items: stretch;

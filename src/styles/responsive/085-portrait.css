@@ -349,7 +349,7 @@
   /* --- LAYER 3: LIVE 3D COMBAT HUD (PORTRAIT) --- */
   .surv-hud-row.is-wide,
   .surv-hud-row.is-wide.is-no-top-xp {
-    --hud-top-card-h: 48px;
+    --hud-top-card-h: 46px;
     top: max(6px, env(safe-area-inset-top));
     left: max(6px, env(safe-area-inset-left));
     right: max(6px, env(safe-area-inset-right));
@@ -358,6 +358,15 @@
     justify-content: space-between;
     row-gap: 5px;
     column-gap: 5px;
+  }
+
+  /* Slim phone-style collapsible 1-line status bar at the VERY TOP */
+  .hud-col-center {
+    order: 0;
+    flex: 1 0 100%;
+    width: 100%;
+    position: relative;
+    z-index: 26;
   }
 
   .hud-col-left {
@@ -372,34 +381,28 @@
     position: static;
   }
 
-  .hud-col-center {
-    order: 3;
-    flex: 1 0 100%;
-    width: 100%;
-  }
-
   .surv-hero-card {
     min-width: 0;
     width: 100%;
-    height: 54px;
-    min-height: 54px;
-    padding: 4px 6px 4px 4px;
+    height: 48px;
+    min-height: 48px;
+    padding: 3px 6px 3px 4px;
     gap: 6px;
   }
 
   .surv-hero-avatar {
-    width: 42px;
-    height: 42px;
+    width: 38px;
+    height: 38px;
   }
 
   .surv-hero-avatar img {
-    width: 36px;
-    height: 36px;
+    width: 32px;
+    height: 32px;
   }
 
   .surv-hero-info {
     min-width: 0;
-    height: 42px;
+    height: 38px;
     gap: 0;
   }
 
@@ -444,8 +447,8 @@
   .surv-top-btn.is-lg.is-tactics,
   .surv-top-btn.is-lg.is-care-btn,
   .surv-top-btn.is-lg.is-gear-btn {
-    width: 46px;
-    height: 50px;
+    width: 44px;
+    height: 48px;
     padding: 0;
     font-size: 10px;
     gap: 3px;
@@ -453,7 +456,95 @@
 
   .surv-top-status-deck {
     width: 100%;
+    position: relative;
     justify-content: space-between;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+  }
+
+  .surv-mobile-status-strip {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    height: 24px;
+    padding: 0 8px;
+    background: rgba(18, 22, 36, 0.92);
+    border: 2px solid #12101a;
+    box-shadow: 2px 2px 0 rgba(9, 8, 15, 0.9);
+    color: #fffdf5;
+    font-size: 10px;
+    font-weight: 800;
+    cursor: pointer;
+    overflow: hidden;
+    text-align: left;
+  }
+
+  .surv-mobile-status-strip .mstat-loc {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .surv-mobile-status-strip .mstat-sep {
+    opacity: 0.45;
+    flex-shrink: 0;
+  }
+
+  .surv-mobile-status-strip .mstat-weather,
+  .surv-mobile-status-strip .mstat-bgm {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .surv-mobile-status-strip .mstat-bgm {
+    max-width: 96px;
+    overflow: hidden;
+    color: #a5d8ff;
+  }
+
+  .surv-mobile-status-strip .mstat-bgm span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .surv-mobile-status-strip .mstat-clock {
+    font-family: var(--font-pixel);
+    font-size: 9px;
+    color: #ffe066;
+    flex-shrink: 0;
+    margin-left: 2px;
+  }
+
+  .surv-mobile-status-strip .mstat-caret {
+    font-style: normal;
+    font-size: 10px;
+    color: #ffe066;
+    flex-shrink: 0;
+    margin-left: 2px;
+  }
+
+  .surv-top-status-deck.is-mobile-collapsed .surv-status-expand-body {
+    display: none;
+  }
+
+  .surv-top-status-deck.is-mobile-expanded .surv-status-expand-body {
+    display: block;
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 35;
+    background: linear-gradient(180deg, rgba(28, 30, 48, 0.98), rgba(16, 18, 30, 0.98));
+    border: 2px solid #12101a;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.62), 3px 3px 0 rgba(9, 8, 15, 0.94);
   }
 
   .surv-top-status-main {
@@ -500,16 +591,16 @@
 
   .surv-minimap-box {
     position: fixed;
-    top: calc(max(6px, env(safe-area-inset-top)) + 116px);
+    top: calc(max(6px, env(safe-area-inset-top)) + 84px);
     right: max(6px, env(safe-area-inset-right));
-    width: 76px;
-    height: 76px;
+    width: 72px;
+    height: 72px;
   }
 
   .surv-combo-badge {
-    top: calc(max(6px, env(safe-area-inset-top)) + 198px) !important;
+    top: calc(max(6px, env(safe-area-inset-top)) + 162px) !important;
     right: max(6px, env(safe-area-inset-right));
-    width: 76px;
+    width: 72px;
     padding: 3px 4px;
   }
 
@@ -522,23 +613,29 @@
   }
 
   .surv-fps-badge {
-    top: calc(max(6px, env(safe-area-inset-top)) + 196px);
+    top: calc(max(6px, env(safe-area-inset-top)) + 144px);
     left: max(6px, env(safe-area-inset-left));
     font-size: 9px;
   }
 
   .surv-boss-bar.is-wide {
-    top: calc(max(6px, env(safe-area-inset-top)) + 196px);
-    width: min(290px, calc(100vw - 170px));
-    min-width: 180px;
+    top: calc(max(6px, env(safe-area-inset-top)) + 144px);
+    width: min(280px, calc(100vw - 166px));
+    min-width: 170px;
   }
 
   .surv-center-buff-strip {
-    margin-top: 72px !important;
+    position: fixed;
+    top: calc(max(6px, env(safe-area-inset-top)) + 140px);
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 156px);
+    margin-top: 0 !important;
+    z-index: 12;
   }
 
   .surv-event-banner.is-top-banner {
-    top: calc(max(6px, env(safe-area-inset-top)) + 216px) !important;
+    top: calc(max(6px, env(safe-area-inset-top)) + 168px) !important;
     max-width: calc(100vw - 168px) !important;
     max-width: calc(100vw - 24px);
     font-size: 11px !important;
@@ -832,20 +929,20 @@
     grid-template-columns: 1fr !important;
   }
 
-  /* --- LAYER 5: HANDHELD CONSOLE & LCD (PORTRAIT — FULL-WIDTH DE-SQUEEZED SHELL!) --- */
+  /* --- LAYER 5: HANDHELD CONSOLE & LCD (PORTRAIT — BALANCED FLOATING SHELL!) --- */
   .manager-overlay-wrap {
     padding:
-      max(10px, env(safe-area-inset-top))
-      max(10px, env(safe-area-inset-right))
-      max(10px, env(safe-area-inset-bottom))
-      max(10px, env(safe-area-inset-left));
+      max(14px, env(safe-area-inset-top))
+      max(clamp(20px, 6.5vw, 32px), env(safe-area-inset-right))
+      max(14px, env(safe-area-inset-bottom))
+      max(clamp(20px, 6.5vw, 32px), env(safe-area-inset-left));
     overflow-y: auto;
     align-items: center !important;
   }
 
   .console-column {
     width: 100%;
-    max-width: 440px !important;
+    max-width: 400px !important;
     gap: 6px;
   }
 
@@ -1004,6 +1101,35 @@
   .lcd-sq-btn {
     width: 32px;
     height: 32px;
+  }
+
+  /* Compact Handheld Main Menu tiles so both rows fit cleanly inside 10:9 LCD */
+  .menu-rows-wrap {
+    gap: 4px;
+  }
+
+  .menu-row {
+    gap: 4px;
+  }
+
+  .menu-rows-wrap .lcd-menu-tile {
+    padding: 5px 2px;
+    gap: 2px;
+  }
+
+  .menu-rows-wrap .lcd-menu-tile img {
+    width: 22px !important;
+    height: 22px !important;
+  }
+
+  .menu-rows-wrap .lcd-menu-tile strong {
+    font-size: 10px;
+    line-height: 1.15;
+  }
+
+  .menu-rows-wrap .lcd-menu-tile small {
+    font-size: 8.5px;
+    line-height: 1.15;
   }
 
   .party-tool-bar {

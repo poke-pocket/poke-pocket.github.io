@@ -251,9 +251,9 @@
 
   .surv-party-dock {
     position: absolute;
-    top: 112px;
+    top: 84px;
     left: 0;
-    max-width: calc(100vw - 92px);
+    max-width: calc(100vw - 86px);
     overflow-x: auto;
     scrollbar-width: none;
     padding-right: 4px;
@@ -264,42 +264,62 @@
   }
 
   .surv-party-compact-row {
-    gap: 5px;
+    gap: 4px;
     padding-top: 2px;
   }
 
   .party-ball-avatar-wrap,
   .party-ball-ring-svg {
-    width: 34px;
-    height: 34px;
+    width: 28px;
+    height: 28px;
   }
 
   .party-ball-well {
     inset: 3px;
   }
 
+  .party-ball-well img {
+    width: 20px !important;
+    height: 20px !important;
+  }
+
+  .party-ball-role-badge {
+    font-size: 7px !important;
+    line-height: 10px !important;
+    padding: 0 2px !important;
+    right: -2px !important;
+    top: -2px !important;
+  }
+
   .party-ball-bars {
-    width: 32px;
+    width: 26px;
+    gap: 1.5px;
   }
 
   .party-micro-px-row {
+    width: auto;
     gap: 2px;
   }
 
   .party-micro-px-btn {
-    width: 17px;
-    height: 15px;
-    font-size: 8px;
+    width: 14px;
+    height: 13px;
+    font-size: 7px;
+  }
+
+  .party-micro-px-btn svg {
+    width: 9px !important;
+    height: 9px !important;
   }
 
   .party-micro-px-btn.is-wide-focus {
-    width: 34px;
+    width: 26px;
   }
 
   .party-compact-expand-btn {
-    width: 34px;
-    height: 34px;
-    font-size: 11px;
+    width: 26px;
+    height: 26px;
+    font-size: 10px;
   }
 
   .surv-party-expanded-panel {

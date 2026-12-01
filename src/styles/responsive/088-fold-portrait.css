@@ -1,11 +1,11 @@
-/* Narrow phone portrait (<= 519px): full-width de-squeezed Game Boy (fullscreen button moves into bezel footer!) */
+/* Narrow phone portrait (<= 519px): balanced symmetric side margins (fullscreen button inside bezel footer) */
 @media (max-width: 519px) and (orientation: portrait) {
   .manager-overlay-wrap {
     padding:
-      max(10px, env(safe-area-inset-top))
-      max(8px, env(safe-area-inset-right))
-      max(10px, env(safe-area-inset-bottom))
-      max(8px, env(safe-area-inset-left));
+      max(14px, env(safe-area-inset-top))
+      max(clamp(20px, 6.5vw, 30px), env(safe-area-inset-right))
+      max(14px, env(safe-area-inset-bottom))
+      max(clamp(20px, 6.5vw, 30px), env(safe-area-inset-left));
   }
 
   .shell-side-charm-anchor {
