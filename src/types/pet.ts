@@ -321,6 +321,8 @@ export interface CaptureRevealPayload {
   sprite: string;
   level: number;
   isShiny: boolean;
+  regionalSkin?: PetSkinId;
+  dexId?: number;
   isNewSpecies: boolean;
   dexNo: string;
   typeLabel: string;

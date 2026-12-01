@@ -2,6 +2,7 @@ import type { LcdSharedCtx } from './lcdViewTypes';
 import React, { useState } from 'react';
 import { ACCESSORY_CATALOG, FOOD_CATALOG, NATURE_CATALOG, ROOM_CATALOG, SPECIES_CATALOG, TALENT_CATALOG, getGrowthStage, getIvRank, getNextEvolutionHint, getPokemonCryId, getPokemonDexNo, getPokemonStageName, getXpForNextLevel } from '../../data/catalog';
 import { BOND_MILESTONES, POKEMON_SKIN_CATALOG, SPECIES_MEGA_FORMS, computePetBondBonuses, ensureFreshMetaProgress, getSkinDef } from '../../data/metaProgression';
+import { resolvePokemonDisplayVisual } from '../../data/shinySprites';
 import { ALL_SURVIVOR_SKILL_IDS, POKEMON_TYPE_18_META, SURVIVOR_SKILLS, TYPE_ID_ORDER, getLearnableSkillsForPokemon, getPokemonCombatRole, isOmniLearnPokemon, type PokemonType18, type SurvivorSkillId } from '../../data/survivorsTactics';
 import { POKEMON_TYPE_PIXEL_GRIDS, getPokemonTypePixelPalette } from '../../data/pokemonTypeIcons';
 import type { SpeciesId } from '../../types/pet';
@@ -511,9 +512,11 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                           {POKEMON_SKIN_CATALOG.map((sk) => {
                             const owned = sk.priceCoins === 0 || ownedSkins.has(sk.id);
                             const eq = (p.skin ?? 'classic') === sk.id;
-                            const sSrc = sk.usesOfficialShiny
-                              ? `/sprites/pokemon/shiny-animated/${pDexId}.gif`
-                              : meta.stageSprites[st].animated;
+                            const sVis = resolvePokemonDisplayVisual({
+                              normalSprite: meta.stageSprites[st].animated,
+                              dexId: pDexId,
+                              skinId: sk.id,
+                            });
                             return (
                               <button
                                 key={sk.id}
@@ -537,9 +540,9 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                   {sk.rarityLabel}
                                 </span>
                                 <img
-                                  src={sSrc}
+                                  src={sVis.src}
                                   alt={sk.name}
-                                  style={{ filter: sk.cssFilter }}
+                                  style={{ filter: sVis.cssFilter }}
                                   className="skin-mini-img"
                                   draggable={false}
                                 />

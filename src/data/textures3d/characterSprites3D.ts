@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { FacingDir } from '../overworldTiles';
+import { applyShinyHueShiftToCanvas, hasOfficialShinyAnimatedGif } from '../shinySprites';
 
 export type HeroId = 'red' | 'misty' | 'brock' | 'blue';
 type HeroPoseKey = 'idle0' | 'idle1' | '0' | '1' | 'jump';
@@ -1488,8 +1489,15 @@ const textureLoader3D = new THREE.TextureLoader();
 export function getAnimatedGifTextures(
   gifUrl: string,
   fallbackStaticUrl: string,
+  isShiny = false,
+  dexId?: string,
 ): AnimatedSpriteSheet3D {
-  const existing = animatedGifCache.get(gifUrl);
+  const useOfficialShinyGif =
+    Boolean(isShiny && dexId && !gifUrl.includes('/back/') && hasOfficialShinyAnimatedGif(dexId));
+  const fetchGifUrl = useOfficialShinyGif ? `/sprites/pokemon/shiny-animated/${dexId}.gif` : gifUrl;
+  const needHueShift = Boolean(isShiny && !useOfficialShinyGif);
+  const cacheKey = isShiny ? `${fetchGifUrl}#shiny:${dexId ?? ''}` : fetchGifUrl;
+  const existing = animatedGifCache.get(cacheKey);
   if (existing) return existing;
 
   let animatedDecoded = false;
@@ -1514,6 +1522,9 @@ export function getAnimatedGifTextures(
       if (!rctx) return;
       rctx.imageSmoothingEnabled = false;
       rctx.drawImage(img, 0, 0, w, h);
+      if (needHueShift) {
+        applyShinyHueShiftToCanvas(rctx, w, h, dexId);
+      }
       const [normTex] = normalizeSpriteCanvasesTo96([raw]);
       if (normTex && !animatedDecoded) {
         entry.frames = [normTex];
@@ -1530,7 +1541,7 @@ export function getAnimatedGifTextures(
   fallback.wrapT = THREE.ClampToEdgeWrapping;
 
   entry.frames = [fallback];
-  animatedGifCache.set(gifUrl, entry);
+  animatedGifCache.set(cacheKey, entry);
 
   // Decode all GIF frames asynchronously using native WebCodecs ImageDecoder
   type ImageDecoderCtor = new (init: { data: ArrayBuffer | ReadableStream; type: string }) => {
@@ -1547,11 +1558,11 @@ export function getAnimatedGifTextures(
     close: () => void;
   };
   const DecoderCtor = (globalThis as unknown as { ImageDecoder?: ImageDecoderCtor }).ImageDecoder;
-  if (!DecoderCtor || !gifUrl.endsWith('.gif')) return entry;
+  if (!DecoderCtor || !fetchGifUrl.endsWith('.gif')) return entry;
 
   void (async () => {
     try {
-      const resp = await fetch(gifUrl);
+      const resp = await fetch(fetchGifUrl);
       if (!resp.ok) return;
       const buf = await resp.arrayBuffer();
       const decoder = new DecoderCtor({ data: buf, type: 'image/gif' });
@@ -1579,6 +1590,9 @@ export function getAnimatedGifTextures(
           ctx.imageSmoothingEnabled = false;
           ctx.clearRect(0, 0, w, h);
           ctx.drawImage(img, 0, 0, w, h);
+          if (needHueShift) {
+            applyShinyHueShiftToCanvas(ctx, w, h, dexId);
+          }
         }
         const durSec = Math.max(0.06, Math.min(0.45, ((img.duration ?? 110000) as number) / 1_000_000));
         img.close();

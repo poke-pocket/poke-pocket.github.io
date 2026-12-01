@@ -723,6 +723,7 @@ export function stepArenaCaptureCinema3D(rawCtx: Record<string, any>): void {
                       sprite: spMeta.stageSprites[en.stage].animated,
                       level: catchLv,
                       isShiny: en.isShiny,
+                      regionalSkin: en.regionalSkin,
                       isNewSpecies: isNewSp,
                       dexNo: spMeta.dexNo,
                       typeLabel: spMeta.typeLabel,

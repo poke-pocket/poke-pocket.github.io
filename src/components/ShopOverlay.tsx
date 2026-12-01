@@ -15,6 +15,7 @@ import {
   ensureFreshMetaProgress,
   type PokemonSkinDef,
 } from '../data/metaProgression';
+import { hasOfficialShinyAnimatedGif } from '../data/shinySprites';
 import type {
   AccessoryId,
   FoodId,
@@ -64,7 +65,9 @@ function getSkinSpriteSrc(skin: PokemonSkinDef): string {
   const spMeta = SPECIES_CATALOG[skin.showcaseSpecies] ?? SPECIES_CATALOG.pikachu;
   if (skin.usesOfficialShiny) {
     const dexId = getPokemonCryId(skin.showcaseSpecies, skin.showcaseStage === 'adult' ? 40 : 5);
-    return `/sprites/pokemon/shiny-animated/${dexId}.gif`;
+    if (hasOfficialShinyAnimatedGif(dexId)) {
+      return `/sprites/pokemon/shiny-animated/${dexId}.gif`;
+    }
   }
   return spMeta.stageSprites[skin.showcaseStage]?.animated ?? spMeta.stageSprites.baby.animated;
 }

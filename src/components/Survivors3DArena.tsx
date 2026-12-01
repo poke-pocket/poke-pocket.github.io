@@ -1431,12 +1431,12 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
   } => {
     const dexId = extractDexIdFromSpriteUrl(animGifUrl ?? url);
     const pmdSheet = dexId ? getPmd8DirSheet(dexId, url, isShiny) : undefined;
-    const animSheet = !pmdSheet && animGifUrl ? getAnimatedGifTextures(animGifUrl, url) : undefined;
+    const animSheet = !pmdSheet && animGifUrl ? getAnimatedGifTextures(animGifUrl, url, isShiny, dexId ?? undefined) : undefined;
     const backGifUrl =
       !pmdSheet && animGifUrl && animGifUrl.includes('/sprites/pokemon/')
         ? animGifUrl.replace('/sprites/pokemon/', '/sprites/pokemon/back/')
         : undefined;
-    const backAnimSheet = backGifUrl ? getAnimatedGifTextures(backGifUrl, url) : undefined;
+    const backAnimSheet = backGifUrl ? getAnimatedGifTextures(backGifUrl, url, isShiny, dexId ?? undefined) : undefined;
     const mat = new THREE.MeshBasicMaterial({
       map: pmdSheet ? pmdSheet.rows[0][0] : animSheet ? animSheet.frames[0] : getPixelTexture(url),
       transparent: true,

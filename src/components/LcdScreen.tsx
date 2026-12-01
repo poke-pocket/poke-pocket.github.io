@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ACCESSORY_CATALOG, ACHIEVEMENTS, FOOD_CATALOG, POKEDEX_ORDER, ROOM_CATALOG, SPECIES_CATALOG, getGrowthStage, getPokemonCryId, getPokemonDexNo, getXpForNextLevel } from '../data/catalog';
+import { resolvePokemonDisplayVisual } from '../data/shinySprites';
 import { isDevVirtualPetId } from '../utils/devMode';
 import { NEWS_EDITIONS } from '../data/newsEditions';
 import { type PixelIconName } from '../data/pixelIcons';
@@ -1545,24 +1546,54 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   {captureReveal.heightM}m · {captureReveal.weightKg}kg
                 </small>
               </div>
-              <div className="cap-arena-viewport">
-                {captureWhoStage && <div className="cap-who-banner">我是谁？！</div>}
-                <div className={`cap-mon-wrap ${captureWhoStage ? 'is-who_is_it' : 'is-pokedex_new'}`}>
-                  <img
-                    src={captureReveal.sprite}
-                    alt={captureReveal.name}
-                    style={{ width: 96, height: 96, objectFit: 'contain', imageRendering: 'pixelated' }}
-                    draggable={false}
-                  />
-                </div>
-                {!captureWhoStage && (
-                  <div className="cap-stars-burst" aria-hidden="true">
-                    <PixelIcon name="star" size={20} />
-                    <PixelIcon name="star" size={26} />
-                    <PixelIcon name="star" size={20} />
+              {(() => {
+                const capVisual = resolvePokemonDisplayVisual({
+                  normalSprite: captureReveal.sprite,
+                  dexId: captureReveal.dexId,
+                  isShiny: captureReveal.isShiny,
+                  skinId: captureReveal.regionalSkin,
+                });
+                const isShinyShow = !captureWhoStage && capVisual.isShinyVisual;
+                const isSpecialSkin = !captureWhoStage && !capVisual.isShinyVisual && Boolean(capVisual.cssFilter);
+                return (
+                  <div className={`cap-arena-viewport ${isShinyShow ? 'is-shiny-stage' : isSpecialSkin ? 'is-skin-stage' : ''}`}>
+                    {captureWhoStage && <div className="cap-who-banner">我是谁？！</div>}
+                    {isShinyShow && (
+                      <>
+                        <div className="cap-shiny-ring" aria-hidden="true" />
+                        <div className="cap-shiny-sparkles" aria-hidden="true">
+                          <span className="cap-sp sp1"><PixelIcon name="sparkle" size={16} /></span>
+                          <span className="cap-sp sp2"><PixelIcon name="sparkle" size={14} /></span>
+                          <span className="cap-sp sp3"><PixelIcon name="sparkle" size={15} /></span>
+                          <span className="cap-sp sp4"><PixelIcon name="star" size={13} /></span>
+                        </div>
+                      </>
+                    )}
+                    <div className="cap-mon-pedestal" aria-hidden="true" />
+                    <div className={`cap-mon-wrap ${captureWhoStage ? 'is-who_is_it' : 'is-pokedex_new'} ${isShinyShow ? 'is-shiny-mon' : ''}`}>
+                      <img
+                        src={capVisual.src}
+                        alt={captureReveal.name}
+                        style={{
+                          width: 120,
+                          height: 120,
+                          objectFit: 'contain',
+                          imageRendering: 'pixelated',
+                          filter: captureWhoStage ? undefined : capVisual.cssFilter,
+                        }}
+                        draggable={false}
+                      />
+                    </div>
+                    {!captureWhoStage && (
+                      <div className="cap-stars-burst" aria-hidden="true">
+                        <PixelIcon name="star" size={20} />
+                        <PixelIcon name="star" size={26} />
+                        <PixelIcon name="star" size={20} />
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                );
+              })()}
               <div className="cap-dex-card">
                 <div className="cap-dex-head">
                   <span className="cap-dex-badge">

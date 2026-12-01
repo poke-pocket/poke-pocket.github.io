@@ -2,6 +2,7 @@ import type { LcdSharedCtx } from './lcdViewTypes';
 import React from 'react';
 import { ACCESSORY_CATALOG, FOOD_CATALOG, GACHA_BOXES, NATURE_CATALOG, ROOM_CATALOG, SPECIES_CATALOG, TALENT_CATALOG, getGrowthStage, getIvRank, getPokemonCryId } from '../../data/catalog';
 import { POKEMON_SKIN_CATALOG, ensureFreshMetaProgress } from '../../data/metaProgression';
+import { resolvePokemonDisplayVisual } from '../../data/shinySprites';
 import { getAccessoryAvailability, getBallAvailability, getPetIVs, getPetNature, getPetTalent, getReleaseReward } from '../../utils/petEngine';
 import { PixelIcon, PixelItemImg, PixelPetIcon, PixelPetSprite } from '../PixelSprite';
 
@@ -587,9 +588,11 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                   {POKEMON_SKIN_CATALOG.map((sk) => {
                     const owned = sk.priceCoins === 0 || ownedSkins.has(sk.id);
                     const equipped = (pet.skin ?? 'classic') === sk.id;
-                    const spriteSrc = sk.usesOfficialShiny
-                      ? `/sprites/pokemon/shiny-animated/${activeDexId}.gif`
-                      : SPECIES_CATALOG[pet.species].stageSprites[activeStg].animated;
+                    const sVis = resolvePokemonDisplayVisual({
+                      normalSprite: SPECIES_CATALOG[pet.species].stageSprites[activeStg].animated,
+                      dexId: activeDexId,
+                      skinId: sk.id,
+                    });
                     return (
                       <div key={sk.id} className={`skin-shop-card ${equipped ? 'is-equipped' : ''}`}>
                         <div className="skin-shop-top">
@@ -600,9 +603,9 @@ export const LcdBagAndMarketView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =>
                         </div>
                         <div className="skin-preview-box">
                           <img
-                            src={spriteSrc}
+                            src={sVis.src}
                             alt={sk.name}
-                            style={{ filter: sk.cssFilter }}
+                            style={{ filter: sVis.cssFilter }}
                             className="skin-preview-img"
                             draggable={false}
                           />
