@@ -1865,7 +1865,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
               style={{ opacity: prefs.bossBarOpacity / 100 }}
             >
               <div className="surv-boss-bar-head">
-                <span>{hud.bossAliveName}</span>
+                <span>{trWorldOverlayText(lang, hud.bossAliveName)}</span>
                 <em>
                   {prefs.bossHpMode === 'hp'
                     ? `${hud.bossHp.toLocaleString()} / ${hud.bossMaxHp.toLocaleString()}`
@@ -2002,20 +2002,28 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                 </div>
                 <div className="ko-prompt-meta">
                   <div className="ko-prompt-title">
-                    {nearbyKoTarget.isShiny && <span className="ko-badge is-shiny">★异色</span>}
+                    {nearbyKoTarget.isShiny && (
+                      <span className="ko-badge is-shiny">
+                        {lang === 'zh' ? '★异色' : lang === 'ja' ? '★色違い' : '★SHINY'}
+                      </span>
+                    )}
                     {MONSTER_QUALITY_META[nearbyKoTarget.quality].label && (
                       <span
                         className="ko-badge"
                         style={{ backgroundColor: MONSTER_QUALITY_META[nearbyKoTarget.quality].color }}
                       >
-                        {MONSTER_QUALITY_META[nearbyKoTarget.quality].label}
+                        {trWorldOverlayText(lang, MONSTER_QUALITY_META[nearbyKoTarget.quality].label)}
                       </span>
                     )}
-                    <strong>{nearbyKoTarget.name}</strong>
+                    <strong>{trWorldOverlayText(lang, nearbyKoTarget.name)}</strong>
                     <em>Lv.{nearbyKoTarget.level}</em>
                   </div>
                   <small>
-                    倒地昏迷 · 身高 {nearbyKoTarget.heightM}m · 体重 {nearbyKoTarget.weightKg}kg
+                    {lang === 'zh'
+                      ? `倒地昏迷 · 身高 ${nearbyKoTarget.heightM}m · 体重 ${nearbyKoTarget.weightKg}kg`
+                      : lang === 'ja'
+                        ? `気絶中 · 高さ ${nearbyKoTarget.heightM}m · 重さ ${nearbyKoTarget.weightKg}kg`
+                        : `KO’d · HT ${nearbyKoTarget.heightM}m · WT ${nearbyKoTarget.weightKg}kg`}
                   </small>
                 </div>
               </div>
@@ -2026,7 +2034,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('capture_ko', nearbyKoTarget.enemyId))}
                 >
                   <PixelItemImg src={activeBallMeta.ballSprite} size={18} />
-                  <span>{activeBallMeta.shortName}收服</span>
+                  <span>{lang === 'zh' ? `${activeBallMeta.shortName}收服` : lang === 'ja' ? 'ゲット' : 'Catch'}</span>
                   <span className="surv-interact-key">E</span>
                 </button>
                 <button

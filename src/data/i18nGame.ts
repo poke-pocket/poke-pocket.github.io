@@ -1,8 +1,35 @@
 import { SPECIES_CATALOG } from './catalog';
+import { NATIONAL_MOVE_TUPLES } from './nationalMovesCatalog';
 import { type AppLang, trTypeLabel } from './i18n';
 
 let zhToEnSpeciesCache: Map<string, string> | null = null;
 let zhSpeciesKeysSorted: string[] | null = null;
+let zhToEnMoveCache: Map<string, string> | null = null;
+let zhMoveKeysSorted: string[] | null = null;
+
+function snakeToTitleCase(id: string): string {
+  return id
+    .split('_')
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+function ensureMoveMaps(): { map: Map<string, string>; sortedKeys: string[] } {
+  if (!zhToEnMoveCache || !zhMoveKeysSorted) {
+    const map = new Map<string, string>();
+    for (const tuple of NATIONAL_MOVE_TUPLES) {
+      const id = tuple[0];
+      const zhName = tuple[2];
+      if (id && zhName && !map.has(zhName)) {
+        map.set(zhName, snakeToTitleCase(id));
+      }
+    }
+    zhToEnMoveCache = map;
+    zhMoveKeysSorted = Array.from(map.keys()).sort((a, b) => b.length - a.length);
+  }
+  return { map: zhToEnMoveCache, sortedKeys: zhMoveKeysSorted };
+}
 
 function toTitleCaseSpecies(raw: string): string {
   const s = raw.trim();
@@ -108,6 +135,19 @@ const CALLOUT_REPLACEMENTS_EN: [string, string][] = [
   ['(摸鱼中)', '(Slacking)'],
   ['· 清场对战', '· Duel'],
   ['[打爆引爆]', '[Detonate]'],
+  ['催眠孢子菇', 'Sleep Spore'],
+  ['爆裂熔岩果', 'Lava Bomb'],
+  ['熔岩爆果', 'Lava Pod'],
+  ['火焰爆果', 'Fire Pod'],
+  ['寒冰晶簇', 'Frost Crystal'],
+  ['雷电引雷柱', 'Thunder Pillar'],
+  ['引雷柱', 'Thunder Pillar'],
+  ['毒沼花', 'Toxic Bloom'],
+  ['精英', 'Elite'],
+  ['头目', 'Alpha'],
+  ['首领', 'Boss'],
+  ['霸主', 'Totem'],
+  ['稀有', 'Rare'],
   ['· 可收服', '· Catchable'],
   ['可收服 ', 'Catchable '],
   ['守护者 ', 'Guardian '],
@@ -206,7 +246,16 @@ export function trWorldOverlayText(lang: AppLang, rawText: string): string {
     }
   }
 
-  // 3. Translate Pokémon species names (EN) & elemental weakness types inside [Weak:...]
+  // 3. Translate Pokémon species names & move names (EN) & elemental weakness types inside [Weak:...]
+  if (lang === 'en' && /[\u4e00-\u9fff]/.test(out)) {
+    const { map: moveMap, sortedKeys: moveKeys } = ensureMoveMaps();
+    for (const zhMv of moveKeys) {
+      if (out.includes(zhMv)) {
+        out = out.split(zhMv).join(moveMap.get(zhMv)!);
+        if (!/[\u4e00-\u9fff]/.test(out)) break;
+      }
+    }
+  }
   if (lang === 'en' && /[\u4e00-\u9fff]/.test(out)) {
     const { map, sortedKeys } = ensureSpeciesMaps();
     for (const zhSp of sortedKeys) {
