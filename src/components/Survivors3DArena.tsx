@@ -2509,17 +2509,39 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const farTerrainMesh = new THREE.Mesh(farTerrainGeo, terrainMat);
     scene.add(farTerrainMesh);
 
-    // 1B. Terrain-Clipped Organic Water Sheet (Subdivided 44x44 near sheet for real 3D wave swells + Far 18,000u Horizon Ocean!)
+    // 1B. Terrain-Clipped Organic Water Sheet (Subdivided near sheet with per-vertex river flowmap + Far 18,000u Horizon Ocean!)
     const waterMat = createPixelWaterMaterial(selectedBiome);
     const waterSegs = prefsRef.current.graphicsQuality === 'low' ? 24 : 44;
     const waterPlaneGeo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, waterSegs, waterSegs);
     waterPlaneGeo.rotateX(-Math.PI / 2);
+    {
+      const wCount = waterPlaneGeo.attributes.position.count;
+      const wFlow = new Float32Array(wCount * 4);
+      for (let i = 0; i < wCount; i++) {
+        wFlow[i * 4] = 0.82;
+        wFlow[i * 4 + 1] = 0.57;
+        wFlow[i * 4 + 2] = 0.55;
+        wFlow[i * 4 + 3] = 0.0;
+      }
+      waterPlaneGeo.setAttribute('aWaterFlow', new THREE.BufferAttribute(wFlow, 4));
+    }
     const waterPlaneMesh = new THREE.Mesh(waterPlaneGeo, waterMat);
     waterPlaneMesh.position.set(0, WATER_LEVEL_3D, 0);
     scene.add(waterPlaneMesh);
 
     const farWaterGeo = new THREE.PlaneGeometry(18000, 18000);
     farWaterGeo.rotateX(-Math.PI / 2);
+    {
+      const fwCount = farWaterGeo.attributes.position.count;
+      const fwFlow = new Float32Array(fwCount * 4);
+      for (let i = 0; i < fwCount; i++) {
+        fwFlow[i * 4] = 0.82;
+        fwFlow[i * 4 + 1] = 0.57;
+        fwFlow[i * 4 + 2] = 0.55;
+        fwFlow[i * 4 + 3] = 0.0;
+      }
+      farWaterGeo.setAttribute('aWaterFlow', new THREE.BufferAttribute(fwFlow, 4));
+    }
     const farWaterPlaneMesh = new THREE.Mesh(farWaterGeo, waterMat);
     farWaterPlaneMesh.position.set(0, WATER_LEVEL_3D - 0.12, 0);
     scene.add(farWaterPlaneMesh);

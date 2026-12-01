@@ -243,6 +243,103 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
       }
       terrainPosAttr.needsUpdate = true;
 
+      // Derive per-vertex river flowmap (flowDirX, flowDirZ, flowSpeed, shoreMask) directly from the heightfield grid in O(1)!
+      const wFlowAttr = waterPlaneMesh?.geometry?.attributes?.aWaterFlow as THREE.BufferAttribute | undefined;
+      const wPosAttr = waterPlaneMesh?.geometry?.attributes?.position as THREE.BufferAttribute | undefined;
+      if (wFlowAttr && wPosAttr && gridSide * gridSide === count) {
+        const wFlowArr = wFlowAttr.array as Float32Array;
+        const wPosArr = wPosAttr.array as Float32Array;
+        const wCount = wPosAttr.count;
+        const halfSpan = ((gridSide - 1) * cellSpacing) * 0.5;
+        const invCell = 1 / Math.max(0.01, cellSpacing);
+        const sampleGridH = (lx: number, lz: number) => {
+          const gx = Math.max(0, Math.min(gridSide - 1, Math.round((lx + halfSpan) * invCell)));
+          const gz = Math.max(0, Math.min(gridSide - 1, Math.round((lz + halfSpan) * invCell)));
+          return posArr[(gz * gridSide + gx) * 3 + 1];
+        };
+        for (let wi = 0; wi < wCount; wi++) {
+          const lx = wPosArr[wi * 3];
+          const lz = wPosArr[wi * 3 + 2];
+          const hC = sampleGridH(lx, lz);
+          const depth = WATER_LEVEL_3D - hC;
+          const shoreMask = Math.max(0, Math.min(1, 1 - depth / 1.45));
+
+          // Sample opposing bank pairs across N-S, E-W, NE-SW, NW-SE at 14m to detect narrow river channels vs open lakes/oceans!
+          const r = 14;
+          const rD = 10;
+          const hE = sampleGridH(lx + r, lz);
+          const hW = sampleGridH(lx - r, lz);
+          const hS = sampleGridH(lx, lz + r);
+          const hN = sampleGridH(lx, lz - r);
+          const hNE = sampleGridH(lx + rD, lz - rD);
+          const hSW = sampleGridH(lx - rD, lz + rD);
+          const hSE = sampleGridH(lx + rD, lz + rD);
+          const hNW = sampleGridH(lx - rD, lz - rD);
+
+          // Channel score along each of 4 candidate flow axes (high when opposite banks are dry & perpendicular axis is wet!)
+          const dry = (h: number) => (h > WATER_LEVEL_3D - 0.05 ? 1 : 0);
+          const nsChannel = dry(hE) + dry(hW) - (dry(hN) + dry(hS)) * 0.65;
+          const ewChannel = dry(hN) + dry(hS) - (dry(hE) + dry(hW)) * 0.65;
+          const diag1Channel = dry(hNW) + dry(hSE) - (dry(hNE) + dry(hSW)) * 0.65; // NE-SW river
+          const diag2Channel = dry(hNE) + dry(hSW) - (dry(hNW) + dry(hSE)) * 0.65; // NW-SE river
+
+          let fx = 0.82;
+          let fz = 0.57;
+          let fSpd = 0.52;
+          const bestChan = Math.max(nsChannel, ewChannel, diag1Channel, diag2Channel);
+          if (bestChan >= 0.9) {
+            if (nsChannel === bestChan) {
+              // River runs North-South: flow toward deeper/lower end (default South +Z)
+              const dir = hS <= hN + 0.08 ? 1 : -1;
+              fx = 0;
+              fz = dir;
+            } else if (ewChannel === bestChan) {
+              // River runs East-West: flow toward deeper/lower end (default East +X)
+              const dir = hE <= hW + 0.08 ? 1 : -1;
+              fx = dir;
+              fz = 0;
+            } else if (diag1Channel === bestChan) {
+              const dir = hSW <= hNE + 0.08 ? 1 : -1;
+              fx = -0.707 * dir;
+              fz = 0.707 * dir;
+            } else {
+              const dir = hSE <= hNW + 0.08 ? 1 : -1;
+              fx = 0.707 * dir;
+              fz = 0.707 * dir;
+            }
+            // Add smooth valley-slope blend so river bends flow organically instead of snapping 45°!
+            const gx = hW - hE;
+            const gz = hN - hS;
+            fx += gx * 0.14;
+            fz += gz * 0.14;
+            const fLen = Math.hypot(fx, fz) || 1;
+            fx /= fLen;
+            fz /= fLen;
+            fSpd = 1.55 + Math.min(0.75, Math.max(0, bestChan - 0.9) * 0.65);
+          } else {
+            // Lake / Open Ocean: gentle directional current following local shoreline tangent or steady wind
+            const gx = hE - hW;
+            const gz = hS - hN;
+            const gLen = Math.hypot(gx, gz);
+            if (gLen > 0.35 && shoreMask > 0.15) {
+              // Longshore drift parallel to coastline
+              fx = -gz / gLen;
+              fz = gx / gLen;
+              if (fx * 0.82 + fz * 0.57 < 0) {
+                fx = -fx;
+                fz = -fz;
+              }
+              fSpd = 0.78;
+            }
+          }
+          wFlowArr[wi * 4] = fx;
+          wFlowArr[wi * 4 + 1] = fz;
+          wFlowArr[wi * 4 + 2] = fSpd;
+          wFlowArr[wi * 4 + 3] = shoreMask;
+        }
+        wFlowAttr.needsUpdate = true;
+      }
+
       if (terrainNormAttr && gridSide * gridSide === count) {
         const normArr = terrainNormAttr.array as Float32Array;
         for (let rz = 0; rz < gridSide; rz++) {
