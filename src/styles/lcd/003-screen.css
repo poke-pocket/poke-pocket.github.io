@@ -874,6 +874,32 @@
   background: #ffe066;
 }
 
+@media (max-width: 720px) {
+  /* Adaptive narrow-LCD subtabs: when 4+ icon-equipped tabs share the header row,
+     collapse inactive tabs to crisp square icons while keeping the active tab's label visible. */
+  .lcd-subtabs:has(> .lcd-subtab.inline-icon-btn:nth-of-type(4)) {
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+
+  .lcd-subtabs:has(> .lcd-subtab.inline-icon-btn:nth-of-type(4)) > .lcd-subtab.inline-icon-btn:not(.active) {
+    width: 28px;
+    min-width: 28px;
+    padding: 0;
+    gap: 0;
+  }
+
+  .lcd-subtabs:has(> .lcd-subtab.inline-icon-btn:nth-of-type(4)) > .lcd-subtab.inline-icon-btn:not(.active) > span {
+    display: none;
+  }
+
+  .lcd-subtabs:has(> .lcd-subtab.inline-icon-btn:nth-of-type(4)) > .lcd-subtab.inline-icon-btn.active {
+    padding: 0 7px;
+    gap: 4px;
+    white-space: nowrap;
+  }
+}
+
 .lcd-wallet-mini {
   margin-left: auto;
   font-family: var(--font-pixel);

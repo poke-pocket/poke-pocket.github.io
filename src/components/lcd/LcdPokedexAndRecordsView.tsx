@@ -185,41 +185,51 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                   <button
                     type="button"
                     className={`lcd-subtab inline-icon-btn ${dexTab === 'overview' ? 'active' : ''}`}
+                    title={l('总览', 'Overview', '概要')}
+                    aria-label={l('总览', 'Overview', '概要')}
                     onClick={() => setDexTab('overview')}
                   >
-                    <PixelIcon name="chart" size={11} />
+                    <PixelIcon name="chart" size={12} />
                     <span>{l('总览', 'Hub', '概要')}</span>
                   </button>
                   <button
                     type="button"
                     className={`lcd-subtab inline-icon-btn ${dexTab === 'pokemon' ? 'active' : ''}`}
+                    title={l('宝可梦图鉴', 'Pokédex', 'ポケモン図鑑')}
+                    aria-label={l('宝可梦图鉴', 'Pokédex', 'ポケモン図鑑')}
                     onClick={() => setDexTab('pokemon')}
                   >
-                    <PixelItemImg src="/sprites/items/poke-ball.png" size={12} />
+                    <PixelItemImg src="/sprites/items/poke-ball.png" size={13} />
                     <span>{l('宝可梦', 'Dex', '図鑑')}</span>
                   </button>
                   <button
                     type="button"
                     className={`lcd-subtab inline-icon-btn ${dexTab === 'skills' ? 'active' : ''}`}
+                    title={l('招式图鉴', 'Move Dex', 'わざ図鑑')}
+                    aria-label={l('招式图鉴', 'Move Dex', 'わざ図鑑')}
                     onClick={() => setDexTab('skills')}
                   >
-                    <PixelIcon name="bolt" size={11} />
+                    <PixelIcon name="bolt" size={12} />
                     <span>{l('招式', 'Moves', 'わざ')}</span>
                   </button>
                   <button
                     type="button"
                     className={`lcd-subtab inline-icon-btn ${dexTab === 'items' ? 'active' : ''}`}
+                    title={l('道具图鉴', 'Items', 'どうぐ')}
+                    aria-label={l('道具图鉴', 'Items', 'どうぐ')}
                     onClick={() => setDexTab('items')}
                   >
-                    <PixelItemImg src="/sprites/items/berry-pouch.png" size={12} />
+                    <PixelItemImg src="/sprites/items/berry-pouch.png" size={13} />
                     <span>{l('道具', 'Items', '道具')}</span>
                   </button>
                   <button
                     type="button"
                     className={`lcd-subtab inline-icon-btn ${dexTab === 'journey' ? 'active' : ''}`}
+                    title={l('成就与历程', 'Journey & Achievements', '記録')}
+                    aria-label={l('成就与历程', 'Journey & Achievements', '記録')}
                     onClick={() => setDexTab('journey')}
                   >
-                    <PixelIcon name="trophy" size={11} />
+                    <PixelIcon name="trophy" size={12} />
                     <span>{l('历程', 'Log', '記録')}</span>
                   </button>
                 </div>
