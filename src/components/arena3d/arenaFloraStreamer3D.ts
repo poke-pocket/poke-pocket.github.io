@@ -337,6 +337,44 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
           wFlowArr[wi * 4 + 2] = fSpd;
           wFlowArr[wi * 4 + 3] = shoreMask;
         }
+        // Smooth per-vertex flow vectors across the water grid (2 box passes) so currents bend seamlessly without triangle seams!
+        const wSide = Math.round(Math.sqrt(wCount));
+        if (wSide * wSide === wCount && wSide >= 3) {
+          const tmpFlow = new Float32Array(wFlowArr.length);
+          for (let pass = 0; pass < 2; pass++) {
+            tmpFlow.set(wFlowArr);
+            for (let wz = 0; wz < wSide; wz++) {
+              const z0 = Math.max(0, wz - 1);
+              const z1 = Math.min(wSide - 1, wz + 1);
+              for (let wx = 0; wx < wSide; wx++) {
+                const x0 = Math.max(0, wx - 1);
+                const x1 = Math.min(wSide - 1, wx + 1);
+                let sx = 0;
+                let sz = 0;
+                let ss = 0;
+                let sw = 0;
+                let wtSum = 0;
+                for (let nz = z0; nz <= z1; nz++) {
+                  for (let nx = x0; nx <= x1; nx++) {
+                    const wt = nx === wx && nz === wz ? 2.0 : 1.0;
+                    const o = (nz * wSide + nx) * 4;
+                    sx += tmpFlow[o] * wt;
+                    sz += tmpFlow[o + 1] * wt;
+                    ss += tmpFlow[o + 2] * wt;
+                    sw += tmpFlow[o + 3] * wt;
+                    wtSum += wt;
+                  }
+                }
+                const outO = (wz * wSide + wx) * 4;
+                const dLen = Math.hypot(sx, sz);
+                wFlowArr[outO] = dLen > 0.001 ? sx / dLen : 0.82;
+                wFlowArr[outO + 1] = dLen > 0.001 ? sz / dLen : 0.57;
+                wFlowArr[outO + 2] = ss / wtSum;
+                wFlowArr[outO + 3] = sw / wtSum;
+              }
+            }
+          }
+        }
         wFlowAttr.needsUpdate = true;
       }
 
