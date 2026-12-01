@@ -2509,9 +2509,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const farTerrainMesh = new THREE.Mesh(farTerrainGeo, terrainMat);
     scene.add(farTerrainMesh);
 
-    // 1B. Terrain-Clipped Organic Water Sheet (Near 544u + Far 18,000u/180km Ocean/Lake Horizon Sheet!)
+    // 1B. Terrain-Clipped Organic Water Sheet (Subdivided 44x44 near sheet for real 3D wave swells + Far 18,000u Horizon Ocean!)
     const waterMat = createPixelWaterMaterial(selectedBiome);
-    const waterPlaneGeo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE);
+    const waterSegs = prefsRef.current.graphicsQuality === 'low' ? 24 : 44;
+    const waterPlaneGeo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, waterSegs, waterSegs);
     waterPlaneGeo.rotateX(-Math.PI / 2);
     const waterPlaneMesh = new THREE.Mesh(waterPlaneGeo, waterMat);
     waterPlaneMesh.position.set(0, WATER_LEVEL_3D, 0);
@@ -3889,6 +3890,29 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         }
         if (waterMat.uniforms?.uFogColor?.value instanceof THREE.Color) {
           waterMat.uniforms.uFogColor.value.setRGB(tmpFogSrgb.r, tmpFogSrgb.g, tmpFogSrgb.b);
+        }
+        if (waterMat.uniforms?.uSkyColor?.value instanceof THREE.Color) {
+          tmpSkyCol.getRGB(tmpFogSrgb, THREE.SRGBColorSpace);
+          waterMat.uniforms.uSkyColor.value.setRGB(tmpFogSrgb.r, tmpFogSrgb.g, tmpFogSrgb.b);
+        }
+        if (waterMat.uniforms?.uSunColor?.value instanceof THREE.Color) {
+          sun.color.getRGB(tmpFogSrgb, THREE.SRGBColorSpace);
+          waterMat.uniforms.uSunColor.value.setRGB(tmpFogSrgb.r, tmpFogSrgb.g, tmpFogSrgb.b);
+        }
+        if (waterMat.uniforms?.uSunDir?.value instanceof THREE.Vector3 && terrainMat.uniforms?.uSunDir?.value instanceof THREE.Vector3) {
+          waterMat.uniforms.uSunDir.value.copy(terrainMat.uniforms.uSunDir.value);
+        }
+        if (waterMat.uniforms?.uDaylight) {
+          waterMat.uniforms.uDaylight.value = solar.daylightFactor;
+        }
+        if (waterMat.uniforms?.uWindChop) {
+          const wantChop = 0.22 + (atm.windStretch ?? 0) * 0.55 + (atm.wetness ?? 0) * 0.28;
+          waterMat.uniforms.uWindChop.value += (wantChop - waterMat.uniforms.uWindChop.value) * kLerp;
+        }
+        if (waterMat.uniforms?.uRainRipples) {
+          const wK = liveWeatherRef.current.kind;
+          const wantRainRip = wK === 'rain' ? 0.85 : wK === 'storm' ? 1.0 : wK === 'hail' ? 0.65 : 0.0;
+          waterMat.uniforms.uRainRipples.value += (wantRainRip - waterMat.uniforms.uRainRipples.value) * kLerp;
         }
       }
 
