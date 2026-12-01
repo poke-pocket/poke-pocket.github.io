@@ -267,6 +267,118 @@ const LOCKED_BADGE_PALETTE: Record<string, string> = {
   D: '#363b4d',
 };
 
+/** Bespoke 10x10 crisp GBA-style pixel-art icons for the per-Pokémon dock buttons & Focus Lock (zero blurry OS emoji!) */
+const DOCK_PIXEL_ICONS: Record<
+  'tera' | 'bolt' | 'sun' | 'rain' | 'snow' | 'sand' | 'target',
+  { grid: string[]; palette: Record<string, string> }
+> = {
+  tera: {
+    palette: { K: '#12101a', W: '#ffffff', C: '#66d9e8', B: '#22b8cf', P: '#b197fc' },
+    grid: [
+      '..KKKKKK..',
+      '.KWWCCPPK.',
+      'KWWCCCCPPK',
+      'KCCCCCCCCK',
+      '.KCCBBPPK.',
+      '..KCBPPK..',
+      '...KBPK...',
+      '....KK....',
+      '..........',
+      '..........',
+    ],
+  },
+  bolt: {
+    palette: { K: '#12101a', W: '#fff9db', Y: '#ffe066', O: '#f08c00' },
+    grid: [
+      '....KKKK..',
+      '...KWWYK..',
+      '..KWWYK...',
+      '.KWWYYKKK.',
+      'KYYYYYYOK.',
+      '.KKKYYOK..',
+      '...KYYK...',
+      '..KYOK....',
+      '..KKK.....',
+      '..........',
+    ],
+  },
+  sun: {
+    palette: { K: '#12101a', W: '#fff9db', Y: '#ffe066', O: '#ff922b' },
+    grid: [
+      '....KK....',
+      '.K.KYYK.K.',
+      '..KKWWKK..',
+      '.KYWWWWYK.',
+      'KYWYYYYOYK',
+      'KYWYYYYOYK',
+      '.KYYYYOYK.',
+      '..KKOOKK..',
+      '.K.KOO.K..',
+      '....KK....',
+    ],
+  },
+  rain: {
+    palette: { K: '#12101a', W: '#f1f3f5', G: '#adb5bd', B: '#4dabf7', D: '#1c7ed6' },
+    grid: [
+      '..KKKKKK..',
+      '.KWWWWGGK.',
+      'KWWWWWGGGK',
+      '.KKKKKKKK.',
+      '..KB..KB..',
+      '.KBD.KBD..',
+      '..K...K...',
+      '...KB.KB..',
+      '..KBD.KD..',
+      '...K..K...',
+    ],
+  },
+  snow: {
+    palette: { K: '#12101a', W: '#ffffff', C: '#a5d8ff', B: '#4dabf7' },
+    grid: [
+      '....KK....',
+      '.K.KWWK.K.',
+      '..KCWWCK..',
+      '.KCCWWCCK.',
+      'KWWWWWWWWK',
+      '.KCCWWCCK.',
+      '..KCWWCK..',
+      '.K.KBBK.K.',
+      '....KK....',
+      '..........',
+    ],
+  },
+  sand: {
+    palette: { K: '#12101a', L: '#ffe8a3', Y: '#fcc419', O: '#d9822b' },
+    grid: [
+      '..KKKKKK..',
+      '.KLLLYYYK.',
+      'KLYKKKYYOK',
+      '.KK...KOO.',
+      '..KKKKYOK.',
+      '.KLLYYYKK.',
+      'KLYYKKK...',
+      '.KK.KKKK..',
+      '....KYYOK.',
+      '.....KKK..',
+    ],
+  },
+  target: {
+    palette: { K: '#12101a', W: '#ffffff', R: '#ff5c5c', D: '#c92a2a' },
+    grid: [
+      '....KK....',
+      '..KKRRKK..',
+      '.KRWWWWKK.',
+      '.KRWRRWRK.',
+      'KRWWRRWWKK',
+      'KRWWRRWWKK',
+      '.KRWRRWRK.',
+      '.KKWWWWKK.',
+      '..KKDDKK..',
+      '....KK....',
+    ],
+  },
+};
+
 function formatHudDistance(distM: number): string {
   if (!Number.isFinite(distM) || distM <= 0) return '0 m';
   if (distM < 1000) return `${Math.max(1, Math.round(distM))} m`;
@@ -292,7 +404,7 @@ function formatHudEta(sec: number): string {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({ ctx: rawCtx }) => {
   const ctx = rawCtx as ArenaSharedCtx;
-  const { activeHeroDef, activeRoom, activeWorldRun, adventureStyle, autoNavActiveLabel, autoNavDistM, autoNavEtaSec, ballPickerOpen, bannerMsg, bgmState, bgmTrackLabel, bindMultiTouchAction, captureCutscene, captureOffer, diffMeta, difficultyId, dragFollowerIdxRef, dragOverFollowerIdx, edgeIndicators, externalPaused, floatingTags, followersView, handleBgmCycleMode, handleBgmNext, handleBgmPlayPause, handleBgmPrev, hpPct, hud, inRunTownShopOpen, isSurfing, itemPickerOpen, jumpQueuedRef, levelChoices, liveOverlandCity, liveWeather, mapSnapshot, meta, minStr, mobilePartyOpen, nearbyKoTarget, onBuyAccessory, onBuyFood, onBuyPokeball, onOpenPokemonManager, onPullGacha, onPullGachaTen, onToggleBgm, onUpdatePetConfig, openHeroOrBadgeOverlay, pet, prefs, regionMeta, removeBattleFollower, reorderBattleFollowers, resetVirtualPad, resultModal, save, selectedBallId, selectedBiome, selectedQuickItemId, setBallPickerOpen, setDragOverFollowerIdx, setInRunTownShopOpen, setItemPickerOpen, setMobilePartyOpen, setSelectedBallId, setSelectedQuickItemId, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, solarInfo, startVirtualPad, stopAutoNavRef, toggleWorldMap, triggerBattleActionRef, tryRestorePointerLock, updateVirtualPad, vPad, vPadPointerRef, xpPct } = ctx as ArenaSharedCtx & { itemPickerOpen?: boolean; setItemPickerOpen?: React.Dispatch<React.SetStateAction<boolean>>; selectedQuickItemId?: QuickBattleItemId; setSelectedQuickItemId?: React.Dispatch<React.SetStateAction<QuickBattleItemId>> };
+  const { activeHeroDef, activeMountLabel, activeRoom, activeWorldRun, adventureStyle, autoNavActiveLabel, autoNavDistM, autoNavEtaSec, ballPickerOpen, bannerMsg, bgmState, bgmTrackLabel, bindMultiTouchAction, captureCutscene, captureOffer, diffMeta, difficultyId, dragFollowerIdxRef, dragOverFollowerIdx, edgeIndicators, externalPaused, floatingTags, followersView, handleBgmCycleMode, handleBgmNext, handleBgmPlayPause, handleBgmPrev, hpPct, hud, inRunTownShopOpen, isSurfing, itemPickerOpen, jumpQueuedRef, levelChoices, liveOverlandCity, liveWeather, mapSnapshot, meta, minStr, mobilePartyOpen, nearbyKoTarget, onBuyAccessory, onBuyFood, onBuyPokeball, onOpenPokemonManager, onPullGacha, onPullGachaTen, onToggleBgm, onUpdatePetConfig, openHeroOrBadgeOverlay, pet, prefs, regionMeta, removeBattleFollower, reorderBattleFollowers, resetVirtualPad, resultModal, save, selectedBallId, selectedBiome, selectedQuickItemId, setBallPickerOpen, setDragOverFollowerIdx, setInRunTownShopOpen, setItemPickerOpen, setMobilePartyOpen, setSelectedBallId, setSelectedQuickItemId, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, solarInfo, startVirtualPad, stopAutoNavRef, toggleWorldMap, triggerBattleActionRef, tryRestorePointerLock, updateVirtualPad, vPad, vPadPointerRef, xpPct } = ctx as ArenaSharedCtx & { activeMountLabel?: string; itemPickerOpen?: boolean; setItemPickerOpen?: React.Dispatch<React.SetStateAction<boolean>>; selectedQuickItemId?: QuickBattleItemId; setSelectedQuickItemId?: React.Dispatch<React.SetStateAction<QuickBattleItemId>> };
 
   // Owned Poké Ball types + Long-press left-side Poké Ball switcher refs (state hoisted to Survivors3DArena so ESC/Back dismisses it first!)
   const ballAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -562,9 +674,13 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     <div className="surv-hero-info">
                       <div className="surv-hero-top">
                         <strong>{activeHeroDef.name}</strong>
-                        {isSurfing ? (
+                        {activeMountLabel ? (
+                          <span className="surv-surf-pill" title="当前骑乘宝可梦与专属坐骑特性（按 [T] 切换/收起坐骑）">
+                            {activeMountLabel}
+                          </span>
+                        ) : isSurfing ? (
                           <span className="surv-surf-pill">
-                            {isDevCheatActive('freeWater') ? '🌊 自由涉水' : '🌊 水系冲浪'}
+                            {isDevCheatActive('freeWater') ? '自由涉水' : '水系冲浪'}
                           </span>
                         ) : hud.boostLeft > 0 ? (
                           <span className="surv-boost-pill">强化 {Math.ceil(hud.boostLeft)}s</span>
@@ -810,18 +926,11 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                               </span>
                             </button>
 
-                            {/* Per-Pokémon Clickable Micro Action Icons: Tera Burst (💎) + Weather/Instant Command */}
-                            <div
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: 3,
-                                width: 46,
-                              }}
-                            >
+                            {/* Per-Pokémon Clickable Pixel-Art Micro Action Buttons: Tera Burst + Weather/Instant Command */}
+                            <div className="party-micro-px-row">
                               <button
                                 type="button"
+                                className={`party-micro-px-btn ${isThisTeraStar ? 'is-tera-active' : teraReady ? 'is-tera-ready' : ''}`}
                                 disabled={isFainted || (!teraReady && !isThisTeraStar)}
                                 {...bindMultiTouchAction(
                                   () => triggerBattleActionRef.current?.('bond_burst', undefined, f.id),
@@ -830,32 +939,10 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                 aria-label={`${f.name} 太晶爆气`}
                                 title={
                                   isThisTeraStar
-                                    ? `💎 ${f.name} 太晶结晶化激活中（剩余 ${Math.ceil(hud.teraBurstLeft ?? 0)}s）`
-                                    : `💎 为「${f.name}」发动太晶结晶爆气（当前羁绊 ${bondPct}%，蓄满 100% 可点选激活，[Y] 快捷触发）`
+                                    ? `${f.name} 太晶结晶化激活中（剩余 ${Math.ceil(hud.teraBurstLeft ?? 0)}s）`
+                                    : `为「${f.name}」发动太晶结晶爆气（当前羁绊 ${bondPct}%，蓄满 100% 可点选激活，[Y] 快捷触发）`
                                 }
-                                style={{
-                                  position: 'relative',
-                                  overflow: 'hidden',
-                                  width: 21,
-                                  height: 18,
-                                  padding: 0,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  fontSize: 10,
-                                  lineHeight: 1,
-                                  border: `1.5px solid ${isThisTeraStar ? '#ffe066' : '#12101a'}`,
-                                  borderRadius: 4,
-                                  background: isThisTeraStar
-                                    ? 'linear-gradient(135deg, #66d9e8, #b197fc)'
-                                    : teraReady
-                                      ? 'linear-gradient(135deg, #ffe066, #66d9e8)'
-                                      : 'rgba(18, 22, 36, 0.88)',
-                                  color: teraReady || isThisTeraStar ? '#0b1320' : '#dee2e6',
-                                  cursor: teraReady ? 'pointer' : 'default',
-                                  boxShadow: '0 1.5px 0 #12101a',
-                                  opacity: isFainted ? 0.45 : 1,
-                                }}
+                                style={{ opacity: isFainted ? 0.45 : undefined }}
                               >
                                 {!isTeraActive && bondPct < 100 && (
                                   <span
@@ -865,16 +952,23 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                       right: 0,
                                       bottom: 0,
                                       height: `${bondPct}%`,
-                                      background: 'linear-gradient(0deg, rgba(102,217,232,0.55), rgba(177,151,252,0.58))',
+                                      background: 'rgba(51, 154, 240, 0.46)',
                                       pointerEvents: 'none',
                                     }}
                                   />
                                 )}
-                                <span style={{ position: 'relative', zIndex: 1 }}>💎</span>
+                                <span style={{ position: 'relative', zIndex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                                  <PixelGrid
+                                    grid={DOCK_PIXEL_ICONS.tera.grid}
+                                    palette={DOCK_PIXEL_ICONS.tera.palette}
+                                    size={13}
+                                  />
+                                </span>
                               </button>
 
                               <button
                                 type="button"
+                                className="party-micro-px-btn"
                                 disabled={cmdDisabled}
                                 {...bindMultiTouchAction(
                                   () => triggerBattleActionRef.current?.('follower_cmd', undefined, f.id),
@@ -887,33 +981,33 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                 }
                                 title={
                                   weatherSkillInfo
-                                    ? `${weatherSkillInfo.icon} 号令「${f.name}」发动天气招式【${weatherSkillInfo.name}】并立即连击！\n${weatherSkillInfo.desc}`
-                                    : `⚡ 号令「${f.name}」立即刷新冷却并发动强力连招！（7s 独立冷却）`
+                                    ? `号令「${f.name}」发动天气招式【${weatherSkillInfo.name}】并立即连击！\n${weatherSkillInfo.desc}`
+                                    : `号令「${f.name}」立即刷新冷却并发动强力连招！（7s 独立冷却）`
                                 }
                                 style={{
-                                  width: 21,
-                                  height: 18,
-                                  padding: 0,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  fontSize: cmdCdSec > 0 ? 9 : 10,
-                                  fontWeight: 900,
-                                  lineHeight: 1,
-                                  border: '1.5px solid #12101a',
-                                  borderRadius: 4,
-                                  background: cmdDisabled
-                                    ? 'rgba(18, 22, 36, 0.78)'
-                                    : weatherSkillInfo
-                                      ? weatherSkillInfo.color
-                                      : '#f59f00',
-                                  color: cmdDisabled ? '#adb5bd' : '#fff',
-                                  cursor: cmdDisabled ? 'default' : 'pointer',
-                                  boxShadow: '0 1.5px 0 #12101a',
-                                  opacity: isFainted ? 0.45 : 1,
+                                  borderColor: !cmdDisabled && weatherSkillInfo ? weatherSkillInfo.color : undefined,
+                                  color: cmdDisabled ? '#adb5bd' : '#fffdf5',
+                                  opacity: isFainted ? 0.45 : undefined,
                                 }}
                               >
-                                {cmdCdSec > 0 ? cmdCdSec : weatherSkillInfo ? weatherSkillInfo.icon : '⚡'}
+                                {cmdCdSec > 0 ? (
+                                  cmdCdSec
+                                ) : (
+                                  (() => {
+                                    const icoKey =
+                                      weatherSkillInfo?.id === 'sunny_day'
+                                        ? 'sun'
+                                        : weatherSkillInfo?.id === 'rain_dance'
+                                          ? 'rain'
+                                          : weatherSkillInfo?.id === 'snowscape'
+                                            ? 'snow'
+                                            : weatherSkillInfo?.id === 'sandstorm'
+                                              ? 'sand'
+                                              : 'bolt';
+                                    const ico = DOCK_PIXEL_ICONS[icoKey];
+                                    return <PixelGrid grid={ico.grid} palette={ico.palette} size={13} />;
+                                  })()
+                                )}
                               </button>
                             </div>
                           </div>
@@ -941,31 +1035,20 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         </button>
                         <button
                           type="button"
+                          className={`party-micro-px-btn is-wide-focus ${hud.focusedTargetName ? 'is-focus-locked' : ''}`}
                           {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('focus_target'))}
                           aria-label="集火锁敌"
                           title={
                             hud.focusedTargetName
-                              ? `🎯 当前锁定：【${hud.focusedTargetName}】· 点击切换下一个目标 [I]`
-                              : '🎯 集火锁敌 [I]：循环锁定附近目标（优先异色/新图鉴/Boss），投球也优先捕捉锁定怪！'
+                              ? `当前锁定：【${hud.focusedTargetName}】· 点击切换下一个目标 [I]`
+                              : '集火锁敌 [I]：循环锁定附近目标（优先异色/新图鉴/Boss），投球也优先捕捉锁定怪！'
                           }
-                          style={{
-                            width: 22,
-                            height: 18,
-                            padding: 0,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: 10,
-                            lineHeight: 1,
-                            color: '#fff',
-                            background: hud.focusedTargetName ? '#e03131' : 'rgba(18, 22, 36, 0.86)',
-                            border: `1.5px solid ${hud.focusedTargetName ? '#ffe066' : '#12101a'}`,
-                            borderRadius: 4,
-                            cursor: 'pointer',
-                            boxShadow: '0 1.5px 0 #12101a',
-                          }}
                         >
-                          🎯
+                          <PixelGrid
+                            grid={DOCK_PIXEL_ICONS.target.grid}
+                            palette={DOCK_PIXEL_ICONS.target.palette}
+                            size={13}
+                          />
                         </button>
                       </div>
                     </div>

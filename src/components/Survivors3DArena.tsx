@@ -37,7 +37,8 @@ import { setRoadTerrainGrid } from '../world3d/roadKitSurface';
 import { urbanGroundWeight } from '../world3d/urbanGround3D';
 import { createWeatherFloraMaterial3D, syncGlobalFloraWeather3D } from '../world3d/weatherFloraMaterial3D';
 import { buildFallbackWeather, buildWeatherInfo, fetchLiveWeatherAt, getWeatherAtmosphereProfile, resolveGeoSeason, type GeoSeasonInfo, type LiveWeatherInfo, type WeatherIntensity, type WeatherKind } from '../utils/weatherSystem';
-import { BILLBOARD_PITCH_TILT, MAX_CAM_PITCH, MAX_FOLLOWERS, UPRIGHT_QUAD_GEO, createSafeZone3DMesh, removeEnemyClearZoneRing3D, type ActiveCapture3D, type ActiveFollower, type ArenaScreenPhase, type Enemy3D, type FloatingTag2D, type FollowerReportRow, type LevelChoice, type Loot3D, type MonsterQuality, type Projectile3D, type RunResultSummary, type Survivors3DArenaProps, type Vfx3D } from './arena3d/arenaTypesAndProps';
+import { BILLBOARD_PITCH_TILT, MAX_CAM_PITCH, MAX_FOLLOWERS, UPRIGHT_QUAD_GEO, createSafeZone3DMesh, isCombatTargetableEnemy3D, removeEnemyClearZoneRing3D, type ActiveCapture3D, type ActiveFollower, type ArenaScreenPhase, type Enemy3D, type FloatingTag2D, type FollowerReportRow, type LevelChoice, type Loot3D, type MonsterQuality, type Projectile3D, type RunResultSummary, type Survivors3DArenaProps, type Vfx3D } from './arena3d/arenaTypesAndProps';
+import { evaluateMountRamImpact3D, resolveBestMountForDomain3D, type ActiveMountSpec3D, type MountDomain3D } from '../data/pokemonMounts3D';
 import { createDynamicSpriteShadowMesh, disposeDynamicSpriteShadowMesh, syncGlobalShadowActiveLamps3D, syncGlobalSpriteShadowEnvironment3D } from '../world3d/dynamicSpriteShadow3D';
 import { setGlobalVehicleInteriorLight3D, setVehicleInteriorLightMode3D } from '../world3d/vehicleInteriorLights3D';
 import { setupHubWildlifeDiorama3D } from './arena3d/arenaWildlifeDiorama3D';
@@ -738,6 +739,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
   } | null>(null);
   const captureFinishRef = useRef<(() => void) | null>(null);
   const [isSurfing, setIsSurfing] = useState(false);
+  const [activeMountLabel, setActiveMountLabel] = useState('');
   type RideGearId = 'walk' | 'dash' | 'fly' | 'jet';
   const [rideMode, setRideMode] = useState<RideGearId>('walk');
   const rideModeRef = useRef<RideGearId>('walk');
@@ -749,7 +751,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const sim = simRef.current;
     const freeFlightOn = isDevCheatActive('freeFlight');
     const hasFlier =
-      freeFlightOn || Boolean(sim?.followers.some((f) => canPokemonFly(f.species, f.stage)));
+      freeFlightOn ||
+      Boolean(sim?.followers.some((f) => canPokemonFly(f.species, f.stage))) ||
+      Boolean(save.pets.some((p) => !p.isSleeping && canPokemonFly(p.species, getGrowthStage(p.level, p.species))));
     const cur = rideModeRef.current;
     let next: RideGearId;
     if (!hasFlier) {
@@ -765,7 +769,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         setRideMode(next);
         lastNavDistSyncMsRef.current = 0;
         sound.play('cursor');
-        showBanner('🦅 需携带飞行系或可飞行的宝可梦才能升空！（可在调试作弊开启【自由飞行】跳过限制）', 3200);
+        showBanner('🦅 需收服飞行系或可飞行的宝可梦才能升空！（可在调试作弊开启【自由飞行】跳过限制）', 3200);
         return;
       }
     } else {
@@ -782,14 +786,34 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       }
       sim.vy = 0;
     }
-    sound.play(next === 'walk' ? 'cursor' : 'levelup');
+    sound.play(next === 'walk' ? 'cursor' : 'pokeball');
+    const resolvedPreview =
+      next === 'walk'
+        ? null
+        : resolveBestMountForDomain3D({
+            domain: next === 'dash' ? 'land' : 'sky',
+            followers: (sim?.followers ?? []).map((f) => ({
+              id: f.id,
+              species: f.species,
+              stage: f.stage,
+              name: f.name,
+              isShiny: f.skin === 'shiny',
+              fainted: f.fainted,
+            })),
+            ownedPets: save.pets.filter((p) => !p.isSleeping),
+            allowFreeRental: freeFlightOn,
+          });
     const labels: Record<RideGearId, string> = {
-      walk: '🚶 已切换为【徒步探索】（按住 Shift 可加速冲刺）',
-      dash: '🐕 召唤陆地骑乘！【疾驰模式】轻松翻越山坡与城际大道！',
-      fly: freeFlightOn
-        ? '🦅 【自由飞行】已升空！（空格拔高 / X键下降，无视空域与异象限制！）'
-        : '🦅 召唤苍穹飞骑！【高空飞行】（空格拔高 / X键下降，自由翱翔群山！）',
-      jet: '⚡ 进入超音速云端！【极速巡航】数十秒跨越邻近城市与名山！',
+      walk: '🚶 已收起坐骑，切换为【徒步探索】',
+      dash: resolvedPreview
+        ? `🐎 唤出陆地坐骑【${resolvedPreview.name} · ${resolvedPreview.traitLabel}】！疾驰冲撞可撞飞拦路小野怪！`
+        : '🐎 召唤陆地坐骑！【疾驰模式】轻松翻越山坡与城际大道！',
+      fly: resolvedPreview
+        ? `🦅 唤出苍穹坐骑【${resolvedPreview.name} · ${resolvedPreview.traitLabel}】！（空格拔高 / X键下降）`
+        : '🦅 召唤苍穹飞骑！【高空飞行】（空格拔高 / X键下降）',
+      jet: resolvedPreview
+        ? `⚡ 【${resolvedPreview.name}】超音速极速巡航！数十秒跨越城市与名山！`
+        : '⚡ 进入超音速云端！【极速巡航】数十秒跨越邻近城市与名山！',
     };
     showBanner(labels[next], 2800);
   };
@@ -1363,6 +1387,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     bondEnergy: number;
     teraBurstTimer: number;
     teraFocusFollowerId?: string;
+    mountedFollowerId?: string;
     battleWeatherOverride?: {
       id: string;
       kind: 'clear' | 'rain' | 'snow' | 'windy';
@@ -2722,6 +2747,36 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     scene.add(playerSprite);
     const playerShadow = createDynamicSpriteShadowMesh(playerSpriteMat);
     scene.add(playerShadow);
+
+    // 5B. Real 3D Pokémon Mount Sprite + Shadow (rendered directly underneath Protagonist with saddle offset & PMD 8-dir animation!)
+    const mountSpriteMat = new THREE.MeshBasicMaterial({
+      map: heroFrames.down_idle0 ?? heroFrames.down_0,
+      transparent: true,
+      alphaTest: 0.12,
+      side: THREE.DoubleSide,
+    });
+    const mountSprite = new THREE.Mesh(UPRIGHT_QUAD_GEO, mountSpriteMat);
+    mountSprite.rotation.order = 'YXZ';
+    mountSprite.visible = false;
+    scene.add(mountSprite);
+    const mountShadow = createDynamicSpriteShadowMesh(mountSpriteMat);
+    mountShadow.visible = false;
+    scene.add(mountShadow);
+    const mountRuntime: {
+      spec: ActiveMountSpec3D | null;
+      key: string;
+      pmdSheet?: Pmd8DirSheet3D;
+      fallbackTex?: THREE.Texture;
+      summonAnim: number;
+      trailAcc: number;
+      ramHitCds: Map<number, number>;
+    } = {
+      spec: null,
+      key: '',
+      summonAnim: 0,
+      trailAcc: 0,
+      ramHitCds: new Map<number, number>(),
+    };
 
     // Initialize Active Simulation State (Integrating Lab Upgrades + Active Hero + Pet Enhance/Pinned Skills!)
     const mb = metaBonusesRef.current;
@@ -4196,20 +4251,89 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
           const freeFlightOn = isDevCheatActive('freeFlight');
           const freeWaterOn = isDevCheatActive('freeWater');
+          const ownedAwakePets = save.pets.filter((p) => !p.isSleeping);
+          const hasFlierNow =
+            freeFlightOn ||
+            sim.followers.some((f) => !f.fainted && canPokemonFly(f.species, f.stage)) ||
+            ownedAwakePets.some((p) => canPokemonFly(p.species, getGrowthStage(p.level, p.species)));
           let curRide = rideModeRef.current;
-          if (
-            (curRide === 'fly' || curRide === 'jet') &&
-            !freeFlightOn &&
-            !sim.followers.some((f) => canPokemonFly(f.species, f.stage))
-          ) {
+          if ((curRide === 'fly' || curRide === 'jet') && !hasFlierNow) {
             curRide = 'walk';
             rideModeRef.current = 'walk';
             setRideMode('walk');
             sim.vy = 0;
           }
-          const isFlyingNow = curRide === 'fly' || curRide === 'jet';
+          let isFlyingNow = curRide === 'fly' || curRide === 'jet';
           const isShiftSprint = ks.has('shift');
-          const hasWaterSurfer = freeWaterOn || sim.followers.some((f) => canPokemonSurf(f.species));
+          const hasWaterSurfer =
+            freeWaterOn ||
+            sim.followers.some((f) => !f.fainted && canPokemonSurf(f.species)) ||
+            ownedAwakePets.some((p) => canPokemonSurf(p.species));
+          const preRawGroundY = getWalkableSurfaceHeight3D(sim.px, sim.pz, sim.py);
+          const preSurfingNow = !isFlyingNow && preRawGroundY < WATER_LEVEL_3D - 0.1 && hasWaterSurfer;
+          const desiredMountDomain: MountDomain3D | null = isFlyingNow
+            ? 'sky'
+            : preSurfingNow
+              ? 'water'
+              : curRide === 'dash'
+                ? 'land'
+                : null;
+          const resolvedMountNow = desiredMountDomain
+            ? resolveBestMountForDomain3D({
+                domain: desiredMountDomain,
+                followers: sim.followers.map((f) => ({
+                  id: f.id,
+                  species: f.species,
+                  stage: f.stage,
+                  name: f.name,
+                  isShiny: f.skin === 'shiny',
+                  fainted: f.fainted,
+                })),
+                ownedPets: ownedAwakePets,
+                allowFreeRental:
+                  desiredMountDomain === 'land' ||
+                  (desiredMountDomain === 'water' && freeWaterOn) ||
+                  (desiredMountDomain === 'sky' && freeFlightOn),
+              })
+            : null;
+          const nextMountKey = resolvedMountNow
+            ? `${resolvedMountNow.domain}:${resolvedMountNow.species}:${resolvedMountNow.stage}:${resolvedMountNow.isShiny ? 1 : 0}:${resolvedMountNow.sourceFollowerId ?? ''}`
+            : '';
+          if (nextMountKey !== mountRuntime.key) {
+            mountRuntime.key = nextMountKey;
+            mountRuntime.spec = resolvedMountNow;
+            if (resolvedMountNow) {
+              mountRuntime.pmdSheet = getPmd8DirSheet(
+                resolvedMountNow.dexId,
+                resolvedMountNow.spriteUrl,
+                resolvedMountNow.isShiny,
+              );
+              mountRuntime.fallbackTex = getPixelTexture(resolvedMountNow.spriteUrl);
+              mountRuntime.summonAnim = 0.28;
+              spawnGlowFlash(sim.px, sim.py + 0.6, sim.pz, resolvedMountNow.trailColorHex, 2.8, 0.28);
+              spawnShockwaveTorus3D(sim.px, sim.py + 0.14, sim.pz, resolvedMountNow.trailColorHex, 3.2, 0.32);
+              spawnPixelParticles(sim.px, sim.py + 0.7, sim.pz, vfxAtlas.starGlint, 8, 4.0, 0.68, 3.4, 5.5);
+              setActiveMountLabel(`${resolvedMountNow.name} · ${resolvedMountNow.traitLabel}`);
+            } else {
+              mountRuntime.pmdSheet = undefined;
+              mountRuntime.fallbackTex = undefined;
+              mountRuntime.summonAnim = 0;
+              setActiveMountLabel('');
+            }
+          } else if (resolvedMountNow) {
+            mountRuntime.spec = resolvedMountNow;
+          }
+          if (mountRuntime.summonAnim > 0) {
+            mountRuntime.summonAnim = Math.max(0, mountRuntime.summonAnim - dt);
+          }
+          sim.mountedFollowerId = mountRuntime.spec?.sourceFollowerId ?? '';
+
+          const mountRainBonus =
+            mountRuntime.spec?.domain === 'water' &&
+            (liveWeatherRef.current.kind === 'rain' || liveWeatherRef.current.kind === 'storm')
+              ? 1.2
+              : 1.0;
+          const mountSpeedFactor = (mountRuntime.spec?.speedMult ?? 1.0) * mountRainBonus;
           const baseGearSpeed =
             curRide === 'jet'
               ? 320
@@ -4222,6 +4346,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
                     : 8.2;
           const moveSpeed =
             baseGearSpeed *
+            mountSpeedFactor *
             sim.speedMult *
             (sim.tailwindTimer > 0 ? 1.35 : 1.0) *
             (isDevCheatActive('superSpeed') ? 2.0 : 1.0);
@@ -4229,22 +4354,19 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           const nextPz = sim.pz + worldMz * moveSpeed * dt;
           const nextGroundY = getWalkableSurfaceHeight3D(nextPx, nextPz, sim.py);
           const enteringDeepWater = nextGroundY < WATER_LEVEL_3D - 0.14;
+          const climbLimit =
+            (curRide === 'dash' || isShiftSprint
+              ? 5.5
+              : isNearAnyRoadOrRailForFlora3D(nextPx, nextPz)
+                ? 2.4
+                : 1.85) + (mountRuntime.spec ? mountRuntime.spec.climbBonus * 0.45 : 0);
           if (!isFlyingNow && enteringDeepWater && !hasWaterSurfer) {
             if (surfWarnCdRef.current <= 0 && mLen > 0.1) {
               surfWarnCdRef.current = 3.5;
               sound.play('error');
-              showBanner('🌊 前方是深水！走桥梁、带水系宝可梦冲浪，或按 T 切换飞行宝可梦飞越！', 3200);
+              showBanner('🌊 前方是深水！走桥梁、收服水系宝可梦自动冲浪，或按 T 唤出飞行坐骑飞越！', 3200);
             }
-          } else if (
-            isFlyingNow ||
-            nextGroundY <=
-              sim.py +
-                (curRide === 'dash' || isShiftSprint
-                  ? 5.5
-                  : isNearAnyRoadOrRailForFlora3D(nextPx, nextPz)
-                    ? 2.4
-                    : 1.85)
-          ) {
+          } else if (isFlyingNow || nextGroundY <= sim.py + climbLimit) {
             sim.px = nextPx;
             sim.pz = nextPz;
           }
@@ -4261,6 +4383,17 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             }
           }
           setIsSurfing((prev) => (prev === surfingNow ? prev : surfingNow));
+
+          // Cliff-jump auto-glide: dropping > 3.6m off a ridge while holding Space auto-deploys Sky Mount!
+          if (!isFlyingNow && hasFlierNow && sim.py - groundY > 3.6 && sim.vy < -2.4 && ks.has(' ')) {
+            curRide = 'fly';
+            isFlyingNow = true;
+            rideModeRef.current = 'fly';
+            setRideMode('fly');
+            sim.vy = 0;
+            sound.play('pokeball');
+            showBanner('🦅 腾空滑翔！飞行坐骑自动展开护航！', 2200);
+          }
 
           if (isFlyingNow) {
             jumpQueuedRef.current = false;
@@ -4285,16 +4418,78 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               f.y += (sim.py - 0.35 + Math.sin(sim.elapsed * 4 + idx) * 0.28 - f.y) * Math.min(1, dt * 12);
             });
           } else {
-            // 3D Ground & Jump physics
+            // 3D Ground & Jump physics (Agile Leap mounts jump notably higher!)
             if (jumpQueuedRef.current) {
               jumpQueuedRef.current = false;
               if (sim.py <= groundY + 0.18) {
-                sim.vy = GAME_JUMP_VELOCITY;
+                sim.vy = GAME_JUMP_VELOCITY * (mountRuntime.spec?.jumpMult ?? 1.0);
                 sound.play('jump');
               }
             }
-            const jump=advanceGroundJump(sim.py-groundY,sim.vy,dt);
-            sim.py=groundY+jump.height;sim.vy=jump.velocity;
+            const jump = advanceGroundJump(sim.py - groundY, sim.vy, dt);
+            sim.py = groundY + jump.height;
+            sim.vy = jump.velocity;
+          }
+
+          // Mounted Bulldozer Ram: galloping/surfing fast into regular wild Pokémon knocks them aside with trait VFX!
+          for (const [eid, cd] of mountRuntime.ramHitCds.entries()) {
+            if (cd - dt <= 0) mountRuntime.ramHitCds.delete(eid);
+            else mountRuntime.ramHitCds.set(eid, cd - dt);
+          }
+          if (
+            mountRuntime.spec &&
+            (mountRuntime.spec.domain === 'land' || mountRuntime.spec.domain === 'water') &&
+            mLen > 0.15 &&
+            moveSpeed >= 16 &&
+            !activeZone
+          ) {
+            for (const en of sim.enemies) {
+              if (!isCombatTargetableEnemy3D(en) || mountRuntime.ramHitCds.has(en.id)) continue;
+              const rDist = Math.hypot(en.x - sim.px, en.z - sim.pz);
+              if (rDist > 2.45 + en.radius * 0.5) continue;
+              const ramRes = evaluateMountRamImpact3D({
+                mount: mountRuntime.spec,
+                moveSpeed,
+                baseAtk: sim.baseAtk * sim.atkMult,
+                isTargetBoss: Boolean(en.isBoss),
+                isTargetTrainer: Boolean(en.isTrainer),
+              });
+              if (!ramRes.canRam) continue;
+              mountRuntime.ramHitCds.set(en.id, 1.15);
+              const kdx = (en.x - sim.px) / Math.max(0.2, rDist);
+              const kdz = (en.z - sim.pz) / Math.max(0.2, rDist);
+              en.kbVx = kdx * ramRes.knockback;
+              en.kbVz = kdz * ramRes.knockback;
+              en.slowTimer = Math.max(en.slowTimer ?? 0, ramRes.stunSec);
+              if (mountRuntime.spec.trait === 'blaze_gallop') {
+                en.burnTimer = Math.max(en.burnTimer ?? 0, 3.5);
+              }
+              damageEnemy3D(en, ramRes.dmg, ramRes.color);
+              spawnShockwaveTorus3D(en.x, en.y + 0.18, en.z, mountRuntime.spec.trailColorHex, 2.8, 0.3);
+              spawnPixelParticles(
+                en.x,
+                en.y + 0.8,
+                en.z,
+                mountRuntime.spec.trait === 'blaze_gallop' ? vfxAtlas.emberPuff : vfxAtlas.koPuff,
+                7,
+                4.8,
+                0.72,
+                3.6,
+                6.0,
+              );
+              sound.play('impact');
+              if (prefsRef.current.showDamageNumbers) {
+                sim.dmgPops.push({
+                  id: sim.nextId++,
+                  wx: en.x,
+                  wy: en.y + 2.15,
+                  wz: en.z,
+                  text: ramRes.callout,
+                  color: ramRes.color,
+                  life: 0.9,
+                });
+              }
+            }
           }
 
           if (now - lastAltSyncMsRef.current > 220) {
@@ -4374,10 +4569,11 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               }
             }
           }
-          const { closestTownPoint, activeTownNow, activeInteriorNow, closestNode, inTownPeaceZone } = stepArenaTownAndWorldNodes3D({ activeTownIdRef, activeZone, applyLiveSolarAtmosphere, autoNavTargetsRef, bbTiltX, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, damageEnemy3D, dt, executeInteractActionRef, groundY, heroFrames, interactionDismissalsRef, interactOptionIdxRef, lastEnteredInteriorIdRef, liveWeatherRef, mLen, metaBonusesRef, metaRef, now, npcSocialTimerRef, onHealParty, onUpdateMeta, persistState, playerShadow, playerSprite, playerSpriteMat, prefsRef, proceduralTowns, safeZoneMeshes, scene, setActiveBusStopModal, setAskQuickNavOpen, setInRunTownShopOpen, setWorldMapOpen, showBanner, sim, spawnGroundDecalWave, spawnPixelParticles, spawnShockwaveTorus3D, spawnSkillProjectile3D, startStreetDuelRef, sun, surfingNow, syncSafeZones3D, teleportIntraCityBusRef, triggerBattleActionRef, triggerInteractRef, updateWorldAround, vfxAtlas, windClock, worldBubblesRef, worldInteractNodes });
+          const { closestTownPoint, activeTownNow, activeInteriorNow, closestNode, inTownPeaceZone } = stepArenaTownAndWorldNodes3D({ activeTownIdRef, activeZone, applyLiveSolarAtmosphere, autoNavTargetsRef, bbTiltX, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, damageEnemy3D, dt, executeInteractActionRef, groundY, heroFrames, interactionDismissalsRef, interactOptionIdxRef, lastEnteredInteriorIdRef, liveWeatherRef, mLen, metaBonusesRef, metaRef, mountRuntime, mountShadow, mountSprite, mountSpriteMat, now, npcSocialTimerRef, onHealParty, onUpdateMeta, persistState, playerShadow, playerSprite, playerSpriteMat, prefsRef, proceduralTowns, safeZoneMeshes, scene, setActiveBusStopModal, setAskQuickNavOpen, setInRunTownShopOpen, setWorldMapOpen, showBanner, sim, spawnGroundDecalWave, spawnPixelParticles, spawnShockwaveTorus3D, spawnSkillProjectile3D, startStreetDuelRef, sun, surfingNow, syncSafeZones3D, teleportIntraCityBusRef, triggerBattleActionRef, triggerInteractRef, updateWorldAround, vfxAtlas, windClock, worldBubblesRef, worldInteractNodes });
           if (activeInteriorNow && rideModeRef.current !== 'walk') {
             rideModeRef.current = 'walk';
             setRideMode('walk');
+            setActiveMountLabel('');
           }
           // Dynamic Zone & Walk-In Building BGM Switching (Town Day/Night, Wilderness, Pokémon Center, Poké Mart, Restaurant, Hotel, House, Boss/Duel!)
           {
@@ -5162,7 +5358,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
   useArenaKeyboardHotkeys({ CAM_MODE_META, activeBusStopModal, askQuickNavOpen, ballPickerOpen, banishMode, banishedIdsRef, buySafeShopItem, camFollowModeRef, camOrbitRef, canvasRef, captureOffer, closeHubModal, closeMapSelect, closeProfileModal, closeResultAndRun, closeShopModal, closeSquadEditor, cycleCameraFollowMode, cycleInteractOptionRef, cycleRideMode, dismissInteractionRef, endedRef, externalPausedRef, handleCaptureBossConfirm, handleChooseUpgrade, handleLaunchRandomRogueRun, handleLaunchRun, hubModal, hud, inRunTownShopOpen, jumpQueuedRef, keysRef, levelChoices, mobilePartyOpen, nearbyKoIdRef, onFinish, onOpenPokemonManager, pausedRef, pet, phase, profileOpen, programmaticUnlockRef, rebuildChoicesRef, rerollsLeft, restorePointerLockRef, resultSummary, save, setActiveBusStopModal, setAskQuickNavOpen, setBallPickerOpen, setBanishMode, setClosingLevelUp, setInRunTownShopOpen, setLevelChoices, setMobilePartyOpen, setPhase, setRerollsLeft, setRunNonce, setShopOpen, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, simRef, squadEditorOpen, timeAlmanacOpenRef, toggleWorldMap, triggerBattleActionRef, triggerInteractRef, triggerSafeHeal, tryRestorePointerLock, worldMapOpenRef });
   const bgmTrackLabel = bgmState.songTitle || '晴空微风 · 城镇漫步';
-  const arenaUiCtx = { activeBgmTrack, activeBusStopModal, activeHeroDef, activeRoom, activeSquadIdx, activeSquadPreset, activeWorldRun, adventureStyle, askQuickNavOpen, autoNavActiveLabel, autoNavDistM, autoNavEtaSec, autoNavTargetsRef, ballPickerOpen, banishMode, banishedIdsRef, bannerMsg, bgmState, bgmTrackLabel, bindMultiTouchAction, buySafeShopItem, captureCutscene, captureOffer, claimableBountyCount, closeHubModal, closeMapSelect, closeProfileModal, closeResultAndRun, closeShopModal, closeSquadEditor, closingCapture, closingHubModal, closingLevelUp, closingMapSelect, closingProfile, closingResult, closingShop, closingSquadEditor, cycleLanguage, cycleRideMode, diffMeta, difficultyId, dockRowRef, dragFollowerIdxRef, dragOverFollowerIdx, edgeIndicators, effectiveSquadPets, endedRef, executeInteractActionRef, externalPaused, floatingTags, followersView, gameMode, handleBgmCycleMode, handleBgmNext, handleBgmPlayPause, handleBgmPrev, handleBuyLabUpgrade, handleCaptureBossConfirm, handleChooseUpgrade, handleClaimBonusChest, handleClaimBounty, handleFastTravelCity, handleLaunchRandomRogueRun, handleLaunchRun, handleLaunchWorldRun, handleRerollBounty, handleUnlockOrSelectHero, handleUpgradeHeroSkill, hpPct, hubModal, hud, inRunTownShopOpen, interactOptionIdx, isFullscreen, isSurfing, itemPickerOpen, jumpQueuedRef, labInitialTab, landRideMode, lang, levelChoices, liveOverlandCity, liveWeather, mapSnapshot, maxFollowers, meta, minStr, mobilePartyOpen, nearbyInteract, nearbyKoTarget, newsTickerIdx, onBuyAccessory, onBuyFood, onBuyPokeball, onFinish, onOpenPokemonManager, onPullGacha, onPullGachaTen, onToggleBgm, onToggleFullscreen, onUpdateMeta, onUpdatePetConfig, onUpdatePrefs, onUpdateProfile, openHeroOrBadgeOverlay, pausedRef, pet, petMeta, petStage, phase, playerAltitudeM, prefs, profileDraft, profileOpen, projectedBubbles, pwaInstallPrompt, rebuildChoicesRef, regionMeta, removeBattleFollower, reorderBattleFollowers, rerollsLeft, resetVirtualPad, resultModal, resultSummary, rideMode, save, selectSquadPreset, selectedBallId, selectedBiome, selectedQuickItemId, setActiveBusStopModal, setAskQuickNavOpen, setBallPickerOpen, setBanishMode, setClosingLevelUp, setDifficultyId, setDragOverFollowerIdx, setGameMode, setHubModal, setInRunTownShopOpen, setInteractOptionIdx, setItemPickerOpen, setLabInitialTab, setLevelChoices, setMobilePartyOpen, setPhase, setProfileDraft, setPwaInstallPrompt, setRerollsLeft, setRunNonce, setSelectedBallId, setSelectedQuickItemId, setSquadEditorOpen, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, simRef, solarInfo, squadEditorOpen, squadPresets, startAutoNavRef, startStreetDuelRef, startVirtualPad, stopAutoNavRef, teleportIntraCityBusRef, timeAlmanacOpen, togglePetInActiveSquad, toggleWorldMap, totalSpendableCoins, trainerProfile, triggerBattleActionRef, triggerInteractRef, tryRestorePointerLock, updateVirtualPad, vPad, vPadPointerRef, visibleDockCount, worldBubblesRef, worldMapOpen, xpPct };
+  const arenaUiCtx = { activeBgmTrack, activeBusStopModal, activeHeroDef, activeMountLabel, activeRoom, activeSquadIdx, activeSquadPreset, activeWorldRun, adventureStyle, askQuickNavOpen, autoNavActiveLabel, autoNavDistM, autoNavEtaSec, autoNavTargetsRef, ballPickerOpen, banishMode, banishedIdsRef, bannerMsg, bgmState, bgmTrackLabel, bindMultiTouchAction, buySafeShopItem, captureCutscene, captureOffer, claimableBountyCount, closeHubModal, closeMapSelect, closeProfileModal, closeResultAndRun, closeShopModal, closeSquadEditor, closingCapture, closingHubModal, closingLevelUp, closingMapSelect, closingProfile, closingResult, closingShop, closingSquadEditor, cycleLanguage, cycleRideMode, diffMeta, difficultyId, dockRowRef, dragFollowerIdxRef, dragOverFollowerIdx, edgeIndicators, effectiveSquadPets, endedRef, executeInteractActionRef, externalPaused, floatingTags, followersView, gameMode, handleBgmCycleMode, handleBgmNext, handleBgmPlayPause, handleBgmPrev, handleBuyLabUpgrade, handleCaptureBossConfirm, handleChooseUpgrade, handleClaimBonusChest, handleClaimBounty, handleFastTravelCity, handleLaunchRandomRogueRun, handleLaunchRun, handleLaunchWorldRun, handleRerollBounty, handleUnlockOrSelectHero, handleUpgradeHeroSkill, hpPct, hubModal, hud, inRunTownShopOpen, interactOptionIdx, isFullscreen, isSurfing, itemPickerOpen, jumpQueuedRef, labInitialTab, landRideMode, lang, levelChoices, liveOverlandCity, liveWeather, mapSnapshot, maxFollowers, meta, minStr, mobilePartyOpen, nearbyInteract, nearbyKoTarget, newsTickerIdx, onBuyAccessory, onBuyFood, onBuyPokeball, onFinish, onOpenPokemonManager, onPullGacha, onPullGachaTen, onToggleBgm, onToggleFullscreen, onUpdateMeta, onUpdatePetConfig, onUpdatePrefs, onUpdateProfile, openHeroOrBadgeOverlay, pausedRef, pet, petMeta, petStage, phase, playerAltitudeM, prefs, profileDraft, profileOpen, projectedBubbles, pwaInstallPrompt, rebuildChoicesRef, regionMeta, removeBattleFollower, reorderBattleFollowers, rerollsLeft, resetVirtualPad, resultModal, resultSummary, rideMode, save, selectSquadPreset, selectedBallId, selectedBiome, selectedQuickItemId, setActiveBusStopModal, setAskQuickNavOpen, setBallPickerOpen, setBanishMode, setClosingLevelUp, setDifficultyId, setDragOverFollowerIdx, setGameMode, setHubModal, setInRunTownShopOpen, setInteractOptionIdx, setItemPickerOpen, setLabInitialTab, setLevelChoices, setMobilePartyOpen, setPhase, setProfileDraft, setPwaInstallPrompt, setRerollsLeft, setRunNonce, setSelectedBallId, setSelectedQuickItemId, setSquadEditorOpen, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, simRef, solarInfo, squadEditorOpen, squadPresets, startAutoNavRef, startStreetDuelRef, startVirtualPad, stopAutoNavRef, teleportIntraCityBusRef, timeAlmanacOpen, togglePetInActiveSquad, toggleWorldMap, totalSpendableCoins, trainerProfile, triggerBattleActionRef, triggerInteractRef, tryRestorePointerLock, updateVirtualPad, vPad, vPadPointerRef, visibleDockCount, worldBubblesRef, worldMapOpen, xpPct };
 
   const hide3dViewport =
     worldMapOpen || inRunTownShopOpen || (externalPaused && !save.showShell);

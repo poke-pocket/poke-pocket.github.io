@@ -146,6 +146,70 @@
   transform: translate(1px, 1px);
 }
 
+.party-micro-px-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 46px;
+}
+
+.party-micro-px-btn {
+  position: relative;
+  overflow: hidden;
+  width: 21px;
+  height: 20px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0;
+  background: linear-gradient(180deg, rgba(28, 30, 48, 0.95), rgba(16, 18, 30, 0.95));
+  border: 2px solid #12101a;
+  box-shadow: 2px 2px 0 rgba(9, 8, 15, 0.94), inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.36);
+  color: #fffdf5;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  image-rendering: pixelated;
+  transition: transform 0.08s steps(2, end), border-color 0.08s steps(2, end);
+}
+
+.party-micro-px-btn:hover:not(:disabled) {
+  border-color: #ffe066;
+  transform: translateY(-1px);
+}
+
+.party-micro-px-btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 rgba(9, 8, 15, 0.94);
+}
+
+.party-micro-px-btn:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.party-micro-px-btn.is-tera-ready {
+  background: linear-gradient(180deg, #53c5d6, #3299b5);
+  border-color: #ffe066;
+}
+
+.party-micro-px-btn.is-tera-active {
+  background: linear-gradient(180deg, #9775fa, #5c7cfa);
+  border-color: #ffe066;
+}
+
+.party-micro-px-btn.is-focus-locked {
+  background: linear-gradient(180deg, #e03131, #a61e1e);
+  border-color: #ffe066;
+}
+
+.party-micro-px-btn.is-wide-focus {
+  width: 46px;
+}
+
 .surv-party-expanded-panel {
   display: flex;
   flex-direction: column;

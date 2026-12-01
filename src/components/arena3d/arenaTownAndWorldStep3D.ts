@@ -46,6 +46,7 @@ import {
   type IndoorFacilityKind,
 } from '../../data/npcDialogues3D';
 import { stepWalkerInteraction } from '../../world3d/walkerInteraction';
+import { pickPmdDirIndex, samplePmd8DirFrame } from '../../data/pmdSprites3D';
 
 const NPC_CHAT_GIFTED = new Set<string>();
 const NPC_CHAT_TURN_MAP = new Map<string, number>();
@@ -75,6 +76,10 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
     mLen,
     metaBonusesRef,
     metaRef,
+    mountRuntime,
+    mountShadow,
+    mountSprite,
+    mountSpriteMat,
     now,
     npcSocialTimerRef,
     onHealParty,
@@ -1964,19 +1969,118 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
     : mLen > 0.08
       ? `${dirKey}_${strideFrame}`
       : `${dirKey}_idle${idleFrame}`;
-  playerSpriteMat.map = heroFrames[frameKey] ?? heroFrames[`${dirKey}_0`] ?? heroFrames.down_idle0;
-  const walkBob = mLen > 0.08 && !isAirborne ? Math.abs(Math.sin(sim.walkDist * 2.8)) * 0.16 : 0;
-  const walkTiltZ = mLen > 0.08 && !isAirborne ? Math.sin(sim.walkDist * 2.8) * 0.042 : 0;
-  playerSprite.position.set(sim.px, sim.py + walkBob + 0.02, sim.pz);
-  playerSprite.rotation.set(bbTiltX * 0.35, camYawNow, walkTiltZ, 'YXZ');
-  if (playerShadow) {
-    updateDynamicSpriteShadow3D(playerShadow, playerSprite, {
-      worldX: sim.px,
-      worldY: groundY,
-      worldZ: sim.pz,
-      airHeight: Math.max(0, sim.py - groundY + walkBob),
-      indoor: Boolean(activeInteriorNow),
-    });
+  const activeMount = !activeInteriorNow ? mountRuntime?.spec ?? null : null;
+  if (activeMount && mountSprite && mountSpriteMat) {
+    // 1. Sample Mount's 8-direction PMD walking/galloping/swimming/flying sprite frame!
+    const pmdDirIdx = pickPmdDirIndex(pRelFwd, pRelRight);
+    const mountMoving = mLen > 0.08 || activeMount.domain === 'sky' || activeMount.domain === 'water';
+    if (mountRuntime.pmdSheet?.ready) {
+      const mTex = samplePmd8DirFrame(
+        mountRuntime.pmdSheet,
+        pmdDirIdx,
+        mountMoving ? sim.elapsed * (mLen > 0.08 ? 1.45 : 0.8) : 0,
+      );
+      if (mTex) mountSpriteMat.map = mTex;
+    } else if (mountRuntime.fallbackTex) {
+      mountSpriteMat.map = mountRuntime.fallbackTex;
+    }
+
+    // 2. Elastic Poké Ball summon pop-in scale + lively gallop / surf / wing-beat motion!
+    const summonProg = mountRuntime.summonAnim > 0 ? 1 - mountRuntime.summonAnim / 0.28 : 1;
+    const summonPop = summonProg < 1 ? 0.35 + Math.sin(summonProg * Math.PI * 0.7) * 0.78 : 1;
+    const baseMs = activeMount.mountScale * summonPop;
+    const flipMountX = !mountRuntime.pmdSheet?.ready && pRelRight < -0.1 ? -1 : 1;
+    const mountBob =
+      activeMount.domain === 'sky'
+        ? Math.sin(sim.elapsed * 5.2) * 0.24
+        : activeMount.domain === 'water'
+          ? Math.sin(sim.elapsed * 4.0) * 0.14
+          : mLen > 0.08 && !isAirborne
+            ? Math.abs(Math.sin(sim.walkDist * 2.2)) * 0.22
+            : Math.sin(sim.elapsed * 2.8) * 0.04;
+    const mountTiltZ =
+      mLen > 0.08
+        ? Math.sin(sim.walkDist * 2.2) * (activeMount.domain === 'sky' ? 0.055 : 0.048)
+        : 0;
+    const mountBaseY = activeMount.domain === 'water' ? sim.py - 0.22 : sim.py - 0.04;
+
+    mountSprite.visible = true;
+    mountSprite.scale.set(baseMs * flipMountX, baseMs, 1);
+    mountSprite.position.set(sim.px, mountBaseY + mountBob, sim.pz);
+    mountSprite.rotation.set(bbTiltX * 0.35, camYawNow, mountTiltZ, 'YXZ');
+
+    // 3. Seat the Trainer directly ON the Pokémon's saddle / shell / belly / crest!
+    const seatFrame = heroFrames[`${dirKey}_idle0`] ?? heroFrames[`${dirKey}_0`] ?? heroFrames.down_idle0;
+    playerSpriteMat.map = seatFrame;
+    const riderPopY = summonProg < 1 ? (1 - summonProg) * 0.9 : 0;
+    // Slight camera-forward bias (0.12m) guarantees the rider cleanly layers IN FRONT of the mount without z-fighting!
+    const seatX = sim.px - camFwdX * 0.12;
+    const seatZ = sim.pz - camFwdZ * 0.12;
+    playerSprite.scale.set(2.22, 2.48, 1);
+    playerSprite.position.set(seatX, mountBaseY + mountBob + activeMount.riderOffsetY + riderPopY, seatZ);
+    playerSprite.rotation.set(bbTiltX * 0.35, camYawNow, mountTiltZ * 0.85, 'YXZ');
+
+    // 4. Mount casts the dynamic shadow; hide standalone player shadow while seated!
+    if (playerShadow) playerShadow.visible = false;
+    if (mountShadow) {
+      mountShadow.visible = true;
+      updateDynamicSpriteShadow3D(mountShadow, mountSprite, {
+        worldX: sim.px,
+        worldY: groundY,
+        worldZ: sim.pz,
+        airHeight: Math.max(0, sim.py - groundY + mountBob),
+        indoor: false,
+      });
+    }
+
+    // 5. Species-authentic Mount Trail Particles (Flame embers / Water foam / Electric sparks / Rock dust / Sky wind)!
+    if (mLen > 0.1) {
+      mountRuntime.trailAcc = (mountRuntime.trailAcc ?? 0) + dt;
+      const trailInterval = activeMount.domain === 'sky' ? 0.09 : 0.11;
+      if (mountRuntime.trailAcc >= trailInterval) {
+        mountRuntime.trailAcc = 0;
+        const backX = sim.px - pFaceX * 1.1;
+        const backZ = sim.pz - pFaceZ * 1.1;
+        const trailTex =
+          activeMount.trailKind === 'flame'
+            ? vfxAtlas.emberPuff
+            : activeMount.trailKind === 'spark'
+              ? vfxAtlas.electricSpark
+              : activeMount.trailKind === 'water' || activeMount.trailKind === 'wind'
+                ? vfxAtlas.starGlint
+                : vfxAtlas.koPuff;
+        spawnPixelParticles(
+          backX,
+          mountBaseY + (activeMount.domain === 'sky' ? 0.8 : 0.25),
+          backZ,
+          trailTex,
+          activeMount.trailKind === 'flame' ? 2 : 1,
+          activeMount.domain === 'sky' ? 3.2 : 2.4,
+          0.52,
+          2.2,
+          4.8,
+        );
+      }
+    }
+  } else {
+    if (mountSprite) mountSprite.visible = false;
+    if (mountShadow) mountShadow.visible = false;
+    playerSprite.scale.set(2.55, 2.85, 1);
+    playerSpriteMat.map = heroFrames[frameKey] ?? heroFrames[`${dirKey}_0`] ?? heroFrames.down_idle0;
+    const walkBob = mLen > 0.08 && !isAirborne ? Math.abs(Math.sin(sim.walkDist * 2.8)) * 0.16 : 0;
+    const walkTiltZ = mLen > 0.08 && !isAirborne ? Math.sin(sim.walkDist * 2.8) * 0.042 : 0;
+    playerSprite.position.set(sim.px, sim.py + walkBob + 0.02, sim.pz);
+    playerSprite.rotation.set(bbTiltX * 0.35, camYawNow, walkTiltZ, 'YXZ');
+    if (playerShadow) {
+      playerShadow.visible = true;
+      updateDynamicSpriteShadow3D(playerShadow, playerSprite, {
+        worldX: sim.px,
+        worldY: groundY,
+        worldZ: sim.pz,
+        airHeight: Math.max(0, sim.py - groundY + walkBob),
+        indoor: Boolean(activeInteriorNow),
+      });
+    }
   }
   syncVehicleDrivers3D(camYawNow, bbTiltX, camFwdX, camFwdZ, camRightX, camRightZ, sim.elapsed);
 

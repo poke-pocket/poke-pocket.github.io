@@ -1176,6 +1176,20 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               continue;
             }
 
+            // Mounted Follower Merge: while this squad Pokémon is carrying the protagonist, hide its standalone twin mesh!
+            if (sim.mountedFollowerId && sim.mountedFollowerId === f.id) {
+              if (f.sprite) f.sprite.visible = false;
+              if (f.shadow) f.shadow.visible = false;
+              if (f.tauntRing) f.tauntRing.visible = false;
+              if (f.leafMeshes) {
+                for (const bm of f.leafMeshes) bm.visible = false;
+              }
+              f.x = sim.px;
+              f.y = sim.py;
+              f.z = sim.pz;
+              continue;
+            }
+
             // Peaceful Town Mode: recall extra followers (i > 0) cleanly into Pokéballs, keeping ONLY lead partner!
             if (inTownPeaceZone && i > 0) {
               if (f.sprite) f.sprite.visible = false;
