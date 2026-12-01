@@ -10,9 +10,9 @@ export function stepWalkerInteraction(
   dt: number,
 ) {
   if ((walker.pauseTimer ?? 0) > 0) walker.pauseTimer = Math.max(0, walker.pauseTimer! - dt);
-  const dismissed = dismissals.isDismissed(walker.id, distance < 4.25 && heightDifference < 3.2);
+  const dismissed = dismissals.isDismissed(walker.id, distance < 4.6 && heightDifference < 3.2);
   if (dismissed) walker.pauseTimer = 0;
-  const isTalkingProximity = !dismissed && distance < 3.25 && heightDifference < 2.2;
+  const isTalkingProximity = !dismissed && distance < 4.4 && heightDifference < 2.2;
   const isPaused = isTalkingProximity || (walker.pauseTimer ?? 0) > 0;
   if (!isPaused) {
     walker.angle += walker.speed * dt;

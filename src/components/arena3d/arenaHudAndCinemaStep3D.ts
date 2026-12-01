@@ -166,6 +166,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 fainted: boolean;
                 reviveSec: number;
                 ailments?: string[];
+                manualCmdCd?: number;
               }
             > = {};
             for (const f of sim.followers) {
@@ -191,6 +192,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 fainted: Boolean(f.fainted),
                 reviveSec: f.fainted ? Math.max(1, Math.ceil(f.reviveTimer)) : 0,
                 ailments,
+                manualCmdCd: Math.max(0, Math.ceil(f.manualCmdCd ?? 0)),
               };
             }
 
@@ -230,6 +232,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
               boostLeft: Number(sim.boostTimer.toFixed(1)),
               bondEnergy: Math.floor(sim.bondEnergy ?? 0),
               teraBurstLeft: Number((sim.teraBurstTimer ?? 0).toFixed(1)),
+              teraFocusFollowerId: (sim.teraBurstTimer ?? 0) > 0 ? (sim.teraFocusFollowerId ?? '') : '',
               mercyMode: Boolean(sim.mercyMode),
               focusedTargetName: (() => {
                 if (!sim.focusedEnemyId) return '';
@@ -241,6 +244,15 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 ? PLEDGE_FIELD_META[sim.activePledge.kind as PledgeFieldKind]?.label ?? ''
                 : '',
               activeBuffs: [
+                ...(sim.battleWeatherOverride && sim.battleWeatherOverride.timer > 0
+                  ? [
+                      {
+                        label: sim.battleWeatherOverride.shortLabel,
+                        sec: Math.ceil(sim.battleWeatherOverride.timer),
+                        color: sim.battleWeatherOverride.color,
+                      },
+                    ]
+                  : []),
                 ...((sim.teraBurstTimer ?? 0) > 0 ? [{ label: '💎太晶爆气', sec: Math.ceil(sim.teraBurstTimer), color: '#66d9e8' }] : []),
                 ...(sim.mealBuff
                   ? [
@@ -300,6 +312,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 prev.boostLeft === nextHud.boostLeft &&
                 prev.bondEnergy === nextHud.bondEnergy &&
                 prev.teraBurstLeft === nextHud.teraBurstLeft &&
+                prev.teraFocusFollowerId === nextHud.teraFocusFollowerId &&
                 prev.mercyMode === nextHud.mercyMode &&
                 prev.focusedTargetName === nextHud.focusedTargetName &&
                 prev.activePledgeLabel === nextHud.activePledgeLabel &&
@@ -319,6 +332,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                     pv.maxHp === v.maxHp &&
                     pv.fainted === v.fainted &&
                     pv.reviveSec === v.reviveSec &&
+                    (pv.manualCmdCd ?? 0) === (v.manualCmdCd ?? 0) &&
                     (pv.ailments?.join('') ?? '') === (v.ailments?.join('') ?? '') &&
                     Math.abs(pv.mp - v.mp) <= 6
                   );

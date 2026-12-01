@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BATTLE_WEATHER_SKILLS_3D,
   FOLLOWER_AILMENT_META,
   POKEMON_ABILITIES_3D,
+  POKEMON_DEATHRATTLES_3D,
   QUICK_BATTLE_ITEMS_3D,
   TRAVEL_MEAL_BUFFS,
   clampStatStage3D,
   formatStatStageBadge3D,
   getStatStageMultiplier3D,
   resolvePokemonAbility3D,
+  resolvePokemonDeathrattle3D,
+  resolveWeatherSkillForFollower3D,
+  resolveWeatherSkillForMove3D,
   rollEnemyInflictedAilment3D,
 } from './buffAndStatus3D';
 import { DEFAULT_TACTICAL_CONFIG } from './survivorsTactics';
@@ -66,5 +71,35 @@ describe('buffAndStatus3D', () => {
 
   it('includes mercyMode inside TacticalConfig defaults', () => {
     expect(DEFAULT_TACTICAL_CONFIG.mercyMode).toBe(false);
+  });
+
+  it('resolves all 4 weather-changing moves and per-species weather affinities', () => {
+    expect(Object.keys(BATTLE_WEATHER_SKILLS_3D)).toEqual(['sunny_day', 'rain_dance', 'snowscape', 'sandstorm']);
+    expect(resolveWeatherSkillForMove3D('sunny_day')).toBe('sunny_day');
+    expect(resolveWeatherSkillForMove3D('rain_dance')).toBe('rain_dance');
+    expect(resolveWeatherSkillForMove3D('hail')).toBe('snowscape');
+    expect(resolveWeatherSkillForMove3D('snowscape')).toBe('snowscape');
+    expect(resolveWeatherSkillForMove3D('sandstorm')).toBe('sandstorm');
+    expect(resolveWeatherSkillForMove3D('thunderbolt')).toBeNull();
+
+    expect(resolveWeatherSkillForFollower3D('charmander')?.id).toBe('sunny_day');
+    expect(resolveWeatherSkillForFollower3D('squirtle')?.id).toBe('rain_dance');
+    expect(resolveWeatherSkillForFollower3D('lapras')?.id).toBe('snowscape');
+    expect(resolveWeatherSkillForFollower3D('onix')?.id).toBe('sandstorm');
+    expect(resolveWeatherSkillForFollower3D('pikachu', ['rain_dance'])?.id).toBe('rain_dance');
+    expect(resolveWeatherSkillForFollower3D('pikachu', ['thunderbolt'])).toBeNull();
+  });
+
+  it('resolves 6 distinct Pokémon deathrattle triggers from moves, roles, and species', () => {
+    expect(Object.keys(POKEMON_DEATHRATTLES_3D).length).toBe(6);
+    expect(resolvePokemonDeathrattle3D('pikachu', 'dps', ['destiny_bond']).id).toBe('destiny_bond');
+    expect(resolvePokemonDeathrattle3D('pikachu', 'dps', ['healing_wish']).id).toBe('healing_wish');
+    expect(resolvePokemonDeathrattle3D('pikachu', 'dps', ['memento']).id).toBe('memento');
+    expect(resolvePokemonDeathrattle3D('chansey', 'support', []).id).toBe('healing_wish');
+    expect(resolvePokemonDeathrattle3D('gastly', 'dps', []).id).toBe('destiny_bond');
+    expect(resolvePokemonDeathrattle3D('munchlax', 'tank', []).id).toBe('memento');
+    expect(resolvePokemonDeathrattle3D('squirtle', 'dps', []).id).toBe('frost_shatter');
+    expect(resolvePokemonDeathrattle3D('pidgey', 'dps', []).id).toBe('final_tailwind');
+    expect(resolvePokemonDeathrattle3D('charmander', 'dps', []).id).toBe('aftermath');
   });
 });

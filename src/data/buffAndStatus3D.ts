@@ -364,3 +364,210 @@ export function resolvePokemonAbility3D(species: SpeciesId): PokemonAbilityDef {
   if (el === 'ice') return POKEMON_ABILITIES_3D.thick_fat;
   return POKEMON_ABILITIES_3D.adaptability;
 }
+
+// ==================== 6. WEATHER-CHANGING BATTLE SKILLS ====================
+export type BattleWeatherSkillId = 'sunny_day' | 'rain_dance' | 'snowscape' | 'sandstorm';
+
+export interface BattleWeatherSkillDef {
+  id: BattleWeatherSkillId;
+  name: string;
+  shortLabel: string;
+  icon: string;
+  weatherKind: 'clear' | 'rain' | 'snow' | 'windy';
+  tempC: number;
+  intensity: 'heavy';
+  color: string;
+  hex: number;
+  durationSec: number;
+  desc: string;
+}
+
+export const BATTLE_WEATHER_SKILLS_3D: Record<BattleWeatherSkillId, BattleWeatherSkillDef> = {
+  sunny_day: {
+    id: 'sunny_day',
+    name: '大晴天',
+    shortLabel: '☀️大晴天',
+    icon: '☀️',
+    weatherKind: 'clear',
+    tempC: 35,
+    intensity: 'heavy',
+    color: '#ff922b',
+    hex: 0xff922b,
+    durationSec: 24,
+    desc: '24 秒烈日晴空：火/草招式威力提升，大幅削弱水系敌袭',
+  },
+  rain_dance: {
+    id: 'rain_dance',
+    name: '求雨',
+    shortLabel: '🌧️求雨',
+    icon: '🌧️',
+    weatherKind: 'rain',
+    tempC: 18,
+    intensity: 'heavy',
+    color: '#339af0',
+    hex: 0x339af0,
+    durationSec: 24,
+    desc: '24 秒倾盆大雨：水系招式威力大增，电系感电连锁更易触发',
+  },
+  snowscape: {
+    id: 'snowscape',
+    name: '雪景',
+    shortLabel: '❄️雪景',
+    icon: '❄️',
+    weatherKind: 'snow',
+    tempC: -5,
+    intensity: 'heavy',
+    color: '#74c0fc',
+    hex: 0x74c0fc,
+    durationSec: 24,
+    desc: '24 秒极寒风雪：冰系招式强化，全队防御提升（减伤 +18%）',
+  },
+  sandstorm: {
+    id: 'sandstorm',
+    name: '沙暴',
+    shortLabel: '🏜️沙暴',
+    icon: '🏜️',
+    weatherKind: 'windy',
+    tempC: 36,
+    intensity: 'heavy',
+    color: '#e6a23c',
+    hex: 0xe6a23c,
+    durationSec: 24,
+    desc: '24 秒漫天沙暴：岩/地/钢强化，持续沙尘侵蚀周围非岩地钢敌人',
+  },
+};
+
+export function resolveWeatherSkillForMove3D(skillId: string): BattleWeatherSkillId | null {
+  if (skillId === 'sunny_day' || skillId === 'desolate_land') return 'sunny_day';
+  if (skillId === 'rain_dance' || skillId === 'primordial_sea') return 'rain_dance';
+  if (skillId === 'snowscape' || skillId === 'hail' || skillId === 'chilly_reception') return 'snowscape';
+  if (skillId === 'sandstorm') return 'sandstorm';
+  return null;
+}
+
+const SANDSTORM_SPECIES = new Set<string>([
+  'geodude', 'onix', 'rhyhorn', 'larvitar', 'gible', 'sandshrew', 'diglett', 'cubone', 'drilbur', 'hippopotas',
+]);
+
+const SNOW_SPECIES = new Set<string>([
+  'lapras', 'shellder', 'seel', 'snorunt', 'sneasel', 'swinub', 'spheal', 'glaceon', 'articuno',
+]);
+
+export function resolveWeatherSkillForFollower3D(
+  species: SpeciesId,
+  skills: string[] = [],
+): BattleWeatherSkillDef | null {
+  for (const sk of skills) {
+    const matched = resolveWeatherSkillForMove3D(sk);
+    if (matched) return BATTLE_WEATHER_SKILLS_3D[matched];
+  }
+  if (SANDSTORM_SPECIES.has(species)) return BATTLE_WEATHER_SKILLS_3D.sandstorm;
+  if (SNOW_SPECIES.has(species)) return BATTLE_WEATHER_SKILLS_3D.snowscape;
+  const el: string = SPECIES_CATALOG[species]?.element ?? 'normal';
+  if (el === 'fire') return BATTLE_WEATHER_SKILLS_3D.sunny_day;
+  if (el === 'water') return BATTLE_WEATHER_SKILLS_3D.rain_dance;
+  if (el === 'ice') return BATTLE_WEATHER_SKILLS_3D.snowscape;
+  if (el === 'rock' || el === 'ground') return BATTLE_WEATHER_SKILLS_3D.sandstorm;
+  return null;
+}
+
+// ==================== 7. POKÉMON DEATHRATTLE / FAINT-TRIGGER SKILLS (亡语) ====================
+export type PokemonDeathrattleId =
+  | 'destiny_bond'
+  | 'aftermath'
+  | 'healing_wish'
+  | 'memento'
+  | 'frost_shatter'
+  | 'final_tailwind';
+
+export interface PokemonDeathrattleDef {
+  id: PokemonDeathrattleId;
+  name: string;
+  icon: string;
+  color: string;
+  hex: number;
+  desc: string;
+}
+
+export const POKEMON_DEATHRATTLES_3D: Record<PokemonDeathrattleId, PokemonDeathrattleDef> = {
+  destiny_bond: {
+    id: 'destiny_bond',
+    name: '同命诅咒',
+    icon: '💀',
+    color: '#cc5de8',
+    hex: 0xae3ec9,
+    desc: '倒下时诅咒最近敌方目标，造成高额真实反噬伤害并削弱防御',
+  },
+  aftermath: {
+    id: 'aftermath',
+    name: '终焉引爆',
+    icon: '💥',
+    color: '#ff6b35',
+    hex: 0xff6b35,
+    desc: '倒下时在原地引爆烈性冲击波，对周围敌群造成大范围高伤并击退',
+  },
+  healing_wish: {
+    id: 'healing_wish',
+    name: '治愈之愿',
+    icon: '💚',
+    color: '#51cf66',
+    hex: 0x51cf66,
+    desc: '倒下时将生命愿力托付全队：回复主角与存活队友 35% 生命并净化异常',
+  },
+  memento: {
+    id: 'memento',
+    name: '临别遗礼',
+    icon: '🛡️',
+    color: '#4dabf7',
+    hex: 0x4dabf7,
+    desc: '倒下时留下 10 秒反射壁护盾（减伤 +35%）并赋予全队攻击 +2 阶',
+  },
+  frost_shatter: {
+    id: 'frost_shatter',
+    name: '碎冰遗爆',
+    icon: '❄️',
+    color: '#74c0fc',
+    hex: 0x74c0fc,
+    desc: '倒下时绽放极寒霜环，对周围敌人造成伤害并冻结减速 3.5 秒',
+  },
+  final_tailwind: {
+    id: 'final_tailwind',
+    name: '顺风遗羽',
+    icon: '💨',
+    color: '#22b8cf',
+    hex: 0x22b8cf,
+    desc: '倒下时卷起 10 秒顺风（速度 +2 阶），并立即刷新存活队友技能冷却',
+  },
+};
+
+export function resolvePokemonDeathrattle3D(
+  species: SpeciesId,
+  role?: string,
+  skills: string[] = [],
+): PokemonDeathrattleDef {
+  for (const sk of skills) {
+    if (sk === 'destiny_bond' || sk === 'grudge') return POKEMON_DEATHRATTLES_3D.destiny_bond;
+    if (sk === 'healing_wish' || sk === 'lunar_dance') return POKEMON_DEATHRATTLES_3D.healing_wish;
+    if (sk === 'memento' || sk === 'parting_shot') return POKEMON_DEATHRATTLES_3D.memento;
+    if (sk === 'explosion' || sk === 'self_destruct' || sk === 'misty_explosion') {
+      return POKEMON_DEATHRATTLES_3D.aftermath;
+    }
+  }
+  const el: string = SPECIES_CATALOG[species]?.element ?? 'normal';
+  if (role === 'support' || el === 'fairy' || el === 'grass') {
+    return POKEMON_DEATHRATTLES_3D.healing_wish;
+  }
+  if (el === 'ghost' || el === 'psychic' || el === 'dark') {
+    return POKEMON_DEATHRATTLES_3D.destiny_bond;
+  }
+  if (role === 'tank' || el === 'rock' || el === 'steel' || el === 'ground') {
+    return POKEMON_DEATHRATTLES_3D.memento;
+  }
+  if (el === 'ice' || el === 'water') {
+    return POKEMON_DEATHRATTLES_3D.frost_shatter;
+  }
+  if (el === 'dragon' || el === 'flying' || species === 'pidgey' || species === 'scyther') {
+    return POKEMON_DEATHRATTLES_3D.final_tailwind;
+  }
+  return POKEMON_DEATHRATTLES_3D.aftermath;
+}

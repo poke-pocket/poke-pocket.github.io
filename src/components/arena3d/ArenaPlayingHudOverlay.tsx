@@ -3,7 +3,13 @@ import type { ArenaSharedCtx } from './arenaTypesAndProps';
 import React, { useEffect, useRef } from 'react';
 import { POKEBALL_CATCH_STATS, ROOM_CATALOG } from '../../data/catalog';
 import { POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WORLD_TOWNS_3D, type PokemonCombatRole } from '../../data/survivorsTactics';
-import { QUICK_BATTLE_ITEMS_3D, resolvePokemonAbility3D, type QuickBattleItemId } from '../../data/buffAndStatus3D';
+import {
+  QUICK_BATTLE_ITEMS_3D,
+  resolvePokemonAbility3D,
+  resolvePokemonDeathrattle3D,
+  resolveWeatherSkillForFollower3D,
+  type QuickBattleItemId,
+} from '../../data/buffAndStatus3D';
 import { GYM_BADGE_CATALOG, getActiveTrainerTagDef, getShowcaseBadgeIds } from '../../data/metaProgression';
 import type { RoomThemeId } from '../../types/pet';
 import { getBallAvailability } from '../../utils/petEngine';
@@ -645,40 +651,6 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                 );
               })()}
 
-              {/* Live Active Support Buff Strip (Tailwind / Swords Dance / Calm Mind / Reflect / Regen / Helping Hand) */}
-              {hud.activeBuffs && hud.activeBuffs.length > 0 && (
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: 4,
-                    marginTop: 4,
-                    pointerEvents: 'none',
-                  }}
-                >
-                  {hud.activeBuffs.map((bf: { label: string; sec: number; color: string }) => (
-                    <span
-                      key={bf.label}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 3,
-                        padding: '1px 6px',
-                        fontSize: 10,
-                        fontWeight: 900,
-                        color: '#fff',
-                        backgroundColor: bf.color,
-                        border: '1.5px solid #161420',
-                        boxShadow: '1.5px 1.5px 0 #161420',
-                        lineHeight: 1.25,
-                      }}
-                    >
-                      {bf.label} {bf.sec}s
-                    </span>
-                  ))}
-                </div>
-              )}
-
               {/* Party Dock directly beneath Hero Card: Default = Compact Poké Ball Avatar Row; Expanded = Full Party Cards */}
               {!resultModal && followersView.length > 0 && (
                 <div className={`surv-party-dock ${mobilePartyOpen ? 'is-expanded' : 'is-compact'}`}>
@@ -703,137 +675,299 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         const fMpPct = isFainted
                           ? 0
                           : Math.max(0, Math.min(100, Math.round((vitals.mp / Math.max(1, vitals.maxMp)) * 100)));
+                        const abilityInfo = resolvePokemonAbility3D(f.species);
+                        const deathrattleInfo = resolvePokemonDeathrattle3D(f.species, roleKey, f.skills);
+                        const weatherSkillInfo = resolveWeatherSkillForFollower3D(f.species, f.skills);
+                        const bondPct = Math.min(100, Math.max(0, hud.bondEnergy ?? 0));
+                        const isTeraActive = (hud.teraBurstLeft ?? 0) > 0;
+                        const isThisTeraStar = isTeraActive && hud.teraFocusFollowerId === f.id;
+                        const teraReady = !isFainted && bondPct >= 100 && !isTeraActive;
+                        const cmdCdSec = vitals.manualCmdCd ?? 0;
+                        const cmdDisabled = isFainted || cmdCdSec > 0;
                         return (
-                          <button
+                          <div
                             key={f.id}
-                            type="button"
-                            draggable
-                            onDragStart={(e) => {
-                              dragFollowerIdxRef.current = fIdx;
-                              e.dataTransfer.effectAllowed = 'move';
-                            }}
-                            onDragOver={(e) => {
-                              e.preventDefault();
-                              e.dataTransfer.dropEffect = 'move';
-                              if (dragOverFollowerIdx !== fIdx) setDragOverFollowerIdx(fIdx);
-                            }}
-                            onDragLeave={() => {
-                              if (dragOverFollowerIdx === fIdx) setDragOverFollowerIdx(null);
-                            }}
-                            onDrop={(e) => {
-                              e.preventDefault();
-                              const from = dragFollowerIdxRef.current;
-                              dragFollowerIdxRef.current = null;
-                              setDragOverFollowerIdx(null);
-                              if (from !== null && from !== fIdx) {
-                                reorderBattleFollowers(from, fIdx);
-                              }
-                            }}
-                            onDragEnd={() => {
-                              dragFollowerIdxRef.current = null;
-                              setDragOverFollowerIdx(null);
-                            }}
-                            className={`party-ball-slot ${dragOverFollowerIdx === fIdx ? 'is-drag-over' : ''}`}
-                            style={{ opacity: isFainted ? 0.56 : 1 }}
-                            title={`${f.name} [${roleInfo.label} · ${resolvePokemonAbility3D(f.species).icon}${resolvePokemonAbility3D(f.species).name}] Lv.${f.level} · ${isFainted ? `球内休整中 (${vitals.reviveSec}s)` : `HP ${vitals.hp}/${vitals.maxHp}`}（点击查看详情与技能）`}
-                            onClick={() => {
-                              if (f.sourcePetId) {
-                                onOpenPokemonManager('party_detail', true, f.sourcePetId);
-                              } else {
-                                onOpenPokemonManager('tactics', true);
-                              }
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              gap: 3,
                             }}
                           >
-                            <span className="party-ball-avatar-wrap" style={{ position: 'relative' }}>
-                              <span
-                                className="party-ball-well"
-                                style={{ filter: isFainted ? 'grayscale(0.95)' : undefined }}
-                              >
-                                <TrimmedSpriteImg
-                                  src={f.staticSprite ?? f.sprite}
-                                  alt={f.name}
-                                  size={32}
-                                  fillRatio={0.88}
+                            <button
+                              type="button"
+                              draggable
+                              onDragStart={(e) => {
+                                dragFollowerIdxRef.current = fIdx;
+                                e.dataTransfer.effectAllowed = 'move';
+                              }}
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                e.dataTransfer.dropEffect = 'move';
+                                if (dragOverFollowerIdx !== fIdx) setDragOverFollowerIdx(fIdx);
+                              }}
+                              onDragLeave={() => {
+                                if (dragOverFollowerIdx === fIdx) setDragOverFollowerIdx(null);
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                const from = dragFollowerIdxRef.current;
+                                dragFollowerIdxRef.current = null;
+                                setDragOverFollowerIdx(null);
+                                if (from !== null && from !== fIdx) {
+                                  reorderBattleFollowers(from, fIdx);
+                                }
+                              }}
+                              onDragEnd={() => {
+                                dragFollowerIdxRef.current = null;
+                                setDragOverFollowerIdx(null);
+                              }}
+                              className={`party-ball-slot ${dragOverFollowerIdx === fIdx ? 'is-drag-over' : ''}`}
+                              style={{ opacity: isFainted ? 0.56 : 1 }}
+                              title={`${f.name} [${roleInfo.label}] Lv.${f.level} · ${isFainted ? `球内休整中 (${vitals.reviveSec}s)` : `HP ${vitals.hp}/${vitals.maxHp}`}\n特性：${abilityInfo.icon}${abilityInfo.name}（${abilityInfo.desc}）\n亡语：${deathrattleInfo.icon}${deathrattleInfo.name}（${deathrattleInfo.desc}）\n（点击头像查看详情与技能）`}
+                              onClick={() => {
+                                if (f.sourcePetId) {
+                                  onOpenPokemonManager('party_detail', true, f.sourcePetId);
+                                } else {
+                                  onOpenPokemonManager('tactics', true);
+                                }
+                              }}
+                            >
+                              <span className="party-ball-avatar-wrap" style={{ position: 'relative' }}>
+                                <span
+                                  className="party-ball-well"
+                                  style={{ filter: isFainted ? 'grayscale(0.95)' : undefined }}
+                                >
+                                  <TrimmedSpriteImg
+                                    src={f.staticSprite ?? f.sprite}
+                                    alt={f.name}
+                                    size={32}
+                                    fillRatio={0.88}
+                                  />
+                                </span>
+                                <PixelGrid
+                                  grid={POKEBALL_RING_GRID}
+                                  palette={POKEBALL_RING_PALETTE}
+                                  size={46}
+                                  className="party-ball-ring-svg"
                                 />
-                              </span>
-                              <PixelGrid
-                                grid={POKEBALL_RING_GRID}
-                                palette={POKEBALL_RING_PALETTE}
-                                size={46}
-                                className="party-ball-ring-svg"
-                              />
-                              <span
-                                style={{
-                                  position: 'absolute',
-                                  right: -2,
-                                  top: -2,
-                                  fontSize: 9,
-                                  lineHeight: '13px',
-                                  padding: '0 3px',
-                                  borderRadius: 3,
-                                  fontWeight: 800,
-                                  background: isFainted ? '#495057' : roleInfo.color,
-                                  color: '#ffffff',
-                                  border: '1px solid #141522',
-                                  zIndex: 4,
-                                  pointerEvents: 'none',
-                                }}
-                              >
-                                {isFainted ? `${vitals.reviveSec}s` : roleInfo.shortTag}
-                              </span>
-                              {!isFainted && vitals.ailments && vitals.ailments.length > 0 && (
                                 <span
                                   style={{
                                     position: 'absolute',
-                                    left: -3,
-                                    bottom: -2,
-                                    fontSize: 10,
-                                    lineHeight: '12px',
-                                    padding: '0 2px',
+                                    right: -2,
+                                    top: -2,
+                                    fontSize: 9,
+                                    lineHeight: '13px',
+                                    padding: '0 3px',
                                     borderRadius: 3,
-                                    background: 'rgba(18,16,26,0.9)',
-                                    border: '1px solid #ffd43b',
-                                    zIndex: 5,
+                                    fontWeight: 800,
+                                    background: isFainted ? '#495057' : roleInfo.color,
+                                    color: '#ffffff',
+                                    border: '1px solid #141522',
+                                    zIndex: 4,
                                     pointerEvents: 'none',
                                   }}
                                 >
-                                  {vitals.ailments.join('')}
+                                  {isFainted ? `${vitals.reviveSec}s` : roleInfo.shortTag}
                                 </span>
-                              )}
-                            </span>
-                            <span className="party-ball-bars">
-                              <span className="party-ball-bar-track is-hp">
-                                <span
-                                  className="party-ball-bar-fill"
-                                  style={{
-                                    width: `${fHpPct}%`,
-                                    backgroundColor:
-                                      fHpPct > 40 ? '#48d167' : fHpPct > 20 ? '#fcc419' : '#ff5c5c',
-                                  }}
-                                />
+                                {!isFainted && vitals.ailments && vitals.ailments.length > 0 && (
+                                  <span
+                                    style={{
+                                      position: 'absolute',
+                                      left: -3,
+                                      bottom: -2,
+                                      fontSize: 10,
+                                      lineHeight: '12px',
+                                      padding: '0 2px',
+                                      borderRadius: 3,
+                                      background: 'rgba(18,16,26,0.9)',
+                                      border: '1px solid #ffd43b',
+                                      zIndex: 5,
+                                      pointerEvents: 'none',
+                                    }}
+                                  >
+                                    {vitals.ailments.join('')}
+                                  </span>
+                                )}
                               </span>
-                              <span className="party-ball-bar-track is-mp">
-                                <span
-                                  className={`party-ball-bar-fill is-mp ${fMpPct >= 96 ? 'is-ready' : ''}`}
-                                  style={{ width: `${fMpPct}%` }}
-                                />
+                              <span className="party-ball-bars">
+                                <span className="party-ball-bar-track is-hp">
+                                  <span
+                                    className="party-ball-bar-fill"
+                                    style={{
+                                      width: `${fHpPct}%`,
+                                      backgroundColor:
+                                        fHpPct > 40 ? '#48d167' : fHpPct > 20 ? '#fcc419' : '#ff5c5c',
+                                    }}
+                                  />
+                                </span>
+                                <span className="party-ball-bar-track is-mp">
+                                  <span
+                                    className={`party-ball-bar-fill is-mp ${fMpPct >= 96 ? 'is-ready' : ''}`}
+                                    style={{ width: `${fMpPct}%` }}
+                                  />
+                                </span>
                               </span>
-                            </span>
-                          </button>
+                            </button>
+
+                            {/* Per-Pokémon Clickable Micro Action Icons: Tera Burst (💎) + Weather/Instant Command */}
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 3,
+                                width: 46,
+                              }}
+                            >
+                              <button
+                                type="button"
+                                disabled={isFainted || (!teraReady && !isThisTeraStar)}
+                                {...bindMultiTouchAction(
+                                  () => triggerBattleActionRef.current?.('bond_burst', undefined, f.id),
+                                  isFainted || !teraReady,
+                                )}
+                                aria-label={`${f.name} 太晶爆气`}
+                                title={
+                                  isThisTeraStar
+                                    ? `💎 ${f.name} 太晶结晶化激活中（剩余 ${Math.ceil(hud.teraBurstLeft ?? 0)}s）`
+                                    : `💎 为「${f.name}」发动太晶结晶爆气（当前羁绊 ${bondPct}%，蓄满 100% 可点选激活，[Y] 快捷触发）`
+                                }
+                                style={{
+                                  position: 'relative',
+                                  overflow: 'hidden',
+                                  width: 21,
+                                  height: 18,
+                                  padding: 0,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontSize: 10,
+                                  lineHeight: 1,
+                                  border: `1.5px solid ${isThisTeraStar ? '#ffe066' : '#12101a'}`,
+                                  borderRadius: 4,
+                                  background: isThisTeraStar
+                                    ? 'linear-gradient(135deg, #66d9e8, #b197fc)'
+                                    : teraReady
+                                      ? 'linear-gradient(135deg, #ffe066, #66d9e8)'
+                                      : 'rgba(18, 22, 36, 0.88)',
+                                  color: teraReady || isThisTeraStar ? '#0b1320' : '#dee2e6',
+                                  cursor: teraReady ? 'pointer' : 'default',
+                                  boxShadow: '0 1.5px 0 #12101a',
+                                  opacity: isFainted ? 0.45 : 1,
+                                }}
+                              >
+                                {!isTeraActive && bondPct < 100 && (
+                                  <span
+                                    style={{
+                                      position: 'absolute',
+                                      left: 0,
+                                      right: 0,
+                                      bottom: 0,
+                                      height: `${bondPct}%`,
+                                      background: 'linear-gradient(0deg, rgba(102,217,232,0.55), rgba(177,151,252,0.58))',
+                                      pointerEvents: 'none',
+                                    }}
+                                  />
+                                )}
+                                <span style={{ position: 'relative', zIndex: 1 }}>💎</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={cmdDisabled}
+                                {...bindMultiTouchAction(
+                                  () => triggerBattleActionRef.current?.('follower_cmd', undefined, f.id),
+                                  cmdDisabled,
+                                )}
+                                aria-label={
+                                  weatherSkillInfo
+                                    ? `${f.name} 施放${weatherSkillInfo.name}`
+                                    : `${f.name} 立即出招`
+                                }
+                                title={
+                                  weatherSkillInfo
+                                    ? `${weatherSkillInfo.icon} 号令「${f.name}」发动天气招式【${weatherSkillInfo.name}】并立即连击！\n${weatherSkillInfo.desc}`
+                                    : `⚡ 号令「${f.name}」立即刷新冷却并发动强力连招！（7s 独立冷却）`
+                                }
+                                style={{
+                                  width: 21,
+                                  height: 18,
+                                  padding: 0,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontSize: cmdCdSec > 0 ? 9 : 10,
+                                  fontWeight: 900,
+                                  lineHeight: 1,
+                                  border: '1.5px solid #12101a',
+                                  borderRadius: 4,
+                                  background: cmdDisabled
+                                    ? 'rgba(18, 22, 36, 0.78)'
+                                    : weatherSkillInfo
+                                      ? weatherSkillInfo.color
+                                      : '#f59f00',
+                                  color: cmdDisabled ? '#adb5bd' : '#fff',
+                                  cursor: cmdDisabled ? 'default' : 'pointer',
+                                  boxShadow: '0 1.5px 0 #12101a',
+                                  opacity: isFainted ? 0.45 : 1,
+                                }}
+                              >
+                                {cmdCdSec > 0 ? cmdCdSec : weatherSkillInfo ? weatherSkillInfo.icon : '⚡'}
+                              </button>
+                            </div>
+                          </div>
                         );
                       })}
-                      <button
-                        type="button"
-                        className="party-compact-expand-btn"
-                        aria-label="向下展开队伍详情列表"
-                        title="展开完整队伍列表"
-                        onClick={() => {
-                          sound.play('confirm');
-                          setMobilePartyOpen(true);
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: 3,
                         }}
                       >
-                        <span>▼</span>
-                      </button>
+                        <button
+                          type="button"
+                          className="party-compact-expand-btn"
+                          aria-label="向下展开队伍详情列表"
+                          title="展开完整队伍列表"
+                          onClick={() => {
+                            sound.play('confirm');
+                            setMobilePartyOpen(true);
+                          }}
+                        >
+                          <span>▼</span>
+                        </button>
+                        <button
+                          type="button"
+                          {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('focus_target'))}
+                          aria-label="集火锁敌"
+                          title={
+                            hud.focusedTargetName
+                              ? `🎯 当前锁定：【${hud.focusedTargetName}】· 点击切换下一个目标 [I]`
+                              : '🎯 集火锁敌 [I]：循环锁定附近目标（优先异色/新图鉴/Boss），投球也优先捕捉锁定怪！'
+                          }
+                          style={{
+                            width: 22,
+                            height: 18,
+                            padding: 0,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: 10,
+                            lineHeight: 1,
+                            color: '#fff',
+                            background: hud.focusedTargetName ? '#e03131' : 'rgba(18, 22, 36, 0.86)',
+                            border: `1.5px solid ${hud.focusedTargetName ? '#ffe066' : '#12101a'}`,
+                            borderRadius: 4,
+                            cursor: 'pointer',
+                            boxShadow: '0 1.5px 0 #12101a',
+                          }}
+                        >
+                          🎯
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <div className="surv-party-expanded-panel">
@@ -1014,104 +1148,6 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                       </div>
                     </div>
                   )}
-
-                  {/* Directly beneath Left Squad Poké Ball Dock: Squad Tera Bond Bar ([Y]) + Compact Focus Lock ([I]) */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      marginTop: 5,
-                      flexWrap: 'wrap',
-                      pointerEvents: 'auto',
-                    }}
-                  >
-                    <button
-                      type="button"
-                      disabled={(hud.bondEnergy ?? 0) < 100 && (hud.teraBurstLeft ?? 0) <= 0}
-                      {...bindMultiTouchAction(
-                        () => triggerBattleActionRef.current?.('bond_burst'),
-                        (hud.bondEnergy ?? 0) < 100,
-                      )}
-                      title="太晶结晶爆气 [Y]：羁绊蓄满 100% 发动 18 秒结晶高光形态（威力 +55%、冷却 -30%、减伤 25%）"
-                      style={{
-                        position: 'relative',
-                        overflow: 'hidden',
-                        padding: '3px 9px',
-                        fontSize: 11,
-                        fontWeight: 800,
-                        color: (hud.bondEnergy ?? 0) >= 100 || (hud.teraBurstLeft ?? 0) > 0 ? '#0b1320' : '#e7f5ff',
-                        background:
-                          (hud.teraBurstLeft ?? 0) > 0
-                            ? 'linear-gradient(90deg, #66d9e8, #b197fc)'
-                            : (hud.bondEnergy ?? 0) >= 100
-                              ? 'linear-gradient(90deg, #ffe066, #66d9e8)'
-                              : 'rgba(18, 22, 36, 0.86)',
-                        border: '2px solid #12101a',
-                        borderRadius: 5,
-                        cursor: (hud.bondEnergy ?? 0) >= 100 ? 'pointer' : 'default',
-                        boxShadow: '0 2px 0 #12101a',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {(hud.teraBurstLeft ?? 0) <= 0 && (hud.bondEnergy ?? 0) < 100 && (
-                        <span
-                          style={{
-                            position: 'absolute',
-                            left: 0,
-                            top: 0,
-                            bottom: 0,
-                            width: `${Math.min(100, hud.bondEnergy ?? 0)}%`,
-                            background: 'linear-gradient(90deg, rgba(102,217,232,0.42), rgba(177,151,252,0.5))',
-                            pointerEvents: 'none',
-                          }}
-                        />
-                      )}
-                      <span style={{ position: 'relative', zIndex: 1 }}>
-                        💎 [Y]{' '}
-                        {(hud.teraBurstLeft ?? 0) > 0
-                          ? `太晶 ${Math.ceil(hud.teraBurstLeft ?? 0)}s`
-                          : `太晶 ${hud.bondEnergy ?? 0}%`}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('focus_target'))}
-                      title="集火锁敌 [I]：循环锁定附近目标（优先异色/新图鉴/Boss），投球也优先捕捉锁定怪！"
-                      style={{
-                        padding: '3px 8px',
-                        fontSize: 11,
-                        fontWeight: 700,
-                        color: '#fff',
-                        background: hud.focusedTargetName ? 'rgba(224,49,49,0.92)' : 'rgba(18, 22, 36, 0.84)',
-                        border: '2px solid #12101a',
-                        borderRadius: 5,
-                        cursor: 'pointer',
-                        boxShadow: '0 2px 0 #12101a',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      🎯 [I] {hud.focusedTargetName ? hud.focusedTargetName : '锁敌'}
-                    </button>
-                    {hud.mercyMode && (
-                      <span
-                        title="已在「战斗配置」中开启手下留情模式（可按 [O] 快速切换）"
-                        style={{
-                          padding: '3px 7px',
-                          fontSize: 10,
-                          fontWeight: 800,
-                          color: '#0b1320',
-                          background: '#69db7c',
-                          border: '2px solid #12101a',
-                          borderRadius: 5,
-                          boxShadow: '0 2px 0 #12101a',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        🤝 留情中
-                      </span>
-                    )}
-                  </div>
                 </div>
               )}
             </div>
@@ -1342,6 +1378,80 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   </div>
                 )}
               </div>
+
+              {/* Relocated Centered Active Buff, Weather Override, Focus Target & Mercy Status Strip directly beneath Top-Center Header */}
+              {((hud.activeBuffs && hud.activeBuffs.length > 0) || hud.focusedTargetName || hud.mercyMode) && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    gap: 4,
+                    marginTop: 5,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {hud.focusedTargetName && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 3,
+                        padding: '1.5px 7px',
+                        fontSize: 10,
+                        fontWeight: 900,
+                        color: '#fff',
+                        backgroundColor: '#e03131',
+                        border: '1.5px solid #161420',
+                        boxShadow: '1.5px 1.5px 0 #161420',
+                        lineHeight: 1.25,
+                      }}
+                    >
+                      🎯 锁定：{hud.focusedTargetName}
+                    </span>
+                  )}
+                  {hud.mercyMode && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 3,
+                        padding: '1.5px 7px',
+                        fontSize: 10,
+                        fontWeight: 900,
+                        color: '#0b1320',
+                        backgroundColor: '#69db7c',
+                        border: '1.5px solid #161420',
+                        boxShadow: '1.5px 1.5px 0 #161420',
+                        lineHeight: 1.25,
+                      }}
+                    >
+                      🤝 手下留情
+                    </span>
+                  )}
+                  {(hud.activeBuffs ?? []).map((bf: { label: string; sec: number; color: string }) => (
+                    <span
+                      key={bf.label}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 3,
+                        padding: '1.5px 7px',
+                        fontSize: 10,
+                        fontWeight: 900,
+                        color: '#fff',
+                        backgroundColor: bf.color,
+                        border: '1.5px solid #161420',
+                        boxShadow: '1.5px 1.5px 0 #161420',
+                        lineHeight: 1.25,
+                      }}
+                    >
+                      {bf.label} {bf.sec}s
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Top-Right: Large Bare Pixel-Art Icon Action Buttons (No Box Background!) */}

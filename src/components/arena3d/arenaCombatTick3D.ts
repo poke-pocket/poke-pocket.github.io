@@ -27,6 +27,15 @@ import {
   resolvePokemonAbility3D,
   type TravelMealBuffId,
 } from '../../data/buffAndStatus3D';
+import {
+  computeEnemySeparation3D,
+  isIntermittentStrollMoving3D,
+  resolveEnemyMovementProfile3D,
+  resolveIdleMovementStyle3D,
+  resolveWildTrainerIdleStyle3D,
+  shouldPauseForPlayerInteraction3D,
+  stepEnemyCombatMovement3D,
+} from '../../data/enemyMovementAI3D';
 import { getActiveRogueWorldMap3D, sampleRogueGeography3D } from '../../world3d/rogueWorldGen3D';
 import { getNpcWalkSpriteFrames, getSeamlessBiomeAt3D, sampleAnimatedFrame, sampleHumanWalkFrame } from '../../data/worldTextures3D';
 import { pickPmdDirIndex, samplePmd8DirFrame } from '../../data/pmdSprites3D';
@@ -941,14 +950,40 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
           }
           if ((sim.teraBurstTimer ?? 0) > 0) {
             sim.teraBurstTimer = Math.max(0, sim.teraBurstTimer - dt);
+            if (sim.teraBurstTimer <= 0) {
+              sim.teraFocusFollowerId = '';
+            }
             for (const fl of sim.followers) {
               if (!fl.fainted) {
                 fl.cds = fl.cds.map((c: number) => Math.max(0, c - dt * 0.32));
               }
             }
           }
+          // Tick Battle Weather Skill Override (大晴天 / 求雨 / 雪景 / 沙暴) + Sandstorm Periodic Chip!
+          if (sim.battleWeatherOverride && sim.battleWeatherOverride.timer > 0) {
+            sim.battleWeatherOverride.timer = Math.max(0, sim.battleWeatherOverride.timer - dt);
+            if (sim.battleWeatherOverride.id === 'sandstorm') {
+              sim.battleWeatherOverride.sandTickAcc = (sim.battleWeatherOverride.sandTickAcc ?? 0) + dt;
+              if (sim.battleWeatherOverride.sandTickAcc >= 1.45) {
+                sim.battleWeatherOverride.sandTickAcc = 0;
+                const sandDmg = Math.max(6, Math.round(sim.baseAtk * sim.atkMult * 0.34));
+                for (const en of sim.enemies as Enemy3D[]) {
+                  if (!isCombatTargetableEnemy3D(en)) continue;
+                  if (Math.hypot(en.x - sim.px, en.z - sim.pz) > 18) continue;
+                  const el: string = SPECIES_CATALOG[en.species]?.element ?? 'normal';
+                  if (el === 'rock' || el === 'ground' || el === 'steel') continue;
+                  damageEnemy3D(en, sandDmg, '#e6a23c');
+                  spawnPixelParticles(en.x, en.y + 0.7, en.z, vfxAtlas.koPuff, 2, 2.4, 0.45, 2.5, 4.0);
+                }
+              }
+            }
+            if (sim.battleWeatherOverride.timer <= 0) {
+              sim.battleWeatherOverride = null;
+            }
+          }
           for (const fl of sim.followers) {
             if ((fl.evadeTimer ?? 0) > 0) fl.evadeTimer = Math.max(0, (fl.evadeTimer ?? 0) - dt);
+            if ((fl.manualCmdCd ?? 0) > 0) fl.manualCmdCd = Math.max(0, (fl.manualCmdCd ?? 0) - dt);
           }
           // Update 3D Focus Target Reticle Ring!
           const focusEn = sim.focusedEnemyId
@@ -1325,7 +1360,16 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               let goalZ = sim.pz + Math.cos(slotAng) * escortR + f.wanderZ * 0.35;
               let maxSpd = 7.4 * sim.speedMult;
 
-              if (distToRed > leashMax) {
+              if ((f.evadeTimer ?? 0) > 0) {
+                // Tactical Whistle Recall: sprint swiftly back to Trainer's side (physical dash, ZERO teleport!)
+                const evAng = f.evadeSlotAng ?? slotAng;
+                goalX = sim.px + Math.cos(evAng) * 2.15;
+                goalZ = sim.pz + Math.sin(evAng) * 2.15;
+                maxSpd = 19.0 * sim.speedMult;
+                if (Math.hypot(goalX - f.x, goalZ - f.z) > 1.2 && Math.random() < 0.45) {
+                  spawnPixelParticles(f.x, f.y + 0.6, f.z, vfxAtlas.starGlint, 1, 1.8, 0.5, 1.8, 4.0);
+                }
+              } else if (distToRed > leashMax) {
                 const backAng = Math.atan2(f.z - sim.pz, f.x - sim.px);
                 goalX = sim.px + Math.cos(backAng) * 3.4;
                 goalZ = sim.pz + Math.sin(backAng) * 3.4;
@@ -1699,11 +1743,15 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 }
                 if (f.cds[sIdx] <= 0) {
                   const slotPace = 1 + sIdx * 0.14;
+                  const effWeatherCd =
+                    sim.battleWeatherOverride && sim.battleWeatherOverride.timer > 0
+                      ? sim.battleWeatherOverride
+                      : liveWeatherRef.current;
                   const wModCd = getWeatherCombatBonus(
-                    liveWeatherRef.current.kind,
+                    effWeatherCd.kind,
                     SPECIES_CATALOG[f.species].element,
-                    liveWeatherRef.current.intensity,
-                    liveWeatherRef.current.tempC,
+                    effWeatherCd.intensity,
+                    effWeatherCd.tempC,
                   ).cdMult;
                   const skUp = getSkillUpgradeState(f.skillUpgrades, sid);
                   f.cds[sIdx] = zeroCdCheat
@@ -3042,6 +3090,11 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   // Brief recovery pause after lunge so dodging feels crisp & fair!
                   if (ls.timer <= 0) {
                     en.lungeState = undefined;
+                    const lungeProfile = resolveEnemyMovementProfile3D(en.species, en.stage, !!en.isBoss);
+                    if (lungeProfile.behavior === 'hit_and_run_striker' || lungeProfile.behavior === 'flank_ambusher') {
+                      en.movePhase = 'post_hit_pause';
+                      en.movePhaseTimer = lungeProfile.postHitPauseSec;
+                    }
                   }
                 }
               }
@@ -3060,19 +3113,27 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 en.homeZ = en.z;
               }
             } else if (isPeacefulSanctuary) {
-              // Peaceful Sanctuary Pokémon strolls gently inside its home meadow and emits soothing sparkles
-              const patrolR = 2.4;
-              const pxT = (en.homeX ?? en.x) + Math.sin(en.animTime * 0.46 + en.id) * patrolR;
-              const pzT = (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.38 + en.id) * patrolR;
-              const pdx = pxT - en.x;
-              const pdz = pzT - en.z;
-              const pDist = Math.hypot(pdx, pdz) || 1;
-              if (pDist > 0.25) {
-                const nX = en.x + (pdx / pDist) * en.speed * 0.34 * dt;
-                const nZ = en.z + (pdz / pDist) * en.speed * 0.34 * dt;
-                if (en.isAerial || getWalkableSurfaceHeight3D(nX, nZ) >= WATER_LEVEL_3D + 0.06) {
-                  en.x = nX;
-                  en.z = nZ;
+              // Stop & face player immediately when approached so Tab+E interaction never misses!
+              if (shouldPauseForPlayerInteraction3D({ isInteractive: true, distToPlayer })) {
+                en.faceX = sim.px - en.x;
+                en.faceZ = sim.pz - en.z;
+              } else {
+                const idleStyle = resolveIdleMovementStyle3D(en.species, Boolean(en.isAerial));
+                if (idleStyle !== 'still_rest' && isIntermittentStrollMoving3D(en.animTime, en.id)) {
+                  const patrolR = 2.4;
+                  const pxT = (en.homeX ?? en.x) + Math.sin(en.animTime * 0.46 + en.id) * patrolR;
+                  const pzT = (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.38 + en.id) * patrolR;
+                  const pdx = pxT - en.x;
+                  const pdz = pzT - en.z;
+                  const pDist = Math.hypot(pdx, pdz) || 1;
+                  if (pDist > 0.25) {
+                    const nX = en.x + (pdx / pDist) * en.speed * 0.34 * dt;
+                    const nZ = en.z + (pdz / pDist) * en.speed * 0.34 * dt;
+                    if (en.isAerial || getWalkableSurfaceHeight3D(nX, nZ) >= WATER_LEVEL_3D + 0.06) {
+                      en.x = nX;
+                      en.z = nZ;
+                    }
+                  }
                 }
               }
             } else if (en.isTrainer) {
@@ -3151,20 +3212,40 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               let moveZ = 0;
               let moveSpd = 0;
               if (en.trainerDefeatedStay) {
-                // Defeated villain stays put awaiting post-battle interaction or dismissal
+                // Defeated villain stays put and faces player awaiting post-battle interaction or dismissal
                 moveSpd = 0;
+                en.faceX = toPlayerX;
+                en.faceZ = toPlayerZ;
               } else if (inTownPeaceZone || !en.trainerBattleActive) {
-                // Calm stroll around home camp (never runs away while waiting for player E-key interaction!)
-                const patrolR = en.trainerFaction === 'rocket' && en.trainerMood !== 'slacking' ? 4.8 : 2.1;
-                const pxT = (en.homeX ?? en.x) + Math.sin(en.animTime * 0.45 + en.id) * patrolR;
-                const pzT = (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.38 + en.id) * patrolR;
-                const pdx = pxT - en.x;
-                const pdz = pzT - en.z;
-                const pDist = Math.hypot(pdx, pdz) || 1;
-                if (pDist > 0.35) {
-                  moveX = pdx / pDist;
-                  moveZ = pdz / pDist;
-                  moveSpd = en.speed * (en.trainerFaction === 'rocket' && en.trainerMood !== 'slacking' ? 0.52 : 0.28);
+                const isInteractiveTrainer =
+                  en.trainerFaction === 'friendly' ||
+                  (en.trainerFaction === 'rocket' && en.trainerMood === 'slacking');
+                const idlePosture = resolveWildTrainerIdleStyle3D(
+                  en.trainerName,
+                  en.trainerFaction,
+                  en.trainerMood,
+                );
+                if (shouldPauseForPlayerInteraction3D({ isInteractive: isInteractiveTrainer, distToPlayer })) {
+                  // Stop cleanly & face player when within interaction distance!
+                  moveSpd = 0;
+                  en.faceX = toPlayerX;
+                  en.faceZ = toPlayerZ;
+                } else if (idlePosture === 'stand_calm') {
+                  // Anglers, picnickers, champions, stoic leaders & slacking grunts stand calmly in place!
+                  moveSpd = 0;
+                } else if (isIntermittentStrollMoving3D(en.animTime, en.id)) {
+                  // Active travelers & patrolling grunts walk a few steps then pause to look around!
+                  const patrolR = en.trainerFaction === 'rocket' && en.trainerMood !== 'slacking' ? 4.4 : 2.3;
+                  const pxT = (en.homeX ?? en.x) + Math.sin(en.animTime * 0.45 + en.id) * patrolR;
+                  const pzT = (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.38 + en.id) * patrolR;
+                  const pdx = pxT - en.x;
+                  const pdz = pzT - en.z;
+                  const pDist = Math.hypot(pdx, pdz) || 1;
+                  if (pDist > 0.35) {
+                    moveX = pdx / pDist;
+                    moveZ = pdz / pDist;
+                    moveSpd = en.speed * (en.trainerFaction === 'rocket' && en.trainerMood !== 'slacking' ? 0.52 : 0.32);
+                  }
                 }
               } else if (distToPlayer < 9.5) {
                 // Kite back to safe command range while facing the battle!
@@ -3195,8 +3276,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   en.z = posObj.z;
                 }
               }
-            } else if (en.isAquatic) {
-              // Amphibious Water Pokémon (Squirtle/Blastoise, Psyduck) thrive BOTH in lakes AND freely walk on dry land!
+            } else if (en.isAquatic && !en.aggroed) {
+              // Unaggroed Amphibious Water Pokémon swim & stroll calmly near their home lake/bank
               const enRawY = getWalkableSurfaceHeight3D(en.x, en.z);
               const currentlyInWater = enRawY < WATER_LEVEL_3D + 0.05;
               if (currentlyInWater) {
@@ -3206,9 +3287,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   spawnPixelParticles(en.x, WATER_LEVEL_3D + 0.15, en.z, vfxAtlas.starGlint, 5, 3.6, 0.55, 4.2, 10);
                 }
               }
-              const swimSpeed = en.aggroed ? effEnSpeed * 0.96 : effEnSpeed * 0.48;
-              const targetX = en.aggroed ? combatTarget.x : (en.homeX ?? en.x) + Math.sin(en.animTime * 0.7) * 4.0;
-              const targetZ = en.aggroed ? combatTarget.z : (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.6) * 4.0;
+              const swimSpeed = effEnSpeed * 0.48;
+              const targetX = (en.homeX ?? en.x) + Math.sin(en.animTime * 0.7) * 4.0;
+              const targetZ = (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.6) * 4.0;
               const sdx = targetX - en.x;
               const sdz = targetZ - en.z;
               const sDist = Math.hypot(sdx, sdz) || 1;
@@ -3217,39 +3298,81 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 en.z += (sdz / sDist) * swimSpeed * dt;
               }
             } else if (en.aggroed) {
-              // Aerial fliers autonomously prefer aerial kiting during 'soar_hover' and close skirmishing during 'ground_skirmish'!
-              const enProf = resolveEnemyCombatProfile3D(en.species, en.stage);
-              const keepDist =
-                en.isAerial && en.flightMode === 'soar_hover'
-                  ? 7.2
-                  : enProf.archetype === 'ranged_barrage' || enProf.archetype === 'telegraph_caster' || enProf.archetype === 'lob_artillery'
-                    ? 5.8
-                    : 1.4;
-              if (dist > keepDist) {
-                const candX = en.x + (dx / dist) * effEnSpeed * dt;
-                const candZ = en.z + (dz / dist) * effEnSpeed * dt;
-                const candY = getWalkableSurfaceHeight3D(candX, candZ);
+              // 8 Species-Authentic Combat Movement Behaviors (Turret Sniper / Kite Skirmisher / Hit-and-Run / Heavy Juggernaut / Ghost Blinker / Flank Ambusher / Aerial Swooper / Shell Guard!)
+              if (en.isAquatic && getWalkableSurfaceHeight3D(en.x, en.z) < WATER_LEVEL_3D + 0.05) {
+                en.waterJumpTimer = (en.waterJumpTimer ?? 2.2) - dt;
+                if (en.waterJumpTimer <= 0) {
+                  en.waterJumpTimer = 2.8 + Math.random() * 2.0;
+                  spawnPixelParticles(en.x, WATER_LEVEL_3D + 0.15, en.z, vfxAtlas.starGlint, 4, 3.2, 0.5, 3.8, 10);
+                }
+              }
+              if ((en.blinkCd ?? 0) > 0) en.blinkCd = Math.max(0, (en.blinkCd ?? 0) - dt);
+              const moveProf = resolveEnemyMovementProfile3D(en.species, en.stage, Boolean(en.isAerial));
+              const stepOut = stepEnemyCombatMovement3D({
+                profile: moveProf,
+                phase: en.movePhase ?? 'advance',
+                phaseTimer: en.movePhaseTimer ?? 0.5,
+                dx,
+                dz,
+                dist,
+                speed: effEnSpeed,
+                entityId: en.id,
+                dt,
+                flightMode: en.flightMode,
+              });
+              en.movePhase = stepOut.nextPhase;
+              en.movePhaseTimer = stepOut.nextPhaseTimer;
+
+              // Ghost / Psychic Blink-Teleport to a fresh flank angle!
+              if (stepOut.shouldBlink && (en.blinkCd ?? 0) <= 0 && !isAsleep && canFightHere) {
+                const curAng = Math.atan2(en.z - combatTarget.z, en.x - combatTarget.x);
+                const newAng = curAng + (Math.random() < 0.5 ? 1 : -1) * (1.25 + Math.random() * 1.1);
+                const blinkDist = 6.8 + Math.random() * 2.2;
+                const bx = combatTarget.x + Math.cos(newAng) * blinkDist;
+                const bz = combatTarget.z + Math.sin(newAng) * blinkDist;
+                if (en.isAerial || en.isAquatic || getWalkableSurfaceHeight3D(bx, bz) >= WATER_LEVEL_3D + 0.06) {
+                  spawnPixelParticles(en.x, en.y + 0.9, en.z, vfxAtlas.starGlint, 7, 3.2, 0.65, 2.8, 3.5);
+                  en.x = bx;
+                  en.z = bz;
+                  en.blinkCd = 5.4;
+                  spawnPixelParticles(en.x, en.y + 0.9, en.z, vfxAtlas.starGlint, 7, 3.2, 0.65, 3.2, 3.5);
+                  sim.dmgPops.push({
+                    id: sim.nextId++,
+                    wx: en.x,
+                    wy: en.y + 2.0,
+                    wz: en.z,
+                    text: '✨ 瞬移换位',
+                    color: '#d0bfff',
+                    life: 0.72,
+                  });
+                }
+              } else {
                 const isWaterOrFlyEn =
                   Boolean(en.isAerial) ||
+                  Boolean(en.isAquatic) ||
                   SPECIES_CATALOG[en.species].element === 'water' ||
                   en.species === 'gastly' ||
                   en.species === 'dratini' ||
                   (en.species === 'charmander' && en.stage === 'adult');
-                // Land wild Pokémon dislike wading into water (reluctantly slow down in water & prefer dry banks unless chasing closely!)
-                const wadeFactor = !isWaterOrFlyEn && candY < WATER_LEVEL_3D - 0.08 ? 0.45 : 1.0;
-                if (isWaterOrFlyEn || en.isBoss || candY >= WATER_LEVEL_3D - 0.08 || dist < 7.5) {
-                  en.x += (dx / dist) * effEnSpeed * wadeFactor * dt;
-                  en.z += (dz / dist) * effEnSpeed * wadeFactor * dt;
-                }
-              } else {
-                // Strafe/circle smoothly around target (soaring fliers orbit freely over land & water!)
-                const strafeSign = en.id % 2 === 0 ? 1 : -1;
-                const strafeSpd = en.isAerial && en.flightMode === 'soar_hover' ? 0.85 : 0.52;
-                const candX = en.x + (-dz / dist) * strafeSign * effEnSpeed * strafeSpd * dt;
-                const candZ = en.z + (dx / dist) * strafeSign * effEnSpeed * strafeSpd * dt;
-                if (en.isAerial || getWalkableSurfaceHeight3D(candX, candZ) >= WATER_LEVEL_3D - 0.06) {
-                  en.x = candX;
-                  en.z = candZ;
+                // Soft Boids crowd separation so enemies fan out naturally instead of clumping on top of each other!
+                const { sepX, sepZ } = computeEnemySeparation3D(
+                  en,
+                  sim.enemies,
+                  combatTarget.x,
+                  combatTarget.z,
+                  en.lungeState?.phase === 'dash',
+                );
+                const vxTotal = stepOut.vx + sepX;
+                const vzTotal = stepOut.vz + sepZ;
+                if (Math.abs(vxTotal) > 0.02 || Math.abs(vzTotal) > 0.02) {
+                  const candX = en.x + vxTotal * dt;
+                  const candZ = en.z + vzTotal * dt;
+                  const candY = getWalkableSurfaceHeight3D(candX, candZ);
+                  const wadeFactor = !isWaterOrFlyEn && candY < WATER_LEVEL_3D - 0.08 ? 0.45 : 1.0;
+                  if (isWaterOrFlyEn || en.isBoss || candY >= WATER_LEVEL_3D - 0.08 || dist < 7.5) {
+                    en.x += vxTotal * wadeFactor * dt;
+                    en.z += vzTotal * wadeFactor * dt;
+                  }
                 }
               }
             } else if (en.isAerial) {
@@ -3265,24 +3388,27 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 en.z += (pdz / pDist) * en.speed * 0.62 * dt;
               }
             } else if (en.temperament === 'territorial') {
-              // Territorial Pokémon stroll naturally along their patrol route (avoids water & buildings!)
-              const patrolR = 2.6;
-              const patrolSpd = 0.35;
-              const pxT = (en.homeX ?? en.x) + Math.sin(en.animTime * 0.52 + en.id) * patrolR;
-              const pzT = (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.44 + en.id) * patrolR;
-              const pdx = pxT - en.x;
-              const pdz = pzT - en.z;
-              const pDist = Math.hypot(pdx, pdz) || 1;
-              if (pDist > 0.25) {
-                const nX = en.x + (pdx / pDist) * en.speed * patrolSpd * dt;
-                const nZ = en.z + (pdz / pDist) * en.speed * patrolSpd * dt;
-                if (getWalkableSurfaceHeight3D(nX, nZ) >= WATER_LEVEL_3D + 0.06) {
-                  const posObj = { x: nX, z: nZ };
-                  if (activeTownNow) {
-                    resolveTownWallCollisions(posObj, 0.85, activeTownNow.colliders);
+              // Species-authentic idle behavior: sedentary Pokémon rest still; active ones stroll intermittently!
+              const idleStyle = resolveIdleMovementStyle3D(en.species, Boolean(en.isAerial));
+              if (idleStyle !== 'still_rest' && isIntermittentStrollMoving3D(en.animTime, en.id)) {
+                const patrolR = 2.6;
+                const patrolSpd = 0.35;
+                const pxT = (en.homeX ?? en.x) + Math.sin(en.animTime * 0.52 + en.id) * patrolR;
+                const pzT = (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.44 + en.id) * patrolR;
+                const pdx = pxT - en.x;
+                const pdz = pzT - en.z;
+                const pDist = Math.hypot(pdx, pdz) || 1;
+                if (pDist > 0.25) {
+                  const nX = en.x + (pdx / pDist) * en.speed * patrolSpd * dt;
+                  const nZ = en.z + (pdz / pDist) * en.speed * patrolSpd * dt;
+                  if (getWalkableSurfaceHeight3D(nX, nZ) >= WATER_LEVEL_3D + 0.06) {
+                    const posObj = { x: nX, z: nZ };
+                    if (activeTownNow) {
+                      resolveTownWallCollisions(posObj, 0.85, activeTownNow.colliders);
+                    }
+                    en.x = posObj.x;
+                    en.z = posObj.z;
                   }
-                  en.x = posObj.x;
-                  en.z = posObj.z;
                 }
               }
             }

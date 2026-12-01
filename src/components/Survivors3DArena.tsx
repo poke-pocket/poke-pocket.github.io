@@ -661,6 +661,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         fainted: boolean;
         reviveSec: number;
         ailments?: string[];
+        manualCmdCd?: number;
       }
     >;
     actionCds: { ball: number; heal: number; boost: number; salvo: number; whistle?: number; item?: number };
@@ -668,6 +669,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     boostLeft: number;
     bondEnergy?: number;
     teraBurstLeft?: number;
+    teraFocusFollowerId?: string;
     mercyMode?: boolean;
     focusedTargetName?: string;
     activePledgeLabel?: string;
@@ -819,8 +821,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         | 'mercy_toggle'
         | 'bond_burst'
         | 'rescue_capture'
-        | 'use_quick_item',
+        | 'use_quick_item'
+        | 'follower_cmd',
       enemyId?: number,
+      followerId?: string,
     ) => void) | null
   >(null);
   const [followersView, setFollowersView] = useState<
@@ -1358,6 +1362,20 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     boostTimer: number;
     bondEnergy: number;
     teraBurstTimer: number;
+    teraFocusFollowerId?: string;
+    battleWeatherOverride?: {
+      id: string;
+      kind: 'clear' | 'rain' | 'snow' | 'windy';
+      label: string;
+      shortLabel: string;
+      color: string;
+      hex: number;
+      tempC: number;
+      intensity: 'heavy';
+      timer: number;
+      casterName: string;
+      sandTickAcc?: number;
+    } | null;
     mercyMode: boolean;
     atkStage: number;
     defStage: number;
@@ -4469,10 +4487,14 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         } else if (sim.activeCaptures.length > 0 && !externalPausedRef.current && !endedRef.current) {
           stepArenaCaptureCinema3D({ addFollowerToRun, buildResultSummary, camera, captureFinishRef, damageEnemy3D, diffMeta, dt, endedRef, gameMode, horizonBackdrop, maxFollowersRef, now, onCaptureBoss, onShowCaptureInHandheld, pausedRef, pet, prefsRef, regionMeta, save, scene, setCaptureCutscene, setResultSummary, sim, spawnAuraColumn3D, spawnGlowFlash, spawnGroundDecalWave, spawnPixelParticles, spawnShockwaveTorus3D, spawnVfxLight3D, syncFloraBillboards, tickVfxLights3D, vfxAtlas, waterMat });
         }
+        const activeWeatherOverride =
+          sim.battleWeatherOverride && sim.battleWeatherOverride.timer > 0
+            ? sim.battleWeatherOverride
+            : null;
         weatherVisuals3D.update({
           dt,
-          kind: liveWeatherRef.current.kind,
-          intensity: liveWeatherRef.current.intensity,
+          kind: activeWeatherOverride ? activeWeatherOverride.kind : liveWeatherRef.current.kind,
+          intensity: activeWeatherOverride ? activeWeatherOverride.intensity : liveWeatherRef.current.intensity,
           centerX: sim.px,
           centerY: sim.py,
           centerZ: sim.pz,

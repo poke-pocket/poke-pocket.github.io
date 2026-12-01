@@ -29,13 +29,18 @@ import {
   initEnemyShield3D,
 } from '../../data/combatEnhancements3D';
 import {
+  BATTLE_WEATHER_SKILLS_3D,
   FOLLOWER_AILMENT_META,
   QUICK_BATTLE_ITEMS_3D,
   TRAVEL_MEAL_BUFFS,
   clampStatStage3D,
   getStatStageMultiplier3D,
   resolvePokemonAbility3D,
+  resolvePokemonDeathrattle3D,
+  resolveWeatherSkillForFollower3D,
+  resolveWeatherSkillForMove3D,
   rollEnemyInflictedAilment3D,
+  type BattleWeatherSkillId,
   type QuickBattleItemId,
   type TravelMealBuffId,
 } from '../../data/buffAndStatus3D';
@@ -2360,6 +2365,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const screenBonus = (sim.screenTimer ?? 0) > 0 ? 0.35 : 0;
       const calmBonus = (sim.calmMindTimer ?? 0) > 0 ? 0.18 : 0;
       const teraBurstBonus = (sim.teraBurstTimer ?? 0) > 0 ? 0.25 : 0;
+      const snowWeatherBonus =
+        sim.battleWeatherOverride?.id === 'snowscape' && (sim.battleWeatherOverride.timer ?? 0) > 0 ? 0.18 : 0;
       const defStageBonus = Math.max(0, (sim.defStage ?? 0) * 0.06);
       const mealDefBonus = sim.mealBuff ? TRAVEL_MEAL_BUFFS[sim.mealBuff.id as TravelMealBuffId]?.dmgReduction ?? 0 : 0;
       const followerAbility = resolvePokemonAbility3D(f.species);
@@ -2378,6 +2385,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           screenBonus +
           calmBonus +
           teraBurstBonus +
+          snowWeatherBonus +
           defStageBonus +
           mealDefBonus +
           thickFatBonus +
@@ -2486,7 +2494,96 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnSpriteBurst(f.x, f.y + 1.0, f.z, vfxAtlas.explosionBurst, 2.2, 0.3, 0.4);
         spawnPixelParticles(f.x, f.y + 0.4, f.z, vfxAtlas.koPuff, 8, 4.2, 0.8, 3.0, 7.5);
         sound.play('ko');
-        showBanner(`💫 ${f.name} 体力耗尽，返回精灵球休整（16秒后重返战场）！`, 2800);
+
+        // ==================== POKÉMON DEATHRATTLE / 亡语 TRIGGER ====================
+        const dr = resolvePokemonDeathrattle3D(f.species, f.role, f.skills);
+        const drPower = Math.max(36, Math.round(sim.baseAtk * sim.atkMult * 2.55));
+        spawnShockwaveTorus3D(f.x, f.y + 0.16, f.z, dr.hex, 7.6, 0.56);
+        spawnAuraColumn3D(f.x, f.y, f.z, dr.hex, 1.8, 5.6, 0.65);
+        spawnVfxLight3D(f.x, f.y, f.z, dr.hex, 3.8, 18, 0.5);
+        sim.dmgPops.push({
+          id: sim.nextId++,
+          wx: f.x,
+          wy: f.y + 2.4,
+          wz: f.z,
+          text: `${dr.icon} 亡语·${dr.name}!`,
+          color: dr.color,
+          life: 1.25,
+        });
+
+        let drNote = '';
+        if (dr.id === 'destiny_bond') {
+          const nearestThreat = sim.enemies
+            .filter((e) => isCombatTargetableEnemy3D(e) && Math.hypot(e.x - f.x, e.z - f.z) <= 16.5)
+            .sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z))[0];
+          if (nearestThreat) {
+            const curseDmg = Math.max(
+              drPower,
+              Math.round(nearestThreat.maxHp * (nearestThreat.isBoss ? 0.15 : 0.42)),
+            );
+            spawnLightningBolt3D(nearestThreat.x, nearestThreat.y, nearestThreat.z, dr.hex);
+            damageEnemy3D(nearestThreat, curseDmg, dr.color, f.id);
+            drNote = `触发亡语【${dr.icon}${dr.name}】反噬强敌 -${curseDmg}！`;
+          }
+        } else if (dr.id === 'aftermath') {
+          spawnSpriteBurst(f.x, f.y + 1.2, f.z, vfxAtlas.explosionBurst, 4.2, 0.44, 0.52);
+          spawnPixelParticles(f.x, f.y + 0.8, f.z, vfxAtlas.emberPuff, 16, 6.2, 0.9, 5.2, 5.4);
+          let hitCnt = 0;
+          for (const e of sim.enemies) {
+            if (!isCombatTargetableEnemy3D(e)) continue;
+            const d = Math.hypot(e.x - f.x, e.z - f.z);
+            if (d <= 8.5) {
+              damageEnemy3D(e, Math.round(drPower * 1.15), dr.color, f.id);
+              const nx = (e.x - f.x) / Math.max(0.2, d);
+              const nz = (e.z - f.z) / Math.max(0.2, d);
+              e.x += nx * 2.2;
+              e.z += nz * 2.2;
+              hitCnt++;
+            }
+          }
+          drNote = `触发亡语【${dr.icon}${dr.name}】爆破 ${hitCnt} 个敌人！`;
+        } else if (dr.id === 'healing_wish') {
+          sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.35));
+          for (const ally of sim.followers) {
+            if (ally.fainted) continue;
+            ally.hp = Math.min(ally.maxHp, ally.hp + Math.round(ally.maxHp * 0.35));
+            ally.burnTimer = 0;
+            ally.poisonTimer = 0;
+            ally.paralyzeTimer = 0;
+            ally.sleepTimer = 0;
+            spawnSupportLink3D(f.x, f.y, f.z, ally.x, ally.y, ally.z, dr.hex, 0.55);
+          }
+          drNote = `触发亡语【${dr.icon}${dr.name}】全队回复 35% 生命并净化异常！`;
+        } else if (dr.id === 'memento') {
+          sim.screenTimer = Math.max(sim.screenTimer ?? 0, 10.0);
+          sim.atkStage = clampStatStage3D((sim.atkStage ?? 0) + 2);
+          sim.stageDecayTimer = 20.0;
+          spawnShieldDome3D(sim.px, sim.py, sim.pz, dr.hex, 3.2, 0.85);
+          drNote = `触发亡语【${dr.icon}${dr.name}】留下 10 秒反射壁与攻击 +2 阶！`;
+        } else if (dr.id === 'frost_shatter') {
+          spawnPixelParticles(f.x, f.y + 0.9, f.z, vfxAtlas.iceShard, 14, 5.6, 0.9, 4.8, 5.2);
+          let hitCnt = 0;
+          for (const e of sim.enemies) {
+            if (!isCombatTargetableEnemy3D(e)) continue;
+            if (Math.hypot(e.x - f.x, e.z - f.z) <= 9.0) {
+              damageEnemy3D(e, Math.round(drPower * 0.9), dr.color, f.id);
+              e.slowTimer = Math.max(e.slowTimer ?? 0, 3.5);
+              spawnIceCage3D(e, 1.5);
+              hitCnt++;
+            }
+          }
+          drNote = `触发亡语【${dr.icon}${dr.name}】冻结 ${hitCnt} 个周围敌人！`;
+        } else {
+          sim.tailwindTimer = Math.max(sim.tailwindTimer ?? 0, 10.0);
+          sim.spdStage = clampStatStage3D((sim.spdStage ?? 0) + 2);
+          sim.stageDecayTimer = 20.0;
+          for (const ally of sim.followers) {
+            if (ally.fainted) continue;
+            ally.cds = ally.cds.map(() => 0);
+          }
+          drNote = `触发亡语【${dr.icon}${dr.name}】10 秒顺风并刷新存活队友冷却！`;
+        }
+        showBanner(`💫 ${f.name} 倒下休整（16s）！${drNote}`, 3200);
       }
     };
 
@@ -2583,6 +2680,60 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
     const rawDamageEnemy3D = damageEnemy3D;
     const rawApplyEnemyKnockback = applyEnemyKnockback;
 
+    const activateBattleWeather3D = (
+      weatherSkillId: BattleWeatherSkillId,
+      casterName: string,
+      cx: number,
+      cy: number,
+      cz: number,
+    ) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      const wDef = BATTLE_WEATHER_SKILLS_3D[weatherSkillId];
+      sim.battleWeatherOverride = {
+        id: wDef.id,
+        kind: wDef.weatherKind,
+        label: wDef.name,
+        shortLabel: wDef.shortLabel,
+        color: wDef.color,
+        hex: wDef.hex,
+        tempC: wDef.tempC,
+        intensity: wDef.intensity,
+        timer: wDef.durationSec,
+        casterName,
+        sandTickAcc: 0,
+      };
+      sound.play('levelup');
+      spawnAuraColumn3D(cx, cy, cz, wDef.hex, 2.2, 7.6, 0.85);
+      spawnShockwaveTorus3D(cx, cy + 0.16, cz, wDef.hex, 9.2, 0.65);
+      spawnVfxLight3D(cx, cy, cz, wDef.hex, 4.0, 24, 0.68);
+      spawnPixelParticles(
+        cx,
+        cy + 1.2,
+        cz,
+        weatherSkillId === 'snowscape'
+          ? vfxAtlas.iceShard
+          : weatherSkillId === 'sunny_day'
+            ? vfxAtlas.emberPuff
+            : vfxAtlas.starGlint,
+        14,
+        5.8,
+        0.92,
+        5.0,
+        4.6,
+      );
+      sim.dmgPops.push({
+        id: sim.nextId++,
+        wx: cx,
+        wy: cy + 2.55,
+        wz: cz,
+        text: `${wDef.icon} ${wDef.name}!`,
+        color: wDef.color,
+        life: 1.15,
+      });
+      showBanner(`${wDef.icon} ${casterName} 发动天气招式【${wDef.name}】！${wDef.desc}`, 3000);
+    };
+
     const fireSkill = (f: ActiveFollower, skillId: SurvivorSkillId, salvoBonus: boolean) => {
       const sim = simRef.current;
       if (!sim) return;
@@ -2652,12 +2803,18 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         ((sim.calmMindTimer ?? 0) > 0 ? 1.24 : 1.0) *
         ((sim.helpingHandTimer ?? 0) > 0 ? 1.28 : 1.0);
       const syn = getElementalSynergyBonus(SPECIES_CATALOG[f.species].element, metaRef.current);
+      const effWeather =
+        sim.battleWeatherOverride && sim.battleWeatherOverride.timer > 0
+          ? sim.battleWeatherOverride
+          : liveWeatherRef.current;
       const wMod = getWeatherCombatBonus(
-        liveWeatherRef.current.kind,
+        effWeather.kind,
         SPECIES_CATALOG[f.species].element,
-        liveWeatherRef.current.intensity,
-        liveWeatherRef.current.tempC,
+        effWeather.intensity,
+        effWeather.tempC,
       );
+      const teraFocusBonus =
+        (sim.teraBurstTimer ?? 0) > 0 && sim.teraFocusFollowerId === f.id ? 1.16 : 1.0;
       const fAbility = resolvePokemonAbility3D(f.species);
       const lowHpPinch = f.hp / Math.max(1, f.maxHp) <= 0.45;
       const abilityPinchMult =
@@ -2689,6 +2846,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           atkStageMult *
           (mealDef?.atkMult ?? 1.0) *
           followerBurnMult *
+          teraFocusBonus *
           meta.powerMult *
           (0.94 + Math.max(0, f.level - 1) * 0.04) *
           (1 + skUp.dmgBonus) *
@@ -3582,6 +3740,11 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       };
 
       if (!HANDCRAFTED_SKILL_IDS.has(skillId) && meta.category === 'support') {
+        const wMove = resolveWeatherSkillForMove3D(meta.id);
+        if (wMove) {
+          activateBattleWeather3D(wMove, f.name, f.x, f.y, f.z);
+          return;
+        }
         executeNationalSupportSkill3D(meta);
         return;
       }
@@ -5104,8 +5267,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       captureFinishRef.current = finishCaptureModal;
     };
 
-    // Wire Active Combat Commands (Throw Ball / Heal Potion / Boost Candy / Team Salvo / Proximity Capture!)
-    triggerBattleActionRef.current = (kind, enemyId) => {
+    // Wire Active Combat Commands (Throw Ball / Heal Potion / Boost Candy / Team Salvo / Per-Pokémon Commands!)
+    triggerBattleActionRef.current = (kind, enemyId, followerId) => {
       const sim = simRef.current;
       if (!sim || pausedRef.current || endedRef.current) return;
 
@@ -5425,12 +5588,11 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         for (let fi = 0; fi < sim.followers.length; fi++) {
           const fl = sim.followers[fi];
           if (fl.fainted) continue;
-          fl.evadeTimer = 1.15;
-          fl.invuln = Math.max(fl.invuln, 1.2);
           const ang = (fi * Math.PI * 2) / Math.max(1, sim.followers.length);
-          fl.x = sim.px + Math.cos(ang) * 1.9;
-          fl.z = sim.pz + Math.sin(ang) * 1.9;
-          fl.y = getTerrainHeight3D(fl.x, fl.z);
+          fl.evadeTimer = 1.25;
+          fl.evadeSlotAng = ang;
+          fl.dashTimer = 0;
+          fl.invuln = Math.max(fl.invuln, 1.25);
           if (hasActiveDanger) {
             fl.cds = fl.cds.map((c) => Math.max(0, c - 2.5));
           }
@@ -5522,21 +5684,93 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           showBanner(`💎 羁绊能量尚需蓄满（当前 ${Math.floor(sim.bondEnergy ?? 0)}%）！`, 1800);
           return;
         }
+        const focusFollower =
+          (followerId ? sim.followers.find((fl) => fl.id === followerId && !fl.fainted) : null) ??
+          sim.followers.find((fl) => !fl.fainted) ??
+          null;
         sim.bondEnergy = 0;
         sim.teraBurstTimer = 18.0;
+        sim.teraFocusFollowerId = focusFollower?.id ?? '';
         sound.play('levelup');
         triggerFovPunch(-3.8);
-        spawnAuraColumn3D(sim.px, sim.py, sim.pz, 0x66d9e8, 2.4, 7.2, 0.85);
-        spawnShockwaveTorus3D(sim.px, sim.py + 0.16, sim.pz, 0x9775fa, 8.2, 0.62);
-        spawnVfxLight3D(sim.px, sim.py, sim.pz, 0x66d9e8, 4.4, 24, 0.72);
-        spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.iceShard, 14, 5.8, 0.92, 5.4, 4.6);
-        spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.starGlint, 14, 6.2, 0.96, 5.8, 4.2);
+        const bx = focusFollower?.x ?? sim.px;
+        const by = focusFollower?.y ?? sim.py;
+        const bz = focusFollower?.z ?? sim.pz;
+        spawnAuraColumn3D(bx, by, bz, 0x66d9e8, 2.6, 8.2, 0.92);
+        spawnShockwaveTorus3D(bx, by + 0.16, bz, 0x9775fa, 8.6, 0.65);
+        spawnVfxLight3D(bx, by, bz, 0x66d9e8, 4.6, 26, 0.78);
+        spawnPixelParticles(bx, by + 1.0, bz, vfxAtlas.iceShard, 14, 5.8, 0.92, 5.4, 4.6);
+        spawnPixelParticles(bx, by + 1.0, bz, vfxAtlas.starGlint, 14, 6.2, 0.96, 5.8, 4.2);
         for (const fl of sim.followers) {
           if (fl.fainted) continue;
           fl.cds = fl.cds.map(() => 0);
-          spawnAuraColumn3D(fl.x, fl.y, fl.z, 0x9775fa, 1.35, 4.8, 0.68);
+          spawnAuraColumn3D(
+            fl.x,
+            fl.y,
+            fl.z,
+            fl.id === focusFollower?.id ? 0xffe066 : 0x9775fa,
+            fl.id === focusFollower?.id ? 1.9 : 1.25,
+            fl.id === focusFollower?.id ? 6.2 : 4.4,
+            0.72,
+          );
         }
-        showBanner('💎 太晶结晶爆气发动（18秒）！全队招式威力 +55%、冷却 -30%、减伤 25%！', 3400);
+        showBanner(
+          focusFollower
+            ? `💎 【${focusFollower.name}】太晶结晶化发动（18秒）！本体威力额外强化 + 全队招式 +55%、冷却 -30%！`
+            : '💎 太晶结晶爆气发动（18秒）！全队招式威力 +55%、冷却 -30%、减伤 25%！',
+          3400,
+        );
+        return;
+      }
+
+      if (kind === 'follower_cmd' && followerId) {
+        const fl = sim.followers.find((x) => x.id === followerId);
+        if (!fl || fl.fainted) {
+          sound.play('error');
+          showBanner('💫 该宝可梦正在精灵球内休整，暂时无法响应指令！', 1600);
+          return;
+        }
+        const zeroCd = isDevCheatActive('zeroCooldown');
+        if (!zeroCd && (fl.manualCmdCd ?? 0) > 0.1) {
+          sound.play('error');
+          showBanner(`⏱ ${fl.name} 专属号令冷却中（剩余 ${Math.ceil(fl.manualCmdCd ?? 0)}s）`, 1400);
+          return;
+        }
+        fl.manualCmdCd = zeroCd ? 0 : 7.0;
+        fl.cds = fl.cds.map(() => 0);
+        const weatherDef = resolveWeatherSkillForFollower3D(fl.species, fl.skills);
+        const needWeatherChange =
+          weatherDef &&
+          (!sim.battleWeatherOverride ||
+            sim.battleWeatherOverride.timer <= 4.0 ||
+            sim.battleWeatherOverride.id !== weatherDef.id);
+        if (weatherDef && needWeatherChange) {
+          activateBattleWeather3D(weatherDef.id, fl.name, fl.x, fl.y, fl.z);
+          if (fl.skills[0]) {
+            fireSkill(fl, fl.skills[0], true);
+          }
+          return;
+        }
+        // Otherwise unleash an empowered signature burst from THIS Pokémon immediately!
+        sound.play('confirm');
+        spawnAuraColumn3D(fl.x, fl.y, fl.z, 0xffd43b, 1.35, 4.4, 0.55);
+        spawnPixelParticles(fl.x, fl.y + 0.8, fl.z, vfxAtlas.starGlint, 8, 4.4, 0.72, 3.8, 5.0);
+        if (fl.skills[0]) {
+          fireSkill(fl, fl.skills[0], true);
+        }
+        if (fl.skills[1]) {
+          fireSkill(fl, fl.skills[1], false);
+        }
+        sim.dmgPops.push({
+          id: sim.nextId++,
+          wx: fl.x,
+          wy: fl.y + 2.35,
+          wz: fl.z,
+          text: `⚡ ${fl.name} 立即出招!`,
+          color: '#ffd43b',
+          life: 0.9,
+        });
+        showBanner(`⚡ 号令【${fl.name}】立刻发动强力连招！`, 1800);
       }
     };
 

@@ -150,6 +150,7 @@ export interface ActiveFollower {
   dashHitIds?: Set<number>;
   /** Brief invulnerable tactical-whistle sprint back to trainer */
   evadeTimer?: number;
+  evadeSlotAng?: number;
   /** Follower status ailments (cured by Heal Bell, Lum Berry cure, Nurse Joy, or Healer ability!) */
   burnTimer?: number;
   burnTick?: number;
@@ -159,6 +160,8 @@ export interface ActiveFollower {
   sleepTimer?: number;
   /** Cooldown for periodic signature ability auras (Healer / Intimidate) */
   abilityCd?: number;
+  /** Individual cooldown for per-Pokémon dock quick-command / weather icon button */
+  manualCmdCd?: number;
   flyAlt?: number;
   sprite?: THREE.Mesh;
   shadow?: THREE.Mesh;
@@ -311,6 +314,10 @@ export interface Enemy3D {
   fleeTimer?: number;
   fleeFromX?: number;
   fleeFromZ?: number;
+  /** Species-authentic combat movement state machine (prevents mindless circling!) */
+  movePhase?: import('../../data/enemyMovementAI3D').EnemyMovePhase3D;
+  movePhaseTimer?: number;
+  blinkCd?: number;
   /** Elemental reaction priming aura & Boss/Epic/Ace weakness-shield break gauge */
   elementalPrime?: ElementalPrimeState;
   /** Classic Pokémon attack stat stage (-4..+6, e.g. lowered by Intimidate!) */
@@ -821,8 +828,10 @@ export interface ArenaSharedCtx {
             | 'mercy_toggle'
             | 'bond_burst'
             | 'rescue_capture'
-            | 'use_quick_item',
+            | 'use_quick_item'
+            | 'follower_cmd',
           enemyId?: number,
+          followerId?: string,
         ) => void)
       | null;
   };
