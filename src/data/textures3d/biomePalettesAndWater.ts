@@ -211,20 +211,22 @@ export function createPixelWaterMaterial(biome: BiomeId): THREE.ShaderMaterial {
       varying float vFogDepth;
 
       float wHash(vec2 p) {
-        p = fract(p * vec2(127.1, 311.7));
-        p += dot(p, p + 34.53);
-        return fract(p.x * p.y);
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
       }
 
       vec2 wHash2(vec2 p) {
-        p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
-        return fract(sin(p) * 43758.5453);
+        vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.xx + p3.yz) * p3.zy);
       }
 
+      // Smooth gradient-like value noise (eliminates grid-aligned round blobs)
       float wNoise(vec2 p) {
         vec2 i = floor(p);
         vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
+        vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
         return mix(
           mix(wHash(i), wHash(i + vec2(1.0, 0.0)), u.x),
           mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), u.x),
@@ -232,49 +234,88 @@ export function createPixelWaterMaterial(biome: BiomeId): THREE.ShaderMaterial {
         );
       }
 
-      // Smooth 4-octave directional cross-wave heightfield for analytical 3D water normals
+      // Non-repeating rotated anisotropic wave ridge FBM (elongated wind-carved ridges, ZERO round floating balls!)
       float waveField(vec2 p, float t, float detail) {
+        const mat2 R1 = mat2( 0.80, -0.60,  0.60,  0.80);
+        const mat2 R2 = mat2(-0.54, -0.84,  0.84, -0.54);
+        const mat2 R3 = mat2( 0.36,  0.93, -0.93,  0.36);
+
+        // Domain warp prevents any visible periodic tiling or drifting spheres
+        vec2 warp = vec2(
+          wNoise(p * 0.23 + vec2(t * 0.14, -t * 0.09)),
+          wNoise(p * 0.27 + vec2(-t * 0.11, t * 0.16) + 19.4)
+        ) - 0.5;
+        vec2 q = p + warp * 2.1;
+
         float h = 0.0;
-        // Primary broad swell
-        h += sin(p.x * 0.52 + p.y * 0.28 + t * 1.45) * 0.34;
-        h += cos(p.y * 0.64 - p.x * 0.36 + t * 1.18) * 0.28;
-        // Mid-scale wind ripples (two crossed directions)
-        h += (wNoise(p * 0.62 + vec2(t * 0.42, -t * 0.24)) - 0.5) * 0.52;
-        h += (wNoise(p * 1.18 + vec2(-t * 0.36, t * 0.48) + 4.7) - 0.5) * 0.30 * detail;
-        // Crisp high-frequency capillary shimmer
-        h += (wNoise(p * 2.45 + vec2(t * 0.72, t * 0.38) - 2.3) - 0.5) * 0.16 * detail;
+        // Octave 1: long wind-driven swells (stretched 2.4:1 along ridge axis)
+        vec2 p1 = (R1 * q) * vec2(0.26, 0.62) + vec2(t * 0.34, t * 0.12);
+        h += (1.0 - abs(wNoise(p1) * 2.0 - 1.0)) * 0.44;
+
+        // Octave 2: crossed secondary wave trains (irrational scale & rotation)
+        vec2 p2 = (R2 * q) * vec2(0.41, 0.98) + vec2(-t * 0.29, t * 0.42) + 7.3;
+        h += (1.0 - abs(wNoise(p2) * 2.0 - 1.0)) * 0.29;
+
+        // Octave 3: irregular mid chop ridges
+        vec2 p3 = (R3 * q) * vec2(0.86, 1.85) + vec2(t * 0.52, -t * 0.37) - 11.8;
+        h += (wNoise(p3) - 0.5) * 0.26 * (0.45 + 0.55 * detail);
+
+        // Octave 4 & 5: fine crisp wind capillary ripples (creates realistic shimmering sunlit micro-facets!)
+        if (detail > 0.04) {
+          vec2 p4 = (R1 * q) * vec2(1.95, 3.80) + vec2(-t * 0.78, t * 0.61) + 23.1;
+          vec2 p5 = (R2 * q) * vec2(3.60, 6.40) + vec2(t * 1.05, t * 0.82) - 5.9;
+          h += (wNoise(p4) - 0.5) * 0.14 * detail;
+          h += (wNoise(p5) - 0.5) * 0.075 * detail;
+        }
         return h;
       }
 
-      // Dual-layer Voronoi/sine underwater caustics shimmer
+      // True irregular Voronoi cellular edge filaments (F2 - F1): thin natural refracted light web, NEVER circular blobs!
       float waterCaustics(vec2 p, float t) {
-        vec2 uv1 = p * 0.72 + vec2(t * 0.18, -t * 0.14);
-        vec2 uv2 = p * 0.96 + vec2(-t * 0.15, t * 0.21) + vec2(3.1, 1.7);
-        float c1 = abs(sin(uv1.x * 3.1 + sin(uv1.y * 2.7 + t * 0.8)) * cos(uv1.y * 3.3 - cos(uv1.x * 2.4)));
-        float c2 = abs(sin(uv2.x * 2.9 - cos(uv2.y * 3.1 - t * 0.7)) * cos(uv2.y * 2.8 + sin(uv2.x * 2.6)));
-        float web = pow(1.0 - min(c1, c2), 3.4);
-        return clamp(web, 0.0, 1.0);
+        vec2 uv = p * 0.58;
+        vec2 n = floor(uv);
+        vec2 f = fract(uv);
+        float d1 = 8.0;
+        float d2 = 8.0;
+        for (int j = -1; j <= 1; j++) {
+          for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = wHash2(n + g);
+            o = 0.5 + 0.42 * sin(t * 0.95 + 6.2831 * o);
+            vec2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < d1) {
+              d2 = d1;
+              d1 = d;
+            } else if (d < d2) {
+              d2 = d;
+            }
+          }
+        }
+        float edge = sqrt(d2) - sqrt(d1);
+        return smoothstep(0.14, 0.015, edge);
       }
 
-      // Animated raindrop ripple rings across lake/ocean surface when raining
+      // Irregular raindrop ripple rings (randomized spawn timing & jittered world positions)
       float rainRippleField(vec2 p, float t) {
-        vec2 cell = floor(p * 0.55);
-        vec2 local = fract(p * 0.55);
+        vec2 cell = floor(p * 0.62);
+        vec2 local = fract(p * 0.62);
         vec2 rnd = wHash2(cell);
-        vec2 center = 0.2 + rnd * 0.6;
-        float phase = fract(t * 1.15 + rnd.x * 6.28);
+        vec2 center = 0.18 + rnd * 0.64;
+        float speed = 0.85 + rnd.y * 0.65;
+        float phase = fract(t * speed + rnd.x * 11.7);
         float dist = length(local - center);
-        float ring = smoothstep(0.055, 0.0, abs(dist - phase * 0.42)) * (1.0 - phase);
+        float ring = smoothstep(0.038, 0.0, abs(dist - phase * 0.40)) * (1.0 - phase) * (1.0 - phase);
         return ring;
       }
 
       void main() {
-        float detailKeep = 1.0 - smoothstep(42.0, 175.0, vFogDepth);
-        float chopScale = 0.24 + uWindChop * 0.22;
+        float detailKeep = 1.0 - smoothstep(38.0, 170.0, vFogDepth);
+        float chopScale = 0.28 + uWindChop * 0.24;
         vec2 p = vWorldPos.xz;
 
-        // Analytical 3D wave normal via finite differences
-        float eps = mix(0.45, 0.18, detailKeep);
+        // Sharp analytical 3D wave normal from fine finite differences
+        float eps = mix(0.42, 0.11, detailKeep);
         float hC = waveField(p, uTime, detailKeep);
         float hX = waveField(p + vec2(eps, 0.0), uTime, detailKeep);
         float hZ = waveField(p + vec2(0.0, eps), uTime, detailKeep);
@@ -282,52 +323,53 @@ export function createPixelWaterMaterial(biome: BiomeId): THREE.ShaderMaterial {
 
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 L = normalize(uSunDir);
+        vec3 H = normalize(L + V);
         vec3 R = reflect(-V, N);
 
         float ndv = max(dot(N, V), 0.0);
-        float ndl = max(dot(N, L), 0.0);
-        // Physical Schlick Fresnel: transparent deep water straight down -> bright sky reflection at grazing angles!
-        float fresnel = clamp(0.05 + 0.92 * pow(1.0 - ndv, 3.2), 0.0, 0.92);
+        // Physical Schlick Fresnel: deep translucent body straight down -> vivid sky/horizon reflection at grazing angles
+        float fresnel = clamp(0.04 + 0.94 * pow(1.0 - ndv, 3.6), 0.0, 0.94);
 
-        // Rich body color gradient from deep marine troughs to luminous turquoise crests
-        float crest = smoothstep(-0.35, 0.55, hC + vWaveH * 2.2);
-        vec3 bodyCol = mix(uDeep, uMid, smoothstep(0.0, 0.65, crest));
-        bodyCol = mix(bodyCol, uShallow, smoothstep(0.55, 1.0, crest) * 0.55);
-        // Modulate water luminosity naturally with day/night cycle
-        float dayLum = mix(0.28, 1.0, clamp(uDaylight, 0.0, 1.0));
+        // Subtle organic body depth variation (smooth, NO patchy spots or round blobs!)
+        float macroDepth = wNoise(p * 0.065 + vec2(3.2, -4.1));
+        float ridgeLift = clamp((hC - 0.28) * 1.15 + vWaveH * 1.8, 0.0, 1.0);
+        vec3 bodyCol = mix(uDeep, uMid, 0.32 + macroDepth * 0.32 + ridgeLift * 0.28);
+        float dayLum = mix(0.24, 1.0, clamp(uDaylight, 0.0, 1.0));
         bodyCol *= dayLum;
 
-        // Underwater refracted caustics visible primarily when looking steeper down into the water
-        float caust = waterCaustics(p + N.xz * 1.4, uTime) * detailKeep * (1.0 - fresnel) * dayLum;
-        bodyCol += uShallow * caust * 0.34;
+        // Delicate underwater Voronoi light-web caustics (only visible looking steeply down, subtly refracted by wave normal)
+        if (detailKeep > 0.05 && fresnel < 0.72) {
+          float caust = waterCaustics(p + N.xz * 2.2, uTime) * detailKeep * (1.0 - fresnel) * dayLum;
+          bodyCol += mix(uMid, uShallow, 0.7) * caust * 0.19;
+        }
 
-        // Sunlit emerald-aqua subsurface scattering through thin wave crests
-        float sss = pow(clamp(dot(V, -L + N * 0.55), 0.0, 1.0), 3.0) * crest * dayLum;
-        bodyCol += vec3(0.08, 0.42, 0.40) * sss * 0.65;
+        // Subtle sunlit turquoise subsurface glow strictly on backlit wave ridges
+        float sss = pow(clamp(dot(V, -L + N * 0.45), 0.0, 1.0), 4.0) * ridgeLift * dayLum;
+        bodyCol += vec3(0.05, 0.34, 0.36) * sss * 0.55;
 
-        // Sky & horizon reflection modulated by wave normal perturbation
-        float skyGrad = clamp(R.y * 1.4 + 0.12, 0.0, 1.0);
-        vec3 envRefl = mix(uFogColor, uSkyColor, smoothstep(0.05, 0.72, skyGrad));
-        vec3 col = mix(bodyCol, envRefl, fresnel * 0.76);
+        // Realistic sky & horizon reflection broken organically by wave normals
+        float skyGrad = clamp(R.y * 1.55 + 0.08, 0.0, 1.0);
+        vec3 envRefl = mix(uFogColor, uSkyColor, smoothstep(0.04, 0.68, skyGrad));
+        vec3 col = mix(bodyCol, envRefl, fresnel * 0.80);
 
-        // Dual-lobe sun/moon specular glitter path (broad solar sheen + sparkling diamond glints!)
-        float specTight = pow(max(dot(R, L), 0.0), 110.0) * (0.75 + detailKeep * 0.85);
-        float specBroad = pow(max(dot(R, L), 0.0), 18.0) * 0.24;
-        // Subtle crisp micro-sparkle on sunlit crests
-        float glintNoise = wNoise(p * 3.8 + N.xz * 6.0 + vec2(uTime * 0.9, -uTime * 0.55));
-        float sparkle = smoothstep(0.76, 0.94, glintNoise) * pow(max(dot(R, L), 0.0), 22.0) * detailKeep;
-        float specStrength = mix(0.32, 1.0, clamp(uDaylight, 0.0, 1.0));
-        col += uSunColor * (specTight * 1.15 + specBroad + sparkle * 1.35) * specStrength;
+        // Crisp micro-faceted GGX-like sun/moon glitter (fine shimmering streaks, ZERO big glowing balls!)
+        float ndh = max(dot(N, H), 0.0);
+        float specPin = pow(ndh, 360.0) * 1.85;
+        float specMid = pow(ndh, 64.0) * 0.32;
+        float specSheen = pow(ndh, 14.0) * 0.07;
+        float specStrength = mix(0.28, 1.0, clamp(uDaylight, 0.0, 1.0));
+        col += uSunColor * (specPin + specMid + specSheen) * specStrength;
 
-        // Soft organic wind whitecaps only on choppy high crests
-        float foamNoise = wNoise(p * 1.85 + vec2(uTime * 0.35, -uTime * 0.25));
-        float foamMask = smoothstep(0.66 - uWindChop * 0.16, 0.88 - uWindChop * 0.10, crest * 0.65 + foamNoise * 0.48) * detailKeep;
-        col = mix(col, uFoam * mix(0.45, 1.0, dayLum), foamMask * (0.28 + uWindChop * 0.32));
+        // Slope-driven wind-streak foam strictly along sharp curled wave crests (no circular spots!)
+        float waveSlope = length(N.xz);
+        float streakNoise = wNoise(vec2(p.x * 0.9 + p.y * 0.4, p.y * 2.8 - p.x * 1.2) + vec2(uTime * 0.32, -uTime * 0.21));
+        float crestFoam = smoothstep(0.30 - uWindChop * 0.09, 0.52 - uWindChop * 0.08, waveSlope * 0.9 + streakNoise * 0.26) * ridgeLift * detailKeep;
+        col = mix(col, uFoam * mix(0.42, 1.0, dayLum), crestFoam * (0.26 + uWindChop * 0.34));
 
         // Live raindrop ripples dancing across water when raining / storming!
         if (uRainRipples > 0.02 && detailKeep > 0.08) {
-          float rr = rainRippleField(p, uTime) + rainRippleField(p + vec2(11.3, 5.7), uTime + 0.47) * 0.7;
-          col += uFoam * clamp(rr, 0.0, 1.0) * uRainRipples * detailKeep * 0.42;
+          float rr = rainRippleField(p, uTime) + rainRippleField(p * 1.23 + vec2(11.3, 5.7), uTime + 0.47) * 0.65;
+          col += uFoam * clamp(rr, 0.0, 1.0) * uRainRipples * detailKeep * 0.36;
         }
 
         // Seamless horizon mist dissolve (zero seam with sky & terrain)
@@ -338,8 +380,8 @@ export function createPixelWaterMaterial(biome: BiomeId): THREE.ShaderMaterial {
           1.0
         );
         col = mix(col, uFogColor, waterMist);
-        // Translucency: clearer when looking straight down so submerged riverbeds/beaches show natural depth gradient!
-        float baseAlpha = mix(uOpacity * 0.86, 0.97, fresnel);
+        // Natural viewing-angle translucency: looking down reveals riverbed/shallow sand, grazing reflects sky
+        float baseAlpha = mix(uOpacity * 0.84, 0.97, fresnel);
         float outAlpha = mix(baseAlpha, 1.0, waterMist);
         gl_FragColor = vec4(col, outAlpha);
       }
