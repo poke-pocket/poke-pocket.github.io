@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLOBAL_FLORA_WEATHER_UNIFORMS } from './weatherFloraMaterial3D';
 
 export interface ActiveShadowLamp3D {
   x: number;
@@ -36,6 +37,15 @@ export const GLOBAL_SHADOW_LIGHT_STATE: GlobalShadowLightState3D = {
 };
 
 const SHARED_SHADOW_COLOR_UNIFORM = { value: new THREE.Color(0x0c1424) };
+
+/** Shared per-frame sky shadow uniforms driving ALL GPU-projected tree, bush & park greenery silhouette shadows */
+export const GLOBAL_FLORA_SHADOW_UNIFORMS = {
+  uShadowDirXZ: { value: new THREE.Vector2(-0.62, -0.78) },
+  uShadowLenMult: { value: 0.92 },
+  uShadowOpacity: { value: 0.36 },
+  uContactStrength: { value: 0.2 },
+  uShadowColor: SHARED_SHADOW_COLOR_UNIFORM,
+};
 
 /**
  * Shared 2-triangle centered ground quad ([-1, +1] in XZ) supporting SINGLE-DRAW-CALL DUAL SILHOUETTE SHADOWS!
@@ -183,6 +193,26 @@ export function syncGlobalSpriteShadowEnvironment3D(opts: {
     0.04 + df * 0.06,
     0.08 + df * 0.09,
   );
+
+  // Sync unified sun/moon direction, length & weather softness for ALL tree & plant silhouette shadows!
+  const skyClear = 1.0 - GLOBAL_SHADOW_LIGHT_STATE.overcastSoftness * 0.68;
+  const wSky = (0.38 + df * 2.05) * skyClear;
+  const totalIllum = 0.34 + GLOBAL_SHADOW_LIGHT_STATE.overcastSoftness * 1.15 + wSky;
+  const hLen = Math.hypot(GLOBAL_SHADOW_LIGHT_STATE.sunDirX, GLOBAL_SHADOW_LIGHT_STATE.sunDirZ);
+  if (hLen > 0.001) {
+    GLOBAL_FLORA_SHADOW_UNIFORMS.uShadowDirXZ.value.set(
+      -GLOBAL_SHADOW_LIGHT_STATE.sunDirX / hLen,
+      -GLOBAL_SHADOW_LIGHT_STATE.sunDirZ / hLen,
+    );
+  } else {
+    GLOBAL_FLORA_SHADOW_UNIFORMS.uShadowDirXZ.value.set(0.28, 0.96);
+  }
+  const rawLen = Math.min(2.35, Math.max(0.32, hLen / Math.max(0.24, GLOBAL_SHADOW_LIGHT_STATE.sunDirY)));
+  GLOBAL_FLORA_SHADOW_UNIFORMS.uShadowLenMult.value = Math.min(1.65, rawLen * 0.88);
+  const share = wSky / Math.max(0.12, totalIllum);
+  const rawOp = Math.min(0.56, Math.pow(Math.max(0, share), 0.72) * 0.56);
+  GLOBAL_FLORA_SHADOW_UNIFORMS.uShadowOpacity.value = rawOp * 0.92;
+  GLOBAL_FLORA_SHADOW_UNIFORMS.uContactStrength.value = 0.14 + (1 - Math.min(1, share)) * 0.14;
 }
 
 /**
@@ -519,4 +549,164 @@ export function disposeDynamicSpriteShadowMesh(shadow: THREE.Mesh | null | undef
   if (shadow.userData?.isDynamicSpriteShadow && shadow.material instanceof THREE.Material) {
     shadow.material.dispose();
   }
+}
+
+// ==================== GPU SUN-PROJECTED FLORA SILHOUETTE SHADOWS (TREES, BUSHES, PARK GREENERY) ====================
+
+function makeFloraShadowQuadGeo(flipU: boolean): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(1, 1);
+  geo.translate(0, 0.5, 0);
+  if (flipU) {
+    const uvAttr = geo.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < uvAttr.count; i++) {
+      uvAttr.setX(i, 1 - uvAttr.getX(i));
+    }
+    uvAttr.needsUpdate = true;
+  }
+  // Generous bounding sphere so frustum culling stays active without ever clipping long dawn/dusk shadows!
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.5, 0), 3.4);
+  return geo;
+}
+
+export const FLORA_SHADOW_QUAD_GEO = makeFloraShadowQuadGeo(false);
+export const FLORA_SHADOW_QUAD_FLIPPED_GEO = makeFloraShadowQuadGeo(true);
+
+const FLORA_SHADOW_VERT = /* glsl */ `
+  uniform vec2 uShadowDirXZ;
+  uniform float uShadowLenMult;
+  uniform float uTime;
+  uniform float uWindSway;
+  varying vec2 vUv;
+  varying float vFogDepth;
+  varying vec2 vLocalUnit;
+  void main() {
+    vUv = uv;
+    vLocalUnit = vec2(position.x, position.y);
+    #ifdef USE_INSTANCING
+      mat4 M = modelMatrix * instanceMatrix;
+    #else
+      mat4 M = modelMatrix;
+    #endif
+    vec3 originW = (M * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    float worldW = length(vec3(M[0][0], M[0][1], M[0][2]));
+    float worldH = length(vec3(M[1][0], M[1][1], M[1][2]));
+    vec3 groundN = normalize(vec3(M[1][0], M[1][1], M[1][2]));
+
+    // Gentle per-plant canopy sway synced with wind
+    float seed = fract(sin(dot(originW.xz, vec2(12.9898, 78.233))) * 43758.5453);
+    float sway = sin(uTime * 2.0 + seed * 6.2831) * 0.038 * min(3.0, uWindSway) * position.y;
+
+    float dLen = length(uShadowDirXZ);
+    vec2 dir = dLen > 0.001 ? (uShadowDirXZ / dLen) : vec2(-0.62, -0.78);
+    vec2 right = vec2(dir.y, -dir.x);
+
+    float along = (position.y - 0.05) * worldH * uShadowLenMult;
+    float across = (position.x + sway) * worldW * 0.88;
+    vec2 groundOff = right * across + dir * along;
+
+    // Hug local terrain hillside slope flush to the ground (no floating half-discs on hills!)
+    float slopeDy = -(groundN.x * groundOff.x + groundN.z * groundOff.y) / max(0.38, groundN.y);
+    vec4 wp = vec4(originW.x + groundOff.x, originW.y + 0.055 + slopeDy, originW.z + groundOff.y, 1.0);
+    vec4 mv = viewMatrix * wp;
+    vFogDepth = -mv.z;
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const FLORA_SHADOW_FRAG = /* glsl */ `
+  uniform sampler2D uMap;
+  uniform vec3 uShadowColor;
+  uniform float uShadowOpacity;
+  uniform float uContactStrength;
+  varying vec2 vUv;
+  varying float vFogDepth;
+  varying vec2 vLocalUnit;
+  void main() {
+    float spriteA = texture2D(uMap, clamp(vUv, 0.001, 0.999)).a;
+    float silMask = smoothstep(0.18, 0.42, spriteA);
+    // Crisp trunk base -> softer dappled penumbra at outer canopy edge
+    float penumbra = mix(1.0, 0.50, pow(clamp(vUv.y, 0.0, 1.0), 1.1));
+    float castAlpha = silMask * uShadowOpacity * penumbra;
+
+    // Soft ambient contact AO right at trunk/bush root (replaces hard circular disc!)
+    vec2 baseD = vec2(vLocalUnit.x / 0.23, (vLocalUnit.y - 0.06) / 0.14);
+    float contactAlpha = exp(-dot(baseD, baseD) * 2.3) * uContactStrength;
+
+    // Dissolve smoothly before horizon fog
+    float distFade = 1.0 - smoothstep(62.0, 145.0, vFogDepth);
+    float finalAlpha = max(castAlpha, contactAlpha) * distFade;
+    if (finalAlpha < 0.015) discard;
+    gl_FragColor = vec4(uShadowColor, min(0.56, finalAlpha));
+  }
+`;
+
+const floraShadowMatCache = new WeakMap<THREE.Texture, THREE.ShaderMaterial>();
+
+/**
+ * Shared cached GPU ShaderMaterial projecting any pixel-art tree/bush sprite's EXACT silhouette
+ * along the live sun/moon vector with weather softness, wind sway, and zero per-frame CPU work!
+ */
+export function createFloraSilhouetteShadowMaterial3D(tex: THREE.Texture): THREE.ShaderMaterial {
+  const existing = floraShadowMatCache.get(tex);
+  if (existing) return existing;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: tex },
+      uShadowColor: GLOBAL_FLORA_SHADOW_UNIFORMS.uShadowColor,
+      uShadowDirXZ: GLOBAL_FLORA_SHADOW_UNIFORMS.uShadowDirXZ,
+      uShadowLenMult: GLOBAL_FLORA_SHADOW_UNIFORMS.uShadowLenMult,
+      uShadowOpacity: GLOBAL_FLORA_SHADOW_UNIFORMS.uShadowOpacity,
+      uContactStrength: GLOBAL_FLORA_SHADOW_UNIFORMS.uContactStrength,
+      uTime: GLOBAL_FLORA_WEATHER_UNIFORMS.uTime,
+      uWindSway: GLOBAL_FLORA_WEATHER_UNIFORMS.uWindSway,
+    },
+    vertexShader: FLORA_SHADOW_VERT,
+    fragmentShader: FLORA_SHADOW_FRAG,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -10,
+    polygonOffsetUnits: -10,
+  });
+  mat.customProgramCacheKey = () => 'pk_hd2d_flora_sun_silhouette_shadow_v1';
+  floraShadowMatCache.set(tex, mat);
+  return mat;
+}
+
+const FLORA_SHADOW_UP = new THREE.Vector3(0, 1, 0);
+const FLORA_SHADOW_NORM_TMP = new THREE.Vector3();
+
+/** Tilts a flora silhouette shadow mesh's local +Y basis to match the terrain hillside normal (dh/dx, dh/dz) */
+export function alignFloraShadowToSlope3D(
+  shadow: THREE.Mesh,
+  gradX: number,
+  gradZ: number,
+  parentScaleX = 1,
+  parentScaleY = 1,
+): void {
+  const ratio = parentScaleX > 0.01 ? parentScaleY / parentScaleX : 1;
+  const sx = Math.max(-0.85, Math.min(0.85, gradX * ratio));
+  const sz = Math.max(-0.85, Math.min(0.85, gradZ * ratio));
+  FLORA_SHADOW_NORM_TMP.set(-sx, 1, -sz).normalize();
+  shadow.quaternion.setFromUnitVectors(FLORA_SHADOW_UP, FLORA_SHADOW_NORM_TMP);
+}
+
+/** Creates a lightweight GPU sun-projected silhouette shadow mesh for an individual wild tree, bush, or stump */
+export function createFloraSilhouetteShadowMesh3D(
+  tex: THREE.Texture,
+  width: number,
+  height: number,
+  flipX = false,
+  gradX = 0,
+  gradZ = 0,
+): THREE.Mesh {
+  const geo = flipX ? FLORA_SHADOW_QUAD_FLIPPED_GEO : FLORA_SHADOW_QUAD_GEO;
+  const mesh = new THREE.Mesh(geo, createFloraSilhouetteShadowMaterial3D(tex));
+  mesh.scale.set(Math.abs(width), Math.abs(height), 1);
+  mesh.renderOrder = 4;
+  if (Math.abs(gradX) > 0.01 || Math.abs(gradZ) > 0.01) {
+    alignFloraShadowToSlope3D(mesh, gradX, gradZ);
+  }
+  return mesh;
 }

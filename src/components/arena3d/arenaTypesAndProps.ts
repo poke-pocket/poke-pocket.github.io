@@ -12,6 +12,7 @@ import type { AnimatedSpriteSheet3D, BiomeId } from '../../data/worldTextures3D'
 import type { AccessoryId, FoodId, GachaBoxId, GamePrefs, GameSave, LcdMode, PetRecord, PetSkinId, RoomThemeId, SpeciesId, TrainerProfile } from '../../types/pet';
 import type { GachaOutcome, GachaTenOutcome, SurvivorsResultPayload } from '../../utils/petEngine';
 import type { WorldMapData } from '../WorldMapHud';
+import { createFloraSilhouetteShadowMesh3D } from '../../world3d/dynamicSpriteShadow3D';
 
 // Shared bottom-anchored unit quad (y: 0 -> 1) so EVERY standing character, Pokémon, tree & flora prop
 // stands upright as a cylindrical Y-billboard with authentic 3D top-down foreshortening (压缩感) and feet locked to the ground!
@@ -693,13 +694,13 @@ export function createSafeZone3DMesh(zone: SafeZone3D, plazaTex: THREE.CanvasTex
   return { group, ring };
 }
 
-/** Builds an upright Y-billboard HD-2D pixel-art tree with shared geometry/material & grounded shadow */
+/** Builds an upright Y-billboard HD-2D pixel-art tree with shared geometry/material & GPU sun-projected silhouette shadow */
 export function createLushTreeSprite3D(
   treeMat: THREE.Material,
   variantIdx: number,
   flipX: boolean,
   biome?: BiomeId,
-): { group: THREE.Group; billboard: THREE.Mesh; baseW: number; baseH: number } {
+): { group: THREE.Group; billboard: THREE.Mesh; shadow: THREE.Mesh; baseW: number; baseH: number } {
   const g = new THREE.Group();
   const billboard = new THREE.Mesh(UPRIGHT_QUAD_GEO, treeMat);
   billboard.rotation.order = 'YXZ';
@@ -752,12 +753,20 @@ export function createLushTreeSprite3D(
   const [w, h] = dims[variantIdx % dims.length];
   billboard.scale.set(flipX ? -w : w, h, 1);
   billboard.position.y = -0.06;
-  const shadow = new THREE.Mesh(UNIT_SHADOW_GEO, SHARED_TREE_SHADOW_MAT);
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.scale.setScalar(w * 0.36);
-  shadow.position.y = 0.06;
+  const spriteTex =
+    ((treeMat as THREE.ShaderMaterial).uniforms?.uMap?.value as THREE.Texture | undefined) ??
+    ((treeMat as THREE.MeshBasicMaterial).map ?? null);
+  const shadow = spriteTex
+    ? createFloraSilhouetteShadowMesh3D(spriteTex, w, h, flipX)
+    : (() => {
+        const fallback = new THREE.Mesh(UNIT_SHADOW_GEO, SHARED_TREE_SHADOW_MAT);
+        fallback.rotation.x = -Math.PI / 2;
+        fallback.scale.setScalar(w * 0.36);
+        return fallback;
+      })();
+  shadow.position.y = 0.04;
   g.add(shadow, billboard);
-  return { group: g, billboard, baseW: w, baseH: h };
+  return { group: g, billboard, shadow, baseW: w, baseH: h };
 }
 
 

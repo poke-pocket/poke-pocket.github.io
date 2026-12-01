@@ -37,6 +37,10 @@ import {
   pickEcologicalTreeSpriteIdx3D,
   resolveFloraEcologyAt3D,
 } from '../../world3d/floraEcology3D';
+import {
+  alignFloraShadowToSlope3D,
+  createFloraSilhouetteShadowMesh3D,
+} from '../../world3d/dynamicSpriteShadow3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
@@ -669,10 +673,11 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
           continue;
         }
 
-        const slope = Math.max(
-          Math.abs(getTerrainHeight3D(wx + 1.2, wz) - gy),
-          Math.abs(getTerrainHeight3D(wx, wz + 1.2) - gy),
-        );
+        const hSampleX = getTerrainHeight3D(wx + 1.2, wz);
+        const hSampleZ = getTerrainHeight3D(wx, wz + 1.2);
+        const gradX = (hSampleX - gy) / 1.2;
+        const gradZ = (hSampleZ - gy) / 1.2;
+        const slope = Math.max(Math.abs(hSampleX - gy), Math.abs(hSampleZ - gy));
         if (slope > 0.62) {
           if (!existing) placedFloraCells.set(key, { gx, gz, tier: wantTier, objs: [], bbs: [], nodeIds: [] });
           else existing.tier = wantTier;
@@ -739,7 +744,7 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
                 speciesPatch,
                 h2,
               );
-              const { group: tree, billboard: treeBb, baseH } = createLushTreeSprite3D(
+              const { group: tree, billboard: treeBb, shadow: treeShadow, baseH } = createLushTreeSprite3D(
                 getSharedFloraMat(localTexCell.treeSprites[vIdx], 0.12),
                 vIdx,
                 (h2 & 1) === 1,
@@ -766,6 +771,7 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
               tree.userData.isWildGroveTree = true;
               tree.userData.treeSizeTier = treeSizing.tier;
               tree.scale.set(treeSizing.scaleX, treeSizing.scaleY, treeSizing.scaleX);
+              alignFloraShadowToSlope3D(treeShadow, gradX, gradZ, treeSizing.scaleX, treeSizing.scaleY);
               floraGroup.add(tree);
               floraBillboards.add(treeBb);
               objs.push(tree);
@@ -888,9 +894,10 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
           if (!isUpgradeFromFar) {
             const bushTex = localTexCell.bushes[h2 % localTexCell.bushes.length];
             const bSize = computeWildPropScale3D('bush', gx, gz);
+            const bushFlip = (h2 & 1) === 1;
             const bs = makeUprightProp(
               bushTex,
-              (h2 & 1) === 1 ? -bSize.width : bSize.width,
+              bushFlip ? -bSize.width : bSize.width,
               bSize.height,
               wx,
               gy,
@@ -899,7 +906,17 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
               0.048,
               2.2,
             );
-            objs.push(bs);
+            const bushShadow = createFloraSilhouetteShadowMesh3D(
+              bushTex,
+              bSize.width,
+              bSize.height,
+              bushFlip,
+              gradX,
+              gradZ,
+            );
+            bushShadow.position.set(wx, gy, wz);
+            floraGroup.add(bushShadow);
+            objs.push(bs, bushShadow);
             bbs.push(bs);
           }
         } else if (wantTier === 'full') {
@@ -907,7 +924,17 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
           if (allowStump) {
             const stSize = computeWildPropScale3D('stump', gx, gz);
             const st = makeUprightProp(localTexCell.stump, stSize.width, stSize.height, wx - 0.2, gy, wz + 0.2, 0.14);
-            objs.push(st);
+            const stShadow = createFloraSilhouetteShadowMesh3D(
+              localTexCell.stump,
+              stSize.width,
+              stSize.height,
+              false,
+              gradX,
+              gradZ,
+            );
+            stShadow.position.set(wx - 0.2, gy, wz + 0.2);
+            floraGroup.add(stShadow);
+            objs.push(st, stShadow);
             bbs.push(st);
           } else if (tallGrassSpan > 0 && h >= 38 && h < 38 + tallGrassSpan) {
             const gCount = 1 + (h2 % 2);

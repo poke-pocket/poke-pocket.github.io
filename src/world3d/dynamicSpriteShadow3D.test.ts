@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import {
+  GLOBAL_FLORA_SHADOW_UNIFORMS,
+  alignFloraShadowToSlope3D,
   createDynamicSpriteShadowMesh,
+  createFloraSilhouetteShadowMesh3D,
   disposeDynamicSpriteShadowMesh,
   solveDynamicShadowProjectionAt3D,
   syncGlobalShadowActiveLamps3D,
@@ -136,6 +139,44 @@ describe('dynamic multi-light sprite silhouette shadows', () => {
     disposeDynamicSpriteShadowMesh(shadow);
     sprite.geometry.dispose();
     spriteMat.dispose();
+    tex.dispose();
+  });
+
+  it('syncs GPU flora silhouette shadow direction, length, overcast softness, shared materials, and slope alignment', () => {
+    syncGlobalSpriteShadowEnvironment3D({
+      sunDirX: 0.9,
+      sunDirY: 0.43,
+      sunDirZ: 0.0,
+      daylightFactor: 1,
+      overcastSoftness: 0,
+      lampGlow: 0,
+    });
+    expect(GLOBAL_FLORA_SHADOW_UNIFORMS.uShadowDirXZ.value.x).toBeLessThan(-0.98);
+    const sunnyLen = GLOBAL_FLORA_SHADOW_UNIFORMS.uShadowLenMult.value;
+    const sunnyOp = GLOBAL_FLORA_SHADOW_UNIFORMS.uShadowOpacity.value;
+    expect(sunnyLen).toBeGreaterThan(1.2);
+    expect(sunnyOp).toBeGreaterThan(0.32);
+
+    syncGlobalSpriteShadowEnvironment3D({
+      sunDirX: 0.2,
+      sunDirY: 0.96,
+      sunDirZ: 0.2,
+      daylightFactor: 0.8,
+      overcastSoftness: 1.0,
+      lampGlow: 0,
+    });
+    expect(GLOBAL_FLORA_SHADOW_UNIFORMS.uShadowLenMult.value).toBeLessThan(sunnyLen * 0.5);
+    expect(GLOBAL_FLORA_SHADOW_UNIFORMS.uShadowOpacity.value).toBeLessThan(sunnyOp);
+
+    const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    const s1 = createFloraSilhouetteShadowMesh3D(tex, 5.2, 6.4, false);
+    const s2 = createFloraSilhouetteShadowMesh3D(tex, 4.0, 5.0, true);
+    // Shares cached GPU ShaderMaterial per sprite texture
+    expect(s1.material).toBe(s2.material);
+    alignFloraShadowToSlope3D(s1, 0.4, -0.2);
+    const upVec = new THREE.Vector3(0, 1, 0).applyQuaternion(s1.quaternion);
+    expect(upVec.x).toBeLessThan(-0.2);
+    expect(upVec.z).toBeGreaterThan(0.1);
     tex.dispose();
   });
 });

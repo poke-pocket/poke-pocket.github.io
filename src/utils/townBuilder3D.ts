@@ -49,7 +49,11 @@ import { buildRoadContinuity } from '../world3d/roadKitContinuity';
 import { buildRoadKitDrains } from '../world3d/roadKitDrains3D';
 import { createRoadKitNetworkStreamer } from '../world3d/roadKitNetwork3D';
 import { getSharedFoundationConcreteMaterial } from '../world3d/buildingFoundationVisual3D';
-import { createDynamicSpriteShadowMesh } from '../world3d/dynamicSpriteShadow3D';
+import {
+  FLORA_SHADOW_QUAD_GEO,
+  createDynamicSpriteShadowMesh,
+  createFloraSilhouetteShadowMaterial3D,
+} from '../world3d/dynamicSpriteShadow3D';
 import { attachVehicleCabinGroundSpill3D } from '../world3d/vehicleInteriorLights3D';
 import { mergeStaticMeshesInGroup3D } from '../world3d/mergeStaticMeshes3D';
 import { createRoadRiverMask } from '../world3d/roadWaterCrossing3D';
@@ -600,7 +604,7 @@ export function buildProceduralTown3D(
     emitFoundInstanced(new THREE.ShapeGeometry(triShape), triFoundationMatrices);
   }
 
-  // Emit batched GPU-billboarded InstancedMeshes for ALL roadside & park pixel trees/shrubs (~8 draw calls total!)
+  // Emit batched GPU-billboarded InstancedMeshes for ALL roadside & park pixel trees/shrubs + matching sun-projected silhouette shadows!
   if (greeneryBuckets.size > 0) {
     const unitBillboardGeo = new THREE.PlaneGeometry(1, 1);
     unitBillboardGeo.translate(0, 0.5, 0);
@@ -608,17 +612,39 @@ export function buildProceduralTown3D(
       const mat = createWeatherFloraMaterial3D(gTex, 0.2);
       const im = new THREE.InstancedMesh(unitBillboardGeo, mat, list.length);
       im.name = 'Instanced_town_greenery';
+      const shadowItems = list.filter((it) => it.h >= 1.2);
+      const shadowIm =
+        shadowItems.length > 0
+          ? new THREE.InstancedMesh(
+              FLORA_SHADOW_QUAD_GEO,
+              createFloraSilhouetteShadowMaterial3D(gTex),
+              shadowItems.length,
+            )
+          : null;
+      if (shadowIm) {
+        shadowIm.name = 'Instanced_town_greenery_shadows';
+        shadowIm.renderOrder = 4;
+        shadowIm.frustumCulled = false;
+      }
       tmpObj.rotation.set(0, 0, 0);
+      let sIdx = 0;
       for (let i = 0; i < list.length; i++) {
         const it = list[i];
         tmpObj.position.set(it.x, it.y, it.z);
         tmpObj.scale.set(it.w, it.h, 1);
         tmpObj.updateMatrix();
         im.setMatrixAt(i, tmpObj.matrix);
+        if (shadowIm && it.h >= 1.2) {
+          shadowIm.setMatrixAt(sIdx++, tmpObj.matrix);
+        }
       }
       im.instanceMatrix.needsUpdate = true;
       im.frustumCulled = false;
       group.add(im);
+      if (shadowIm) {
+        shadowIm.instanceMatrix.needsUpdate = true;
+        group.add(shadowIm);
+      }
     }
   }
 
