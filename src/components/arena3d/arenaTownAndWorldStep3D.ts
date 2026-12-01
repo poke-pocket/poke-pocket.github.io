@@ -94,6 +94,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
     startStreetDuelRef,
     surfingNow,
     teleportIntraCityBusRef,
+    triggerBattleActionRef,
     triggerInteractRef,
     updateWorldAround,
     vfxAtlas,
@@ -520,6 +521,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
     if (en.hp <= 0 || en.knockedOut || en.beingCaptured) continue;
     const isDefeatedVillain = Boolean(en.isTrainer && en.trainerDefeatedStay);
     if (!isDefeatedVillain && en.trainerConceding) continue;
+    const isRescuedWild = Boolean(en.isRescueTarget && en.rescueSaved);
     const isPeacefulSanctuary = Boolean(en.isSanctuaryFriendly && !en.sanctuaryHostile);
     const isPeacefulFriendlyTrainer = Boolean(
       en.isTrainer && en.trainerFaction === 'friendly' && !en.trainerBattleActive,
@@ -531,19 +533,36 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
         !en.trainerBattleActive &&
         !en.trainerDefeatedStay,
     );
-    if (!isPeacefulSanctuary && !isPeacefulFriendlyTrainer && !isSlackingVillain && !isDefeatedVillain) continue;
+    if (!isRescuedWild && !isPeacefulSanctuary && !isPeacefulFriendlyTrainer && !isSlackingVillain && !isDefeatedVillain) continue;
     const ed = Math.hypot(en.x - sim.px, en.z - sim.pz);
-    const nodeId = isPeacefulSanctuary
-      ? `sanctuary_${en.id}`
-      : isDefeatedVillain
-        ? `defeated_villain_${en.id}`
-        : isSlackingVillain
-          ? `slacking_villain_${en.id}`
-          : `wild_trainer_${en.id}`;
+    const nodeId = isRescuedWild
+      ? `rescued_${en.id}`
+      : isPeacefulSanctuary
+        ? `sanctuary_${en.id}`
+        : isDefeatedVillain
+          ? `defeated_villain_${en.id}`
+          : isSlackingVillain
+            ? `slacking_villain_${en.id}`
+            : `wild_trainer_${en.id}`;
     const dismissed = interactionDismissalsRef.current.isDismissed(nodeId, ed < 5.6);
     if (!dismissed && ed < Math.min(4.9, closestNodeDist + 0.8)) {
       closestNodeDist = ed;
-      if (isPeacefulSanctuary) {
+      if (isRescuedWild) {
+        const spName = SPECIES_CATALOG[en.species]?.stageNames[en.stage] ?? SPECIES_CATALOG[en.species]?.defaultName ?? en.species;
+        closestNode = {
+          id: nodeId,
+          kind: 'rescued_pokemon',
+          enemy: en,
+          x: en.x,
+          y: en.y,
+          z: en.z,
+          cooldown: 0,
+          hp: 1,
+          maxHp: 1,
+          label: spName,
+          icon: '/sprites/items/friend-ball.png',
+        };
+      } else if (isPeacefulSanctuary) {
         const spName = SPECIES_CATALOG[en.species]?.stageNames[en.stage] ?? SPECIES_CATALOG[en.species]?.defaultName ?? en.species;
         closestNode = {
           id: nodeId,
@@ -1313,6 +1332,36 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
     if (closestNode) {
       const target = closestNode;
       if (target.cooldown > 0) return;
+      if (target.kind === 'rescued_pokemon') {
+        const en = target.enemy as Enemy3D;
+        if (!en || !en.isRescueTarget || !en.rescueSaved) return;
+        const spName = target.label as string;
+        if (chosen.id === 'rescue_recruit') {
+          sound.playCry(getPokemonCryId(en.species, 25));
+          triggerBattleActionRef?.current?.('rescue_capture', en.id);
+          return;
+        }
+        // `rescue_gift`
+        sim.coins += 85;
+        sim.healCharges = Math.min(9, sim.healCharges + 2);
+        onUpdateMeta?.((prev) => ({ ...prev, stardust: prev.stardust + 15 }));
+        sound.play('levelup');
+        sound.playCry(getPokemonCryId(en.species, 25));
+        spawnPixelParticles(en.x, en.y + 1.0, en.z, vfxAtlas.heartSpark, 14, 3.8, 0.78, 4.6, 4.4);
+        showBanner(`🎁 获救的【${spName}】留下谢礼后欢快地回归自然！获得 +85G、伤药 +2、星沙 +15！`, 3200);
+        if (scene) {
+          if (en.sprite) scene.remove(en.sprite);
+          if (en.shadow) {
+            scene.remove(en.shadow);
+            disposeDynamicSpriteShadowMesh(en.shadow);
+          }
+          if (en.auraRing) scene.remove(en.auraRing);
+          removeEnemyClearZoneRing3D(scene, en);
+        }
+        const rIdx = (sim.enemies as Enemy3D[]).indexOf(en);
+        if (rIdx !== -1) sim.enemies.splice(rIdx, 1);
+        return;
+      }
       if (target.kind === 'sanctuary_pokemon') {
         const en = target.enemy as Enemy3D;
         if (!en || en.hp <= 0 || en.sanctuaryHostile) return;

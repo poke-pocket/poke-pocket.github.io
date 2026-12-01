@@ -1599,6 +1599,105 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
 
               {/* Primary Corner Main Button (112x112): 3D Jump */}
               <WorldJumpButton handlers={bindMultiTouchAction(() => { jumpQueuedRef.current = true; })} />
+
+              {/* Compact Tactical Command Strip (Whistle Recall [J] / Focus Lock [I] / Mercy Mode [O] / Tera Bond Burst [Y]) */}
+              <div
+                style={{
+                  position: 'absolute',
+                  right: 6,
+                  bottom: 248,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  alignItems: 'flex-end',
+                  pointerEvents: 'auto',
+                  zIndex: 6,
+                }}
+              >
+                <button
+                  type="button"
+                  disabled={(hud.actionCds.whistle ?? 0) > 0}
+                  {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('recall_dodge'), (hud.actionCds.whistle ?? 0) > 0)}
+                  title="吹哨回撤 [J]：紧急拉回全队闪避红圈，完美闪避减冷却并涨羁绊！"
+                  style={{
+                    padding: '4px 9px',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: '#fff',
+                    background: (hud.actionCds.whistle ?? 0) > 0 ? 'rgba(30,41,59,0.72)' : 'rgba(21,170,191,0.9)',
+                    border: '2px solid #0b1320',
+                    borderRadius: 6,
+                    cursor: (hud.actionCds.whistle ?? 0) > 0 ? 'not-allowed' : 'pointer',
+                    boxShadow: '0 2px 0 #0b1320',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  🚨 [J] 吹哨{(hud.actionCds.whistle ?? 0) > 0 ? ` ${Math.ceil(hud.actionCds.whistle ?? 0)}s` : ''}
+                </button>
+                <button
+                  type="button"
+                  {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('focus_target'))}
+                  title="集火锁定 [I]：循环锁定目标（优先异色/新图鉴/Boss），投球也优先捕捉锁定怪！"
+                  style={{
+                    padding: '4px 9px',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: '#fff',
+                    background: hud.focusedTargetName ? 'rgba(224,49,49,0.92)' : 'rgba(30,41,59,0.82)',
+                    border: '2px solid #0b1320',
+                    borderRadius: 6,
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 0 #0b1320',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  🎯 [I] {hud.focusedTargetName ? `锁:${hud.focusedTargetName}` : '集火锁敌'}
+                </button>
+                <button
+                  type="button"
+                  {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('mercy_toggle'))}
+                  title="手下留情 [O]：开启后野生宝可梦最低保底 1 HP 绝不误杀，方便收服普通/新图鉴/异色怪！"
+                  style={{
+                    padding: '4px 9px',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: hud.mercyMode ? '#0b1320' : '#fff',
+                    background: hud.mercyMode ? '#69db7c' : 'rgba(30,41,59,0.82)',
+                    border: '2px solid #0b1320',
+                    borderRadius: 6,
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 0 #0b1320',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  🤝 [O] {hud.mercyMode ? '留情:开' : '手下留情'}
+                </button>
+                <button
+                  type="button"
+                  disabled={(hud.bondEnergy ?? 0) < 100 && (hud.teraBurstLeft ?? 0) <= 0}
+                  {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('bond_burst'), (hud.bondEnergy ?? 0) < 100)}
+                  title="太晶结晶爆气 [Y]：羁绊满 100% 发动 18 秒结晶高光形态（威力 +55%、冷却 -30%）"
+                  style={{
+                    padding: '4px 9px',
+                    fontSize: 11,
+                    fontWeight: 800,
+                    color: (hud.bondEnergy ?? 0) >= 100 || (hud.teraBurstLeft ?? 0) > 0 ? '#0b1320' : '#d0ebff',
+                    background:
+                      (hud.teraBurstLeft ?? 0) > 0
+                        ? 'linear-gradient(90deg, #66d9e8, #b197fc)'
+                        : (hud.bondEnergy ?? 0) >= 100
+                          ? 'linear-gradient(90deg, #ffe066, #66d9e8)'
+                          : 'rgba(30,41,59,0.82)',
+                    border: '2px solid #0b1320',
+                    borderRadius: 6,
+                    cursor: (hud.bondEnergy ?? 0) >= 100 ? 'pointer' : 'default',
+                    boxShadow: '0 2px 0 #0b1320',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  💎 [Y] {(hud.teraBurstLeft ?? 0) > 0 ? `太晶 ${Math.ceil(hud.teraBurstLeft ?? 0)}s` : `太晶 ${hud.bondEnergy ?? 0}%`}
+                </button>
+              </div>
             </div>
           )}
 

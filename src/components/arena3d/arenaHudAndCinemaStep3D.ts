@@ -19,7 +19,8 @@ import {
   type NearbyActionMenuState,
   type ProjectedBubble2D,
 } from './ArenaTownSocialAndBusOverlay';
-import { MONSTER_QUALITY_META, removeEnemyClearZoneRing3D, type Enemy3D, type FloatingTag2D } from './arenaTypesAndProps';
+import { MONSTER_QUALITY_META, removeEnemyClearZoneRing3D, type Enemy3D, type FloatingTag2D, type TacticalHazardNode3D } from './arenaTypesAndProps';
+import { PLEDGE_FIELD_META, TACTICAL_HAZARD_META, formatWeakTypesBadge3D, type PledgeFieldKind } from '../../data/combatEnhancements3D';
 import {
   PHYSICAL_BIOME_LABELS_ZH,
   getActiveRogueWorldMap3D,
@@ -212,10 +213,33 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 heal: Number(sim.actionCds.heal.toFixed(1)),
                 boost: Number(sim.actionCds.boost.toFixed(1)),
                 salvo: Number(sim.actionCds.salvo.toFixed(1)),
+                whistle: Number((sim.actionCds.whistle ?? 0).toFixed(1)),
               },
               healCharges: sim.healCharges,
               boostLeft: Number(sim.boostTimer.toFixed(1)),
+              bondEnergy: Math.floor(sim.bondEnergy ?? 0),
+              teraBurstLeft: Number((sim.teraBurstTimer ?? 0).toFixed(1)),
+              mercyMode: Boolean(sim.mercyMode),
+              focusedTargetName: (() => {
+                if (!sim.focusedEnemyId) return '';
+                const fEn = (sim.enemies as Enemy3D[]).find((e) => e.id === sim.focusedEnemyId && e.hp > 0);
+                if (!fEn) return '';
+                return SPECIES_CATALOG[fEn.species]?.stageNames[fEn.stage] ?? SPECIES_CATALOG[fEn.species]?.defaultName ?? '';
+              })(),
+              activePledgeLabel: sim.activePledge
+                ? PLEDGE_FIELD_META[sim.activePledge.kind as PledgeFieldKind]?.label ?? ''
+                : '',
               activeBuffs: [
+                ...((sim.teraBurstTimer ?? 0) > 0 ? [{ label: '💎太晶爆气', sec: Math.ceil(sim.teraBurstTimer), color: '#66d9e8' }] : []),
+                ...(sim.activePledge
+                  ? [
+                      {
+                        label: PLEDGE_FIELD_META[sim.activePledge.kind as PledgeFieldKind].label,
+                        sec: Math.ceil(sim.activePledge.timer),
+                        color: PLEDGE_FIELD_META[sim.activePledge.kind as PledgeFieldKind].color,
+                      },
+                    ]
+                  : []),
                 ...((sim.tailwindTimer ?? 0) > 0 ? [{ label: '💨顺风', sec: Math.ceil(sim.tailwindTimer), color: '#15aabf' }] : []),
                 ...((sim.atkBuffTimer ?? 0) > 0 ? [{ label: '⚔️增攻', sec: Math.ceil(sim.atkBuffTimer), color: '#e03131' }] : []),
                 ...((sim.calmMindTimer ?? 0) > 0 ? [{ label: '🔮冥想', sec: Math.ceil(sim.calmMindTimer), color: '#ae3ec9' }] : []),
@@ -251,11 +275,17 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 prev.combo === nextHud.combo &&
                 prev.healCharges === nextHud.healCharges &&
                 prev.boostLeft === nextHud.boostLeft &&
+                prev.bondEnergy === nextHud.bondEnergy &&
+                prev.teraBurstLeft === nextHud.teraBurstLeft &&
+                prev.mercyMode === nextHud.mercyMode &&
+                prev.focusedTargetName === nextHud.focusedTargetName &&
+                prev.activePledgeLabel === nextHud.activePledgeLabel &&
                 prev.anomalyHazard?.zoneId === nextHud.anomalyHazard?.zoneId &&
                 prev.actionCds.ball === nextHud.actionCds.ball &&
                 prev.actionCds.heal === nextHud.actionCds.heal &&
                 prev.actionCds.boost === nextHud.actionCds.boost &&
                 prev.actionCds.salvo === nextHud.actionCds.salvo &&
+                prev.actionCds.whistle === nextHud.actionCds.whistle &&
                 Object.keys(nextHud.followerVitals).length === Object.keys(prev.followerVitals ?? {}).length &&
                 Object.entries(nextHud.followerVitals).every(([fid, v]) => {
                   const pv = prev.followerVitals?.[fid];
@@ -473,6 +503,9 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 en.knockedOut ||
                 en.isShiny ||
                 Boolean(en.isSanctuaryFriendly && !en.sanctuaryHostile) ||
+                Boolean(en.isRescueTarget) ||
+                en.id === sim.focusedEnemyId ||
+                (en.shieldMax ?? 0) > 0 ||
                 en.quality === 'elite' ||
                 en.quality === 'epic';
               if (!showSpecialTag || (en.hp <= 0 && !en.knockedOut)) continue;
@@ -531,46 +564,63 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 const isRocketTrainer = Boolean(
                   en.isTrainer && en.trainerFaction === 'rocket' && !isSlackingVillain && !isDefeatedVillain,
                 );
+                const isRescuePending = Boolean(en.isRescueTarget && !en.rescueSaved);
+                const isRescueReady = Boolean(en.isRescueTarget && en.rescueSaved);
+                const focusPrefix = en.id === sim.focusedEnemyId ? '🎯 ' : '';
+                const shieldSuffix =
+                  (en.breakTimer ?? 0) > 0
+                    ? ' 💥BREAK!'
+                    : (en.shieldHp ?? 0) > 0 && en.shieldWeakTypes && en.shieldWeakTypes.length > 0
+                      ? ` 🛡️${Math.ceil(en.shieldHp!)}[弱:${formatWeakTypesBadge3D(en.shieldWeakTypes)}]`
+                      : '';
                 const label = en.knockedOut
                   ? `✨ ${en.isShiny ? '★异色 ' : ''}${spName} · 可收服${koCountdown}`
-                  : isPeacefulSanctuary
-                    ? `🌿 温和·${spName} [E交互]`
-                    : isDefeatedVillain
-                      ? `🏳️ ${en.trainerName ?? '反派'} (已战败) [E交互]`
-                      : isSlackingVillain
-                        ? `😮‍💨 ${en.trainerName ?? '摸鱼队员'} (摸鱼中) [E交互]`
-                        : isPeacefulFriendlyTrainer
-                          ? `🎒 ${en.trainerName ?? '野外训练家'} [E交互]`
-                          : isActiveFriendlyDuel
-                            ? `⚔️ ${en.trainerName ?? '野外训练家'}${trainerBallTag} · 清场对战`
-                            : isRocketTrainer
-                              ? `🚀 ${en.trainerName ?? '火箭队'}${trainerBallTag}`
-                              : en.isTrainer
-                                ? `${en.trainerName ?? '训练师'}${trainerBallTag}`
-                                : en.isTrainerPet || en.isStreetDuel
-                                  ? `🔴 ${ownerShort ? `${ownerShort}·` : ''}${spName}`
-                                  : `${en.isShiny ? '★异色 ' : ''}${qMeta.label ? `[${qMeta.label}] ` : ''}${spName}`;
+                  : isRescueReady
+                    ? `🎉 获救·${spName} [E邀请入队]`
+                    : isRescuePending
+                      ? `🆘 求助·${spName} (击退偷猎队!)`
+                      : isPeacefulSanctuary
+                        ? `🌿 温和·${spName} [E交互]`
+                        : isDefeatedVillain
+                          ? `🏳️ ${en.trainerName ?? '反派'} (已战败) [E交互]`
+                          : isSlackingVillain
+                            ? `😮‍💨 ${en.trainerName ?? '摸鱼队员'} (摸鱼中) [E交互]`
+                            : isPeacefulFriendlyTrainer
+                              ? `🎒 ${en.trainerName ?? '野外训练家'} [E交互]`
+                              : isActiveFriendlyDuel
+                                ? `⚔️ ${en.trainerName ?? '野外训练家'}${trainerBallTag} · 清场对战`
+                                : isRocketTrainer
+                                  ? `🚀 ${en.trainerName ?? '火箭队'}${trainerBallTag}`
+                                  : en.isTrainer
+                                    ? `${en.trainerName ?? '训练师'}${trainerBallTag}`
+                                    : en.isTrainerPet || en.isStreetDuel
+                                      ? `${focusPrefix}🔴 ${ownerShort ? `${ownerShort}·` : ''}${spName}${shieldSuffix}`
+                                      : `${focusPrefix}${en.isShiny ? '★异色 ' : ''}${qMeta.label ? `[${qMeta.label}] ` : ''}${spName}${shieldSuffix}`;
                 tags.push({
                   id: 900000 + en.id,
                   sx: ((projVec.x + 1) / 2) * 100,
                   sy: ((-projVec.y + 1) / 2) * 100,
                   text: label,
                   color:
-                    en.knockedOut || en.isShiny || isSlackingVillain || isDefeatedVillain
+                    en.knockedOut || en.isShiny || isSlackingVillain || isDefeatedVillain || isRescueReady || isRescuePending
                       ? '#ffe066'
                       : isPeacefulSanctuary
                         ? '#69db7c'
                         : isPeacefulFriendlyTrainer || isActiveFriendlyDuel
                           ? '#74c0fc'
-                          : en.isTrainer || en.isTrainerPet || en.isStreetDuel
-                            ? '#ff6b6b'
-                            : qMeta.color,
+                          : en.id === sim.focusedEnemyId
+                            ? '#ff8787'
+                            : en.isTrainer || en.isTrainerPet || en.isStreetDuel
+                              ? '#ff6b6b'
+                              : qMeta.color,
                   isHpBar:
                     !en.knockedOut &&
                     !isPeacefulSanctuary &&
                     !isPeacefulFriendlyTrainer &&
                     !isSlackingVillain &&
-                    !isDefeatedVillain,
+                    !isDefeatedVillain &&
+                    !isRescuePending &&
+                    !isRescueReady,
                   hpPct: Math.round((Math.max(0, en.hp) / Math.max(1, en.maxHp)) * 100),
                 });
               } else if (en.isBoss || en.knockedOut || en.isShiny || en.isTrainer || (en.isSanctuaryFriendly && !en.sanctuaryHostile)) {
@@ -617,6 +667,22 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                           : '/sprites/items/vs-seeker.png',
                   });
                 }
+              }
+            }
+            for (const hz of (sim.tacticalHazards ?? []) as TacticalHazardNode3D[]) {
+              if (Math.hypot(hz.x - sim.px, hz.z - sim.pz) > 22) continue;
+              projVec.set(hz.x, hz.y + 1.9, hz.z).project(camera);
+              if (projVec.z < 1 && Math.abs(projVec.x) <= 0.9 && Math.abs(projVec.y) <= 0.88) {
+                const hMeta = TACTICAL_HAZARD_META[hz.kind];
+                tags.push({
+                  id: 880000 + hz.id,
+                  sx: ((projVec.x + 1) / 2) * 100,
+                  sy: ((-projVec.y + 1) / 2) * 100,
+                  text: `${hMeta.label} [打爆引爆]`,
+                  color: hMeta.color,
+                  isHpBar: false,
+                  hpPct: 100,
+                });
               }
             }
             setFloatingTags((prev: FloatingTag2D[]) => (prev.length === 0 && tags.length === 0 ? prev : tags));

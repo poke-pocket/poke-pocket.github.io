@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import type { AppLang } from '../../data/i18n';
 import type { MetaProgressState } from '../../data/metaProgression';
 import type { Pmd8DirSheet3D } from '../../data/pmdSprites3D';
-import type { LiveRunTacticsBridge, PokemonCombatRole, SafeZone3D, SurvivorSkillId } from '../../data/survivorsTactics';
+import type { LiveRunTacticsBridge, PokemonCombatRole, PokemonType18, SafeZone3D, SurvivorSkillId } from '../../data/survivorsTactics';
+import type { ElementalPrimeState, PledgeFieldKind, TacticalHazardKind } from '../../data/combatEnhancements3D';
 import type { DynamicLevelChoice, SkillUpgradeState } from '../../data/runSkillUpgrades3D';
 import type { KoExitStyle } from '../../data/koEffects3D';
 import type { EnemyLungeStyle, EnemyTelegraphKind } from '../../data/enemyCombatProfiles3D';
@@ -147,6 +148,8 @@ export interface ActiveFollower {
   dashVx?: number;
   dashVz?: number;
   dashHitIds?: Set<number>;
+  /** Brief invulnerable tactical-whistle sprint back to trainer */
+  evadeTimer?: number;
   flyAlt?: number;
   sprite?: THREE.Mesh;
   shadow?: THREE.Mesh;
@@ -299,6 +302,42 @@ export interface Enemy3D {
   fleeTimer?: number;
   fleeFromX?: number;
   fleeFromZ?: number;
+  /** Elemental reaction priming aura & Boss/Epic/Ace weakness-shield break gauge */
+  elementalPrime?: ElementalPrimeState;
+  shieldMax?: number;
+  shieldHp?: number;
+  shieldWeakTypes?: PokemonType18[];
+  breakTimer?: number;
+  shieldRegenTimer?: number;
+  /** Rocket Poaching Rescue event flags */
+  isRescueTarget?: boolean;
+  rescueSaved?: boolean;
+  rescueEventId?: number;
+  rescueAmbusherForEventId?: number;
+  rescueTimer?: number;
+}
+
+export interface TacticalHazardNode3D {
+  id: number;
+  kind: TacticalHazardKind;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  life: number;
+  mesh: THREE.Object3D;
+  ring: THREE.Mesh;
+}
+
+export interface ActivePledgeField3D {
+  kind: PledgeFieldKind;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  timer: number;
+  tickCd: number;
+  ringMesh: THREE.Object3D;
 }
 
 export interface ActiveCapture3D {
@@ -438,6 +477,7 @@ export function isCombatTargetableEnemy3D(en: Enemy3D): boolean {
   if (en.hp <= 0 || en.knockedOut || en.beingCaptured) return false;
   if (en.isTrainer) return false;
   if (en.isSanctuaryFriendly && !en.sanctuaryHostile) return false;
+  if (en.isRescueTarget) return false;
   return true;
 }
 
@@ -755,7 +795,25 @@ export interface ArenaSharedCtx {
   resultSummary: RunResultSummary | null;
   onUpdateMeta?: (updater: (prev: MetaProgressState) => MetaProgressState, coinDelta?: number) => void;
   setProfileDraft: (updater: TrainerProfile | ((prev: TrainerProfile) => TrainerProfile)) => void;
-  triggerBattleActionRef: { current: ((kind: "ball" | "heal" | "boost" | "salvo" | "capture_ko" | "dismiss_ko", enemyId?: number) => void) | null };
+  triggerBattleActionRef: {
+    current:
+      | ((
+          kind:
+            | 'ball'
+            | 'heal'
+            | 'boost'
+            | 'salvo'
+            | 'capture_ko'
+            | 'dismiss_ko'
+            | 'recall_dodge'
+            | 'focus_target'
+            | 'mercy_toggle'
+            | 'bond_burst'
+            | 'rescue_capture',
+          enemyId?: number,
+        ) => void)
+      | null;
+  };
   hudSyncState: { acc: number };
   edgeIndicators: { id: number; sx: number; sy: number; angleDeg: number; label: string; distM: number; kind: "boss" | "shiny" | "ko" | "trainer"; icon: string }[];
   regionMeta: { id: BiomeId; name: string; subtitle: string; wildPool: SpeciesId[]; guardians: SpeciesId[]; bossSpecies: SpeciesId; [k: string]: any };

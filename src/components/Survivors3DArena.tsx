@@ -658,9 +658,14 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         reviveSec: number;
       }
     >;
-    actionCds: { ball: number; heal: number; boost: number; salvo: number };
+    actionCds: { ball: number; heal: number; boost: number; salvo: number; whistle?: number };
     healCharges: number;
     boostLeft: number;
+    bondEnergy?: number;
+    teraBurstLeft?: number;
+    mercyMode?: boolean;
+    focusedTargetName?: string;
+    activePledgeLabel?: string;
     activeBuffs: { label: string; sec: number; color: string }[];
   }>({
     hp: 120,
@@ -682,9 +687,14 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     fps: 60,
     combo: 0,
     followerVitals: {},
-    actionCds: { ball: 0, heal: 0, boost: 0, salvo: 0 },
+    actionCds: { ball: 0, heal: 0, boost: 0, salvo: 0, whistle: 0 },
     healCharges: 3,
     boostLeft: 0,
+    bondEnergy: 0,
+    teraBurstLeft: 0,
+    mercyMode: false,
+    focusedTargetName: '',
+    activePledgeLabel: '',
     activeBuffs: [],
   });
   const [nearbyKoTarget, setNearbyKoTarget] = useState<{
@@ -791,7 +801,21 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
   };
   const surfWarnCdRef = useRef(0);
   const triggerBattleActionRef = useRef<
-    ((kind: 'ball' | 'heal' | 'boost' | 'salvo' | 'capture_ko' | 'dismiss_ko', enemyId?: number) => void) | null
+    ((
+      kind:
+        | 'ball'
+        | 'heal'
+        | 'boost'
+        | 'salvo'
+        | 'capture_ko'
+        | 'dismiss_ko'
+        | 'recall_dodge'
+        | 'focus_target'
+        | 'mercy_toggle'
+        | 'bond_burst'
+        | 'rescue_capture',
+      enemyId?: number,
+    ) => void) | null
   >(null);
   const [followersView, setFollowersView] = useState<
     {
@@ -1322,10 +1346,18 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     vfxs: Vfx3D[];
     delayedEvents?: { delay: number; run: () => void }[];
     activeCaptures: ActiveCapture3D[];
-    actionCds: { ball: number; heal: number; boost: number; salvo: number };
+    actionCds: { ball: number; heal: number; boost: number; salvo: number; whistle: number };
     healCharges: number;
     revivesLeft: number;
     boostTimer: number;
+    bondEnergy: number;
+    teraBurstTimer: number;
+    mercyMode: boolean;
+    focusedEnemyId: number | null;
+    focusRingMesh?: THREE.Object3D;
+    activePledge?: import('./arena3d/arenaTypesAndProps').ActivePledgeField3D | null;
+    lastSquadElementCast?: { followerId: string; type: import('../data/survivorsTactics').PokemonType18; atSec: number };
+    tacticalHazards: import('./arena3d/arenaTypesAndProps').TacticalHazardNode3D[];
     tailwindTimer: number;
     atkBuffTimer: number;
     calmMindTimer: number;
@@ -1340,6 +1372,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       spawn: number;
       trainer: number;
       sanctuary: number;
+      hazard: number;
+      rescue: number;
       safeHealCd: number;
       hudSync: number;
     };
@@ -2882,10 +2916,16 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       loots: [],
       vfxs: [],
       activeCaptures: [],
-      actionCds: { ball: 0, heal: 0, boost: 0, salvo: 0 },
+      actionCds: { ball: 0, heal: 0, boost: 0, salvo: 0, whistle: 0 },
       healCharges: 2 + mb.extraHealCharges + Math.min(2, (save.inventory?.oran_berry ?? 0) + (save.inventory?.sitrus_berry ?? 0)),
       revivesLeft: mb.revives,
       boostTimer: 0,
+      bondEnergy: 0,
+      teraBurstTimer: 0,
+      mercyMode: false,
+      focusedEnemyId: null,
+      activePledge: null,
+      tacticalHazards: [],
       tailwindTimer: 0,
       atkBuffTimer: 0,
       calmMindTimer: 0,
@@ -2893,7 +2933,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       regenTimer: 0,
       regenTick: 0.9,
       helpingHandTimer: 0,
-      timers: { spawn: 0.55, trainer: 28, sanctuary: 16, safeHealCd: 0, hudSync: 0 },
+      timers: { spawn: 0.55, trainer: 28, sanctuary: 16, hazard: 14, rescue: 54, safeHealCd: 0, hudSync: 0 },
       trainerWaveIdx: 0,
       trainersDefeated: 0,
       capturedBoss: null,
@@ -3097,7 +3137,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     }, { localOnly: true });
     syncSafeZones3D(0, 0);
 
-    const { vfxAtlas, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnStatusRing3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnGroundPillar3D, spawnSkyMeteor3D, spawnTrainerSummonBall3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D } = createArenaCombatActions3D({ activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef });
+    const { vfxAtlas, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnStatusRing3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnGroundPillar3D, spawnSkyMeteor3D, spawnTrainerSummonBall3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, detonateTacticalHazard3D } = createArenaCombatActions3D({ activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef });
 
     startStreetDuelRef.current = ({ npcName, species, x, z }) => {
       const curSim = simRef.current;
@@ -4300,7 +4340,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               }
             }
           }
-          const { closestTownPoint, activeTownNow, activeInteriorNow, closestNode, inTownPeaceZone } = stepArenaTownAndWorldNodes3D({ activeTownIdRef, activeZone, applyLiveSolarAtmosphere, autoNavTargetsRef, bbTiltX, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, damageEnemy3D, dt, executeInteractActionRef, groundY, heroFrames, interactionDismissalsRef, interactOptionIdxRef, lastEnteredInteriorIdRef, liveWeatherRef, mLen, metaBonusesRef, metaRef, now, npcSocialTimerRef, onHealParty, onUpdateMeta, persistState, playerShadow, playerSprite, playerSpriteMat, prefsRef, proceduralTowns, safeZoneMeshes, scene, setActiveBusStopModal, setAskQuickNavOpen, setInRunTownShopOpen, setWorldMapOpen, showBanner, sim, spawnGroundDecalWave, spawnPixelParticles, spawnShockwaveTorus3D, spawnSkillProjectile3D, startStreetDuelRef, sun, surfingNow, syncSafeZones3D, teleportIntraCityBusRef, triggerInteractRef, updateWorldAround, vfxAtlas, windClock, worldBubblesRef, worldInteractNodes });
+          const { closestTownPoint, activeTownNow, activeInteriorNow, closestNode, inTownPeaceZone } = stepArenaTownAndWorldNodes3D({ activeTownIdRef, activeZone, applyLiveSolarAtmosphere, autoNavTargetsRef, bbTiltX, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, damageEnemy3D, dt, executeInteractActionRef, groundY, heroFrames, interactionDismissalsRef, interactOptionIdxRef, lastEnteredInteriorIdRef, liveWeatherRef, mLen, metaBonusesRef, metaRef, now, npcSocialTimerRef, onHealParty, onUpdateMeta, persistState, playerShadow, playerSprite, playerSpriteMat, prefsRef, proceduralTowns, safeZoneMeshes, scene, setActiveBusStopModal, setAskQuickNavOpen, setInRunTownShopOpen, setWorldMapOpen, showBanner, sim, spawnGroundDecalWave, spawnPixelParticles, spawnShockwaveTorus3D, spawnSkillProjectile3D, startStreetDuelRef, sun, surfingNow, syncSafeZones3D, teleportIntraCityBusRef, triggerBattleActionRef, triggerInteractRef, updateWorldAround, vfxAtlas, windClock, worldBubblesRef, worldInteractNodes });
           if (activeInteriorNow && rideModeRef.current !== 'walk') {
             rideModeRef.current = 'walk';
             setRideMode('walk');
@@ -4371,7 +4411,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             sim.hitstopTimer = Math.max(0, (sim.hitstopTimer ?? 0) - dt);
             combatDt = dt * 0.16;
           }
-          stepArenaCombatSimulation3D({ activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt: combatDt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, solarInfoRef, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas });
+          stepArenaCombatSimulation3D({ activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, detonateTacticalHazard3D, diffMeta, difficultyId, dt: combatDt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, solarInfoRef, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas });
           // Unified Physical 3D Camera Rig (Spring-Arm Wall Zoom-In + Under-Viaduct Ducking + 1F/2F Room Zoom — ZERO Wall Piercing!)
           const occludeTown =
             activeTownNow ??

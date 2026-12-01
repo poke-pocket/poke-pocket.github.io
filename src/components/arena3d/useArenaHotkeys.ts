@@ -359,6 +359,26 @@ export function useArenaKeyboardHotkeys(rawCtx: Record<string, any>) {
           triggerBattleActionRef.current?.('salvo');
           return;
         }
+        if (k === 'j') {
+          e.preventDefault();
+          triggerBattleActionRef.current?.('recall_dodge');
+          return;
+        }
+        if (k === 'i') {
+          e.preventDefault();
+          triggerBattleActionRef.current?.('focus_target');
+          return;
+        }
+        if (k === 'o') {
+          e.preventDefault();
+          triggerBattleActionRef.current?.('mercy_toggle');
+          return;
+        }
+        if (k === 'y') {
+          e.preventDefault();
+          triggerBattleActionRef.current?.('bond_burst');
+          return;
+        }
       }
       if (
         k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight' ||

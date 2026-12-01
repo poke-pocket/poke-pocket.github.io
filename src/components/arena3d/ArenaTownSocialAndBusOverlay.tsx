@@ -336,6 +336,23 @@ export function buildInteractActionsForTarget(
     }
   }
   if (node) {
+    if (node.kind === 'rescued_pokemon') {
+      return {
+        speakerName: `🎉 获救的野生宝可梦 · ${node.label}`,
+        actions: [
+          {
+            id: 'rescue_recruit',
+            label: '邀请成为伙伴（免费 100% 必中收服！）',
+            icon: '/sprites/items/friend-ball.png',
+          },
+          {
+            id: 'rescue_gift',
+            label: '收下谢礼并目送回归自然（+85G / +2伤药 / +15星沙）',
+            icon: '/sprites/items/soothe-bell.png',
+          },
+        ],
+      };
+    }
     if (node.kind === 'sanctuary_pokemon') {
       return {
         speakerName: `🌿 温和野生宝可梦 · ${node.label}`,

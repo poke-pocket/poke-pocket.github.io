@@ -1,4 +1,4 @@
-import { MONSTER_QUALITY_META, isCombatTargetableEnemy3D, removeEnemyClearZoneRing3D, type ActiveFollower, type ArenaSharedCtx, type Enemy3D } from './arenaTypesAndProps';
+import { MONSTER_QUALITY_META, createClearZoneBoundaryRing3D, isCombatTargetableEnemy3D, removeEnemyClearZoneRing3D, type ActiveFollower, type ArenaSharedCtx, type Enemy3D, type TacticalHazardNode3D } from './arenaTypesAndProps';
 import * as THREE from 'three';
 import { SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getPokemonCryId, getPokemonWorldScale3D } from '../../data/catalog';
 import { ENEMY_TRAINER_ROSTER, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, getTerrainHeight3D, getWalkableSurfaceHeight3D, type SurvivorSkillId } from '../../data/survivorsTactics';
@@ -16,6 +16,11 @@ import {
   rollVillainMood3D,
   type ActiveClearZone3D,
 } from '../../data/sanctuaryPokemon3D';
+import {
+  TACTICAL_HAZARD_META,
+  pickRescueTargetSpecies3D,
+  type TacticalHazardKind,
+} from '../../data/combatEnhancements3D';
 import { getActiveRogueWorldMap3D, sampleRogueGeography3D } from '../../world3d/rogueWorldGen3D';
 import { getNpcWalkSpriteFrames, getSeamlessBiomeAt3D, sampleAnimatedFrame, sampleHumanWalkFrame } from '../../data/worldTextures3D';
 import { pickPmdDirIndex, samplePmd8DirFrame } from '../../data/pmdSprites3D';
@@ -35,7 +40,7 @@ const TAIL_DIR_VEC = new THREE.Vector3();
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, solarInfoRef, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, detonateTacticalHazard3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, solarInfoRef, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
 
           // 0. Dynamic Pooled 3D Skill Impact Lights + Frame-Synchronized Rhythmic Combat Beat Queue!
           tickVfxLights3D?.(dt);
@@ -436,6 +441,127 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
           }
 
+          // 2B-3. Spawn Interactive Battlefield Tactical Hazards (Thunder Crystal / Blazing Resin / Sleep Spore, max 3)!
+          sim.tacticalHazards ??= [];
+          if (!inTownPeaceZone && sim.tacticalHazards.length < 3) {
+            sim.timers.hazard = (sim.timers.hazard ?? 14) - dt;
+            if (sim.timers.hazard <= 0) {
+              sim.timers.hazard = 18 + Math.random() * 8;
+              const kinds: TacticalHazardKind[] = ['thunder_crystal', 'blazing_resin', 'sleep_spore'];
+              const hKind = kinds[Math.floor(Math.random() * kinds.length)];
+              const hMeta = TACTICAL_HAZARD_META[hKind];
+              const hAng = Math.random() * Math.PI * 2;
+              const hDist = 14 + Math.random() * 14;
+              const hx = sim.px + Math.cos(hAng) * hDist;
+              const hz = sim.pz + Math.sin(hAng) * hDist;
+              const hy = getTerrainHeight3D(hx, hz);
+              if (hy >= WATER_LEVEL_3D + 0.25 && !nearbyZones.some((z) => Math.hypot(hx - z.x, hz - z.z) < z.radius + 4)) {
+                const hGeo =
+                  hKind === 'thunder_crystal'
+                    ? new THREE.OctahedronGeometry(0.68, 0)
+                    : hKind === 'blazing_resin'
+                      ? new THREE.DodecahedronGeometry(0.65, 0)
+                      : new THREE.CylinderGeometry(0.68, 0.36, 0.85, 7);
+                const hMesh = new THREE.Mesh(
+                  hGeo,
+                  new THREE.MeshLambertMaterial({
+                    color: hMeta.colorHex,
+                    emissive: hMeta.colorHex,
+                    emissiveIntensity: 0.45,
+                  }),
+                );
+                hMesh.position.set(hx, hy + 0.72, hz);
+                const hRing = new THREE.Mesh(
+                  new THREE.RingGeometry(1.15, 1.42, 24),
+                  new THREE.MeshBasicMaterial({
+                    color: hMeta.colorHex,
+                    transparent: true,
+                    opacity: 0.65,
+                    side: THREE.DoubleSide,
+                    depthWrite: false,
+                  }),
+                );
+                hRing.rotation.x = -Math.PI / 2;
+                hRing.position.set(hx, hy + 0.08, hz);
+                scene.add(hMesh, hRing);
+                (sim.tacticalHazards as TacticalHazardNode3D[]).push({
+                  id: sim.nextId++,
+                  kind: hKind,
+                  x: hx,
+                  y: hy,
+                  z: hz,
+                  radius: hMeta.radius,
+                  life: 65,
+                  mesh: hMesh,
+                  ring: hRing,
+                });
+              }
+            }
+          }
+          // Update & expire tactical hazards
+          for (let hi = sim.tacticalHazards.length - 1; hi >= 0; hi--) {
+            const hz = sim.tacticalHazards[hi];
+            hz.life -= dt;
+            const hd = Math.hypot(hz.x - sim.px, hz.z - sim.pz);
+            if (hz.life <= 0 || hd > 72) {
+              scene.remove(hz.mesh, hz.ring);
+              sim.tacticalHazards.splice(hi, 1);
+              continue;
+            }
+            hz.mesh.position.y = hz.y + 0.72 + Math.sin(sim.elapsed * 3.0 + hz.id) * 0.14;
+            hz.mesh.rotation.y += dt * 1.4;
+            const rp = 0.92 + Math.sin(sim.elapsed * 4.2 + hz.id) * 0.1;
+            hz.ring.scale.setScalar(rp);
+          }
+
+          // 2B-4. Dynamic Rocket Poaching Rescue Events (Save a rare wild Pokémon from Team Rocket ambushers!)
+          const hasActiveRescue = sim.enemies.some(
+            (e: Enemy3D) => e.isRescueTarget && e.hp > 0 && !e.beingCaptured,
+          );
+          if (!inTownPeaceZone && !hasActiveRescue) {
+            sim.timers.rescue = (sim.timers.rescue ?? 54) - dt;
+            if (sim.timers.rescue <= 0) {
+              sim.timers.rescue = isRogueMode ? 76 : 92;
+              const rAng = Math.random() * Math.PI * 2;
+              const rx = sim.px + Math.cos(rAng) * 23;
+              const rz = sim.pz + Math.sin(rAng) * 23;
+              const ry = getTerrainHeight3D(rx, rz);
+              if (ry >= WATER_LEVEL_3D + 0.4 && !nearbyZones.some((z) => Math.hypot(rx - z.x, rz - z.z) < z.radius + 5)) {
+                const rescueId = sim.nextId++;
+                const rescueSp = pickRescueTargetSpecies3D();
+                const rScale = timeCurve * squadPowerFactor * regionMult * diffMeta.enemyHpMult;
+                spawnEnemy3D(rx, rz, rescueSp, Math.round(140 * rScale), 3.2, 8, {
+                  isRescueTarget: true,
+                  rescueEventId: rescueId,
+                  forcedStage: 'baby',
+                  forcedQuality: 'elite',
+                });
+                const poachers: SpeciesId[] = ['ekans', 'zubat', 'koffing', 'houndour'];
+                for (let pi = 0; pi < 2; pi++) {
+                  const pa = pi * Math.PI + 0.5;
+                  const pSp = poachers[(rescueId + pi) % poachers.length];
+                  spawnEnemy3D(
+                    rx + Math.cos(pa) * 3.4,
+                    rz + Math.sin(pa) * 3.4,
+                    pSp,
+                    Math.round(165 * rScale),
+                    4.1,
+                    Math.round((13 + sim.elapsed / 24) * regionMult * diffMeta.enemyDmgMult),
+                    {
+                      isTrainerPet: true,
+                      ownerTrainerName: '火箭队偷猎小队',
+                      rescueAmbusherForEventId: rescueId,
+                      forcedStage: 'teen',
+                    },
+                  );
+                }
+                const rName = SPECIES_CATALOG[rescueSp]?.stageNames.baby ?? SPECIES_CATALOG[rescueSp]?.defaultName ?? rescueSp;
+                sound.play('confirm');
+                showBanner(`🆘 突发解围事件！火箭队偷猎小队正在围攻野生的【${rName}】！击败偷猎宝可梦即可解救它！`, 3800);
+              }
+            }
+          }
+
           // 2C. Wilderness Escalating Guardians!
           // Rogue Mode: persistent escalating Guardian bosses every 90s -> 120s -> 150s regardless of roaming!
           // Care Mode: staying in a wilderness area long enough summons progressively stronger guardians.
@@ -681,11 +807,78 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             sim.actionCds.heal = 0;
             sim.actionCds.boost = 0;
             sim.actionCds.salvo = 0;
+            sim.actionCds.whistle = 0;
           } else {
             sim.actionCds.ball = Math.max(0, sim.actionCds.ball - dt);
             sim.actionCds.heal = Math.max(0, sim.actionCds.heal - dt);
             sim.actionCds.boost = Math.max(0, sim.actionCds.boost - dt);
             sim.actionCds.salvo = Math.max(0, sim.actionCds.salvo - dt);
+            sim.actionCds.whistle = Math.max(0, (sim.actionCds.whistle ?? 0) - dt);
+          }
+          if ((sim.teraBurstTimer ?? 0) > 0) {
+            sim.teraBurstTimer = Math.max(0, sim.teraBurstTimer - dt);
+            for (const fl of sim.followers) {
+              if (!fl.fainted) {
+                fl.cds = fl.cds.map((c: number) => Math.max(0, c - dt * 0.32));
+              }
+            }
+          }
+          for (const fl of sim.followers) {
+            if ((fl.evadeTimer ?? 0) > 0) fl.evadeTimer = Math.max(0, (fl.evadeTimer ?? 0) - dt);
+          }
+          // Update 3D Focus Target Reticle Ring!
+          const focusEn = sim.focusedEnemyId
+            ? (sim.enemies as Enemy3D[]).find((e) => e.id === sim.focusedEnemyId && isCombatTargetableEnemy3D(e))
+            : undefined;
+          if (focusEn) {
+            if (!sim.focusRingMesh) {
+              const fRing = createClearZoneBoundaryRing3D(focusEn.x, focusEn.y, focusEn.z, Math.max(1.35, focusEn.radius + 0.55), 0xff4d4f, 0.14, 0.92);
+              scene.add(fRing);
+              sim.focusRingMesh = fRing;
+            }
+            const fPulse = 0.9 + Math.sin(sim.elapsed * 9.0) * 0.12;
+            sim.focusRingMesh.position.set(focusEn.x, focusEn.y + 0.12, focusEn.z);
+            sim.focusRingMesh.scale.set(fPulse, 1, fPulse);
+            sim.focusRingMesh.rotation.y += dt * 3.2;
+          } else if (sim.focusRingMesh) {
+            scene.remove(sim.focusRingMesh);
+            sim.focusRingMesh = undefined;
+            if (sim.focusedEnemyId) sim.focusedEnemyId = null;
+          }
+          // Update Active Dual-Pokémon Pledge Field (`rainbow_pledge` / `fire_sea_pledge` / `swamp_pledge`)!
+          if (sim.activePledge) {
+            const pl = sim.activePledge;
+            pl.timer -= dt;
+            pl.tickCd -= dt;
+            const pScale = 0.98 + Math.sin(sim.elapsed * 3.2) * 0.03;
+            pl.ringMesh.scale.set(pScale, 1, pScale);
+            if (pl.tickCd <= 0) {
+              pl.tickCd = 0.85;
+              if (pl.kind === 'fire_sea_pledge') {
+                const tickDmg = Math.max(10, Math.round(sim.baseAtk * sim.atkMult * 0.42));
+                spawnPixelParticles(pl.x, pl.y + 0.6, pl.z, vfxAtlas.emberPuff, 5, 3.8, 0.68, 3.0, 5.0);
+                for (const e of sim.enemies as Enemy3D[]) {
+                  if (isCombatTargetableEnemy3D(e) && Math.hypot(e.x - pl.x, e.z - pl.z) <= pl.radius) {
+                    e.burnTimer = Math.max(e.burnTimer ?? 0, 2.4);
+                    damageEnemy3D(e, tickDmg, '#ff922b');
+                  }
+                }
+              } else if (pl.kind === 'swamp_pledge') {
+                spawnPixelParticles(pl.x, pl.y + 0.5, pl.z, vfxAtlas.healPlus, 4, 2.8, 0.58, 2.2, 4.0);
+                for (const e of sim.enemies as Enemy3D[]) {
+                  if (isCombatTargetableEnemy3D(e) && Math.hypot(e.x - pl.x, e.z - pl.z) <= pl.radius) {
+                    e.slowTimer = Math.max(e.slowTimer ?? 0, 2.2);
+                    e.vulnerableTimer = Math.max(e.vulnerableTimer ?? 0, 2.2);
+                  }
+                }
+              } else if (pl.kind === 'rainbow_pledge') {
+                spawnPixelParticles(sim.px, sim.py + 0.8, sim.pz, vfxAtlas.starGlint, 3, 2.6, 0.6, 3.2, 3.5);
+              }
+            }
+            if (pl.timer <= 0) {
+              scene.remove(pl.ringMesh);
+              sim.activePledge = null;
+            }
           }
           if (isDevCheatActive('trainerInvincible') && sim.hp < sim.maxHp) {
             sim.hp = sim.maxHp;
@@ -708,6 +901,14 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
             if ((sim.screenTimer ?? 0) > 0 || (sim.calmMindTimer ?? 0) > 0) {
               spawnPixelParticles(sim.px, sim.py + 0.8, sim.pz, vfxAtlas.electricSpark, 1, 1.4, 0.44, 2.2, 2.2);
+            }
+            if ((sim.teraBurstTimer ?? 0) > 0) {
+              spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.iceShard, 2, 2.2, 0.54, 3.0, 2.6);
+              for (const fl of sim.followers) {
+                if (!fl.fainted && Math.random() < 0.65) {
+                  spawnPixelParticles(fl.x, fl.y + 0.9, fl.z, vfxAtlas.starGlint, 1, 1.8, 0.52, 2.8, 2.4);
+                }
+              }
             }
           }
           if ((sim.regenTimer ?? 0) > 0) {
@@ -1721,6 +1922,17 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 damageTrainer3D(p.dmg, 0.24);
               }
             } else {
+              // Player projectiles can also detonate Wild Tactical Hazards (Thunder Crystal / Blazing Resin / Sleep Spore)!
+              if (sim.tacticalHazards && sim.tacticalHazards.length > 0) {
+                const hitHz = (sim.tacticalHazards as TacticalHazardNode3D[]).find(
+                  (hz) => Math.hypot(hz.x - p.x, hz.z - p.z) <= p.radius + 1.35,
+                );
+                if (hitHz) {
+                  detonateTacticalHazard3D?.(hitHz.id, p.ownerId);
+                  removeProj();
+                  continue;
+                }
+              }
               for (const en of sim.enemies) {
                 if (isCombatTargetableEnemy3D(en) && Math.hypot(en.x - p.x, en.z - p.z) < en.radius + p.radius) {
                   const skColor = p.skillId ? SURVIVOR_SKILLS[p.skillId].color : '#ffe066';
@@ -2464,7 +2676,53 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                                 : baseTint;
               (en.sprite.material as THREE.MeshBasicMaterial).color.setHex(statusTint);
             }
-            const isAsleep = (en.sleepTimer ?? 0) > 0 && !en.isBoss;
+            if (en.elementalPrime) {
+              en.elementalPrime.timer -= dt;
+              if (en.elementalPrime.timer <= 0) en.elementalPrime = undefined;
+            }
+            if ((en.breakTimer ?? 0) > 0) {
+              en.breakTimer = Math.max(0, (en.breakTimer ?? 0) - dt);
+            }
+            if ((en.shieldMax ?? 0) > 0 && (en.shieldHp ?? 0) <= 0 && (en.shieldRegenTimer ?? 0) > 0) {
+              en.shieldRegenTimer = Math.max(0, (en.shieldRegenTimer ?? 0) - dt);
+              if (en.shieldRegenTimer <= 0) {
+                en.shieldHp = en.shieldMax;
+              }
+            }
+            if (en.isRescueTarget) {
+              en.rescueTimer = (en.rescueTimer ?? 60) - dt;
+              const remainingAmbushers = (sim.enemies as Enemy3D[]).filter(
+                (o) => o.rescueAmbusherForEventId === en.rescueEventId && o.hp > 0 && !o.knockedOut,
+              ).length;
+              if (!en.rescueSaved && remainingAmbushers === 0) {
+                en.rescueSaved = true;
+                en.rescueTimer = 50;
+                sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.15));
+                sim.bondEnergy = Math.min(100, (sim.bondEnergy ?? 0) + 15);
+                sound.play('levelup');
+                spawnShockwaveTorus3D?.(en.x, en.y + 0.14, en.z, 0xffe066, 5.2, 0.48);
+                spawnPixelParticles(en.x, en.y + 1.0, en.z, vfxAtlas.heartSpark, 12, 3.6, 0.78, 4.4, 4.2);
+                const rName = SPECIES_CATALOG[en.species]?.stageNames[en.stage] ?? SPECIES_CATALOG[en.species]?.defaultName ?? en.species;
+                showBanner(`🎉 成功解救【${rName}】！它正感激地看着你，靠近按 [E] 可免费必中邀请入队或领取谢礼！`, 3800);
+              }
+              if (en.rescueTimer <= 0 || Math.hypot(en.x - sim.px, en.z - sim.pz) > 76) {
+                if (en.sprite) scene.remove(en.sprite);
+                if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
+                if (en.auraRing) scene.remove(en.auraRing);
+                removeEnemyClearZoneRing3D(scene, en);
+                sim.enemies.splice(i, 1);
+                continue;
+              }
+              if (en.sprite) {
+                en.sprite.position.set(en.x, en.y + (en.rescueSaved ? Math.abs(Math.sin(en.animTime * 6)) * 0.25 : 0), en.z);
+                en.sprite.rotation.set(bbTiltX * 0.45, camYawNow, 0, 'YXZ');
+              }
+              if (en.auraRing) {
+                en.auraRing.position.set(en.x, en.y + 0.09, en.z);
+              }
+              continue;
+            }
+            const isAsleep = ((en.sleepTimer ?? 0) > 0 && !en.isBoss) || (en.breakTimer ?? 0) > 0;
             const effEnSpeed = isAsleep
               ? 0
               : en.speed *

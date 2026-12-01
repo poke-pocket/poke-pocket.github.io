@@ -1,7 +1,7 @@
 import type { ArenaSharedCtx } from './arenaTypesAndProps';
 import * as THREE from 'three';
 import { POKEBALL_CATCH_STATS, ROOM_CATALOG, SPECIES_CATALOG, getPokemonPhysicalMetrics, getPokemonWorldScale3D } from '../../data/catalog';
-import { HANDCRAFTED_SKILL_IDS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, getTerrainHeight3D, type PokemonType18, type SkillAilmentKind, type SurvivorSkillId, type SurvivorSkillMeta, type TargetPriority } from '../../data/survivorsTactics';
+import { HANDCRAFTED_SKILL_IDS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, getTerrainHeight3D, type PokemonType18, type SkillAilmentKind, type SurvivorSkillId, type SurvivorSkillMeta, type TargetPriority } from '../../data/survivorsTactics';
 import { MAX_PET_SLOTS } from '../../utils/petEngine';
 import { getSkillVfxAtlas } from '../../data/skillVfx3D';
 import { type PetSkinId, type SpeciesId } from '../../types/pet';
@@ -9,7 +9,7 @@ import { GYM_BADGE_CATALOG, getElementalSynergyBonus, getSkinDef, type GymBadgeI
 import { sound } from '../../utils/sound';
 import { getSolarEcologicalSpeciesPool } from '../TimeEcologyModal';
 import { getWeatherCombatBonus } from '../../utils/weatherSystem';
-import { BILLBOARD_PITCH_TILT, SHARED_ENTITY_SHADOW_MAT, UNIT_SHADOW_GEO, createClearZoneBoundaryRing3D, isCombatTargetableEnemy3D, removeEnemyClearZoneRing3D, rollMonsterQuality, MONSTER_QUALITY_META, type ActiveFollower, type MonsterQuality, type Enemy3D, type Loot3D, type Vfx3D } from './arenaTypesAndProps';
+import { BILLBOARD_PITCH_TILT, SHARED_ENTITY_SHADOW_MAT, UNIT_SHADOW_GEO, createClearZoneBoundaryRing3D, isCombatTargetableEnemy3D, removeEnemyClearZoneRing3D, rollMonsterQuality, MONSTER_QUALITY_META, type ActiveFollower, type MonsterQuality, type Enemy3D, type Loot3D, type TacticalHazardNode3D, type Vfx3D } from './arenaTypesAndProps';
 import { disposeDynamicSpriteShadowMesh, updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
 import { isDevCheatActive } from '../../utils/devMode';
 import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
@@ -18,6 +18,16 @@ import { getSharedPixelVfxGeometries } from '../../world3d/pixelVfxGeometries3D'
 import { isAerialSpecies3D } from '../../data/ecologicalWildSpawns3D';
 import { resolveSpecialPokemonVfx3D } from '../../data/specialPokemonVfx3D';
 import { SANCTUARY_AURA_RADIUS_3D } from '../../data/sanctuaryPokemon3D';
+import {
+  PLEDGE_FIELD_META,
+  TACTICAL_HAZARD_META,
+  applyShieldShred3D,
+  computeMercyClampedDamage3D,
+  computeTerrainCombatBonus3D,
+  evaluateElementalReaction3D,
+  evaluatePledgeCombo3D,
+  initEnemyShield3D,
+} from '../../data/combatEnhancements3D';
 import { getNpcWalkSpriteFrames } from '../../data/worldTextures3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -1773,6 +1783,19 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       });
     };
 
+    let inElementalReactionPass = false;
+
+    const addBondEnergy = (sim: NonNullable<typeof simRef.current>, gain: number) => {
+      if ((sim.teraBurstTimer ?? 0) > 0 || gain <= 0) return;
+      const prev = sim.bondEnergy ?? 0;
+      const next = Math.min(100, prev + gain);
+      sim.bondEnergy = next;
+      if (prev < 100 && next >= 100) {
+        sound.play('levelup');
+        showBanner('💎 羁绊能量已满 100%！按 [Y] 或点击「太晶爆气」发动 18 秒结晶高光形态！', 3400);
+      }
+    };
+
     const damageEnemy3D = (
       en: Enemy3D,
       rawAmount: number,
@@ -1782,23 +1805,60 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
     ) => {
       const sim = simRef.current;
       if (!sim || en.hp <= 0) return;
-      // Backline NPC Trainers & Peaceful Sanctuary Pokémon cannot be directly harmed unless provoked via Tab+E!
+      // Backline NPC Trainers, Peaceful Sanctuary Pokémon & Rescue Targets cannot be directly harmed!
       if (en.isTrainer && !en.trainerConceding) return;
       if (en.isSanctuaryFriendly && !en.sanctuaryHostile) return;
+      if (en.isRescueTarget) return;
+
+      const srcFollower = sourceFollowerId
+        ? sim.followers.find((f) => f.id === sourceFollowerId)
+        : undefined;
+      const skMeta = koCtx?.skillId ? SURVIVOR_SKILLS[koCtx.skillId] : undefined;
+      const incomingType: PokemonType18 =
+        (skMeta?.element ?? (srcFollower ? SPECIES_CATALOG[srcFollower.species]?.element : 'normal')) as PokemonType18;
+
+      const isRainOrNearWater =
+        liveWeatherRef.current.kind === 'rain' ||
+        liveWeatherRef.current.kind === 'storm' ||
+        en.y <= WATER_LEVEL_3D + 0.35;
+      const terrainMod = computeTerrainCombatBonus3D({
+        attackerY: srcFollower ? srcFollower.y + (srcFollower.flyAlt ?? 0) : sim.py,
+        targetY: en.y + (en.flyAlt ?? 0),
+        skillType: incomingType,
+        isRainOrNearWater,
+      });
       const vulnMult = (en.vulnerableTimer ?? 0) > 0 ? 1.28 : 1.0;
-      const scaledAmount = Math.max(1, Math.round(rawAmount * vulnMult));
-      const amount = isDevCheatActive('oneHitKill')
+      const breakMult = (en.breakTimer ?? 0) > 0 ? 1.38 : 1.0;
+      const teraMult = (sim.teraBurstTimer ?? 0) > 0 ? 1.55 : 1.0;
+      const pledgeMult = sim.activePledge?.kind === 'rainbow_pledge' ? 1.22 : 1.0;
+      const scaledAmount = Math.max(
+        1,
+        Math.round(rawAmount * vulnMult * breakMult * teraMult * pledgeMult * terrainMod.dmgMult),
+      );
+      const rawFinalAmount = isDevCheatActive('oneHitKill')
         ? Math.max(scaledAmount * 99, Math.ceil(en.hp) + 999)
         : scaledAmount;
+      const mercy = computeMercyClampedDamage3D({
+        mercyMode: Boolean(sim.mercyMode),
+        currentHp: en.hp,
+        incomingDmg: rawFinalAmount,
+        isBoss: en.isBoss,
+        isTrainer: en.isTrainer,
+        isTrainerPet: en.isTrainerPet,
+        isStreetDuel: en.isStreetDuel,
+        isRescueTarget: en.isRescueTarget,
+        knockedOut: en.knockedOut,
+      });
+      const amount = mercy.dmg;
       const actualDmg = Math.min(en.hp, amount);
       en.hp -= amount;
       en.aggroed = true;
       sim.totalDamage += actualDmg;
-      const srcFollower = sourceFollowerId
-        ? sim.followers.find((f) => f.id === sourceFollowerId)
-        : undefined;
       if (srcFollower) {
         srcFollower.damageDealt += actualDmg;
+      }
+      if (!en.isTrainer && actualDmg > 0) {
+        addBondEnergy(sim, en.isBoss ? 2.2 : 1.2);
       }
       en.hitFlash = 0.14;
       en.hitFlashHex = blendHitFlashHex(color);
@@ -1809,7 +1869,19 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       } else {
         sound.play('impact');
       }
-      if (prefsRef.current.showDamageNumbers) {
+      if (mercy.clampedToOne) {
+        if (Math.random() < 0.35 || actualDmg > 0) {
+          sim.dmgPops.push({
+            id: sim.nextId++,
+            wx: en.x,
+            wy: en.y + 2.15,
+            wz: en.z,
+            text: '🤝 留情 1HP',
+            color: '#69db7c',
+            life: 0.72,
+          });
+        }
+      } else if (prefsRef.current.showDamageNumbers) {
         sim.dmgPops.push({
           id: sim.nextId++,
           wx: en.x + (Math.random() - 0.5) * 0.6,
@@ -1821,8 +1893,112 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         });
       }
 
+      // Weakness Shield Shred & BREAK Stagger! (Boss / Epic / Ace Trainer Pokémon)
+      if (!en.isTrainer && en.hp > 0 && (en.shieldHp ?? 0) > 0 && en.shieldWeakTypes && en.shieldWeakTypes.length > 0) {
+        const isTelegraphInterrupt = Boolean(en.skillTelegraph || en.lungeState?.phase === 'windup');
+        const shredRes = applyShieldShred3D({
+          shieldHp: en.shieldHp!,
+          weakTypes: en.shieldWeakTypes,
+          incomingType,
+          isTelegraphInterrupt,
+        });
+        en.shieldHp = shredRes.nextShieldHp;
+        if (shredRes.broken) {
+          en.breakTimer = 4.6;
+          en.vulnerableTimer = Math.max(en.vulnerableTimer ?? 0, 6.0);
+          en.shieldRegenTimer = 15.0;
+          en.skillTelegraph = undefined;
+          en.extraTelegraphs = undefined;
+          en.lungeState = undefined;
+          addBondEnergy(sim, 16);
+          sound.play('levelup');
+          spawnShockwaveTorus3D(en.x, en.y + 0.16, en.z, 0xffe066, Math.max(4.6, en.worldScale * 1.65), 0.48);
+          spawnCritStar3D(en.x, en.y + 0.6, en.z, 0xffe066, 2.8, 0.34);
+          spawnPixelParticles(en.x, en.y + 1.0, en.z, vfxAtlas.starGlint, 12, 5.2, 0.85, 4.6, 5.5);
+          spawnLoot3D(en.x + 0.8, en.z, 'berry', 14);
+          spawnLoot3D(en.x - 0.8, en.z, 'xp', 12);
+          if ((sim.hitstopCooldown ?? 0) <= 0) {
+            sim.hitstopTimer = Math.max(sim.hitstopTimer ?? 0, 0.055);
+            sim.hitstopCooldown = 0.45;
+          }
+          sim.dmgPops.push({
+            id: sim.nextId++,
+            wx: en.x,
+            wy: en.y + (en.isBoss ? 3.2 : 2.3),
+            wz: en.z,
+            text: shredRes.wasInterrupt ? '💥 打断破防 BREAK!' : '💥 弱点破防 BREAK!',
+            color: '#ffe066',
+            life: 1.15,
+          });
+          const spLabel = SPECIES_CATALOG[en.species]?.stageNames[en.stage] ?? SPECIES_CATALOG[en.species]?.defaultName ?? en.species;
+          showBanner(`💥 【${spLabel}】护盾击破 BREAK！陷入 4.6 秒眩晕易伤并爆出补给球！`, 2600);
+        }
+      }
+
+      // Real-Time Elemental Reactions (感电连锁 / 碎冰重击 / 燃爆火海)!
+      if (!inElementalReactionPass && !en.isTrainer && en.hp > 0) {
+        const reactRes = evaluateElementalReaction3D(
+          en.elementalPrime,
+          incomingType,
+          (en.slowTimer ?? 0) > 0,
+        );
+        en.elementalPrime = reactRes.nextPrime;
+        if (reactRes.reaction) {
+          const rx = reactRes.reaction;
+          addBondEnergy(sim, rx.bondGain);
+          sim.dmgPops.push({
+            id: sim.nextId++,
+            wx: en.x,
+            wy: en.y + (en.isBoss ? 3.1 : 2.2),
+            wz: en.z,
+            text: rx.label,
+            color: rx.color,
+            life: 0.95,
+          });
+          const rxBonusDmg = Math.max(6, Math.round(amount * rx.bonusMult));
+          inElementalReactionPass = true;
+          try {
+            if (rx.kind === 'electro_charged') {
+              en.paralyzeTimer = Math.max(en.paralyzeTimer ?? 0, rx.paralyzeSec ?? 1.8);
+              spawnShockwaveTorus3D(en.x, en.y + 0.14, en.z, rx.colorHex, 4.2, 0.36);
+              const chainFoes = sim.enemies
+                .filter((o) => o.id !== en.id && isCombatTargetableEnemy3D(o) && Math.hypot(o.x - en.x, o.z - en.z) <= 7.2)
+                .slice(0, rx.chainTargets ?? 3);
+              for (const cf of chainFoes) {
+                spawnLightningBolt3D(cf.x, cf.y, cf.z, rx.colorHex);
+                cf.paralyzeTimer = Math.max(cf.paralyzeTimer ?? 0, 1.2);
+                damageEnemy3D(cf, rxBonusDmg, rx.color, sourceFollowerId);
+              }
+            } else if (rx.kind === 'shatter_crit') {
+              en.vulnerableTimer = Math.max(en.vulnerableTimer ?? 0, rx.vulnerableSec ?? 4.0);
+              spawnCritStar3D(en.x, en.y + 0.4, en.z, rx.colorHex, 2.4, 0.28);
+              spawnPixelParticles(en.x, en.y + 0.9, en.z, vfxAtlas.iceShard, 8, 4.6, 0.72, 3.8, 7.5);
+              damageEnemy3D(en, rxBonusDmg, rx.color, sourceFollowerId, { isCrit: true });
+            } else if (rx.kind === 'wildfire_burst') {
+              const rad = rx.aoeRadius ?? 5.2;
+              en.burnTimer = Math.max(en.burnTimer ?? 0, rx.burnSec ?? 3.6);
+              spawnShockwaveTorus3D(en.x, en.y + 0.14, en.z, rx.colorHex, rad, 0.42);
+              spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.fireBlastDecal, rad, 0.45);
+              spawnPixelParticles(en.x, en.y + 0.8, en.z, vfxAtlas.emberPuff, 10, 4.8, 0.78, 4.2, 6.2);
+              for (const ofoe of sim.enemies) {
+                if (isCombatTargetableEnemy3D(ofoe) && Math.hypot(ofoe.x - en.x, ofoe.z - en.z) <= rad) {
+                  ofoe.burnTimer = Math.max(ofoe.burnTimer ?? 0, 2.8);
+                  damageEnemy3D(ofoe, rxBonusDmg, rx.color, sourceFollowerId);
+                }
+              }
+            }
+          } finally {
+            inElementalReactionPass = false;
+          }
+        }
+      }
+
       if (en.hp <= 0) {
         sim.kills += 1;
+        addBondEnergy(sim, en.isBoss ? 24 : en.quality === 'epic' ? 10 : 3.5);
+        if (sim.focusedEnemyId === en.id) {
+          sim.focusedEnemyId = null;
+        }
         comboRef.current.count += 1;
         comboRef.current.timer = 4.2;
         if (srcFollower) srcFollower.kills += 1;
@@ -2171,6 +2347,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const shieldBonus = (f.shieldTimer ?? 0) > 0 ? 0.28 : 0;
       const screenBonus = (sim.screenTimer ?? 0) > 0 ? 0.35 : 0;
       const calmBonus = (sim.calmMindTimer ?? 0) > 0 ? 0.18 : 0;
+      const teraBurstBonus = (sim.teraBurstTimer ?? 0) > 0 ? 0.25 : 0;
       const srcPet = f.sourcePetId ? save.pets.find((p: any) => p.id === f.sourcePetId) : undefined;
       const itemArmorBonus =
         srcPet?.accessory === 'assault_vest' || srcPet?.accessory === 'eviolite'
@@ -2184,6 +2361,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           shieldBonus +
           screenBonus +
           calmBonus +
+          teraBurstBonus +
           itemArmorBonus +
           metaBonusesRef.current.dmgReduction * 0.5,
       );
@@ -2245,15 +2423,93 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
     };
 
+    const detonateTacticalHazard3D = (hazardId: number, sourceFollowerId?: string) => {
+      const sim = simRef.current;
+      if (!sim || !sim.tacticalHazards) return;
+      const hazards = sim.tacticalHazards as TacticalHazardNode3D[];
+      const idx = hazards.findIndex((h: TacticalHazardNode3D) => h.id === hazardId);
+      if (idx === -1) return;
+      const hz = hazards[idx];
+      hazards.splice(idx, 1);
+      scene.remove(hz.mesh, hz.ring);
+      hz.mesh.traverse((child: any) => {
+        child.geometry?.dispose?.();
+        if (Array.isArray(child.material)) child.material.forEach((m: any) => m?.dispose?.());
+        else child.material?.dispose?.();
+      });
+      hz.ring.geometry?.dispose?.();
+      (hz.ring.material as THREE.Material)?.dispose?.();
+
+      const hMeta = TACTICAL_HAZARD_META[hz.kind];
+      const baseDmg = Math.max(26, Math.round(sim.baseAtk * sim.atkMult * 1.9));
+      sound.play('crit');
+      addBondEnergy(sim, 10);
+      spawnShockwaveTorus3D(hz.x, hz.y + 0.16, hz.z, hMeta.colorHex, hz.radius, 0.48);
+      spawnVfxLight3D(hz.x, hz.y, hz.z, hMeta.colorHex, 3.6, 18, 0.45);
+      sim.dmgPops.push({
+        id: sim.nextId++,
+        wx: hz.x,
+        wy: hz.y + 2.2,
+        wz: hz.z,
+        text: `${hMeta.label} 引爆!`,
+        color: hMeta.color,
+        life: 1.05,
+      });
+
+      const affected = sim.enemies.filter(
+        (e) => isCombatTargetableEnemy3D(e) && Math.hypot(e.x - hz.x, e.z - hz.z) <= hz.radius,
+      );
+      if (hz.kind === 'thunder_crystal') {
+        spawnPixelParticles(hz.x, hz.y + 0.9, hz.z, vfxAtlas.electricSpark, 14, 5.4, 0.85, 4.6, 5.8);
+        for (const e of affected) {
+          spawnLightningBolt3D(e.x, e.y, e.z, 0xffe066);
+          e.paralyzeTimer = Math.max(e.paralyzeTimer ?? 0, 3.0);
+          damageEnemy3D(e, baseDmg, '#ffe066', sourceFollowerId);
+        }
+      } else if (hz.kind === 'blazing_resin') {
+        spawnGroundDecalWave(hz.x, hz.y, hz.z, vfxAtlas.fireBlastDecal, hz.radius, 0.52);
+        spawnPixelParticles(hz.x, hz.y + 0.9, hz.z, vfxAtlas.emberPuff, 14, 5.6, 0.88, 4.8, 6.2);
+        for (const e of affected) {
+          e.burnTimer = Math.max(e.burnTimer ?? 0, 4.2);
+          damageEnemy3D(e, Math.round(baseDmg * 1.18), '#ff6b35', sourceFollowerId);
+        }
+      } else {
+        spawnGroundDecalWave(hz.x, hz.y, hz.z, vfxAtlas.arcaneRingDecal, hz.radius, 0.56);
+        spawnPixelParticles(hz.x, hz.y + 0.9, hz.z, vfxAtlas.starGlint, 14, 4.2, 0.78, 3.8, 3.8);
+        for (const e of affected) {
+          e.sleepTimer = Math.max(e.sleepTimer ?? 0, 4.0);
+          e.vulnerableTimer = Math.max(e.vulnerableTimer ?? 0, 4.5);
+          damageEnemy3D(e, Math.round(baseDmg * 0.55), '#cc5de8', sourceFollowerId);
+        }
+      }
+      showBanner(`${hMeta.label} 被引爆！波及 ${affected.length} 只野生敌群！`, 2200);
+    };
+
     const pickTargetForFollower = (f: ActiveFollower, enemies: Enemy3D[], priority: TargetPriority): Enemy3D[] => {
+      const sim = simRef.current;
       const alive = enemies.filter((e) => isCombatTargetableEnemy3D(e) && Math.hypot(e.x - f.x, e.z - f.z) < 23);
       if (alive.length === 0) return [];
-      if (priority === 'highest_hp') {
-        return [...alive].sort((a, b) => (b.isBoss ? 99999 : b.hp) - (a.isBoss ? 99999 : a.hp));
+      const sorted =
+        priority === 'highest_hp'
+          ? [...alive].sort((a, b) => (b.isBoss ? 99999 : b.hp) - (a.isBoss ? 99999 : a.hp))
+          : priority === 'lowest_hp'
+            ? [...alive].sort((a, b) => a.hp - b.hp)
+            : priority === 'random'
+              ? [...alive].sort(() => Math.random() - 0.5)
+              : [...alive].sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z));
+      if (sim?.focusedEnemyId) {
+        const focusIdx = sorted.findIndex((e) => e.id === sim.focusedEnemyId);
+        if (focusIdx > 0) {
+          const [locked] = sorted.splice(focusIdx, 1);
+          sorted.unshift(locked);
+        } else if (focusIdx === -1) {
+          const farLocked = enemies.find(
+            (e) => e.id === sim.focusedEnemyId && isCombatTargetableEnemy3D(e) && Math.hypot(e.x - f.x, e.z - f.z) < 28,
+          );
+          if (farLocked) sorted.unshift(farLocked);
+        }
       }
-      if (priority === 'lowest_hp') return [...alive].sort((a, b) => a.hp - b.hp);
-      if (priority === 'random') return [...alive].sort(() => Math.random() - 0.5);
-      return [...alive].sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z));
+      return sorted;
     };
 
     const rawSpawnSkillProjectile3D = spawnSkillProjectile3D;
@@ -2357,6 +2613,60 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           : sim.enemies,
         tac.targetPriority,
       );
+
+      // Dual-Pokémon Pledge Field Combo (Water+Fire => Rainbow, Fire+Grass => Fire Sea, Grass+Water => Swamp)!
+      const castType18: PokemonType18 = meta.element as PokemonType18;
+      if (
+        targets.length > 0 &&
+        (castType18 === 'water' || castType18 === 'fire' || castType18 === 'grass')
+      ) {
+        const pledgeKind = evaluatePledgeCombo3D(sim.lastSquadElementCast, f.id, castType18, sim.elapsed);
+        sim.lastSquadElementCast = { followerId: f.id, type: castType18, atSec: sim.elapsed };
+        if (pledgeKind) {
+          const pMeta = PLEDGE_FIELD_META[pledgeKind];
+          const pxCenter = targets[0].x;
+          const pzCenter = targets[0].z;
+          const pyCenter = getTerrainHeight3D(pxCenter, pzCenter);
+          if (sim.activePledge?.ringMesh) {
+            scene.remove(sim.activePledge.ringMesh);
+          }
+          const ringMesh = createClearZoneBoundaryRing3D(
+            pxCenter,
+            pyCenter,
+            pzCenter,
+            pMeta.radius,
+            pMeta.colorHex,
+            0.12,
+            0.72,
+          );
+          scene.add(ringMesh);
+          sim.activePledge = {
+            kind: pledgeKind,
+            x: pxCenter,
+            y: pyCenter,
+            z: pzCenter,
+            radius: pMeta.radius,
+            timer: pMeta.durationSec,
+            tickCd: 0.75,
+            ringMesh,
+          };
+          addBondEnergy(sim, 14);
+          sound.play('levelup');
+          spawnShockwaveTorus3D(pxCenter, pyCenter + 0.16, pzCenter, pMeta.colorHex, pMeta.radius, 0.56);
+          spawnPixelParticles(pxCenter, pyCenter + 1.0, pzCenter, vfxAtlas.starGlint, 14, 5.2, 0.86, 4.8, 5.0);
+          showBanner(`${pMeta.label} 发动（${pMeta.durationSec}秒）！${pMeta.desc}！`, 3000);
+        }
+      }
+
+      // If a tactical hazard sits right next to the target being struck, detonate it for extra tactical chaos!
+      if (targets.length > 0 && sim.tacticalHazards && sim.tacticalHazards.length > 0) {
+        const nearbyHz = (sim.tacticalHazards as TacticalHazardNode3D[]).find(
+          (hz: TacticalHazardNode3D) => Math.hypot(hz.x - targets[0].x, hz.z - targets[0].z) <= 3.6,
+        );
+        if (nearbyHz) {
+          detonateTacticalHazard3D(nearbyHz.id, f.id);
+        }
+      }
 
       if (skillId === 'heal_bell') {
         const missingHp = Math.max(0, Math.round(sim.maxHp - sim.hp));
@@ -4258,6 +4568,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         isAerial?: boolean;
         isSanctuaryFriendly?: boolean;
         sanctuaryRadius?: number;
+        isRescueTarget?: boolean;
+        rescueEventId?: number;
+        rescueAmbusherForEventId?: number;
       },
     ) => {
       const sim = simRef.current;
@@ -4272,7 +4585,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const isStreetDuel = Boolean(opts?.isStreetDuel);
       const isTrainerPet = Boolean(opts?.isTrainerPet);
       const isAquatic = Boolean(opts?.isAquatic);
-      const isSanctuaryFriendly = Boolean(opts?.isSanctuaryFriendly) && !isBoss && !isTrainer && !isTrainerPet && !isStreetDuel;
+      const isRescueTarget = Boolean(opts?.isRescueTarget);
+      const isSanctuaryFriendly = Boolean(opts?.isSanctuaryFriendly) && !isBoss && !isTrainer && !isTrainerPet && !isStreetDuel && !isRescueTarget;
       let species: SpeciesId = rawSpecies;
       if (!isBoss && !isTrainer && !isTrainerPet && !isStreetDuel && !isAquatic && !isSanctuaryFriendly && !opts?.forcedStage && !opts?.forcedQuality && adventureStyleRef.current === 'care_world' && Math.random() < 0.62) {
         const ecoPool = getSolarEcologicalSpeciesPool(solarInfoRef.current.phase);
@@ -4443,6 +4757,16 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           );
         }
       }
+      const shieldInit =
+        !isTrainer && !isSanctuaryFriendly && !isRescueTarget
+          ? isBoss
+            ? initEnemyShield3D(species, 'boss')
+            : quality === 'epic'
+              ? initEnemyShield3D(species, 'epic')
+              : isTrainerPet && opts?.ownerTrainerName && /(馆主|冠军|老大|首领|劲敌)/.test(opts.ownerTrainerName)
+                ? initEnemyShield3D(species, 'ace')
+                : undefined
+          : undefined;
       sim.enemies.push({
         id: sim.nextId++,
         x,
@@ -4516,11 +4840,19 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         sanctuaryInteracted: false,
         sanctuaryPulseCd: 0,
         sanctuaryRingMesh,
+        shieldMax: shieldInit?.shieldMax,
+        shieldHp: shieldInit?.shieldHp,
+        shieldWeakTypes: shieldInit?.weakTypes,
+        isRescueTarget,
+        rescueSaved: false,
+        rescueEventId: opts?.rescueEventId,
+        rescueAmbusherForEventId: opts?.rescueAmbusherForEventId,
+        rescueTimer: isRescueTarget ? 65 : undefined,
       });
     };
 
     // Launch real-time 3D Cinematic Poké Ball Capture Animation (Arc -> Crimson Absorb -> 3 Wobbles -> Starburst!)
-    const startCaptureAnim3D = (target: Enemy3D) => {
+    const startCaptureAnim3D = (target: Enemy3D, guaranteedFree = false) => {
       const sim = simRef.current;
       if (!sim || target.beingCaptured) return;
       if (savePetsCountRef.current >= MAX_PET_SLOTS) {
@@ -4587,6 +4919,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         0.74 - hpFrac * 0.44 + catchBonus + ballStat.catchBonus + situationalBallBonus,
       );
       const willCatch =
+        guaranteedFree ||
         isDevCheatActive('alwaysCatch') ||
         Boolean(ballStat.guaranteed) ||
         Boolean(target.knockedOut) ||
@@ -4719,12 +5052,39 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           sound.play('error');
           return;
         }
-        // Prioritize knocked-out Pokémon first, then Shiny/Epic/Elite/weakened wild Pokémon within 18m!
+        // Prioritize knocked-out Pokémon first, then explicitly focus-locked target, then Shiny/Epic/Elite/weakened wild Pokémon within 18m!
         const ko = sim.enemies
           .filter((e) => e.knockedOut && !e.beingCaptured && Math.hypot(e.x - sim.px, e.z - sim.pz) < 16)
           .sort((a, b) => Math.hypot(a.x - sim.px, a.z - sim.pz) - Math.hypot(b.x - sim.px, b.z - sim.pz))[0];
+        const lockedCatchable = sim.focusedEnemyId
+          ? sim.enemies.find(
+              (e) =>
+                e.id === sim.focusedEnemyId &&
+                !e.isTrainer &&
+                !e.isTrainerPet &&
+                !e.isStreetDuel &&
+                !e.isBoss &&
+                !e.isRescueTarget &&
+                !e.knockedOut &&
+                !e.beingCaptured &&
+                e.hp > 0 &&
+                Math.hypot(e.x - sim.px, e.z - sim.pz) < 20,
+            )
+          : undefined;
         const liveWild = sim.enemies
-          .filter((e) => !e.isTrainer && !e.isTrainerPet && !e.isStreetDuel && !e.isBoss && !e.knockedOut && !e.beingCaptured && e.hp > 0 && Math.hypot(e.x - sim.px, e.z - sim.pz) < 18)
+          .filter(
+            (e) =>
+              !e.isTrainer &&
+              !e.isTrainerPet &&
+              !e.isStreetDuel &&
+              !e.isBoss &&
+              !e.isRescueTarget &&
+              !(e.isSanctuaryFriendly && !e.sanctuaryHostile) &&
+              !e.knockedOut &&
+              !e.beingCaptured &&
+              e.hp > 0 &&
+              Math.hypot(e.x - sim.px, e.z - sim.pz) < 18,
+          )
           .sort((a, b) => {
             const score = (e: Enemy3D) =>
               (e.isShiny ? 200 : 0) +
@@ -4733,7 +5093,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
               Math.hypot(e.x - sim.px, e.z - sim.pz) * 2;
             return score(b) - score(a);
           })[0];
-        const chosen = ko ?? liveWild;
+        const chosen = ko ?? lockedCatchable ?? liveWild;
         if (!chosen) {
           sound.play('error');
           showBanner('附近没有可投球捕捉的野生宝可梦！', 1800);
@@ -4844,8 +5204,161 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           }
         }
         showBanner('✨ 超进化 / 极巨齐射爆发！全队进入 5 秒高能形态并释放招牌绝招！', 2800);
+        return;
+      }
+
+      if (kind === 'rescue_capture') {
+        if (savePetsCountRef.current >= MAX_PET_SLOTS) {
+          sound.play('error');
+          showBanner(`📦 精灵球盒已满 (${MAX_PET_SLOTS}/${MAX_PET_SLOTS})，暂时无法接纳新伙伴！`, 3400);
+          return;
+        }
+        const target = sim.enemies.find((e) => e.id === enemyId && e.isRescueTarget && e.rescueSaved && !e.beingCaptured);
+        if (target) {
+          startCaptureAnim3D(target, true);
+        }
+        return;
+      }
+
+      if (kind === 'recall_dodge') {
+        const zeroCd = isDevCheatActive('zeroCooldown');
+        if (!zeroCd && (sim.actionCds.whistle ?? 0) > 0) {
+          sound.play('error');
+          return;
+        }
+        sim.actionCds.whistle = zeroCd ? 0 : 7.5;
+        // Check if any enemy telegraph or windup lunge was actively threatening the player or followers -> PERFECT DODGE!
+        const hasActiveDanger = sim.enemies.some((e) => {
+          if (e.hp <= 0 || e.knockedOut || e.isTrainer) return false;
+          const tgs = [
+            ...(e.skillTelegraph ? [e.skillTelegraph] : []),
+            ...(e.extraTelegraphs ?? []),
+          ];
+          const tgNear = tgs.some((tg) => {
+            if (Math.hypot(tg.x - sim.px, tg.z - sim.pz) <= tg.radius + 4.5) return true;
+            return sim.followers.some((f) => !f.fainted && Math.hypot(tg.x - f.x, tg.z - f.z) <= tg.radius + 4.5);
+          });
+          const lungeNear =
+            Boolean(e.lungeState) &&
+            (Math.hypot(e.x - sim.px, e.z - sim.pz) <= 11.5 ||
+              sim.followers.some((f) => !f.fainted && Math.hypot(e.x - f.x, e.z - f.z) <= 10.5));
+          return tgNear || lungeNear;
+        });
+        for (let fi = 0; fi < sim.followers.length; fi++) {
+          const fl = sim.followers[fi];
+          if (fl.fainted) continue;
+          fl.evadeTimer = 1.15;
+          fl.invuln = Math.max(fl.invuln, 1.2);
+          const ang = (fi * Math.PI * 2) / Math.max(1, sim.followers.length);
+          fl.x = sim.px + Math.cos(ang) * 1.9;
+          fl.z = sim.pz + Math.sin(ang) * 1.9;
+          fl.y = getTerrainHeight3D(fl.x, fl.z);
+          if (hasActiveDanger) {
+            fl.cds = fl.cds.map((c) => Math.max(0, c - 2.5));
+          }
+          spawnPixelParticles(fl.x, fl.y + 0.8, fl.z, vfxAtlas.starGlint, 5, 3.0, 0.62, 3.2, 4.0);
+        }
+        sim.invuln = Math.max(sim.invuln, 0.75);
+        if (hasActiveDanger) {
+          addBondEnergy(sim, 22);
+          sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.08));
+          sound.play('levelup');
+          spawnShockwaveTorus3D(sim.px, sim.py + 0.16, sim.pz, 0x3bc9db, 6.2, 0.44);
+          sim.dmgPops.push({
+            id: sim.nextId++,
+            wx: sim.px,
+            wy: sim.py + 2.8,
+            wz: sim.pz,
+            text: '✨ 完美闪避! -2.5s CD +22羁绊',
+            color: '#66d9e8',
+            life: 1.25,
+          });
+          showBanner('✨ 吹哨完美闪避！全队技能冷却 -2.5 秒、羁绊 +22%、恢复 8% 体力！', 2800);
+        } else {
+          sound.play('confirm');
+          spawnShockwaveTorus3D(sim.px, sim.py + 0.14, sim.pz, 0x74c0fc, 4.6, 0.36);
+          showBanner('🚨 吹响战术口哨！全队紧急回撤贴身并获得短暂闪避无敌！', 2000);
+        }
+        return;
+      }
+
+      if (kind === 'focus_target') {
+        const candidates = sim.enemies
+          .filter((e) => isCombatTargetableEnemy3D(e) && Math.hypot(e.x - sim.px, e.z - sim.pz) < 26)
+          .sort((a, b) => {
+            const score = (e: Enemy3D) =>
+              (e.isShiny ? 400 : 0) +
+              (!save.discoveredSpecies.includes(e.species) ? 220 : 0) +
+              (e.isBoss ? 180 : 0) +
+              (e.quality === 'epic' ? 120 : e.quality === 'elite' ? 75 : 0) -
+              Math.hypot(e.x - sim.px, e.z - sim.pz) * 2.5;
+            return score(b) - score(a);
+          });
+        if (candidates.length === 0) {
+          sim.focusedEnemyId = null;
+          sound.play('cancel');
+          showBanner('🎯 附近没有可锁定的战斗目标，已解除集火标记。', 1600);
+          return;
+        }
+        const curIdx = candidates.findIndex((e) => e.id === sim.focusedEnemyId);
+        const nextTarget = curIdx === -1 ? candidates[0] : curIdx + 1 < candidates.length ? candidates[curIdx + 1] : null;
+        if (!nextTarget) {
+          sim.focusedEnemyId = null;
+          sound.play('cancel');
+          showBanner('🎯 已取消集火锁定，恢复自由索敌。', 1600);
+          return;
+        }
+        sim.focusedEnemyId = nextTarget.id;
+        sound.play('cursor');
+        const spName =
+          SPECIES_CATALOG[nextTarget.species]?.stageNames[nextTarget.stage] ??
+          SPECIES_CATALOG[nextTarget.species]?.defaultName ??
+          nextTarget.species;
+        const tag = nextTarget.isShiny
+          ? '★异色 '
+          : !save.discoveredSpecies.includes(nextTarget.species)
+            ? '🆕新图鉴 '
+            : '';
+        showBanner(`🎯 集火锁定：【${tag}${spName}】！全队优先攻击，投球也会优先捕捉它！`, 2400);
+        return;
+      }
+
+      if (kind === 'mercy_toggle') {
+        sim.mercyMode = !sim.mercyMode;
+        sound.play(sim.mercyMode ? 'confirm' : 'cancel');
+        showBanner(
+          sim.mercyMode
+            ? '🤝 已开启【手下留情模式】！普通/新图鉴/异色野生怪最低保留 1 HP，绝不误杀！'
+            : '⚔️ 已关闭【手下留情模式】，恢复全力输出！',
+          2600,
+        );
+        return;
+      }
+
+      if (kind === 'bond_burst') {
+        const zeroCd = isDevCheatActive('zeroCooldown');
+        if (!zeroCd && (sim.bondEnergy ?? 0) < 100) {
+          sound.play('error');
+          showBanner(`💎 羁绊能量尚需蓄满（当前 ${Math.floor(sim.bondEnergy ?? 0)}%）！`, 1800);
+          return;
+        }
+        sim.bondEnergy = 0;
+        sim.teraBurstTimer = 18.0;
+        sound.play('levelup');
+        triggerFovPunch(-3.8);
+        spawnAuraColumn3D(sim.px, sim.py, sim.pz, 0x66d9e8, 2.4, 7.2, 0.85);
+        spawnShockwaveTorus3D(sim.px, sim.py + 0.16, sim.pz, 0x9775fa, 8.2, 0.62);
+        spawnVfxLight3D(sim.px, sim.py, sim.pz, 0x66d9e8, 4.4, 24, 0.72);
+        spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.iceShard, 14, 5.8, 0.92, 5.4, 4.6);
+        spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.starGlint, 14, 6.2, 0.96, 5.8, 4.2);
+        for (const fl of sim.followers) {
+          if (fl.fainted) continue;
+          fl.cds = fl.cds.map(() => 0);
+          spawnAuraColumn3D(fl.x, fl.y, fl.z, 0x9775fa, 1.35, 4.8, 0.68);
+        }
+        showBanner('💎 太晶结晶爆气发动（18秒）！全队招式威力 +55%、冷却 -30%、减伤 25%！', 3400);
       }
     };
 
-  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnStatusRing3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnGroundPillar3D, spawnSkyMeteor3D, spawnTrainerSummonBall3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D };
+  return { vfxAtlas, spawnLoot3D, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnStatusRing3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnGroundPillar3D, spawnSkyMeteor3D, spawnTrainerSummonBall3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, startCaptureAnim3D, detonateTacticalHazard3D };
 }
