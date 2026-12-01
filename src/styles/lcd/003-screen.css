@@ -3,6 +3,9 @@
    =================================================== */
 .lcd-viewport {
   position: relative;
+  /* Size-driven (not window-driven) responsive rules: children can use `@container lcd (...)` */
+  container-type: inline-size;
+  container-name: lcd;
   height: min(468px, 56vh);
   border: 3px solid #12141a;
   border-radius: 0;
@@ -874,7 +877,7 @@
   background: #ffe066;
 }
 
-@media (max-width: 720px) {
+@container lcd (max-width: 430px) {
   /* Adaptive narrow-LCD subtabs: when 4+ icon-equipped tabs share the header row,
      collapse inactive tabs to crisp square icons while keeping the active tab's label visible. */
   .lcd-subtabs:has(> .lcd-subtab.inline-icon-btn:nth-of-type(4)) {

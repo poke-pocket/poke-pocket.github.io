@@ -7,6 +7,7 @@ import { isDevVirtualPetId } from '../../utils/devMode';
 import { MAX_PET_SLOTS, getPetIVs, getPetNature, getReleaseReward } from '../../utils/petEngine';
 import { sound } from '../../utils/sound';
 import { type AppLang, trTypeLabel } from '../../data/i18n';
+import { trSpeciesName } from '../../data/i18nGame';
 import { PixelIcon, PixelItemImg, PixelPetSprite } from '../PixelSprite';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -16,6 +17,17 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
   const isEn = lang === 'en';
   const isJa = lang === 'ja';
   const l = (zh: string, en: string, ja: string) => (isEn ? en : isJa ? ja : zh);
+  const gradeFilterLabel = (g: 'all' | 'S' | 'A' | 'B') =>
+    g === 'all' ? (
+      l('全部', 'All', 'すべて')
+    ) : (
+      <>
+        {g}
+        <span className="party-pill-sfx">{l('级', '-Rank', 'ランク')}</span>
+      </>
+    );
+  const sortModeLabel = (s: string) =>
+    s === 'default' ? l('排序', 'Sort', '並替') : s === 'level' ? l('等级↓', 'Lv ↓', 'Lv ↓') : l('评级↓', 'Rank ↓', 'ランク ↓');
   const [batchToastKind, setBatchToastKind] = React.useState<'ok' | 'warn'>('ok');
   const batchToastTimerRef = React.useRef<number | null>(null);
 
@@ -208,7 +220,8 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                     <input
                       type="text"
                       className="party-search-input"
-                      placeholder="搜索昵称 / 种族 / 属性..."
+                      placeholder={l('搜索...', 'Search...', '検索...')}
+                    title={l('搜索昵称 / 种族 / 属性', 'Search nickname / species / type', 'ニックネーム・種族・タイプで検索')}
                       value={partySearch}
                       onChange={(e) => setPartySearch(e.target.value)}
                     />
@@ -216,7 +229,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                       <button
                         type="button"
                         className="party-search-clear"
-                        aria-label="清空搜索"
+                        aria-label={l('清空搜索', 'Clear search', '検索をクリア')}
                         onClick={() => setPartySearch('')}
                       >
                         ×
@@ -234,7 +247,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                           setPartyGradeFilter(g);
                         }}
                       >
-                        {g === 'all' ? '全部' : `${g}级`}
+                        {gradeFilterLabel(g)}
                       </button>
                     ))}
                     <button
@@ -245,14 +258,14 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                         setPartySortBy((s) => (s === 'default' ? 'level' : s === 'level' ? 'grade' : 'default'));
                       }}
                     >
-                      {partySortBy === 'default' ? '默认序' : partySortBy === 'level' ? '等级↓' : '评级↓'}
+                      {sortModeLabel(partySortBy)}
                     </button>
                   </div>
                 </div>
 
                 <div className="lcd-grid-4 party-compact-grid scroll-y">
                   {pickerPets.length === 0 ? (
-                    <div className="party-empty-hint">未找到匹配的宝可梦，试试更换筛选条件</div>
+                    <div className="party-empty-hint">{l('未找到匹配的宝可梦，试试更换筛选条件', 'No matching Pokémon — try other filters', '該当するポケモンがいません')}</div>
                   ) : (
                     pickerPets.map((p) => {
                       const inTeam = inSquadSet.has(p.id);
@@ -266,14 +279,14 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                           onClick={() => pickPetForSlot(p.id)}
                         >
                           <div className="tile-tl-group">
-                            {inTeam && <em className="tile-tl-badge is-lock">在队</em>}
+                            {inTeam && <em className="tile-tl-badge is-lock">{l('在队', 'Squad', '編成中')}</em>}
                             <em className={`tile-tl-badge iv-${ivRank}`}>{ivRank}</em>
                           </div>
                           <em className="tile-tr-lv">Lv.{p.level}</em>
                           <div className="party-sprite-hero">
                             <PixelPetSprite species={p.species} pose="idle0" stage={st} size={56} useStatic />
                           </div>
-                          <span className="tile-corner-name">{p.name}</span>
+                          <span className="tile-corner-name">{trSpeciesName(lang, p.name)}</span>
                         </button>
                       );
                     })
@@ -539,7 +552,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                             )}
                           </div>
                           <strong className="squad-slot-name">
-                            {isLead ? '★ ' : ''}{p.name}
+                            {isLead ? '★ ' : ''}{trSpeciesName(lang, p.name)}
                           </strong>
                           {/* Compact Attribute Progress Bars (HP / Hunger / EXP) */}
                           <div className="squad-slot-stats">
@@ -836,7 +849,9 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                 <div className="party-storage-bar">
                   <button
                     type="button"
-                    className={`lcd-subtab inline-icon-btn ${partyBoxTab === 'active' ? 'active' : ''}`}
+                    className={`lcd-subtab inline-icon-btn party-tab-btn ${partyBoxTab === 'active' ? 'active' : ''}`}
+                    title={l('随身球盒', 'Pokéball Box', 'もちあるきボックス')}
+                    aria-label={l('随身球盒', 'Pokéball Box', 'もちあるきボックス')}
                     onClick={() => {
                       sound.play('cursor');
                       resetBatchState();
@@ -844,21 +859,26 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                     }}
                   >
                     <PixelItemImg src="/sprites/items/poke-ball.png" size={13} />
-                    <span>
-                      球盒 ({realPetsCount}/{MAX_PET_SLOTS}
-                      {save.pets.length > realPetsCount ? ` +${save.pets.length - realPetsCount}` : ''})
-                    </span>
+                    <span className="party-tab-lbl">{l('球盒', 'Box', 'ボックス')}</span>
+                    <em className="party-tab-cnt">
+                      {realPetsCount}/{MAX_PET_SLOTS}
+                      {save.pets.length > realPetsCount ? ` +${save.pets.length - realPetsCount}` : ''}
+                    </em>
                   </button>
                   <button
                     type="button"
-                    className={`lcd-subtab inline-icon-btn ${partyBoxTab === 'storage' ? 'active' : ''}`}
+                    className={`lcd-subtab inline-icon-btn party-tab-btn ${partyBoxTab === 'storage' ? 'active' : ''}`}
+                    title={l('寄存箱', 'Storage Box', 'あずかりボックス')}
+                    aria-label={l('寄存箱', 'Storage Box', 'あずかりボックス')}
                     onClick={() => {
                       sound.play('cursor');
                       resetBatchState();
                       setPartyBoxTab('storage');
                     }}
                   >
-                    <span>📦 寄存箱 ({(save.storedPets ?? []).length})</span>
+                    <PixelIcon name="gift" size={13} />
+                    <span className="party-tab-lbl">{l('寄存箱', 'Storage', 'あずかり')}</span>
+                    <em className="party-tab-cnt">{(save.storedPets ?? []).length}</em>
                   </button>
                 </div>
                 <div className="lcd-head-actions">
@@ -876,12 +896,14 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                           p.isSleeping,
                       )
                       .map((p) => p.id);
+                    const careLabel = l('一键全盒护理', 'Care for the whole box', '全員をまとめてケア');
                     return (
                       <button
                         type="button"
-                        className={`lcd-subtab inline-icon-btn ${boxCareIds.length > 0 ? 'is-care-ready' : ''}`}
+                        className={`lcd-subtab inline-icon-btn party-act-btn ${boxCareIds.length > 0 ? 'is-care-ready' : ''}`}
                         disabled={boxCareIds.length === 0}
-                        title="一键为随身球盒内全部宝可梦恢复血量、饱食、清洁、心情与精力"
+                        title={careLabel}
+                        aria-label={careLabel}
                         onClick={() => {
                           const res = onCareSquad?.(boxCareIds, 'all');
                           if (res?.message) {
@@ -889,14 +911,21 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                           }
                         }}
                       >
-                        <PixelItemImg src="/sprites/items/lum-berry.png" size={12} />
-                        <span>{boxCareIds.length > 0 ? `全盒护理 (${boxCareIds.length})` : '全盒满态'}</span>
+                        <PixelItemImg src="/sprites/items/lum-berry.png" size={13} />
+                        <span className="party-act-lbl">
+                          {boxCareIds.length > 0
+                            ? l(`全盒护理 (${boxCareIds.length})`, `Care All (${boxCareIds.length})`, `全員ケア (${boxCareIds.length})`)
+                            : l('全盒满态', 'All Good', '全員元気')}
+                        </span>
+                        {boxCareIds.length > 0 && <em className="party-act-cnt">{boxCareIds.length}</em>}
                       </button>
                     );
                   })()}
                   <button
                     type="button"
-                    className={`lcd-subtab ${partyBatchMode ? 'active' : ''}`}
+                    className={`lcd-subtab inline-icon-btn party-act-btn ${partyBatchMode ? 'active' : ''}`}
+                    title={partyBatchMode ? l('完成管理', 'Done', '完了') : l('批量管理', 'Batch manage', 'まとめて管理')}
+                    aria-label={partyBatchMode ? l('完成管理', 'Done', '完了') : l('批量管理', 'Batch manage', 'まとめて管理')}
                     onClick={() => {
                       sound.play('cursor');
                       setPartyBatchMode((v) => {
@@ -905,7 +934,10 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                       });
                     }}
                   >
-                    {partyBatchMode ? '完成管理' : '批量管理'}
+                    <PixelIcon name="menu" size={13} />
+                    <span className="party-act-lbl">
+                      {partyBatchMode ? l('完成管理', 'Done', '完了') : l('批量管理', 'Manage', '管理')}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -917,7 +949,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                       onGoBack();
                     }}
                   >
-                    返回
+                    {l('返回', 'Back', '戻る')}
                   </button>
                 </div>
               </div>
@@ -928,7 +960,8 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                   <input
                     type="text"
                     className="party-search-input"
-                    placeholder="搜索昵称 / 种族 / 属性..."
+                    placeholder={l('搜索...', 'Search...', '検索...')}
+                    title={l('搜索昵称 / 种族 / 属性', 'Search nickname / species / type', 'ニックネーム・種族・タイプで検索')}
                     value={partySearch}
                     onChange={(e) => setPartySearch(e.target.value)}
                   />
@@ -936,7 +969,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                     <button
                       type="button"
                       className="party-search-clear"
-                      aria-label="清空搜索"
+                      aria-label={l('清空搜索', 'Clear search', '検索をクリア')}
                       onClick={() => setPartySearch('')}
                     >
                       ×
@@ -954,19 +987,19 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                         setPartyGradeFilter(g);
                       }}
                     >
-                      {g === 'all' ? '全部' : `${g}级`}
+                      {gradeFilterLabel(g)}
                     </button>
                   ))}
                   <button
                     type="button"
                     className={`party-mini-pill ${partySortBy !== 'default' ? 'active' : ''}`}
-                    title="切换排序方式"
+                    title={l('切换排序方式', 'Change sort order', '並び替えを切り替え')}
                     onClick={() => {
                       sound.play('cursor');
                       setPartySortBy((s) => (s === 'default' ? 'level' : s === 'level' ? 'grade' : 'default'));
                     }}
                   >
-                    {partySortBy === 'default' ? '默认序' : partySortBy === 'level' ? '等级↓' : '评级↓'}
+                    {sortModeLabel(partySortBy)}
                   </button>
                 </div>
               </div>
@@ -1000,7 +1033,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                         setBatchSelectedIds(bIds);
                       }}
                     >
-                      快选B级
+                      {l('快选B级', 'Pick B-Rank', 'Bランク選択')}
                     </button>
                     <button
                       type="button"
@@ -1028,7 +1061,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                         }
                       }}
                     >
-                      {selectedSet.size === selectableVisible.length && selectableVisible.length > 0 ? '取消全选' : '全选当前'}
+                      {selectedSet.size === selectableVisible.length && selectableVisible.length > 0 ? l('取消全选', 'Deselect all', '全解除') : l('全选当前', 'Select all', '全選択')}
                     </button>
                     {selectedSet.size > 0 ? (
                       <span className="party-batch-count">
@@ -1164,8 +1197,8 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                 {filteredPets.length === 0 ? (
                   <div className="party-empty-hint">
                     {isStorageTab && sourceList.length === 0
-                      ? '寄存箱目前为空'
-                      : '未找到匹配的宝可梦，试试更换关键词或评级筛选'}
+                      ? l('寄存箱目前为空', 'The storage box is empty', 'あずかりボックスは空です')
+                      : l('未找到匹配的宝可梦，试试更换关键词或评级筛选', 'No matching Pokémon — try another keyword or rank filter', '該当するポケモンがいません')}
                   </div>
                 ) : (
                   filteredPets.map((p) => {
@@ -1207,9 +1240,9 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                         <div className="tile-tl-group">
                           {partyBatchMode ? (
                             isCur ? (
-                              <em className="tile-tl-badge is-lock">出战</em>
+                              <em className="tile-tl-badge is-lock">{l('出战', 'Lead', '先頭')}</em>
                             ) : isVirtual ? (
-                              <em className="tile-tl-badge is-dev-lock">调试</em>
+                              <em className="tile-tl-badge is-dev-lock">{l('调试', 'Dev', 'Dev')}</em>
                             ) : (
                               <span className={`party-batch-chk ${isChecked ? 'is-on' : ''}`}>
                                 {isChecked ? '✓' : ''}
@@ -1218,11 +1251,11 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                           ) : (
                             <>
                               <PixelItemImg src={ballMeta.ballSprite} size={18} />
-                              {isVirtual && <em className="tile-tl-badge is-dev-lock">调试</em>}
+                              {isVirtual && <em className="tile-tl-badge is-dev-lock">{l('调试', 'Dev', 'Dev')}</em>}
                             </>
                           )}
                           <em className={`tile-tl-badge iv-${ivRank}`}>{ivRank}</em>
-                          {p.isSleeping && <em className="tile-tl-badge is-sleep">休眠</em>}
+                          {p.isSleeping && <em className="tile-tl-badge is-sleep">{l('休眠', 'Zzz', '睡眠')}</em>}
                         </div>
                         <em className="tile-tr-lv">Lv.{p.level}</em>
                         <div className="party-sprite-hero">
@@ -1234,7 +1267,7 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                             useStatic
                           />
                         </div>
-                        <span className="tile-corner-name">{p.name}</span>
+                        <span className="tile-corner-name">{trSpeciesName(lang, p.name)}</span>
                       </button>
                     );
                   })

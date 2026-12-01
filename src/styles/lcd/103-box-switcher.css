@@ -2,9 +2,69 @@
 .party-storage-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.party-storage-bar .party-tab-btn,
+.lcd-head-actions .party-act-btn {
+  position: relative;
+  flex-shrink: 0;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.party-tab-cnt {
+  font-style: normal;
+  font-family: var(--font-pixel);
+  font-size: 9px;
+}
+
+.party-act-cnt {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  min-width: 12px;
+  height: 12px;
+  padding: 0 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  line-height: 1;
+  color: #fffdf5;
+  background: #161420;
+  pointer-events: none;
+}
+
+/* Wide LCD: labels already include the count, so hide the corner badge */
+@container lcd (min-width: 431px) {
+  .party-act-cnt {
+    display: none;
+  }
+}
+
+/* Narrow LCD: collapse to crisp pixel icons (+ count) — only the active tab keeps its label */
+@container lcd (max-width: 430px) {
+  .party-storage-bar .party-tab-btn:not(.active) .party-tab-lbl {
+    display: none;
+  }
+
+  .lcd-head-actions .party-act-btn {
+    width: 28px;
+    min-width: 28px;
+    padding: 0;
+    gap: 0;
+  }
+
+  .lcd-head-actions .party-act-btn .party-act-lbl {
+    display: none;
+  }
 }
 
 .party-storage-notice {
@@ -65,3 +125,10 @@
   box-shadow: none;
 }
 
+
+/* Narrow LCD: grade pills collapse to a single letter (S / A / B) so the search box keeps room */
+@container lcd (max-width: 430px) {
+  .party-mini-pill .party-pill-sfx {
+    display: none;
+  }
+}

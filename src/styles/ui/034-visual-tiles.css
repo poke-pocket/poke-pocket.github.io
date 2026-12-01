@@ -241,3 +241,60 @@
   color: #495057;
 }
 
+/* =========================================================================
+   Pokédex & Pokéball-Box compact tiles:
+   centered sprite + full-width name footer (never overlaps / clips the sprite)
+   ========================================================================= */
+.party-compact-tile,
+.dex-compact-grid .lcd-dex-tile {
+  justify-content: flex-start;
+  padding: 17px 3px 22px !important;
+  height: 98px;
+  min-height: 98px !important;
+  contain-intrinsic-size: 96px 98px;
+}
+
+.party-compact-tile .party-sprite-hero,
+.dex-compact-grid .dex-sprite-hero {
+  flex: 0 0 auto;
+  width: 58px !important;
+  height: 58px !important;
+  margin: 0 auto;
+}
+
+.party-compact-tile .tile-corner-name,
+.dex-compact-grid .tile-corner-name {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: block;
+  max-width: none;
+  padding: 2px 3px 3px;
+  text-align: center;
+  font-size: 10px;
+  line-height: 1.25;
+  border-left: 0;
+  border-top: 2px solid var(--ink);
+  background: #fffdf5;
+}
+
+.dex-compact-grid .lcd-dex-tile.locked .tile-corner-name {
+  background: #ebe6da;
+  color: var(--ink-soft);
+}
+
+/* Narrow LCD (phones): 3 roomy cards per row instead of 4 cramped ones.
+   Driven by the handheld screen's own width (container query), not the browser window. */
+@container lcd (max-width: 430px) {
+  .lcd-grid-4.party-compact-grid,
+  .lcd-grid-4.dex-compact-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+
+  .party-compact-tile .tile-tl-group > .pixel-art-img {
+    width: 14px;
+    height: 14px;
+  }
+}
+
