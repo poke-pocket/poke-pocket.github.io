@@ -9,9 +9,11 @@ import { resolveSpecialPokemonVfx3D } from '../../data/specialPokemonVfx3D';
 import {
   DUEL_CLEAR_ZONE_RADIUS_3D,
   SANCTUARY_AURA_RADIUS_3D,
+  VILLAIN_SLACKING_AMBIENT_SIGHS,
   findClearZoneDispelTargets3D,
   pickNextWildTrainer3D,
   pickSanctuarySpecies3D,
+  rollVillainMood3D,
   type ActiveClearZone3D,
 } from '../../data/sanctuaryPokemon3D';
 import { getActiveRogueWorldMap3D, sampleRogueGeography3D } from '../../world3d/rogueWorldGen3D';
@@ -273,10 +275,20 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
 
           // 2B. Spawn Dual Wild Trainers: Team Rocket (attacks on sight!) & Friendly Wild Trainers (Tab+E interactive + clear-zone duel!)
           const activeRocketCount = sim.enemies.filter(
-            (e: Enemy3D) => e.isTrainer && e.trainerFaction === 'rocket' && e.hp > 0 && !e.trainerConceding,
+            (e: Enemy3D) =>
+              e.isTrainer &&
+              e.trainerFaction === 'rocket' &&
+              e.hp > 0 &&
+              !e.trainerConceding &&
+              !e.trainerDefeatedStay,
           ).length;
           const activeFriendlyTrainerCount = sim.enemies.filter(
-            (e: Enemy3D) => e.isTrainer && e.trainerFaction !== 'rocket' && e.hp > 0 && !e.trainerConceding,
+            (e: Enemy3D) =>
+              e.isTrainer &&
+              e.trainerFaction !== 'rocket' &&
+              e.hp > 0 &&
+              !e.trainerConceding &&
+              !e.trainerDefeatedStay,
           ).length;
           const activeTrainerCount = activeRocketCount + activeFriendlyTrainerCount;
           if ((isRogueMode || !inTownPeaceZone) && activeTrainerCount < 2) {
@@ -333,6 +345,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               const trScale = timeCurve * squadPowerFactor * regionMult * diffMeta.enemyHpMult;
               const unitHp = Math.round((tr.isGymLeader ? 360 : 285) * trScale);
               const trDmg = Math.round((15 + sim.elapsed / 20 + (sim.runLevel - 1) * 0.95) * regionMult * diffMeta.enemyDmgMult);
+              const villainMood =
+                tr.faction === 'rocket' ? rollVillainMood3D(Boolean(tr.isGymLeader)) : undefined;
               spawnEnemy3D(
                 tx,
                 tz,
@@ -343,6 +357,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 {
                   isTrainer: true,
                   trainerFaction: tr.faction,
+                  trainerTeamLabel: tr.teamLabel,
+                  trainerMood: villainMood,
+                  trainerIsLeader: Boolean(tr.isGymLeader),
                   trainerSprite: tr.sprite,
                   trainerName: tr.name,
                   trainerSquad: tr.squad,
@@ -358,7 +375,11 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               sound.play('confirm');
               if (tr.faction === 'rocket') {
                 const orgName = tr.teamLabel ?? '火箭队';
-                showBanner(`🚀 警告！${orgName}成员「${tr.name}」（携 ${tr.squad.length} 只宝可梦）正在附近巡逻！被看到会立刻发动袭击！`, 3600);
+                if (villainMood === 'slacking') {
+                  showBanner(`😮‍💨 附近发现一名在偷懒摸鱼的${orgName}成员「${tr.name}」！似乎完全不想上班，靠近按 [E] 可以听他吐槽！`, 3600);
+                } else {
+                  showBanner(`🚀 警告！${orgName}成员「${tr.name}」（携 ${tr.squad.length} 只宝可梦）正在附近巡逻！被看到会立刻发动袭击！`, 3600);
+                }
               } else {
                 showBanner(`🎒 野外训练家「${tr.name}」出现在附近原野！靠近按 [E] 可发起清场对战或友好补给。`, 3400);
               }
@@ -2480,7 +2501,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
             const isPeacefulSanctuary = Boolean(en.isSanctuaryFriendly && !en.sanctuaryHostile);
             const isPeacefulFriendlyTrainer = Boolean(
-              en.isTrainer && en.trainerFaction === 'friendly' && !en.trainerBattleActive,
+              en.isTrainer &&
+                ((en.trainerFaction === 'friendly' && !en.trainerBattleActive) ||
+                  (en.trainerFaction === 'rocket' && en.trainerMood === 'slacking' && !en.trainerBattleActive) ||
+                  en.trainerDefeatedStay),
             );
             // Despawn peaceful Sanctuary Pokémon if the player wanders far away so fresh encounters can spawn ahead!
             if (isPeacefulSanctuary && distToPlayer > 82) {
@@ -2670,11 +2694,26 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 }
               }
             } else if (en.isTrainer) {
+              // Defeated Villain stays on-field temporarily so player can interrogate/comfort/dismiss via Tab+E!
+              if (en.trainerDefeatedStay) {
+                en.trainerDefeatedTimer = (en.trainerDefeatedTimer ?? 48) - dt;
+                if (en.trainerDefeatedTimer <= 0 || distToPlayer > 58) {
+                  if (en.sprite) scene.remove(en.sprite);
+                  if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
+                  if (en.auraRing) scene.remove(en.auraRing);
+                  removeEnemyClearZoneRing3D(scene, en);
+                  sim.enemies.splice(i, 1);
+                  continue;
+                }
+              }
               // Dual Wild Trainer AI:
-              // - Team Rocket ('rocket'): spots the player automatically on sight (<= 24m) and immediately attacks!
+              // - Aggressive Villain ('rocket' + mood !== 'slacking'): spots the player automatically on sight (<= 24m) and immediately attacks!
+              // - Slacking Villain ('rocket' + mood === 'slacking'): refuses to work, sighs overhead, and waits for Tab+E corporate-drone banter!
               // - Friendly Wild Trainer ('friendly'): strolls peacefully until the player chooses Duel via Tab+E!
               if (
                 en.trainerFaction === 'rocket' &&
+                en.trainerMood !== 'slacking' &&
+                !en.trainerDefeatedStay &&
                 !en.trainerBattleActive &&
                 !inTownPeaceZone &&
                 !activeZone &&
@@ -2698,15 +2737,43 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   2600,
                 );
               }
+              if (
+                en.trainerFaction === 'rocket' &&
+                en.trainerMood === 'slacking' &&
+                !en.trainerBattleActive &&
+                !en.trainerDefeatedStay &&
+                distToPlayer < 26
+              ) {
+                en.trainerSlackingSpokenCd = (en.trainerSlackingSpokenCd ?? 6) - dt;
+                if (en.trainerSlackingSpokenCd <= 0) {
+                  en.trainerSlackingSpokenCd = 9.5 + Math.random() * 5.0;
+                  const sigh =
+                    VILLAIN_SLACKING_AMBIENT_SIGHS[
+                      Math.floor(en.animTime + en.id) % VILLAIN_SLACKING_AMBIENT_SIGHS.length
+                    ];
+                  sim.dmgPops.push({
+                    id: sim.nextId++,
+                    wx: en.x,
+                    wy: en.y + 2.55,
+                    wz: en.z,
+                    text: sigh,
+                    color: '#ffd43b',
+                    life: 1.55,
+                  });
+                }
+              }
               const toPlayerX = sim.px - en.x;
               const toPlayerZ = sim.pz - en.z;
               const pLen = Math.hypot(toPlayerX, toPlayerZ) || 1;
               let moveX = 0;
               let moveZ = 0;
               let moveSpd = 0;
-              if (inTownPeaceZone || !en.trainerBattleActive) {
+              if (en.trainerDefeatedStay) {
+                // Defeated villain stays put awaiting post-battle interaction or dismissal
+                moveSpd = 0;
+              } else if (inTownPeaceZone || !en.trainerBattleActive) {
                 // Calm stroll around home camp (never runs away while waiting for player E-key interaction!)
-                const patrolR = en.trainerFaction === 'rocket' ? 4.8 : 2.2;
+                const patrolR = en.trainerFaction === 'rocket' && en.trainerMood !== 'slacking' ? 4.8 : 2.1;
                 const pxT = (en.homeX ?? en.x) + Math.sin(en.animTime * 0.45 + en.id) * patrolR;
                 const pzT = (en.homeZ ?? en.z) + Math.cos(en.animTime * 0.38 + en.id) * patrolR;
                 const pdx = pxT - en.x;
@@ -2715,7 +2782,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 if (pDist > 0.35) {
                   moveX = pdx / pDist;
                   moveZ = pdz / pDist;
-                  moveSpd = en.speed * (en.trainerFaction === 'rocket' ? 0.52 : 0.3);
+                  moveSpd = en.speed * (en.trainerFaction === 'rocket' && en.trainerMood !== 'slacking' ? 0.52 : 0.28);
                 }
               } else if (distToPlayer < 9.5) {
                 // Kite back to safe command range while facing the battle!
@@ -3144,6 +3211,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 en.hp = Math.max(1, Math.round(en.maxHp * teamFrac));
               }
 
+              if (en.trainerDefeatedStay) {
+                continue;
+              }
               if (en.trainerBattleActive && !activeZone && !inTownPeaceZone) {
                 if (activePetCount + pendingCount < (en.trainerMaxActive ?? 1) && queueLen > 0) {
                   en.trainerSummonCd = (en.trainerSummonCd ?? 0.35) - dt;

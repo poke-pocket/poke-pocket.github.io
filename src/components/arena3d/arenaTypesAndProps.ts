@@ -170,12 +170,22 @@ export interface Enemy3D {
   regionalSkin?: PetSkinId;
   isBoss: boolean;
   isTrainer: boolean;
-  /** 'rocket' attacks on sight; 'friendly' is peaceful until interacted via Tab+E and projects a clear duel zone! */
+  /** 'rocket' attacks on sight (unless slacking!); 'friendly' is peaceful until interacted via Tab+E and projects a clear duel zone! */
   trainerFaction?: 'rocket' | 'friendly';
+  /** Villain organization display name (e.g. '火箭队' | '火岩队' | '水舰队' | '银河队') */
+  trainerTeamLabel?: string;
+  /** 'slacking' villains are burned-out corporate drones who complain via Tab+E instead of attacking on sight! */
+  trainerMood?: 'aggressive' | 'slacking';
+  trainerIsLeader?: boolean;
   /** True once a wild trainer has actively engaged in battle (Rocket triggers on sight; Friendly triggers via Tab+E) */
   trainerBattleActive?: boolean;
-  /** Tracks whether a friendly wild trainer has already shared their one-time travel aid */
+  /** Tracks whether a friendly or slacking wild trainer has already shared their one-time aid/supplies */
   trainerInteracted?: boolean;
+  /** Defeated villain stays on the field temporarily so the player can interrogate/comfort/dismiss them via Tab+E! */
+  trainerDefeatedStay?: boolean;
+  trainerDefeatedTimer?: number;
+  trainerDefeatedInteracted?: boolean;
+  trainerSlackingSpokenCd?: number;
   trainerFriendlyChatQuote?: string;
   trainerFriendlyAidQuote?: string;
   isStreetDuel?: boolean;

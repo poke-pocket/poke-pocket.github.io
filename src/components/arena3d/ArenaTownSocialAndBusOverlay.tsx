@@ -7,7 +7,7 @@ import { VEHICLE_DRIVER_CONFIGS } from '../../world3d/vehicleDrivers3D';
 import { getArchetypeSpecialService, NPC_SPECIAL_SERVICE_META } from '../../data/npcDialogues3D';
 import type { ArenaSharedCtx } from './arenaTypesAndProps';
 
-export type PixelEmoteKind = 'heart' | 'music' | 'exclaim' | 'question' | 'sparkle' | 'happy';
+export type PixelEmoteKind = 'heart' | 'music' | 'exclaim' | 'question' | 'sparkle' | 'happy' | 'sweat';
 
 export interface ActiveBusStopModalState {
   townName: string;
@@ -369,6 +369,50 @@ export function buildInteractActionsForTarget(
         ],
       };
     }
+    if (node.kind === 'slacking_villain_trainer') {
+      return {
+        speakerName: `😮‍💨 摸鱼打工人 · ${node.label}`,
+        actions: [
+          {
+            id: 'villain_vent',
+            label: node.interacted ? '继续听他吐槽老板画大饼' : '听他吐槽上班怨气 · 顺手拿公费补给',
+            icon: '/sprites/items/soothe-bell.png',
+          },
+          {
+            id: 'villain_cover',
+            label: '帮他打掩护 · 打工人互助',
+            icon: '/sprites/items/oran-berry.png',
+          },
+          {
+            id: 'villain_force_duel',
+            label: '戳穿摸鱼 · 强行开启对战！',
+            icon: '/sprites/items/vs-seeker.png',
+          },
+        ],
+      };
+    }
+    if (node.kind === 'defeated_villain_trainer') {
+      return {
+        speakerName: `🏳️ 战败反派 · ${node.label}`,
+        actions: [
+          {
+            id: 'villain_interrogate',
+            label: node.interacted ? '继续审问组织八卦' : '审问战败反派 · 没收组织报销款',
+            icon: '/sprites/items/amulet-coin.png',
+          },
+          {
+            id: 'villain_comfort',
+            label: '劝他早点辞职转行 · 打工人关怀',
+            icon: '/sprites/items/soothe-bell.png',
+          },
+          {
+            id: 'villain_dismiss',
+            label: '放他赶紧溜走（结束交互）',
+            icon: '/sprites/items/town-map.png',
+          },
+        ],
+      };
+    }
     const suffix = node.maxHp > 1 ? ` (${node.hp}/${node.maxHp})` : '';
     return {
       speakerName: node.kind === 'road_supply' ? '公路专属补给' : '野外探索交互',
@@ -432,6 +476,12 @@ const PixelEmoteBadge: React.FC<{ kind: PixelEmoteKind }> = ({ kind }) => {
             <rect x="1" y="2" width="2" height="1" fill="#2b8a3e" />
             <rect x="5" y="2" width="2" height="1" fill="#2b8a3e" />
             <path d="M1 5h1v1h4V5h1v2H1z" fill="#e8590c" />
+          </>
+        )}
+        {kind === 'sweat' && (
+          <>
+            <path d="M4 1h1v2h1v3H5v1H3V6H2V3h1V1z" fill="#339af0" />
+            <rect x="3" y="4" width="1" height="2" fill="#d0ebff" />
           </>
         )}
       </svg>

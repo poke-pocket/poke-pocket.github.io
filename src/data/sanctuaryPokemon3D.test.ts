@@ -7,8 +7,11 @@ import {
   SANCTUARY_SPECIES_POOL,
   findClearZoneDispelTargets3D,
   getSanctuaryLines3D,
+  getVillainDefeatedDialogues3D,
+  getVillainSlackingDialogues3D,
   pickNextWildTrainer3D,
   pickSanctuarySpecies3D,
+  rollVillainMood3D,
 } from './sanctuaryPokemon3D';
 import { isCombatTargetableEnemy3D, type Enemy3D } from '../components/arena3d/arenaTypesAndProps';
 import { buildInteractActionsForTarget } from '../components/arena3d/ArenaTownSocialAndBusOverlay';
@@ -203,5 +206,57 @@ describe('sanctuaryPokemon3D & dual wild trainer factions', () => {
       'wild_trainer_aid',
       'wild_trainer_chat',
     ]);
+
+    const slackingMenu = buildInteractActionsForTarget(null, {
+      id: 'slacking_villain_3',
+      kind: 'slacking_villain_trainer',
+      label: '火箭队手下',
+      interacted: false,
+      hp: 1,
+      maxHp: 1,
+      icon: '/sprites/items/soothe-bell.png',
+    });
+    expect(slackingMenu.actions.map((a) => a.id)).toEqual([
+      'villain_vent',
+      'villain_cover',
+      'villain_force_duel',
+    ]);
+
+    const defeatedMenu = buildInteractActionsForTarget(null, {
+      id: 'defeated_villain_4',
+      kind: 'defeated_villain_trainer',
+      label: '火箭队女队员',
+      interacted: false,
+      hp: 1,
+      maxHp: 1,
+      icon: '/sprites/items/amulet-coin.png',
+    });
+    expect(defeatedMenu.actions.map((a) => a.id)).toEqual([
+      'villain_interrogate',
+      'villain_comfort',
+      'villain_dismiss',
+    ]);
+  });
+
+  it('rolls slacking mood for grunts while keeping villain bosses aggressive and generates org-specific dialogues', () => {
+    expect(rollVillainMood3D(true, () => 0.01)).toBe('aggressive');
+    expect(rollVillainMood3D(false, () => 0.1)).toBe('slacking');
+    expect(rollVillainMood3D(false, () => 0.8)).toBe('aggressive');
+
+    for (const org of ['火箭队', '火岩队', '水舰队', '银河队']) {
+      const slack = getVillainSlackingDialogues3D(org, `${org}手下`, 1);
+      expect(slack.ventLine.length).toBeGreaterThan(15);
+      expect(slack.coverLine.length).toBeGreaterThan(10);
+      expect(slack.forceDuelLine.length).toBeGreaterThan(10);
+
+      const gruntDefeat = getVillainDefeatedDialogues3D(org, `${org}手下`, false, 2);
+      expect(gruntDefeat.interrogateLine.length).toBeGreaterThan(12);
+      expect(gruntDefeat.comfortLine.length).toBeGreaterThan(12);
+      expect(gruntDefeat.dismissLine.length).toBeGreaterThan(6);
+
+      const bossDefeat = getVillainDefeatedDialogues3D(org, `${org}老大`, true, 0);
+      expect(bossDefeat.interrogateLine.length).toBeGreaterThan(12);
+      expect(bossDefeat.comfortLine.length).toBeGreaterThan(12);
+    }
   });
 });

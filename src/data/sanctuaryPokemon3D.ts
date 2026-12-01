@@ -420,3 +420,147 @@ export function pickNextWildTrainer3D(
   }
   return weighted[weighted.length - 1].entry;
 }
+
+export type VillainMood3D = 'aggressive' | 'slacking';
+
+/**
+ * Rolls whether a wild Villain grunt/executive actually feels like working today!
+ * - Boss leaders (Giovanni / Maxie / Archie / Cyrus) are always on-duty ('aggressive').
+ * - Rank-and-file grunts & executives have a ~32% chance to spawn in burned-out 'slacking' mode,
+ *   venting corporate-drone grievances via Tab+E instead of attacking on sight!
+ */
+export function rollVillainMood3D(isBossLeader: boolean, rng: () => number = Math.random): VillainMood3D {
+  if (isBossLeader) return 'aggressive';
+  return rng() < 0.32 ? 'slacking' : 'aggressive';
+}
+
+export const VILLAIN_SLACKING_AMBIENT_SIGHS: string[] = [
+  '😮‍💨 这破班真不想上…',
+  '😮‍💨 巡逻补贴又扣了…',
+  '😮‍💨 摸会儿鱼别被干部看见…',
+  '😮‍💨 老板天天画大饼…',
+  '😮‍💨 下班还有多久啊…',
+  '😮‍💨 月底绩效肯定完蛋…',
+];
+
+export interface VillainSlackingDialogues {
+  ventLine: string;
+  coverLine: string;
+  forceDuelLine: string;
+}
+
+export function getVillainSlackingDialogues3D(
+  teamLabel: string | undefined,
+  trainerName: string,
+  seed = 0,
+): VillainSlackingDialogues {
+  const org = teamLabel ?? '火箭队';
+  const ventByOrg: Record<string, string[]> = {
+    火箭队: [
+      '嘘——哥们你可千万别喊打喊杀！坂木老大天天开会画大饼说称霸世界，结果我巡逻八小时连瓶好伤药都不给报销！这瓶公费补给送你，咱俩就当没见过行不？',
+      '唉……上个月刚被个戴红帽子的十岁小孩打飞，医药费到现在财务还没批！工资就那么点，玩什么命啊？这点组织备用金你拿去花，我再躲树荫下喘口气……',
+      '每天穿着全黑制服在大太阳底下站岗，连高温补贴都没有！说好入职配迷你龙，结果发我一只超音蝠还要自己买树果喂……真不想干了！',
+    ],
+    火岩队: [
+      '热死了热死了！赤焰松首领非要扩大大陆，天天让我们穿着厚兜帽在火山口巡逻，中暑了还得自己贴钱买清凉饮料！这些公费物资你拿走吧，我歇会儿……',
+      '入职前HR说火岩队前景广阔，入职后天天写火山地质周报、加班挖岩石，我连周末都休不上！哥们你逛你的，我假装在测地温……',
+    ],
+    水舰队: [
+      '天天海边吹咸风淋暴雨，我这膝盖风湿都要犯了！水梧桐老大嗓门大得震耳朵，每次开早会喊口号比出海还累……来，公费树果分你点，别举报我摸鱼！',
+      '头巾湿了干、干了湿，说好征服海洋包食宿，结果宿舍漏水连吹风机都不给配！打工人何苦为难打工人，我今天罢工摸鱼了！',
+    ],
+    银河队: [
+      '赤日老大天天做PPT讲什么创造新宇宙，可是新宇宙到底给不给交五险一金啊？！每天加班采集能量到半夜，头顶这锅盖发型我都快秃了……',
+      '干部催KPI催得比超音蝠还吵！什么终极理想、宇宙法则，我只想要双休和按时发薪！这点补给你拿去，让我安静发会儿呆吧……',
+    ],
+  };
+  const coverByOrg: Record<string, string[]> = {
+    火箭队: [
+      '太够意思了老板！等会儿我写巡逻日报就写「原野一切正常，未发现强敌」，祝你一路顺风！',
+      '谢谢你帮我保住全勤奖！打工人互帮互助，改天我去宝可梦中心转行当保安请你喝果汁！',
+    ],
+    火岩队: [
+      '懂我的人还是旅人啊！你快去忙吧，我就在这块石头后面继续假装观测岩浆……',
+    ],
+    水舰队: [
+      '够义气兄弟！我就说这片海域风平浪静，绝不给你添半点麻烦！',
+    ],
+    银河队: [
+      '感谢理解！今天的能量监测表我就填「数据正常」交差了，祝你旅途愉快！',
+    ],
+  };
+  const forceDuelLines = [
+    `卧槽哥们你怎么不按套路出牌？！干嘛非要戳穿我摸鱼啊……行吧行吧，月底绩效要扣光了，加班就加班！${trainerName}被迫迎战！`,
+    '别别别别打脸！本来想和平混到下班的……既然你执意要打，那我就走个流程应付一下好了！出来吧搭档！',
+    '打工人连摸鱼的权利都没有吗？！可恶，为了保住我的微薄底薪，拼了！',
+  ];
+  const vents = ventByOrg[org] ?? ventByOrg['火箭队'];
+  const covers = coverByOrg[org] ?? coverByOrg['火箭队'];
+  const idx = Math.abs(seed);
+  return {
+    ventLine: vents[idx % vents.length],
+    coverLine: covers[idx % covers.length],
+    forceDuelLine: forceDuelLines[idx % forceDuelLines.length],
+  };
+}
+
+export interface VillainDefeatedDialogues {
+  interrogateLine: string;
+  comfortLine: string;
+  dismissLine: string;
+}
+
+export function getVillainDefeatedDialogues3D(
+  teamLabel: string | undefined,
+  trainerName: string,
+  isLeader: boolean,
+  seed = 0,
+): VillainDefeatedDialogues {
+  const org = teamLabel ?? '火箭队';
+  const idx = Math.abs(seed);
+  if (isLeader) {
+    const leaderLines: Record<string, VillainDefeatedDialogues> = {
+      火箭队: {
+        interrogateLine: '哼……成王败寇，火箭队的计划暂时受挫，这笔行动经费就当作对强者的敬意吧。',
+        comfortLine: '辞职？呵……我可是坂木。不过，你确实让我重新审视了训练家与宝可梦之间的羁绊。',
+        dismissLine: '记住今天这场胜负，我们总有一天还会再见。',
+      },
+      火岩队: {
+        interrogateLine: '冷静点……火岩队只是为了大地的未来。既然败给了你，这份考察补给归你处置。',
+        comfortLine: '或许……我确实把队员们逼得太紧了。我会认真反思火岩队的方向。',
+        dismissLine: '就此别过，期待你未来守护这片大地。',
+      },
+      水舰队: {
+        interrogateLine: '哈哈哈！输就是输，我水梧桐从不赖账！这袋航海经费你拿去用吧！',
+        comfortLine: '嘿，让大伙儿回去好好休个带薪假也不错！你这家伙还挺讲人情味嘛！',
+        dismissLine: '下次在海上遇到，可别手下留情啊！',
+      },
+      银河队: {
+        interrogateLine: '……计算之外的羁绊变量。拿走这些物资吧，我需要重新推演新世界的公式。',
+        comfortLine: '……感情与疲惫，真的比绝对秩序更有价值吗？你给了我一个难以反驳的答案。',
+        dismissLine: '不必追了，我自己会离开。',
+      },
+    };
+    return leaderLines[org] ?? leaderLines['火箭队'];
+  }
+
+  const gruntInterrogate = [
+    `别打了别打了！我就是${org}领底薪的临时工，哪知道什么机密啊！身上这点组织报销款全给你，求放过！`,
+    `呜哇……打输还要被扣绩效，我太难了！听说前面荒野常有稀有精灵出没，这点公费零花钱也给你当情报费行不行？`,
+    `坦白坦白我全坦白！${org}其实内部早就人心涣散了，大家全在偷偷投简历！这些补给归你，别再揍我啦！`,
+  ];
+  const gruntComfort = [
+    `呜呜……你人怎么这么好！其实我早就想辞职去宝可梦中心当后勤了，谢谢你今天把我打醒，我这就回城交辞职信！`,
+    `居然还关心我加不加班……比${org}那帮黑心干部强一万倍！这股暖意我都感动了，祝你早日成为冠军！`,
+    `说得对，干反派既没五险一金又天天挨电击！不干了不干了，这就改行当正经培育家去！`,
+  ];
+  const gruntDismiss = [
+    `多谢${trainerName}不杀之恩……不对，多谢大侠放我一马！我这就溜了溜了——💨`,
+    '好耶不用继续加班啦！溜了溜了，祝你一路顺风！💨',
+  ];
+  return {
+    interrogateLine: gruntInterrogate[idx % gruntInterrogate.length],
+    comfortLine: gruntComfort[idx % gruntComfort.length],
+    dismissLine: gruntDismiss[idx % gruntDismiss.length],
+  };
+}

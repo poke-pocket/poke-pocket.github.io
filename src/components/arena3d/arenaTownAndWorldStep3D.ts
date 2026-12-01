@@ -9,7 +9,10 @@ import {
   SANCTUARY_AURA_RADIUS_3D,
   findClearZoneDispelTargets3D,
   getSanctuaryLines3D,
+  getVillainDefeatedDialogues3D,
+  getVillainSlackingDialogues3D,
 } from '../../data/sanctuaryPokemon3D';
+import { disposeDynamicSpriteShadowMesh } from '../../world3d/dynamicSpriteShadow3D';
 import { getActiveGeoTerrainOrigin, worldToGeo } from '../../data/geoTerrain3D';
 import type { SpeciesId } from '../../types/pet';
 import { orientDoorSwingAwayFromActor, updateProximityAutoDoors3D } from '../../utils/architecturalBuildings3D';
@@ -512,16 +515,31 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
     }
   }
 
-  // Also detect nearby Peaceful Interactive Sanctuary Pokémon & Friendly Wild Trainers via the exact same universal `Tab + E` pipeline!
+  // Also detect nearby Peaceful Sanctuary Pokémon, Friendly Wild Trainers, Slacking Villains & Defeated Villains via the exact universal `Tab + E` pipeline!
   for (const en of sim.enemies as Enemy3D[]) {
-    if (en.hp <= 0 || en.knockedOut || en.beingCaptured || en.trainerConceding) continue;
+    if (en.hp <= 0 || en.knockedOut || en.beingCaptured) continue;
+    const isDefeatedVillain = Boolean(en.isTrainer && en.trainerDefeatedStay);
+    if (!isDefeatedVillain && en.trainerConceding) continue;
     const isPeacefulSanctuary = Boolean(en.isSanctuaryFriendly && !en.sanctuaryHostile);
     const isPeacefulFriendlyTrainer = Boolean(
       en.isTrainer && en.trainerFaction === 'friendly' && !en.trainerBattleActive,
     );
-    if (!isPeacefulSanctuary && !isPeacefulFriendlyTrainer) continue;
+    const isSlackingVillain = Boolean(
+      en.isTrainer &&
+        en.trainerFaction === 'rocket' &&
+        en.trainerMood === 'slacking' &&
+        !en.trainerBattleActive &&
+        !en.trainerDefeatedStay,
+    );
+    if (!isPeacefulSanctuary && !isPeacefulFriendlyTrainer && !isSlackingVillain && !isDefeatedVillain) continue;
     const ed = Math.hypot(en.x - sim.px, en.z - sim.pz);
-    const nodeId = isPeacefulSanctuary ? `sanctuary_${en.id}` : `wild_trainer_${en.id}`;
+    const nodeId = isPeacefulSanctuary
+      ? `sanctuary_${en.id}`
+      : isDefeatedVillain
+        ? `defeated_villain_${en.id}`
+        : isSlackingVillain
+          ? `slacking_villain_${en.id}`
+          : `wild_trainer_${en.id}`;
     const dismissed = interactionDismissalsRef.current.isDismissed(nodeId, ed < 5.6);
     if (!dismissed && ed < Math.min(4.9, closestNodeDist + 0.8)) {
       closestNodeDist = ed;
@@ -539,6 +557,37 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           maxHp: 1,
           label: spName,
           interacted: Boolean(en.sanctuaryInteracted),
+          icon: '/sprites/items/soothe-bell.png',
+        };
+      } else if (isDefeatedVillain) {
+        closestNode = {
+          id: nodeId,
+          kind: 'defeated_villain_trainer',
+          enemy: en,
+          x: en.x,
+          y: en.y,
+          z: en.z,
+          cooldown: 0,
+          hp: 1,
+          maxHp: 1,
+          label: en.trainerName ?? '战败反派',
+          interacted: Boolean(en.trainerDefeatedInteracted),
+          icon: '/sprites/items/amulet-coin.png',
+        };
+      } else if (isSlackingVillain) {
+        closestNode = {
+          id: nodeId,
+          kind: 'slacking_villain_trainer',
+          enemy: en,
+          x: en.x,
+          y: en.y,
+          z: en.z,
+          cooldown: 0,
+          hp: 1,
+          maxHp: 1,
+          label: en.trainerName ?? '摸鱼队员',
+          squadCount: en.trainerPartyTotal ?? en.trainerPartyQueue?.length ?? 3,
+          interacted: Boolean(en.trainerInteracted),
           icon: '/sprites/items/soothe-bell.png',
         };
       } else {
@@ -1506,6 +1555,180 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           text:
             en.trainerFriendlyChatQuote ??
             '你好呀！在这片原野旅行真畅快，想切磋的话随时选「发起正式对战」吧！',
+          wx: en.x,
+          wy: bubbleY,
+          wz: en.z,
+          isPlayerDialog: true,
+        });
+        return;
+      }
+      if (target.kind === 'slacking_villain_trainer') {
+        const en = target.enemy as Enemy3D;
+        if (!en || en.hp <= 0 || en.trainerBattleActive || en.trainerDefeatedStay) return;
+        const trName = en.trainerName ?? '摸鱼队员';
+        const bubbleY = en.y + 2.65;
+        const lines = getVillainSlackingDialogues3D(en.trainerTeamLabel, trName, en.id);
+        if (chosen.id === 'villain_force_duel') {
+          en.trainerMood = 'aggressive';
+          en.trainerBattleActive = true;
+          en.aggroed = true;
+          en.trainerSummonCd = 0.25;
+          if (en.auraRing) {
+            (en.auraRing.material as THREE.MeshBasicMaterial).color.setHex(0xff4d4f);
+          }
+          sound.play('confirm');
+          spawnShockwaveTorus3D?.(en.x, en.y + 0.14, en.z, 0xff4d4f, 4.6, 0.4);
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: target.id,
+            speakerName: trName,
+            emote: 'exclaim',
+            text: lines.forceDuelLine,
+            wx: en.x,
+            wy: bubbleY,
+            wz: en.z,
+            isPlayerDialog: true,
+          });
+          showBanner(`⚔️ 戳穿了「${trName}」摸鱼！他被迫掏出精灵球加班迎战！`, 3000);
+          return;
+        }
+        if (chosen.id === 'villain_cover') {
+          const firstCover = !en.trainerInteracted;
+          en.trainerInteracted = true;
+          if (firstCover) {
+            sim.coins += 28;
+            sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * 0.14));
+          }
+          sound.play('happy');
+          spawnPixelParticles(en.x, en.y + 1.3, en.z, vfxAtlas.heartSpark, 7, 2.2, 0.62, 3.6, 4.2);
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: target.id,
+            speakerName: `😮‍💨 ${trName}`,
+            emote: 'music',
+            text: lines.coverLine,
+            wx: en.x,
+            wy: bubbleY,
+            wz: en.z,
+            isPlayerDialog: true,
+          });
+          showBanner(
+            firstCover
+              ? `🤝 帮摸鱼的「${trName}」打了掩护！收获打工人答谢 +28 金币与少量体力恢复！`
+              : `🤝 「${trName}」向你比了个大拇指，继续安心摸鱼。`,
+            2600,
+          );
+          return;
+        }
+        // Default: `villain_vent` — listen to corporate-drone grievances & pocket company-funded supplies!
+        const firstVent = !en.trainerInteracted;
+        en.trainerInteracted = true;
+        if (firstVent) {
+          sim.healCharges = Math.min(9, sim.healCharges + 1);
+          sim.coins += 42;
+        }
+        sound.play('confirm');
+        spawnPixelParticles(en.x, en.y + 1.3, en.z, vfxAtlas.starGlint, 8, 2.4, 0.62, 3.8, 4.4);
+        pushWorldSpeechBubble(bubblesList, {
+          speakerId: target.id,
+          speakerName: `😮‍💨 ${trName}`,
+          emote: 'sweat',
+          text: lines.ventLine,
+          wx: en.x,
+          wy: bubbleY,
+          wz: en.z,
+          isPlayerDialog: true,
+        });
+        showBanner(
+          firstVent
+            ? `😮‍💨 听完「${trName}」一通上班怨气吐槽！顺手白嫖公费伤药 +1、组织备用金 +42G！`
+            : `😮‍💨 「${trName}」长叹一口气，仍在怀念双休日……`,
+          3000,
+        );
+        return;
+      }
+      if (target.kind === 'defeated_villain_trainer') {
+        const en = target.enemy as Enemy3D;
+        if (!en || !en.trainerDefeatedStay) return;
+        const trName = en.trainerName ?? '战败反派';
+        const bubbleY = en.y + 2.65;
+        const lines = getVillainDefeatedDialogues3D(
+          en.trainerTeamLabel,
+          trName,
+          Boolean(en.trainerIsLeader),
+          en.id,
+        );
+        if (chosen.id === 'villain_dismiss') {
+          sound.play('cursor');
+          spawnPixelParticles(en.x, en.y + 1.1, en.z, vfxAtlas.starGlint, 10, 3.6, 0.68, 4.8, 5.2);
+          sim.dmgPops.push({
+            id: sim.nextId++,
+            wx: en.x,
+            wy: en.y + 2.35,
+            wz: en.z,
+            text: '💨 溜了溜了！',
+            color: '#ffe066',
+            life: 1.1,
+          });
+          showBanner(`💨 放走了战败的「${trName}」：「${lines.dismissLine}」`, 2600);
+          if (scene) {
+            if (en.sprite) scene.remove(en.sprite);
+            if (en.shadow) {
+              scene.remove(en.shadow);
+              disposeDynamicSpriteShadowMesh(en.shadow);
+            }
+            if (en.auraRing) scene.remove(en.auraRing);
+            removeEnemyClearZoneRing3D(scene, en);
+          }
+          const idx = (sim.enemies as Enemy3D[]).indexOf(en);
+          if (idx !== -1) sim.enemies.splice(idx, 1);
+          return;
+        }
+        if (chosen.id === 'villain_comfort') {
+          const firstHelp = !en.trainerDefeatedInteracted;
+          en.trainerDefeatedInteracted = true;
+          const healPct = firstHelp ? 0.18 : 0.08;
+          sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * healPct));
+          for (const fl of sim.followers) {
+            if (!fl.fainted) {
+              fl.hp = Math.min(fl.maxHp, fl.hp + Math.round(fl.maxHp * healPct));
+            }
+          }
+          sound.play('happy');
+          spawnPixelParticles(en.x, en.y + 1.3, en.z, vfxAtlas.heartSpark, 9, 2.4, 0.65, 3.8, 4.2);
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: target.id,
+            speakerName: `🏳️ ${trName}`,
+            emote: 'heart',
+            text: lines.comfortLine,
+            wx: en.x,
+            wy: bubbleY,
+            wz: en.z,
+            isPlayerDialog: true,
+          });
+          showBanner(`💬 暖心劝导了「${trName}」！心情舒畅，全队恢复少许体力！`, 2600);
+          return;
+        }
+        // Default: `villain_interrogate`
+        const firstInterrogate = !en.trainerDefeatedInteracted;
+        en.trainerDefeatedInteracted = true;
+        if (firstInterrogate) {
+          const bonusCoins = en.trainerIsLeader ? 90 : 55;
+          sim.coins += bonusCoins;
+          sim.healCharges = Math.min(9, sim.healCharges + 1);
+          onUpdateMeta?.((prev) => ({ ...prev, stardust: prev.stardust + (en.trainerIsLeader ? 15 : 8) }));
+          sound.play('levelup');
+          spawnPixelParticles(en.x, en.y + 1.2, en.z, vfxAtlas.starGlint, 12, 3.2, 0.72, 4.6, 5.0);
+          showBanner(
+            `💰 审问「${trName}」收获组织报销款 +${bonusCoins} 金币、伤药 +1、星沙 +${en.trainerIsLeader ? 15 : 8}！`,
+            3000,
+          );
+        } else {
+          sound.play('cursor');
+        }
+        pushWorldSpeechBubble(bubblesList, {
+          speakerId: target.id,
+          speakerName: `🏳️ ${trName}`,
+          emote: en.trainerIsLeader ? 'sparkle' : 'sweat',
+          text: lines.interrogateLine,
           wx: en.x,
           wy: bubbleY,
           wz: en.z,

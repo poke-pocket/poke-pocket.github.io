@@ -1987,7 +1987,11 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             showBanner(`🏅 击败「${en.trainerName}」全队获得【${bDef?.name}】！${bDef?.perkText}！`, 4400);
           } else {
             const quoteTail = en.trainerDefeatQuote ? `「${en.trainerDefeatQuote}」` : '爆出丰厚金币与树果！';
-            showBanner(`🏆 战胜训练师「${en.trainerName}」全队！${quoteTail}`, 3600);
+            if (en.trainerFaction === 'rocket') {
+              showBanner(`🏳️ 击败「${en.trainerName}」全队！${quoteTail}（靠近按 [E] 可审问或劝退交互）`, 4200);
+            } else {
+              showBanner(`🏆 战胜训练师「${en.trainerName}」全队！${quoteTail}`, 3600);
+            }
           }
         } else if (en.quality === 'epic' || Math.random() < 0.022) {
           spawnLoot3D(en.x - 0.5, en.z, 'berry', 18);
@@ -2043,6 +2047,30 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           const rSkinTag = en.regionalSkin ? `🏮[${getSkinDef(en.regionalSkin).name}] ` : '';
           const tagPrefix = en.isShiny ? '★异色 ' : rSkinTag || (qMeta.label ? `[${qMeta.label}] ` : '');
           showBanner(`✨ ${tagPrefix}${spTitle} 倒地昏迷！走近它即可投掷精灵球收服！`, 3600);
+        } else if (en.isTrainer && en.trainerFaction === 'rocket') {
+          // Defeated Villain stays on-field temporarily so the player can interrogate, comfort, or dismiss them via Tab+E!
+          en.trainerDefeatedStay = true;
+          en.trainerBattleActive = false;
+          en.aggroed = false;
+          en.hp = 1;
+          en.trainerDefeatedTimer = 48;
+          en.trainerDefeatedInteracted = false;
+          removeEnemyClearZoneRing3D(scene, en);
+          if (en.auraRing) {
+            (en.auraRing.material as THREE.MeshBasicMaterial).color.setHex(0xffd43b);
+          }
+          if (en.sprite) {
+            (en.sprite.material as THREE.MeshBasicMaterial).color.setHex(0xd8dce8);
+          }
+          sim.dmgPops.push({
+            id: sim.nextId++,
+            wx: en.x,
+            wy: en.y + 2.55,
+            wz: en.z,
+            text: '🏳️ 战败求饶 [E]',
+            color: '#ffd43b',
+            life: 1.4,
+          });
         } else {
           // Expressive 5-style anime/GBA defeat exit choreography (launch tumble / Team-Rocket sky star / electric-ice jolt shatter / elemental dissolve / dizzy bounce!)
           if (en.sprite) {
@@ -4207,6 +4235,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         isBoss?: boolean;
         isTrainer?: boolean;
         trainerFaction?: 'rocket' | 'friendly';
+        trainerTeamLabel?: string;
+        trainerMood?: 'aggressive' | 'slacking';
+        trainerIsLeader?: boolean;
         trainerFriendlyChatQuote?: string;
         trainerFriendlyAidQuote?: string;
         isStreetDuel?: boolean;
@@ -4236,6 +4267,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const trainerFaction: 'rocket' | 'friendly' | undefined = isTrainer
         ? (opts?.trainerFaction ?? 'friendly')
         : undefined;
+      const trainerMood: 'aggressive' | 'slacking' | undefined =
+        isTrainer && trainerFaction === 'rocket' ? (opts?.trainerMood ?? 'aggressive') : undefined;
       const isStreetDuel = Boolean(opts?.isStreetDuel);
       const isTrainerPet = Boolean(opts?.isTrainerPet);
       const isAquatic = Boolean(opts?.isAquatic);
@@ -4321,7 +4354,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       if (isTrainer || isSanctuaryFriendly || isTrainerPet || isStreetDuel || quality !== 'normal' || isShiny || isBoss || Boolean(regionalSkinDef) || Boolean(specialVfx)) {
         const ringColor = isTrainer
           ? trainerFaction === 'rocket'
-            ? 0xff4d4f
+            ? trainerMood === 'slacking'
+              ? 0xfcc419
+              : 0xff4d4f
             : 0x4dabf7
           : isSanctuaryFriendly
             ? 0x69db7c
@@ -4426,8 +4461,13 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         isBoss,
         isTrainer,
         trainerFaction,
+        trainerTeamLabel: opts?.trainerTeamLabel,
+        trainerMood,
+        trainerIsLeader: opts?.trainerIsLeader,
         trainerBattleActive: false,
         trainerInteracted: false,
+        trainerDefeatedStay: false,
+        trainerSlackingSpokenCd: trainerMood === 'slacking' ? 4.5 + Math.random() * 4.5 : undefined,
         trainerFriendlyChatQuote: opts?.trainerFriendlyChatQuote,
         trainerFriendlyAidQuote: opts?.trainerFriendlyAidQuote,
         isStreetDuel,
@@ -4460,7 +4500,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         auraRing,
         shinyTimer: specialVfx ? specialVfx.intervalSec * (0.4 + Math.random() * 0.6) : 0.35,
         temperament,
-        aggroed: !isSanctuaryFriendly && (isBoss || (isTrainer && trainerFaction === 'rocket') || isTrainerPet || isStreetDuel),
+        aggroed: !isSanctuaryFriendly && (isBoss || (isTrainer && trainerFaction === 'rocket' && trainerMood !== 'slacking') || isTrainerPet || isStreetDuel),
         homeX: x,
         homeZ: z,
         isAquatic: isAquatic && !initIsAerial,

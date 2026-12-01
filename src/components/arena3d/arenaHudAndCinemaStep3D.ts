@@ -517,32 +517,46 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 const isPeacefulFriendlyTrainer = Boolean(
                   en.isTrainer && en.trainerFaction === 'friendly' && !en.trainerBattleActive,
                 );
+                const isSlackingVillain = Boolean(
+                  en.isTrainer &&
+                    en.trainerFaction === 'rocket' &&
+                    en.trainerMood === 'slacking' &&
+                    !en.trainerBattleActive &&
+                    !en.trainerDefeatedStay,
+                );
+                const isDefeatedVillain = Boolean(en.isTrainer && en.trainerDefeatedStay);
                 const isActiveFriendlyDuel = Boolean(
                   en.isTrainer && en.trainerFaction === 'friendly' && en.trainerBattleActive,
                 );
-                const isRocketTrainer = Boolean(en.isTrainer && en.trainerFaction === 'rocket');
+                const isRocketTrainer = Boolean(
+                  en.isTrainer && en.trainerFaction === 'rocket' && !isSlackingVillain && !isDefeatedVillain,
+                );
                 const label = en.knockedOut
                   ? `✨ ${en.isShiny ? '★异色 ' : ''}${spName} · 可收服${koCountdown}`
                   : isPeacefulSanctuary
                     ? `🌿 温和·${spName} [E交互]`
-                    : isPeacefulFriendlyTrainer
-                      ? `🎒 ${en.trainerName ?? '野外训练家'} [E交互]`
-                      : isActiveFriendlyDuel
-                        ? `⚔️ ${en.trainerName ?? '野外训练家'}${trainerBallTag} · 清场对战`
-                        : isRocketTrainer
-                          ? `🚀 ${en.trainerName ?? '火箭队'}${trainerBallTag}`
-                          : en.isTrainer
-                            ? `${en.trainerName ?? '训练师'}${trainerBallTag}`
-                            : en.isTrainerPet || en.isStreetDuel
-                              ? `🔴 ${ownerShort ? `${ownerShort}·` : ''}${spName}`
-                              : `${en.isShiny ? '★异色 ' : ''}${qMeta.label ? `[${qMeta.label}] ` : ''}${spName}`;
+                    : isDefeatedVillain
+                      ? `🏳️ ${en.trainerName ?? '反派'} (已战败) [E交互]`
+                      : isSlackingVillain
+                        ? `😮‍💨 ${en.trainerName ?? '摸鱼队员'} (摸鱼中) [E交互]`
+                        : isPeacefulFriendlyTrainer
+                          ? `🎒 ${en.trainerName ?? '野外训练家'} [E交互]`
+                          : isActiveFriendlyDuel
+                            ? `⚔️ ${en.trainerName ?? '野外训练家'}${trainerBallTag} · 清场对战`
+                            : isRocketTrainer
+                              ? `🚀 ${en.trainerName ?? '火箭队'}${trainerBallTag}`
+                              : en.isTrainer
+                                ? `${en.trainerName ?? '训练师'}${trainerBallTag}`
+                                : en.isTrainerPet || en.isStreetDuel
+                                  ? `🔴 ${ownerShort ? `${ownerShort}·` : ''}${spName}`
+                                  : `${en.isShiny ? '★异色 ' : ''}${qMeta.label ? `[${qMeta.label}] ` : ''}${spName}`;
                 tags.push({
                   id: 900000 + en.id,
                   sx: ((projVec.x + 1) / 2) * 100,
                   sy: ((-projVec.y + 1) / 2) * 100,
                   text: label,
                   color:
-                    en.knockedOut || en.isShiny
+                    en.knockedOut || en.isShiny || isSlackingVillain || isDefeatedVillain
                       ? '#ffe066'
                       : isPeacefulSanctuary
                         ? '#69db7c'
@@ -551,7 +565,12 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                           : en.isTrainer || en.isTrainerPet || en.isStreetDuel
                             ? '#ff6b6b'
                             : qMeta.color,
-                  isHpBar: !en.knockedOut && !isPeacefulSanctuary && !isPeacefulFriendlyTrainer,
+                  isHpBar:
+                    !en.knockedOut &&
+                    !isPeacefulSanctuary &&
+                    !isPeacefulFriendlyTrainer &&
+                    !isSlackingVillain &&
+                    !isDefeatedVillain,
                   hpPct: Math.round((Math.max(0, en.hp) / Math.max(1, en.maxHp)) * 100),
                 });
               } else if (en.isBoss || en.knockedOut || en.isShiny || en.isTrainer || (en.isSanctuaryFriendly && !en.sanctuaryHostile)) {
