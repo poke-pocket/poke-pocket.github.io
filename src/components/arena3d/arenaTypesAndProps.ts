@@ -288,6 +288,8 @@ export interface Enemy3D {
   shinyTimer?: number;
   knockedOut?: boolean;
   koTimer?: number;
+  /** Organic per-Pokémon randomized boundary reaction when player enters a safe zone / town / sanctuary */
+  safeZoneReaction?: import('../../data/enemyMovementAI3D').SafeZoneReactionState3D;
   beingCaptured?: boolean;
   bossPhase2?: boolean;
   attackCount?: number;

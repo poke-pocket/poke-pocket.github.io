@@ -570,3 +570,319 @@ export function isIntermittentStrollMoving3D(animTime: number, entityId: number)
   const cycle = (animTime + (entityId % 11) * 0.9) % 6.5;
   return cycle < 3.0;
 }
+
+// ==================== RANDOMIZED SAFE-ZONE BOUNDARY REACTIONS ====================
+/**
+ * Organic, per-Pokémon randomized reactions when the player enters a Safe Camp / Town / Sanctuary Aura / Duel Clear-Zone.
+ * Prevents robotic "every enemy instantly runs 180° away on the same frame"!
+ */
+export type SafeZoneReactionKind3D =
+  | 'stare_outside'    // Stubbornly waits outside the boundary staring at the player
+  | 'impatient_linger' // Waits a random few seconds outside, loses patience, then drifts away
+  | 'hop_and_scurry'   // Looks at player, does 2-3 lively hops, then scurries off
+  | 'curious_tilt'     // Curious playful watching from just outside before wandering off
+  | 'taunt_pace'       // Paces back-and-forth along the outer edge daring the player to step out
+  | 'skittish_bolt';   // Brief startled pause (staggered), then bolts away
+
+export interface SafeZoneReactionState3D {
+  kind: SafeZoneReactionKind3D;
+  zoneKind: 'safe_camp' | 'town' | 'sanctuary' | 'trainer_duel';
+  zoneCenterX: number;
+  zoneCenterZ: number;
+  zoneRadius: number;
+  phase: 'react_delay' | 'linger' | 'hop' | 'leave';
+  timer: number;
+  hopsRemaining: number;
+  hopAnim: number;
+  paceDir: 1 | -1;
+  paceFlipTimer: number;
+  standOffset: number;
+  leaveAngle: number;
+  leaveSpeedMult: number;
+  announced?: boolean;
+}
+
+const TIMID_SPECIES_SET = new Set<string>([
+  'abra', 'caterpie', 'weedle', 'magikarp', 'pidgey', 'ralts', 'togepi', 'wooloo', 'skitty',
+]);
+
+const CURIOUS_SPECIES_SET = new Set<string>([
+  'pikachu', 'eevee', 'bulbasaur', 'charmander', 'squirtle', 'jigglypuff', 'clefairy', 'psyduck', 'mew', 'marill',
+]);
+
+const PROUD_AGGRESSIVE_SPECIES_SET = new Set<string>([
+  'mankey', 'ekans', 'houndour', 'growlithe', 'scyther', 'sneasel', 'gible', 'bagon', 'larvitar', 'absol', 'zubat',
+]);
+
+export function rollSafeZoneReaction3D(opts: {
+  species: SpeciesId;
+  temperament?: 'docile' | 'territorial' | 'aggressive';
+  zoneKind: 'safe_camp' | 'town' | 'sanctuary' | 'trainer_duel';
+  zoneCenterX: number;
+  zoneCenterZ: number;
+  zoneRadius: number;
+  enemyX: number;
+  enemyZ: number;
+  rng?: () => number;
+}): SafeZoneReactionState3D {
+  const rng = opts.rng ?? Math.random;
+  const weights: Record<SafeZoneReactionKind3D, number> = {
+    stare_outside: 24,
+    impatient_linger: 24,
+    hop_and_scurry: 22,
+    curious_tilt: 12,
+    taunt_pace: 11,
+    skittish_bolt: 7,
+  };
+
+  // Personality & species nuances while keeping strong genuine variety!
+  if (TIMID_SPECIES_SET.has(opts.species)) {
+    weights.skittish_bolt += 16;
+    weights.hop_and_scurry += 12;
+    weights.taunt_pace = Math.max(2, weights.taunt_pace - 8);
+  } else if (CURIOUS_SPECIES_SET.has(opts.species) || opts.temperament === 'docile') {
+    weights.curious_tilt += 18;
+    weights.hop_and_scurry += 10;
+    weights.stare_outside += 4;
+  } else if (PROUD_AGGRESSIVE_SPECIES_SET.has(opts.species) || opts.temperament === 'aggressive') {
+    weights.stare_outside += 14;
+    weights.taunt_pace += 14;
+    weights.skittish_bolt = Math.max(2, weights.skittish_bolt - 4);
+  }
+
+  if (opts.zoneKind === 'sanctuary') {
+    // Sanctuary calming aura gently encourages wandering off, yet still staggered & playful!
+    weights.stare_outside = Math.round(weights.stare_outside * 0.55);
+    weights.taunt_pace = Math.round(weights.taunt_pace * 0.45);
+    weights.curious_tilt += 10;
+    weights.hop_and_scurry += 12;
+    weights.impatient_linger += 10;
+  } else if (opts.zoneKind === 'trainer_duel') {
+    // Respect honorable duels: most yield cleanly (staggered), a few spectate outside the ring!
+    weights.stare_outside = 14;
+    weights.curious_tilt = 14;
+    weights.taunt_pace = 4;
+    weights.impatient_linger = 20;
+    weights.hop_and_scurry = 26;
+    weights.skittish_bolt = 22;
+  }
+
+  const entries = Object.entries(weights) as [SafeZoneReactionKind3D, number][];
+  const total = entries.reduce((acc, [, w]) => acc + w, 0);
+  let pick = rng() * total;
+  let kind: SafeZoneReactionKind3D = 'impatient_linger';
+  for (const [k, w] of entries) {
+    pick -= w;
+    if (pick <= 0) {
+      kind = k;
+      break;
+    }
+  }
+
+  const outAng = Math.atan2(opts.enemyZ - opts.zoneCenterZ, opts.enemyX - opts.zoneCenterX);
+  const leaveAngle = outAng + (rng() - 0.5) * 1.15;
+  const reactDelay = 0.22 + rng() * 0.85;
+  const standOffset = 0.9 + rng() * 2.4;
+  const paceDir: 1 | -1 = rng() < 0.5 ? 1 : -1;
+
+  return {
+    kind,
+    zoneKind: opts.zoneKind,
+    zoneCenterX: opts.zoneCenterX,
+    zoneCenterZ: opts.zoneCenterZ,
+    zoneRadius: opts.zoneRadius,
+    phase: 'react_delay',
+    timer: reactDelay,
+    hopsRemaining: kind === 'hop_and_scurry' ? (rng() < 0.65 ? 2 : 3) : 0,
+    hopAnim: 0,
+    paceDir,
+    paceFlipTimer: 1.8 + rng() * 1.6,
+    standOffset,
+    leaveAngle,
+    leaveSpeedMult:
+      kind === 'skittish_bolt'
+        ? 1.08 + rng() * 0.24
+        : kind === 'hop_and_scurry'
+          ? 0.92 + rng() * 0.22
+          : 0.58 + rng() * 0.28,
+    announced: false,
+  };
+}
+
+export interface SafeZoneStepOutput3D {
+  vx: number;
+  vz: number;
+  facePlayer: boolean;
+  hopHeight: number;
+  bubbleText?: string;
+  bubbleColor?: string;
+  done: boolean;
+  shouldClearAggro: boolean;
+}
+
+export function stepSafeZoneReaction3D(opts: {
+  state: SafeZoneReactionState3D;
+  enemyX: number;
+  enemyZ: number;
+  playerX: number;
+  playerZ: number;
+  speed: number;
+  dt: number;
+  rng?: () => number;
+}): SafeZoneStepOutput3D {
+  const { state, enemyX, enemyZ, speed, dt } = opts;
+  const rng = opts.rng ?? Math.random;
+  const rx = enemyX - state.zoneCenterX;
+  const rz = enemyZ - state.zoneCenterZ;
+  const distFromCenter = Math.hypot(rx, rz) || 0.001;
+  const outX = rx / distFromCenter;
+  const outZ = rz / distFromCenter;
+  const targetMinR = state.zoneRadius + state.standOffset;
+
+  let vx = 0;
+  let vz = 0;
+  let facePlayer = true;
+  let hopHeight = 0;
+  let bubbleText: string | undefined;
+  let bubbleColor: string | undefined;
+
+  // Softly step outside the safe-zone perimeter if currently inside it (no instant teleport snap!)
+  const insideMargin = distFromCenter < targetMinR - 0.15;
+  if (insideMargin && state.phase !== 'leave') {
+    const pushSpd = Math.max(2.2, speed * 0.85);
+    vx = outX * pushSpd;
+    vz = outZ * pushSpd;
+  }
+
+  if (state.phase === 'react_delay') {
+    state.timer -= dt;
+    if (state.timer <= 0) {
+      if (state.kind === 'skittish_bolt') {
+        state.phase = 'leave';
+        state.timer = 2.6 + rng() * 1.5;
+        if (!state.announced) {
+          state.announced = true;
+          bubbleText = '💦 溜了!';
+          bubbleColor = '#74c0fc';
+        }
+      } else if (state.kind === 'hop_and_scurry') {
+        state.phase = 'linger';
+        state.timer = 0.85 + rng() * 1.2;
+      } else if (state.kind === 'stare_outside') {
+        state.phase = 'linger';
+        state.timer = 15 + rng() * 16;
+        if (!state.announced && rng() < 0.65) {
+          state.announced = true;
+          bubbleText = state.zoneKind === 'trainer_duel' ? '👀 围观中' : '👀 死死盯着';
+          bubbleColor = '#ffe066';
+        }
+      } else if (state.kind === 'impatient_linger') {
+        state.phase = 'linger';
+        state.timer = 3.2 + rng() * 5.2;
+      } else if (state.kind === 'curious_tilt') {
+        state.phase = 'linger';
+        state.timer = 5.0 + rng() * 6.0;
+        if (!state.announced && rng() < 0.7) {
+          state.announced = true;
+          bubbleText = '❓ 歪头张望';
+          bubbleColor = '#69db7c';
+        }
+      } else {
+        // taunt_pace
+        state.phase = 'linger';
+        state.timer = 7.0 + rng() * 8.0;
+        if (!state.announced && rng() < 0.65) {
+          state.announced = true;
+          bubbleText = '💢 徘徊挑衅';
+          bubbleColor = '#ffa94d';
+        }
+      }
+    }
+    return { vx, vz, facePlayer: true, hopHeight: 0, bubbleText, bubbleColor, done: false, shouldClearAggro: false };
+  }
+
+  if (state.phase === 'linger') {
+    state.timer -= dt;
+    if (!insideMargin) {
+      // Tangential axis around zone perimeter
+      const tanX = -outZ * state.paceDir;
+      const tanZ = outX * state.paceDir;
+      if (state.kind === 'taunt_pace') {
+        state.paceFlipTimer -= dt;
+        if (state.paceFlipTimer <= 0) {
+          state.paceDir = state.paceDir === 1 ? -1 : 1;
+          state.paceFlipTimer = 1.6 + rng() * 1.8;
+        }
+        vx = tanX * speed * 0.52;
+        vz = tanZ * speed * 0.52;
+        hopHeight = Math.abs(Math.sin(state.timer * 4.2)) * 0.14;
+      } else if (state.kind === 'impatient_linger') {
+        state.paceFlipTimer -= dt;
+        if (state.paceFlipTimer <= 0) {
+          state.paceDir = state.paceDir === 1 ? -1 : 1;
+          state.paceFlipTimer = 1.2 + rng() * 1.4;
+        }
+        vx = tanX * speed * 0.24;
+        vz = tanZ * speed * 0.24;
+      } else if (state.kind === 'curious_tilt') {
+        // Mostly stands & gently bobs curiously
+        hopHeight = Math.max(0, Math.sin(state.timer * 3.4)) * 0.08;
+      }
+      // stare_outside & hop_and_scurry linger stand still staring at the player!
+    }
+
+    if (state.timer <= 0) {
+      if (state.kind === 'hop_and_scurry') {
+        state.phase = 'hop';
+        state.hopAnim = 0;
+        if (!state.announced) {
+          state.announced = true;
+          bubbleText = '💨 蹦两下溜了!';
+          bubbleColor = '#ffd43b';
+        }
+      } else {
+        state.phase = 'leave';
+        state.timer = 2.5 + rng() * 2.0;
+        if (state.kind === 'impatient_linger' && !state.announced && rng() < 0.7) {
+          state.announced = true;
+          bubbleText = '😤 懒得等了';
+          bubbleColor = '#adb5bd';
+        }
+      }
+    }
+    return { vx, vz, facePlayer, hopHeight, bubbleText, bubbleColor, done: false, shouldClearAggro: false };
+  }
+
+  if (state.phase === 'hop') {
+    // Perform 2-3 distinct lively hops in place while facing the player, then scurry away!
+    state.hopAnim += dt * 3.4;
+    hopHeight = Math.abs(Math.sin(Math.min(1, state.hopAnim) * Math.PI)) * 0.64;
+    if (state.hopAnim >= 1) {
+      state.hopAnim = 0;
+      state.hopsRemaining -= 1;
+      if (state.hopsRemaining <= 0) {
+        state.phase = 'leave';
+        state.timer = 2.6 + rng() * 1.6;
+      }
+    }
+    return { vx, vz, facePlayer: true, hopHeight, bubbleText, bubbleColor, done: false, shouldClearAggro: false };
+  }
+
+  // phase === 'leave': turn away and stroll/scurry out at individualized speed!
+  state.timer -= dt;
+  facePlayer = false;
+  const leaveSpd = Math.max(2.1, speed * state.leaveSpeedMult);
+  vx = Math.cos(state.leaveAngle) * leaveSpd;
+  vz = Math.sin(state.leaveAngle) * leaveSpd;
+  const done = state.timer <= 0;
+  return {
+    vx,
+    vz,
+    facePlayer,
+    hopHeight: 0,
+    bubbleText,
+    bubbleColor,
+    done,
+    shouldClearAggro: true,
+  };
+}

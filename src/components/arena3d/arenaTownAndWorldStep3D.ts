@@ -357,8 +357,13 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
         resolveTownWallCollisions(ePos, en.radius + 0.5, town.colliders);
         en.x = ePos.x;
         en.z = ePos.z;
-        if (!en.isBoss && !en.isStreetDuel && Math.hypot(en.x - town.centerX, en.z - town.centerZ) < town.safeRadius + 2) {
-          en.aggroed = false;
+        if (!en.isBoss && !en.isStreetDuel && Math.hypot(en.x - town.centerX, en.z - town.centerZ) < town.safeRadius + 0.5) {
+          // Gently keep unaggroed wild Pokémon outside the central plaza without snapping aggroed boundary watchers off instantaneously
+          if (!en.safeZoneReaction) {
+            const outAng = Math.atan2(en.z - town.centerZ, en.x - town.centerX);
+            en.x = town.centerX + Math.cos(outAng) * (town.safeRadius + 0.6);
+            en.z = town.centerZ + Math.sin(outAng) * (town.safeRadius + 0.6);
+          }
         }
       }
       for (const pt of town.interactPoints) {

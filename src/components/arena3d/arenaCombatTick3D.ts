@@ -33,8 +33,10 @@ import {
   resolveEnemyMovementProfile3D,
   resolveIdleMovementStyle3D,
   resolveWildTrainerIdleStyle3D,
+  rollSafeZoneReaction3D,
   shouldPauseForPlayerInteraction3D,
   stepEnemyCombatMovement3D,
+  stepSafeZoneReaction3D,
 } from '../../data/enemyMovementAI3D';
 import { getActiveRogueWorldMap3D, sampleRogueGeography3D } from '../../world3d/rogueWorldGen3D';
 import { getNpcWalkSpriteFrames, getSeamlessBiomeAt3D, sampleAnimatedFrame, sampleHumanWalkFrame } from '../../data/worldTextures3D';
@@ -2659,25 +2661,25 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               for (const ord of dispelOrders) {
                 const foe = (sim.enemies as Enemy3D[]).find((e) => e.id === ord.enemyId);
                 if (!foe) continue;
-                const wasNotFleeing = (foe.fleeTimer ?? 0) <= 0.1;
-                foe.aggroed = false;
+                const zoneMeta = activeClearZones.find((z) => z.ownerId === ord.zoneOwnerId);
+                const hadReaction = Boolean(foe.safeZoneReaction) || (foe.fleeTimer ?? 0) > 0.1;
                 foe.lungeState = undefined;
                 foe.skillTelegraph = undefined;
                 foe.extraTelegraphs = undefined;
                 foe.forcedTargetId = undefined;
-                foe.fleeTimer = Math.max(foe.fleeTimer ?? 0, 4.8);
-                foe.fleeFromX = ord.fleeFromX;
-                foe.fleeFromZ = ord.fleeFromZ;
-                if (wasNotFleeing) {
-                  sim.dmgPops.push({
-                    id: sim.nextId++,
-                    wx: foe.x,
-                    wy: foe.y + 1.9,
-                    wz: foe.z,
-                    text: ord.zoneKind === 'sanctuary' ? '💨 退散' : '💨 避让对战',
-                    color: ord.zoneKind === 'sanctuary' ? '#69db7c' : '#74c0fc',
-                    life: 0.9,
+                if (!foe.safeZoneReaction) {
+                  foe.safeZoneReaction = rollSafeZoneReaction3D({
+                    species: foe.species,
+                    temperament: foe.temperament,
+                    zoneKind: ord.zoneKind,
+                    zoneCenterX: ord.fleeFromX,
+                    zoneCenterZ: ord.fleeFromZ,
+                    zoneRadius: zoneMeta?.radius ?? (ord.zoneKind === 'sanctuary' ? SANCTUARY_AURA_RADIUS_3D : DUEL_CLEAR_ZONE_RADIUS_3D),
+                    enemyX: foe.x,
+                    enemyZ: foe.z,
                   });
+                }
+                if (!hadReaction) {
                   const cur = newlyDispelledByZone.get(ord.zoneOwnerId) ?? {
                     count: 0,
                     kind: ord.zoneKind,
@@ -2955,15 +2957,58 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             if (
               !en.aggroed &&
               !inTownPeaceZone &&
+              !activeZone &&
               !isPeacefulSanctuary &&
               !isPeacefulFriendlyTrainer &&
+              !en.safeZoneReaction &&
               (en.fleeTimer ?? 0) <= 0 &&
               Math.min(distToPlayer, dist) < aggroRange
             ) {
               en.aggroed = true;
             }
-            if ((inTownPeaceZone && !en.isBoss && !en.isStreetDuel) || isPeacefulSanctuary || isPeacefulFriendlyTrainer) {
+            if (isPeacefulSanctuary || isPeacefulFriendlyTrainer) {
               en.aggroed = false;
+            }
+            // When the player steps into a Safe Camp or Town Peace Zone while wild Pokémon are aggroed nearby,
+            // give EACH Pokémon an individualized, randomized boundary reaction (stare / lose patience / hop twice & scurry / curious / taunt / bolt)!
+            if (
+              (activeZone || (inTownPeaceZone && activeTownNow)) &&
+              !en.isTrainer &&
+              !en.isBoss &&
+              !en.isStreetDuel &&
+              !isPeacefulSanctuary &&
+              en.aggroed &&
+              !en.safeZoneReaction
+            ) {
+              en.lungeState = undefined;
+              en.skillTelegraph = undefined;
+              en.extraTelegraphs = undefined;
+              const zKind = activeZone ? 'safe_camp' : 'town';
+              const zCx = activeZone ? activeZone.x : activeTownNow!.centerX;
+              const zCz = activeZone ? activeZone.z : activeTownNow!.centerZ;
+              const zRad = activeZone ? activeZone.radius : activeTownNow!.safeRadius;
+              en.safeZoneReaction = rollSafeZoneReaction3D({
+                species: en.species,
+                temperament: en.temperament,
+                zoneKind: zKind,
+                zoneCenterX: zCx,
+                zoneCenterZ: zCz,
+                zoneRadius: zRad,
+                enemyX: en.x,
+                enemyZ: en.z,
+              });
+            }
+            // If the player stepped BACK OUT while a Pokémon was still watching/lingering outside (not yet leaving), seamlessly resume engagement!
+            if (en.safeZoneReaction && en.safeZoneReaction.phase !== 'leave') {
+              const playerStillInThisZone =
+                (en.safeZoneReaction.zoneKind === 'safe_camp' && Boolean(activeZone)) ||
+                (en.safeZoneReaction.zoneKind === 'town' && Boolean(inTownPeaceZone)) ||
+                ((en.safeZoneReaction.zoneKind === 'sanctuary' || en.safeZoneReaction.zoneKind === 'trainer_duel') &&
+                  Math.hypot(sim.px - en.safeZoneReaction.zoneCenterX, sim.pz - en.safeZoneReaction.zoneCenterZ) <=
+                    en.safeZoneReaction.zoneRadius + 1.2);
+              if (!playerStillInThisZone) {
+                en.safeZoneReaction = undefined;
+              }
             }
             const prevEnX = en.x;
             const prevEnZ = en.z;
@@ -2972,6 +3017,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             let lungeScaleMulX = 1;
             let lungeScaleMulY = 1;
             let lungeLeanTilt = 0;
+            let safeZoneHopY = 0;
             const canFightHere = !activeZone && (!inTownPeaceZone || Boolean(en.isStreetDuel));
             if (en.lungeState && !en.isTrainer) {
               const ls = en.lungeState;
@@ -3097,6 +3143,53 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     }
                   }
                 }
+              }
+            } else if (en.safeZoneReaction && !en.isTrainer && !en.isBoss) {
+              // Organic per-Pokémon randomized safe-zone reaction (stare / impatient / hop twice & scurry / curious / taunt / staggered bolt!)
+              const rxOut = stepSafeZoneReaction3D({
+                state: en.safeZoneReaction,
+                enemyX: en.x,
+                enemyZ: en.z,
+                playerX: sim.px,
+                playerZ: sim.pz,
+                speed: effEnSpeed,
+                dt,
+              });
+              safeZoneHopY = rxOut.hopHeight;
+              if (rxOut.shouldClearAggro) {
+                en.aggroed = false;
+              }
+              if (rxOut.bubbleText && prefsRef.current.showDamageNumbers) {
+                sim.dmgPops.push({
+                  id: sim.nextId++,
+                  wx: en.x,
+                  wy: en.y + 2.0,
+                  wz: en.z,
+                  text: rxOut.bubbleText,
+                  color: rxOut.bubbleColor ?? '#ffe066',
+                  life: 1.05,
+                });
+              }
+              // Blend soft Boids separation so watching Pokémon fan out organically along the perimeter!
+              const { sepX, sepZ } = computeEnemySeparation3D(en, sim.enemies, sim.px, sim.pz, false);
+              const mx = rxOut.vx + sepX * 0.45;
+              const mz = rxOut.vz + sepZ * 0.45;
+              if (Math.abs(mx) > 0.02 || Math.abs(mz) > 0.02) {
+                const candX = en.x + mx * dt;
+                const candZ = en.z + mz * dt;
+                if (en.isAerial || en.isAquatic || getWalkableSurfaceHeight3D(candX, candZ) >= WATER_LEVEL_3D - 0.08) {
+                  en.x = candX;
+                  en.z = candZ;
+                }
+              }
+              if (rxOut.facePlayer) {
+                en.faceX = sim.px - en.x;
+                en.faceZ = sim.pz - en.z;
+              }
+              if (rxOut.done) {
+                en.safeZoneReaction = undefined;
+                en.homeX = en.x;
+                en.homeZ = en.z;
               }
             } else if ((en.fleeTimer ?? 0) > 0 && !en.isTrainer && !en.isBoss) {
               // Dispelled by a Sanctuary Pokémon or Honorable Trainer Duel Clear-Zone: briskly retreat away!
@@ -3507,11 +3600,13 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
             const hop = en.isTrainer || en.isAerial
               ? 0
-              : en.lungeState?.phase === 'dash'
-                ? 0.24
-                : enMoving || en.isAquatic
-                  ? Math.abs(Math.sin(en.hopPhase)) * 0.11
-                  : 0;
+              : safeZoneHopY > 0.01
+                ? safeZoneHopY
+                : en.lungeState?.phase === 'dash'
+                  ? 0.24
+                  : enMoving || en.isAquatic
+                    ? Math.abs(Math.sin(en.hopPhase)) * 0.11
+                    : 0;
             const sc = en.worldScale;
             const hitPulse = en.hitFlash > 0 ? Math.sin((en.hitFlash / 0.14) * Math.PI) : 0;
             const scHitX = sc * (1 + hitPulse * 0.15) * lungeScaleMulX;

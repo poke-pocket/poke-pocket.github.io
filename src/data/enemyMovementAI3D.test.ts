@@ -5,8 +5,11 @@ import {
   resolveEnemyMovementProfile3D,
   resolveIdleMovementStyle3D,
   resolveWildTrainerIdleStyle3D,
+  rollSafeZoneReaction3D,
   shouldPauseForPlayerInteraction3D,
   stepEnemyCombatMovement3D,
+  stepSafeZoneReaction3D,
+  type SafeZoneReactionKind3D,
 } from './enemyMovementAI3D';
 
 describe('enemyMovementAI3D', () => {
@@ -125,5 +128,105 @@ describe('enemyMovementAI3D', () => {
     // Intermittent stroll alternates moving and calm pausing
     expect(isIntermittentStrollMoving3D(0.5, 0)).toBe(true);
     expect(isIntermittentStrollMoving3D(4.5, 0)).toBe(false);
+  });
+
+  it('produces varied organic safe-zone reactions instead of making every Pokémon flee identically', () => {
+    const seen = new Set<SafeZoneReactionKind3D>();
+    let seed = 1337;
+    const rng = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < 120; i++) {
+      const rx = rollSafeZoneReaction3D({
+        species: i % 3 === 0 ? 'rattata' : i % 3 === 1 ? 'pikachu' : 'mankey',
+        temperament: 'territorial',
+        zoneKind: 'safe_camp',
+        zoneCenterX: 0,
+        zoneCenterZ: 0,
+        zoneRadius: 8,
+        enemyX: 10,
+        enemyZ: 0,
+        rng,
+      });
+      seen.add(rx.kind);
+      expect(rx.phase).toBe('react_delay');
+      expect(rx.timer).toBeGreaterThanOrEqual(0.2);
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(5);
+
+    // hop_and_scurry: stares briefly outside -> hops 2+ times with real vertical hopHeight -> scurries away!
+    const hopState = rollSafeZoneReaction3D({
+      species: 'rattata',
+      zoneKind: 'safe_camp',
+      zoneCenterX: 0,
+      zoneCenterZ: 0,
+      zoneRadius: 8,
+      enemyX: 11,
+      enemyZ: 0,
+      rng: () => 0.55,
+    });
+    hopState.kind = 'hop_and_scurry';
+    hopState.hopsRemaining = 2;
+    hopState.phase = 'linger';
+    hopState.timer = 0.05;
+
+    // Linger expires -> enters hop phase
+    const toHop = stepSafeZoneReaction3D({
+      state: hopState,
+      enemyX: 11,
+      enemyZ: 0,
+      playerX: 0,
+      playerZ: 0,
+      speed: 4,
+      dt: 0.1,
+    });
+    expect(hopState.phase).toBe('hop');
+    expect(toHop.facePlayer).toBe(true);
+
+    // During hop phase -> visible vertical bounce!
+    let maxHop = 0;
+    for (let s = 0; s < 30 && (hopState.phase as string) === 'hop'; s++) {
+      const out = stepSafeZoneReaction3D({
+        state: hopState,
+        enemyX: 11,
+        enemyZ: 0,
+        playerX: 0,
+        playerZ: 0,
+        speed: 4,
+        dt: 0.08,
+      });
+      maxHop = Math.max(maxHop, out.hopHeight);
+    }
+    expect(maxHop).toBeGreaterThan(0.4);
+    expect(hopState.phase).toBe('leave');
+
+    // stare_outside: stays outside facing the player without bolting immediately!
+    const stareState = rollSafeZoneReaction3D({
+      species: 'squirtle',
+      zoneKind: 'town',
+      zoneCenterX: 0,
+      zoneCenterZ: 0,
+      zoneRadius: 10,
+      enemyX: 13,
+      enemyZ: 0,
+      rng: () => 0.05,
+    });
+    stareState.kind = 'stare_outside';
+    stareState.phase = 'linger';
+    stareState.timer = 15;
+    const stareStep = stepSafeZoneReaction3D({
+      state: stareState,
+      enemyX: 13,
+      enemyZ: 0,
+      playerX: 0,
+      playerZ: 0,
+      speed: 4,
+      dt: 0.2,
+    });
+    expect(stareStep.vx).toBe(0);
+    expect(stareStep.vz).toBe(0);
+    expect(stareStep.facePlayer).toBe(true);
+    expect(stareStep.shouldClearAggro).toBe(false);
   });
 });
