@@ -1,5 +1,6 @@
 import { SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getGrowthStage } from './catalog';
-import type { GrowthStage, PetRecord, SpeciesId } from '../types/pet';
+import { NATURE_CATALOG } from './catalog/naturesAndMetrics';
+import type { GrowthStage, NatureId, PetRecord, SpeciesId } from '../types/pet';
 
 export type MountDomain3D = 'land' | 'water' | 'sky';
 
@@ -45,6 +46,10 @@ export interface ActiveMountSpec3D {
   climbBonus: number;
   ramPower: number;
   ramKnockback: number;
+  nature?: NatureId;
+  level?: number;
+  /** Human-readable breakdown of speed factors (species / stage / nature / level+IV) */
+  speedSummary: string;
 }
 
 export interface MountCandidateInput3D {
@@ -52,10 +57,72 @@ export interface MountCandidateInput3D {
   species: SpeciesId;
   stage: GrowthStage;
   name?: string;
+  level?: number;
+  nature?: NatureId;
+  spdIv?: number;
   isShiny?: boolean;
   fainted?: boolean;
   isFollower?: boolean;
 }
+
+/** Per-species intrinsic mobility multiplier (reflecting authentic Pokémon Base Speed & body build!) */
+const SPECIES_MOUNT_SPEED_BIAS: Partial<Record<SpeciesId, number>> = {
+  // Elite speedsters & agile hunters
+  growlithe: 1.22,
+  ponyta: 1.24,
+  sneasel: 1.2,
+  scyther: 1.18,
+  pidgey: 1.18,
+  dratini: 1.16,
+  gible: 1.16,
+  bagon: 1.14,
+  riolu: 1.14,
+  absol: 1.14,
+  pikachu: 1.12,
+  eevee: 1.1,
+  houndour: 1.12,
+  shinx: 1.1,
+  staryu: 1.12,
+  charmander: 1.1,
+  magikarp: 1.16,
+  lapras: 1.1,
+  // Balanced all-rounders
+  horsea: 1.06,
+  squirtle: 1.02,
+  bulbasaur: 0.98,
+  poliwag: 1.02,
+  // Heavy titans & chill cruisers (slower top speed, massive ram stability!)
+  larvitar: 0.94,
+  rhyhorn: 0.92,
+  onix: 0.9,
+  geodude: 0.88,
+  munchlax: 0.84,
+  shellder: 0.86,
+  psyduck: 0.92,
+};
+
+const STAGE_SPEED_MULT: Record<GrowthStage, number> = {
+  baby: 0.88,
+  teen: 1.0,
+  adult: 1.12,
+};
+
+const STAGE_RAM_MULT: Record<GrowthStage, number> = {
+  baby: 0.84,
+  teen: 1.0,
+  adult: 1.22,
+};
+
+const NATURE_MOUNT_MOD: Record<NatureId, { speed: number; jump: number; ram: number; climb: number }> = {
+  jolly: { speed: 1.1, jump: 1.08, ram: 1.0, climb: 0.4 },
+  timid: { speed: 1.09, jump: 1.06, ram: 0.9, climb: 0.3 },
+  naughty: { speed: 1.06, jump: 1.1, ram: 1.06, climb: 0.5 },
+  naive: { speed: 1.05, jump: 1.07, ram: 0.96, climb: 0.3 },
+  serious: { speed: 1.04, jump: 1.02, ram: 1.04, climb: 0.5 },
+  adamant: { speed: 1.03, jump: 1.0, ram: 1.18, climb: 0.4 },
+  gentle: { speed: 0.97, jump: 0.98, ram: 0.94, climb: 0 },
+  relaxed: { speed: 0.9, jump: 0.94, ram: 1.08, climb: -0.2 },
+};
 
 const BLAZE_GALLOP_SPECIES = new Set<string>([
   'ponyta', 'growlithe', 'vulpix', 'houndour', 'charmander', 'entei', 'flareon', 'moltres',
@@ -218,13 +285,41 @@ function buildMountSpec(
   domain: MountDomain3D,
   species: SpeciesId,
   stage: GrowthStage,
-  opts: { name?: string; isShiny?: boolean; sourceFollowerId?: string; isRental?: boolean } = {},
+  opts: {
+    name?: string;
+    level?: number;
+    nature?: NatureId;
+    spdIv?: number;
+    isShiny?: boolean;
+    sourceFollowerId?: string;
+    isRental?: boolean;
+  } = {},
 ): ActiveMountSpec3D {
   const cat = SPECIES_CATALOG[species];
   const dexId = String(cat?.stageDexNos?.[stage] ?? '025').replace(/^#/, '').replace(/^0+/, '') || '25';
   const name = opts.name || cat?.stageNames?.[stage] || cat?.defaultName || species;
   const spriteUrl = cat?.stageSprites?.[stage]?.static ?? `/sprites/pokemon/${dexId}.png`;
   const visual = resolveMountVisualAndTrait3D(species, stage, domain);
+
+  // Fine-grained individual mount scaling: Species build × Growth Stage × Nature × Level × Speed IV!
+  const speciesSpd = SPECIES_MOUNT_SPEED_BIAS[species] ?? 1.0;
+  const stageSpd = STAGE_SPEED_MULT[stage];
+  const stageRam = STAGE_RAM_MULT[stage];
+  const natMod = opts.nature ? NATURE_MOUNT_MOD[opts.nature] : { speed: 1.0, jump: 1.0, ram: 1.0, climb: 0 };
+  const lvBonus = 1 + Math.min(0.12, Math.max(0, (opts.level ?? 1) - 1) * 0.004);
+  const ivBonus = 1 + Math.min(0.08, Math.max(0, opts.spdIv ?? 15) / 31 * 0.08);
+
+  const finalSpeedMult = Number(
+    Math.max(0.72, Math.min(1.85, visual.speedMult * speciesSpd * stageSpd * natMod.speed * lvBonus * ivBonus)).toFixed(2),
+  );
+  const finalJumpMult = Number(
+    Math.max(0.85, Math.min(1.65, visual.jumpMult * natMod.jump)).toFixed(2),
+  );
+  const finalRamPower = Number((visual.ramPower * stageRam * natMod.ram).toFixed(2));
+  const finalClimbBonus = Number(Math.max(1.0, visual.climbBonus + natMod.climb).toFixed(2));
+  const natLabel = opts.nature ? `${NATURE_CATALOG[opts.nature]?.name ?? opts.nature}` : '';
+  const speedSummary = [natLabel, `速${finalSpeedMult.toFixed(2)}×`].filter(Boolean).join(' · ');
+
   return {
     domain,
     species,
@@ -236,6 +331,13 @@ function buildMountSpec(
     sourceFollowerId: opts.sourceFollowerId,
     isRental: opts.isRental,
     ...visual,
+    speedMult: finalSpeedMult,
+    jumpMult: finalJumpMult,
+    climbBonus: finalClimbBonus,
+    ramPower: finalRamPower,
+    nature: opts.nature,
+    level: opts.level,
+    speedSummary,
   };
 }
 
@@ -261,6 +363,9 @@ export function resolveBestMountForDomain3D(params: {
         species: p.species,
         stage: getGrowthStage(p.level ?? 1, p.species),
         name: p.name,
+        level: p.level,
+        nature: p.nature,
+        spdIv: p.ivs?.spd,
         isShiny: p.skin === 'shiny',
         fainted: false,
         isFollower: false,
@@ -294,6 +399,9 @@ export function resolveBestMountForDomain3D(params: {
     const best = eligible[0];
     return buildMountSpec(domain, best.species, best.stage, {
       name: best.name,
+      level: best.level,
+      nature: best.nature,
+      spdIv: best.spdIv,
       isShiny: best.isShiny,
       sourceFollowerId: best.isFollower ? best.id : undefined,
       isRental: false,

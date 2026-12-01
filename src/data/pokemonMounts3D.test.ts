@@ -87,4 +87,31 @@ describe('pokemonMounts3D', () => {
     });
     expect(bossNoRam.canRam).toBe(false);
   });
+
+  it('scales individual mount speed & ram cleanly by species build, growth stage, nature, level, and speed IV', () => {
+    const jollyRapidash = resolveBestMountForDomain3D({
+      domain: 'land',
+      followers: [{ id: 'f_1', species: 'ponyta', stage: 'adult', level: 30, nature: 'jolly', spdIv: 31 }],
+    })!;
+    const relaxedSnorlax = resolveBestMountForDomain3D({
+      domain: 'land',
+      followers: [{ id: 'f_2', species: 'munchlax', stage: 'adult', level: 30, nature: 'relaxed', spdIv: 10 }],
+    })!;
+    const babyPonyta = resolveBestMountForDomain3D({
+      domain: 'land',
+      followers: [{ id: 'f_3', species: 'ponyta', stage: 'baby', level: 5, nature: 'jolly', spdIv: 15 }],
+    })!;
+    const adamantSnorlax = resolveBestMountForDomain3D({
+      domain: 'land',
+      followers: [{ id: 'f_4', species: 'munchlax', stage: 'adult', level: 30, nature: 'adamant', spdIv: 10 }],
+    })!;
+
+    // Speed hierarchy: adult Jolly max-IV Rapidash >> baby Ponyta > relaxed Snorlax
+    expect(jollyRapidash.speedMult).toBeGreaterThan(babyPonyta.speedMult);
+    expect(babyPonyta.speedMult).toBeGreaterThan(relaxedSnorlax.speedMult);
+    expect(jollyRapidash.speedSummary).toContain('爽朗');
+    expect(jollyRapidash.speedSummary).toContain('速');
+    // Adamant boosts ram power above Relaxed on the same species
+    expect(adamantSnorlax.ramPower).toBeGreaterThan(relaxedSnorlax.ramPower);
+  });
 });

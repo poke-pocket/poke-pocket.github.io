@@ -792,27 +792,33 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         ? null
         : resolveBestMountForDomain3D({
             domain: next === 'dash' ? 'land' : 'sky',
-            followers: (sim?.followers ?? []).map((f) => ({
-              id: f.id,
-              species: f.species,
-              stage: f.stage,
-              name: f.name,
-              isShiny: f.skin === 'shiny',
-              fainted: f.fainted,
-            })),
+            followers: (sim?.followers ?? []).map((f) => {
+              const srcPet = f.sourcePetId ? save.pets.find((p) => p.id === f.sourcePetId) : undefined;
+              return {
+                id: f.id,
+                species: f.species,
+                stage: f.stage,
+                name: f.name,
+                level: srcPet?.level ?? f.level,
+                nature: f.nature ?? srcPet?.nature,
+                spdIv: srcPet?.ivs?.spd,
+                isShiny: f.skin === 'shiny',
+                fainted: f.fainted,
+              };
+            }),
             ownedPets: save.pets.filter((p) => !p.isSleeping),
             allowFreeRental: freeFlightOn,
           });
     const labels: Record<RideGearId, string> = {
       walk: '🚶 已收起坐骑，切换为【徒步探索】',
       dash: resolvedPreview
-        ? `🐎 唤出陆地坐骑【${resolvedPreview.name} · ${resolvedPreview.traitLabel}】！疾驰冲撞可撞飞拦路小野怪！`
+        ? `🐎 唤出陆地坐骑【${resolvedPreview.name} · ${resolvedPreview.traitLabel} · ${resolvedPreview.speedSummary}】！疾驰冲撞可撞飞拦路小野怪！`
         : '🐎 召唤陆地坐骑！【疾驰模式】轻松翻越山坡与城际大道！',
       fly: resolvedPreview
-        ? `🦅 唤出苍穹坐骑【${resolvedPreview.name} · ${resolvedPreview.traitLabel}】！（空格拔高 / X键下降）`
+        ? `🦅 唤出苍穹坐骑【${resolvedPreview.name} · ${resolvedPreview.traitLabel} · ${resolvedPreview.speedSummary}】！（空格拔高 / X键下降）`
         : '🦅 召唤苍穹飞骑！【高空飞行】（空格拔高 / X键下降）',
       jet: resolvedPreview
-        ? `⚡ 【${resolvedPreview.name}】超音速极速巡航！数十秒跨越城市与名山！`
+        ? `⚡ 【${resolvedPreview.name} · ${resolvedPreview.speedSummary}】超音速极速巡航！数十秒跨越城市与名山！`
         : '⚡ 进入超音速云端！【极速巡航】数十秒跨越邻近城市与名山！',
     };
     showBanner(labels[next], 2800);
@@ -4284,14 +4290,20 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           const resolvedMountNow = desiredMountDomain
             ? resolveBestMountForDomain3D({
                 domain: desiredMountDomain,
-                followers: sim.followers.map((f) => ({
-                  id: f.id,
-                  species: f.species,
-                  stage: f.stage,
-                  name: f.name,
-                  isShiny: f.skin === 'shiny',
-                  fainted: f.fainted,
-                })),
+                followers: sim.followers.map((f) => {
+                  const srcPet = f.sourcePetId ? save.pets.find((p) => p.id === f.sourcePetId) : undefined;
+                  return {
+                    id: f.id,
+                    species: f.species,
+                    stage: f.stage,
+                    name: f.name,
+                    level: srcPet?.level ?? f.level,
+                    nature: f.nature ?? srcPet?.nature,
+                    spdIv: srcPet?.ivs?.spd,
+                    isShiny: f.skin === 'shiny',
+                    fainted: f.fainted,
+                  };
+                }),
                 ownedPets: ownedAwakePets,
                 allowFreeRental:
                   desiredMountDomain === 'land' ||
@@ -4316,7 +4328,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               spawnGlowFlash(sim.px, sim.py + 0.6, sim.pz, resolvedMountNow.trailColorHex, 2.8, 0.28);
               spawnShockwaveTorus3D(sim.px, sim.py + 0.14, sim.pz, resolvedMountNow.trailColorHex, 3.2, 0.32);
               spawnPixelParticles(sim.px, sim.py + 0.7, sim.pz, vfxAtlas.starGlint, 8, 4.0, 0.68, 3.4, 5.5);
-              setActiveMountLabel(`${resolvedMountNow.name} · ${resolvedMountNow.traitLabel}`);
+              setActiveMountLabel(`${resolvedMountNow.name} · ${resolvedMountNow.speedSummary}`);
             } else {
               mountRuntime.pmdSheet = undefined;
               mountRuntime.fallbackTex = undefined;
