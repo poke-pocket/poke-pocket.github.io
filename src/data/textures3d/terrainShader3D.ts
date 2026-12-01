@@ -701,9 +701,10 @@ export function createSculptedTerrainMaterial(
           albedo = mix(albedo, weatherSnowCol, totalWeatherSnow);
         }
 
-        // Bright HD-2D sunlit shading modulated smoothly by live weather/overcast light scale!
+        // Smooth HD-2D sunlit shading modulated by live weather/overcast light scale
+        // (Continuous S-curve avoids hard floor()-step square/triangle banding across gentle terrain quads!)
         float ndl = max(dot(n, uSunDir), 0.0);
-        float qNdl = mix(ndl, floor(ndl * 6.0 + 0.5) / 6.0, 0.35);
+        float qNdl = mix(ndl, ndl * ndl * (3.0 - 2.0 * ndl), 0.28);
         float elevLift = mix(0.88, 1.12, clamp((vWorldPos.y + 4.0) / 16.0, 0.0, 1.0));
         vec3 sunTint = mix(vec3(0.89, 0.95, 1.06), vec3(1.05, 1.02, 0.94), qNdl * clamp(wLight, 0.4, 1.0));
         vec3 lit = albedo * (0.74 + 0.38 * qNdl * wLight) * mix(0.62, 1.0, wLight) * elevLift * sunTint;
