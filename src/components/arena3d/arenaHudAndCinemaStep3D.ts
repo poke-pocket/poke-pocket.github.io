@@ -586,9 +586,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                         ? `★异色 ${spName}`
                         : en.isSanctuaryFriendly && !en.sanctuaryHostile
                           ? `温和·${spName}`
-                          : en.isTrainer && en.trainerFaction === 'rocket'
-                            ? `火箭队·${en.trainerName ?? '手下'}`
-                            : (en.trainerName ?? '训练师'),
+                          : (en.trainerName ?? '训练师'),
                   icon: en.knockedOut
                     ? '/sprites/items/poke-ball.png'
                     : en.isBoss

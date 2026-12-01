@@ -298,7 +298,15 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 : activeRocketCount === 0 && activeFriendlyTrainerCount > 0
                   ? 'rocket'
                   : undefined;
-            const tr = pickNextWildTrainer3D(ENEMY_TRAINER_ROSTER, sim.trainerWaveIdx, preferFaction);
+            const curBiomeForTrainer = getSeamlessBiomeAt3D(sim.px, sim.pz, sim.py, selectedBiome);
+            const activeTrainerNames = sim.enemies
+              .filter((e: Enemy3D) => e.isTrainer && e.hp > 0 && !e.trainerConceding && e.trainerName)
+              .map((e: Enemy3D) => e.trainerName as string);
+            const tr = pickNextWildTrainer3D(ENEMY_TRAINER_ROSTER, sim.trainerWaveIdx, preferFaction, {
+              elapsedSec: sim.elapsed,
+              biome: curBiomeForTrainer,
+              excludeNames: activeTrainerNames,
+            });
             sim.trainerWaveIdx += 1;
             let tx = 0;
             let tz = 0;
@@ -349,7 +357,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               );
               sound.play('confirm');
               if (tr.faction === 'rocket') {
-                showBanner(`🚀 警告！火箭队「${tr.name}」（携 ${tr.squad.length} 只宝可梦）正在附近巡逻！被看到会立刻发动袭击！`, 3600);
+                const orgName = tr.teamLabel ?? '火箭队';
+                showBanner(`🚀 警告！${orgName}成员「${tr.name}」（携 ${tr.squad.length} 只宝可梦）正在附近巡逻！被看到会立刻发动袭击！`, 3600);
               } else {
                 showBanner(`🎒 野外训练家「${tr.name}」出现在附近原野！靠近按 [E] 可发起清场对战或友好补给。`, 3400);
               }

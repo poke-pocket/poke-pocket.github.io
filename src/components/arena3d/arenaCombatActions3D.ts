@@ -1961,13 +1961,19 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         if (en.isTrainer) {
           sound.play('ko');
           spawnLoot3D(en.x - 0.6, en.z, 'berry', 20);
-          // Award corresponding Kanto Gym Badge when defeating a Gym Leader!
+          // Award corresponding Kanto Gym Badge or League Champion Badge when defeating a Gym Leader / Champion!
           const leaderToBadge: Record<string, GymBadgeId> = {
             '馆主 小刚': 'boulder_badge',
             '馆主 小霞': 'cascade_badge',
             '馆主 马志士': 'thunder_badge',
             '馆主 莉佳': 'rainbow_badge',
+            '馆主 阿桔': 'soul_badge',
+            '馆主 娜姿': 'marsh_badge',
+            '馆主 夏伯': 'volcano_badge',
             '劲敌 小茂': 'earth_badge',
+            '关都冠军 渡': 'league_champion_badge',
+            '丰缘冠军 大吾': 'league_champion_badge',
+            '神奥冠军 竹兰': 'league_champion_badge',
           };
           const wonBadgeId = en.trainerName ? leaderToBadge[en.trainerName] : undefined;
           const alreadyOwned = wonBadgeId ? (metaRef.current.unlockedBadges ?? []).includes(wonBadgeId) : true;

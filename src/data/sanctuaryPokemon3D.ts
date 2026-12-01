@@ -361,16 +361,62 @@ export function findClearZoneDispelTargets3D(
   return orders;
 }
 
-/** Pick the next wild trainer from ENEMY_TRAINER_ROSTER with balanced Rocket vs Friendly Trainer alternation. */
+/**
+ * Pick the next wild trainer from ENEMY_TRAINER_ROSTER with:
+ * - Balanced Villain ('rocket': Rocket/Magma/Aqua/Galactic) vs Friendly Wild Trainer alternation,
+ * - Stage gating (`elapsedSec >= minElapsedSec`) so Grunts & outdoor travelers appear early while Leaders & Champions arrive later,
+ * - Biome weighting (2.4x boost for native biome trainers, e.g. Team Aqua & Fisherman on storm_coast, Team Magma & Blaine on cinnabar_isle),
+ * - Duplicate avoidance against currently active trainers.
+ */
 export function pickNextWildTrainer3D(
   roster: EnemyTrainerRosterEntry[],
   waveIdx: number,
   preferFaction?: WildTrainerFaction,
+  opts?: {
+    elapsedSec?: number;
+    biome?: BiomeId;
+    excludeNames?: string[];
+    rng?: () => number;
+  },
 ): EnemyTrainerRosterEntry {
   const rockets = roster.filter((t) => t.faction === 'rocket');
   const friendlies = roster.filter((t) => t.faction === 'friendly');
   const wanted: WildTrainerFaction = preferFaction ?? (waveIdx % 2 === 0 ? 'friendly' : 'rocket');
-  const primaryPool = wanted === 'rocket' ? rockets : friendlies;
-  const pool = primaryPool.length > 0 ? primaryPool : roster;
-  return pool[Math.floor(waveIdx / 2) % pool.length] ?? roster[waveIdx % roster.length];
+  const factionPool = wanted === 'rocket' ? rockets : friendlies;
+  const basePool = factionPool.length > 0 ? factionPool : roster;
+
+  if (!opts) {
+    return basePool[Math.floor(waveIdx / 2) % basePool.length] ?? roster[waveIdx % roster.length];
+  }
+
+  const elapsedSec = opts.elapsedSec ?? 9999;
+  const biome = opts.biome;
+  const exclude = new Set(opts.excludeNames ?? []);
+  const rng = opts.rng ?? Math.random;
+
+  let eligible = basePool.filter((t) => elapsedSec >= (t.minElapsedSec ?? 0));
+  if (eligible.length === 0) eligible = basePool;
+  const nonDup = eligible.filter((t) => !exclude.has(t.name));
+  if (nonDup.length > 0) eligible = nonDup;
+
+  let totalWeight = 0;
+  const weighted = eligible.map((entry) => {
+    const biomeBoost = !biome || !entry.biomes || entry.biomes.length === 0
+      ? 1.0
+      : entry.biomes.includes(biome)
+        ? 2.4
+        : 0.42;
+    // Slight freshness bonus for newly unlocked mid/late trainers so Champions & Leaders feel exciting when unlocked
+    const stageBoost = (entry.minElapsedSec ?? 0) >= 120 ? 1.15 : 1.0;
+    const w = Math.max(0.05, biomeBoost * stageBoost);
+    totalWeight += w;
+    return { entry, w };
+  });
+
+  let roll = rng() * totalWeight;
+  for (const item of weighted) {
+    roll -= item.w;
+    if (roll <= 0) return item.entry;
+  }
+  return weighted[weighted.length - 1].entry;
 }

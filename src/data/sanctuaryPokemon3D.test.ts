@@ -116,19 +116,60 @@ describe('sanctuaryPokemon3D & dual wild trainer factions', () => {
     expect(orders[0].zoneKind).toBe('trainer_duel');
   });
 
-  it('splits wild trainers cleanly into Team Rocket (aggressive) and Friendly Wild Trainers (interactive)', () => {
-    const rockets = ENEMY_TRAINER_ROSTER.filter((t) => t.faction === 'rocket');
+  it('splits wild trainers cleanly into Villain organizations (aggressive) and Friendly Wild Trainers (interactive)', () => {
+    const villains = ENEMY_TRAINER_ROSTER.filter((t) => t.faction === 'rocket');
     const friendlies = ENEMY_TRAINER_ROSTER.filter((t) => t.faction === 'friendly');
-    expect(rockets.length).toBeGreaterThanOrEqual(3);
-    expect(friendlies.length).toBeGreaterThanOrEqual(7);
-    for (const r of rockets) {
-      expect(r.name).toContain('火箭队');
+    expect(villains.length).toBeGreaterThanOrEqual(13);
+    expect(friendlies.length).toBeGreaterThanOrEqual(20);
+    // Covers all 4 classic villain organizations (Team Rocket, Team Magma, Team Aqua, Team Galactic)
+    const villainTeams = new Set(villains.map((v) => v.teamLabel));
+    expect(villainTeams).toEqual(new Set(['火箭队', '火岩队', '水舰队', '银河队']));
+    // Covers all 8 Kanto Gym Leaders + 3 Regional Champions
+    const friendlyNames = new Set(friendlies.map((f) => f.name));
+    for (const leader of ['馆主 小刚', '馆主 小霞', '馆主 马志士', '馆主 莉佳', '馆主 阿桔', '馆主 娜姿', '馆主 夏伯', '劲敌 小茂', '关都冠军 渡', '丰缘冠军 大吾', '神奥冠军 竹兰']) {
+      expect(friendlyNames.has(leader), `Missing leader/champion ${leader}`).toBe(true);
     }
     // Alternates factions naturally by wave index
     expect(pickNextWildTrainer3D(ENEMY_TRAINER_ROSTER, 0).faction).toBe('friendly');
     expect(pickNextWildTrainer3D(ENEMY_TRAINER_ROSTER, 1).faction).toBe('rocket');
     expect(pickNextWildTrainer3D(ENEMY_TRAINER_ROSTER, 2, 'rocket').faction).toBe('rocket');
     expect(pickNextWildTrainer3D(ENEMY_TRAINER_ROSTER, 3, 'friendly').faction).toBe('friendly');
+
+    // Stage gating prevents Champions & Villain Bosses from ambushing at elapsed=10s
+    for (let i = 0; i < 30; i++) {
+      const earlyVillain = pickNextWildTrainer3D(ENEMY_TRAINER_ROSTER, i, 'rocket', {
+        elapsedSec: 10,
+        biome: 'verdant_forest',
+        rng: () => (i + 0.5) / 30,
+      });
+      expect(earlyVillain.minElapsedSec ?? 0).toBeLessThanOrEqual(10);
+      const earlyFriendly = pickNextWildTrainer3D(ENEMY_TRAINER_ROSTER, i, 'friendly', {
+        elapsedSec: 10,
+        biome: 'verdant_forest',
+        rng: () => (i + 0.5) / 30,
+      });
+      expect(earlyFriendly.minElapsedSec ?? 0).toBeLessThanOrEqual(10);
+    }
+
+    // Biome weighting favors Team Aqua on storm_coast and Team Magma on cinnabar_isle
+    let aquaOnCoast = 0;
+    let magmaOnVolcano = 0;
+    for (let i = 0; i < 40; i++) {
+      const coastPick = pickNextWildTrainer3D(ENEMY_TRAINER_ROSTER, i, 'rocket', {
+        elapsedSec: 300,
+        biome: 'storm_coast',
+        rng: () => (i + 0.5) / 40,
+      });
+      if (coastPick.teamLabel === '水舰队') aquaOnCoast++;
+      const volcanoPick = pickNextWildTrainer3D(ENEMY_TRAINER_ROSTER, i, 'rocket', {
+        elapsedSec: 300,
+        biome: 'cinnabar_isle',
+        rng: () => (i + 0.5) / 40,
+      });
+      if (volcanoPick.teamLabel === '火岩队') magmaOnVolcano++;
+    }
+    expect(aquaOnCoast).toBeGreaterThanOrEqual(12);
+    expect(magmaOnVolcano).toBeGreaterThanOrEqual(12);
   });
 
   it('builds universal Tab+E menu options for both peaceful Sanctuary Pokémon and Friendly Wild Trainers', () => {
