@@ -431,6 +431,72 @@ export function resolveBestMountForDomain3D(params: {
 }
 
 /**
+ * Lists up to 6 distinct rideable Pokémon options (followers first, then owned box pets, plus Guild Rental fallback)
+ * for the long-press Jump mount picker bar.
+ */
+export function listRideableMountOptions3D(params: {
+  followers: MountCandidateInput3D[];
+  ownedPets?: PetRecord[];
+  maxCount?: number;
+}): ActiveMountSpec3D[] {
+  const { followers, ownedPets = [], maxCount = 6 } = params;
+  const rawPool: MountCandidateInput3D[] = [
+    ...followers.map((f) => ({ ...f, isFollower: true })),
+    ...ownedPets
+      .filter((p) => !followers.some((f) => f.id === p.id))
+      .map((p) => ({
+        id: p.id,
+        species: p.species,
+        stage: getGrowthStage(p.level ?? 1, p.species),
+        name: p.name,
+        level: p.level,
+        nature: p.nature,
+        spdIv: p.ivs?.spd,
+        isShiny: p.skin === 'shiny',
+        fainted: false,
+        isFollower: false,
+      })),
+  ];
+
+  const out: ActiveMountSpec3D[] = [];
+  const seenKeys = new Set<string>();
+  for (const c of rawPool) {
+    if (c.fainted) continue;
+    if (c.species === 'magikarp' && c.stage === 'baby') continue;
+    const domain: MountDomain3D = canPokemonFly(c.species, c.stage)
+      ? 'sky'
+      : canPokemonSurf(c.species)
+        ? 'water'
+        : 'land';
+    const key = `${c.species}:${c.stage}:${domain}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    out.push(
+      buildMountSpec(domain, c.species, c.stage, {
+        name: c.name,
+        level: c.level,
+        nature: c.nature,
+        spdIv: c.spdIv,
+        isShiny: c.isShiny,
+        sourceFollowerId: c.isFollower ? c.id : undefined,
+        isRental: false,
+      }),
+    );
+    if (out.length >= maxCount) break;
+  }
+
+  if (out.length === 0) {
+    out.push(
+      buildMountSpec('land', 'ponyta', 'adult', {
+        name: '协会烈焰马',
+        isRental: true,
+      }),
+    );
+  }
+  return out;
+}
+
+/**
  * Evaluates a land/water mount bulldozer ram hit against a regular wild Pokémon when moving fast.
  */
 export function evaluateMountRamImpact3D(params: {

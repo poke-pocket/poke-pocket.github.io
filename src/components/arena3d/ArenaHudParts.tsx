@@ -37,14 +37,42 @@ export const MOBA_CIRCLE_GRID: string[] = [
 ];
 
 export const MOBA_CIRCLE_PALETTES: Record<
-  'jump' | 'ball' | 'salvo' | 'heal' | 'boost',
+  'jump' | 'fly' | 'ball' | 'salvo' | 'heal' | 'boost',
   Record<string, string>
 > = {
   jump: { K: '#12101a', H: '#fff9db', F: '#ffe066', S: '#f0b429' },
+  fly: { K: '#12101a', H: '#e3fafc', F: '#66d9e8', S: '#15aabf' },
   ball: { K: '#12101a', H: '#ffffff', F: '#fffdf4', S: '#ded4b4' },
   salvo: { K: '#12101a', H: '#e7f5ff', F: '#74c0fc', S: '#339af0' },
   heal: { K: '#12101a', H: '#ebfbee', F: '#8ce99a', S: '#40c057' },
   boost: { K: '#12101a', H: '#fff4e6', F: '#ffc078', S: '#fd7e14' },
+};
+
+/** 16x16 GBA pixel-art spread wings + downward descent chevron for active Flight mode */
+const FLY_DESCENT_PIXEL_GRID: string[] = [
+  '................',
+  '.KKKK......KKKK.',
+  'KWWWWK....KWWWWK',
+  'KWWCCCK..KCCCWWK',
+  '.KWWCCCKKCCCWWK.',
+  '..KWWCCCCCCWWK..',
+  '...KKCCCCCCKK...',
+  '.....KKKKKK.....',
+  '......KYYK......',
+  '....KKYYYYKK....',
+  '...KYYYYYYYYK...',
+  '....KKYYYYKK....',
+  '.....KYYYYK.....',
+  '......KYYK......',
+  '.......KK.......',
+  '................',
+];
+
+const FLY_DESCENT_PIXEL_PALETTE: Record<string, string> = {
+  K: '#12101a',
+  W: '#ffffff',
+  C: '#a5f3fc',
+  Y: '#ffe066',
 };
 
 export function WorldStatusMain(p:{locationLabel:string;weather:LiveWeatherInfo;weatherIcon:PixelIconName;weatherColor:string;difficultyId?:string;difficultyLabel?:string;isBgmOn:boolean;bgmTrackLabel:string;clock:string;phaseLabel:string;phaseIcon:PixelIconName;sunrise:string;sunset:string;onLocation?:()=>void;onMusic:()=>void;onTime?:()=>void;musicContent?:React.ReactNode}) {
@@ -55,4 +83,24 @@ export function WorldStatusMain(p:{locationLabel:string;weather:LiveWeatherInfo;
  </div>;
 }
 export function WorldMenuButton({onClick,label='训练家菜单与设置',title='训练家菜单与系统设置（镜头视角可在设置中切换）'}:{onClick:()=>void;label?:string;title?:string}) {return <button type="button" className="surv-top-btn is-lg is-gear-btn" onClick={onClick} aria-label={label} title={title}><TrimmedSpriteImg src="/sprites/items/poke-radar.png" alt={label} size={70} fillRatio={.9} className="top-hud-bare-icon"/></button>}
-export function WorldJumpButton({handlers}:{handlers:React.ButtonHTMLAttributes<HTMLButtonElement>}) {return <button type="button" className="moba-btn is-pixel-circle is-primary is-jump-main" {...handlers} aria-label="跳跃" title="跳跃：3D 跳跃翻越台阶或躲避弹幕"><PixelGrid grid={MOBA_CIRCLE_GRID} palette={MOBA_CIRCLE_PALETTES.jump} size={112} className="moba-circle-bg"/><PixelIcon name="jump_leap" size={72} className="moba-icon-fill"/></button>}
+export function WorldJumpButton({handlers,isFlying=false}:{handlers:React.ButtonHTMLAttributes<HTMLButtonElement>;isFlying?:boolean}) {
+ return (
+  <button
+   type="button"
+   className={`moba-btn is-pixel-circle is-primary is-jump-main ${isFlying?'is-flying-active':''}`}
+   {...handlers}
+   aria-label={isFlying?'双击降落':'跳跃'}
+   title={isFlying?'飞行中：连点两次跳跃按钮或空格退出飞行开始下降':'跳跃：3D 跳跃翻越台阶（连点两次展翼起飞）'}
+  >
+   <PixelGrid grid={MOBA_CIRCLE_GRID} palette={isFlying?MOBA_CIRCLE_PALETTES.fly:MOBA_CIRCLE_PALETTES.jump} size={112} className="moba-circle-bg"/>
+   {isFlying?(
+    <>
+     <PixelGrid grid={FLY_DESCENT_PIXEL_GRID} palette={FLY_DESCENT_PIXEL_PALETTE} size={68} className="moba-icon-fill"/>
+     <em className="moba-badge">降落</em>
+    </>
+   ):(
+    <PixelIcon name="jump_leap" size={72} className="moba-icon-fill"/>
+   )}
+  </button>
+ );
+}

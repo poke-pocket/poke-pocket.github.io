@@ -16,5 +16,8 @@ describe('shared world HUD', () => {
     expect(menu).toContain('/sprites/items/poke-radar.png');
     expect(jump).toContain('aria-label="跳跃"');
     expect(jump).toContain('moba-circle-bg');
+    const flyBtn=renderToStaticMarkup(<WorldJumpButton isFlying={true} handlers={{onClick:()=>{}}}/>);
+    expect(flyBtn).toContain('aria-label="双击降落"');
+    expect(flyBtn).toContain('降落');
   });
 });

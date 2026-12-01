@@ -1,8 +1,9 @@
 import { MONSTER_QUALITY_META } from './arenaTypesAndProps';
 import type { ArenaSharedCtx } from './arenaTypesAndProps';
-import React, { useEffect, useRef } from 'react';
-import { POKEBALL_CATCH_STATS, ROOM_CATALOG } from '../../data/catalog';
+import React, { useEffect, useRef, useState } from 'react';
+import { POKEBALL_CATCH_STATS, ROOM_CATALOG, getGrowthStage } from '../../data/catalog';
 import { POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WORLD_TOWNS_3D, type PokemonCombatRole } from '../../data/survivorsTactics';
+import { listRideableMountOptions3D, type ActiveMountSpec3D } from '../../data/pokemonMounts3D';
 import {
   QUICK_BATTLE_ITEMS_3D,
   resolvePokemonAbility3D,
@@ -407,12 +408,124 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
   const ctx = rawCtx as ArenaSharedCtx;
   const { activeHeroDef, activeMountLabel, activeRoom, activeWorldRun, adventureStyle, autoNavActiveLabel, autoNavDistM, autoNavEtaSec, ballPickerOpen, bannerMsg, bgmState, bgmTrackLabel, bindMultiTouchAction, captureCutscene, captureOffer, diffMeta, difficultyId, dragFollowerIdxRef, dragOverFollowerIdx, edgeIndicators, externalPaused, floatingTags, followersView, handleBgmCycleMode, handleBgmNext, handleBgmPlayPause, handleBgmPrev, hpPct, hud, inRunTownShopOpen, isSurfing, itemPickerOpen, jumpQueuedRef, levelChoices, liveOverlandCity, liveWeather, mapSnapshot, meta, minStr, mobilePartyOpen, nearbyKoTarget, onBuyAccessory, onBuyFood, onBuyPokeball, onOpenPokemonManager, onPullGacha, onPullGachaTen, onToggleBgm, onUpdatePetConfig, openHeroOrBadgeOverlay, pet, prefs, regionMeta, removeBattleFollower, reorderBattleFollowers, resetVirtualPad, resultModal, save, selectedBallId, selectedBiome, selectedQuickItemId, setBallPickerOpen, setDragOverFollowerIdx, setInRunTownShopOpen, setItemPickerOpen, setMobilePartyOpen, setSelectedBallId, setSelectedQuickItemId, setTimeAlmanacOpen, setWorldMapOpen, shopOpen, showBanner, solarInfo, startVirtualPad, stopAutoNavRef, toggleWorldMap, triggerBattleActionRef, tryRestorePointerLock, updateVirtualPad, vPad, vPadPointerRef, xpPct } = ctx as ArenaSharedCtx & { activeMountLabel?: string; itemPickerOpen?: boolean; setItemPickerOpen?: React.Dispatch<React.SetStateAction<boolean>>; selectedQuickItemId?: QuickBattleItemId; setSelectedQuickItemId?: React.Dispatch<React.SetStateAction<QuickBattleItemId>> };
 
-  // Owned Poké Ball types + Long-press left-side Poké Ball switcher refs (state hoisted to Survivors3DArena so ESC/Back dismisses it first!)
+  // Owned Poké Ball types + Long-press left-side Poké Ball & Mount switcher refs
   const ballAnchorRef = useRef<HTMLDivElement | null>(null);
   const itemAnchorRef = useRef<HTMLDivElement | null>(null);
+  const jumpAnchorRef = useRef<HTMLDivElement | null>(null);
   const ballPressTimerRef = useRef<number | null>(null);
   const ballLongPressedRef = useRef(false);
   const ballPointerDownRef = useRef<number | null>(null);
+  const [mountPickerOpen, setMountPickerOpen] = useState(false);
+  const jumpPressTimerRef = useRef<number | null>(null);
+  const jumpLongPressedRef = useRef(false);
+  const jumpPointerDownRef = useRef<number | null>(null);
+
+  const rideableMountOptions = listRideableMountOptions3D({
+    followers: followersView.map((f) => {
+      const srcPet = f.sourcePetId ? save.pets.find((p) => p.id === f.sourcePetId) : undefined;
+      return {
+        id: f.id,
+        species: f.species,
+        stage: getGrowthStage(srcPet?.level ?? f.level, f.species),
+        name: f.name,
+        level: srcPet?.level ?? f.level,
+        nature: f.nature ?? srcPet?.nature,
+        spdIv: srcPet?.ivs?.spd,
+        isShiny: srcPet?.skin === 'shiny',
+        fainted: Boolean(hud.followerVitals[f.id]?.fainted),
+      };
+    }),
+    ownedPets: save.pets.filter((p) => !p.isSleeping),
+    maxCount: 6,
+  });
+
+  useEffect(() => {
+    if (!mountPickerOpen) return;
+    const onDocDown = (ev: PointerEvent) => {
+      if (jumpAnchorRef.current && !jumpAnchorRef.current.contains(ev.target as Node)) {
+        setMountPickerOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onDocDown, true);
+    return () => window.removeEventListener('pointerdown', onDocDown, true);
+  }, [mountPickerOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (jumpPressTimerRef.current !== null) {
+        window.clearTimeout(jumpPressTimerRef.current);
+      }
+    };
+  }, []);
+
+  const chooseMountFromPicker = (opt: ActiveMountSpec3D | null) => {
+    setMountPickerOpen(false);
+    (rawCtx as any).selectMountOption?.(opt);
+  };
+
+  const handleJumpBtnPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      e.preventDefault();
+    }
+    jumpPointerDownRef.current = e.pointerId;
+    jumpLongPressedRef.current = false;
+    if (jumpPressTimerRef.current !== null) {
+      window.clearTimeout(jumpPressTimerRef.current);
+    }
+    jumpPressTimerRef.current = window.setTimeout(() => {
+      jumpPressTimerRef.current = null;
+      jumpLongPressedRef.current = true;
+      setBallPickerOpen(false);
+      setItemPickerOpen?.(false);
+      sound.play('cursor');
+      setMountPickerOpen(true);
+    }, 280);
+  };
+
+  const handleJumpBtnPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (jumpPointerDownRef.current !== e.pointerId) return;
+    jumpPointerDownRef.current = null;
+    if (jumpPressTimerRef.current !== null) {
+      window.clearTimeout(jumpPressTimerRef.current);
+      jumpPressTimerRef.current = null;
+    }
+    if (jumpLongPressedRef.current) {
+      // Allow press-hold-slide-release directly onto a rideable Pokémon on the left!
+      const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+      const optEl = el?.closest?.('[data-mount-idx]') as HTMLElement | null;
+      if (optEl) {
+        const idxStr = optEl.dataset.mountIdx;
+        if (idxStr === 'walk') {
+          chooseMountFromPicker(null);
+        } else {
+          const picked = rideableMountOptions[Number(idxStr)];
+          if (picked) chooseMountFromPicker(picked);
+        }
+      }
+      return;
+    }
+    if (mountPickerOpen) {
+      sound.play('cancel');
+      setMountPickerOpen(false);
+      return;
+    }
+    if (typeof (rawCtx as any).handleJumpTap === 'function') {
+      (rawCtx as any).handleJumpTap();
+    } else {
+      jumpQueuedRef.current = true;
+    }
+  };
+
+  const handleJumpBtnPointerCancel = () => {
+    jumpPointerDownRef.current = null;
+    if (jumpPressTimerRef.current !== null) {
+      window.clearTimeout(jumpPressTimerRef.current);
+      jumpPressTimerRef.current = null;
+    }
+  };
 
   const activeQuickItem =
     QUICK_BATTLE_ITEMS_3D.find((it) => it.id === (selectedQuickItemId ?? 'super_potion')) ??
@@ -1729,6 +1842,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
           {/* Bottom-Right MOBA-Style Radial Action Wheel (1.4x Large Tight-Fill Pixel Buttons!) */}
           {!externalPaused && !levelChoices && !shopOpen && !resultModal && !captureOffer && (
             <div className="surv-moba-wheel">
+              {!mountPickerOpen && (
+                <>
               {/* Outer Left Satellite (82x82): Throw Poké Ball + Long-Press Left Ball Switcher */}
               <div ref={ballAnchorRef} className="moba-ball-anchor">
                 {ballPickerOpen && (
@@ -2008,17 +2123,106 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   {(hud.actionCds.whistle ?? 0) > 0 ? `${Math.ceil(hud.actionCds.whistle ?? 0)}s` : '吹哨'}
                 </em>
               </button>
+                </>
+              )}
 
-              {/* Primary Corner Main Button (112x112): 3D Jump (Double-tap to enter / exit Flight!) */}
-              <WorldJumpButton
-                handlers={bindMultiTouchAction(() => {
-                  if (typeof (rawCtx as any).handleJumpTap === 'function') {
-                    (rawCtx as any).handleJumpTap();
-                  } else {
-                    jumpQueuedRef.current = true;
-                  }
-                })}
-              />
+              {/* Primary Corner Main Button (112x112): Jump / Double-Tap Flight + Long-Press Left Rideable Mount Picker! */}
+              <div ref={jumpAnchorRef} style={{ position: 'static' }}>
+                {mountPickerOpen && (
+                  <div
+                    className="moba-ball-picker is-icon-only"
+                    role="listbox"
+                    aria-label="选择可骑乘的宝可梦"
+                    style={{
+                      position: 'absolute',
+                      right: 122,
+                      bottom: 24,
+                      top: 'auto',
+                      transform: 'none',
+                      zIndex: 24,
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                  >
+                    {(rawCtx as any).rideMode !== 'walk' && (
+                      <button
+                        type="button"
+                        role="option"
+                        data-mount-idx="walk"
+                        aria-selected={false}
+                        aria-label="收起坐骑恢复徒步"
+                        className="moba-ball-opt is-icon-only"
+                        style={{ '--ball-accent': '#adb5bd', fontSize: 11, fontWeight: 900, color: '#fffdf5' } as React.CSSProperties}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          chooseMountFromPicker(null);
+                        }}
+                        title="收起坐骑，恢复徒步探索"
+                      >
+                        徒步
+                      </button>
+                    )}
+                    {rideableMountOptions.map((opt, mIdx) => {
+                      const isCurMount =
+                        (rawCtx as any).rideMode !== 'walk' &&
+                        (rawCtx as any).preferredMountSpecies === opt.species;
+                      const domTag = opt.domain === 'sky' ? '空' : opt.domain === 'water' ? '水' : '陆';
+                      const domColor = opt.domain === 'sky' ? '#22b8cf' : opt.domain === 'water' ? '#339af0' : '#f76707';
+                      return (
+                        <button
+                          key={`${opt.species}-${opt.stage}-${opt.domain}`}
+                          type="button"
+                          role="option"
+                          data-mount-idx={String(mIdx)}
+                          aria-selected={isCurMount}
+                          aria-label={`骑乘 ${opt.name}（${opt.traitLabel} · ${opt.speedSummary}）`}
+                          className={`moba-ball-opt is-icon-only ${isCurMount ? 'is-active' : ''}`}
+                          style={{ '--ball-accent': domColor, position: 'relative' } as React.CSSProperties}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            chooseMountFromPicker(opt);
+                          }}
+                          title={`骑乘「${opt.name}」[${domTag}] · ${opt.traitLabel} · ${opt.speedSummary}`}
+                        >
+                          <TrimmedSpriteImg src={opt.spriteUrl} alt={opt.name} size={40} fillRatio={0.9} />
+                          <span
+                            style={{
+                              position: 'absolute',
+                              right: 1,
+                              bottom: 1,
+                              fontSize: 9,
+                              fontWeight: 900,
+                              lineHeight: '11px',
+                              padding: '0 2px',
+                              background: domColor,
+                              color: '#fff',
+                              border: '1px solid #12101a',
+                              pointerEvents: 'none',
+                            }}
+                          >
+                            {domTag}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <WorldJumpButton
+                  isFlying={(rawCtx as any).rideMode === 'fly' || (rawCtx as any).rideMode === 'jet'}
+                  handlers={{
+                    onPointerDown: handleJumpBtnPointerDown,
+                    onPointerUp: handleJumpBtnPointerUp,
+                    onPointerCancel: handleJumpBtnPointerCancel,
+                    onContextMenu: (e) => {
+                      e.preventDefault();
+                      setBallPickerOpen(false);
+                      setItemPickerOpen?.(false);
+                      sound.play('cursor');
+                      setMountPickerOpen((v) => !v);
+                    },
+                  }}
+                />
+              </div>
             </div>
           )}
 
