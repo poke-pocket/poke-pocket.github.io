@@ -76,11 +76,11 @@
     {
       "id": "s7_ride",
       "clip": "${CLIPS_DIR}/v2_clip4_mount_ride_soar.mp4",
-      "start": 20.0,
-      "duration": 4.3,
+      "start": 20.6,
+      "duration": 5.0,
       "tag": "MOUNT & SKY SOAR",
       "title": "Ride & Fly Above the World",
-      "subtitle": "Hop on Charizard & soar high over the battlefield",
+      "subtitle": "Gallop on Rapidash & soar over coastlines on Charizard",
       "accent": [0.45, 0.76, 1.0],
       "position": "combat_safe"
     }

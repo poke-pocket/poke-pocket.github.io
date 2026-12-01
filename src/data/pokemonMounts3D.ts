@@ -1,4 +1,4 @@
-import { SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getGrowthStage, getPokemonPhysicalMetrics } from './catalog';
+import { SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getGrowthStage, getPokemonPhysicalMetrics, getPokemonWorldScale3D } from './catalog';
 import { NATURE_CATALOG } from './catalog/naturesAndMetrics';
 import type { GrowthStage, NatureId, PetRecord, SpeciesId } from '../types/pet';
 
@@ -305,18 +305,21 @@ export function resolveMountVisualAndTrait3D(
   | 'ramKnockback'
 > {
   const el: string = SPECIES_CATALOG[species]?.element ?? 'normal';
+  const baseWorldScale = getPokemonWorldScale3D(species, stage, 1.0);
 
   if (domain === 'sky') {
     const isFiery = el === 'fire' || species === 'charmander';
     const isDragon = el === 'dragon' || species === 'dratini' || species === 'bagon' || species === 'gible';
+    // Winged PMD flight frames carry wide horizontal wings + frame padding, so boost ~1.24x over canonical worldScale!
+    const skyScale = Number(Math.max(4.8, Math.min(8.2, baseWorldScale * 1.24)).toFixed(2));
     return {
       trait: 'sky_soar',
       traitLabel: isFiery ? '烈焰展翼' : isDragon ? '龙翼巡航' : '苍穹滑翔',
       pose: 'wing_back',
       trailKind: isFiery ? 'flame' : 'wind',
       trailColorHex: isFiery ? 0xff922b : isDragon ? 0x66d9e8 : 0xe7f5ff,
-      mountScale: stage === 'adult' ? 3.9 : 3.25,
-      riderOffsetY: stage === 'adult' ? 1.12 : 0.92,
+      mountScale: skyScale,
+      riderOffsetY: Number((skyScale * 0.25).toFixed(2)),
       riderOffsetBack: 0.16,
       speedMult: isDragon ? 1.1 : 1.0,
       jumpMult: 1.25,
@@ -331,14 +334,15 @@ export function resolveMountVisualAndTrait3D(
 
   if (domain === 'water') {
     const isShellOrGiant = species === 'lapras' || species === 'squirtle' || species === 'magikarp';
+    const waterScale = Number(Math.max(4.4, Math.min(8.2, baseWorldScale * 1.06)).toFixed(2));
     return {
       trait: 'tidal_surf',
       traitLabel: species === 'lapras' ? '冰海稳航' : species === 'magikarp' ? '暴鲤破浪' : '踏浪疾航',
       pose: isShellOrGiant ? 'surf_shell' : 'saddle_back',
       trailKind: 'water',
       trailColorHex: 0x4dabf7,
-      mountScale: isShellOrGiant ? 3.55 : 3.05,
-      riderOffsetY: isShellOrGiant ? 1.08 : 0.88,
+      mountScale: waterScale,
+      riderOffsetY: Number((waterScale * (isShellOrGiant ? 0.25 : 0.27)).toFixed(2)),
       riderOffsetBack: 0.14,
       speedMult: species === 'lapras' || (species === 'magikarp' && stage === 'adult') ? 1.1 : 0.98,
       jumpMult: 1.18,
@@ -351,7 +355,8 @@ export function resolveMountVisualAndTrait3D(
     };
   }
 
-  // Land mounts: 4 authentic tactile mount archetypes with distinct jump/double-jump mobility!
+  // Land mounts: 4 authentic tactile mount archetypes with canonical 3D worldScale sizing!
+  const landScale = Number(Math.max(4.0, Math.min(7.8, baseWorldScale * 1.08)).toFixed(2));
   if (HEAVY_RAM_SPECIES.has(species) || el === 'rock' || el === 'steel' || el === 'ground') {
     const isBelly = species === 'munchlax';
     const isCrest = species === 'onix';
@@ -361,8 +366,8 @@ export function resolveMountVisualAndTrait3D(
       pose: isBelly ? 'belly_cling' : isCrest ? 'head_crest' : 'saddle_back',
       trailKind: 'rock',
       trailColorHex: 0xd9822b,
-      mountScale: stage === 'adult' ? 3.85 : 3.25,
-      riderOffsetY: isCrest ? 1.48 : isBelly ? 1.32 : 1.08,
+      mountScale: landScale,
+      riderOffsetY: Number((landScale * (isCrest ? 0.34 : isBelly ? 0.3 : 0.27)).toFixed(2)),
       riderOffsetBack: 0.18,
       speedMult: 0.9,
       jumpMult: 1.06,
@@ -383,8 +388,8 @@ export function resolveMountVisualAndTrait3D(
       pose: 'saddle_back',
       trailKind: 'flame',
       trailColorHex: 0xff6b35,
-      mountScale: stage === 'adult' ? 3.45 : 2.95,
-      riderOffsetY: stage === 'adult' ? 1.06 : 0.88,
+      mountScale: landScale,
+      riderOffsetY: Number((landScale * 0.27).toFixed(2)),
       riderOffsetBack: 0.15,
       speedMult: isEliteFireSteed ? 1.16 : 1.04,
       jumpMult: 1.28,
@@ -404,8 +409,8 @@ export function resolveMountVisualAndTrait3D(
       pose: 'saddle_back',
       trailKind: el === 'electric' ? 'spark' : 'dust',
       trailColorHex: el === 'electric' ? 0xffd43b : 0xb2f2bb,
-      mountScale: stage === 'adult' ? 3.15 : 2.8,
-      riderOffsetY: stage === 'adult' ? 0.94 : 0.82,
+      mountScale: landScale,
+      riderOffsetY: Number((landScale * 0.26).toFixed(2)),
       riderOffsetBack: 0.14,
       speedMult: 1.03,
       jumpMult: 1.46,
@@ -424,8 +429,8 @@ export function resolveMountVisualAndTrait3D(
     pose: 'saddle_back',
     trailKind: 'dust',
     trailColorHex: 0xffe066,
-    mountScale: stage === 'adult' ? 3.3 : 2.9,
-    riderOffsetY: stage === 'adult' ? 1.0 : 0.86,
+    mountScale: landScale,
+    riderOffsetY: Number((landScale * 0.27).toFixed(2)),
     riderOffsetBack: 0.14,
     speedMult: 0.98,
     jumpMult: 1.24,

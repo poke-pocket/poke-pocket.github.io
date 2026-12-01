@@ -41,6 +41,9 @@ describe('pokemonMounts3D', () => {
     const charizard = resolveMountVisualAndTrait3D('charmander', 'adult', 'sky');
     expect(charizard.trait).toBe('sky_soar');
     expect(charizard.trailKind).toBe('flame');
+    expect(charizard.mountScale).toBeGreaterThanOrEqual(5.5);
+    expect(lapras.mountScale).toBeGreaterThanOrEqual(6.0);
+    expect(rapidash.mountScale).toBeGreaterThanOrEqual(4.8);
   });
 
   it('prefers active squad followers (binding sourceFollowerId to prevent twins) and falls back cleanly', () => {
