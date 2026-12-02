@@ -1,0 +1,257 @@
+{
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "bpm": 140,
+  "lang": "en",
+  "watermark": "poke-pocket.github.io",
+  "dropTime": 1.714,
+  "climaxTime": 14.571,
+  "scenes": [
+    {
+      "id": "b1_hook_gb",
+      "clip": "${CLIPS_DIR}/v3_clip1_handheld_squad_dex.mp4",
+      "start": 1.5,
+      "duration": 1.714,
+      "speed": 1.0,
+      "zoomStart": 1.00,
+      "zoomEnd": 1.08,
+      "tag": "NOSTALGIA REIMAGINED",
+      "title": "Remember Game Boy Pokémon?",
+      "highlight": "Game Boy",
+      "subtitle": "Wait till it breaks out into a living 3D world...",
+      "accent": [1.0, 0.85, 0.28],
+      "position": "bottom",
+      "style": "card",
+      "transitionIn": "none",
+      "fx": [
+        { "kind": "crt", "at": 0.0, "duration": 1.714, "intensity": 0.82 }
+      ],
+      "sfx": [
+        { "kind": "gb_boot", "at": 0.14, "gain": 1.0 }
+      ]
+    },
+    {
+      "id": "b2_drop_combat",
+      "clip": "${CLIPS_DIR}/v3_clip2_combat_levelup.mp4",
+      "start": 18.8,
+      "duration": 2.143,
+      "speed": 1.0,
+      "zoomStart": 1.08,
+      "zoomEnd": 1.00,
+      "shakeAt": 0.18,
+      "shakeDur": 0.42,
+      "shakeAmp": 14,
+      "tag": "NOW IN FULL 3D",
+      "title": "6-POKéMON ACTION",
+      "highlight": "6-POKéMON",
+      "subtitle": "Real-time combos & tap ults — right in your browser",
+      "accent": [1.0, 0.84, 0.24],
+      "position": "combat_safe",
+      "style": "impact",
+      "transitionIn": "pokeball_iris",
+      "fx": [
+        { "kind": "speedlines", "at": 0.0, "duration": 0.72, "intensity": 0.90 },
+        { "kind": "pulse_frame", "at": 0.0, "duration": 2.143, "intensity": 0.78 }
+      ],
+      "sfx": [
+        { "kind": "zap", "at": 0.22, "gain": 0.95 }
+      ]
+    },
+    {
+      "id": "b3_squad",
+      "clip": "${CLIPS_DIR}/v3_clip1_handheld_squad_dex.mp4",
+      "start": 20.8,
+      "duration": 2.143,
+      "speed": 1.45,
+      "zoomStart": 1.00,
+      "zoomEnd": 1.05,
+      "tag": "SQUAD BUILDER",
+      "title": "Build Your Dream 6-Team",
+      "highlight": "Dream 6-Team",
+      "subtitle": "8-icon toolbar · swap leads & 1-tap full care",
+      "accent": [1.0, 0.45, 0.36],
+      "position": "bottom",
+      "style": "card",
+      "transitionIn": "whip_left"
+    },
+    {
+      "id": "b4_pokedex",
+      "clip": "${CLIPS_DIR}/v3_clip1_handheld_squad_dex.mp4",
+      "start": 25.7,
+      "duration": 2.143,
+      "speed": 1.85,
+      "zoomStart": 1.05,
+      "zoomEnd": 1.00,
+      "tag": "590/590 NATIONAL DEX",
+      "title": "Gen 1–9 Complete Pokédex",
+      "highlight": "Gen 1–9",
+      "subtitle": "Spacious 3-col cards & compact icon tabs",
+      "accent": [0.34, 0.90, 0.94],
+      "position": "bottom",
+      "style": "card",
+      "transitionIn": "whip_up"
+    },
+    {
+      "id": "b5_levelup",
+      "clip": "${CLIPS_DIR}/v4B_clip5_lapras_surf.mp4",
+      "start": 79.4,
+      "duration": 2.571,
+      "speed": 1.0,
+      "zoomStart": 1.00,
+      "zoomEnd": 1.04,
+      "shakeAt": 1.48,
+      "shakeDur": 0.32,
+      "shakeAmp": 10,
+      "tag": "MID-BATTLE DRAFT",
+      "title": "Learn Moves Live",
+      "highlight": "Live",
+      "subtitle": "Draft Life Dew, Swords Dance & Sacred Fire mid-fight",
+      "accent": [0.76, 0.56, 1.0],
+      "position": "bottom",
+      "style": "card",
+      "transitionIn": "zoom_burst",
+      "fx": [
+        { "kind": "flash", "at": 1.48, "duration": 0.24, "color": [0.88, 0.76, 1.0], "intensity": 0.72 }
+      ],
+      "sfx": [
+        { "kind": "levelup", "at": 0.10, "gain": 0.92 },
+        { "kind": "whoosh", "at": 1.42, "gain": 0.80 }
+      ]
+    },
+    {
+      "id": "b6_catch",
+      "clip": "${CLIPS_DIR}/v3_clip4_catch_pokemon.mp4",
+      "start": 64.5,
+      "duration": 3.857,
+      "speed": 1.0,
+      "zoomStart": 1.00,
+      "zoomEnd": 1.05,
+      "shakeAt": 1.98,
+      "shakeDur": 0.36,
+      "shakeAmp": 11,
+      "tag": "3D CAPTURE",
+      "title": "Throw Poké Balls in 3D",
+      "highlight": "Poké Balls",
+      "subtitle": "Wobble · Gotcha! · Sent straight to your Box",
+      "accent": [0.34, 0.88, 0.46],
+      "position": "combat_safe",
+      "style": "card",
+      "transitionIn": "white_flash",
+      "fx": [
+        { "kind": "flash", "at": 1.95, "duration": 0.28, "color": [1.0, 0.96, 0.78], "intensity": 0.82 },
+        { "kind": "speedlines", "at": 1.95, "duration": 0.60, "intensity": 0.75 }
+      ],
+      "sfx": [
+        { "kind": "wobble", "at": 0.45, "gain": 0.95 },
+        { "kind": "wobble", "at": 0.98, "gain": 0.95 },
+        { "kind": "wobble", "at": 1.48, "gain": 1.00 },
+        { "kind": "gotcha", "at": 1.95, "gain": 1.12 }
+      ]
+    },
+    {
+      "id": "b7_ocean_surf",
+      "clip": "${CLIPS_DIR}/v4B_clip6_ocean_surf_en.mp4",
+      "start": 6.0,
+      "duration": 1.714,
+      "speed": 1.0,
+      "zoomStart": 1.06,
+      "zoomEnd": 1.00,
+      "shakeAt": 0.08,
+      "shakeDur": 0.28,
+      "shakeAmp": 8,
+      "tag": "SEAMLESS OPEN WORLD",
+      "title": "SURF OPEN OCEANS",
+      "highlight": "SURF",
+      "subtitle": "Ride Lapras straight across shimmering coastlines",
+      "accent": [0.24, 0.86, 1.0],
+      "position": "combat_safe",
+      "style": "impact",
+      "transitionIn": "zoom_burst",
+      "fx": [
+        { "kind": "speedlines", "at": 0.0, "duration": 0.55, "color": [0.24, 0.86, 1.0], "intensity": 0.80 },
+        { "kind": "pulse_frame", "at": 0.0, "duration": 1.714, "intensity": 0.80 }
+      ],
+      "sfx": [
+        { "kind": "soar", "at": 0.06, "gain": 0.95 }
+      ]
+    },
+    {
+      "id": "b8_snow_city",
+      "clip": "${CLIPS_DIR}/v4B_clip2_sky_glacier.mp4",
+      "start": 1.2,
+      "duration": 1.286,
+      "speed": 1.0,
+      "zoomStart": 1.00,
+      "zoomEnd": 1.07,
+      "tag": "DYNAMIC WEATHER",
+      "title": "SNOWY WINTER STREETS",
+      "highlight": "SNOWY",
+      "subtitle": "Live snowfall, rainstorms & clear sunny skies",
+      "accent": [0.72, 0.92, 1.0],
+      "position": "combat_safe",
+      "style": "impact",
+      "transitionIn": "white_flash",
+      "fx": [
+        { "kind": "pulse_frame", "at": 0.0, "duration": 1.286, "intensity": 0.72 }
+      ]
+    },
+    {
+      "id": "b9_night_rain",
+      "clip": "${CLIPS_DIR}/v4B_clip1_night_city_rain.mp4",
+      "start": 13.6,
+      "duration": 1.714,
+      "speed": 1.0,
+      "zoomStart": 1.07,
+      "zoomEnd": 1.00,
+      "tag": "DAY & NIGHT CYCLE",
+      "title": "NEON RAINY NIGHTS",
+      "highlight": "NEON",
+      "subtitle": "Stroll glowing city avenues under real-time rain",
+      "accent": [1.0, 0.78, 0.24],
+      "position": "combat_safe",
+      "style": "impact",
+      "transitionIn": "whip_left",
+      "fx": [
+        { "kind": "pulse_frame", "at": 0.0, "duration": 1.714, "intensity": 0.80 }
+      ]
+    },
+    {
+      "id": "b10_sky_soar",
+      "clip": "${CLIPS_DIR}/v3_clip3_levelup_and_ride.mp4",
+      "start": 44.6,
+      "duration": 2.571,
+      "speed": 1.0,
+      "zoomStart": 1.10,
+      "zoomEnd": 1.00,
+      "shakeAt": 0.12,
+      "shakeDur": 0.30,
+      "shakeAmp": 9,
+      "tag": "SKY SOAR FINALE",
+      "title": "FLY ABOVE IT ALL",
+      "highlight": "FLY",
+      "subtitle": "Soar high on Charizard across the entire world",
+      "accent": [0.42, 0.82, 1.0],
+      "position": "combat_safe",
+      "style": "impact",
+      "transitionIn": "zoom_burst",
+      "fx": [
+        { "kind": "speedlines", "at": 0.0, "duration": 0.80, "color": [0.45, 0.84, 1.0], "intensity": 0.90 },
+        { "kind": "pulse_frame", "at": 0.0, "duration": 2.571, "intensity": 0.88 }
+      ],
+      "sfx": [
+        { "kind": "soar", "at": 0.08, "gain": 1.08 }
+      ]
+    }
+  ],
+  "outro": {
+    "duration": 3.2,
+    "badge": "FREE BROWSER GAME · NO INSTALL",
+    "headline": "POKé POCKET 3D",
+    "subtitle": "Battle · Catch · Surf · Explore · Fly",
+    "url": "poke-pocket.github.io",
+    "cta": "PLAY FREE RIGHT NOW",
+    "chips": ["590+ POKéMON", "OPEN 3D WORLD", "ZERO DOWNLOADS"],
+    "footnote": "Runs smoothly in Safari & Chrome — tap the link to play!"
+  }
+}
