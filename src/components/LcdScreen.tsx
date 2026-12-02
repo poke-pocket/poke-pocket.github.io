@@ -1583,7 +1583,27 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
         <LcdSettingsView ctx={lcdSubCtx} debugSettingsRequest={debugSettingsRequest} demoDebug={demoDebug} />
         <LcdSaveManagerView ctx={lcdSubCtx} />
         {/* REAL MAIN HANDHELD CONSOLE CAPTURE REVEAL & NEW POKÉDEX REGISTRATION! */}
-        {mode === 'capture_result' && captureReveal && (
+        {mode === 'capture_result' && captureReveal && (() => {
+          const capName = trSpeciesName(lang, captureReveal.name);
+          const capTypeLabel = trTypeLabel(lang, captureReveal.typeLabel);
+          const capQualityLabel =
+            lang === 'zh' || !captureReveal.qualityLabel
+              ? captureReveal.qualityLabel
+              : captureReveal.qualityLabel === '首领'
+                ? lang === 'ja' ? 'ボス' : 'BOSS'
+                : captureReveal.qualityLabel === '精英'
+                  ? lang === 'ja' ? 'エリート' : 'ELITE'
+                  : captureReveal.qualityLabel === '稀有'
+                    ? lang === 'ja' ? 'レア' : 'RARE'
+                    : captureReveal.qualityLabel;
+          const capMeta = SPECIES_CATALOG[captureReveal.species];
+          const capLore =
+            lang === 'zh'
+              ? captureReveal.lore
+              : lang === 'ja'
+                ? `${capName}（${capTypeLabel}タイプ）を仲間にしました！ボックスで育成や編成ができます。`
+                : `${capName} (${capTypeLabel}-type${capMeta ? ` · ${capMeta.rarity}` : ''}) has been registered and added to your Poké Box!`;
+          return (
           <div className="lcd-submenu">
             <div className="lcd-submenu-head">
               <div className="inline-icon-row">
@@ -1608,12 +1628,12 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
             <div className="cap-lcd-body">
               <div className="cap-head-strip">
                 {captureReveal.isShiny && <span className="ko-badge is-shiny">{tr(lang, 'shinyTag')}</span>}
-                {captureReveal.qualityLabel && (
+                {capQualityLabel && (
                   <span className="ko-badge" style={{ backgroundColor: captureReveal.qualityColor }}>
-                    {captureReveal.qualityLabel}
+                    {capQualityLabel}
                   </span>
                 )}
-                <strong>{captureWhoStage ? '？？？' : captureReveal.name}</strong>
+                <strong>{captureWhoStage ? '???' : capName}</strong>
                 <em>Lv.{captureReveal.level}</em>
                 <small>
                   {captureReveal.heightM}m · {captureReveal.weightKg}kg
@@ -1630,7 +1650,11 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                 const isSpecialSkin = !captureWhoStage && !capVisual.isShinyVisual && Boolean(capVisual.cssFilter);
                 return (
                   <div className={`cap-arena-viewport ${isShinyShow ? 'is-shiny-stage' : isSpecialSkin ? 'is-skin-stage' : ''}`}>
-                    {captureWhoStage && <div className="cap-who-banner">我是谁？！</div>}
+                    {captureWhoStage && (
+                      <div className="cap-who-banner">
+                        {lang === 'en' ? "Who's That Pokémon?!" : lang === 'ja' ? 'だーれだ！？' : '我是谁？！'}
+                      </div>
+                    )}
                     {isShinyShow && (
                       <>
                         <div className="cap-shiny-ring" aria-hidden="true" />
@@ -1646,7 +1670,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                     <div className={`cap-mon-wrap ${captureWhoStage ? 'is-who_is_it' : 'is-pokedex_new'} ${isShinyShow ? 'is-shiny-mon' : ''}`}>
                       <img
                         src={capVisual.src}
-                        alt={captureReveal.name}
+                        alt={capName}
                         style={{
                           width: 120,
                           height: 120,
@@ -1670,19 +1694,25 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
               <div className="cap-dex-card">
                 <div className="cap-dex-head">
                   <span className="cap-dex-badge">
-                    {captureReveal.isNewSpecies ? 'NEW 图鉴收录' : '★ 已送入球盒'}
+                    {captureReveal.isNewSpecies
+                      ? lang === 'en' ? 'NEW POKéDEX' : lang === 'ja' ? 'NEW 図鑑登録' : 'NEW 图鉴收录'
+                      : lang === 'en' ? '★ SENT TO BOX' : lang === 'ja' ? '★ ボックスへ転送' : '★ 已送入球盒'}
                   </span>
                   <strong>
-                    {captureReveal.dexNo} {captureWhoStage ? '？？？' : captureReveal.name}
+                    {captureReveal.dexNo} {captureWhoStage ? '???' : capName}
                   </strong>
                   <span className="pkb-type-pill" style={{ backgroundColor: captureReveal.typeColor }}>
-                    {captureReveal.typeLabel}
+                    {capTypeLabel}
                   </span>
                 </div>
                 <p>
                   {captureWhoStage
-                    ? '正在扫描野生宝可梦基因数据，即将揭晓全新图鉴条目...'
-                    : captureReveal.lore}
+                    ? lang === 'en'
+                      ? 'Scanning wild Pokémon DNA — registering new Pokédex entry...'
+                      : lang === 'ja'
+                        ? '野生ポケモンのデータを解析中…まもなく図鑑に登録されます！'
+                        : '正在扫描野生宝可梦基因数据，即将揭晓全新图鉴条目...'
+                    : capLore}
                 </p>
                 {!captureWhoStage && (
                   <button
@@ -1690,13 +1720,16 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                     className="cap-continue-btn"
                     onClick={() => onCloseHandheldTo3D?.()}
                   >
-                    {captureReveal.isNewSpecies ? '收入图鉴 · 继续冒险' : '继续冒险'}
+                    {captureReveal.isNewSpecies
+                      ? lang === 'en' ? 'Register & Continue' : lang === 'ja' ? '図鑑登録・冒険を続ける' : '收入图鉴 · 继续冒险'
+                      : lang === 'en' ? 'Continue Adventure' : lang === 'ja' ? '冒険を続ける' : '继续冒险'}
                   </button>
                 )}
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         <LcdProfileMapNewsView ctx={lcdSubCtx} />
         <LcdBagAndMarketView ctx={lcdSubCtx} />

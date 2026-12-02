@@ -2182,9 +2182,17 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                       sound.play(ballPickerOpen ? 'cancel' : 'cursor');
                       setBallPickerOpen((v) => !v);
                     }}
-                    aria-label={ballPickerOpen ? '收起精灵球切换栏' : '展开精灵球切换栏'}
+                    aria-label={
+                      ballPickerOpen
+                        ? lang === 'en' ? 'Collapse Poké Ball Picker' : lang === 'ja' ? 'ボール一覧を閉じる' : '收起精灵球切换栏'
+                        : lang === 'en' ? 'Open Poké Ball Picker' : lang === 'ja' ? 'ボール一覧を開く' : '展开精灵球切换栏'
+                    }
                     aria-expanded={ballPickerOpen}
-                    title={ballPickerOpen ? '收起精灵球切换栏' : '切换持有的精灵球'}
+                    title={
+                      ballPickerOpen
+                        ? lang === 'en' ? 'Collapse Poké Ball Picker' : lang === 'ja' ? 'ボール一覧を閉じる' : '收起精灵球切换栏'
+                        : lang === 'en' ? 'Switch active Poké Ball' : lang === 'ja' ? 'ボール切替' : '切换持有的精灵球'
+                    }
                   >
                     <svg
                       viewBox="0 0 7 24"
@@ -2329,9 +2337,17 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     sound.play(itemPickerOpen ? 'cancel' : 'cursor');
                     setItemPickerOpen?.((v) => !v);
                   }}
-                  aria-label={itemPickerOpen ? '收起快捷物品切换栏' : '展开快捷物品切换栏'}
+                  aria-label={
+                    itemPickerOpen
+                      ? lang === 'en' ? 'Collapse Quick Item Picker' : lang === 'ja' ? 'アイテム一覧を閉じる' : '收起快捷物品切换栏'
+                      : lang === 'en' ? 'Open Quick Item Picker' : lang === 'ja' ? 'アイテム一覧を開く' : '展开快捷物品切换栏'
+                  }
                   aria-expanded={Boolean(itemPickerOpen)}
-                  title={itemPickerOpen ? '收起快捷物品切换栏' : '切换默认战斗物品（伤药/解药/强化糖/料理）'}
+                  title={
+                    itemPickerOpen
+                      ? lang === 'en' ? 'Collapse Quick Item Picker' : lang === 'ja' ? 'アイテム一覧を閉じる' : '收起快捷物品切换栏'
+                      : lang === 'en' ? 'Switch quick battle item' : lang === 'ja' ? 'クイックアイテム切替' : '切换默认战斗物品（伤药/解药/强化糖/料理）'
+                  }
                 >
                   <svg viewBox="0 0 7 24" shapeRendering="crispEdges" aria-hidden="true">
                     <path className="moba-ball-arc-hit" d={MOBA_BALL_ARC_PATHS.hit} fill="transparent" />
@@ -2567,35 +2583,41 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
 
           {/* Cinematic Close-Up Poké Ball Capture Cutscene Overlay (Throw -> Crimson Absorb -> 3 Wobbles -> Starburst!) */}
           {/* Pure 3D Close-Up Capture Cinema Bars (Zero popup box! After 3D ball catches, opens our REAL MAIN HandheldConsole!) */}
-          {captureCutscene && !resultModal && (
+          {captureCutscene && !resultModal && (() => {
+            const capTargetName = trSpeciesName(lang, captureCutscene.name);
+            const capBallName = captureCutscene.ballName
+              ? trWorldOverlayText(lang, captureCutscene.ballName)
+              : lang === 'en' ? 'Poké Ball' : lang === 'ja' ? 'モンスターボール' : '精灵球';
+            return (
             <div className={`surv-capture-cutscene is-phase-${captureCutscene.phase}`}>
               <div className="cap-letterbox is-top" />
               <div className="cap-cinema-subtitle">
                 {captureCutscene.phase === 'throw' &&
                   (lang === 'en'
-                    ? `Go! ${captureCutscene.ballName ?? 'Poké Ball'}! Aiming at ${captureCutscene.name}!`
+                    ? `Go! ${capBallName}! Aiming at ${capTargetName}!`
                     : lang === 'ja'
-                      ? `ゆけっ！${captureCutscene.ballName ?? 'モンスターボール'}！${captureCutscene.name}をねらえ！`
+                      ? `ゆけっ！${capBallName}！${capTargetName}をねらえ！`
                       : `去吧！${captureCutscene.ballName ?? '精灵球'}！瞄准 ${captureCutscene.name}！`)}
                 {captureCutscene.phase === 'absorb' &&
                   (lang === 'en'
-                    ? `Hit! Capturing ${captureCutscene.name}...`
+                    ? `Hit! Capturing ${capTargetName}...`
                     : lang === 'ja'
-                      ? `ヒット！${captureCutscene.name}をボールに収容中...`
+                      ? `ヒット！${capTargetName}をボールに収容中...`
                       : `命中！正在将 ${captureCutscene.name} 收入球中...`)}
                 {captureCutscene.phase === 'wobble' &&
                   `${lang === 'en' ? 'Wobbling ' : lang === 'ja' ? 'ゆれちゅう ' : '摇晃中 '}${'● '.repeat(Math.max(1, captureCutscene.wobbleCount))}${'○ '.repeat(Math.max(0, 3 - captureCutscene.wobbleCount))}`}
                 {captureCutscene.phase === 'caught' &&
                   (lang === 'en'
-                    ? `★ Gotcha! ${captureCutscene.name} was caught!`
+                    ? `★ Gotcha! ${capTargetName} was caught!`
                     : lang === 'ja'
-                      ? `★ やったー！${captureCutscene.name}をゲットした！`
+                      ? `★ やったー！${capTargetName}をゲットした！`
                       : `★ 叮咚！成功收服了 ${captureCutscene.name}！正在同步图鉴...`)}
                 {captureCutscene.phase === 'escaped' && tr(lang, 'captureEscaped')}
               </div>
               <div className="cap-letterbox is-bottom" />
             </div>
-          )}
+            );
+          })()}
 
           {/* Event Toast Banner — Positioned cleanly at TOP below Status Deck (Zero bottom clutter!) */}
           {bannerMsg && !externalPaused && !levelChoices && !shopOpen && !resultModal && !captureOffer && (
