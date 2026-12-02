@@ -171,6 +171,10 @@ PY
 
 echo "==> [4/4] Generating verification contact sheet..."
 PREVIEW_JPG="${OUT_MP4%.mp4}_preview.jpg"
-ffmpeg -y -v error -i "$OUT_MP4" -vf "fps=1,scale=180:320,tile=7x4" -frames:v 1 "$PREVIEW_JPG"
+if [ "$VID_W" -gt "$VID_H" ]; then
+  ffmpeg -y -v error -i "$OUT_MP4" -vf "fps=1,scale=320:180,tile=5x6" -frames:v 1 "$PREVIEW_JPG"
+else
+  ffmpeg -y -v error -i "$OUT_MP4" -vf "fps=1,scale=180:320,tile=7x4" -frames:v 1 "$PREVIEW_JPG"
+fi
 ls -lh "$OUT_MP4" "$PREVIEW_JPG"
 echo "Done! Video: $OUT_MP4"

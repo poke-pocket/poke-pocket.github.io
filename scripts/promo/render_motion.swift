@@ -3,6 +3,8 @@ import Foundation
 
 // ============================================================================
 // High-speed 16-core Kinetic Motion Graphics & Transition Renderer (30/60fps)
+// Supports BOTH 9:16 vertical (1080x1920) & 16:9 landscape (1920x1080),
+// and full EN / ZH / JA heavy display typography.
 // Pipes exact top-to-bottom straight RGBA frames directly to stdout for FFmpeg.
 // ============================================================================
 
@@ -59,7 +61,7 @@ struct PromoConfig: Decodable {
 }
 
 guard CommandLine.arguments.count >= 2 else {
-    fputs("Usage: render_motion <config.json> [preview_frame_dir]\n", stderr)
+    fputs("Usage: render_motion <config.json>\n", stderr)
     exit(1)
 }
 
@@ -71,10 +73,63 @@ let W = config.width
 let H = config.height
 let WF = CGFloat(W)
 let HF = CGFloat(H)
+let isVertical = H > W
 let FPS = config.fps
 let BPM = config.bpm ?? 140.0
 let BEAT_SEC = 60.0 / BPM
-let isZh = (config.lang ?? "en") == "zh"
+let LANG = (config.lang ?? "en").lowercased()
+let isZh = LANG == "zh"
+let isJa = LANG == "ja"
+let isCJK = isZh || isJa
+
+// ---- Language-aware Font Helpers ----
+
+func makeHeavyFont(_ size: CGFloat) -> NSFont {
+    if isJa {
+        return NSFont(name: "HiraginoSans-W8", size: size)
+            ?? NSFont(name: "HiraKakuProN-W6", size: size)
+            ?? NSFont.systemFont(ofSize: size, weight: .black)
+    }
+    if isZh {
+        return NSFont(name: "HiraginoSansGB-W6", size: size)
+            ?? NSFont(name: "PingFangSC-Semibold", size: size)
+            ?? NSFont.systemFont(ofSize: size, weight: .heavy)
+    }
+    return NSFont(name: "HelveticaNeue-CondensedBlack", size: size)
+        ?? NSFont.systemFont(ofSize: size, weight: .black)
+}
+
+func makeTagFont(_ size: CGFloat) -> NSFont {
+    if isJa {
+        return NSFont(name: "HiraginoSans-W6", size: size) ?? NSFont.boldSystemFont(ofSize: size)
+    }
+    if isZh {
+        return NSFont(name: "PingFangSC-Semibold", size: size)
+            ?? NSFont(name: "HiraginoSansGB-W6", size: size)
+            ?? NSFont.boldSystemFont(ofSize: size)
+    }
+    return NSFont(name: "Menlo-Bold", size: size) ?? NSFont.boldSystemFont(ofSize: size)
+}
+
+func makeSubFont(_ size: CGFloat) -> NSFont {
+    if isJa {
+        return NSFont(name: "HiraginoSans-W6", size: size) ?? NSFont.systemFont(ofSize: size, weight: .semibold)
+    }
+    if isZh {
+        return NSFont(name: "PingFangSC-Medium", size: size) ?? NSFont.systemFont(ofSize: size, weight: .semibold)
+    }
+    return NSFont(name: "HelveticaNeue-Bold", size: size) ?? NSFont.systemFont(ofSize: size, weight: .semibold)
+}
+
+func fitFont(_ text: String, maxWidth: CGFloat, startSize: CGFloat, minSize: CGFloat, factory: (CGFloat) -> NSFont) -> NSFont {
+    var sz = startSize
+    var f = factory(sz)
+    while (text as NSString).size(withAttributes: [.font: f]).width > maxWidth && sz > minSize {
+        sz -= 2
+        f = factory(sz)
+    }
+    return f
+}
 
 // Precompute exact scene timeline
 struct SceneTiming {
@@ -163,24 +218,19 @@ func drawPixelPokeball(ctx: CGContext, cx: CGFloat, cy: CGFloat, radius: CGFloat
     ctx.addEllipse(in: CGRect(x: -ir, y: -ir, width: ir * 2, height: ir * 2))
     ctx.clip()
 
-    // Red top hemisphere
     ctx.setFillColor(NSColor(calibratedRed: 0.96, green: 0.23, blue: 0.24, alpha: 1.0).cgColor)
     ctx.fill(CGRect(x: -radius, y: 0, width: radius * 2, height: radius))
-    // Specular shine
     ctx.setFillColor(NSColor(calibratedRed: 1.0, green: 0.58, blue: 0.54, alpha: 0.65).cgColor)
     ctx.fillEllipse(in: CGRect(x: -radius * 0.56, y: radius * 0.22, width: radius * 0.50, height: radius * 0.30))
 
-    // Cream-white bottom hemisphere
     ctx.setFillColor(NSColor(calibratedRed: 0.98, green: 0.98, blue: 1.0, alpha: 1.0).cgColor)
     ctx.fill(CGRect(x: -radius, y: -radius, width: radius * 2, height: radius))
 
-    // Center black belt
     let beltH = px * 2.2
     ctx.setFillColor(NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.12, alpha: 1.0).cgColor)
     ctx.fill(CGRect(x: -radius, y: -beltH / 2, width: radius * 2, height: beltH))
     ctx.restoreGState()
 
-    // Center button
     fillCircle(radius * 0.31, NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.12, alpha: 1.0))
     fillCircle(radius * 0.20, NSColor(calibratedRed: 0.99, green: 0.99, blue: 1.0, alpha: 1.0))
     fillCircle(radius * 0.11, NSColor(calibratedRed: 1.0, green: 0.86, blue: 0.28, alpha: 1.0))
@@ -221,7 +271,6 @@ func drawHighlightedText(
                 .foregroundColor: NSColor(calibratedRed: 0.02, green: 0.02, blue: 0.06, alpha: 0.95),
             ]
         )
-        // Thick arcade outline + hard drop shadow
         let o = max(2.0, shadowOffset * 0.55)
         shadowAttr.draw(at: CGPoint(x: drawX - o, y: drawY))
         shadowAttr.draw(at: CGPoint(x: drawX + o, y: drawY))
@@ -239,12 +288,12 @@ func drawSpeedLines(ctx: CGContext, t: Double, alpha: CGFloat, accent: NSColor) 
     let cy = HF * 0.5
     let maxR = hypot(WF, HF) * 0.62
     let nRays = 44
-    let stepSeed = Int(floor(t * 24.0)) // crisp anime 24fps flicker
+    let stepSeed = Int(floor(t * 24.0))
     for i in 0..<nRays {
         let hash = sin(Double(i * 127 + stepSeed * 31)) * 43758.5453
         let frac = hash - floor(hash)
         let angle = (Double(i) / Double(nRays)) * Double.pi * 2.0 + frac * 0.06
-        let innerR = maxR * CGFloat(0.46 + 0.20 * frac)
+        let innerR = maxR * CGFloat(0.48 + 0.18 * frac)
         let spread = 0.012 + 0.022 * frac
         let p = CGMutablePath()
         p.move(to: CGPoint(x: cx + CGFloat(Foundation.cos(angle)) * innerR, y: cy + CGFloat(Foundation.sin(angle)) * innerR))
@@ -265,7 +314,6 @@ func drawSpeedLines(ctx: CGContext, t: Double, alpha: CGFloat, accent: NSColor) 
 func drawCRTScanlines(ctx: CGContext, alpha: CGFloat) {
     if alpha <= 0.01 { return }
     ctx.saveGState()
-    // Subtle dark retro CRT scanlines + vignette framing
     ctx.setFillColor(NSColor(calibratedRed: 0.02, green: 0.03, blue: 0.06, alpha: 0.16 * alpha).cgColor)
     var y: CGFloat = 0
     while y < HF {
@@ -280,9 +328,9 @@ func drawCRTScanlines(ctx: CGContext, alpha: CGFloat) {
     ctx.drawRadialGradient(
         grad,
         startCenter: CGPoint(x: WF * 0.5, y: HF * 0.5),
-        startRadius: WF * 0.30,
+        startRadius: min(WF, HF) * 0.30,
         endCenter: CGPoint(x: WF * 0.5, y: HF * 0.5),
-        endRadius: HF * 0.68,
+        endRadius: max(WF, HF) * 0.68,
         options: [.drawsAfterEndLocation]
     )
     ctx.restoreGState()
@@ -293,10 +341,9 @@ func drawBeatBrackets(ctx: CGContext, beatPulse: Double, accent: NSColor, alpha:
     ctx.saveGState()
     let glowA = alpha * CGFloat(0.28 + 0.48 * beatPulse)
     let inset: CGFloat = 24.0 - CGFloat(beatPulse) * 6.0
-    let arm: CGFloat = 46.0
+    let arm: CGFloat = isVertical ? 46.0 : 54.0
     ctx.setStrokeColor(accent.withAlphaComponent(glowA).cgColor)
     ctx.setLineWidth(5.0)
-    // 4 crisp corner viewfinders
     let corners: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
         (inset, inset, 1, 1),
         (WF - inset, inset, -1, 1),
@@ -313,33 +360,31 @@ func drawBeatBrackets(ctx: CGContext, beatPulse: Double, accent: NSColor, alpha:
     ctx.restoreGState()
 }
 
-// ---- Signature Cut Transitions (drawn over hard-cut seam at `cutTime`) ----
+// ---- Signature Cut Transitions ----
 
 func drawTransition(ctx: CGContext, kind: String, dtFromCut: Double, accent: NSColor) {
+    let minDim = min(WF, HF)
     if kind == "pokeball_iris" {
-        // [-0.20s .. +0.26s]: Iconic Poké Ball Shutter closes over old scene, flashes white at 0, explodes open!
         let halfIn = 0.20
         let halfOut = 0.26
         if dtFromCut < -halfIn || dtFromCut > halfOut { return }
 
         ctx.saveGState()
+        let ballRad = minDim * 0.105
         if dtFromCut <= 0 {
-            let p = easeInOutCubic((dtFromCut + halfIn) / halfIn) // 0 -> 1 (closed)
+            let p = easeInOutCubic((dtFromCut + halfIn) / halfIn)
             let halfH = (HF * 0.52) * CGFloat(p)
-            // Top crimson shutter + bottom cream shutter slamming shut
             ctx.setFillColor(NSColor(calibratedRed: 0.90, green: 0.16, blue: 0.20, alpha: 0.98).cgColor)
             ctx.fill(CGRect(x: 0, y: HF - halfH, width: WF, height: halfH + 8))
             ctx.setFillColor(NSColor(calibratedRed: 0.95, green: 0.96, blue: 0.99, alpha: 0.98).cgColor)
             ctx.fill(CGRect(x: 0, y: 0, width: WF, height: halfH + 8))
-            // Thick black rim edges
             ctx.setFillColor(NSColor(calibratedRed: 0.05, green: 0.06, blue: 0.10, alpha: 1.0).cgColor)
             ctx.fill(CGRect(x: 0, y: HF - halfH - 18, width: WF, height: 22))
             ctx.fill(CGRect(x: 0, y: halfH - 4, width: WF, height: 22))
-            // Center Poké Ball button locking in!
             let btnScale = CGFloat(easeOutBack(p, overshoot: 1.5))
-            drawPixelPokeball(ctx: ctx, cx: WF * 0.5, cy: HF * 0.5, radius: 112.0 * btnScale, angle: CGFloat((1.0 - p) * -0.5), alpha: CGFloat(p), glow: CGFloat(p))
+            drawPixelPokeball(ctx: ctx, cx: WF * 0.5, cy: HF * 0.5, radius: ballRad * btnScale, angle: CGFloat((1.0 - p) * -0.5), alpha: CGFloat(p), glow: CGFloat(p))
         } else {
-            let p = easeOutCubic(dtFromCut / halfOut) // 0 -> 1 (open)
+            let p = easeOutCubic(dtFromCut / halfOut)
             let gap = (HF * 0.56) * CGFloat(p)
             let panelH = max(0, HF * 0.52 - gap)
             if panelH > 1 {
@@ -351,13 +396,11 @@ func drawTransition(ctx: CGContext, kind: String, dtFromCut: Double, accent: NSC
                 ctx.fill(CGRect(x: 0, y: HF - panelH - 18, width: WF, height: 22))
                 ctx.fill(CGRect(x: 0, y: panelH - 4, width: WF, height: 22))
             }
-            // Blinding white-gold shockwave burst on exact cut!
             let flashA = CGFloat(max(0.0, 1.0 - p * 1.45))
             if flashA > 0.01 {
                 ctx.setFillColor(NSColor(calibratedRed: 1.0, green: 0.97, blue: 0.86, alpha: flashA * 0.92).cgColor)
                 ctx.fill(CGRect(x: 0, y: 0, width: WF, height: HF))
-                // Expanding golden ring
-                let ringR = 120.0 + CGFloat(p) * 900.0
+                let ringR = 120.0 + CGFloat(p) * max(WF, HF) * 0.52
                 ctx.setStrokeColor(NSColor(calibratedRed: 1.0, green: 0.86, blue: 0.30, alpha: flashA).cgColor)
                 ctx.setLineWidth(24.0 * flashA)
                 ctx.strokeEllipse(in: CGRect(x: WF * 0.5 - ringR, y: HF * 0.5 - ringR, width: ringR * 2, height: ringR * 2))
@@ -376,7 +419,7 @@ func drawTransition(ctx: CGContext, kind: String, dtFromCut: Double, accent: NSC
         ctx.fill(CGRect(x: 0, y: 0, width: WF, height: HF))
         if dtFromCut >= 0 {
             let p = dtFromCut / halfOut
-            let ringR = 80.0 + CGFloat(easeOutCubic(p)) * 780.0
+            let ringR = 80.0 + CGFloat(easeOutCubic(p)) * max(WF, HF) * 0.45
             ctx.setStrokeColor(accent.withAlphaComponent(CGFloat((1.0 - p) * 0.9)).cgColor)
             ctx.setLineWidth(CGFloat((1.0 - p) * 26.0))
             ctx.strokeEllipse(in: CGRect(x: WF * 0.5 - ringR, y: HF * 0.5 - ringR, width: ringR * 2, height: ringR * 2))
@@ -385,17 +428,16 @@ func drawTransition(ctx: CGContext, kind: String, dtFromCut: Double, accent: NSC
     } else if kind == "whip_left" || kind == "whip_up" {
         let half = 0.14
         if abs(dtFromCut) > half { return }
-        let p = (dtFromCut + half) / (half * 2.0) // 0 -> 1
+        let p = (dtFromCut + half) / (half * 2.0)
         let intensity = sin(p * Double.pi)
         ctx.saveGState()
-        // High-speed diagonal neon slash bars sweeping across screen
         let bars = 7
         for b in 0..<bars {
             let off = Double(b) * 0.08 - 0.24
             let u = p + off
             if kind == "whip_left" {
                 let x = WF * CGFloat(1.35 - u * 1.9)
-                let bw: CGFloat = (b % 2 == 0) ? 140 : 68
+                let bw: CGFloat = (b % 2 == 0) ? (isVertical ? 140 : 210) : (isVertical ? 68 : 98)
                 let col = (b % 2 == 0)
                     ? accent.withAlphaComponent(CGFloat(intensity * 0.72))
                     : NSColor(calibratedRed: 1.0, green: 1.0, blue: 1.0, alpha: CGFloat(intensity * 0.55))
@@ -410,7 +452,7 @@ func drawTransition(ctx: CGContext, kind: String, dtFromCut: Double, accent: NSC
                 ctx.fillPath()
             } else {
                 let y = HF * CGFloat(-0.3 + u * 1.7)
-                let bh: CGFloat = (b % 2 == 0) ? 150 : 72
+                let bh: CGFloat = (b % 2 == 0) ? 140 : 68
                 let col = (b % 2 == 0)
                     ? accent.withAlphaComponent(CGFloat(intensity * 0.68))
                     : NSColor(calibratedRed: 1.0, green: 1.0, blue: 1.0, alpha: CGFloat(intensity * 0.50))
@@ -440,7 +482,7 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
     let style = sc.style ?? "card"
     let pos = sc.position ?? "bottom"
 
-    // 1. Scene-local visual FX (CRT hook, speedlines, mid-scene flash, beat brackets)
+    // 1. Scene-local visual FX
     for fx in sc.fx ?? [] {
         let fxAt = fx.at ?? 0.0
         let fxDur = fx.duration ?? dur
@@ -470,7 +512,7 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
         }
     }
 
-    // 2. Entry / Exit spring motion timing
+    // 2. Spring motion timing
     let inDur = style == "impact" ? 0.22 : 0.30
     let outDur = 0.14
     let inP = clamp01(lt / inDur)
@@ -482,16 +524,21 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
     let slideY = CGFloat((1.0 - easeOutCubic(inP)) * -44.0 - easeOutCubic(outP) * 32.0)
 
     if style == "impact" {
-        // HIGH-ENERGY VIRAL RAPID-CUT BANNER (no heavy box — bold kinetic slam typography!)
-        let bandY: CGFloat = (pos == "impact_center") ? HF * 0.44 : (pos == "combat_safe" ? 410.0 : 210.0)
+        let ribbonH: CGFloat = isVertical ? 152.0 : 140.0
+        let bandY: CGFloat
+        if isVertical {
+            bandY = (pos == "impact_center") ? HF * 0.44 : (pos == "combat_safe" ? 410.0 : 210.0)
+        } else {
+            bandY = (pos == "impact_center") ? HF * 0.40 : 62.0
+        }
+        let maxRibbonW: CGFloat = isVertical ? WF : min(WF - 160, 1480.0)
+        let swipeW = maxRibbonW * CGFloat(easeOutCubic(clamp01(lt / 0.16)))
+        let ribbonX = (WF - swipeW) * 0.5
+
         ctx.saveGState()
         ctx.setAlpha(masterAlpha)
 
-        // Dynamic dark angled ribbon backdrop
-        let ribbonH: CGFloat = 152.0
-        let swipeW = WF * CGFloat(easeOutCubic(clamp01(lt / 0.16)))
-        let ribbonX = (WF - swipeW) * 0.5
-        ctx.setFillColor(NSColor(calibratedRed: 0.03, green: 0.04, blue: 0.09, alpha: 0.80).cgColor)
+        ctx.setFillColor(NSColor(calibratedRed: 0.03, green: 0.04, blue: 0.09, alpha: 0.82).cgColor)
         let ribbon = CGMutablePath()
         ribbon.move(to: CGPoint(x: ribbonX + 36, y: bandY + slideY))
         ribbon.addLine(to: CGPoint(x: ribbonX + swipeW, y: bandY + slideY))
@@ -501,36 +548,32 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
         ctx.addPath(ribbon)
         ctx.fillPath()
 
-        // Glowing top & bottom accent neon rails
         ctx.setFillColor(accent.cgColor)
         ctx.fill(CGRect(x: ribbonX, y: bandY + ribbonH - 6 + slideY, width: swipeW, height: 6))
         ctx.fill(CGRect(x: ribbonX, y: bandY + slideY, width: swipeW, height: 6))
 
-        // Scale around center of banner
         ctx.translateBy(x: WF * 0.5, y: bandY + ribbonH * 0.5 + slideY)
         ctx.scaleBy(x: springScale, y: springScale)
         ctx.translateBy(x: -WF * 0.5, y: -(bandY + ribbonH * 0.5 + slideY))
 
-        // Tag badge above headline
-        let tagFont = NSFont(name: "Menlo-Bold", size: 22) ?? NSFont.boldSystemFont(ofSize: 22)
-        let tagAttr: [NSAttributedString.Key: Any] = [.font: tagFont, .foregroundColor: NSColor(calibratedRed: 0.04, green: 0.05, blue: 0.10, alpha: 1.0)]
+        let tagFont = makeTagFont(isCJK ? 21 : 22)
+        let tagAttr: [NSAttributedString.Key: Any] = [
+            .font: tagFont,
+            .foregroundColor: NSColor(calibratedRed: 0.04, green: 0.05, blue: 0.10, alpha: 1.0),
+        ]
         let tagSz = (sc.tag as NSString).size(withAttributes: tagAttr)
-        let pillR = CGRect(x: WF * 0.5 - (tagSz.width + 32) * 0.5, y: bandY + ribbonH - 22 + slideY, width: tagSz.width + 32, height: 34)
+        let pillR = CGRect(x: WF * 0.5 - (tagSz.width + 32) * 0.5, y: bandY + ribbonH - 21 + slideY, width: tagSz.width + 32, height: 34)
         ctx.setFillColor(accent.cgColor)
         ctx.fill(pillR)
-        (sc.tag as NSString).draw(at: CGPoint(x: pillR.minX + 16, y: pillR.minY + 3), withAttributes: tagAttr)
+        (sc.tag as NSString).draw(at: CGPoint(x: pillR.minX + 16, y: pillR.minY + (isCJK ? 4 : 3)), withAttributes: tagAttr)
 
-        // Giant condensed impact headline
-        var titleSz: CGFloat = 62
-        var titleFont = isZh
-            ? NSFont.systemFont(ofSize: titleSz, weight: .black)
-            : (NSFont(name: "HelveticaNeue-CondensedBlack", size: titleSz) ?? NSFont.systemFont(ofSize: titleSz, weight: .black))
-        while (sc.title as NSString).size(withAttributes: [.font: titleFont]).width > (WF - 110) && titleSz > 36 {
-            titleSz -= 2
-            titleFont = isZh
-                ? NSFont.systemFont(ofSize: titleSz, weight: .black)
-                : (NSFont(name: "HelveticaNeue-CondensedBlack", size: titleSz) ?? NSFont.systemFont(ofSize: titleSz, weight: .black))
-        }
+        let titleFont = fitFont(
+            sc.title,
+            maxWidth: maxRibbonW - 110,
+            startSize: isCJK ? (isVertical ? 54 : 56) : (isVertical ? 62 : 64),
+            minSize: 34,
+            factory: makeHeavyFont
+        )
         drawHighlightedText(
             sc.title,
             highlight: sc.highlight,
@@ -538,13 +581,13 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
             baseColor: .white,
             highlightColor: accent,
             x: WF * 0.5,
-            y: bandY + 46 + slideY,
+            y: bandY + (isCJK ? 46 : 44) + slideY,
             shadowOffset: 5.0,
             centered: true
         )
 
         if let sub = sc.subtitle, !sub.isEmpty {
-            let subFont = NSFont(name: "HelveticaNeue-Bold", size: 24) ?? NSFont.boldSystemFont(ofSize: 24)
+            let subFont = fitFont(sub, maxWidth: maxRibbonW - 110, startSize: isCJK ? 22 : 24, minSize: 17, factory: makeSubFont)
             drawHighlightedText(
                 sub,
                 highlight: nil,
@@ -552,7 +595,7 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
                 baseColor: NSColor(calibratedRed: 0.88, green: 0.94, blue: 1.0, alpha: 0.96),
                 highlightColor: accent,
                 x: WF * 0.5,
-                y: bandY + 14 + slideY,
+                y: bandY + 13 + slideY,
                 shadowOffset: 2.0,
                 centered: true
             )
@@ -561,18 +604,19 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
         return
     }
 
-    // Standard upgraded Neo-Brutalist Kinetic Pixel Card (spring slam-in + glowing accent sweep!)
-    let boxW: CGFloat = WF - 84
-    let boxH: CGFloat = 178
-    let boxX: CGFloat = 42
+    // Neo-Brutalist Kinetic Pixel Card (responsive 9:16 + 16:9!)
+    let boxW: CGFloat = isVertical ? (WF - 84) : min(1140, WF - 120)
+    let boxH: CGFloat = isVertical ? 178 : 154
+    let boxX: CGFloat = isVertical ? 42 : 56
     let baseBoxY: CGFloat
-    switch pos {
-    case "combat_safe":
-        baseBoxY = 386
-    case "top_mid":
-        baseBoxY = HF - 440
-    default:
-        baseBoxY = 148
+    if isVertical {
+        switch pos {
+        case "combat_safe": baseBoxY = 386
+        case "top_mid": baseBoxY = HF - 440
+        default: baseBoxY = 148
+        }
+    } else {
+        baseBoxY = 48
     }
     let boxY = baseBoxY + slideY
 
@@ -580,8 +624,8 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
     ctx.setAlpha(masterAlpha)
 
     // Soft local scrim halo
-    let scrimH: CGFloat = boxH + 130
-    let scrimY: CGFloat = max(0, boxY - 56)
+    let scrimH: CGFloat = boxH + (isVertical ? 130 : 100)
+    let scrimY: CGFloat = max(0, boxY - 48)
     let gradColors = [
         NSColor(calibratedRed: 0.03, green: 0.04, blue: 0.09, alpha: 0.0).cgColor,
         NSColor(calibratedRed: 0.03, green: 0.04, blue: 0.09, alpha: 0.46).cgColor,
@@ -590,14 +634,13 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
     let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: gradColors, locations: [0.0, 0.5, 1.0])!
     ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: scrimY), end: CGPoint(x: 0, y: scrimY + scrimH), options: [])
 
-    // Spring pop around card center
     let cardCX = boxX + boxW * 0.5
     let cardCY = boxY + boxH * 0.5
     ctx.translateBy(x: cardCX, y: cardCY)
     ctx.scaleBy(x: springScale, y: springScale)
     ctx.translateBy(x: -cardCX, y: -cardCY)
 
-    // Hard pixel shadow
+    // Hard pixel drop shadow
     ctx.setFillColor(NSColor(calibratedRed: 0.01, green: 0.02, blue: 0.05, alpha: 0.94).cgColor)
     ctx.fill(CGRect(x: boxX + 10, y: boxY - 10, width: boxW, height: boxH))
 
@@ -605,7 +648,7 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
     ctx.setFillColor(NSColor(calibratedRed: 0.07, green: 0.09, blue: 0.17, alpha: 0.94).cgColor)
     ctx.fill(CGRect(x: boxX, y: boxY, width: boxW, height: boxH))
 
-    // Animated diagonal sheen sweeping across card on entrance (0.14s..0.56s)
+    // Animated diagonal sheen sweep
     let sheenP = (lt - 0.14) / 0.42
     if sheenP > 0 && sheenP < 1 {
         ctx.saveGState()
@@ -623,44 +666,39 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
         ctx.restoreGState()
     }
 
-    // Left vertical accent stripe + crisp glowing pixel border (pulses softly on beat)
+    // Accent rail & border
     ctx.setFillColor(accent.cgColor)
     ctx.fill(CGRect(x: boxX, y: boxY, width: 14, height: boxH))
     ctx.setStrokeColor(accent.withAlphaComponent(CGFloat(0.86 + 0.14 * beatPulse)).cgColor)
     ctx.setLineWidth(5)
     ctx.stroke(CGRect(x: boxX + 2.5, y: boxY + 2.5, width: boxW - 5, height: boxH - 5))
 
-    // Tag pill (pops in at 0.03s)
+    // Tag pill
     let pillP = easeOutBack(clamp01((lt - 0.02) / 0.22), overshoot: 1.6)
-    let tagFont = isZh
-        ? (NSFont(name: "Hiragino Sans GB W6", size: 22) ?? NSFont.boldSystemFont(ofSize: 22))
-        : (NSFont(name: "Menlo-Bold", size: 22) ?? NSFont.boldSystemFont(ofSize: 22))
+    let tagFont = makeTagFont(isCJK ? 21 : 22)
     let tagAttr: [NSAttributedString.Key: Any] = [
         .font: tagFont,
         .foregroundColor: NSColor(calibratedRed: 0.04, green: 0.05, blue: 0.10, alpha: 1.0),
     ]
     let tagSize = (sc.tag as NSString).size(withAttributes: tagAttr)
     let pillW = (tagSize.width + 26) * CGFloat(max(0.01, pillP))
-    let pillRect = CGRect(x: boxX + 34, y: boxY + boxH - 46, width: pillW, height: 32)
+    let pillRect = CGRect(x: boxX + 34, y: boxY + boxH - 44, width: pillW, height: 31)
     ctx.setFillColor(accent.cgColor)
     ctx.fill(pillRect)
     if pillP > 0.4 {
-        (sc.tag as NSString).draw(at: CGPoint(x: pillRect.minX + 13, y: pillRect.minY + (isZh ? 3 : 2)), withAttributes: tagAttr)
+        (sc.tag as NSString).draw(at: CGPoint(x: pillRect.minX + 13, y: pillRect.minY + (isCJK ? 3 : 2)), withAttributes: tagAttr)
     }
 
-    // Kinetic Headline (staggered 0.05s, supports accent highlight word!)
+    // Headline
     let headP = easeOutCubic(clamp01((lt - 0.05) / 0.20))
     let headShiftX = CGFloat((1.0 - headP) * -28.0)
-    var titleSize: CGFloat = isZh ? 46 : 50
-    var titleFont = isZh
-        ? NSFont.systemFont(ofSize: titleSize, weight: .heavy)
-        : (NSFont(name: "HelveticaNeue-CondensedBlack", size: titleSize) ?? NSFont.systemFont(ofSize: titleSize, weight: .heavy))
-    while (sc.title as NSString).size(withAttributes: [.font: titleFont]).width > (boxW - 64) && titleSize > 30 {
-        titleSize -= 2
-        titleFont = isZh
-            ? NSFont.systemFont(ofSize: titleSize, weight: .heavy)
-            : (NSFont(name: "HelveticaNeue-CondensedBlack", size: titleSize) ?? NSFont.systemFont(ofSize: titleSize, weight: .heavy))
-    }
+    let titleFont = fitFont(
+        sc.title,
+        maxWidth: boxW - 64,
+        startSize: isCJK ? (isVertical ? 45 : 44) : (isVertical ? 50 : 48),
+        minSize: 28,
+        factory: makeHeavyFont
+    )
     ctx.saveGState()
     ctx.setAlpha(masterAlpha * CGFloat(headP))
     drawHighlightedText(
@@ -670,29 +708,20 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
         baseColor: .white,
         highlightColor: accent,
         x: boxX + 34 + headShiftX,
-        y: boxY + 62,
+        y: boxY + (isVertical ? 62 : 52),
         shadowOffset: 3.5,
         centered: false
     )
     ctx.restoreGState()
 
-    // Subtitle (staggered 0.11s)
+    // Subtitle
     if let sub = sc.subtitle, !sub.isEmpty {
         let subP = easeOutCubic(clamp01((lt - 0.11) / 0.20))
-        var subSize: CGFloat = 25
-        var subFont = isZh
-            ? NSFont.systemFont(ofSize: subSize, weight: .semibold)
-            : (NSFont(name: "HelveticaNeue-Medium", size: subSize) ?? NSFont.systemFont(ofSize: subSize, weight: .medium))
-        while (sub as NSString).size(withAttributes: [.font: subFont]).width > (boxW - 64) && subSize > 18 {
-            subSize -= 1
-            subFont = isZh
-                ? NSFont.systemFont(ofSize: subSize, weight: .semibold)
-                : (NSFont(name: "HelveticaNeue-Medium", size: subSize) ?? NSFont.systemFont(ofSize: subSize, weight: .medium))
-        }
+        let subFont = fitFont(sub, maxWidth: boxW - 64, startSize: isCJK ? 23 : 25, minSize: 17, factory: makeSubFont)
         ctx.saveGState()
         ctx.setAlpha(masterAlpha * CGFloat(subP))
         (sub as NSString).draw(
-            at: CGPoint(x: boxX + 34 + CGFloat((1.0 - subP) * -18.0), y: boxY + 20),
+            at: CGPoint(x: boxX + 34 + CGFloat((1.0 - subP) * -18.0), y: boxY + (isVertical ? 20 : 15)),
             withAttributes: [.font: subFont, .foregroundColor: NSColor(calibratedRed: 0.87, green: 0.93, blue: 1.0, alpha: 0.97)]
         )
         ctx.restoreGState()
@@ -700,13 +729,12 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
     ctx.restoreGState()
 }
 
-// ---- Animated Kinetic Outro Card ----
+// ---- Animated Kinetic Outro Card (Responsive 9:16 + 16:9!) ----
 
 func drawAnimatedOutro(ctx: CGContext, outro: PromoOutro, ot: Double, beatPulse: Double) {
     let dur = outro.duration
     let fadeOut = ot > (dur - 0.42) ? 1.0 - easeInOutCubic((ot - (dur - 0.42)) / 0.42) : 1.0
 
-    // Deep retro indigo-sky vertical gradient
     let bgColors = [
         NSColor(calibratedRed: 0.04, green: 0.06, blue: 0.13, alpha: 1.0).cgColor,
         NSColor(calibratedRed: 0.09, green: 0.14, blue: 0.30, alpha: 1.0).cgColor,
@@ -715,21 +743,22 @@ func drawAnimatedOutro(ctx: CGContext, outro: PromoOutro, ot: Double, beatPulse:
     let bgGrad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: bgColors, locations: [0.0, 0.52, 1.0])!
     ctx.drawLinearGradient(bgGrad, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: HF), options: [])
 
-    // Rotating golden sun-rays behind the Poké Ball emblem
     let cx = WF * 0.5
-    let emblemY = HF * 0.65
+    let emblemY = isVertical ? HF * 0.65 : HF * 0.68
+
+    // Rotating golden sun-rays
     ctx.saveGState()
     ctx.translateBy(x: cx, y: emblemY)
     ctx.rotate(by: CGFloat(ot * 0.42))
     let nRays = 16
+    let rayR = max(WF, HF) * 0.9
     for i in 0..<nRays {
         let a0 = (Double(i) / Double(nRays)) * Double.pi * 2.0
         let a1 = a0 + (Double.pi / Double(nRays)) * 0.72
-        let r: CGFloat = 1350.0
         let p = CGMutablePath()
         p.move(to: .zero)
-        p.addLine(to: CGPoint(x: CGFloat(Foundation.cos(a0)) * r, y: CGFloat(Foundation.sin(a0)) * r))
-        p.addLine(to: CGPoint(x: CGFloat(Foundation.cos(a1)) * r, y: CGFloat(Foundation.sin(a1)) * r))
+        p.addLine(to: CGPoint(x: CGFloat(Foundation.cos(a0)) * rayR, y: CGFloat(Foundation.sin(a0)) * rayR))
+        p.addLine(to: CGPoint(x: CGFloat(Foundation.cos(a1)) * rayR, y: CGFloat(Foundation.sin(a1)) * rayR))
         p.closeSubpath()
         ctx.setFillColor(NSColor(calibratedRed: 1.0, green: 0.86, blue: 0.32, alpha: 0.055 + 0.025 * CGFloat(beatPulse)).cgColor)
         ctx.addPath(p)
@@ -737,8 +766,8 @@ func drawAnimatedOutro(ctx: CGContext, outro: PromoOutro, ot: Double, beatPulse:
     }
     ctx.restoreGState()
 
-    // Drifting sparkling pixel particles floating upward
-    for i in 0..<38 {
+    // Drifting pixel starfield
+    for i in 0..<42 {
         let seed = Double(i) * 1.6180339
         let px = CGFloat((sin(seed * 19.3) * 0.5 + 0.5)) * WF
         let speed = 95.0 + Double(i % 5) * 42.0
@@ -752,8 +781,8 @@ func drawAnimatedOutro(ctx: CGContext, outro: PromoOutro, ot: Double, beatPulse:
         ctx.fill(CGRect(x: px, y: py, width: sz, height: sz))
     }
 
-    // Outer frame border + glowing corner pixels
-    let margin: CGFloat = 44
+    // Outer frame border
+    let margin: CGFloat = isVertical ? 44 : 40
     ctx.setStrokeColor(NSColor(calibratedRed: 1.0, green: 0.85, blue: 0.30, alpha: CGFloat(0.32 + 0.22 * beatPulse)).cgColor)
     ctx.setLineWidth(4)
     ctx.stroke(CGRect(x: margin, y: margin, width: WF - margin * 2, height: HF - margin * 2))
@@ -764,41 +793,48 @@ func drawAnimatedOutro(ctx: CGContext, outro: PromoOutro, ot: Double, beatPulse:
     ctx.fill(CGRect(x: margin - 4, y: HF - margin - cs + 4, width: cs, height: cs))
     ctx.fill(CGRect(x: WF - margin - cs + 4, y: HF - margin - cs + 4, width: cs, height: cs))
 
-    // Top badge pill (slides down)
+    // Top badge pill
     let badgeP = easeOutBack(clamp01(ot / 0.34), overshoot: 1.5)
-    let badgeFont = NSFont(name: "Menlo-Bold", size: 26) ?? NSFont.boldSystemFont(ofSize: 26)
+    let badgeFont = fitFont(outro.badge, maxWidth: WF - 160, startSize: isCJK ? 24 : 25, minSize: 18, factory: makeTagFont)
     let badgeAttr: [NSAttributedString.Key: Any] = [
         .font: badgeFont,
         .foregroundColor: NSColor(calibratedRed: 0.05, green: 0.06, blue: 0.12, alpha: 1.0),
     ]
     let badgeSz = (outro.badge as NSString).size(withAttributes: badgeAttr)
-    let badgeY = HF * 0.79 + CGFloat((1.0 - badgeP) * 50.0)
-    let badgeRect = CGRect(x: cx - (badgeSz.width + 44) / 2, y: badgeY, width: badgeSz.width + 44, height: 46)
+    let badgeY = (isVertical ? HF * 0.79 : HF * 0.84) + CGFloat((1.0 - badgeP) * 44.0)
+    let badgeRect = CGRect(x: cx - (badgeSz.width + 44) / 2, y: badgeY, width: badgeSz.width + 44, height: 44)
     ctx.saveGState()
     ctx.setAlpha(CGFloat(clamp01(ot / 0.18)))
     ctx.setFillColor(NSColor(calibratedRed: 0.02, green: 0.02, blue: 0.05, alpha: 0.9).cgColor)
     ctx.fill(badgeRect.offsetBy(dx: 6, dy: -6))
     ctx.setFillColor(NSColor(calibratedRed: 1.0, green: 0.86, blue: 0.28, alpha: 1.0).cgColor)
     ctx.fill(badgeRect)
-    (outro.badge as NSString).draw(at: CGPoint(x: badgeRect.minX + 22, y: badgeRect.minY + 8), withAttributes: badgeAttr)
+    (outro.badge as NSString).draw(at: CGPoint(x: badgeRect.minX + 22, y: badgeRect.minY + (isCJK ? 7 : 8)), withAttributes: badgeAttr)
     ctx.restoreGState()
 
-    // Bouncing, gently floating Pixel Poké Ball emblem
+    // Bouncing floating Pixel Poké Ball emblem
     let ballPop = easeOutBack(clamp01(ot / 0.42), overshoot: 2.0)
-    let floatY = CGFloat(sin(ot * 4.2) * 10.0)
+    let floatY = CGFloat(sin(ot * 4.2) * (isVertical ? 10.0 : 7.0))
     let tilt = CGFloat(sin(ot * 3.1) * 0.11)
-    let ballR = 98.0 * CGFloat(max(0.01, ballPop)) * CGFloat(1.0 + 0.04 * beatPulse)
+    let baseBallR: CGFloat = isVertical ? 98.0 : 74.0
+    let ballR = baseBallR * CGFloat(max(0.01, ballPop)) * CGFloat(1.0 + 0.04 * beatPulse)
     drawPixelPokeball(ctx: ctx, cx: cx, cy: emblemY + floatY, radius: ballR, angle: tilt, alpha: 1.0, glow: CGFloat(0.75 + 0.35 * beatPulse))
 
-    // Main Brand Title (slams in at 0.10s)
+    // Main Brand Title
     let titleP = easeOutBack(clamp01((ot - 0.10) / 0.34), overshoot: 1.6)
-    let titleFont = NSFont(name: "HelveticaNeue-CondensedBlack", size: 98) ?? NSFont.systemFont(ofSize: 94, weight: .black)
+    let titleFont = fitFont(
+        outro.headline,
+        maxWidth: WF - 140,
+        startSize: isCJK ? (isVertical ? 84 : 78) : (isVertical ? 98 : 88),
+        minSize: 48,
+        factory: makeHeavyFont
+    )
     ctx.saveGState()
     ctx.setAlpha(CGFloat(clamp01((ot - 0.08) / 0.18)))
-    let ty = HF * 0.50
-    ctx.translateBy(x: cx, y: ty + 44)
+    let ty = isVertical ? HF * 0.50 : HF * 0.48
+    ctx.translateBy(x: cx, y: ty + 40)
     ctx.scaleBy(x: CGFloat(max(0.01, titleP)), y: CGFloat(max(0.01, titleP)))
-    ctx.translateBy(x: -cx, y: -(ty + 44))
+    ctx.translateBy(x: -cx, y: -(ty + 40))
     drawHighlightedText(
         outro.headline,
         highlight: "3D",
@@ -814,7 +850,7 @@ func drawAnimatedOutro(ctx: CGContext, outro: PromoOutro, ot: Double, beatPulse:
 
     // Subtitle
     let subP = easeOutCubic(clamp01((ot - 0.22) / 0.28))
-    let subFont = NSFont(name: "HelveticaNeue-Bold", size: 34) ?? NSFont.boldSystemFont(ofSize: 34)
+    let subFont = fitFont(outro.subtitle, maxWidth: WF - 140, startSize: isVertical ? 34 : 30, minSize: 20, factory: makeSubFont)
     ctx.saveGState()
     ctx.setAlpha(CGFloat(subP))
     drawHighlightedText(
@@ -824,14 +860,14 @@ func drawAnimatedOutro(ctx: CGContext, outro: PromoOutro, ot: Double, beatPulse:
         baseColor: NSColor(calibratedRed: 0.92, green: 0.96, blue: 1.0, alpha: 0.98),
         highlightColor: .white,
         x: cx,
-        y: HF * 0.44 - CGFloat((1.0 - subP) * 18.0),
+        y: (isVertical ? HF * 0.44 : HF * 0.40) - CGFloat((1.0 - subP) * 18.0),
         shadowOffset: 3.0,
         centered: true
     )
     ctx.restoreGState()
 
-    // Staggered popping Feature Chips (1-2-3!)
-    let chipFont = NSFont(name: "Menlo-Bold", size: 22) ?? NSFont.boldSystemFont(ofSize: 22)
+    // Staggered popping Feature Chips
+    let chipFont = makeTagFont(isCJK ? 21 : 22)
     let chipAttr: [NSAttributedString.Key: Any] = [
         .font: chipFont,
         .foregroundColor: NSColor(calibratedRed: 0.74, green: 0.94, blue: 1.0, alpha: 1.0),
@@ -840,7 +876,7 @@ func drawAnimatedOutro(ctx: CGContext, outro: PromoOutro, ot: Double, beatPulse:
     let chipGap: CGFloat = 18
     let totalChipsW = chipWidths.reduce(0, +) + chipGap * CGFloat(max(0, outro.chips.count - 1))
     var curX = cx - totalChipsW / 2
-    let chipY = HF * 0.37
+    let chipY = isVertical ? HF * 0.37 : HF * 0.31
     for (i, chip) in outro.chips.enumerated() {
         let cw = chipWidths[i]
         let cp = easeOutBack(clamp01((ot - (0.30 + Double(i) * 0.08)) / 0.26), overshoot: 1.8)
@@ -856,19 +892,19 @@ func drawAnimatedOutro(ctx: CGContext, outro: PromoOutro, ot: Double, beatPulse:
             ctx.setStrokeColor(NSColor(calibratedRed: 0.44, green: 0.80, blue: 1.0, alpha: 0.82).cgColor)
             ctx.setLineWidth(3)
             ctx.stroke(cr)
-            (chip as NSString).draw(at: CGPoint(x: cr.minX + 16, y: cr.minY + 8), withAttributes: chipAttr)
+            (chip as NSString).draw(at: CGPoint(x: cr.minX + 16, y: cr.minY + (isCJK ? 7 : 8)), withAttributes: chipAttr)
             ctx.restoreGState()
         }
         curX += cw + chipGap
     }
 
-    // Big Golden CTA Button with Animated Shimmer Sweep & Beat Pulse
+    // Golden CTA Button with Diagonal Shimmer Sweep
     let ctaPop = easeOutBack(clamp01((ot - 0.38) / 0.34), overshoot: 1.7)
     let ctaPulse = 1.0 + 0.025 * beatPulse
-    let ctaW: CGFloat = 830
-    let ctaH: CGFloat = 150
+    let ctaW: CGFloat = isVertical ? 830 : 780
+    let ctaH: CGFloat = isVertical ? 150 : 120
     let ctaX = cx - ctaW / 2
-    let ctaY = HF * 0.21
+    let ctaY = isVertical ? HF * 0.21 : HF * 0.13
     if ctaPop > 0.01 {
         ctx.saveGState()
         ctx.setAlpha(CGFloat(clamp01((ot - 0.36) / 0.16)))
@@ -889,7 +925,6 @@ func drawAnimatedOutro(ctx: CGContext, outro: PromoOutro, ot: Double, beatPulse:
         ctx.clip(to: CGRect(x: ctaX, y: ctaY, width: ctaW, height: ctaH))
         ctx.drawLinearGradient(btnGrad, start: CGPoint(x: 0, y: ctaY), end: CGPoint(x: 0, y: ctaY + ctaH), options: [])
 
-        // Diagonal glossy white light-shine sweeping across CTA button every 1.15s!
         let shineCycle = (ot - 0.55).truncatingRemainder(dividingBy: 1.15)
         if ot > 0.55 && shineCycle >= 0 && shineCycle < 0.45 {
             let sp = shineCycle / 0.45
@@ -910,23 +945,22 @@ func drawAnimatedOutro(ctx: CGContext, outro: PromoOutro, ot: Double, beatPulse:
         ctx.setLineWidth(6)
         ctx.stroke(CGRect(x: ctaX + 3, y: ctaY + 3, width: ctaW - 6, height: ctaH - 6))
 
-        let ctaFont = NSFont(name: "HelveticaNeue-CondensedBlack", size: 35) ?? NSFont.boldSystemFont(ofSize: 34)
-        drawHighlightedText(outro.cta, highlight: nil, font: ctaFont, baseColor: NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.12, alpha: 1.0), highlightColor: .black, x: cx, y: ctaY + 84, shadowOffset: 0, centered: true)
+        let ctaFont = fitFont(outro.cta, maxWidth: ctaW - 60, startSize: isCJK ? 32 : 35, minSize: 22, factory: makeHeavyFont)
+        drawHighlightedText(outro.cta, highlight: nil, font: ctaFont, baseColor: NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.12, alpha: 1.0), highlightColor: .black, x: cx, y: ctaY + (isVertical ? 84 : 66), shadowOffset: 0, centered: true)
 
-        let urlFont = NSFont(name: "Menlo-Bold", size: 34) ?? NSFont.boldSystemFont(ofSize: 32)
-        drawHighlightedText(outro.url, highlight: nil, font: urlFont, baseColor: NSColor(calibratedRed: 0.08, green: 0.11, blue: 0.24, alpha: 1.0), highlightColor: .black, x: cx, y: ctaY + 28, shadowOffset: 0, centered: true)
+        let urlFont = NSFont(name: "Menlo-Bold", size: isVertical ? 34 : 30) ?? NSFont.boldSystemFont(ofSize: 30)
+        drawHighlightedText(outro.url, highlight: nil, font: urlFont, baseColor: NSColor(calibratedRed: 0.08, green: 0.11, blue: 0.24, alpha: 1.0), highlightColor: .black, x: cx, y: ctaY + (isVertical ? 28 : 20), shadowOffset: 0, centered: true)
         ctx.restoreGState()
     }
 
     // Footnote
     let footP = easeOutCubic(clamp01((ot - 0.55) / 0.25))
-    let footFont = NSFont(name: "HelveticaNeue-Medium", size: 24) ?? NSFont.systemFont(ofSize: 22)
+    let footFont = fitFont(outro.footnote, maxWidth: WF - 140, startSize: isVertical ? 23 : 21, minSize: 16, factory: makeSubFont)
     ctx.saveGState()
     ctx.setAlpha(CGFloat(footP))
-    drawHighlightedText(outro.footnote, highlight: nil, font: footFont, baseColor: NSColor(calibratedRed: 0.74, green: 0.82, blue: 0.96, alpha: 0.90), highlightColor: .white, x: cx, y: HF * 0.14, shadowOffset: 0, centered: true)
+    drawHighlightedText(outro.footnote, highlight: nil, font: footFont, baseColor: NSColor(calibratedRed: 0.74, green: 0.82, blue: 0.96, alpha: 0.90), highlightColor: .white, x: cx, y: isVertical ? HF * 0.14 : HF * 0.06, shadowOffset: 0, centered: true)
     ctx.restoreGState()
 
-    // Smooth fade to deep black at the very end
     if fadeOut < 0.999 {
         ctx.setFillColor(NSColor(calibratedRed: 0.02, green: 0.03, blue: 0.07, alpha: CGFloat(1.0 - fadeOut)).cgColor)
         ctx.fill(CGRect(x: 0, y: 0, width: WF, height: HF))
@@ -969,7 +1003,6 @@ func renderFrameBuffer(frameIdx: Int) -> Data {
     if t >= outroStart {
         drawAnimatedOutro(ctx: ctx, outro: config.outro, ot: t - outroStart, beatPulse: beatPulse)
     } else {
-        // Active scene caption & local FX
         for st in timings {
             if t >= st.startTime && t < st.endTime {
                 drawSceneOverlay(ctx: ctx, sc: st.scene, lt: t - st.startTime, beatPulse: beatPulse)
@@ -977,7 +1010,6 @@ func renderFrameBuffer(frameIdx: Int) -> Data {
             }
         }
 
-        // Sleek bottom-left subtle watermark pill
         if let wm = config.watermark, !wm.isEmpty {
             let wmFont = NSFont(name: "Menlo-Bold", size: 20) ?? NSFont.boldSystemFont(ofSize: 20)
             let wmAttr: [NSAttributedString.Key: Any] = [
@@ -985,7 +1017,10 @@ func renderFrameBuffer(frameIdx: Int) -> Data {
                 .foregroundColor: NSColor.white.withAlphaComponent(0.92),
             ]
             let wmSz = (wm as NSString).size(withAttributes: wmAttr)
-            let wmRect = CGRect(x: 42, y: 38, width: wmSz.width + 26, height: 34)
+            let wmW = wmSz.width + 26
+            let wmX: CGFloat = isVertical ? 42 : (WF - wmW - 48)
+            let wmY: CGFloat = isVertical ? 38 : 42
+            let wmRect = CGRect(x: wmX, y: wmY, width: wmW, height: 34)
             ctx.setFillColor(NSColor(calibratedRed: 0.05, green: 0.06, blue: 0.12, alpha: 0.78).cgColor)
             ctx.fill(wmRect)
             ctx.setStrokeColor(NSColor(calibratedRed: 1.0, green: 0.86, blue: 0.30, alpha: 0.88).cgColor)
@@ -994,7 +1029,6 @@ func renderFrameBuffer(frameIdx: Int) -> Data {
             (wm as NSString).draw(at: CGPoint(x: wmRect.minX + 13, y: wmRect.minY + 5), withAttributes: wmAttr)
         }
 
-        // Top neon beat-synced progress bar (very subtle, modern Reels/TikTok feel)
         let prog = CGFloat(clamp01(t / max(0.01, outroStart)))
         ctx.setFillColor(NSColor(calibratedRed: 0.05, green: 0.06, blue: 0.12, alpha: 0.45).cgColor)
         ctx.fill(CGRect(x: 0, y: HF - 8, width: WF, height: 8))
@@ -1002,7 +1036,6 @@ func renderFrameBuffer(frameIdx: Int) -> Data {
         ctx.fill(CGRect(x: 0, y: HF - 8, width: WF * prog, height: 8))
     }
 
-    // Draw cut transitions spanning across scene boundaries (including transition into Outro!)
     for st in timings where st.index > 0 {
         if let trans = st.scene.transitionIn, !trans.isEmpty, trans != "none" {
             let dt = t - st.startTime
@@ -1011,7 +1044,6 @@ func renderFrameBuffer(frameIdx: Int) -> Data {
             }
         }
     }
-    // Signature Poké Ball iris shutter into the animated Outro!
     let dtOutro = t - outroStart
     if abs(dtOutro) <= 0.30 {
         drawTransition(ctx: ctx, kind: "pokeball_iris", dtFromCut: dtOutro, accent: NSColor(calibratedRed: 1.0, green: 0.86, blue: 0.30, alpha: 1.0))
@@ -1020,7 +1052,6 @@ func renderFrameBuffer(frameIdx: Int) -> Data {
     nsCtx.flushGraphics()
     NSGraphicsContext.restoreGraphicsState()
 
-    // Unpremultiply premultiplied RGBA -> clean straight RGBA so FFmpeg overlay has ZERO dark fringes
     let byteCount = W * H * 4
     var outData = Data(count: byteCount)
     guard let srcPtr = rep.bitmapData else { return outData }
@@ -1030,15 +1061,9 @@ func renderFrameBuffer(frameIdx: Int) -> Data {
         while i < byteCount {
             let a = srcPtr[i + 3]
             if a == 0 {
-                dst[i] = 0
-                dst[i + 1] = 0
-                dst[i + 2] = 0
-                dst[i + 3] = 0
+                dst[i] = 0; dst[i + 1] = 0; dst[i + 2] = 0; dst[i + 3] = 0
             } else if a == 255 {
-                dst[i] = srcPtr[i]
-                dst[i + 1] = srcPtr[i + 1]
-                dst[i + 2] = srcPtr[i + 2]
-                dst[i + 3] = 255
+                dst[i] = srcPtr[i]; dst[i + 1] = srcPtr[i + 1]; dst[i + 2] = srcPtr[i + 2]; dst[i + 3] = 255
             } else {
                 let ia = Int(a)
                 dst[i] = UInt8(min(255, (Int(srcPtr[i]) * 255 + ia / 2) / ia))
@@ -1052,10 +1077,9 @@ func renderFrameBuffer(frameIdx: Int) -> Data {
     return outData
 }
 
-// Render in parallel batches of 24 frames across all CPU cores & stream raw RGBA to stdout!
 let stdoutHandle = FileHandle.standardOutput
 let batchSize = 24
-fputs("Rendering \(totalFrames) kinetic overlay frames (\(W)x\(H) @ \(FPS)fps, \(String(format: "%.2f", totalDuration))s)...\n", stderr)
+fputs("Rendering \(totalFrames) kinetic overlay frames (\(W)x\(H) @ \(FPS)fps, lang=\(LANG), \(String(format: "%.2f", totalDuration))s)...\n", stderr)
 
 var fStart = 0
 while fStart < totalFrames {
