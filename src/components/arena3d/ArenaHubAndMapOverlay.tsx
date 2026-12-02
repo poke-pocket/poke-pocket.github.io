@@ -10,10 +10,18 @@ import {
   LANG_LABELS,
   tr,
   trPhaseLabel,
+  trRegionName,
   trTrainerNameDisplay,
   trTrainerTitleDisplay,
+  trTypeLabel,
   trWeatherLabel,
 } from '../../data/i18n';
+import { trDifficultyMeta } from '../../data/i18nAchievements';
+import { trSpeciesName } from '../../data/i18nGame';
+import { trDefaultTrainerProfile } from '../../data/i18nHandheld';
+import { trHeroMeta } from '../../data/i18nMeta';
+import { trNewsArticle } from '../../data/i18nNews';
+import { trHomeEcologyLabel } from '../../data/i18nWorldMap';
 import { BountiesOverlay, HubInfoModal, LATEST_TICKER_ANNOUNCEMENTS, LabOverlay } from '../MetaOverlays';
 import { ShopOverlay } from '../ShopOverlay';
 import { sound } from '../../utils/sound';
@@ -46,6 +54,10 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
   };
   const canAccessOpenWorld = useCanAccessOpenWorldAdventure();
   const { activeHeroDef, activeSquadIdx, activeSquadPreset, activeWorldRun, claimableBountyCount, closeHubModal, closeMapSelect, closeProfileModal, closeSquadEditor, closingHubModal, closingMapSelect, closingProfile, closingSquadEditor, cycleLanguage, diffMeta, difficultyId, dockRowRef, effectiveSquadPets, externalPaused, gameMode, handleBuyLabUpgrade, handleClaimBonusChest, handleClaimBounty, handleLaunchRandomRogueRun, handleLaunchRun, handleLaunchWorldRun, handleRerollBounty, handleUnlockOrSelectHero, handleUpgradeHeroSkill, hubModal, isFullscreen, labInitialTab, lang, liveOverlandCity, liveWeather, mapSnapshot, maxFollowers, meta, newsTickerIdx, onBuyAccessory, onBuyFood, onBuyPokeball, onOpenPokemonManager, onPullGacha, onPullGachaTen, onToggleFullscreen, onUpdateMeta, onUpdatePetConfig, onUpdatePrefs, onUpdateProfile, pet, petMeta, petStage, phase, profileDraft, profileOpen, pwaInstallPrompt, regionMeta, save, selectSquadPreset, setDifficultyId, setGameMode, setHubModal, setLabInitialTab, setProfileDraft, setPwaInstallPrompt, setSquadEditorOpen, setTimeAlmanacOpen, setWorldMapOpen, solarInfo, squadEditorOpen, squadPresets, timeAlmanacOpen, togglePetInActiveSquad, trainerProfile, visibleDockCount, worldMapOpen } = ctx;
+  const l = (zh: string, en: string, ja: string) => (lang === 'en' ? en : lang === 'ja' ? ja : zh);
+  const heroLocName = trHeroMeta(lang, activeHeroDef.id, 0, { name: activeHeroDef.name, bio: activeHeroDef.bio, evoTitle: '' }).name;
+  const tickerArt = LATEST_TICKER_ANNOUNCEMENTS[newsTickerIdx % LATEST_TICKER_ANNOUNCEMENTS.length];
+  const tickerArtLoc = tickerArt ? trNewsArticle(lang, tickerArt) : null;
   return (
     <>
       {/* =====================================================================
@@ -55,7 +67,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
         <div className="pkb-hub-overlay">
           {/* Top Status Ribbon: Wide Desktop shows full 6-avatar squad strip; Mobile/Compact converges into Squad entry pill! */}
           <header className="pkb-topbar">
-            <div className="pkb-top-squad" title={`当前出战队伍：${activeSquadPreset.name} · 点击管理当前队伍`}>
+            <div className="pkb-top-squad" title={l(`当前出战队伍：${activeSquadPreset.name} · 点击管理当前队伍`, `Active Squad · Tap to manage`, `現在のパーティ・タップして編成`)}>
               {/* Wide-screen full squad avatar strip */}
               <div className="pkb-top-squad-wide">
                 {effectiveSquadPets.slice(0, 6).map((p) => {
@@ -68,11 +80,11 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                       type="button"
                       className={`pkb-top-avatar-btn ${isLead ? 'is-lead' : ''}`}
                       onClick={() => onOpenPokemonManager('squad', false)}
-                      title={`${p.name} (${spMeta.typeLabel}) · Lv.${p.level} · 点击管理当前队伍`}
+                      title={l(`${p.name} (${spMeta.typeLabel}) · Lv.${p.level} · 点击管理当前队伍`, `${trSpeciesName(lang, p.name)} (${trTypeLabel(lang, spMeta.typeLabel)}) · Lv.${p.level}`, `${trSpeciesName(lang, p.name)} (${trTypeLabel(lang, spMeta.typeLabel)}) · Lv.${p.level}`)}
                     >
                       <TrimmedSpriteImg
                         src={spMeta.stageSprites[stg].animated}
-                        alt={p.name}
+                        alt={trSpeciesName(lang, p.name)}
                         size={36}
                         fillRatio={0.86}
                       />
@@ -88,7 +100,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                       sound.play('confirm');
                       setHubModal('shop');
                     }}
-                    title="打开精品商店与精灵盲盒"
+                    title={l('打开精品商店与精灵盲盒', 'Open Poké Mart & Gacha', 'ショップ＆ガチャを開く')}
                   >
                     <span>+</span>
                   </button>
@@ -100,7 +112,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 type="button"
                 className="pkb-squad-entry-btn"
                 onClick={() => onOpenPokemonManager('squad', false)}
-                title={`管理出战队伍（${activeSquadPreset.name} · ${effectiveSquadPets.length}/${maxFollowers}）`}
+                title={l(`管理出战队伍（${activeSquadPreset.name} · ${effectiveSquadPets.length}/${maxFollowers}）`, `Manage Squad (${effectiveSquadPets.length}/${maxFollowers})`, `パーティ編成（${effectiveSquadPets.length}/${maxFollowers}）`)}
               >
                 <span className="pkb-squad-entry-ava">
                   <TrimmedSpriteImg
@@ -147,7 +159,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     }}
                     title={
                       canAccessOpenWorld
-                        ? `${liveWeather.locationLabel ?? ''} ${trWeatherLabel(lang, liveWeather.kind, liveWeather.label)} ${liveWeather.tempC}°C · ${trPhaseLabel(lang, solarInfo.phase, solarInfo.phaseLabel)} (${solarInfo.sunriseStr} / ${solarInfo.sunsetStr})`
+                        ? `${trHomeEcologyLabel(lang, liveWeather.locationLabel ?? '')} ${trWeatherLabel(lang, liveWeather.kind, liveWeather.label)} ${liveWeather.tempC}°C · ${trPhaseLabel(lang, solarInfo.phase, solarInfo.phaseLabel)} (${solarInfo.sunriseStr} / ${solarInfo.sunsetStr})`
                         : `${trWeatherLabel(lang, liveWeather.kind, liveWeather.label)} ${liveWeather.tempC}°C · ${trPhaseLabel(lang, solarInfo.phase, solarInfo.phaseLabel)} (${solarInfo.sunriseStr} / ${solarInfo.sunsetStr})`
                     }
                   >
@@ -234,7 +246,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     <div className="pkb-prof-stats">
                       <strong>{trTrainerNameDisplay(lang, profileDraft.name.trim() || DEFAULT_TRAINER_PROFILE.name)}</strong>
                       <span className="pkb-prof-title-badge">{trTrainerTitleDisplay(lang, profileDraft.title.trim() || DEFAULT_TRAINER_PROFILE.title)}</span>
-                      <p>{profileDraft.bio.trim() || tr(lang, 'defaultTrainerBio')}</p>
+                      <p>{trDefaultTrainerProfile(lang, profileDraft).bio.trim() || tr(lang, 'defaultTrainerBio')}</p>
                       <div className="pkb-prof-kpis">
                         <span>{tr(lang, 'dockDex')} {save.discoveredSpecies.length}/{POKEDEX_ORDER.length}</span>
                         <span>{tr(lang, 'squadBtn')} {save.pets.length}</span>
@@ -249,7 +261,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                       <input
                         type="text"
                         maxLength={14}
-                        value={profileDraft.name}
+                        value={trDefaultTrainerProfile(lang, profileDraft).name}
                         onChange={(e) => setProfileDraft((d) => ({ ...d, name: e.target.value }))}
                         placeholder={tr(lang, 'defaultTrainerName')}
                       />
@@ -259,7 +271,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                       <input
                         type="text"
                         maxLength={16}
-                        value={profileDraft.title}
+                        value={trDefaultTrainerProfile(lang, profileDraft).title}
                         onChange={(e) => setProfileDraft((d) => ({ ...d, title: e.target.value }))}
                         placeholder={tr(lang, 'defaultTrainerTitle')}
                       />
@@ -269,7 +281,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                       <input
                         type="text"
                         maxLength={40}
-                        value={profileDraft.bio}
+                        value={trDefaultTrainerProfile(lang, profileDraft).bio}
                         onChange={(e) => setProfileDraft((d) => ({ ...d, bio: e.target.value }))}
                         placeholder={tr(lang, 'defaultTrainerBio')}
                       />
@@ -316,7 +328,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                   type="button"
                   className="pkb-hero-cta is-story"
                   onClick={() => handleLaunchRandomRogueRun()}
-                  title="随机生成海洋、山脉、河流与真实地理群系秘境，体验爽快肉鸽战斗与进化！"
+                  title={l('随机生成海洋、山脉、河流与真实地理群系秘境，体验爽快肉鸽战斗与进化！', 'Generate a seamless procedural 3D world for roguelike combat, catching & evolutions!', '毎回変化するシームレス3D秘境へ出撃し、バトル・捕獲・進化を楽しもう！')}
                 >
                   <div className="pkb-unskew-inner">
                     <div className="pkb-hero-ico-box is-lg">
@@ -341,7 +353,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                         setDifficultyId(nextDiff);
                         handleLaunchRun();
                       }}
-                      title="大世界冒险（仅限调试模式 / 本地调试开放）"
+                      title={l('大世界冒险（仅限调试模式 / 本地调试开放）', 'Open World Adventure (Debug / Dev Mode)', 'オープンワールド冒険（デバッグ限定）')}
                     >
                       <div className="pkb-unskew-inner">
                         <div className="pkb-hero-ico-box">
@@ -392,7 +404,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     id: 'box',
                     label: tr(lang, 'dockBox'),
                     icon: '/sprites/items/ball-box.png',
-                    title: `精灵球盒 · 共 ${save.pets.length}/${MAX_PET_SLOTS} 只伙伴`,
+                    title: l(`精灵球盒 · 共 ${save.pets.length}/${MAX_PET_SLOTS} 只伙伴`, `Poké Box · ${save.pets.length}/${MAX_PET_SLOTS} Pokémon`, `ボックス · ${save.pets.length}/${MAX_PET_SLOTS} 匹`),
                     badge: save.pets.length,
                     onClick: () => onOpenPokemonManager('party', false),
                   },
@@ -400,14 +412,14 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     id: 'bag',
                     label: tr(lang, 'dockBag'),
                     icon: '/sprites/items/berry-pouch.png',
-                    title: '训练家背包 · 树果补给与携带道具',
+                    title: l('训练家背包 · 树果补给与携带道具', 'Trainer Bag · Berries & Held Items', 'バッグ · きのみ＆もちもの'),
                     onClick: () => onOpenPokemonManager('bag', false),
                   },
                   {
                     id: 'dex',
                     label: tr(lang, 'dockDex'),
                     icon: '/sprites/items/town-map.png',
-                    title: `宝可梦图鉴+ · 已收录 ${save.discoveredSpecies.length}/${POKEDEX_ORDER.length}`,
+                    title: l(`宝可梦图鉴+ · 已收录 ${save.discoveredSpecies.length}/${POKEDEX_ORDER.length}`, `Pokédex+ · ${save.discoveredSpecies.length}/${POKEDEX_ORDER.length} Discovered`, `ポケモン図鑑+ · ${save.discoveredSpecies.length}/${POKEDEX_ORDER.length} 登録`),
                     badge: `${save.discoveredSpecies.length}/${POKEDEX_ORDER.length}`,
                     badgeClass: 'is-blue',
                     onClick: () => onOpenPokemonManager('pokedex', false),
@@ -416,7 +428,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     id: 'lab',
                     label: tr(lang, 'dockLab'),
                     icon: '/sprites/items/bright-powder.png',
-                    title: `研究所 · 星星沙子 ${meta.stardust} · 永久强化与切换主角 (${activeHeroDef.name})`,
+                    title: l(`研究所 · 星星沙子 ${meta.stardust} · 永久强化与切换主角 (${activeHeroDef.name})`, `Oak's Lab · ${meta.stardust} Star Sand · Upgrades & Hero (${heroLocName})`, `研究所 · ほしのすな ${meta.stardust} · 強化＆主人公 (${heroLocName})`),
                     badge: meta.stardust,
                     badgeClass: 'is-purple',
                     onClick: () => {
@@ -428,7 +440,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     id: 'bounties',
                     label: tr(lang, 'dockBounties'),
                     icon: '/sprites/items/vs-seeker.png',
-                    title: '每日 & 每周任务委托 · 赚取星星沙子',
+                    title: l('每日 & 每周任务委托 · 赚取星星沙子', 'Daily & Weekly Quests · Earn Star Sand', 'デイリー＆ウィークリー依頼 · 星砂獲得'),
                     badge: claimableBountyCount > 0 ? claimableBountyCount : undefined,
                     onClick: () => {
                       sound.play('confirm');
@@ -439,7 +451,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     id: 'achieve',
                     label: tr(lang, 'dockAchieve'),
                     icon: '/sprites/items/kings-rock.png',
-                    title: `成就徽章 · 已解锁 ${save.unlockedAchievements.length}/${ACHIEVEMENTS.length} 枚`,
+                    title: l(`成就徽章 · 已解锁 ${save.unlockedAchievements.length}/${ACHIEVEMENTS.length} 枚`, `Achievements · ${save.unlockedAchievements.length}/${ACHIEVEMENTS.length} Unlocked`, `実績バッジ · ${save.unlockedAchievements.length}/${ACHIEVEMENTS.length} 達成`),
                     badge: save.unlockedAchievements.length,
                     badgeClass: 'is-green',
                     onClick: () => onOpenPokemonManager('achievements', false),
@@ -448,14 +460,14 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     id: 'diary',
                     label: tr(lang, 'dockDiary'),
                     icon: '/sprites/items/adventure-diary.png',
-                    title: '冒险日记 · 成长与战绩',
+                    title: l('冒险日记 · 成长与战绩', 'Adventure Diary · Milestones & Log', '冒険日記 · 成長と記録'),
                     onClick: () => onOpenPokemonManager('diary', false),
                   },
                   {
                     id: 'saves',
                     label: tr(lang, 'dockSaves'),
                     icon: '/sprites/items/save-cartridge.png',
-                    title: '存档管理 · 无限卡带存档 / 导入导出 / 自动备份',
+                    title: l('存档管理 · 无限卡带存档 / 导入导出 / 自动备份', 'Save Manager · Unlimited Slots, Export & Auto-Backup', 'セーブ管理 · 無限スロット・書き出し・自動バックアップ'),
                     onClick: () => onOpenPokemonManager('saves', false),
                   },
                 ];
@@ -491,18 +503,14 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                         type="button"
                         className="pkb-news-ticker"
                         onClick={() => onOpenPokemonManager('news', false)}
-                        title="点击在掌机中查看《宝可梦中心日报》"
+                        title={l('点击在掌机中查看《宝可梦中心日报》', 'Open Pokémon Center Daily Newspaper', 'ポケモンセンター日報を読む')}
                       >
                         <PixelItemImg src="/sprites/items/poke-newspaper.png" size={16} />
                         <span className="pkb-news-pill">
-                          {lang === 'zh'
-                            ? LATEST_TICKER_ANNOUNCEMENTS[newsTickerIdx % LATEST_TICKER_ANNOUNCEMENTS.length]?.tag ?? tr(lang, 'newsTag')
-                            : tr(lang, 'newsTag')}
+                          {tickerArtLoc?.tag ?? tr(lang, 'newsTag')}
                         </span>
                         <span className="pkb-news-text">
-                          {lang === 'zh'
-                            ? `${LATEST_TICKER_ANNOUNCEMENTS[newsTickerIdx % LATEST_TICKER_ANNOUNCEMENTS.length]?.title ?? tr(lang, 'newsHeadline')}`
-                            : tr(lang, 'newsHeadline')}
+                          {tickerArtLoc?.title ?? tr(lang, 'newsHeadline')}
                         </span>
                         <em>→</em>
                       </button>
@@ -515,7 +523,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                             sound.play('confirm');
                             setHubModal('more');
                           }}
-                          title="展开剩余功能"
+                          title={l('展开剩余功能', 'Open more features', 'その他のメニューを開く')}
                         >
                           <em className="pkb-dock-badge">{overflowCount}</em>
                           <PixelItemImg src="/sprites/items/town-map.png" size={18} />
@@ -553,7 +561,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
               <button
                 type="button"
                 className="pkb-util-btn is-pwa"
-                title="将 POKé POCKET 安装为桌面/手机独立应用 (PWA)"
+                title={l('将 POKé POCKET 安装为桌面/手机独立应用 (PWA)', 'Install POKé POCKET as a standalone app (PWA)', 'アプリとしてホーム画面に追加 (PWA)')}
                 onClick={async () => {
                   sound.play('confirm');
                   await pwaInstallPrompt.prompt();
@@ -564,15 +572,15 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 }}
               >
                 <PixelItemImg src="/sprites/items/poke-ball.png" size={15} />
-                <span>安装应用</span>
+                <span>{l('安装应用', 'Install', 'アプリ追加')}</span>
               </button>
             )}
             <button
               type="button"
               className="pkb-util-btn is-lang"
               onClick={cycleLanguage}
-              aria-label="语言"
-              title="切换界面语言 (中文 / English / 日本語)"
+              aria-label={l('语言', 'Language', '言語')}
+              title={l('切换界面语言 (中文 / English / 日本語)', 'Switch Language (中文 / English / 日本語)', '表示言語を切替 (中文 / English / 日本語)')}
             >
               <PixelItemImg src="/sprites/items/town-map.png" size={15} />
               <span>{LANG_LABELS[lang]}</span>
@@ -583,7 +591,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 className={`pkb-util-btn is-fs ${isFullscreen ? 'is-active' : ''}`}
                 onClick={onToggleFullscreen}
                 aria-label={isFullscreen ? tr(lang, 'exitFullscreenBtn') : tr(lang, 'fullscreenBtn')}
-                title={isFullscreen ? '退出浏览器全屏' : '开启浏览器全屏模式'}
+                title={isFullscreen ? l('退出浏览器全屏', 'Exit Fullscreen', '全画面を終了') : l('开启浏览器全屏模式', 'Enter Fullscreen', '全画面表示')}
               >
                 <PixelIcon name={isFullscreen ? 'shrink' : 'fullscreen'} size={13} />
                 <span>{isFullscreen ? tr(lang, 'exitFullscreenBtn') : tr(lang, 'fullscreenBtn')}</span>
@@ -765,6 +773,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
           )}
           {hubModal === 'bounties' && (
             <BountiesOverlay
+              lang={lang}
               meta={meta}
               closing={closingHubModal}
               onClose={closeHubModal}
@@ -775,6 +784,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
           )}
           {(hubModal === 'news' || hubModal === 'guide' || hubModal === 'feedback') && (
             <HubInfoModal
+              lang={lang}
               kind={hubModal}
               closing={closingHubModal}
               onClose={closeHubModal}
@@ -788,6 +798,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
          ===================================================================== */}
       {hubModal === 'lab' && (
         <LabOverlay
+          lang={lang}
           meta={meta}
           closing={closingHubModal}
           initialTab={labInitialTab}
@@ -853,12 +864,13 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
 
       {timeAlmanacOpen && (
         <TimeEcologyModal
+          lang={lang}
           solar={solarInfo}
           locationName={
             liveOverlandCity?.name ??
             activeWorldRun?.cityName ??
             WORLD_TOWNS_3D.find((t) => Math.hypot(mapSnapshot.px - t.x, mapSnapshot.pz - t.z) < t.plazaRadius + 6)?.name ??
-            '真实地球'
+            l('真实地球', 'Open World', 'ワールド')
           }
           timeOverride={save.prefs?.worldTimeMode ?? 'auto'}
           onChangeTimeOverride={(mode) => {
@@ -885,12 +897,12 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
               onClick={closeMapSelect}
             >
               <PixelIcon name="arrow_left" size={13} />
-              <span>返回</span>
+              <span>{l('返回', 'Back', '戻る')}</span>
             </button>
-            <div className="pkb-ms-ribbon">冒险准备 · 无限大世界</div>
+            <div className="pkb-ms-ribbon">{l('冒险准备 · 无限大世界', 'Adventure Prep · Open World', '冒険準備・オープンワールド')}</div>
             <div className="pkb-gen-pill">
               <span>{liveWeather.emoji}</span>
-              <span>{liveWeather.label} {liveWeather.tempC}°C</span>
+              <span>{trWeatherLabel(lang, liveWeather.label)} {liveWeather.tempC}°C</span>
             </div>
           </div>
 
@@ -900,17 +912,21 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
             <div className="pkb-ms-showcase">
               <div className="pkb-ms-showcase-top">
                 <div className="pkb-ms-title-card">
-                  <small>无界探索 · 剧情冒险</small>
-                  <h2>关都无限大世界</h2>
+                  <small>{l('无界探索 · 剧情冒险', 'Seamless Exploration · Adventure', 'シームレス探索・冒険')}</small>
+                  <h2>{l('关都无限大世界', 'Infinite Kanto Open World', 'カントー無限ワールド')}</h2>
                   <div className="pkb-type-row">
-                    <span className="pkb-type-pill" style={{ backgroundColor: '#2f9e44' }}>森林</span>
-                    <span className="pkb-type-pill" style={{ backgroundColor: '#d97724' }}>沙漠</span>
-                    <span className="pkb-type-pill" style={{ backgroundColor: '#1971c2' }}>海岸</span>
-                    <span className="pkb-type-pill" style={{ backgroundColor: '#15aabf' }}>冰川</span>
-                    <span className="pkb-type-pill" style={{ backgroundColor: '#c92a2a' }}>火山</span>
+                    <span className="pkb-type-pill" style={{ backgroundColor: '#2f9e44' }}>{l('森林', 'Forest', '森')}</span>
+                    <span className="pkb-type-pill" style={{ backgroundColor: '#d97724' }}>{l('沙漠', 'Desert', '砂漠')}</span>
+                    <span className="pkb-type-pill" style={{ backgroundColor: '#1971c2' }}>{l('海岸', 'Coast', '海岸')}</span>
+                    <span className="pkb-type-pill" style={{ backgroundColor: '#15aabf' }}>{l('冰川', 'Glacier', '氷河')}</span>
+                    <span className="pkb-type-pill" style={{ backgroundColor: '#c92a2a' }}>{l('火山', 'Volcano', '火山')}</span>
                   </div>
                   <p>
-                    单一连续的无限大世界：默认出发点位于「上海市」南郊，向北即入上海市中心（含东方明珠、宝可梦中心、友好商店与高铁站），沿四方公路可跨桥穿洞远行至北京、广州、东京、京都。当前天气：{liveWeather.summary}（{liveWeather.buffText}）。
+                    {l(
+                      `单一连续的无限大世界：默认出发点位于「上海市」南郊，向北即入上海市中心（含东方明珠、宝可梦中心、友好商店与高铁站），沿四方公路可跨桥穿洞远行至北京、广州、东京、京都。当前天气：${liveWeather.summary}（${liveWeather.buffText}）。`,
+                      `One continuous seamless 3D world with cities, highways, Pokémon Centers, Gyms, and five wild biomes. Live Weather: ${trWeatherLabel(lang, liveWeather.label)} ${liveWeather.tempC}°C.`,
+                      `都市・高速道路・ポケモンセンター・5大バイオームがつながるシームレス3Dワールド！現在の天気：${trWeatherLabel(lang, liveWeather.label)} ${liveWeather.tempC}°C。`,
+                    )}
                   </p>
                 </div>
 
@@ -968,7 +984,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                               setSquadEditorOpen(true);
                             }}
                           >
-                            编辑
+                            {l('编辑', 'Edit', '編集')}
                           </button>
                         )}
                       </div>
@@ -986,9 +1002,9 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                   >
                     <div className="surv-upgrade-box pkb-squad-editor-modal">
                       <div className="surv-upgrade-head shop-head-row">
-                        <span>配置出战阵容 · {activeSquadPreset.name} ({effectiveSquadPets.length}/{maxFollowers})</span>
+                        <span>{l(`配置出战阵容 · ${activeSquadPreset.name}`, 'Edit Active Squad', '出撃パーティ編成')} ({effectiveSquadPets.length}/{maxFollowers})</span>
                         <button type="button" className="lcd-mini-close" onClick={closeSquadEditor}>
-                          完成
+                          {l('完成', 'Done', '完了')}
                         </button>
                       </div>
                       <div className="squad-editor-grid scroll-y">
@@ -1005,11 +1021,11 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                             >
                               <img
                                 src={SPECIES_CATALOG[p.species].stageSprites[stg].static}
-                                alt={p.name}
+                                alt={trSpeciesName(lang, p.name)}
                                 draggable={false}
                               />
-                              <strong>{p.name}</strong>
-                              <small>{p.isSleeping ? '休眠中(不可出战)' : inTeam ? '✓ 已编入' : `Lv.${p.level}`}</small>
+                              <strong>{trSpeciesName(lang, p.name)}</strong>
+                              <small>{p.isSleeping ? l('休眠中(不可出战)', 'Sleeping', '睡眠中') : inTeam ? l('✓ 已编入', '✓ Active', '✓ 編成中') : `Lv.${p.level}`}</small>
                             </button>
                           );
                         })}
@@ -1021,31 +1037,34 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
 
               {/* Bottom Guardians Preview Bar (Crisp single-row square backpack-style tiles, zero wrapping!) */}
               <div className="pkb-guardians-bar">
-                <div className="pkb-guard-head">区域守护者与安全圣地</div>
+                <div className="pkb-guard-head">{l('区域守护者与安全圣地', 'Region Guardians & Safe Zone', 'エリア守護者＆安全区')}</div>
                 <div className="pkb-guard-chain">
-                  {regionMeta.guardians.map((sp, i) => (
-                    <React.Fragment key={`${sp}_${i}`}>
-                      <div
-                        className="pkb-guard-tile"
-                        title={`区域 ${i + 1} · ${SPECIES_CATALOG[sp].defaultName}`}
-                      >
-                        <img
-                          src={SPECIES_CATALOG[sp].stageSprites.adult.static}
-                          alt={SPECIES_CATALOG[sp].defaultName}
-                          className="pkb-guard-tile-img"
-                          draggable={false}
-                        />
-                        <span className="pkb-guard-tile-name">{SPECIES_CATALOG[sp].defaultName}</span>
-                      </div>
-                      {i < 2 && <em className="pkb-guard-arrow">→</em>}
-                    </React.Fragment>
-                  ))}
+                  {regionMeta.guardians.map((sp, i) => {
+                    const gName = trSpeciesName(lang, SPECIES_CATALOG[sp].defaultName);
+                    return (
+                      <React.Fragment key={`${sp}_${i}`}>
+                        <div
+                          className="pkb-guard-tile"
+                          title={l(`区域 ${i + 1} · ${SPECIES_CATALOG[sp].defaultName}`, `Zone ${i + 1} · ${gName}`, `エリア ${i + 1}・${gName}`)}
+                        >
+                          <img
+                            src={SPECIES_CATALOG[sp].stageSprites.adult.static}
+                            alt={gName}
+                            className="pkb-guard-tile-img"
+                            draggable={false}
+                          />
+                          <span className="pkb-guard-tile-name">{gName}</span>
+                        </div>
+                        {i < 2 && <em className="pkb-guard-arrow">→</em>}
+                      </React.Fragment>
+                    );
+                  })}
                   <div
                     className="pkb-guard-tile is-sanctuary"
-                    title="安全区圣地 · 精灵中心 + 商店"
+                    title={l('安全区圣地 · 精灵中心 + 商店', 'Safe Zone · Pokémon Center & Mart', '安全区・ポケモンセンター＆ショップ')}
                   >
                     <PixelItemImg src="/sprites/items/potion.png" size={26} />
-                    <span className="pkb-guard-tile-name">安全区</span>
+                    <span className="pkb-guard-tile-name">{l('安全区', 'Safe Zone', '安全区')}</span>
                   </div>
                 </div>
               </div>
@@ -1057,12 +1076,12 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 className="pkb-ready-head"
                 style={{ backgroundColor: regionMeta.headerColor }}
               >
-                <strong>准备游戏</strong>
-                <span>{regionMeta.name}</span>
+                <strong>{l('准备游戏', 'Ready to Roll', '出撃準備')}</strong>
+                <span>{trRegionName(lang, regionMeta.name)}</span>
               </div>
 
               <div className="pkb-ready-body">
-                <div className="pkb-sec-lbl">模式</div>
+                <div className="pkb-sec-lbl">{l('模式', 'Mode', 'モード')}</div>
                 <div className="pkb-mode-pair">
                   <button
                     type="button"
@@ -1074,8 +1093,8 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                   >
                     <PixelItemImg src="/sprites/items/poke-ball.png" size={18} />
                     <div>
-                      <strong>剧情模式</strong>
-                      <small>区域、守护者与圣地</small>
+                      <strong>{l('剧情模式', 'Adventure', 'ストーリー')}</strong>
+                      <small>{l('区域、守护者与圣地', 'Biomes, Bosses & Safe Zones', 'エリア・守護者・安全区')}</small>
                     </div>
                   </button>
                   <button
@@ -1088,15 +1107,16 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                   >
                     <PixelItemImg src="/sprites/items/vs-seeker.png" size={18} />
                     <div>
-                      <strong>无尽模式</strong>
-                      <small>无限宝可梦群与里程碑</small>
+                      <strong>{l('无尽模式', 'Endless', 'エンドレス')}</strong>
+                      <small>{l('无限宝可梦群与里程碑', 'Infinite waves & milestones', '無限ウェーブ＆記録挑戦')}</small>
                     </div>
                   </button>
                 </div>
 
-                <div className="pkb-sec-lbl">难度</div>
+                <div className="pkb-sec-lbl">{l('难度', 'Difficulty', '難易度')}</div>
                 <div className="pkb-diff-list">
-                  {DIFFICULTIES.map((d) => {
+                  {DIFFICULTIES.map((rawD) => {
+                    const d = trDifficultyMeta(lang, rawD);
                     const active = d.id === difficultyId;
                     return (
                       <button
@@ -1116,17 +1136,17 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                   })}
                 </div>
                 <div className="pkb-diff-compact-note">
-                  {diffMeta.badgeText} · {diffMeta.desc}
+                  {trDifficultyMeta(lang, diffMeta).badgeText} · {trDifficultyMeta(lang, diffMeta).desc}
                 </div>
 
                 <div className="pkb-record-box">
                   <div className="pkb-record-row">
-                    <span>当前随从出战</span>
-                    <strong>{Math.min(save.pets.length, 3)} 只（局内可随时暂停调整）</strong>
+                    <span>{l('当前随从出战', 'Active Squad', '出撃パーティ')}</span>
+                    <strong>{l(`${Math.min(save.pets.length, 3)} 只（局内可随时暂停调整）`, `${Math.min(save.pets.length, 3)} Pokémon (editable anytime)`, `${Math.min(save.pets.length, 3)} 体（いつでも変更可能）`)}</strong>
                   </div>
                   <div className="pkb-record-row">
-                    <span>通关守护者奖励</span>
-                    <strong className="is-gold">+{Math.round(regionMeta.rewardCoins * diffMeta.rewardMult)} 金币 + Boss收服</strong>
+                    <span>{l('通关守护者奖励', 'Boss Clear Reward', '守護者撃破報酬')}</span>
+                    <strong className="is-gold">+{Math.round(regionMeta.rewardCoins * diffMeta.rewardMult)} {l('金币 + Boss收服', 'Coins + Boss Catch', 'コイン＋ボス捕獲')}</strong>
                   </div>
                 </div>
               </div>
@@ -1137,8 +1157,8 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 onClick={handleLaunchRun}
               >
                 <PixelItemImg src="/sprites/items/poke-ball.png" size={20} />
-                <span>出发！</span>
-                <em>回车</em>
+                <span>{l('出发！', 'Launch!', '出発！')}</span>
+                <em>{l('回车', 'Enter', 'Enter')}</em>
               </button>
             </aside>
           </div>

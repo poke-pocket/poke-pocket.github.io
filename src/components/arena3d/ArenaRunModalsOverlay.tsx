@@ -6,7 +6,9 @@ import { sound } from '../../utils/sound';
 import { PixelIcon, PixelItemImg } from '../PixelSprite';
 import { TrimmedSpriteImg } from '../TrimmedSpriteImg';
 import { type AppLang, trDifficultyLabel, trRegionName } from '../../data/i18n';
-import { trDraftTag, trWorldOverlayText } from '../../data/i18nGame';
+import { trDifficultyMeta } from '../../data/i18nAchievements';
+import { trDraftTag, trMoveName, trSpeciesName, trWorldOverlayText } from '../../data/i18nGame';
+import { H } from '../../data/i18nHub';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ ctx: rawCtx }) => {
@@ -216,8 +218,8 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     <kbd className="px-keycap is-lg">1</kbd>
                     <div className="surv-choice-icon"><PixelItemImg src="/sprites/items/potion.png" size={20} /></div>
                     <div className="surv-choice-info">
-                      <div className="inline-icon-row"><strong>超级伤药</strong><span className="surv-price-tag">15 金币</span></div>
-                      <small>立刻回复主角 65% HP</small>
+                      <div className="inline-icon-row"><strong>{H(lang, '超级伤药')}</strong><span className="surv-price-tag">{H(lang, '{n} 金币', { n: 15 })}</span></div>
+                      <small>{H(lang, '立刻回复主角 65% HP')}</small>
                     </div>
                   </button>
                   <button
@@ -230,10 +232,10 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     <div className="surv-choice-icon"><PixelItemImg src="/sprites/items/great-ball.png" size={20} /></div>
                     <div className="surv-choice-info">
                       <div className="inline-icon-row">
-                        <strong>全体出战精灵 Lv+1</strong>
-                        <span className="surv-price-tag">35 金币</span>
+                        <strong>{H(lang, '全体出战精灵 Lv+1')}</strong>
+                        <span className="surv-price-tag">{H(lang, '{n} 金币', { n: 35 })}</span>
                       </div>
-                      <small>立刻强化当前全队 {followersView.length} 只宝可梦的所有招式</small>
+                      <small>{H(lang, '立刻强化当前全队 {n} 只宝可梦的所有招式', { n: followersView.length })}</small>
                     </div>
                   </button>
                   <button
@@ -245,8 +247,8 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     <kbd className="px-keycap is-lg">3</kbd>
                     <div className="surv-choice-icon"><PixelItemImg src="/sprites/items/exp-share.png" size={20} /></div>
                     <div className="surv-choice-info">
-                      <div className="inline-icon-row"><strong>招式特训秘籍</strong><span className="surv-price-tag">30 金币</span></div>
-                      <small>全队伤害 +25% · 冷却 -10%</small>
+                      <div className="inline-icon-row"><strong>{H(lang, '招式特训秘籍')}</strong><span className="surv-price-tag">{H(lang, '{n} 金币', { n: 30 })}</span></div>
+                      <small>{H(lang, '全队伤害 +25% · 冷却 -10%')}</small>
                     </div>
                   </button>
                   <button
@@ -258,8 +260,8 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                     <kbd className="px-keycap is-lg">4</kbd>
                     <div className="surv-choice-icon"><PixelItemImg src="/sprites/items/sitrus-berry.png" size={20} /></div>
                     <div className="surv-choice-info">
-                      <div className="inline-icon-row"><strong>元气树果补给</strong><span className="surv-price-tag">25 金币</span></div>
-                      <small>最大 HP +25% 并回复 35% 血量</small>
+                      <div className="inline-icon-row"><strong>{H(lang, '元气树果补给')}</strong><span className="surv-price-tag">{H(lang, '{n} 金币', { n: 25 })}</span></div>
+                      <small>{H(lang, '最大 HP +25% 并回复 35% 血量')}</small>
                     </div>
                   </button>
                 </div>
@@ -305,7 +307,7 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                           : isEn ? 'Endless' : isJa ? 'エンドレス' : '无尽模式'}
                       </span>
                       <span className="res-meta-pill is-diff">
-                        {trDifficultyLabel(lang, diffMeta.id, diffMeta.label)} {diffMeta.badgeText}
+                        {trDifficultyLabel(lang, diffMeta.id, diffMeta.label)} {trDifficultyMeta(lang, diffMeta).badgeText}
                       </span>
                       <span className="res-meta-pill is-lv">Lv.{resultSummary.payload.runLevel}</span>
                       {resultSummary.trainersDefeated > 0 && (
@@ -385,7 +387,7 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                             <img src={mvpRow.sprite} alt={mvpRow.name} draggable={false} />
                           </div>
                           <div className="res-mvp-meta">
-                            <strong>{mvpRow.name} <small>Lv.{mvpRow.level}</small></strong>
+                            <strong>{trSpeciesName(lang, mvpRow.name)} <small>Lv.{mvpRow.level}</small></strong>
                             <div className="res-mvp-nums">
                               <span>{isEn ? 'DMG' : isJa ? 'ダメージ' : '总伤害'} <b>{mvpRow.damageDealt.toLocaleString()}</b></span>
                               <span>{isEn ? 'KOs' : isJa ? '撃破' : '击败'} <b>{mvpRow.kills}</b></span>
@@ -406,7 +408,7 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                           draggable={false}
                         />
                         <span>
-                          成功收服守护者 <strong>{resultSummary.capturedBoss.name} (Lv.{resultSummary.capturedBoss.level})</strong> 已入球盒！
+                          {H(lang, '成功收服守护者 {name} (Lv.{lv}) 已入球盒！', { name: trWorldOverlayText(lang, resultSummary.capturedBoss.name), lv: resultSummary.capturedBoss.level })}
                         </span>
                       </div>
                     )}
@@ -445,14 +447,14 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                               </div>
                               <div className="res-poke-card-info">
                                 <div className="inline-icon-row">
-                                  <strong>{row.name}</strong>
+                                  <strong>{trSpeciesName(lang, row.name)}</strong>
                                   <em className="res-poke-lv">Lv.{row.level}</em>
                                 </div>
                                 <div className="res-poke-skills">
                                   {learnedSkills.map((sk) => (
                                     <span key={sk.id} style={{ borderColor: sk.color }}>
                                       <PixelItemImg src={sk.sprite} size={11} />
-                                      {sk.name}
+                                      {trMoveName(lang, sk.id, sk.name)}
                                     </span>
                                   ))}
                                 </div>
@@ -466,7 +468,7 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                                 />
                               </div>
                               <span className="res-dmg-num">
-                                <b>{row.damageDealt.toLocaleString()}</b> ({pctShare}%) · 击{row.kills}
+                                <b>{row.damageDealt.toLocaleString()}</b> ({pctShare}%) · {H(lang, '击{n}', { n: row.kills })}
                               </span>
                             </div>
                           </div>

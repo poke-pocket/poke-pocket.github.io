@@ -34,6 +34,10 @@ import {
   type GachaTenOutcome,
 } from '../utils/petEngine';
 import { sound } from '../utils/sound';
+import { type AppLang } from '../data/i18n';
+import { trSkinMeta } from '../data/i18nAchievements';
+import { trItemLabel, trSpeciesName, trWorldOverlayText } from '../data/i18nGame';
+import { trCityName } from '../data/i18nHandheld';
 import { PixelIcon, PixelItemImg } from './PixelSprite';
 
 interface ShopOverlayProps {
@@ -86,6 +90,8 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
   onPullGachaTen,
   onUpdatePetConfig,
 }) => {
+  const lang: AppLang = save.prefs?.language ?? 'zh';
+  const l = (zh: string, en: string, ja: string) => (lang === 'en' ? en : lang === 'ja' ? ja : zh);
   const [mainTab, setMainTab] = useState<ShopMainTab>(initialTab);
   const [skinTab, setSkinTab] = useState<SkinFilterTab>('featured');
   const [selectedSpeciesFilter, setSelectedSpeciesFilter] = useState<SpeciesId | 'all'>('all');
@@ -113,13 +119,19 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
       if (sk.targetSpecies && !seen.has(sk.targetSpecies)) {
         seen.add(sk.targetSpecies);
         const spMeta = SPECIES_CATALOG[sk.targetSpecies];
-        out.push({ species: sk.targetSpecies, label: spMeta?.defaultName ?? sk.targetSpecies });
+        out.push({
+          species: sk.targetSpecies,
+          label: spMeta ? trSpeciesName(lang, spMeta.defaultName) : sk.targetSpecies,
+        });
       }
     }
     return out;
-  }, []);
+  }, [lang]);
 
-  const mythicSkin = POKEMON_SKIN_CATALOG.find((s) => s.collection === 'mythic') ?? POKEMON_SKIN_CATALOG[0];
+  const mythicSkin = trSkinMeta(
+    lang,
+    POKEMON_SKIN_CATALOG.find((s) => s.collection === 'mythic') ?? POKEMON_SKIN_CATALOG[0],
+  );
   const vanguardSkins = POKEMON_SKIN_CATALOG.filter((s) => s.collection === 'vanguard');
   const huaxiaSkins = POKEMON_SKIN_CATALOG.filter((s) => s.collection === 'huaxia');
   const celestialSkins = POKEMON_SKIN_CATALOG.filter((s) => s.collection === 'celestial');
@@ -133,7 +145,8 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
     return pet ?? save.pets[0] ?? null;
   };
 
-  const handleUnlockOrEquipSkin = (sk: PokemonSkinDef, explicitPetId?: string) => {
+  const handleUnlockOrEquipSkin = (rawSk: PokemonSkinDef, explicitPetId?: string) => {
+    const sk = trSkinMeta(lang, rawSk);
     const unlocked = sk.priceCoins === 0 || ownedSkins.has(sk.id);
     const targetPet =
       (explicitPetId ? save.pets.find((p) => p.id === explicitPetId) : null) ??
@@ -141,13 +154,13 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
 
     if (!unlocked && save.coins < sk.priceCoins) {
       sound.play('error');
-      showToast(`金币不足！需要 ${sk.priceCoins} 金币（当前 ${save.coins}）`);
+      showToast(l(`金币不足！需要 ${sk.priceCoins} 金币（当前 ${save.coins}）`, `Not enough coins! Need ${sk.priceCoins} (have ${save.coins})`, `コイン不足！必要 ${sk.priceCoins}（所持 ${save.coins}）`));
       return;
     }
 
     if (!targetPet) {
       sound.play('error');
-      showToast('球盒中暂无可换装的宝可梦');
+      showToast(l('球盒中暂无可换装的宝可梦', 'No Pokémon in your Poké Box to equip.', '着替え可能なポケモンがいません'));
       return;
     }
 
@@ -162,15 +175,19 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
 
     if (ok) {
       sound.play(unlocked ? 'confirm' : 'coin');
+      const targetSpName = sk.targetSpecies
+        ? trSpeciesName(lang, SPECIES_CATALOG[sk.targetSpecies]?.defaultName ?? sk.targetSpecies)
+        : '';
       if (!unlocked && !shouldEquipNow) {
-        showToast(`✨ 已收藏外观「${sk.name}」！收服「${SPECIES_CATALOG[sk.targetSpecies!]?.defaultName}」后即可立即穿戴`);
+        showToast(l(`✨ 已收藏外观「${sk.name}」！收服「${targetSpName}」后即可立即穿戴`, `✨ Collected "${sk.name}"! Catch ${targetSpName} to equip anytime.`, `✨ スキン「${sk.name}」を解放！${targetSpName}を仲間にすると装備可能`));
       } else {
-        showToast(`✨ 已为「${targetPet.name}」换上「${sk.name}」！`);
+        showToast(l(`✨ 已为「${targetPet.name}」换上「${sk.name}」！`, `✨ Equipped "${sk.name}" on ${trSpeciesName(lang, targetPet.name)}!`, `✨ ${trSpeciesName(lang, targetPet.name)}に「${sk.name}」を装備！`));
       }
     }
   };
 
-  const renderSkinCard = (sk: PokemonSkinDef, variant: 'vanguard' | 'collection' = 'vanguard') => {
+  const renderSkinCard = (rawSk: PokemonSkinDef, variant: 'vanguard' | 'collection' = 'vanguard') => {
+    const sk = trSkinMeta(lang, rawSk);
     const unlocked = sk.priceCoins === 0 || ownedSkins.has(sk.id);
     const matchingPets = sk.targetSpecies
       ? save.pets.filter((p) => p.species === sk.targetSpecies)
@@ -191,7 +208,11 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
           <span className="shop-skin-badge" style={{ backgroundColor: sk.rarityColor }}>
             {sk.rarityLabel}
           </span>
-          {unlocked && <span className="shop-owned-pill">{equippedCount > 0 ? '穿戴中' : '已拥有'}</span>}
+          {unlocked && (
+            <span className="shop-owned-pill">
+              {equippedCount > 0 ? l('穿戴中', 'Active', '装備中') : l('已拥有', 'Owned', '所持済')}
+            </span>
+          )}
           <img
             src={spriteSrc}
             alt={sk.name}
@@ -208,7 +229,7 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
           <div className="shop-skin-foot">
             <span className="shop-price-tag">
               <PixelItemImg src="/sprites/items/amulet-coin.png" size={14} />
-              <b>{unlocked ? '已解锁' : `${sk.priceCoins}`}</b>
+              <b>{unlocked ? l('已解锁', 'Owned', '解放済') : `${sk.priceCoins}`}</b>
             </span>
             <button
               type="button"
@@ -219,7 +240,7 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                 handleUnlockOrEquipSkin(sk);
               }}
             >
-              {equippedCount > 0 ? '已穿戴' : unlocked ? '立即换装' : '购买'}
+              {equippedCount > 0 ? l('已穿戴', 'Active', '装備済') : unlocked ? l('立即换装', 'Equip', '着替える') : l('购买', 'Buy', '購入')}
             </button>
           </div>
         </div>
@@ -238,82 +259,86 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
         <header className="meta-head">
           <button type="button" className="pkb-esc-btn" onClick={onClose}>
             <PixelIcon name="arrow_left" size={13} />
-            <span>返回</span>
+            <span>{l('返回', 'Back', '戻る')}</span>
           </button>
           <div className="meta-ribbon is-gold">
             <PixelItemImg src="/sprites/items/amulet-coin.png" size={18} />
-            <h2>{cityName ? `${cityName} · 友好商店` : '城市友好商店 · 物资补给'}</h2>
+            <h2>
+              {cityName
+                ? l(`${cityName} · 友好商店`, `${trCityName(lang, cityName)} · Poké Mart`, `${trCityName(lang, cityName)}・ショップ`)
+                : l('城市友好商店 · 物资补给', 'Poké Mart · Supplies & Skins', 'フレンドリィショップ')}
+            </h2>
           </div>
           <div className="meta-head-right">
-            <div className="stardust-pill is-coin-pill" title="当前可用宝可币">
+            <div className="stardust-pill is-coin-pill" title={l('当前可用宝可币', 'Available Poké Coins', '所持コイン')}>
               <PixelItemImg src="/sprites/items/amulet-coin.png" size={18} />
               <strong>{save.coins.toLocaleString()}</strong>
-              <small>金币</small>
+              <small>{l('金币', 'Coins', 'コイン')}</small>
             </div>
           </div>
         </header>
 
         <div className="meta-split-shell">
-          <nav className="meta-side-rail" aria-label="商店分类">
+          <nav className="meta-side-rail" aria-label={l('商店分类', 'Shop Categories', 'ショップカテゴリ')}>
             <button
               type="button"
               className={`meta-rail-tab ${mainTab === 'berries' ? 'active' : ''}`}
-              title="树果与糖果补给"
+              title={l('树果与糖果补给', 'Berries & Candy', 'きのみ・アメ')}
               onClick={() => {
                 sound.play('cursor');
                 setMainTab('berries');
               }}
             >
               <PixelItemImg src="/sprites/items/sitrus-berry.png" size={30} />
-              <em>树果</em>
+              <em>{l('树果', 'Berry', '木実')}</em>
             </button>
             <button
               type="button"
               className={`meta-rail-tab ${mainTab === 'items' ? 'active' : ''}`}
-              title="携带道具"
+              title={l('携带道具', 'Held Items', 'もちもの')}
               onClick={() => {
                 sound.play('cursor');
                 setMainTab('items');
               }}
             >
               <PixelItemImg src="/sprites/items/kings-rock.png" size={30} />
-              <em>道具</em>
+              <em>{l('道具', 'Gear', '道具')}</em>
             </button>
             <button
               type="button"
               className={`meta-rail-tab ${mainTab === 'pokeballs' ? 'active' : ''}`}
-              title="精灵球补给"
+              title={l('精灵球补给', 'Poké Balls', 'ボール')}
               onClick={() => {
                 sound.play('cursor');
                 setMainTab('pokeballs');
               }}
             >
               <PixelItemImg src="/sprites/items/ultra-ball.png" size={30} />
-              <em>精灵球</em>
+              <em>{l('精灵球', 'Balls', '球')}</em>
             </button>
             <button
               type="button"
               className={`meta-rail-tab ${mainTab === 'skins' ? 'active' : ''}`}
-              title="精品外观展厅"
+              title={l('精品外观展厅', 'Skin Gallery', 'スキン展')}
               onClick={() => {
                 sound.play('cursor');
                 setMainTab('skins');
               }}
             >
               <PixelItemImg src="/sprites/items/light-ball.png" size={30} />
-              <em>外观</em>
+              <em>{l('外观', 'Skins', '姿')}</em>
             </button>
             <button
               type="button"
               className={`meta-rail-tab ${mainTab === 'gacha' ? 'active' : ''}`}
-              title="精灵球盲盒"
+              title={l('精灵球盲盒', 'Gacha Boxes', 'ガチャ')}
               onClick={() => {
                 sound.play('cursor');
                 setMainTab('gacha');
               }}
             >
               <PixelItemImg src="/sprites/items/master-ball.png" size={30} />
-              <em>盲盒</em>
+              <em>{l('盲盒', 'Gacha', 'ガチャ')}</em>
             </button>
           </nav>
 
@@ -327,12 +352,12 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                 <div className="shop-subnav-bar">
                   {(
                     [
-                      { id: 'featured', label: '精选展厅' },
-                      { id: 'mythic', label: `神话 (${POKEMON_SKIN_CATALOG.filter((s) => s.collection === 'mythic').length})` },
-                      { id: 'vanguard', label: `先锋 (${vanguardSkins.length})` },
-                      { id: 'huaxia', label: `华夏典藏 (${huaxiaSkins.length})` },
-                      { id: 'celestial', label: `星辰收藏 (${celestialSkins.length})` },
-                      { id: 'by_species', label: '按精灵筛选' },
+                      { id: 'featured', label: l('精选展厅', 'Featured', '注目') },
+                      { id: 'mythic', label: `${l('神话', 'Mythic', '神話')} (${POKEMON_SKIN_CATALOG.filter((s) => s.collection === 'mythic').length})` },
+                      { id: 'vanguard', label: `${l('先锋', 'Vanguard', 'ヴァンガード')} (${vanguardSkins.length})` },
+                      { id: 'huaxia', label: `${l('华夏典藏', 'Heritage', '華夏典蔵')} (${huaxiaSkins.length})` },
+                      { id: 'celestial', label: `${l('星辰收藏', 'Celestial', '星辰')} (${celestialSkins.length})` },
+                      { id: 'by_species', label: l('按精灵筛选', 'By Pokémon', 'ポケモン別') },
                     ] as const
                   ).map((t) => (
                     <button
@@ -357,7 +382,7 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                       className={`shop-species-chip ${selectedSpeciesFilter === 'all' ? 'active' : ''}`}
                       onClick={() => setSelectedSpeciesFilter('all')}
                     >
-                      全部精灵线
+                      {l('全部精灵线', 'All Lines', '全ライン')}
                     </button>
                     {speciesFilterList.map((item) => {
                       const spMeta = SPECIES_CATALOG[item.species];
@@ -378,7 +403,7 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                             className="shop-species-mini"
                             draggable={false}
                           />
-                          <span>{item.label}线</span>
+                          <span>{lang === 'zh' ? `${item.label}线` : item.label}</span>
                         </button>
                       );
                     })}
@@ -396,7 +421,7 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                     >
                       <div className="shop-hero-copy">
                         <div className="shop-hero-tags">
-                          <span className="shop-hero-new">新</span>
+                          <span className="shop-hero-new">{l('新', 'NEW', 'NEW')}</span>
                           <span className="shop-hero-tier">{mythicSkin.rarityLabel}</span>
                         </div>
                         <h3>{mythicSkin.name}</h3>
@@ -416,7 +441,9 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                             disabled={!unlocked && save.coins < mythicSkin.priceCoins}
                             onClick={() => handleUnlockOrEquipSkin(mythicSkin)}
                           >
-                            {unlocked ? '立即为小火龙线换装' : '立即收藏神话外观'}
+                            {unlocked
+                              ? l('立即为小火龙线换装', 'Equip on Charmander Line', 'ヒトカゲ系に装備')
+                              : l('立即收藏神话外观', 'Unlock Mythic Skin', '神話スキンを解放')}
                           </button>
                           <button
                             type="button"
@@ -426,11 +453,11 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                               setInspectSkin(mythicSkin);
                             }}
                           >
-                            在展示柜中查看
+                            {l('在展示柜中查看', 'Inspect in Showcase', '詳細プレビュー')}
                           </button>
                           <span className="shop-hero-price">
                             <PixelItemImg src="/sprites/items/amulet-coin.png" size={18} />
-                            <strong>{unlocked ? '已拥有' : `${mythicSkin.priceCoins} 金币`}</strong>
+                            <strong>{unlocked ? l('已拥有', 'Owned', '所持済') : l(`${mythicSkin.priceCoins} 金币`, `${mythicSkin.priceCoins} Coins`, `${mythicSkin.priceCoins} G`)}</strong>
                           </span>
                         </div>
                       </div>
@@ -454,8 +481,8 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                   <section className="shop-section">
                     <div className="shop-section-head">
                       <div>
-                        <h4>先锋限定</h4>
-                        <small>专属宝可梦进化线定制外观，每款皆有独特视觉风格</small>
+                        <h4>{l('先锋限定', 'Vanguard Series', 'ヴァンガード限定')}</h4>
+                        <small>{l('专属宝可梦进化线定制外观，每款皆有独特视觉风格', 'Bespoke evolution-line skins with distinct visual themes.', '進化ライン専用に仕立てられた限定スタイル')}</small>
                       </div>
                       {skinTab === 'featured' && (
                         <button
@@ -463,7 +490,7 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                           className="shop-view-all-btn"
                           onClick={() => setSkinTab('vanguard')}
                         >
-                          查看全部先锋 →
+                          {l('查看全部先锋 →', 'View All →', 'すべて見る →')}
                         </button>
                       )}
                     </div>
@@ -478,8 +505,8 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                   <section className="shop-section">
                     <div className="shop-section-head">
                       <div>
-                        <h4>华夏国风典藏</h4>
-                        <small>源自东亚巡礼地标的限定配色，分属皮卡丘 / 妙蛙 / 迷你龙 / 伊布进化线</small>
+                        <h4>{l('华夏国风典藏', 'Heritage Collection', '華夏典蔵コレクション')}</h4>
+                        <small>{l('源自东亚巡礼地标的限定配色，分属皮卡丘 / 妙蛙 / 迷你龙 / 伊布进化线', 'Regional palettes inspired by East Asian landmarks for Pikachu, Bulbasaur, Dratini & Eevee lines.', '東アジア巡礼の名所から着想を得た限定カラー')}</small>
                       </div>
                       {skinTab === 'featured' && (
                         <button
@@ -487,7 +514,7 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                           className="shop-view-all-btn"
                           onClick={() => setSkinTab('huaxia')}
                         >
-                          查看华夏典藏 →
+                          {l('查看华夏典藏 →', 'View Collection →', 'すべて見る →')}
                         </button>
                       )}
                     </div>
@@ -502,8 +529,8 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                   <section className="shop-section">
                     <div className="shop-section-head">
                       <div>
-                        <h4>星辰收藏 · 异色光辉</h4>
-                        <small>梦幻绯樱与全图鉴官方异色闪光形态</small>
+                        <h4>{l('星辰收藏 · 异色光辉', 'Celestial · Shiny Radiance', '星辰・色違いコレクション')}</h4>
+                        <small>{l('梦幻绯樱与全图鉴官方异色闪光形态', 'Sakura Mew & universal Official Shiny sprites for every Pokémon.', '花見ミュウ＆全図鑑対応の公式色違い')}</small>
                       </div>
                     </div>
                     <div className="shop-grid-2">
@@ -534,24 +561,25 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
               <div className="shop-gacha-shell">
                 <div className="shop-section-head">
                   <div>
-                    <h4>精灵球盲盒展厅</h4>
-                    <small>开启高稀有度球盒结识新伙伴，重复种族仍可获得极品性格与 S/SS 资质</small>
+                    <h4>{l('精灵球盲盒展厅', 'Poké Ball Gacha Hall', 'ボールガチャ展示室')}</h4>
+                    <small>{l('开启高稀有度球盒结识新伙伴，重复种族仍可获得极品性格与 S/SS 资质', 'Open mystery capsules to recruit partners — duplicates can roll S/SS IVs!', '高レアガチャで新しい仲間を迎えよう（重複でもS/SS資質チャンス！）')}</small>
                   </div>
                 </div>
                 <div className="shop-gacha-grid">
                   {GACHA_BOXES.map((box) => {
                     const tenPrice = box.tenPrice;
+                    const boxName = trItemLabel(lang, box.name, box.ballSprite, box.id);
                     return (
                       <div key={box.id} className="shop-gacha-card">
                         <div className="shop-gacha-head">
                           <PixelItemImg src={box.ballSprite} size={40} />
                           <div>
-                            <strong>{box.name}</strong>
-                            <small>{box.badge}</small>
+                            <strong>{boxName}</strong>
+                            <small>{trWorldOverlayText(lang, box.badge)}</small>
                           </div>
                         </div>
                         <div className="shop-gacha-rates">
-                          <span>{box.description}</span>
+                          <span>{lang === 'zh' ? box.description : l('', 'Mystery Pokémon capsule with boosted rare & high-IV odds.', 'レア＆高個体値チャンス付きミステリーカプセル')}</span>
                         </div>
                         <div className="shop-gacha-actions">
                           <button
@@ -562,10 +590,10 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                               const res = onPullGacha(box.id);
                               setGachaTen(null);
                               setGachaSingle(res);
-                              if (!res.ok) showToast(res.message);
+                              if (!res.ok) showToast(trWorldOverlayText(lang, res.message));
                             }}
                           >
-                            单抽 · {box.price} 币
+                            {l(`单抽 · ${box.price} 币`, `1× Pull · ${box.price}G`, `1回 · ${box.price}G`)}
                           </button>
                           <button
                             type="button"
@@ -575,10 +603,10 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                               const res = onPullGachaTen(box.id);
                               setGachaSingle(null);
                               setGachaTen(res);
-                              if (!res.ok) showToast(res.message);
+                              if (!res.ok) showToast(trWorldOverlayText(lang, res.message));
                             }}
                           >
-                            十连 (9折) · {tenPrice} 币
+                            {l(`十连 (9折) · ${tenPrice} 币`, `10× (-10%) · ${tenPrice}G`, `10連 (10%OFF) · ${tenPrice}G`)}
                           </button>
                         </div>
                       </div>
@@ -589,8 +617,8 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                 {gachaSingle && gachaSingle.ok && gachaSingle.pulledSpecies && (
                   <div className="shop-gacha-result">
                     <div className="shop-gacha-result-head">
-                      <strong>🎉 盲盒开启结果</strong>
-                      <span>{gachaSingle.message}</span>
+                      <strong>{l('🎉 盲盒开启结果', '🎉 Capsule Opened!', '🎉 ガチャ結果')}</strong>
+                      <span>{trWorldOverlayText(lang, gachaSingle.message)}</span>
                     </div>
                     <div className="shop-gacha-pull-row">
                       <div className="shop-gacha-pull-chip">
@@ -599,9 +627,9 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                           alt={gachaSingle.pulledSpecies}
                           draggable={false}
                         />
-                        <strong>{gachaSingle.pulledPet?.name ?? SPECIES_CATALOG[gachaSingle.pulledSpecies].defaultName}</strong>
+                        <strong>{trSpeciesName(lang, gachaSingle.pulledPet?.name ?? SPECIES_CATALOG[gachaSingle.pulledSpecies].defaultName)}</strong>
                         {gachaSingle.pulledPet && (
-                          <em>{getIvRank(getPetIVs(gachaSingle.pulledPet))}级</em>
+                          <em>{getIvRank(getPetIVs(gachaSingle.pulledPet))}{l('级', '', '')}</em>
                         )}
                       </div>
                     </div>
@@ -611,8 +639,8 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                 {gachaTen && gachaTen.ok && gachaTen.results && (
                   <div className="shop-gacha-result">
                     <div className="shop-gacha-result-head">
-                      <strong>🎉 十连盲盒开启结果</strong>
-                      <span>{gachaTen.message}</span>
+                      <strong>{l('🎉 十连盲盒开启结果', '🎉 10× Capsule Results!', '🎉 10連ガチャ結果')}</strong>
+                      <span>{trWorldOverlayText(lang, gachaTen.message)}</span>
                     </div>
                     <div className="shop-gacha-pull-row">
                       {gachaTen.results.map((pull, idx) => (
@@ -622,8 +650,8 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                             alt={pull.species}
                             draggable={false}
                           />
-                          <strong>{SPECIES_CATALOG[pull.species].defaultName}</strong>
-                          <em>{pull.ivRank ? `${pull.ivRank}级` : pull.isNewDex ? 'NEW!' : '已入盒'}</em>
+                          <strong>{trSpeciesName(lang, SPECIES_CATALOG[pull.species].defaultName)}</strong>
+                          <em>{pull.ivRank ? `${pull.ivRank}${l('级', '', '')}` : pull.isNewDex ? 'NEW!' : l('已入盒', 'Boxed', '登録済')}</em>
                         </div>
                       ))}
                     </div>
@@ -637,25 +665,26 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
               <div className="shop-section">
                 <div className="shop-section-head">
                   <div>
-                    <h4>树果与养成补给</h4>
-                    <small>喂食最爱树果可大幅提升亲密等级，神奇糖果可直接升级</small>
+                    <h4>{l('树果与养成补给', 'Berries & Care Treats', 'きのみ・育成アイテム')}</h4>
+                    <small>{l('喂食最爱树果可大幅提升亲密等级，神奇糖果可直接升级', 'Favorite berries rapidly boost Bond; Rare Candy grants an instant level-up!', '好物の木の実でなつき大幅UP、ふしぎなアメで即レベルアップ！')}</small>
                   </div>
                 </div>
                 <div className="shop-item-grid">
                   {FOOD_CATALOG.filter((f) => !f.unlimited).map((f) => {
                     const qty = save.inventory[f.id] ?? 0;
+                    const fName = trItemLabel(lang, f.name, f.itemSprite, f.id);
                     return (
                       <div key={f.id} className="shop-item-card">
                         <div className="shop-item-icon">
                           <PixelItemImg src={f.itemSprite} size={34} />
-                          <em className="shop-item-qty">拥 {qty}</em>
+                          <em className="shop-item-qty">{l(`拥 ${qty}`, `×${qty}`, `所持 ${qty}`)}</em>
                         </div>
                         <div className="shop-item-meta">
-                          <strong>{f.name}</strong>
+                          <strong>{fName}</strong>
                           <small>
                             {f.levelUp
-                              ? '食用直接升 1 级'
-                              : `饱食+${f.hunger} · 亲密+${f.happiness} · EXP+${f.xp}`}
+                              ? l('食用直接升 1 级', 'Instant +1 Level Up', '食べると即Lv+1')
+                              : l(`饱食+${f.hunger} · 亲密+${f.happiness} · EXP+${f.xp}`, `Full+${f.hunger} · Bond+${f.happiness} · EXP+${f.xp}`, `満腹+${f.hunger}・絆+${f.happiness}・EXP+${f.xp}`)}
                           </small>
                         </div>
                         <button
@@ -664,10 +693,10 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                           disabled={save.coins < f.price}
                           onClick={() => {
                             onBuyFood(f.id);
-                            showToast(`已购入 ${f.name} ×1`);
+                            showToast(l(`已购入 ${f.name} ×1`, `Bought ${fName} ×1`, `${fName} ×1 を購入`));
                           }}
                         >
-                          {f.price} 币
+                          {f.price}{l(' 币', ' G', ' G')}
                         </button>
                       </div>
                     );
@@ -681,22 +710,23 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
               <div className="shop-section">
                 <div className="shop-section-head">
                   <div>
-                    <h4>携带道具</h4>
-                    <small>购买后可在「背包」或「精灵详情」中分配给任意出战伙伴</small>
+                    <h4>{l('携带道具', 'Held Gear & Items', 'もちもの')}</h4>
+                    <small>{l('购买后可在「背包」或「精灵详情」中分配给任意出战伙伴', 'Equip to any partner from your Bag or Pet Detail screen for combat perks.', 'バッグやポケモン詳細から仲間に持たせて戦力強化できます')}</small>
                   </div>
                 </div>
                 <div className="shop-item-grid">
                   {ACCESSORY_CATALOG.filter((a) => a.id !== 'none').map((acc) => {
                     const avail = getAccessoryAvailability(save, acc.id);
+                    const accName = trItemLabel(lang, acc.name, acc.itemSprite, acc.id);
                     return (
                       <div key={acc.id} className="shop-item-card">
                         <div className="shop-item-icon">
                           <PixelItemImg src={acc.itemSprite} size={34} />
-                          <em className="shop-item-qty">余 {avail.available}/{avail.total}</em>
+                          <em className="shop-item-qty">{l(`余 ${avail.available}/${avail.total}`, `${avail.available}/${avail.total}`, `残 ${avail.available}/${avail.total}`)}</em>
                         </div>
                         <div className="shop-item-meta">
-                          <strong>{acc.name}</strong>
-                          <small>{acc.description}</small>
+                          <strong>{accName}</strong>
+                          <small>{lang === 'zh' ? acc.description : l('', 'Combat & care held item for your squad Pokémon.', 'バトル・育成で効果を発揮するもちもの')}</small>
                         </div>
                         <button
                           type="button"
@@ -704,10 +734,10 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                           disabled={save.coins < acc.price}
                           onClick={() => {
                             onBuyAccessory(acc.id);
-                            showToast(`已购入道具「${acc.name}」`);
+                            showToast(l(`已购入道具「${acc.name}」`, `Bought ${accName}!`, `${accName}を購入しました！`));
                           }}
                         >
-                          {acc.price} 币
+                          {acc.price}{l(' 币', ' G', ' G')}
                         </button>
                       </div>
                     );
@@ -721,23 +751,36 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
               <div className="shop-section">
                 <div className="shop-section-head">
                   <div>
-                    <h4>精灵球专柜</h4>
-                    <small>购买后可在 3D 冒险中长按投球键快速切换投掷，不同球种拥有专属捕获倍率</small>
+                    <h4>{l('精灵球专柜', 'Poké Ball Counter', 'モンスターボール売場')}</h4>
+                    <small>{l('购买后可在 3D 冒险中长按投球键快速切换投掷，不同球种拥有专属捕获倍率', 'Hold the Poké Ball button in 3D wilds to swap balls on the fly for higher catch multipliers.', '3D冒険中にボールボタン長押しで即切替・各種専用捕獲倍率つき')}</small>
                   </div>
                 </div>
                 <div className="shop-item-grid">
                   {ROOM_CATALOG.filter((r) => r.id !== 'pokeball_room').map((rm) => {
                     const avail = getBallAvailability(save, rm.id);
                     const catchStat = POKEBALL_CATCH_STATS[rm.id];
+                    const ballName = trItemLabel(lang, rm.shortName, rm.ballSprite, rm.id);
                     return (
                       <div key={rm.id} className="shop-item-card">
                         <div className="shop-item-icon">
                           <PixelItemImg src={rm.ballSprite} size={34} />
-                          <em className="shop-item-qty">余 {avail.available}/{avail.total}</em>
+                          <em className="shop-item-qty">{l(`余 ${avail.available}/${avail.total}`, `${avail.available}/${avail.total}`, `残 ${avail.available}/${avail.total}`)}</em>
                         </div>
                         <div className="shop-item-meta">
-                          <strong>{rm.shortName}</strong>
-                          <small>{catchStat ? catchStat.desc : rm.description}</small>
+                          <strong>{ballName}</strong>
+                          <small>
+                            {lang === 'zh'
+                              ? (catchStat ? catchStat.desc : rm.description)
+                              : catchStat
+                                ? catchStat.catchBonus >= 1
+                                  ? l('', '100% Guaranteed Catch · Luxury capsule theme', '捕獲率100%必中・特別ボールルーム対応')
+                                  : l(
+                                      '',
+                                      `Catch Bonus +${Math.round(catchStat.catchBonus * 100)}% · Luxury capsule theme`,
+                                      `捕獲率 +${Math.round(catchStat.catchBonus * 100)}%・特別ボールルーム対応`,
+                                    )
+                                : l('', 'Specialty Poké Ball & capsule theme', '特別ボール＆ボールルーム')}
+                          </small>
                         </div>
                         <button
                           type="button"
@@ -745,10 +788,10 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                           disabled={save.coins < rm.price}
                           onClick={() => {
                             onBuyPokeball(rm.id);
-                            showToast(`已购入「${rm.shortName}」×1`);
+                            showToast(l(`已购入「${rm.shortName}」×1`, `Bought ${ballName} ×1`, `${ballName} ×1 を購入`));
                           }}
                         >
-                          {rm.price} 币
+                          {rm.price}{l(' 币', ' G', ' G')}
                         </button>
                       </div>
                     );
@@ -761,11 +804,15 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
 
         {/* SHOWCASE INSPECT MODAL (Choose which matching Pokémon equips this skin!) */}
         {inspectSkin && (() => {
-          const unlocked = inspectSkin.priceCoins === 0 || ownedSkins.has(inspectSkin.id);
-          const eligiblePets = inspectSkin.targetSpecies
-            ? save.pets.filter((p) => p.species === inspectSkin.targetSpecies)
+          const skinLoc = trSkinMeta(lang, inspectSkin);
+          const unlocked = skinLoc.priceCoins === 0 || ownedSkins.has(skinLoc.id);
+          const eligiblePets = skinLoc.targetSpecies
+            ? save.pets.filter((p) => p.species === skinLoc.targetSpecies)
             : save.pets;
-          const spriteSrc = getSkinSpriteSrc(inspectSkin);
+          const spriteSrc = getSkinSpriteSrc(skinLoc);
+          const targetSpName = skinLoc.targetSpecies
+            ? trSpeciesName(lang, SPECIES_CATALOG[skinLoc.targetSpecies]?.defaultName ?? skinLoc.targetSpecies)
+            : '';
           return (
             <div
               className="shop-inspect-backdrop"
@@ -775,37 +822,37 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                 className="shop-inspect-card"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="shop-inspect-stage" style={{ background: inspectSkin.backdropGradient }}>
-                  <span className="shop-skin-badge" style={{ backgroundColor: inspectSkin.rarityColor }}>
-                    {inspectSkin.rarityLabel}
+                <div className="shop-inspect-stage" style={{ background: skinLoc.backdropGradient }}>
+                  <span className="shop-skin-badge" style={{ backgroundColor: skinLoc.rarityColor }}>
+                    {skinLoc.rarityLabel}
                   </span>
                   <img
                     src={spriteSrc}
-                    alt={inspectSkin.name}
+                    alt={skinLoc.name}
                     className="shop-inspect-sprite"
-                    style={{ filter: inspectSkin.cssFilter }}
+                    style={{ filter: skinLoc.cssFilter }}
                     draggable={false}
                   />
                 </div>
                 <div className="shop-inspect-body">
-                  <h3>{inspectSkin.name}</h3>
-                  <p className="shop-inspect-line">{inspectSkin.lineLabel}</p>
-                  <p className="shop-inspect-desc">{inspectSkin.desc}</p>
+                  <h3>{skinLoc.name}</h3>
+                  <p className="shop-inspect-line">{skinLoc.lineLabel}</p>
+                  <p className="shop-inspect-desc">{skinLoc.desc}</p>
 
                   {eligiblePets.length > 0 ? (
                     <div className="shop-inspect-pets">
-                      <small>选择球盒中的适配伙伴立即穿戴：</small>
+                      <small>{l('选择球盒中的适配伙伴立即穿戴：', 'Select a compatible Pokémon to equip:', '装備するパートナーを選択：')}</small>
                       <div className="shop-inspect-pet-list">
                         {eligiblePets.map((ep) => {
-                          const wearing = (ep.skin ?? 'classic') === inspectSkin.id;
+                          const wearing = (ep.skin ?? 'classic') === skinLoc.id;
                           const st = getGrowthStage(ep.level, ep.species);
                           return (
                             <button
                               key={ep.id}
                               type="button"
                               className={`shop-pet-equip-chip ${wearing ? 'active' : ''}`}
-                              disabled={!unlocked && save.coins < inspectSkin.priceCoins}
-                              onClick={() => handleUnlockOrEquipSkin(inspectSkin, ep.id)}
+                              disabled={!unlocked && save.coins < skinLoc.priceCoins}
+                              onClick={() => handleUnlockOrEquipSkin(skinLoc, ep.id)}
                             >
                               <img
                                 src={SPECIES_CATALOG[ep.species].stageSprites[st].animated}
@@ -813,7 +860,7 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                                 draggable={false}
                               />
                               <span>
-                                {ep.name} Lv.{ep.level} {wearing ? '✓' : ''}
+                                {trSpeciesName(lang, ep.name)} Lv.{ep.level} {wearing ? '✓' : ''}
                               </span>
                             </button>
                           );
@@ -822,8 +869,11 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                     </div>
                   ) : (
                     <div className="shop-inspect-empty">
-                      球盒中暂未拥有「{SPECIES_CATALOG[inspectSkin.targetSpecies!]?.defaultName}」，
-                      {unlocked ? '已永久收藏，收服后即可直接穿戴！' : '可先行优惠收藏，收服对应进化线后即可穿戴！'}
+                      {l(
+                        `球盒中暂未拥有「${targetSpName}」，${unlocked ? '已永久收藏，收服后即可直接穿戴！' : '可先行优惠收藏，收服对应进化线后即可穿戴！'}`,
+                        `No ${targetSpName} in your Box yet — ${unlocked ? 'saved to your collection for when you catch one!' : 'unlock now to equip as soon as you catch one!'}`,
+                        `${targetSpName}はまだ未所持ですが、${unlocked ? '解放済のため仲間になればすぐ装備可能！' : '先に解放して後で装備できます！'}`,
+                      )}
                     </div>
                   )}
 
@@ -832,10 +882,10 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                       <button
                         type="button"
                         className="shop-hero-btn"
-                        disabled={save.coins < inspectSkin.priceCoins}
-                        onClick={() => handleUnlockOrEquipSkin(inspectSkin)}
+                        disabled={save.coins < skinLoc.priceCoins}
+                        onClick={() => handleUnlockOrEquipSkin(skinLoc)}
                       >
-                        {inspectSkin.priceCoins} 金币解锁收藏
+                        {l(`${skinLoc.priceCoins} 金币解锁收藏`, `Unlock for ${skinLoc.priceCoins}G`, `${skinLoc.priceCoins}G で解放`)}
                       </button>
                     )}
                     <button
@@ -843,7 +893,7 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
                       className="pkb-esc-btn"
                       onClick={() => setInspectSkin(null)}
                     >
-                      关闭展示柜
+                      {l('关闭展示柜', 'Close', '閉じる')}
                     </button>
                   </div>
                 </div>

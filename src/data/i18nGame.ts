@@ -267,9 +267,25 @@ const CALLOUT_REPLACEMENTS_EN: [string, string][] = [
   ['麻痹电柱', 'Shock Pylon'],
   ['冰霜水晶', 'Frost Crystal'],
   ['毒雾蘑菇', 'Spore Shroom'],
+  ['火山终极Boss·', 'Volcano Apex · '],
+  ['火山终极首领·', 'Volcano Apex · '],
+  ['森林守护者·', 'Forest Guardian · '],
+  ['沙丘守护者·', 'Dune Guardian · '],
+  ['海崖守护者·', 'Coast Guardian · '],
+  ['冰川守护者·', 'Glacier Guardian · '],
+  ['终极Boss·', 'Final Boss · '],
+  ['守护者·', 'Guardian · '],
 ];
 
 const CALLOUT_REPLACEMENTS_JA: [string, string][] = [
+  ['火山终极Boss·', '火山最終ボス・'],
+  ['火山终极首领·', '火山最終ボス・'],
+  ['森林守护者·', '森の守護者・'],
+  ['沙丘守护者·', '砂丘の守護者・'],
+  ['海崖守护者·', '海崖の守護者・'],
+  ['冰川守护者·', '氷河の守護者・'],
+  ['终极Boss·', '最終ボス・'],
+  ['守护者·', '守護者・'],
   ['[E邀请入队]', '[E] 仲間にする'],
   ['[E交互]', '[E] 話す'],
   ['(已战败)', '(敗北)'],
@@ -287,8 +303,249 @@ const CALLOUT_REPLACEMENTS_JA: [string, string][] = [
   ['[弱:', '[弱点:'],
 ];
 
+const MOVE_EN_FIXES: Record<string, string> = {
+  x_scissor: 'X-Scissor',
+  u_turn: 'U-turn',
+  v_create: 'V-create',
+  will_o_wisp: 'Will-O-Wisp',
+  double_edge: 'Double-Edge',
+  self_destruct: 'Self-Destruct',
+  soft_boiled: 'Soft-Boiled',
+  mud_slap: 'Mud-Slap',
+  lock_on: 'Lock-On',
+  freeze_dry: 'Freeze-Dry',
+  power_up_punch: 'Power-Up Punch',
+  trick_or_treat: 'Trick-or-Treat',
+  baby_doll_eyes: 'Baby-Doll Eyes',
+  wake_up_slap: 'Wake-Up Slap',
+  multi_attack: 'Multi-Attack',
+  forests_curse: "Forest's Curse",
+  kings_shield: "King's Shield",
+  lands_wrath: "Land's Wrath",
+  natures_madness: "Nature's Madness",
+  dragon_ascent: 'Dragon Ascent',
+};
+
+export function trMoveName(lang: AppLang, moveId: string, zhName: string): string {
+  if (lang === 'zh' || !moveId) return zhName;
+  if (MOVE_EN_FIXES[moveId]) return MOVE_EN_FIXES[moveId];
+  return snakeToTitleCase(moveId);
+}
+
+const MOVE_TAG_I18N: Record<string, { en: string; ja: string }> = {
+  直线弹幕: { en: 'Linear Shot', ja: '直線弾幕' },
+  跟踪光弹: { en: 'Homing Orb', ja: '追尾弾' },
+  扇形散射: { en: 'Fan Spread', ja: '扇状連射' },
+  天降打击: { en: 'Sky Strike', ja: '天降攻撃' },
+  范围冲击: { en: 'AoE Nova', ja: '範囲衝撃' },
+  贯穿激光: { en: 'Piercing Beam', ja: '貫通ビーム' },
+  近身斩击: { en: 'Dash Slash', ja: '突進斬撃' },
+  高抛爆破: { en: 'Splash Bomb', ja: '爆裂投擲' },
+  连击弹幕: { en: 'Multi-Hit', ja: '連続攻撃' },
+  吸取回血: { en: 'Life Drain', ja: 'HP吸収' },
+  环绕护体: { en: 'Orbit Guard', ja: '周囲守護' },
+  全队治疗: { en: 'Team Heal', ja: '全体回復' },
+  攻击增幅: { en: 'ATK Buff', ja: '攻撃強化' },
+  顺风加速: { en: 'Speed Buff', ja: '追い風加速' },
+  减伤护盾: { en: 'Barrier', ja: '軽減バリア' },
+  状态控制: { en: 'Status Control', ja: '状態異常' },
+  范围破防: { en: 'Defense Break', ja: '防御低下' },
+  嘲讽护盾: { en: 'Taunt Guard', ja: '挑発ガード' },
+  队友增幅: { en: 'Ally Boost', ja: '味方支援' },
+  属性攻击: { en: 'Elemental', ja: '属性攻撃' },
+  强力大招: { en: 'Ultimate', ja: '大技' },
+  变化战术: { en: 'Tactical', ja: '変化戦術' },
+  先制快攻: { en: 'Priority', ja: '先制技' },
+  物理: { en: 'Phys', ja: '物理' },
+  特殊: { en: 'Spec', ja: '特殊' },
+  变化: { en: 'Stat', ja: '変化' },
+  范围: { en: 'AoE', ja: '範囲' },
+  必中: { en: 'Sure', ja: '必中' },
+  爆裂: { en: 'Blast', ja: '爆裂' },
+  落雷: { en: 'Bolt', ja: '落雷' },
+  追踪: { en: 'Home', ja: '追尾' },
+  环绕: { en: 'Orbit', ja: '周回' },
+  击退: { en: 'Push', ja: 'ノック' },
+  散射: { en: 'Spray', ja: '拡散' },
+  重炮: { en: 'Cannon', ja: '重砲' },
+  速射: { en: 'Rapid', ja: '連射' },
+  治愈: { en: 'Heal', ja: '回復' },
+  冰霜: { en: 'Frost', ja: '氷霜' },
+  格斗: { en: 'Fight', ja: '格闘' },
+  圣焰: { en: 'Flame', ja: '聖炎' },
+  震击: { en: 'Quake', ja: '震撃' },
+  超能: { en: 'Psych', ja: '超能' },
+  妖精: { en: 'Fairy', ja: '妖精' },
+  恶系: { en: 'Dark', ja: '悪' },
+  蓄能: { en: 'Charge', ja: '蓄力' },
+  烈焰: { en: 'Blaze', ja: '烈炎' },
+  激流: { en: 'Surge', ja: '激流' },
+  冰封: { en: 'Freeze', ja: '氷結' },
+  铁壁: { en: 'Guard', ja: '鉄壁' },
+  吸血: { en: 'Drain', ja: '吸収' },
+  天降: { en: 'Drop', ja: '落下' },
+  剧毒: { en: 'Toxic', ja: '猛毒' },
+  暴击: { en: 'Crit', ja: '急所' },
+  贯通: { en: 'Pierce', ja: '貫通' },
+  突袭: { en: 'Dash', ja: '突撃' },
+  闪耀: { en: 'Gleam', ja: '閃光' },
+  雷冲: { en: 'Surge', ja: '雷撃' },
+  连打: { en: 'Combo', ja: '連打' },
+  声波: { en: 'Sonic', ja: '音波' },
+  终极: { en: 'Ult', ja: '究極' },
+  护墙: { en: 'Wall', ja: '障壁' },
+  麻痹: { en: 'Para', ja: '麻痺' },
+  加速: { en: 'Haste', ja: '加速' },
+  增攻: { en: 'Atk+', ja: '攻撃+' },
+  冥想: { en: 'Calm', ja: '瞑想' },
+  灼伤: { en: 'Burn', ja: '火傷' },
+  回血: { en: 'Heal', ja: '回復' },
+  水环: { en: 'Ring', ja: '水環' },
+  减伤: { en: 'Armor', ja: '軽減' },
+  催眠: { en: 'Sleep', ja: '催眠' },
+  鼓舞: { en: 'Cheer', ja: '鼓舞' },
+  龙舞: { en: 'Dance', ja: '龍舞' },
+  援护: { en: 'Assist', ja: '援護' },
+};
+
+export function trMoveTag(lang: AppLang, zhTag: string): string {
+  if (lang === 'zh' || !zhTag) return zhTag;
+  const hit = MOVE_TAG_I18N[zhTag.trim()];
+  if (hit) return hit[lang];
+  return trWorldOverlayText(lang, zhTag);
+}
+
+export function trMoveDesc(
+  lang: AppLang,
+  sk: {
+    desc: string;
+    typeLabel: string;
+    damageClass: 'physical' | 'special' | 'status';
+    rawPower: number;
+    baseCd: number;
+    category: string;
+    ailment?: string;
+    ailmentChance?: number;
+    drainPct?: number;
+    healPct?: number;
+    critBonus?: number;
+    hitCount?: number;
+    priority?: number;
+  },
+): string {
+  if (lang === 'zh') return sk.desc;
+  const tLabel = trTypeLabel(lang, sk.typeLabel);
+  const parts: string[] = [];
+  if (lang === 'ja') {
+    const cls = sk.damageClass === 'physical' ? '物理' : sk.damageClass === 'special' ? '特殊' : '変化';
+    parts.push(`${tLabel}タイプの${cls}技`);
+    if (sk.rawPower > 0) parts.push(`威力${sk.rawPower}`);
+    if (sk.hitCount && sk.hitCount >= 2) parts.push(`${sk.hitCount}回連続攻撃`);
+    if (sk.priority && sk.priority > 0) parts.push(`先制+${sk.priority}`);
+    if (sk.drainPct) parts.push(`与ダメ${Math.round(sk.drainPct * 100)}%吸収`);
+    if (sk.healPct) parts.push(`HP${Math.round(sk.healPct * 100)}%回復`);
+    if (sk.critBonus) parts.push(`急所率+${Math.round(sk.critBonus * 100)}%`);
+    if (sk.ailment) {
+      const aJa: Record<string, string> = {
+        paralyze: 'まひ', burn: 'やけど', poison: 'どく', sleep: 'ねむり',
+        freeze: 'こおり', weaken: '防御低下', flinch: 'ひるみ', confuse: 'こんらん',
+      };
+      parts.push(`${aJa[sk.ailment] ?? sk.ailment}付与`);
+    }
+    return `${parts.join('・')}（CD ${sk.baseCd}秒）`;
+  }
+  const cls = sk.damageClass === 'physical' ? 'Physical' : sk.damageClass === 'special' ? 'Special' : 'Status';
+  if (sk.category === 'support' && sk.rawPower === 0) {
+    parts.push(`${tLabel}-type ${cls} move`);
+  } else {
+    parts.push(`${tLabel}-type ${cls} attack${sk.rawPower > 0 ? ` (Power ${sk.rawPower})` : ''}`);
+  }
+  if (sk.hitCount && sk.hitCount >= 2) parts.push(`hits ${sk.hitCount}×`);
+  if (sk.priority && sk.priority > 0) parts.push(`Priority +${sk.priority}`);
+  if (sk.drainPct) parts.push(`drains ${Math.round(sk.drainPct * 100)}% HP`);
+  if (sk.healPct) parts.push(`restores ${Math.round(sk.healPct * 100)}% HP`);
+  if (sk.critBonus) parts.push(`+${Math.round(sk.critBonus * 100)}% crit`);
+  if (sk.ailment) {
+    const aEn: Record<string, string> = {
+      paralyze: 'Paralyze', burn: 'Burn', poison: 'Poison', sleep: 'Sleep',
+      freeze: 'Freeze', weaken: 'Def Break', flinch: 'Flinch', confuse: 'Confuse',
+    };
+    parts.push(`inflicts ${aEn[sk.ailment] ?? sk.ailment}${sk.ailmentChance ? ` (${sk.ailmentChance}%)` : ''}`);
+  }
+  return `${parts.join(' · ')} · CD ${sk.baseCd}s.`;
+}
+
+const KANTO_EVO_STAGE_EN: Record<string, string> = {
+  妙蛙草: 'Ivysaur', 妙蛙花: 'Venusaur', 火恐龙: 'Charmeleon', 喷火龙: 'Charizard',
+  卡咪龟: 'Wartortle', 水箭龟: 'Blastoise', 铁甲蛹: 'Metapod', 巴大蝶: 'Butterfree',
+  铁壳蛹: 'Kakuna', 大针蜂: 'Beedrill', 比比鸟: 'Pidgeotto', 大比鸟: 'Pidgeot',
+  拉达: 'Raticate', 大嘴雀: 'Fearow', 阿柏怪: 'Arbok', 雷丘: 'Raichu',
+  穿山王: 'Sandslash', 尼多娜: 'Nidorina', 尼多后: 'Nidoqueen', 尼多力诺: 'Nidorino',
+  尼多王: 'Nidoking', 皮可西: 'Clefable', 九尾: 'Ninetales', 胖可丁: 'Wigglytuff',
+  大嘴蝠: 'Golbat', 臭臭花: 'Gloom', 霸王花: 'Vileplume', 派拉斯特: 'Parasect',
+  摩鲁蛾: 'Venomoth', 三地鼠: 'Dugtrio', 猫老大: 'Persian', 哥达鸭: 'Golduck',
+  火爆猴: 'Primeape', 风速狗: 'Arcanine', 蚊香君: 'Poliwhirl', 蚊香泳士: 'Poliwrath',
+  勇基拉: 'Kadabra', 胡地: 'Alakazam', 豪力: 'Machoke', 怪力: 'Machamp',
+  口呆花: 'Weepinbell', 大食花: 'Victreebel', 毒刺水母: 'Tentacruel', 隆隆石: 'Graveler',
+  隆隆岩: 'Golem', 烈焰马: 'Rapidash', 呆壳兽: 'Slowbro', 三合一磁怪: 'Magneton',
+  嘟嘟利: 'Dodrio', 白海狮: 'Dewgong', 臭臭泥: 'Muk', 刺甲贝: 'Cloyster',
+  鬼斯通: 'Haunter', 耿鬼: 'Gengar', 引梦貘人: 'Hypno', 巨钳蟹: 'Kingler',
+  顽皮雷弹: 'Electrode', 椰蛋树: 'Exeggutor', 嘎啦嘎啦: 'Marowak', 双弹瓦斯: 'Weezing',
+  钻角犀兽: 'Rhydon', 金鱼王: 'Seaking', 宝石海星: 'Starmie', 暴鲤龙: 'Gyarados',
+  多刺菊石兽: 'Omastar', 镰刀盔: 'Kabutops', 卡比兽: 'Snorlax', 哈克龙: 'Dragonair',
+  快龙: 'Dragonite',
+};
+
+export function trStageName(
+  lang: AppLang,
+  meta: {
+    title: string;
+    english: string;
+    stageNames: Record<'baby' | 'teen' | 'adult', string>;
+    stageDexNos: Record<'baby' | 'teen' | 'adult', string>;
+  },
+  stage: 'baby' | 'teen' | 'adult',
+): string {
+  const zh = meta.stageNames[stage];
+  if (lang === 'zh') return zh;
+  if (KANTO_EVO_STAGE_EN[zh]) return KANTO_EVO_STAGE_EN[zh];
+  const baseEn = toTitleCaseSpecies(meta.english);
+  if (stage === 'baby' || meta.stageDexNos[stage] === meta.stageDexNos.baby) return baseEn;
+  const suffix = stage === 'teen' ? ' II' : ' III';
+  return `${baseEn}${suffix}`;
+}
+
+export function trSpeciesSummary(
+  lang: AppLang,
+  meta: {
+    title: string;
+    english: string;
+    dexNo: string;
+    rarity: string;
+    typeLabel: string;
+    trait: string;
+    description: string;
+    evoLevels: { teen: number; adult: number };
+  },
+): { trait: string; description: string } {
+  if (lang === 'zh') return { trait: meta.trait, description: meta.description };
+  const enName = toTitleCaseSpecies(meta.english);
+  const tLabel = trTypeLabel(lang, meta.typeLabel);
+  if (lang === 'ja') {
+    return {
+      trait: `${tLabel}タイプ · レア度 ${meta.rarity}`,
+      description: `${meta.dexNo} ${enName}。${tLabel}タイプのパートナーポケモン。Lv.${meta.evoLevels.teen} / Lv.${meta.evoLevels.adult}でさらに成長！`,
+    };
+  }
+  return {
+    trait: `${tLabel}-Type · ${meta.rarity} Rank`,
+    description: `${meta.dexNo} ${enName} — A ${tLabel}-type partner Pokémon that grows stronger in 3D wilds and handheld care.`,
+  };
+}
+
 export function trSpeciesName(lang: AppLang, zhName: string): string {
-  if (lang !== 'en' || !zhName) return zhName;
+  if (lang === 'zh' || !zhName) return zhName;
+  if (KANTO_EVO_STAGE_EN[zhName.trim()]) return KANTO_EVO_STAGE_EN[zhName.trim()];
   const { map } = ensureSpeciesMaps();
   return map.get(zhName.trim()) ?? zhName;
 }

@@ -9,12 +9,26 @@ import type { SpeciesId } from '../../types/pet';
 import { isDevVirtualPetId } from '../../utils/devMode';
 import { MAX_BOND_LEVEL, MAX_PET_SLOTS, getAccessoryAvailability, getBallAvailability, getPetBondInfo, getPetIVs, getPetNature, getPetTalent, getReleaseReward } from '../../utils/petEngine';
 import { sound } from '../../utils/sound';
+import { type AppLang, trTypeLabel } from '../../data/i18n';
+import { trItemLabel, trMoveName, trMoveTag, trSpeciesName, trSpeciesSummary, trStageName } from '../../data/i18nGame';
+import { trSkinMeta } from '../../data/i18nAchievements';
+import {
+  trBondMilestone,
+  trBondXpLabel,
+  trEvoHint,
+  trMegaFormMeta,
+  trNature,
+  trStatBarLabel,
+  trTalent,
+} from '../../data/i18nHandheld';
 import { PixelGrid, PixelIcon, PixelItemImg, PixelPetPortrait } from '../PixelSprite';
 import { SkillDetailModal } from './SkillDetailModal';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => {
   const { STAT_BAR_ROWS, confirmReleaseId, mode, onAssignPetRoom, onDepositPet, onEquipAccessory, onGoBack, onHealPet, onNavigateMode, onQuickCarePet, onReleasePet, onReleaseStoredPet, onSwitchPet, onUpdatePetConfig, onWithdrawPet, openedFromBattle, partyDetailIsStored, partyDetailPet, partyDetailTab, pet, petActionMenuOpen, save, setConfirmReleaseId, setPartyDetailTab, setPetActionMenuOpen } = ctx;
+  const lang: AppLang = save.prefs?.language ?? 'zh';
+  const l = (zh: string, en: string, ja: string) => (lang === 'en' ? en : lang === 'ja' ? ja : zh);
   const [quickFeedOpen, setQuickFeedOpen] = useState(false);
   const [skillPoolFilter, setSkillPoolFilter] = useState<'all' | 'attack' | 'support'>('all');
   const [skillPoolType, setSkillPoolType] = useState<'all' | PokemonType18>('all');
@@ -31,16 +45,22 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
           const st = getGrowthStage(p.level, p.species);
           const meta = SPECIES_CATALOG[p.species];
           const pDex = getPokemonDexNo(p.species, p.level);
-          const formName = getPokemonStageName(p.species, p.level);
+          const formName = lang === 'zh' ? getPokemonStageName(p.species, p.level) : trStageName(lang, meta, st);
+          const petDisplayName = trSpeciesName(lang, p.name);
           const bond = getPetBondInfo(p);
+          const bondXpText = trBondXpLabel(lang, bond.xpMultLabel);
           const evoHint = bond.evoBlockedByBond
-            ? `🔒 需亲密 Lv.${bond.evoBlockedByBond.requiredBondLv} 进化为${bond.evoBlockedByBond.nextFormName}`
-            : getNextEvolutionHint(p.species, p.level);
+            ? l(
+                `🔒 需亲密 Lv.${bond.evoBlockedByBond.requiredBondLv} 进化为${bond.evoBlockedByBond.nextFormName}`,
+                `🔒 Bond Lv.${bond.evoBlockedByBond.requiredBondLv} → ${trSpeciesName(lang, bond.evoBlockedByBond.nextFormName)}`,
+                `🔒 なつきLv.${bond.evoBlockedByBond.requiredBondLv}で${trSpeciesName(lang, bond.evoBlockedByBond.nextFormName)}に進化`,
+              )
+            : trEvoHint(lang, getNextEvolutionHint(p.species, p.level));
           const isCur = !isStored && p.id === pet.id;
           const pXpNeed = getXpForNextLevel(p.level);
           const pXpPct = Math.min(100, Math.round((p.xp / pXpNeed) * 100));
-          const natureMeta = NATURE_CATALOG[getPetNature(p)];
-          const talentMeta = TALENT_CATALOG[getPetTalent(p)];
+          const natureMeta = trNature(lang, NATURE_CATALOG[getPetNature(p)]);
+          const talentMeta = trTalent(lang, TALENT_CATALOG[getPetTalent(p)]);
           const ivs = getPetIVs(p);
           const ivRank = getIvRank(ivs);
           const relReward = getReleaseReward(p);
@@ -62,8 +82,8 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
               <div className="lcd-submenu-head">
                 <span className="inline-icon-row">
                   <PixelItemImg src="/sprites/items/poke-ball.png" size={14} />
-                  <span>{p.name}</span>
-                  {isVirtualPet && <em className="dev-pet-chip">调试</em>}
+                  <span>{petDisplayName}</span>
+                  {isVirtualPet && <em className="dev-pet-chip">{l('调试', 'DEV', 'DEV')}</em>}
                 </span>
                 {/* Top-Right Pokémon Actions: Status/Lead + Quick Care (Feed/Heal/Bath/Pat) + More + Back */}
                 <div className="lcd-head-actions detail-top-actions">
@@ -81,19 +101,25 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                       }}
                       title={
                         openedFromBattle
-                          ? '战斗进行中无法取出'
+                          ? l('战斗进行中无法取出', 'Cannot withdraw during combat', 'バトル中は引き出せません')
                           : realBoxCount >= MAX_PET_SLOTS
-                            ? `随身球盒已满 (${MAX_PET_SLOTS}/${MAX_PET_SLOTS})`
-                            : `将 ${p.name} 放回随身球盒`
+                            ? l(`随身球盒已满 (${MAX_PET_SLOTS}/${MAX_PET_SLOTS})`, `Poké Box full (${MAX_PET_SLOTS}/${MAX_PET_SLOTS})`, `ボックス満タン (${MAX_PET_SLOTS}/${MAX_PET_SLOTS})`)
+                            : l(`将 ${p.name} 放回随身球盒`, `Withdraw ${petDisplayName} to Box`, `${petDisplayName}をボックスへ戻す`)
                       }
                     >
                       <PixelItemImg src="/sprites/items/poke-ball.png" size={12} />
-                      <span>{openedFromBattle ? '战后可取' : realBoxCount >= MAX_PET_SLOTS ? '球盒满' : '放回球盒'}</span>
+                      <span>
+                        {openedFromBattle
+                          ? l('战后可取', 'Post-Run', '戦後可')
+                          : realBoxCount >= MAX_PET_SLOTS
+                            ? l('球盒满', 'Full', '満タン')
+                            : l('放回球盒', 'Withdraw', '引き出す')}
+                      </span>
                     </button>
                   ) : isCur ? (
-                    <span className="cur-ball-pill" title="当前正在球舱与队列首位的宝可梦">
+                    <span className="cur-ball-pill" title={l('当前正在球舱与队列首位的宝可梦', 'Active lead Pokémon', '現在先頭のパートナー')}>
                       <PixelIcon name="star" size={10} />
-                      <span>当前</span>
+                      <span>{l('当前', 'Lead', '先頭')}</span>
                     </span>
                   ) : (
                     <button
@@ -104,10 +130,10 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                         setQuickFeedOpen(false);
                         onSwitchPet(p.id);
                       }}
-                      title={`将 ${p.name} 设为当前主力宝可梦`}
+                      title={l(`将 ${p.name} 设为当前主力宝可梦`, `Set ${petDisplayName} as lead Pokémon`, `${petDisplayName}を先頭にする`)}
                     >
                       <PixelItemImg src="/sprites/items/poke-ball.png" size={12} />
-                      <span>出战</span>
+                      <span>{l('出战', 'Lead', '先頭')}</span>
                     </button>
                   )}
 
@@ -123,19 +149,24 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                           sound.play('cursor');
                           setQuickFeedOpen((o) => !o);
                         }}
-                        title={p.isSleeping ? '睡眠中无法喂食' : `快速喂食树果（当前饱食 ${Math.round(p.hunger)}%）`}
-                        aria-label="快速喂食"
+                        title={
+                          p.isSleeping
+                            ? l('睡眠中无法喂食', 'Cannot feed while sleeping', '睡眠中はごはんをあげられません')
+                            : l(`快速喂食树果（当前饱食 ${Math.round(p.hunger)}%）`, `Quick Feed (Fullness ${Math.round(p.hunger)}%)`, `クイックごはん（満腹 ${Math.round(p.hunger)}%）`)
+                        }
+                        aria-label={l('快速喂食', 'Quick Feed', 'クイックごはん')}
                       >
                         <PixelItemImg src="/sprites/items/oran-berry.png" size={13} />
                       </button>
                       {quickFeedOpen && (
                         <div className="detail-action-dropdown detail-feed-popover">
                           <div className="detail-feed-head">
-                            <span>快速喂食 · 饱食 {Math.round(p.hunger)}%</span>
+                            <span>{l(`快速喂食 · 饱食 ${Math.round(p.hunger)}%`, `Quick Feed · Fullness ${Math.round(p.hunger)}%`, `ごはん · 満腹 ${Math.round(p.hunger)}%`)}</span>
                           </div>
                           {availableFoods.map((food) => {
                             const isFav = meta.favoriteFood === food.id;
                             const stockLabel = food.unlimited ? '∞' : `×${save.inventory[food.id] ?? 0}`;
+                            const fName = trItemLabel(lang, food.name, food.itemSprite, food.id);
                             const canEat =
                               !p.isSleeping &&
                               (Boolean(food.levelUp && p.level < 100) ||
@@ -151,11 +182,11 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                 onClick={() => {
                                   onQuickCarePet?.(p.id, 'feed', food.id);
                                 }}
-                                title={food.description}
+                                title={lang === 'zh' ? food.description : fName}
                               >
                                 <PixelItemImg src={food.itemSprite} size={14} />
                                 <span className="detail-food-name">
-                                  {food.name}
+                                  {fName}
                                   {isFav ? ' ★' : ''}
                                 </span>
                                 <em className="detail-food-qty">{stockLabel}</em>
@@ -182,8 +213,12 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                           onHealPet();
                         }
                       }}
-                      title={canHeal ? `给 ${p.name} 使用伤药回满 HP 并治愈生病` : `${p.name} 当前 HP 已满`}
-                      aria-label="使用伤药"
+                      title={
+                        canHeal
+                          ? l(`给 ${p.name} 使用伤药回满 HP 并治愈生病`, `Use Potion to heal ${petDisplayName}`, `${petDisplayName}にきずぐすりを使う`)
+                          : l(`${p.name} 当前 HP 已满`, `${petDisplayName} is at full HP`, `${petDisplayName}のHPは満タンです`)
+                      }
+                      aria-label={l('使用伤药', 'Use Potion', 'きずぐすり')}
                     >
                       <PixelItemImg src="/sprites/items/potion.png" size={13} />
                     </button>
@@ -200,8 +235,12 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                         setQuickFeedOpen(false);
                         onQuickCarePet?.(p.id, 'bath');
                       }}
-                      title={canBath ? `给 ${p.name} 快速洗澡清理（当前清洁 ${Math.round(p.cleanliness)}%）` : `${p.name} 已经干干净净啦`}
-                      aria-label="快速洗澡"
+                      title={
+                        canBath
+                          ? l(`给 ${p.name} 快速洗澡清理（当前清洁 ${Math.round(p.cleanliness)}%）`, `Quick Bath for ${petDisplayName} (Clean ${Math.round(p.cleanliness)}%)`, `${petDisplayName}をお風呂で洗う（清潔 ${Math.round(p.cleanliness)}%）`)
+                          : l(`${p.name} 已经干干净净啦`, `${petDisplayName} is already squeaky clean`, `${petDisplayName}はもうピカピカです`)
+                      }
+                      aria-label={l('快速洗澡', 'Quick Bath', 'お風呂')}
                     >
                       <PixelItemImg src="/sprites/items/fresh-water.png" size={13} />
                     </button>
@@ -218,8 +257,12 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                         setQuickFeedOpen(false);
                         onQuickCarePet?.(p.id, 'pat');
                       }}
-                      title={canPat ? `抚摸 ${p.name} 提升亲密度与心情` : `${p.name} 亲密度已达满级`}
-                      aria-label="快速抚摸"
+                      title={
+                        canPat
+                          ? l(`抚摸 ${p.name} 提升亲密度与心情`, `Pet ${petDisplayName} to boost Bond & Mood`, `${petDisplayName}をなでてなつきUP`)
+                          : l(`${p.name} 亲密度已达满级`, `${petDisplayName} has max Bond`, `${petDisplayName}のなつきは最大です`)
+                      }
+                      aria-label={l('快速抚摸', 'Pet Partner', 'なでる')}
                     >
                       <PixelIcon name="heart" size={11} />
                     </button>
@@ -235,8 +278,8 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                         setConfirmReleaseId(null);
                         setPetActionMenuOpen((o) => !o);
                       }}
-                      title="更多操作（进球舱 / 寄存 / 放生）"
-                      aria-label="更多操作"
+                      title={l('更多操作（进球舱 / 寄存 / 放生）', 'More actions (Care Room / Deposit / Release)', 'その他（ケア／預ける／逃がす）')}
+                      aria-label={l('更多操作', 'More actions', 'その他')}
                     >
                       <PixelIcon name="menu" size={11} />
                     </button>
@@ -253,7 +296,7 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                             }}
                           >
                             <PixelIcon name="house" size={11} />
-                            <span>进球舱照顾</span>
+                            <span>{l('进球舱照顾', 'Care Room', 'ボールルームへ')}</span>
                           </button>
                         )}
                         <button
@@ -265,14 +308,18 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                           }}
                         >
                           <PixelIcon name="sound_on" size={11} />
-                          <span>播放叫声</span>
+                          <span>{l('播放叫声', 'Play Cry', '鳴き声再生')}</span>
                         </button>
                         {!isStored && !isVirtualPet && realBoxCount > 1 && onDepositPet && (
                           <button
                             type="button"
                             className="detail-dd-item"
                             disabled={Boolean(openedFromBattle)}
-                            title={openedFromBattle ? '战斗进行中不可寄存，请等本局结束后再寄存' : '寄存至大木博士寄放箱，释放随身球盒名额'}
+                            title={
+                              openedFromBattle
+                                ? l('战斗进行中不可寄存，请等本局结束后再寄存', 'Cannot deposit mid-battle — wait until run ends', 'バトル中は預けられません')
+                                : l('寄存至大木博士寄放箱，释放随身球盒名额', 'Deposit to Prof. Oak PC Box to free a slot', 'オーキド博士のボックスへ預ける')
+                            }
                             onClick={() => {
                               setPetActionMenuOpen(false);
                               if (onDepositPet(p.id)) {
@@ -281,7 +328,7 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                             }}
                           >
                             <span>📦</span>
-                            <span>{openedFromBattle ? '寄存 (战后开放)' : '寄存到大木处'}</span>
+                            <span>{openedFromBattle ? l('寄存 (战后开放)', 'Deposit (Post-Run)', '預ける (戦後)') : l('寄存到大木处', 'Deposit to PC', '博士に預ける')}</span>
                           </button>
                         )}
                         {!isVirtualPet && (isStored || realBoxCount > 1) &&
@@ -301,17 +348,17 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                               }}
                             >
                               <PixelIcon name="coin" size={11} />
-                              <span>确认放生 (+{relReward.coins})</span>
+                              <span>{l(`确认放生 (+${relReward.coins})`, `Confirm Release (+${relReward.coins})`, `逃がす確定 (+${relReward.coins})`)}</span>
                             </button>
                           ) : (
                             <button
                               type="button"
                               className="detail-dd-item is-danger"
                               onClick={() => setConfirmReleaseId(p.id)}
-                              title={`放生返还 +${relReward.coins} 金币与 +${relReward.xp} EXP`}
+                              title={l(`放生返还 +${relReward.coins} 金币与 +${relReward.xp} EXP`, `Release for +${relReward.coins} Coins & +${relReward.xp} EXP`, `逃がすと +${relReward.coins} コイン & +${relReward.xp} EXP`)}
                             >
                               <PixelIcon name="paw" size={11} />
-                              <span>放生伙伴</span>
+                              <span>{l('放生伙伴', 'Release', '逃がす')}</span>
                             </button>
                           ))}
                       </div>
@@ -328,7 +375,7 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                       onGoBack();
                     }}
                   >
-                    返回
+                    {l('返回', 'Back', '戻る')}
                   </button>
                 </div>
               </div>
@@ -342,21 +389,21 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                       </div>
                       <div className="lcd-dex-meta">
                         <div className="inline-icon-row">
-                          <strong>{p.name}</strong>
+                          <strong>{petDisplayName}</strong>
                           <span
                             className="poke-type-pill mini"
                             style={{ backgroundColor: meta.typeColor }}
                           >
                             <PixelIcon name={meta.typeIcon} size={9} />
-                            <span>{meta.typeLabel}</span>
+                            <span>{trTypeLabel(lang, meta.typeLabel)}</span>
                           </span>
                           <span className={`iv-rank-pill mini iv-${ivRank}`}>{ivRank}</span>
                           <button
                             type="button"
                             className="cry-play-btn"
                             onClick={() => sound.playCry(getPokemonCryId(p.species, p.level))}
-                            title={`播放「${p.name}」的叫声`}
-                            aria-label="播放叫声"
+                            title={l(`播放「${p.name}」的叫声`, `Play ${petDisplayName}'s cry`, `${petDisplayName}の鳴き声を再生`)}
+                            aria-label={l('播放叫声', 'Play cry', '鳴き声再生')}
                           >
                             <PixelIcon name="sound_on" size={11} />
                           </button>
@@ -375,12 +422,13 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                     </div>
 
                     <div className="hero-card-ball-strip">
-                      <span className="ball-bar-lbl">精灵球:</span>
+                      <span className="ball-bar-lbl">{l('精灵球:', 'Ball:', 'ボール:')}</span>
                       <div className="ball-chip-row">
                         {ROOM_CATALOG.map((rm) => {
                           const assigned = (p.ballRoom ?? 'pokeball_room') === rm.id;
                           const avail = getBallAvailability(save, rm.id);
                           const canSelect = assigned || rm.id === 'pokeball_room' || avail.available > 0;
+                          const ballName = trItemLabel(lang, rm.shortName, rm.ballSprite, rm.id);
                           return (
                             <button
                               key={rm.id}
@@ -390,12 +438,12 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                               onClick={() => onAssignPetRoom(p.id, rm.id)}
                               title={
                                 canSelect
-                                  ? `切换为 ${rm.name}`
-                                  : `无空闲${rm.shortName}（余0），请去市场购买`
+                                  ? l(`切换为 ${rm.name}`, `Switch to ${ballName}`, `${ballName}に変更`)
+                                  : l(`无空闲${rm.shortName}（余0），请去市场购买`, `No spare ${ballName} — buy more in Mart`, `空き${ballName}なし・ショップで購入`)
                               }
                             >
                               <PixelItemImg src={rm.ballSprite} size={14} />
-                              <span>{rm.shortName}</span>
+                              <span>{ballName}</span>
                               <em className="chip-qty">
                                 {rm.id === 'pokeball_room' ? '∞' : `×${avail.available}`}
                               </em>
@@ -412,53 +460,64 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                       <button
                         type="button"
                         className={`lcd-subtab inline-icon-btn ${partyDetailTab === 'stats' ? 'active' : ''}`}
+                        title={l('状态数值', 'Stats', 'ステータス')}
+                        aria-label={l('状态数值', 'Stats', 'ステータス')}
                         onClick={() => setPartyDetailTab('stats')}
                       >
                         <PixelIcon name="heart" size={12} />
-                        <span>状态数值</span>
+                        <span>{l('状态数值', 'Stats', '状態')}</span>
                       </button>
                       <button
                         type="button"
                         className={`lcd-subtab inline-icon-btn ${partyDetailTab === 'profile' ? 'active' : ''}`}
+                        title={l('性格档案', 'Profile', 'プロフィール')}
+                        aria-label={l('性格档案', 'Profile', 'プロフィール')}
                         onClick={() => setPartyDetailTab('profile')}
                       >
                         <PixelIcon name="star" size={12} />
-                        <span>性格档案</span>
+                        <span>{l('性格档案', 'Profile', '性格')}</span>
                       </button>
                       <button
                         type="button"
                         className={`lcd-subtab inline-icon-btn ${partyDetailTab === 'gear' ? 'active' : ''}`}
+                        title={l('携带道具', 'Held Item', 'もちもの')}
+                        aria-label={l('携带道具', 'Held Item', 'もちもの')}
                         onClick={() => setPartyDetailTab('gear')}
                       >
                         <PixelItemImg src="/sprites/items/kings-rock.png" size={13} />
-                        <span>携带道具</span>
+                        <span>{l('携带道具', 'Gear', '道具')}</span>
                       </button>
                       <button
                         type="button"
                         className={`lcd-subtab inline-icon-btn ${partyDetailTab === 'train' ? 'active' : ''}`}
+                        title={l('强化招式', 'Moves & Power', '技・強化')}
+                        aria-label={l('强化招式', 'Moves & Power', '技・強化')}
                         onClick={() => setPartyDetailTab('train')}
                       >
                         <PixelIcon name="sword" size={12} />
-                        <span>强化招式</span>
+                        <span>{l('强化招式', 'Moves', 'わざ')}</span>
                       </button>
                       <button
                         type="button"
                         className={`lcd-subtab inline-icon-btn ${partyDetailTab === 'bond_mega' ? 'active' : ''}`}
+                        title={l('亲密·外观', 'Bond & Skins', '絆・スキン')}
+                        aria-label={l('亲密·外观', 'Bond & Skins', '絆・スキン')}
                         onClick={() => setPartyDetailTab('bond_mega')}
                       >
                         <PixelIcon name="sparkle" size={12} />
-                        <span>亲密·外观</span>
+                        <span>{l('亲密·外观', 'Bond', '絆・姿')}</span>
                       </button>
                     </div>
                   </div>
 
                   {partyDetailTab === 'bond_mega' && (() => {
                     const bondInfo = computePetBondBonuses(bond.bondScore100);
-                    const megaDef = SPECIES_MEGA_FORMS[p.species] ?? SPECIES_MEGA_FORMS.pikachu;
+                    const rawMegaDef = SPECIES_MEGA_FORMS[p.species] ?? SPECIES_MEGA_FORMS.pikachu;
+                    const megaLoc = trMegaFormMeta(lang, rawMegaDef, trSpeciesName(lang, meta.title));
                     const curMeta = ensureFreshMetaProgress(save.meta);
                     const ownedSkins = new Set(curMeta.unlockedSkins ?? ['classic']);
                     const pDexId = getPokemonCryId(p.species, p.level);
-                    const curSkin = getSkinDef(p.skin);
+                    const curSkin = trSkinMeta(lang, getSkinDef(p.skin));
                     return (
                       <div className="bond-mega-wrap scroll-y">
                         {/* 1. Bond Progress & Mega Evolution Banner */}
@@ -470,17 +529,23 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                           <div className="bond-hero-meta">
                             <div className="inline-icon-row">
                               <strong>
-                                与{p.name}的亲密 Lv.{bond.level} ({bond.level >= MAX_BOND_LEVEL ? 'MAX' : `${bond.progressPct}%`})
+                                {l(
+                                  `与${p.name}的亲密 Lv.${bond.level}`,
+                                  `${petDisplayName} Bond Lv.${bond.level}`,
+                                  `${petDisplayName} との絆 Lv.${bond.level}`,
+                                )} ({bond.level >= MAX_BOND_LEVEL ? 'MAX' : `${bond.progressPct}%`})
                               </strong>
                               <span
                                 className="mega-status-pill"
-                                style={{ backgroundColor: bondInfo.megaUnlocked ? megaDef.auraColor : '#868e96' }}
+                                style={{ backgroundColor: bondInfo.megaUnlocked ? rawMegaDef.auraColor : '#868e96' }}
                               >
-                                {bondInfo.megaUnlocked ? `★ ${megaDef.formName} 已解锁` : `Lv.5 解锁 ${megaDef.badgeLabel}`}
+                                {bondInfo.megaUnlocked
+                                  ? l(`★ ${megaLoc.formName} 已解锁`, `★ ${megaLoc.formName} Ready`, `★ ${megaLoc.formName} 解放済`)
+                                  : l(`Lv.5 解锁 ${megaLoc.badgeLabel}`, `Lv.5 Unlocks ${megaLoc.badgeLabel}`, `Lv.5で${megaLoc.badgeLabel}解放`)}
                               </span>
                             </div>
                             <small>
-                              {bond.xpMultLabel} · Lv.2 解锁一阶进化 · Lv.4 解锁最终进化
+                              {bondXpText} · {l('Lv.2 解锁一阶进化 · Lv.4 解锁最终进化', 'Lv.2 Stage 2 Evo · Lv.4 Final Evo', 'Lv.2 1段進化 · Lv.4 最終進化')}
                             </small>
                             <div className="gba-exp-track">
                               <div className="gba-exp-fill" style={{ width: `${bond.progressPct}%`, background: '#f06595' }} />
@@ -489,9 +554,10 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                         </div>
 
                         {/* 2. Bond Milestone Ladder (Lv.2 -> Lv.10) */}
-                        <div className="bond-section-title">亲密度等级奖励</div>
+                        <div className="bond-section-title">{l('亲密度等级奖励', 'Bond Level Rewards', 'なつき度レベル報酬')}</div>
                         <div className="bond-ladder-grid">
-                          {BOND_MILESTONES.map((m) => {
+                          {BOND_MILESTONES.map((rawM) => {
+                            const m = trBondMilestone(lang, rawM);
                             const reached = bond.level >= m.level;
                             return (
                               <div key={m.level} className={`bond-ms-card ${reached ? 'is-reached' : ''}`}>
@@ -507,9 +573,12 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                         </div>
 
                         {/* 3. Shiny & Mythic Skin Wardrobe */}
-                        <div className="bond-section-title">异色与外观皮肤（当前：{curSkin.name}）</div>
+                        <div className="bond-section-title">
+                          {l(`异色与外观皮肤（当前：${curSkin.name}）`, `Shiny & Skins (Active: ${curSkin.name})`, `色違い・スキン（現在：${curSkin.name}）`)}
+                        </div>
                         <div className="skin-wardrobe-grid is-compact">
-                          {POKEMON_SKIN_CATALOG.map((sk) => {
+                          {POKEMON_SKIN_CATALOG.map((rawSk) => {
+                            const sk = trSkinMeta(lang, rawSk);
                             const owned = sk.priceCoins === 0 || ownedSkins.has(sk.id);
                             const eq = (p.skin ?? 'classic') === sk.id;
                             const sVis = resolvePokemonDisplayVisual({
@@ -547,7 +616,13 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                   draggable={false}
                                 />
                                 <strong>{sk.name}</strong>
-                                <small>{eq ? '✓ 穿戴中' : owned ? '点击换装' : `${sk.priceCoins} 金币`}</small>
+                                <small>
+                                  {eq
+                                    ? l('✓ 穿戴中', '✓ Active', '✓ 装備中')
+                                    : owned
+                                      ? l('点击换装', 'Equip', '着替える')
+                                      : l(`${sk.priceCoins} 金币`, `${sk.priceCoins} G`, `${sk.priceCoins} G`)}
+                                </small>
                               </button>
                             );
                           })}
@@ -573,7 +648,11 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                             <div className="lcd-bar-head">
                               <span className="inline-icon-row">
                                 <PixelIcon name={row.icon} size={11} />
-                                <span>{isBond ? `亲密 Lv.${bond.level}` : row.label}</span>
+                                <span>
+                                  {isBond
+                                    ? l(`亲密 Lv.${bond.level}`, `Bond Lv.${bond.level}`, `絆 Lv.${bond.level}`)
+                                    : trStatBarLabel(lang, row.key, row.label)}
+                                </span>
                               </span>
                               <strong>{isBond && bond.level >= MAX_BOND_LEVEL ? 'MAX' : `${valPct}%`}</strong>
                             </div>
@@ -593,8 +672,10 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                         <div className="detail-stat-note">
                           <PixelIcon name="sparkle" size={11} />
                           <span>
-                            {bond.xpMultLabel} · 性格 {natureMeta.name} · 资质 {ivRank}
-                            {bond.evoBlockedByBond ? ` · 🔒进化需亲密Lv.${bond.evoBlockedByBond.requiredBondLv}` : ''}
+                            {bondXpText} · {l('性格', 'Nature', '性格')} {natureMeta.name} · {l('资质', 'IV', '個体値')} {ivRank}
+                            {bond.evoBlockedByBond
+                              ? l(` · 🔒进化需亲密Lv.${bond.evoBlockedByBond.requiredBondLv}`, ` · 🔒Evo Bond Lv.${bond.evoBlockedByBond.requiredBondLv}`, ` · 🔒進化に絆Lv.${bond.evoBlockedByBond.requiredBondLv}`)
+                              : ''}
                           </span>
                         </div>
                       </div>
@@ -605,12 +686,12 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                     <div className="detail-profile-panel">
                       <div className="profile-kv-grid">
                         <div className="profile-kv-box">
-                          <span>性格</span>
+                          <span>{l('性格', 'Nature', '性格')}</span>
                           <strong>{natureMeta.name}</strong>
                           <small>{natureMeta.perk}</small>
                         </div>
                         <div className="profile-kv-box">
-                          <span>个体天分</span>
+                          <span>{l('个体天分', 'Talent', '素質')}</span>
                           <div className="inline-icon-row">
                             <span
                               className="talent-chip"
@@ -622,25 +703,25 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                           <small>{talentMeta.perk}</small>
                         </div>
                         <div className="profile-kv-box">
-                          <span>个体资质 ({ivRank}级)</span>
+                          <span>{l(`个体资质 (${ivRank}级)`, `IV Grade (${ivRank})`, `個体値 (${ivRank}ランク)`)}</span>
                           <div className="profile-iv-line">
-                            <span>攻{ivs.atk}</span>
-                            <span>防{ivs.def}</span>
-                            <span>速{ivs.spd}</span>
-                            <span>魅{ivs.charm}</span>
+                            <span>{l('攻', 'ATK ', '攻')}{ivs.atk}</span>
+                            <span>{l('防', 'DEF ', '防')}{ivs.def}</span>
+                            <span>{l('速', 'SPD ', '速')}{ivs.spd}</span>
+                            <span>{l('魅', 'CHM ', '魅')}{ivs.charm}</span>
                           </div>
                         </div>
                         <div className="profile-kv-box">
-                          <span>最爱树果 / 道具</span>
+                          <span>{l('最爱树果 / 道具', 'Fav Berry / Gear', '好物・持ち物')}</span>
                           <div className="inline-icon-row">
                             <PixelItemImg src={favFoodMeta.itemSprite} size={15} />
-                            <strong>{favFoodMeta.name}</strong>
+                            <strong>{trItemLabel(lang, favFoodMeta.name, favFoodMeta.itemSprite, favFoodMeta.id)}</strong>
                             <PixelItemImg src={curAccMeta.itemSprite} size={15} />
                           </div>
                         </div>
                       </div>
                       <div className="profile-desc-box">
-                        {meta.trait} · 喂{p.totalFeeds} 摸{p.totalPats} 洗{p.totalBaths} 训{p.totalPlays}
+                        {trSpeciesSummary(lang, meta).trait} · {l(`喂${p.totalFeeds} 摸${p.totalPats} 洗${p.totalBaths} 训${p.totalPlays}`, `Fed ${p.totalFeeds} · Pat ${p.totalPats} · Bath ${p.totalBaths} · Play ${p.totalPlays}`, `食${p.totalFeeds} 撫${p.totalPats} 浴${p.totalBaths} 遊${p.totalPlays}`)}
                       </div>
                     </div>
                   )}
@@ -653,6 +734,10 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                         const equipped = p.accessory === acc.id;
                         const avail = getAccessoryAvailability(save, acc.id);
                         const noSpare = acc.id !== 'none' && !equipped && avail.available <= 0;
+                        const accName =
+                          acc.id === 'none'
+                            ? l('不携带', 'None', 'なし')
+                            : trItemLabel(lang, acc.name, acc.itemSprite, acc.id);
                         return (
                           <button
                             key={acc.id}
@@ -660,15 +745,19 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                             disabled={noSpare}
                             className={`lcd-grid-tile compact ${equipped ? 'is-selected' : ''}`}
                             onClick={() => onEquipAccessory(p.id, acc.id)}
-                            title={acc.description}
+                            title={lang === 'zh' ? acc.description : accName}
                           >
                             {acc.id !== 'none' && (
-                              <span className="tile-stock">余{avail.available}</span>
+                              <span className="tile-stock">{l(`余${avail.available}`, `×${avail.available}`, `残${avail.available}`)}</span>
                             )}
                             <PixelItemImg src={acc.itemSprite} size={28} />
-                            <strong>{acc.name}</strong>
+                            <strong>{accName}</strong>
                             <small>
-                              {equipped ? '✓ 携带中' : noSpare ? '已全装备' : '点击携带'}
+                              {equipped
+                                ? l('✓ 携带中', '✓ Equipped', '✓ 装備中')
+                                : noSpare
+                                  ? l('已全装备', 'In Use', '使用中')
+                                  : l('点击携带', 'Equip', '持たせる')}
                             </small>
                           </button>
                         );
@@ -727,11 +816,15 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                           <div className="train-enhance-info">
                             <div className="inline-icon-row">
                               <PixelIcon name="bolt" size={12} />
-                              <strong>强化 +{enhanceLv}</strong>
+                              <strong>{l('强化', 'Power', '強化')} +{enhanceLv}</strong>
                               <span className="train-tier-cap">/ +10</span>
                             </div>
                             <small>
-                              3D 战斗加成：攻 +{enhanceLv * 6}% · 血 +{enhanceLv * 8}%（每级 +6% 攻 / +8% 血）
+                              {l(
+                                `3D 战斗加成：攻 +${enhanceLv * 6}% · 血 +${enhanceLv * 8}%（每级 +6% 攻 / +8% 血）`,
+                                `3D Bonus: ATK +${enhanceLv * 6}% · HP +${enhanceLv * 8}% (+6% ATK / +8% HP per Lv)`,
+                                `3Dボーナス：攻撃 +${enhanceLv * 6}%・HP +${enhanceLv * 8}%（Lv毎 +6% / +8%）`,
+                              )}
                             </small>
                           </div>
                           <button
@@ -746,17 +839,17 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                             }
                             title={
                               isMaxEnhance
-                                ? '已达最高强化等级 (+10)'
+                                ? l('已达最高强化等级 (+10)', 'Max enhancement reached (+10)', '最大強化レベル (+10)')
                                 : canAffordEnhance
-                                  ? `消耗 ${enhanceCost} 宝可币提升 1 级强化`
-                                  : `宝可币不足（需要 ${enhanceCost}，当前 ${save.coins}）`
+                                  ? l(`消耗 ${enhanceCost} 宝可币提升 1 级强化`, `Spend ${enhanceCost} Coins for +1 Power`, `${enhanceCost}コインで+1強化`)
+                                  : l(`宝可币不足（需要 ${enhanceCost}，当前 ${save.coins}）`, `Not enough coins (need ${enhanceCost}, have ${save.coins})`, `コイン不足（必要 ${enhanceCost} / 所持 ${save.coins}）`)
                             }
                           >
                             {isMaxEnhance ? (
-                              <span>已满级</span>
+                              <span>{l('已满级', 'MAX', '最大')}</span>
                             ) : (
                               <>
-                                <span>金币强化 (+1)</span>
+                                <span>{l('金币强化 (+1)', 'Upgrade (+1)', '強化 (+1)')}</span>
                                 <span className="inline-icon-row">
                                   <PixelItemImg src="/sprites/items/amulet-coin.png" size={12} />
                                   <em>{enhanceCost}</em>
@@ -786,7 +879,9 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                               if (!sq) return true;
                               return (
                                 sk.name.toLowerCase().includes(sq) ||
+                                trMoveName('en', sid, sk.name).toLowerCase().includes(sq) ||
                                 sk.typeLabel.toLowerCase().includes(sq) ||
+                                trTypeLabel('en', sk.typeLabel).toLowerCase().includes(sq) ||
                                 sk.tag.toLowerCase().includes(sq) ||
                                 sk.desc.toLowerCase().includes(sq)
                               );
@@ -831,21 +926,22 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                   <PixelIcon name="sword" size={11} />
                                   <strong>
                                     {isOmni
-                                      ? `全招式兼容 (${learnableSkills.length})`
-                                      : `原作可习得招式 (${learnableSkills.length}/${ALL_SURVIVOR_SKILL_IDS.length})`}
+                                      ? l(`全招式兼容 (${learnableSkills.length})`, `All Moves (${learnableSkills.length})`, `全技習得可能 (${learnableSkills.length})`)
+                                      : l(`原作可习得招式 (${learnableSkills.length}/${ALL_SURVIVOR_SKILL_IDS.length})`, `Learnset (${learnableSkills.length}/${ALL_SURVIVOR_SKILL_IDS.length})`, `習得可能技 (${learnableSkills.length}/${ALL_SURVIVOR_SKILL_IDS.length})`)}
                                   </strong>
                                 </span>
                                 <small className="train-pool-quota">
-                                  已锁定 {pinnedSkills.length}/{maxPins} · 已屏蔽 {bannedSkills.length}/{maxBans}
+                                  {l(`已锁定 ${pinnedSkills.length}/${maxPins} · 已屏蔽 ${bannedSkills.length}/${maxBans}`, `Pinned ${pinnedSkills.length}/${maxPins} · Banned ${bannedSkills.length}/${maxBans}`, `固定 ${pinnedSkills.length}/${maxPins} · 封印 ${bannedSkills.length}/${maxBans}`)}
                                 </small>
                               </div>
                               {/* Active Pinned Skills Summary Strip */}
                               {pinnedSkills.length > 0 && (
                                 <div className="train-pinned-strip">
-                                  <span className="train-pinned-label">必带招式：</span>
+                                  <span className="train-pinned-label">{l('必带招式：', 'Pinned:', '必須技：')}</span>
                                   {pinnedSkills.map((psid) => {
                                     const psk = SURVIVOR_SKILLS[psid];
                                     if (!psk) return null;
+                                    const pskName = trMoveName(lang, psid, psk.name);
                                     return (
                                       <span
                                         key={psid}
@@ -861,13 +957,13 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                           }}
                                         >
                                           <PixelItemImg src={psk.sprite} size={14} />
-                                          <span>{psk.name}</span>
+                                          <span>{pskName}</span>
                                         </button>
                                         {onUpdatePetConfig && (
                                           <button
                                             type="button"
                                             className="train-pinned-chip-x"
-                                            aria-label={`取消锁定 ${psk.name}`}
+                                            aria-label={l(`取消锁定 ${psk.name}`, `Unpin ${pskName}`, `${pskName}の固定解除`)}
                                             onClick={() => handleTogglePin(psid)}
                                           >
                                             ×
@@ -883,7 +979,7 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                   <input
                                     type="text"
                                     className="party-search-input"
-                                    placeholder="搜索本精灵可学招式名 / 属性 / 效果..."
+                                    placeholder={l('搜索本精灵可学招式名 / 属性 / 效果...', 'Search learnable moves by name or type...', '習得技を名前・タイプで検索...')}
                                     value={skillPoolSearch}
                                     onChange={(e) => {
                                       setSkillPoolSearch(e.target.value);
@@ -894,7 +990,7 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                     <button
                                       type="button"
                                       className="party-search-clear"
-                                      aria-label="清空招式搜索"
+                                      aria-label={l('清空招式搜索', 'Clear move search', '技検索をクリア')}
                                       onClick={() => {
                                         setSkillPoolSearch('');
                                         setSkillPoolLimit(36);
@@ -906,9 +1002,9 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                 </div>
                                 <div className="party-filter-pills">
                                   {([
-                                    ['all', `全部 ${learnableSkills.length}`],
-                                    ['attack', `攻击 ${attackCount}`],
-                                    ['support', `辅助 ${supportCount}`],
+                                    ['all', l(`全部 ${learnableSkills.length}`, `All ${learnableSkills.length}`, `全て ${learnableSkills.length}`)],
+                                    ['attack', l(`攻击 ${attackCount}`, `ATK ${attackCount}`, `攻撃 ${attackCount}`)],
+                                    ['support', l(`辅助 ${supportCount}`, `Supp ${supportCount}`, `補助 ${supportCount}`)],
                                   ] as const).map(([cat, label]) => (
                                     <button
                                       key={cat}
@@ -931,7 +1027,7 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                   <div className="train-type-icons">
                                     <button
                                       type="button"
-                                      title="全部属性"
+                                      title={l('全部属性', 'All Types', '全タイプ')}
                                       className={`train-type-btn ${effPoolType === 'all' ? 'active' : ''}`}
                                       style={{ backgroundColor: effPoolType === 'all' ? '#ffe066' : '#f4f0e4' }}
                                       onClick={() => {
@@ -949,11 +1045,12 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                     {availableTypes.map((tk) => {
                                       const tm = POKEMON_TYPE_18_META[tk];
                                       const isAct = effPoolType === tk;
+                                      const tLoc = trTypeLabel(lang, tm.label);
                                       return (
                                         <button
                                           key={tk}
                                           type="button"
-                                          title={`${tm.label}系`}
+                                          title={lang === 'zh' ? `${tm.label}系` : tLoc}
                                           className={`train-type-btn ${isAct ? 'active' : ''}`}
                                           style={{ backgroundColor: isAct ? tm.color : '#f4f0e4' }}
                                           onClick={() => {
@@ -973,10 +1070,10 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                   </div>
                                   <div className="skill-sort-pills">
                                     {([
-                                      ['default', '默认'],
-                                      ['stab', '本系'],
-                                      ['power', '威力↓'],
-                                      ['cd', '冷却↑'],
+                                      ['default', l('默认', 'Def', '標準')],
+                                      ['stab', l('本系', 'STAB', '一致')],
+                                      ['power', l('威力↓', 'PWR↓', '威力↓')],
+                                      ['cd', l('冷却↑', 'CD↑', 'CD↑')],
                                     ] as const).map(([sKey, sLab]) => (
                                       <button
                                         key={sKey}
@@ -997,11 +1094,12 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                               <div className="train-skill-grid">
                                 {visibleSkills.length === 0 ? (
                                   <div className="party-empty-hint" style={{ gridColumn: '1 / -1' }}>
-                                    没有匹配的招式，试试清空筛选条件
+                                    {l('没有匹配的招式，试试清空筛选条件', 'No matching moves — try clearing filters.', '一致する技がありません')}
                                   </div>
                                 ) : (
                                   visibleSkills.map((sid) => {
                                     const sk = SURVIVOR_SKILLS[sid];
+                                    const skName = trMoveName(lang, sid, sk.name);
                                     const isStab = sk.element === meta.element;
                                     const isSupport = sk.category === 'support';
                                     const isPinned = pinnedSkills.includes(sid);
@@ -1018,7 +1116,7 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                           className="train-skill-meta is-clickable"
                                           role="button"
                                           tabIndex={0}
-                                          title={`点击查看「${sk.name}」招式详情`}
+                                          title={l(`点击查看「${sk.name}」招式详情`, `Inspect ${skName}`, `「${skName}」の詳細を見る`)}
                                           onClick={() => {
                                             sound.play('cursor');
                                             setSelectedPoolSkillId(sid);
@@ -1039,11 +1137,11 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                           </div>
                                           <div className="train-skill-txt">
                                             <div className="train-skill-name-row">
-                                              <strong>{sk.name}</strong>
+                                              <strong>{skName}</strong>
                                               <span className="train-skill-stat-mini">
                                                 {isSupport && sk.powerMult === 0
-                                                  ? `辅助 · ${sk.baseCd}s`
-                                                  : `威${sk.rawPower > 0 ? sk.rawPower : '变'} · ${sk.baseCd}s`}
+                                                  ? `${l('辅助', 'Supp', '補助')} · ${sk.baseCd}s`
+                                                  : `${l('威', 'PWR ', '威')}${sk.rawPower > 0 ? sk.rawPower : l('变', 'Var', '変')} · ${sk.baseCd}s`}
                                               </span>
                                             </div>
                                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexWrap: 'wrap' }}>
@@ -1053,7 +1151,7 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                                   palette={getPokemonTypePixelPalette(sk.pokemonType, sk.color, true)}
                                                   size={8}
                                                 />
-                                                <span>{sk.typeLabel}</span>
+                                                <span>{trTypeLabel(lang, sk.typeLabel)}</span>
                                               </span>
                                               <span
                                                 className="sk-tag"
@@ -1066,14 +1164,14 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                                   fontSize: 8.5,
                                                 }}
                                               >
-                                                {isSupport ? '辅助' : sk.tag}
+                                                {isSupport ? l('辅助', 'Supp', '補助') : trMoveTag(lang, sk.tag)}
                                               </span>
                                               {isStab && (
                                                 <span
                                                   className="sk-tag"
                                                   style={{ backgroundColor: '#f59f00', color: '#161420', fontSize: 8.5 }}
                                                 >
-                                                  本系
+                                                  {l('本系', 'STAB', '一致')}
                                                 </span>
                                               )}
                                             </span>
@@ -1087,27 +1185,27 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                               sound.play('cursor');
                                               setSelectedPoolSkillId(sid);
                                             }}
-                                            title={`查看 ${sk.name} 详情`}
+                                            title={l(`查看 ${sk.name} 详情`, `Inspect ${skName}`, `${skName}の詳細`)}
                                           >
-                                            详
+                                            {l('详', 'i', '詳')}
                                           </button>
                                           <button
                                             type="button"
                                             className={`train-op-btn is-pin ${isPinned ? 'active' : ''}`}
                                             disabled={pinDisabled}
                                             onClick={() => handleTogglePin(sid)}
-                                            title={isPinned ? '取消锁定' : '锁定招式（3D 冒险必定携带）'}
+                                            title={isPinned ? l('取消锁定', 'Unpin move', '固定解除') : l('锁定招式（3D 冒险必定携带）', 'Pin move (always equipped in 3D runs)', '技を固定（3D冒険で必ず装備）')}
                                           >
-                                            {isPinned ? '已锁' : '锁'}
+                                            {isPinned ? l('已锁', 'Pin✓', '固定') : l('锁', 'Pin', '固')}
                                           </button>
                                           <button
                                             type="button"
                                             className={`train-op-btn is-ban ${isBanned ? 'active' : ''}`}
                                             disabled={banDisabled}
                                             onClick={() => handleToggleBan(sid)}
-                                            title={isBanned ? '取消屏蔽' : '屏蔽招式（排除出 3D 招式池）'}
+                                            title={isBanned ? l('取消屏蔽', 'Unban move', '封印解除') : l('屏蔽招式（排除出 3D 招式池）', 'Ban move from 3D move pool', '技を封印（3Dプールから除外）')}
                                           >
-                                            {isBanned ? '已蔽' : '蔽'}
+                                            {isBanned ? l('已蔽', 'Ban✓', '封印') : l('蔽', 'Ban', '封')}
                                           </button>
                                         </div>
                                       </div>
@@ -1124,13 +1222,18 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                       setSkillPoolLimit((n) => n + 48);
                                     }}
                                   >
-                                    展开更多招式（已显示 {visibleSkills.length}/{filteredSkills.length}，还有 {morePoolCount} 招）
+                                    {l(
+                                      `展开更多招式（已显示 ${visibleSkills.length}/${filteredSkills.length}，还有 ${morePoolCount} 招）`,
+                                      `Show More Moves (${visibleSkills.length}/${filteredSkills.length} · ${morePoolCount} left)`,
+                                      `さらに表示（${visibleSkills.length}/${filteredSkills.length}・残り ${morePoolCount}）`,
+                                    )}
                                   </button>
                                 )}
                               </div>
                               {selectedPoolSkillId && SURVIVOR_SKILLS[selectedPoolSkillId] && (
                                 <SkillDetailModal
                                   skillId={selectedPoolSkillId}
+                                  lang={lang}
                                   onClose={() => setSelectedPoolSkillId(null)}
                                   onPrev={
                                     activePoolIdx > 0
@@ -1149,7 +1252,7 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                                   }
                                   ownedSpeciesSet={ownedSpeciesSet}
                                   petContext={{
-                                    name: p.name,
+                                    name: petDisplayName,
                                     species: p.species,
                                     element: meta.element,
                                     isPinned: pinnedSkills.includes(selectedPoolSkillId),

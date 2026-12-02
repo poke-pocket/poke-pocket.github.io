@@ -28,6 +28,15 @@ import {
 import type { SlotLockMap } from '../../utils/saveSlotLock';
 import { sound } from '../../utils/sound';
 import { loadWorldCheckpoint } from '../../utils/worldCheckpoint';
+import { type AppLang } from '../../data/i18n';
+import { trSpeciesName } from '../../data/i18nGame';
+import {
+  trCityName,
+  trDefaultTrainerProfile,
+  trSaveReason,
+  trSaveSlotLabel,
+  trSaveTimestamp,
+} from '../../data/i18nHandheld';
 import { PixelIcon, PixelItemImg } from '../PixelSprite';
 import type { LcdSharedCtx } from './lcdViewTypes';
 
@@ -68,6 +77,10 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
   onApplySaveBundle,
   onResetSave,
 }) => {
+  const lang: AppLang = save.prefs?.language ?? 'zh';
+  const l = (zh: string, en: string, ja: string) => (lang === 'en' ? en : lang === 'ja' ? ja : zh);
+  const trTrainer = (n: string) =>
+    trDefaultTrainerProfile(lang, { name: n, title: '', bio: '' }).name;
   const [devMode] = useDevMode();
   const [vault, setVault] = useState<SaveSlotsVault>(() => loadSaveSlotsVault());
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -135,7 +148,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
   const handleBackupToSlot = (slotId: SaveSlotId) => {
     if (isSlotLockedByOther(slotId)) {
       sound.play('cancel');
-      flashStatus('err', '该槽位正被其他窗口独占运行中，无法覆盖写入');
+      flashStatus('err', l('该槽位正被其他窗口独占运行中，无法覆盖写入', 'Slot is active in another tab and cannot be overwritten.', '他のタブで使用中のため上書きできません'));
       setPendingConfirm(null);
       return;
     }
@@ -144,10 +157,10 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
     setPendingConfirm(null);
     if (res.ok) {
       sound.play('confirm');
-      flashStatus('ok', `已将当前进度与 3D 坐标保存到「${formatSlotCode(slotId)}」！`);
+      flashStatus('ok', l(`已将当前进度与 3D 坐标保存到「${formatSlotCode(slotId)}」！`, `Saved current progress & 3D position to ${formatSlotCode(slotId)}!`, `${formatSlotCode(slotId)} に現在の進行と3D位置を保存しました！`));
     } else {
       sound.play('cancel');
-      flashStatus('err', res.error ?? '保存失败');
+      flashStatus('err', res.error ?? l('保存失败', 'Save failed', '保存に失敗しました'));
     }
   };
 
@@ -160,26 +173,26 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
     setVault(loadSaveSlotsVault());
     if (res.ok) {
       sound.play('confirm');
-      flashStatus('ok', `已切换至「${formatSlotCode(slotId)}」并独占锁定！`);
+      flashStatus('ok', l(`已切换至「${formatSlotCode(slotId)}」并独占锁定！`, `Switched to ${formatSlotCode(slotId)} and locked exclusively!`, `${formatSlotCode(slotId)} に切替＆専有ロックしました！`));
     } else {
       sound.play('cancel');
-      flashStatus('err', res.error ?? '切换存档失败，该槽位可能正被其他窗口占用');
+      flashStatus('err', res.error ?? l('切换存档失败，该槽位可能正被其他窗口占用', 'Switch failed — slot may be open in another tab.', '切替失敗：他のタブで使用中の可能性があります'));
     }
   };
 
   const handleDeleteSlot = (slotId: SaveSlotId) => {
     if (slotId === activeSlotId || isSlotLockedByOther(slotId)) {
       sound.play('cancel');
-      flashStatus('err', '运行中的存档槽位无法直接删除，请先切换槽位或使用下方重置');
+      flashStatus('err', l('运行中的存档槽位无法直接删除，请先切换槽位或使用下方重置', 'Cannot delete an active slot — switch slots or use Reset below.', '実行中のスロットは削除できません。別スロットへ切替かリセットを使ってください'));
       setPendingConfirm(null);
       return;
     }
-    const label = vault.slots[slotId]?.label ?? getDefaultSlotLabel(slotId);
+    const label = trSaveSlotLabel(lang, vault.slots[slotId]?.label ?? getDefaultSlotLabel(slotId));
     const res = deleteSaveSlot(slotId);
     setVault(res.vault);
     setPendingConfirm(null);
     sound.play('cancel');
-    flashStatus('ok', `已删除「${label}」`);
+    flashStatus('ok', l(`已删除「${label}」`, `Deleted "${label}"`, `「${label}」を削除しました`));
   };
 
   const handleCommitRename = (slotId: SaveSlotId) => {
@@ -189,7 +202,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
     setEditingLabel('');
     if (res.ok) {
       sound.play('confirm');
-      flashStatus('ok', '存档备注已更新');
+      flashStatus('ok', l('存档备注已更新', 'Slot name updated', 'スロット名を更新しました'));
     }
   };
 
@@ -197,7 +210,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
     const fresh = buildSaveBundle(save, loadWorldCheckpoint(), activeSlotLabel);
     downloadSaveBundleFile(fresh);
     sound.play('confirm');
-    flashStatus('ok', '已导出完整 .json 存档文件（含 3D 位置与图鉴）');
+    flashStatus('ok', l('已导出完整 .json 存档文件（含 3D 位置与图鉴）', 'Exported full .json save file (with 3D position & Pokédex)', '.json セーブファイルを書き出しました'));
   };
 
   const handleCopySlotDirectUrl = async (slotId: SaveSlotId) => {
@@ -206,13 +219,13 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         await navigator.clipboard.writeText(url);
         sound.play('confirm');
-        flashStatus('ok', `已复制「${formatSlotCode(slotId)}」直达链接，可粘贴到新窗口独立游玩`);
+        flashStatus('ok', l(`已复制「${formatSlotCode(slotId)}」直达链接，可粘贴到新窗口独立游玩`, `Copied direct link for ${formatSlotCode(slotId)} — paste in a new tab!`, `${formatSlotCode(slotId)} の直リンクをコピーしました`));
         return;
       }
     } catch {
       // fallback
     }
-    flashStatus('ok', `直达链接：?save=${slotId}`);
+    flashStatus('ok', l(`直达链接：?save=${slotId}`, `Direct URL: ?save=${slotId}`, `直リンク：?save=${slotId}`));
   };
 
   const handleCopySaveCode = async () => {
@@ -222,7 +235,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         await navigator.clipboard.writeText(code);
         sound.play('confirm');
-        flashStatus('ok', `已复制便携存档码（${formatByteSize(code.length)}），可跨设备粘贴导入`);
+        flashStatus('ok', l(`已复制便携存档码（${formatByteSize(code.length)}），可跨设备粘贴导入`, `Copied portable save code (${formatByteSize(code.length)})!`, `移行コード（${formatByteSize(code.length)}）をコピーしました`));
         return;
       }
     } catch {
@@ -238,10 +251,10 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
       document.execCommand('copy');
       document.body.removeChild(ta);
       sound.play('confirm');
-      flashStatus('ok', '已复制便携存档码（PKP1），可跨设备粘贴导入');
+      flashStatus('ok', l('已复制便携存档码（PKP1），可跨设备粘贴导入', 'Copied portable PKP1 save code!', 'PKP1移行コードをコピーしました'));
     } catch {
       sound.play('cancel');
-      flashStatus('err', '浏览器阻止了剪贴板写入，请改用「导出 .json」');
+      flashStatus('err', l('浏览器阻止了剪贴板写入，请改用「导出 .json」', 'Clipboard blocked — please use Export .json instead.', 'クリップボードがブロックされました。.json書き出しをご利用ください'));
     }
   };
 
@@ -251,7 +264,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
     if (!file) return;
     if (file.size > 4 * 1024 * 1024) {
       sound.play('cancel');
-      flashStatus('err', '文件过大（超过 4MB），不是有效的 POKé POCKET 存档');
+      flashStatus('err', l('文件过大（超过 4MB），不是有效的 POKé POCKET 存档', 'File too large (>4MB) — not a valid POKé POCKET save.', 'ファイルが大きすぎます（4MB超）'));
       return;
     }
     const reader = new FileReader();
@@ -262,7 +275,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
       const check = parseImportedSaveText(content);
       if (check.ok) {
         sound.play('confirm');
-        flashStatus('ok', `已解析文件「${file.name}」，请确认导入方式`);
+        flashStatus('ok', l(`已解析文件「${file.name}」，请确认导入方式`, `Parsed "${file.name}" — choose how to import below.`, `「${file.name}」を読み込みました。インポート方法を選択してください`));
       } else {
         sound.play('cancel');
         flashStatus('err', check.error);
@@ -270,7 +283,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
     };
     reader.onerror = () => {
       sound.play('cancel');
-      flashStatus('err', '读取文件失败，请重试');
+      flashStatus('err', l('读取文件失败，请重试', 'Failed to read file — please try again.', 'ファイル読み込みに失敗しました'));
     };
     reader.readAsText(file, 'utf-8');
   };
@@ -286,8 +299,8 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
     setImportText('');
     setImportOpen(false);
     sound.play('confirm');
-    onApplySaveBundle(parsedImport.bundle, '已导入外部存档到当前运行槽位！');
-    flashStatus('ok', '外部存档已生效（原进度已自动备份）');
+    onApplySaveBundle(parsedImport.bundle, l('已导入外部存档到当前运行槽位！', 'Imported save into active slot!', '外部セーブを現在スロットへ適用しました！'));
+    flashStatus('ok', l('外部存档已生效（原进度已自动备份）', 'Save imported! (Previous save backed up automatically)', 'インポート完了（元データは自動バックアップ済）'));
   };
 
   const handleImportAsNewSlot = () => {
@@ -308,10 +321,10 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
       sound.play('confirm');
       setImportText('');
       setImportOpen(false);
-      flashStatus('ok', `已导入为新存档「${formatSlotCode(nextId)}」，当前进度未受影响`);
+      flashStatus('ok', l(`已导入为新存档「${formatSlotCode(nextId)}」，当前进度未受影响`, `Imported as new slot ${formatSlotCode(nextId)} (current save untouched)`, `新スロット ${formatSlotCode(nextId)} として保存しました`));
     } else {
       sound.play('cancel');
-      flashStatus('err', res.error ?? '存入新槽位失败');
+      flashStatus('err', res.error ?? l('存入新槽位失败', 'Failed to save new slot', '新スロット保存に失敗しました'));
     }
   };
 
@@ -323,8 +336,8 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
     setVault(nextVault);
     setPendingConfirm(null);
     sound.play('confirm');
-    onApplySaveBundle(prevBundle, '已从自动备份恢复进度！');
-    flashStatus('ok', '已成功恢复上次自动备份！');
+    onApplySaveBundle(prevBundle, l('已从自动备份恢复进度！', 'Restored progress from Auto-Backup!', '自動バックアップから復元しました！'));
+    flashStatus('ok', l('已成功恢复上次自动备份！', 'Auto-Backup restored successfully!', '自動バックアップを復元しました！'));
   };
 
   const handleConfirmResetCurrent = () => {
@@ -381,15 +394,15 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
         <div className="savemgr-slot-head">
           <div className="savemgr-title-line">
             <span className="savemgr-slot-num">{activeSlotCode}</span>
-            <span className="savemgr-tag is-live">独占运行中</span>
+            <span className="savemgr-tag is-live">{l('独占运行中', 'Active', '実行中')}</span>
             {isNamedSaveProfile(activeSlotId) && (
-              <span className="savemgr-tag is-backup">URL 隔离档</span>
+              <span className="savemgr-tag is-backup">{l('URL 隔离档', 'URL Profile', 'URL分離')}</span>
             )}
-            <strong>{liveSummary.trainerName}</strong>
-            {devMode && <span className="savemgr-tag is-dev">仅存真实数据</span>}
+            <strong>{trTrainer(liveSummary.trainerName)}</strong>
+            {devMode && <span className="savemgr-tag is-dev">{l('仅存真实数据', 'Real Data Only', '実データのみ')}</span>}
           </div>
-          <span className="savemgr-slot-time" title={`最后保存：${formatSaveTimestampFull(activeSavedAt)}`}>
-            {formatSaveTimestamp(activeSavedAt)}
+          <span className="savemgr-slot-time" title={`${l('最后保存：', 'Last saved: ', '最終保存：')}${formatSaveTimestampFull(activeSavedAt)}`}>
+            {trSaveTimestamp(lang, formatSaveTimestamp(activeSavedAt))}
           </span>
         </div>
 
@@ -397,14 +410,14 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
           {renderLeadThumb(liveSummary.leadSpecies, liveSummary.leadStage)}
           <div className="savemgr-live-meta">
             <small className="savemgr-subline">
-              领队 {liveSummary.leadName}
-              {liveSummary.leadLevel > 0 ? ` Lv.${liveSummary.leadLevel}` : ''} · {liveSummary.cityName} · {formatByteSize(liveSummary.byteSize)}
+              {l('领队', 'Lead', '先頭')} {trSpeciesName(lang, liveSummary.leadName)}
+              {liveSummary.leadLevel > 0 ? ` Lv.${liveSummary.leadLevel}` : ''} · {trCityName(lang, liveSummary.cityName)} · {formatByteSize(liveSummary.byteSize)}
             </small>
             <div className="savemgr-kpis">
-              <span>伙伴 {liveSummary.totalPets}</span>
-              <span>图鉴 {liveSummary.pokedexCount}/{liveSummary.pokedexTotal}</span>
-              <span>金币 {liveSummary.coins}</span>
-              <span>星沙 {liveSummary.stardust}</span>
+              <span>{l('伙伴', 'Pets', '仲間')} {liveSummary.totalPets}</span>
+              <span>{l('图鉴', 'Dex', '図鑑')} {liveSummary.pokedexCount}/{liveSummary.pokedexTotal}</span>
+              <span>{l('金币', 'Coins', 'コイン')} {liveSummary.coins}</span>
+              <span>{l('星沙', 'Sand', '星砂')} {liveSummary.stardust}</span>
             </div>
           </div>
         </div>
@@ -412,20 +425,20 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
         <div className="savemgr-toolbar">
           <button type="button" className="savemgr-btn is-gold" onClick={handleExportLiveJson}>
             <PixelIcon name="book" size={11} />
-            <span>导出 .json</span>
+            <span>{l('导出 .json', 'Export .json', '.json書出')}</span>
           </button>
           <button type="button" className="savemgr-btn" onClick={handleCopySaveCode}>
             <PixelIcon name="sparkle" size={11} />
-            <span>复制存档码</span>
+            <span>{l('复制存档码', 'Copy Code', 'コード複製')}</span>
           </button>
           <button
             type="button"
             className="savemgr-btn"
             onClick={() => handleCopySlotDirectUrl(activeSlotId)}
-            title={`复制直达此存档的链接（?save=${activeSlotId}）`}
+            title={l(`复制直达此存档的链接（?save=${activeSlotId}）`, `Copy direct URL (?save=${activeSlotId})`, `直リンクをコピー（?save=${activeSlotId}）`)}
           >
             <PixelIcon name="house" size={11} />
-            <span>复制直达链接</span>
+            <span>{l('复制直达链接', 'Copy Link', '直リンク')}</span>
           </button>
           <button
             type="button"
@@ -436,7 +449,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
             }}
           >
             <PixelIcon name="arrow_up" size={11} />
-            <span>{importOpen ? '收起导入' : '导入存档'}</span>
+            <span>{importOpen ? l('收起导入', 'Close Import', '閉じる') : l('导入存档', 'Import Save', 'インポート')}</span>
           </button>
         </div>
 
@@ -451,19 +464,19 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
         {importOpen && (
           <div className="savemgr-import-drawer">
             <div className="savemgr-import-head">
-              <strong>导入外部存档（支持 .json 文件或 PKP1 存档码）</strong>
+              <strong>{l('导入外部存档（支持 .json 文件或 PKP1 存档码）', 'Import Save (.json file or PKP1 code)', '外部セーブ読込（.json / PKP1コード）')}</strong>
               <button
                 type="button"
                 className="savemgr-btn is-compact"
                 onClick={() => fileInputRef.current?.click()}
               >
-                选择本地文件
+                {l('选择本地文件', 'Choose File', 'ファイル選択')}
               </button>
             </div>
             <textarea
               className="savemgr-import-input"
               rows={3}
-              placeholder="在此粘贴 PKP1:... 存档码或 .json 存档文本..."
+              placeholder={l('在此粘贴 PKP1:... 存档码或 .json 存档文本...', 'Paste PKP1:... save code or .json text here...', 'PKP1:... コードまたは .json を貼り付け...')}
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
             />
@@ -479,11 +492,11 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                   )}
                   <div className="savemgr-live-meta">
                     <div className="savemgr-title-line">
-                      <span className="savemgr-tag is-valid">校验通过</span>
-                      <strong>{parsedImport.summary.trainerName}</strong>
+                      <span className="savemgr-tag is-valid">{l('校验通过', 'Valid', '検証OK')}</span>
+                      <strong>{trTrainer(parsedImport.summary.trainerName)}</strong>
                     </div>
                     <small className="savemgr-subline">
-                      {parsedImport.summary.leadName} Lv.{parsedImport.summary.leadLevel} · 伙伴 {parsedImport.summary.totalPets} · 图鉴 {parsedImport.summary.pokedexCount}/{parsedImport.summary.pokedexTotal} · 金币 {parsedImport.summary.coins} · {parsedImport.summary.cityName}
+                      {trSpeciesName(lang, parsedImport.summary.leadName)} Lv.{parsedImport.summary.leadLevel} · {l('伙伴', 'Pets', '仲間')} {parsedImport.summary.totalPets} · {l('图鉴', 'Dex', '図鑑')} {parsedImport.summary.pokedexCount}/{parsedImport.summary.pokedexTotal} · {l('金币', 'Coins', 'コイン')} {parsedImport.summary.coins} · {trCityName(lang, parsedImport.summary.cityName)}
                     </small>
                   </div>
                 </div>
@@ -493,14 +506,14 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                     className="savemgr-btn is-primary"
                     onClick={handleImportApplyLive}
                   >
-                    覆盖导入到 {activeSlotCode}
+                    {l(`覆盖导入到 ${activeSlotCode}`, `Overwrite ${activeSlotCode}`, `${activeSlotCode} へ上書き`)}
                   </button>
                   <button
                     type="button"
                     className="savemgr-btn is-gold is-compact"
                     onClick={handleImportAsNewSlot}
                   >
-                    导入为新存档（{formatSlotCode(topEmptySlotId)}）
+                    {l(`导入为新存档（${formatSlotCode(topEmptySlotId)}）`, `Import as New (${formatSlotCode(topEmptySlotId)})`, `新規保存（${formatSlotCode(topEmptySlotId)}）`)}
                   </button>
                 </div>
               </div>
@@ -511,7 +524,13 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
 
       {/* 2. UNLIMITED CARTRIDGE SAVE SLOTS (ALWAYS 1 EMPTY SLOT PINNED AT TOP!) */}
       <div className="savemgr-section-label">
-        <span>卡带存档列表（共 {existingSlotIds.length} 个 · 无限扩展 · 支持 URL `?save=slot_2` / `?save=debug`）</span>
+        <span>
+          {l(
+            `卡带存档列表（共 ${existingSlotIds.length} 个 · 无限扩展 · 支持 URL ?save=slot_2 / ?save=debug）`,
+            `Cartridge Slots (${existingSlotIds.length} saved · Unlimited · URL ?save=slot_2)`,
+            `カートリッジスロット（全 ${existingSlotIds.length} 件・無制限拡張・?save=slot_2対応）`,
+          )}
+        </span>
       </div>
       <div className="savemgr-slots-list">
         {/* ALWAYS-ON-TOP EMPTY SLOT FOR UNLIMITED EXPANSION */}
@@ -519,10 +538,10 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
           <div className="savemgr-slot-head">
             <div className="savemgr-slot-title-wrap">
               <span className="savemgr-slot-num">{formatSlotCode(topEmptySlotId)}</span>
-              <strong className="savemgr-slot-name">空白新存档</strong>
-              <span className="savemgr-tag is-empty-slot">空槽位</span>
+              <strong className="savemgr-slot-name">{l('空白新存档', 'New Empty Save', '空きスロット')}</strong>
+              <span className="savemgr-tag is-empty-slot">{l('空槽位', 'Empty', '空き')}</span>
             </div>
-            <span className="savemgr-slot-time">未保存</span>
+            <span className="savemgr-slot-time">{l('未保存', 'Unsaved', '未保存')}</span>
           </div>
           <div className="savemgr-slot-actions">
             {confirmingTopNew ? (
@@ -533,14 +552,14 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                   disabled={switchingBusy}
                   onClick={() => handleSwitchActiveSlot(topEmptySlotId, false)}
                 >
-                  确认开启全新存档
+                  {l('确认开启全新存档', 'Confirm New Save', '新規データ開始')}
                 </button>
                 <button
                   type="button"
                   className="savemgr-btn is-compact"
                   onClick={() => setPendingConfirm(null)}
                 >
-                  取消
+                  {l('取消', 'Cancel', 'キャンセル')}
                 </button>
               </>
             ) : (
@@ -550,14 +569,14 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                   className="savemgr-btn is-gold is-compact"
                   onClick={() => handleBackupToSlot(topEmptySlotId)}
                 >
-                  复制当前存档到此槽
+                  {l('复制当前存档到此槽', 'Copy Current Here', '現在データを複製')}
                 </button>
                 <button
                   type="button"
                   className="savemgr-btn is-primary is-compact"
                   onClick={() => setPendingConfirm({ kind: 'new_in_slot', slotId: topEmptySlotId })}
                 >
-                  新建独立存档并切换
+                  {l('新建独立存档并切换', 'Start New Save', '新規作成して切替')}
                 </button>
               </>
             )}
@@ -572,7 +591,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
           const isEditing = editingSlotId === slotId;
 
           const displayBundle = isMine ? liveBundle : rec?.bundle ?? null;
-          const displayLabel = rec?.label || getDefaultSlotLabel(slotId);
+          const displayLabel = trSaveSlotLabel(lang, rec?.label || getDefaultSlotLabel(slotId));
           const displaySavedAt = rec?.savedAt ?? (isMine ? liveBundle.exportedAt : null);
           const summary = displayBundle ? summarizeSaveBundle(displayBundle) : null;
           const confirmingSwitch =
@@ -590,9 +609,9 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
               <div className="savemgr-slot-head">
                 <div className="savemgr-slot-title-wrap">
                   <span className="savemgr-slot-num">{formatSlotCode(slotId)}</span>
-                  {isMine && <span className="savemgr-tag is-live">当前窗口运行</span>}
-                  {isLockedOther && <span className="savemgr-tag is-locked-other">另一窗口占用中</span>}
-                  {!isMine && !isLockedOther && <span className="savemgr-tag is-empty-slot">空闲</span>}
+                  {isMine && <span className="savemgr-tag is-live">{l('当前窗口运行', 'Running Here', '現在タブ実行')}</span>}
+                  {isLockedOther && <span className="savemgr-tag is-locked-other">{l('另一窗口占用中', 'Open in Another Tab', '別タブ使用中')}</span>}
+                  {!isMine && !isLockedOther && <span className="savemgr-tag is-empty-slot">{l('空闲', 'Idle', '待機中')}</span>}
                   {isEditing ? (
                     <div className="savemgr-rename-row">
                       <input
@@ -612,7 +631,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                         className="savemgr-btn is-compact is-primary"
                         onClick={() => handleCommitRename(slotId)}
                       >
-                        保存
+                        {l('保存', 'Save', '保存')}
                       </button>
                     </div>
                   ) : (
@@ -627,7 +646,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                             setEditingLabel(displayLabel);
                           }}
                         >
-                          改名
+                          {l('改名', 'Rename', '名前変更')}
                         </button>
                       )}
                     </>
@@ -635,9 +654,9 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                 </div>
                 <span
                   className="savemgr-slot-time"
-                  title={displaySavedAt ? `最后保存：${formatSaveTimestampFull(displaySavedAt)}` : undefined}
+                  title={displaySavedAt ? `${l('最后保存：', 'Last saved: ', '最終保存：')}${formatSaveTimestampFull(displaySavedAt)}` : undefined}
                 >
-                  {displaySavedAt ? formatSaveTimestamp(displaySavedAt) : '新建中'}
+                  {displaySavedAt ? trSaveTimestamp(lang, formatSaveTimestamp(displaySavedAt)) : l('新建中', 'Creating', '作成中')}
                 </span>
               </div>
 
@@ -646,26 +665,26 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                 {summary ? (
                   <div className="savemgr-live-meta">
                     <small className="savemgr-subline">
-                      {summary.trainerName} · {summary.leadName}
-                      {summary.leadLevel > 0 ? ` Lv.${summary.leadLevel}` : ''} · {summary.cityName}
+                      {trTrainer(summary.trainerName)} · {trSpeciesName(lang, summary.leadName)}
+                      {summary.leadLevel > 0 ? ` Lv.${summary.leadLevel}` : ''} · {trCityName(lang, summary.cityName)}
                     </small>
                     <div className="savemgr-kpis">
-                      <span>伙伴 {summary.totalPets}</span>
-                      <span>图鉴 {summary.pokedexCount}/{summary.pokedexTotal}</span>
-                      <span>金币 {summary.coins}</span>
-                      <span>星沙 {summary.stardust}</span>
+                      <span>{l('伙伴', 'Pets', '仲間')} {summary.totalPets}</span>
+                      <span>{l('图鉴', 'Dex', '図鑑')} {summary.pokedexCount}/{summary.pokedexTotal}</span>
+                      <span>{l('金币', 'Coins', 'コイン')} {summary.coins}</span>
+                      <span>{l('星沙', 'Sand', '星砂')} {summary.stardust}</span>
                     </div>
                   </div>
                 ) : (
                   <div className="savemgr-live-meta">
-                    <small className="savemgr-subline">另一窗口正在初始化此新存档</small>
+                    <small className="savemgr-subline">{l('另一窗口正在初始化此新存档', 'Another tab is initializing this save', '別タブで新規セーブを初期化中')}</small>
                   </div>
                 )}
               </div>
 
               <div className="savemgr-slot-actions">
                 {isMine ? (
-                  <span className="savemgr-running-note">自动实时保存中 · 不会与其他窗口冲突</span>
+                  <span className="savemgr-running-note">{l('自动实时保存中 · 不会与其他窗口冲突', 'Auto-saving live · Isolated from other tabs', 'リアルタイム自動保存中・他タブと競合しません')}</span>
                 ) : isLockedOther ? (
                   confirmingSwitch ? (
                     <>
@@ -675,14 +694,14 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                         disabled={switchingBusy}
                         onClick={() => handleSwitchActiveSlot(slotId, true)}
                       >
-                        确认接管并切换
+                        {l('确认接管并切换', 'Confirm Takeover', '引き継いで切替')}
                       </button>
                       <button
                         type="button"
                         className="savemgr-btn is-compact"
                         onClick={() => setPendingConfirm(null)}
                       >
-                        取消
+                        {l('取消', 'Cancel', 'キャンセル')}
                       </button>
                     </>
                   ) : (
@@ -694,7 +713,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                           setPendingConfirm({ kind: 'switch_slot', slotId, takeover: true })
                         }
                       >
-                        接管并切换
+                        {l('接管并切换', 'Take Over', '引き継ぐ')}
                       </button>
                       {displayBundle && (
                         <button
@@ -703,10 +722,10 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                           onClick={() => {
                             downloadSaveBundleFile(displayBundle);
                             sound.play('confirm');
-                            flashStatus('ok', `已导出「${displayLabel}」`);
+                            flashStatus('ok', l(`已导出「${displayLabel}」`, `Exported "${displayLabel}"`, `「${displayLabel}」を書き出しました`));
                           }}
                         >
-                          导出
+                          {l('导出', 'Export', '書出')}
                         </button>
                       )}
                     </>
@@ -719,14 +738,14 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                       disabled={switchingBusy}
                       onClick={() => handleSwitchActiveSlot(slotId, false)}
                     >
-                      确认切换运行
+                      {l('确认切换运行', 'Confirm Switch', '切替を確定')}
                     </button>
                     <button
                       type="button"
                       className="savemgr-btn is-compact"
                       onClick={() => setPendingConfirm(null)}
                     >
-                      取消
+                      {l('取消', 'Cancel', 'キャンセル')}
                     </button>
                   </>
                 ) : confirmingOverwrite ? (
@@ -736,14 +755,14 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                       className="savemgr-btn is-gold"
                       onClick={() => handleBackupToSlot(slotId)}
                     >
-                      确认覆盖备份
+                      {l('确认覆盖备份', 'Confirm Overwrite', '上書きを確定')}
                     </button>
                     <button
                       type="button"
                       className="savemgr-btn is-compact"
                       onClick={() => setPendingConfirm(null)}
                     >
-                      取消
+                      {l('取消', 'Cancel', 'キャンセル')}
                     </button>
                   </>
                 ) : confirmingDelete ? (
@@ -753,14 +772,14 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                       className="savemgr-btn is-danger"
                       onClick={() => handleDeleteSlot(slotId)}
                     >
-                      确认删除
+                      {l('确认删除', 'Confirm Delete', '削除を確定')}
                     </button>
                     <button
                       type="button"
                       className="savemgr-btn is-compact"
                       onClick={() => setPendingConfirm(null)}
                     >
-                      取消
+                      {l('取消', 'Cancel', 'キャンセル')}
                     </button>
                   </>
                 ) : (
@@ -771,14 +790,14 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                       disabled={switchingBusy}
                       onClick={() => setPendingConfirm({ kind: 'switch_slot', slotId })}
                     >
-                      切换运行
+                      {l('切换运行', 'Load Slot', '切替')}
                     </button>
                     <button
                       type="button"
                       className="savemgr-btn"
                       onClick={() => setPendingConfirm({ kind: 'overwrite_slot', slotId })}
                     >
-                      覆盖备份
+                      {l('覆盖备份', 'Overwrite', '上書き')}
                     </button>
                     {displayBundle && (
                       <button
@@ -787,10 +806,10 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                         onClick={() => {
                           downloadSaveBundleFile(displayBundle);
                           sound.play('confirm');
-                          flashStatus('ok', `已导出「${displayLabel}」`);
+                          flashStatus('ok', l(`已导出「${displayLabel}」`, `Exported "${displayLabel}"`, `「${displayLabel}」を書き出しました`));
                         }}
                       >
-                        导出
+                        {l('导出', 'Export', '書出')}
                       </button>
                     )}
                     <button
@@ -798,7 +817,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                       className="savemgr-btn is-compact is-danger-ghost"
                       onClick={() => setPendingConfirm({ kind: 'delete_slot', slotId })}
                     >
-                      删除
+                      {l('删除', 'Delete', '削除')}
                     </button>
                   </>
                 )}
@@ -816,19 +835,19 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
           <div className="savemgr-backup-card">
             <div className="savemgr-slot-head">
               <div className="savemgr-slot-title-wrap">
-                <span className="savemgr-tag is-backup">自动备份</span>
-                <strong>{vault.autoBackup.reason}</strong>
+                <span className="savemgr-tag is-backup">{l('自动备份', 'Auto-Backup', '自動バックアップ')}</span>
+                <strong>{trSaveReason(lang, vault.autoBackup.reason)}</strong>
               </div>
               <span
                 className="savemgr-slot-time"
-                title={`备份时间：${formatSaveTimestampFull(vault.autoBackup.savedAt)}`}
+                title={`${l('备份时间：', 'Backed up: ', 'バックアップ時刻：')}${formatSaveTimestampFull(vault.autoBackup.savedAt)}`}
               >
-                {formatSaveTimestamp(vault.autoBackup.savedAt)}
+                {trSaveTimestamp(lang, formatSaveTimestamp(vault.autoBackup.savedAt))}
               </span>
             </div>
             <div className="savemgr-backup-row">
               <small className="savemgr-subline">
-                {bSum.trainerName} · {bSum.leadName} Lv.{bSum.leadLevel} · 伙伴 {bSum.totalPets} · 图鉴 {bSum.pokedexCount}/{bSum.pokedexTotal} · 金币 {bSum.coins}
+                {trTrainer(bSum.trainerName)} · {trSpeciesName(lang, bSum.leadName)} Lv.{bSum.leadLevel} · {l('伙伴', 'Pets', '仲間')} {bSum.totalPets} · {l('图鉴', 'Dex', '図鑑')} {bSum.pokedexCount}/{bSum.pokedexTotal} · {l('金币', 'Coins', 'コイン')} {bSum.coins}
               </small>
               <div className="savemgr-slot-actions">
                 {confirmingRestore ? (
@@ -838,14 +857,14 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                       className="savemgr-btn is-primary"
                       onClick={handleRestoreAutoBackup}
                     >
-                      确认恢复
+                      {l('确认恢复', 'Confirm Restore', '復元を確定')}
                     </button>
                     <button
                       type="button"
                       className="savemgr-btn is-compact"
                       onClick={() => setPendingConfirm(null)}
                     >
-                      取消
+                      {l('取消', 'Cancel', 'キャンセル')}
                     </button>
                   </>
                 ) : (
@@ -855,7 +874,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                       className="savemgr-btn is-gold is-compact"
                       onClick={() => setPendingConfirm({ kind: 'restore_backup' })}
                     >
-                      恢复到当前槽位
+                      {l('恢复到当前槽位', 'Restore Here', '現在スロットへ復元')}
                     </button>
                     <button
                       type="button"
@@ -865,7 +884,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                         sound.play('confirm');
                       }}
                     >
-                      导出
+                      {l('导出', 'Export', '書出')}
                     </button>
                   </>
                 )}
@@ -878,8 +897,8 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
       {/* 4. DANGER ZONE: RESET CURRENT SLOT */}
       <div className="savemgr-danger-card">
         <div className="savemgr-danger-info">
-          <strong>重置当前槽位（{activeSlotCode}）</strong>
-          <small>清空当前运行槽位并重新挑选初始伙伴；重置前会自动保留一份可恢复备份，不影响其他卡带槽位。</small>
+          <strong>{l(`重置当前槽位（${activeSlotCode}）`, `Reset Active Slot (${activeSlotCode})`, `現在スロット初期化（${activeSlotCode}）`)}</strong>
+          <small>{l('清空当前运行槽位并重新挑选初始伙伴；重置前会自动保留一份可恢复备份，不影响其他卡带槽位。', 'Clear this slot and pick a new starter; an auto-backup is saved beforehand without affecting other slots.', '現在スロットを初期化して最初のパートナーを選び直します（事前に自動バックアップ作成、他スロットは安全です）。')}</small>
         </div>
         <div className="savemgr-slot-actions">
           {pendingConfirm?.kind === 'reset_current' ? (
@@ -889,14 +908,14 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
                 className="savemgr-btn is-danger"
                 onClick={handleConfirmResetCurrent}
               >
-                确认重置
+                {l('确认重置', 'Confirm Reset', '初期化を確定')}
               </button>
               <button
                 type="button"
                 className="savemgr-btn is-compact"
                 onClick={() => setPendingConfirm(null)}
               >
-                取消
+                {l('取消', 'Cancel', 'キャンセル')}
               </button>
             </>
           ) : (
@@ -905,7 +924,7 @@ export const SaveManagerPanel: React.FC<SaveManagerPanelProps> = ({
               className="savemgr-btn is-danger-ghost"
               onClick={() => setPendingConfirm({ kind: 'reset_current' })}
             >
-              重置此槽
+              {l('重置此槽', 'Reset Slot', '初期化')}
             </button>
           )}
         </div>
@@ -938,6 +957,10 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
     saveConflictInfo,
     slotLocks,
   } = ctx;
+  const lang: AppLang = (realSave ?? save).prefs?.language ?? 'zh';
+  const l = (zh: string, en: string, ja: string) => (lang === 'en' ? en : lang === 'ja' ? ja : zh);
+  const trTrainer = (n: string) =>
+    trDefaultTrainerProfile(lang, { name: n, title: '', bio: '' }).name;
 
   const [conflictVault, setConflictVault] = useState<SaveSlotsVault>(() => loadSaveSlotsVault());
 
@@ -960,7 +983,7 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
     } = saveConflictInfo as SaveConflictInfo;
 
     const conflictRec = conflictVault.slots[conflictSlotId];
-    const conflictLabel = conflictRec?.label || getDefaultSlotLabel(conflictSlotId);
+    const conflictLabel = trSaveSlotLabel(lang, conflictRec?.label || getDefaultSlotLabel(conflictSlotId));
     const canCloneFromConflict = Boolean(
       conflictRec &&
         (conflictRec.bundle.save.pets.length > 0 ||
@@ -987,14 +1010,14 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
     const topEmptyId = allocateNextEmptySlotId(existingIds);
 
     return (
-      <div className="lcd-submenu is-conflict-screen" role="dialog" aria-label="存档互斥冲突提示">
+      <div className="lcd-submenu is-conflict-screen" role="dialog" aria-label={l('存档互斥冲突提示', 'Save Slot Conflict', 'セーブスロット競合')}>
         <div className="lcd-submenu-head is-conflict-head">
           <span className="inline-icon-row lcd-conflict-title">
             <PixelIcon name="lock" size={14} />
             <span>
               {conflictReason === 'taken_over'
-                ? '存档已被另一窗口接管'
-                : '检测到多窗口打开同一存档'}
+                ? l('存档已被另一窗口接管', 'Save Taken Over by Another Tab', '別タブに引き継がれました')
+                : l('检测到多窗口打开同一存档', 'Same Save Open in Another Tab', '同一セーブの多重起動を検出')}
             </span>
           </span>
           <button
@@ -1007,7 +1030,7 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
               onRefreshLocks();
             }}
           >
-            刷新状态
+            {l('刷新状态', 'Refresh', '更新')}
           </button>
         </div>
 
@@ -1015,11 +1038,19 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
           <div className="lcd-conflict-banner">
             {conflictReason === 'taken_over' ? (
               <>
-                存档 <b>「{conflictLabel}」</b> 已在另一窗口接管运行，当前窗口已自动保存并暂停写入。你可以从上方新建空白存档、切换到空闲槽位，或在此窗口重新接管。
+                {l('存档', 'Save', 'セーブ')} <b>{l(`「${conflictLabel}」`, `"${conflictLabel}"`, `「${conflictLabel}」`)}</b> {l(
+                  '已在另一窗口接管运行，当前窗口已自动保存并暂停写入。你可以从上方新建空白存档、切换到空闲槽位，或在此窗口重新接管。',
+                  'was taken over by another tab. This tab saved safely and paused writes. Start a new slot, switch to an idle slot, or take over here.',
+                  'は別タブに引き継がれ、安全に保存して一時停止しました。空きスロットを選ぶか、ここで再引き継ぎできます。',
+                )}
               </>
             ) : (
               <>
-                另一窗口正在运行 <b>「{conflictLabel}」</b>。为避免多窗口同时写入覆盖，同一存档仅允许单窗口独占，请选择新建空白存档或切换槽位：
+                {l('另一窗口正在运行', 'Another tab is running', '別タブで実行中：')} <b>{l(`「${conflictLabel}」`, `"${conflictLabel}"`, `「${conflictLabel}」`)}</b>{l(
+                  '。为避免多窗口同时写入覆盖，同一存档仅允许单窗口独占，请选择新建空白存档或切换槽位：',
+                  '. To prevent overwriting data, each slot runs in one tab at a time. Choose a new or idle slot below:',
+                  '。上書き防止のため同一セーブは1タブ限定です。新しいスロットまたは待機スロットを選んでください：',
+                )}
               </>
             )}
           </div>
@@ -1037,10 +1068,10 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
               <div className="savemgr-slot-head">
                 <div className="savemgr-slot-title-wrap">
                   <span className="savemgr-slot-num">{formatSlotCode(topEmptyId)}</span>
-                  <strong className="savemgr-slot-name">空白新存档</strong>
-                  <span className="savemgr-tag is-empty-slot">空槽位</span>
+                  <strong className="savemgr-slot-name">{l('空白新存档', 'New Empty Save', '空きスロット')}</strong>
+                  <span className="savemgr-tag is-empty-slot">{l('空槽位', 'Empty', '空き')}</span>
                 </div>
-                <span className="savemgr-slot-time">未保存</span>
+                <span className="savemgr-slot-time">{l('未保存', 'Unsaved', '未保存')}</span>
               </div>
 
               <div className="savemgr-slot-body">
@@ -1049,7 +1080,7 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                 </div>
                 <div className="savemgr-live-meta">
                   <small className="savemgr-subline">
-                    无限扩展空槽位 · 可开启独立新档或复制当前进度作为分支游玩
+                    {l('无限扩展空槽位 · 可开启独立新档或复制当前进度作为分支游玩', 'Unlimited empty slot · Start fresh or clone current progress as a branch', '無制限空きスロット・新規開始または分岐コピーでプレイ可能')}
                   </small>
                 </div>
               </div>
@@ -1061,7 +1092,7 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                   disabled={busy}
                   onClick={() => onSwitchToSlot(topEmptyId)}
                 >
-                  开启全新存档
+                  {l('开启全新存档', 'Start Fresh Save', '新規データで開始')}
                 </button>
                 {canCloneFromConflict && (
                   <button
@@ -1070,7 +1101,7 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                     disabled={busy}
                     onClick={() => onCloneConflictToSlot(topEmptyId)}
                   >
-                    复制「{conflictLabel}」到此槽并游玩
+                    {l(`复制「${conflictLabel}」到此槽并游玩`, `Clone "${conflictLabel}" Here & Play`, `「${conflictLabel}」を複製して遊ぶ`)}
                   </button>
                 )}
               </div>
@@ -1096,19 +1127,19 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                     <div className="savemgr-slot-title-wrap">
                       <span className="savemgr-slot-num">{formatSlotCode(sid)}</span>
                       <strong className="savemgr-slot-name">
-                        {rec ? rec.label : getDefaultSlotLabel(sid)}
+                        {trSaveSlotLabel(lang, rec ? rec.label : getDefaultSlotLabel(sid))}
                       </strong>
                       {isLockedOther ? (
-                        <span className="savemgr-tag is-locked-other">另一窗口运行中</span>
+                        <span className="savemgr-tag is-locked-other">{l('另一窗口运行中', 'In Another Tab', '別タブ実行中')}</span>
                       ) : (
-                        <span className="savemgr-tag is-live">空闲可切换</span>
+                        <span className="savemgr-tag is-live">{l('空闲可切换', 'Ready', '切替OK')}</span>
                       )}
                     </div>
                     <span
                       className="savemgr-slot-time"
-                      title={savedAt ? `最后保存：${formatSaveTimestampFull(savedAt)}` : undefined}
+                      title={savedAt ? `${l('最后保存：', 'Last saved: ', '最終保存：')}${formatSaveTimestampFull(savedAt)}` : undefined}
                     >
-                      {savedAt ? formatSaveTimestamp(savedAt) : '未保存'}
+                      {savedAt ? trSaveTimestamp(lang, formatSaveTimestamp(savedAt)) : l('未保存', 'Unsaved', '未保存')}
                     </span>
                   </div>
 
@@ -1128,19 +1159,19 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                     {summary ? (
                       <div className="savemgr-live-meta">
                         <small className="savemgr-subline">
-                          {summary.trainerName} · {summary.leadName}
-                          {summary.leadLevel > 0 ? ` Lv.${summary.leadLevel}` : ''} · {summary.cityName}
+                          {trTrainer(summary.trainerName)} · {trSpeciesName(lang, summary.leadName)}
+                          {summary.leadLevel > 0 ? ` Lv.${summary.leadLevel}` : ''} · {trCityName(lang, summary.cityName)}
                         </small>
                         <div className="savemgr-kpis">
-                          <span>伙伴 {summary.totalPets}</span>
-                          <span>图鉴 {summary.pokedexCount}/{summary.pokedexTotal}</span>
-                          <span>金币 {summary.coins}</span>
-                          <span>星沙 {summary.stardust}</span>
+                          <span>{l('伙伴', 'Pets', '仲間')} {summary.totalPets}</span>
+                          <span>{l('图鉴', 'Dex', '図鑑')} {summary.pokedexCount}/{summary.pokedexTotal}</span>
+                          <span>{l('金币', 'Coins', 'コイン')} {summary.coins}</span>
+                          <span>{l('星沙', 'Sand', '星砂')} {summary.stardust}</span>
                         </div>
                       </div>
                     ) : (
                       <div className="savemgr-live-meta">
-                        <small className="savemgr-subline">该槽位尚未保存伙伴进度</small>
+                        <small className="savemgr-subline">{l('该槽位尚未保存伙伴进度', 'No saved partner progress in this slot yet', 'このスロットにデータはありません')}</small>
                       </div>
                     )}
                   </div>
@@ -1153,7 +1184,7 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                         disabled={busy}
                         onClick={() => onTakeoverSlot(sid)}
                       >
-                        {busy ? '正在接管...' : '在此窗口接管此存档'}
+                        {busy ? l('正在接管...', 'Taking over...', '引き継ぎ中...') : l('在此窗口接管此存档', 'Take Over in This Tab', 'このタブで引き継ぐ')}
                       </button>
                     ) : (
                       <button
@@ -1162,7 +1193,7 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                         disabled={busy}
                         onClick={() => onSwitchToSlot(sid)}
                       >
-                        切换到此存档游玩
+                        {l('切换到此存档游玩', 'Switch & Play', 'このスロットで遊ぶ')}
                       </button>
                     )}
                   </div>
@@ -1172,7 +1203,11 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
           </div>
 
           <div className="lcd-conflict-foot">
-            提示：选择顶部空白新存档或任意空闲槽位后，多个窗口将完全独立、互不干扰；点击「在此窗口接管此存档」则会让原窗口安全保存并让出占用。
+            {l(
+              '提示：选择顶部空白新存档或任意空闲槽位后，多个窗口将完全独立、互不干扰；点击「在此窗口接管此存档」则会让原窗口安全保存并让出占用。',
+              'Tip: Picking an empty or idle slot lets multiple tabs run independently. Clicking "Take Over" safely saves and yields the other tab.',
+              'ヒント：空きスロットや待機スロットを選べば複数タブで独立プレイ可能。「引き継ぐ」を押すと元タブは安全に保存して停止します。',
+            )}
           </div>
         </div>
       </div>
@@ -1186,7 +1221,7 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
       <div className="lcd-submenu-head">
         <span className="inline-icon-row">
           <PixelItemImg src="/sprites/items/save-cartridge.png" size={16} />
-          <span>存档管理</span>
+          <span>{l('存档管理', 'Save Manager', 'セーブ管理')}</span>
         </span>
         <button
           type="button"
@@ -1196,7 +1231,7 @@ export const LcdSaveManagerView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
             onGoBack();
           }}
         >
-          返回
+          {l('返回', 'Back', '戻る')}
         </button>
       </div>
       <div className="settings-stack scroll-y">

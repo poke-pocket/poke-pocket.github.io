@@ -466,10 +466,19 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
       if (devVibeTimerRef.current) window.clearTimeout(devVibeTimerRef.current);
       devVibeTimerRef.current = window.setTimeout(() => setDevVibrating(false), 460);
 
+      const lang = save.prefs?.language ?? 'zh';
       setDevToast(
         nextEnabled
-          ? '开发者调试模式已开启（系统设置中已解锁「调试」面板）'
-          : '开发者调试模式已关闭',
+          ? lang === 'en'
+            ? 'Developer Debug Mode enabled (Debug tab unlocked in Settings)'
+            : lang === 'ja'
+              ? '開発者デバッグモードを有効化（設定に「デバッグ」を追加）'
+              : '开发者调试模式已开启（系统设置中已解锁「调试」面板）'
+          : lang === 'en'
+            ? 'Developer Debug Mode disabled'
+            : lang === 'ja'
+              ? '開発者デバッグモードを無効化'
+              : '开发者调试模式已关闭',
       );
       if (devToastTimerRef.current) window.clearTimeout(devToastTimerRef.current);
       devToastTimerRef.current = window.setTimeout(() => setDevToast(null), 2600);
@@ -669,6 +678,7 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
       species={dexCard.species}
       stage={dexCard.stage}
       discovered={dexCard.discovered}
+      lang={save.prefs?.language ?? 'zh'}
       closing={dexCardClosing}
       swapDir={dexCard.swapDir}
       swapSeq={dexCard.swapSeq}
@@ -706,7 +716,15 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
             <div
               className="fullscreen-lcd-stage"
               onClickCapture={handleConsoleClickCapture}
-              title={isDexCardActive ? '点击游戏机收起珍藏卡片' : undefined}
+              title={
+                isDexCardActive
+                  ? (save.prefs?.language ?? 'zh') === 'en'
+                    ? 'Tap handheld to close Holo Card'
+                    : (save.prefs?.language ?? 'zh') === 'ja'
+                      ? '携帯機をタップしてホロカードを閉じる'
+                      : '点击游戏机收起珍藏卡片'
+                  : undefined
+              }
             >
               {lcdNode}
             </div>
@@ -772,7 +790,15 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
             if (isDexCardActive) return;
             handleShellDoubleClick(e);
           }}
-          title={isDexCardActive ? '点击游戏机收起珍藏卡片并居中' : undefined}
+          title={
+            isDexCardActive
+              ? (save.prefs?.language ?? 'zh') === 'en'
+                ? 'Tap handheld to close Holo Card & re-center'
+                : (save.prefs?.language ?? 'zh') === 'ja'
+                  ? '携帯機をタップしてカードを閉じ中央へ戻す'
+                  : '点击游戏机收起珍藏卡片并居中'
+              : undefined
+          }
         style={
           {
             '--shell-body': theme.body,
@@ -802,7 +828,7 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
               type="button"
               className={`battery-column ${devMode ? 'is-dev-active' : ''}`}
               onClick={handlePowerClick}
-              aria-label="电源指示灯"
+              aria-label={(save.prefs?.language ?? 'zh') === 'en' ? 'Power LED' : (save.prefs?.language ?? 'zh') === 'ja' ? '電源ランプ' : '电源指示灯'}
             >
               <span className={`led-dot ${devMode ? 'is-dev-on' : ''}`} />
               <span className="battery-txt">POWER</span>
@@ -889,8 +915,14 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
               ref={padRef}
               className={`omni-pad ${padTilt.active ? 'is-active' : ''}`}
               role="group"
-              aria-label="方向键"
-              title="360° 全向方向盘：支持点击或拖拽任意方向（含斜向 ↖↗↙↘）移动！"
+              aria-label={(save.prefs?.language ?? 'zh') === 'en' ? 'D-Pad' : (save.prefs?.language ?? 'zh') === 'ja' ? '十字キー' : '方向键'}
+              title={
+                (save.prefs?.language ?? 'zh') === 'en'
+                  ? '360° Omni D-Pad: click or drag any direction (including diagonals) to move!'
+                  : (save.prefs?.language ?? 'zh') === 'ja'
+                    ? '360°全方向パッド：クリックやドラッグで斜め含む全方向に移動！'
+                    : '360° 全向方向盘：支持点击或拖拽任意方向（含斜向 ↖↗↙↘）移动！'
+              }
               onPointerDown={(e) => {
                 e.currentTarget.setPointerCapture(e.pointerId);
                 padPointerIdRef.current = e.pointerId;
@@ -940,8 +972,8 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
                     type="button"
                     className="round-btn"
                     onClick={onButtonB}
-                    title="B键: 返回 / 抚摸"
-                    aria-label="B 返回"
+                    title={(save.prefs?.language ?? 'zh') === 'en' ? 'B Button: Back / Pet' : (save.prefs?.language ?? 'zh') === 'ja' ? 'Bボタン：戻る／なでる' : 'B键: 返回 / 抚摸'}
+                    aria-label={(save.prefs?.language ?? 'zh') === 'en' ? 'B Back' : (save.prefs?.language ?? 'zh') === 'ja' ? 'B 戻る' : 'B 返回'}
                   />
                 </div>
                 <span className="silkscreen-lbl">B</span>
@@ -952,8 +984,8 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
                     type="button"
                     className="round-btn"
                     onClick={onButtonA}
-                    title="A键: 确认 / 执行"
-                    aria-label="A 确认"
+                    title={(save.prefs?.language ?? 'zh') === 'en' ? 'A Button: Confirm / Action' : (save.prefs?.language ?? 'zh') === 'ja' ? 'Aボタン：決定／実行' : 'A键: 确认 / 执行'}
+                    aria-label={(save.prefs?.language ?? 'zh') === 'en' ? 'A Confirm' : (save.prefs?.language ?? 'zh') === 'ja' ? 'A 決定' : 'A 确认'}
                   />
                 </div>
                 <span className="silkscreen-lbl">A</span>
@@ -968,7 +1000,7 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
               type="button"
               className="rubber-pill-btn"
               onClick={onSelectButton}
-              title="打开同行宝可梦队伍"
+              title={(save.prefs?.language ?? 'zh') === 'en' ? 'Open Pokémon Party' : (save.prefs?.language ?? 'zh') === 'ja' ? '手持ちパーティを開く' : '打开同行宝可梦队伍'}
             >
               <span className="rubber-cap" />
               <span className="rubber-lbl">SELECT</span>
@@ -977,7 +1009,7 @@ export const HandheldConsole: React.FC<HandheldConsoleProps> = ({
               type="button"
               className="rubber-pill-btn"
               onClick={onStartButton}
-              title="打开训练家主菜单"
+              title={(save.prefs?.language ?? 'zh') === 'en' ? 'Open Trainer Main Menu' : (save.prefs?.language ?? 'zh') === 'ja' ? 'トレーナーメニューを開く' : '打开训练家主菜单'}
             >
               <span className="rubber-cap" />
               <span className="rubber-lbl">START</span>

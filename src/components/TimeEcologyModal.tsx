@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import { SPECIES_CATALOG } from '../data/catalog';
+import { type AppLang } from '../data/i18n';
+import { trSpeciesName } from '../data/i18nGame';
+import { trCityName } from '../data/i18nHandheld';
 import type { SpeciesId } from '../types/pet';
 import type { DayNightPhase, SolarDayNightState, WorldTimeOverride } from '../utils/solarDayNight3D';
 import { PixelIcon, PixelItemImg } from './PixelSprite';
@@ -121,6 +124,7 @@ export function getSolarEcologicalSpeciesPool(phase: DayNightPhase): SpeciesId[]
 }
 
 interface TimeEcologyModalProps {
+  lang?: AppLang;
   solar: SolarDayNightState;
   locationName: string;
   timeOverride: WorldTimeOverride;
@@ -128,15 +132,73 @@ interface TimeEcologyModalProps {
   onClose: () => void;
 }
 
+const PHASE_I18N: Record<
+  DayNightPhase,
+  { tab: { en: string; ja: string }; hint: { en: string; ja: string }; buffTitle: { en: string; ja: string }; buffDesc: { en: string; ja: string } }
+> = {
+  dawn: {
+    tab: { en: 'Dawn', ja: '朝焼け' },
+    hint: { en: 'Around sunrise · Morning dew', ja: '日の出前後・朝露の時間' },
+    buffTitle: { en: 'Morning Dew Ecology', ja: '朝露の目覚め生態' },
+    buffDesc: {
+      en: 'Grass, Flying, and Bug Pokémon thrive across misty parks and avenues; rare healers appear occasionally.',
+      ja: '朝霧の公園や並木道でくさ・ひこう・むし系が活発になり、癒やし系も稀に出現。',
+    },
+  },
+  day: {
+    tab: { en: 'Daytime', ja: '日中' },
+    hint: { en: 'Clear sun · Midday peak', ja: '日の出〜午後・快晴' },
+    buffTitle: { en: 'Sunlit Metro Ecology', ja: '晴天サンシャイン生態' },
+    buffDesc: {
+      en: 'Electric, Fire, and Normal Pokémon bustle through plazas, avenues, and sunny city parks.',
+      ja: 'でんき・ほのお・ノーマル系が商店街や広場で大活躍！',
+    },
+  },
+  dusk: {
+    tab: { en: 'Dusk', ja: '夕暮れ' },
+    hint: { en: 'Around sunset · Golden twilight', ja: '日没前後・マジックアワー' },
+    buffTitle: { en: 'Twilight Glow Ecology', ja: '黄昏トワイライト生態' },
+    buffDesc: {
+      en: 'Fire, Psychic, and waterfront Dragon Pokémon surge as golden sunset shimmers across the river.',
+      ja: '夕日の下でほのお・エスパー・水辺のドラゴン系ポケモンの出現率が大幅アップ。',
+    },
+  },
+  night: {
+    tab: { en: 'Night', ja: '星夜' },
+    hint: { en: 'After sunset · Neon & starlight', ja: '日没〜夜明け・街灯と星空' },
+    buffTitle: { en: 'Moonlit Shadow Ecology', ja: '月光ナイト生態' },
+    buffDesc: {
+      en: 'As streetlights glow, Ghost, nocturnal, and moonlit Fairy Pokémon emerge throughout city streets!',
+      ja: '街灯が灯るとゴースト・夜行性・月光のフェアリー系ポケモンが街に現れます！',
+    },
+  },
+};
+
+function trRateLabel(lang: AppLang, zh: string): string {
+  if (lang === 'zh') return zh;
+  if (zh.includes('稀有') || zh.includes('幻之')) return lang === 'ja' ? 'レア出現' : 'Rare';
+  if (zh.includes('高频')) return lang === 'ja' ? '高頻度' : 'Frequent';
+  if (zh.includes('限定')) return lang === 'ja' ? '時間帯限定' : 'Time-Exclusive';
+  if (zh.includes('活跃') || zh.includes('人气') || zh.includes('修行') || zh.includes('炽燃') || zh.includes('贪吃') || zh.includes('苏醒')) {
+    return lang === 'ja' ? '活発' : 'Active';
+  }
+  return lang === 'ja' ? 'よく出現' : 'Common';
+}
+
 export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
+  lang = 'zh',
   solar,
   locationName,
   timeOverride,
   onChangeTimeOverride,
   onClose,
 }) => {
+  const l = (zh: string, en: string, ja: string) => (lang === 'en' ? en : lang === 'ja' ? ja : zh);
   const [selectedTab, setSelectedTab] = useState<DayNightPhase>(solar.phase);
   const activeMeta = SOLAR_PHASE_ECOLOGY[selectedTab];
+  const activePhaseTr = PHASE_I18N[selectedTab];
+  const curPhaseLabel = lang === 'zh' ? solar.phaseLabel : PHASE_I18N[solar.phase].tab[lang];
+  const locDisplay = trCityName(lang, locationName);
 
   // Parse HH:MM to percentage along 24h bar
   const parsePct = (hhmm: string) => {
@@ -185,10 +247,10 @@ export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
             <span style={{ fontSize: '22px' }}>{solar.phaseEmoji}</span>
             <div>
               <strong style={{ fontSize: '16px', letterSpacing: '0.5px', display: 'block' }}>
-                昼夜星象与时段精灵生态
+                {l('昼夜星象与时段精灵生态', 'Solar Cycle & Wild Ecology', '昼夜サイクル＆野生生態')}
               </strong>
               <small style={{ color: '#94a3b8', fontSize: '12px' }}>
-                📍 {locationName} · 根据真实经纬度实时解算日出日落与野生宝可梦作息
+                📍 {locDisplay} · {l('根据真实经纬度实时解算日出日落与野生宝可梦作息', 'Real-time solar elevation & time-of-day wild spawns', '現在地の緯度経度から日の出・日没と出現傾向を算出')}
               </small>
             </div>
           </div>
@@ -199,7 +261,7 @@ export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
             style={{ padding: '6px 12px', cursor: 'pointer' }}
           >
             <PixelIcon name="arrow_left" size={12} />
-            <span>返回</span>
+            <span>{l('返回', 'Back', '戻る')}</span>
           </button>
         </div>
 
@@ -216,7 +278,7 @@ export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
           }}
         >
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', flexWrap: 'wrap' }}>
               <span style={{ fontSize: '24px', fontWeight: 800, color: '#ffe066', fontFamily: 'monospace' }}>
                 {solar.localTimeStr}
               </span>
@@ -230,12 +292,12 @@ export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
                   color: '#ffe066',
                 }}
               >
-                当前：{solar.phaseEmoji} {solar.phaseLabel}（太阳高度角 {solar.solarElevationDeg}°）
+                {l('当前：', 'Now: ', '現在：')}{solar.phaseEmoji} {curPhaseLabel} ({l('太阳高度角', 'Sun', '太陽高度')} {solar.solarElevationDeg}°)
               </span>
             </div>
             <div style={{ display: 'flex', gap: '14px', fontSize: '13px', color: '#e2e8f0' }}>
-              <span>🌅 今日日出 <strong>{solar.sunriseStr}</strong></span>
-              <span>🌇 今日日落 <strong>{solar.sunsetStr}</strong></span>
+              <span>🌅 {l('今日日出', 'Sunrise', '日の出')} <strong>{solar.sunriseStr}</strong></span>
+              <span>🌇 {l('今日日落', 'Sunset', '日没')} <strong>{solar.sunsetStr}</strong></span>
             </div>
           </div>
 
@@ -253,7 +315,7 @@ export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
               }}
             />
             <div
-              title={`当前当地时间 ${solar.localTimeStr}`}
+              title={l(`当前当地时间 ${solar.localTimeStr}`, `Local time ${solar.localTimeStr}`, `現在時刻 ${solar.localTimeStr}`)}
               style={{
                 position: 'absolute',
                 top: '1px',
@@ -268,11 +330,11 @@ export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
             />
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#94a3b8' }}>
-            <span>00:00 子夜</span>
-            <span>🌅 {solar.sunriseStr} 日出</span>
-            <span>12:00 正午</span>
-            <span>🌇 {solar.sunsetStr} 日落</span>
-            <span>24:00 深夜</span>
+            <span>00:00</span>
+            <span>🌅 {solar.sunriseStr}</span>
+            <span>12:00</span>
+            <span>🌇 {solar.sunsetStr}</span>
+            <span>24:00</span>
           </div>
         </div>
 
@@ -302,7 +364,7 @@ export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
                 }}
               >
                 <span style={{ fontSize: '16px' }}>{meta.emoji}</span>
-                <strong style={{ fontSize: '12px' }}>{meta.tabLabel}</strong>
+                <strong style={{ fontSize: '12px' }}>{lang === 'zh' ? meta.tabLabel : PHASE_I18N[ph].tab[lang]}</strong>
                 {isCurrent && (
                   <span
                     style={{
@@ -314,7 +376,7 @@ export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
                       fontWeight: 700,
                     }}
                   >
-                    当前时段
+                    {l('当前时段', 'Now', '現在')}
                   </span>
                 )}
               </button>
@@ -337,15 +399,15 @@ export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
             <div>
               <strong style={{ color: activeMeta.themeColor, fontSize: '14px' }}>
-                {activeMeta.emoji} {activeMeta.buffTitle}
+                {activeMeta.emoji} {lang === 'zh' ? activeMeta.buffTitle : activePhaseTr.buffTitle[lang]}
               </strong>
               <span style={{ marginLeft: '8px', fontSize: '12px', color: '#94a3b8' }}>
-                ({activeMeta.timeWindowHint})
+                ({lang === 'zh' ? activeMeta.timeWindowHint : activePhaseTr.hint[lang]})
               </span>
             </div>
           </div>
           <p style={{ margin: 0, fontSize: '12px', color: '#cbd5e1', lineHeight: 1.5 }}>
-            {activeMeta.buffDesc}
+            {lang === 'zh' ? activeMeta.buffDesc : activePhaseTr.buffDesc[lang]}
           </p>
 
           <div
@@ -358,6 +420,7 @@ export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
             {activeMeta.spawns.map((entry) => {
               const cat = SPECIES_CATALOG[entry.species];
               if (!cat) return null;
+              const spName = trSpeciesName(lang, cat.defaultName);
               return (
                 <div
                   key={entry.species}
@@ -373,13 +436,13 @@ export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
                 >
                   <img
                     src={cat.stageSprites.baby.static}
-                    alt={cat.defaultName}
+                    alt={spName}
                     style={{ width: 38, height: 38, imageRendering: 'pixelated', objectFit: 'contain' }}
                     draggable={false}
                   />
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
-                      <strong style={{ fontSize: '13px', color: '#f8fafc' }}>{cat.defaultName}</strong>
+                      <strong style={{ fontSize: '13px', color: '#f8fafc' }}>{spName}</strong>
                       <span
                         style={{
                           fontSize: '10px',
@@ -390,11 +453,11 @@ export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {entry.rateLabel}
+                        {trRateLabel(lang, entry.rateLabel)}
                       </span>
                     </div>
                     <small style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginTop: '2px' }}>
-                      {entry.habitatNote}
+                      {lang === 'zh' ? entry.habitatNote : `${cat.dexNo} · ${activePhaseTr.tab[lang]}`}
                     </small>
                   </div>
                 </div>
@@ -417,17 +480,17 @@ export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#94a3b8' }}>
             <PixelItemImg src="/sprites/items/poke-radar.png" size={16} />
-            <span>场景光影与昼夜时间：</span>
+            <span>{l('场景光影与昼夜时间：', 'Lighting & Day/Night Mode:', '時刻＆ライティング設定：')}</span>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
             {(
               [
-                ['auto', '✨ 智能昼夜'],
-                ['cycle', '⏱️ 12分钟/天'],
-                ['realtime', '🌍 1:1现实'],
-                ['day', '☀️ 白昼'],
-                ['dusk', '🌇 黄昏'],
-                ['night', '🌙 夜景'],
+                ['auto', l('✨ 智能昼夜', '✨ Smart', '✨ オート')],
+                ['cycle', l('⏱️ 12分钟/天', '⏱️ 12m/Day', '⏱️ 12分/日')],
+                ['realtime', l('🌍 1:1现实', '🌍 Real-Time', '🌍 現実時間')],
+                ['day', l('☀️ 白昼', '☀️ Day', '☀️ 昼')],
+                ['dusk', l('🌇 黄昏', '🌇 Dusk', '🌇 夕')],
+                ['night', l('🌙 夜景', '🌙 Night', '🌙 夜')],
               ] as [WorldTimeOverride, string][]
             ).map(([mode, label]) => {
               const active = timeOverride === mode;

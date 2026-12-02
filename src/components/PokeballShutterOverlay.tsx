@@ -1,4 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { type AppLang, trBattleBannerMsg, trRegionName } from '../data/i18n';
+import { trGymBadgeMeta, trTrainerTagMeta } from '../data/i18nMeta';
+import { trCityName } from '../data/i18nHandheld';
 import {
   GYM_BADGE_CATALOG,
   ensureFreshMetaProgress,
@@ -29,39 +32,82 @@ export const BOOT_SHUTTER_THEME_KEY = 'poke_pocket_boot_shutter_v1';
 
 interface TravelLoreEntry {
   text: string;
+  en: string;
+  ja: string;
   icons: string[];
 }
 
 const TRAVEL_LORE_TIPS: TravelLoreEntry[] = [
   {
     text: '下雨天水系伙伴格外有干劲，雷雨时电系招式的威力也会更强。',
+    en: 'Water Pokémon thrive in rain, and Electric moves surge during thunderstorms.',
+    ja: '雨の日はみずタイプが絶好調！雷雨ではでんき技の威力もアップします。',
     icons: ['/sprites/items/mystic-water.png', '/sprites/items/light-ball.png'],
   },
   {
     text: '晴空万里时，火系与草系宝可梦的招式威力都会得到明显增幅。',
+    en: 'Under clear sunny skies, both Fire and Grass moves gain a noticeable boost.',
+    ja: '快晴の日は、ほのおタイプとくさタイプの技威力が大きくアップします。',
     icons: ['/sprites/items/charcoal.png', '/sprites/items/miracle-seed.png'],
   },
   {
     text: '夜幕降临后使用黑暗球，能更轻松收服野外击晕的稀有宝可梦。',
+    en: 'At night, Dusk Balls make catching stunned rare wild Pokémon much easier.',
+    ja: '夜になったらダークボールを使うと、弱らせたレアポケモンを捕まえやすくなります。',
     icons: ['/sprites/items/dusk-ball.png', '/sprites/items/ultra-ball.png'],
   },
   {
     text: '路过城市友好商店记得备足树果与携带道具，长途探索更有底气。',
+    en: 'Stock up on Berries and Held Items at city Poké Marts before long expeditions.',
+    ja: '街のフレンドリィショップで木の実と持ち物を揃えておくと長旅も安心です。',
     icons: ['/sprites/items/berry-pouch.png', '/sprites/items/sitrus-berry.png'],
   },
   {
     text: '野外击晕稀有宝可梦后，长按投球键即可立刻换上更高级的精灵球。',
+    en: 'Hold the Poké Ball button after stunning a rare Pokémon to switch to stronger balls.',
+    ja: 'レアポケモンを気絶させたら、ボールボタン長押しで上位ボールへ即切替できます。',
     icons: ['/sprites/items/great-ball.png', '/sprites/items/master-ball.png'],
   },
   {
     text: '走累了就推门进宝可梦中心歇一会儿，乔伊小姐随时都能帮队伍恢复元气。',
+    en: 'Step into any Pokémon Center anytime — Nurse Joy will heal your entire squad for free.',
+    ja: '疲れたらポケモンセンターへ。ジョーイさんがいつでも無料で全員を回復してくれます。',
     icons: ['/sprites/items/heal-ball.png', '/sprites/items/super-potion.png'],
   },
   {
     text: '挑战各地道馆收集徽章，不仅能强化伙伴战力，还能晋升更高训练师等级。',
+    en: 'Conquer city Gyms to collect Badges, power up your squad, and climb Trainer Ranks.',
+    ja: '各地のジムでバッジを集めると、パーティ強化とトレーナーランク昇格につながります。',
     icons: ['/sprites/items/kings-rock.png', '/sprites/items/vs-seeker.png'],
   },
 ];
+
+function trShutterLabel(lang: AppLang, raw: string): string {
+  if (lang === 'zh') return raw || '背上行囊，准备踏上旅途…';
+  const ja = lang === 'ja';
+  if (!raw) return ja ? '荷物を背負い、冒険へ出発…' : 'Packing up and heading out on an adventure…';
+  const mRogue = raw.match(/深入随机秘境「([^」]+)」/);
+  if (mRogue) {
+    const reg = trRegionName(lang, mRogue[1]);
+    return ja ? `草むらをかき分け、ランダム秘境「${reg}」へ…` : `Pushing through tall grass into Random Wilds "${reg}"…`;
+  }
+  const mStory = raw.match(/前往「([^」]+)」/);
+  if (mStory) {
+    const reg = trRegionName(lang, mStory[1]);
+    return ja ? `「${reg}」へ向かっています…` : `Heading to "${reg}"…`;
+  }
+  const mCity = raw.match(/(?:抵达|前往|返回)「?([^」·…]+)」?/);
+  if (mCity && (raw.includes('城市') || raw.includes('列车') || raw.includes('航班') || raw.includes('高铁'))) {
+    const city = trCityName(lang, mCity[1].trim());
+    return ja ? `${city}へ移動中…` : `Traveling to ${city}…`;
+  }
+  if (raw.includes('道馆')) {
+    return ja ? 'ジム挑戦の準備中…' : 'Preparing for Gym Challenge…';
+  }
+  const viaBanner = trBattleBannerMsg(lang, raw);
+  if (viaBanner !== raw && !/[\u4e00-\u9fff]/.test(viaBanner)) return viaBanner;
+  return ja ? '3Dワールドを読み込み中…' : 'Loading 3D Pixel World…';
+}
 
 interface ClaspRingPixel {
   x: number;
@@ -398,7 +444,21 @@ export const PokeballShutterOverlay: React.FC<{
   state: PokeballShutterState;
   save?: GameSave | null;
 }> = ({ state, save }) => {
-  const theme = useMemo(() => resolveShutterTheme(save), [save]);
+  const lang: AppLang = save?.prefs?.language ?? 'zh';
+  const theme = useMemo(() => {
+    const base = resolveShutterTheme(save);
+    if (lang === 'zh' || !save) return base;
+    const meta = ensureFreshMetaProgress(save.meta);
+    const activeTag = trTrainerTagMeta(lang, getActiveTrainerTagDef(meta));
+    return {
+      ...base,
+      rankName: activeTag.name,
+      badgeIcons: base.badgeIcons.map((b) => {
+        const def = GYM_BADGE_CATALOG.find((x) => x.id === b.id);
+        return def ? { ...b, name: trGymBadgeMeta(lang, def).name } : b;
+      }),
+    };
+  }, [save, lang]);
   const loreEntry = useMemo(() => {
     if (!state.label) return TRAVEL_LORE_TIPS[0];
     let hash = 0;
@@ -471,7 +531,7 @@ export const PokeballShutterOverlay: React.FC<{
         <div className="pb-shutter-center-info">
           <div className="pb-shutter-status-row">
             <PixelItemImg src={statusIcon} size={22} />
-            <span className="pb-shutter-text">{state.label || '背上行囊，准备踏上旅途…'}</span>
+            <span className="pb-shutter-text">{trShutterLabel(lang, state.label)}</span>
           </div>
 
           {(theme.badgeIcons.length > 0 || theme.tier !== 'pokeball') && (
@@ -487,7 +547,13 @@ export const PokeballShutterOverlay: React.FC<{
               )}
               <span className="pb-shutter-rank-label">
                 {theme.rankName}
-                {theme.badgeCount > 0 ? ` · ${theme.badgeCount} 枚徽章` : ` · Lv.${theme.maxLevel}`}
+                {theme.badgeCount > 0
+                  ? lang === 'en'
+                    ? ` · ${theme.badgeCount} Badges`
+                    : lang === 'ja'
+                      ? ` · バッジ ${theme.badgeCount}個`
+                      : ` · ${theme.badgeCount} 枚徽章`
+                  : ` · Lv.${theme.maxLevel}`}
               </span>
             </div>
           )}
@@ -500,7 +566,9 @@ export const PokeballShutterOverlay: React.FC<{
               <PixelItemImg key={src} src={src} size={22} />
             ))}
           </div>
-          <p className="pb-shutter-tip">{loreEntry.text}</p>
+          <p className="pb-shutter-tip">
+            {lang === 'en' ? loreEntry.en : lang === 'ja' ? loreEntry.ja : loreEntry.text}
+          </p>
         </div>
       </div>
     </div>

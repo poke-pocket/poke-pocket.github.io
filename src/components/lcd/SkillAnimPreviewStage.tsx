@@ -6,6 +6,8 @@ import {
   type SurvivorSkillId,
 } from '../../data/survivorsTactics';
 import type { SpeciesId } from '../../types/pet';
+import { type AppLang } from '../../data/i18n';
+import { trMoveName, trMoveTag, trSpeciesName } from '../../data/i18nGame';
 import { sound, type SfxKind } from '../../utils/sound';
 import { BattleSkillVfx } from '../BattleSkillVfx';
 import { PixelItemImg, PixelPetSprite } from '../PixelSprite';
@@ -38,6 +40,7 @@ function pickPreviewSfx(pt: PokemonType18, beh: string): SfxKind {
 interface SkillAnimPreviewStageProps {
   skillId: SurvivorSkillId;
   casterSpecies?: SpeciesId;
+  lang?: AppLang;
 }
 
 const DEFAULT_CASTER_BY_TYPE: Record<PokemonType18, SpeciesId> = {
@@ -109,7 +112,9 @@ const STAGE_ATMOSPHERE_BY_TYPE: Record<PokemonType18, string> = {
 export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
   skillId,
   casterSpecies,
+  lang = 'zh',
 }) => {
+  const l = (zh: string, en: string, ja: string) => (lang === 'en' ? en : lang === 'ja' ? ja : zh);
   const sk = SURVIVOR_SKILLS[skillId];
   const [playSeq, setPlaySeq] = useState(1);
 
@@ -142,7 +147,7 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
   const isUltBeam = isBeam && sk.rawPower >= 110;
   const isIceFreeze = sk.pokemonType === 'ice' && !isSelfSupport;
   const isHeavyImpact = !isSelfSupport && !isStatus && (sk.rawPower >= 95 || isBeam || isSky);
-  const casterName = SPECIES_CATALOG[casterSp]?.defaultName ?? '伙伴';
+  const casterName = SPECIES_CATALOG[casterSp]?.defaultName ?? l('伙伴', 'Partner', 'パートナー');
   const stageBg = STAGE_ATMOSPHERE_BY_TYPE[sk.pokemonType] ?? STAGE_ATMOSPHERE_BY_TYPE.normal;
 
   const vfxKind: 'damage' | 'buff_atk' | 'buff_def' | 'heal' =
@@ -156,29 +161,29 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
 
   const badgeText =
     beh === 'team_heal'
-      ? '+HP 治愈'
+      ? l('+HP 治愈', '+HP HEAL', '+HP 回復')
       : beh === 'team_def_screen'
-        ? '🛡️ 护盾减伤'
+        ? l('🛡️ 护盾减伤', '🛡️ Barrier', '🛡️ バリア軽減')
         : beh === 'taunt_guard'
-          ? '🎯 援护嘲讽'
+          ? l('🎯 援护嘲讽', '🎯 Taunt Guard', '🎯 挑発ガード')
           : beh === 'team_speed_buff'
-            ? '💨 顺风加速'
+            ? l('💨 顺风加速', '💨 Tailwind', '💨 追い風加速')
             : beh === 'team_atk_buff' || beh === 'ally_boost'
-              ? '⚔️ 全队增幅'
+              ? l('⚔️ 全队增幅', '⚔️ Squad Buff', '⚔️ 全体強化')
               : sk.ailment === 'sleep'
-                ? '💤 沉睡'
+                ? l('💤 沉睡', '💤 Sleep', '💤 ねむり')
                 : sk.ailment === 'paralyze'
-                  ? '⚡ 麻痹'
+                  ? l('⚡ 麻痹', '⚡ Paralyze', '⚡ まひ')
                   : sk.ailment === 'burn'
-                    ? '🔥 灼伤'
+                    ? l('🔥 灼伤', '🔥 Burn', '🔥 やけど')
                     : sk.ailment === 'poison'
-                      ? '☠️ 剧毒'
+                      ? l('☠️ 剧毒', '☠️ Poison', '☠️ どく')
                       : sk.ailment === 'freeze'
-                        ? '❄️ 冰冻'
+                        ? l('❄️ 冰冻', '❄️ Freeze', '❄️ こおり')
                         : sk.ailment === 'weaken'
-                          ? '🔻 破防'
+                          ? l('🔻 破防', '🔻 Def Break', '🔻 防御低下')
                           : isDrain
-                            ? '💚 吸取回血'
+                            ? l('💚 吸取回血', '💚 Life Drain', '💚 HP吸収')
                             : sk.rawPower > 0
                               ? `-${Math.round(sk.rawPower * 0.85)}`
                               : 'HIT!';
@@ -189,7 +194,9 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
       style={{ '--sk-color': sk.color } as React.CSSProperties}
     >
       <div className="skill-preview-hud">
-        <span className="skill-preview-label">🎬 招式动画实景演示 · {sk.tag}</span>
+        <span className="skill-preview-label">
+          {l('🎬 招式动画实景演示', '🎬 Move Preview', '🎬 技アニメーション')} · {trMoveTag(lang, sk.tag)}
+        </span>
         <button
           type="button"
           className="skill-preview-replay"
@@ -198,7 +205,7 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
             setPlaySeq((n) => n + 1);
           }}
         >
-          ▶ 重播
+          {l('▶ 重播', '▶ Replay', '▶ 再生')}
         </button>
       </div>
 
@@ -373,7 +380,11 @@ export const SkillAnimPreviewStage: React.FC<SkillAnimPreviewStageProps> = ({
 
         {/* Authentic GBA Mini Battle Caption Ticker */}
         <div className="skill-prev-caption">
-          ▶ {casterName} 使出了「{sk.name}」！
+          {lang === 'en'
+            ? `▶ ${trSpeciesName('en', casterName)} used ${trMoveName('en', skillId, sk.name)}!`
+            : lang === 'ja'
+              ? `▶ ${trSpeciesName('ja', casterName)} の ${trMoveName('ja', skillId, sk.name)}！`
+              : `▶ ${casterName} 使出了「${sk.name}」！`}
         </div>
       </div>
     </div>

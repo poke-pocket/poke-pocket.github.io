@@ -27,6 +27,8 @@ import { LcdPokedexAndRecordsView } from './lcd/LcdPokedexAndRecordsView';
 import { LcdSaveManagerView } from './lcd/LcdSaveManagerView';
 import { SkillDetailModal } from './lcd/SkillDetailModal';
 import { type AppLang, tr, trTypeLabel } from '../data/i18n';
+import { trItemLabel, trSpeciesName } from '../data/i18nGame';
+import { trDiaryText } from '../data/i18nHandheld';
 export type HomeIconActionId = 'clean' | 'light' | 'play' | 'recall';
 
 // Bottom Dock: 4 direct Pet Actions (Bag, Shop Coin, and Menu are all Level-1 top-right buttons!)
@@ -62,33 +64,82 @@ export function isHomeActionDisabled(
   }
 }
 
+function getHomeActionLabel(item: { id: HomeIconActionId; label: string }, lang: AppLang = 'zh'): string {
+  if (lang === 'zh') return item.label;
+  const ja = lang === 'ja';
+  switch (item.id) {
+    case 'clean':
+      return ja ? 'お風呂・お掃除' : 'Bath & Clean';
+    case 'light':
+      return ja ? '消灯・休憩' : 'Lights & Sleep';
+    case 'play':
+      return ja ? '特訓ミニゲーム' : 'Training Minigame';
+    case 'recall':
+      return ja ? 'ボールに戻す・3D冒険へ' : 'Recall Ball · Go Adventure';
+  }
+}
+
 function getHomeActionTitle(
   item: { id: HomeIconActionId; label: string },
   pet: PetRecord,
   stamina: number,
+  lang: AppLang = 'zh',
 ): string {
+  const l = (zh: string, en: string, ja: string) => (lang === 'en' ? en : lang === 'ja' ? ja : zh);
   if (!isHomeActionDisabled(item.id, pet, stamina)) {
     if (item.id === 'light') {
-      return pet.isSleeping ? '开灯唤醒宝可梦' : '关灯休息恢复体力';
+      return pet.isSleeping
+        ? l('开灯唤醒宝可梦', 'Turn lights on to wake Pokémon', '電気をつけて起こす')
+        : l('关灯休息恢复体力', 'Turn lights off to rest & recover energy', '消灯して体力を回復');
     }
-    if (item.id === 'clean') return `洗澡清理（消耗 ${STAMINA_COSTS.clean} 体力）`;
-    if (item.id === 'play') return `特训小游戏（消耗 ${STAMINA_COSTS.play} 体力）`;
-    if (item.id === 'recall') return '收起精灵球，前往关都野外地图冒险与对战！';
-    return item.label;
+    if (item.id === 'clean') {
+      return l(
+        `洗澡清理（消耗 ${STAMINA_COSTS.clean} 体力）`,
+        `Bath & Clean (Costs ${STAMINA_COSTS.clean} Stamina)`,
+        `お風呂＆お掃除（体力 ${STAMINA_COSTS.clean} 消費）`,
+      );
+    }
+    if (item.id === 'play') {
+      return l(
+        `特训小游戏（消耗 ${STAMINA_COSTS.play} 体力）`,
+        `Training Minigame (Costs ${STAMINA_COSTS.play} Stamina)`,
+        `特訓ミニゲーム（体力 ${STAMINA_COSTS.play} 消費）`,
+      );
+    }
+    if (item.id === 'recall') {
+      return l(
+        '收起精灵球，前往关都野外地图冒险与对战！',
+        'Recall into Poké Ball and head out to 3D adventures!',
+        'ボールに戻して3Dフィールド冒険＆バトルへ出発！',
+      );
+    }
+    return getHomeActionLabel(item, lang);
   }
   switch (item.id) {
     case 'clean':
-      if (pet.isSleeping) return '睡眠中不可洗澡';
-      if (stamina < STAMINA_COSTS.clean) return `体力不足（需要 ${STAMINA_COSTS.clean}，请等待恢复）`;
-      return '清洁度已满，干干净净啦';
+      if (pet.isSleeping) return l('睡眠中不可洗澡', 'Cannot bathe while sleeping', '睡眠中はお風呂に入れません');
+      if (stamina < STAMINA_COSTS.clean) {
+        return l(
+          `体力不足（需要 ${STAMINA_COSTS.clean}，请等待恢复）`,
+          `Not enough Stamina (Need ${STAMINA_COSTS.clean})`,
+          `体力不足（必要 ${STAMINA_COSTS.clean}・回復待ち）`,
+        );
+      }
+      return l('清洁度已满，干干净净啦', 'Already squeaky clean!', 'すでにピカピカです！');
     case 'light':
-      return '体力满格，精神充沛不想睡';
+      return l('体力满格，精神充沛不想睡', 'Full energy — not sleepy right now!', '元気満タンで眠くないよ！');
     case 'play':
-      if (pet.isSleeping) return '睡眠中不可特训';
-      if (stamina < STAMINA_COSTS.play) return `体力不足（需要 ${STAMINA_COSTS.play}，请等待恢复）`;
-      return '宝可梦体力不足，先休息恢复吧';
+      if (pet.isSleeping) return l('睡眠中不可特训', 'Cannot train while sleeping', '睡眠中は特訓できません');
+      if (stamina < STAMINA_COSTS.play) {
+        return l(
+          `体力不足（需要 ${STAMINA_COSTS.play}，请等待恢复）`,
+          `Not enough Stamina (Need ${STAMINA_COSTS.play})`,
+          `体力不足（必要 ${STAMINA_COSTS.play}・回復待ち）`,
+        );
+      }
+      return l('宝可梦体力不足，先休息恢复吧', 'Pokémon is too tired — let it rest first', 'ポケモンの体力不足・先に休ませてね');
     case 'recall':
-      return '睡眠中请先开灯叫醒再收起精灵球';
+      return l('睡眠中请先开灯叫醒再收起精灵球', 'Wake your Pokémon before recalling it', '起こしてからボールに戻してください');
   }
 }
 
@@ -1114,6 +1165,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                       {tacticsDetailSkillId && SURVIVOR_SKILLS[tacticsDetailSkillId] && (
                         <SkillDetailModal
                           skillId={tacticsDetailSkillId}
+                          lang={save.prefs?.language ?? 'zh'}
                           onClose={() => setTacticsDetailSkillId(null)}
                           ownedSpeciesSet={
                             new Set<SpeciesId>([
@@ -1671,12 +1723,18 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   setDetailReturnMode('home');
                   onNavigateMode('party_detail');
                 }}
-                title={`点击进入「${pet.name}」的精灵详情界面`}
+                title={
+                  lang === 'en'
+                    ? `Inspect ${trSpeciesName(lang, pet.name)} details`
+                    : lang === 'ja'
+                      ? `「${trSpeciesName(lang, pet.name)}」の詳細を開く`
+                      : `点击进入「${pet.name}」的精灵详情界面`
+                }
               >
                 <div className="gba-name-line">
                   <PixelItemImg src={room.ballSprite} size={15} />
                   <span className="hud-dex-inline">{dexNo}</span>
-                  <strong>{pet.name}</strong>
+                  <strong>{trSpeciesName(lang, pet.name)}</strong>
                   <span
                     className="poke-type-pill mini"
                     style={{ backgroundColor: speciesMeta.typeColor }}
@@ -1697,12 +1755,18 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                         setDetailReturnMode('home');
                         onNavigateMode('party_detail');
                       }}
-                      title={`点击更换携带道具（当前：${equippedAcc.name}）`}
+                      title={
+                        lang === 'en'
+                          ? `Change Held Item (Now: ${trItemLabel(lang, equippedAcc.name, equippedAcc.itemSprite, equippedAcc.id)})`
+                          : lang === 'ja'
+                            ? `持ち物を変更（現在：${trItemLabel(lang, equippedAcc.name, equippedAcc.itemSprite, equippedAcc.id)}）`
+                            : `点击更换携带道具（当前：${equippedAcc.name}）`
+                      }
                     >
                       <PixelItemImg
                         src={equippedAcc.itemSprite}
                         size={14}
-                        alt={equippedAcc.name}
+                        alt={trItemLabel(lang, equippedAcc.name, equippedAcc.itemSprite, equippedAcc.id)}
                       />
                     </span>
                   )}
@@ -1741,8 +1805,14 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                 <div className="hud-top-actions">
                   <div
                     className="hud-coin-btn is-static"
-                    title="当前宝可币 · 前往城市友好商店即可购买树果与道具"
-                    aria-label={`当前宝可币 ${save.coins}`}
+                    title={
+                      lang === 'en'
+                        ? 'Poké Coins · Visit Poké Mart to buy berries & items'
+                        : lang === 'ja'
+                          ? 'ポケコイン・フレンドリィショップで木の実や道具を購入できます'
+                          : '当前宝可币 · 前往城市友好商店即可购买树果与道具'
+                    }
+                    aria-label={lang === 'en' ? `Coins ${save.coins}` : lang === 'ja' ? `コイン ${save.coins}` : `当前宝可币 ${save.coins}`}
                   >
                     <PixelItemImg src="/sprites/items/amulet-coin.png" size={28} />
                     <strong>{save.coins}</strong>
@@ -1751,8 +1821,8 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                     type="button"
                     className="lcd-sq-btn hud-bag-btn"
                     onClick={() => onNavigateMode('bag')}
-                    title="打开背包仓库（树果与道具）"
-                    aria-label="背包"
+                    title={lang === 'en' ? 'Open Bag (Berries & Items)' : lang === 'ja' ? 'バッグを開く（木の実・道具）' : '打开背包仓库（树果与道具）'}
+                    aria-label={lang === 'en' ? 'Bag' : lang === 'ja' ? 'バッグ' : '背包'}
                   >
                     <PixelItemImg src="/sprites/items/berry-pouch.png" size={28} />
                   </button>
@@ -1760,8 +1830,8 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                     type="button"
                     className="lcd-sq-btn hud-menu-btn"
                     onClick={() => onNavigateMode('menu')}
-                    title="打开训练家菜单与设置"
-                    aria-label="主菜单"
+                    title={lang === 'en' ? 'Open Trainer Menu & Settings' : lang === 'ja' ? 'トレーナーメニュー＆設定を開く' : '打开训练家菜单与设置'}
+                    aria-label={lang === 'en' ? 'Main Menu' : lang === 'ja' ? 'メインメニュー' : '主菜单'}
                   >
                     <PixelItemImg src="/sprites/items/poke-radar.png" size={30} />
                   </button>
@@ -1778,8 +1848,16 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                         className={`hud-stamina-pill ${isLow ? 'is-low' : ''}`}
                         title={
                           save.stamina < save.maxStamina
-                            ? `训练家体力 ${save.stamina}/${save.maxStamina} · ${regenSec}秒后自动回复 +1（仅随时间恢复）`
-                            : `训练家体力已满 (${save.stamina}/${save.maxStamina})`
+                            ? lang === 'en'
+                              ? `Trainer Stamina ${save.stamina}/${save.maxStamina} · +1 in ${regenSec}s`
+                              : lang === 'ja'
+                                ? `トレーナー体力 ${save.stamina}/${save.maxStamina}・${regenSec}秒後に+1回復`
+                                : `训练家体力 ${save.stamina}/${save.maxStamina} · ${regenSec}秒后自动回复 +1（仅随时间恢复）`
+                            : lang === 'en'
+                              ? `Trainer Stamina Full (${save.stamina}/${save.maxStamina})`
+                              : lang === 'ja'
+                                ? `トレーナー体力満タン (${save.stamina}/${save.maxStamina})`
+                                : `训练家体力已满 (${save.stamina}/${save.maxStamina})`
                         }
                       >
                         <div className="stamina-top-line">
@@ -1812,7 +1890,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
             {/* Upper Notification Banner (Never covers bottom action buttons!) */}
             {speech ? (
               <div className="gba-dialogue-box">
-                <span>{speech}</span>
+                <span>{trDiaryText(lang, speech)}</span>
                 <em className="gba-caret">▼</em>
               </div>
             ) : (
@@ -1840,8 +1918,14 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   type="button"
                   className="lcd-ball-nav prev"
                   onClick={() => onSwitchPet(prevPet.id)}
-                  title={`上一颗精灵球 (${prevPet.name})`}
-                  aria-label="上一颗精灵球"
+                  title={
+                    lang === 'en'
+                      ? `Previous Poké Ball (${trSpeciesName(lang, prevPet.name)})`
+                      : lang === 'ja'
+                        ? `前のボール (${trSpeciesName(lang, prevPet.name)})`
+                        : `上一颗精灵球 (${prevPet.name})`
+                  }
+                  aria-label={lang === 'en' ? 'Previous Poké Ball' : lang === 'ja' ? '前のボール' : '上一颗精灵球'}
                 >
                   ◀
                 </button>
@@ -1849,8 +1933,14 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                   type="button"
                   className="lcd-ball-nav next"
                   onClick={() => onSwitchPet(nextPet.id)}
-                  title={`下一颗精灵球 (${nextPet.name})`}
-                  aria-label="下一颗精灵球"
+                  title={
+                    lang === 'en'
+                      ? `Next Poké Ball (${trSpeciesName(lang, nextPet.name)})`
+                      : lang === 'ja'
+                        ? `次のボール (${trSpeciesName(lang, nextPet.name)})`
+                        : `下一颗精灵球 (${nextPet.name})`
+                  }
+                  aria-label={lang === 'en' ? 'Next Poké Ball' : lang === 'ja' ? '次のボール' : '下一颗精灵球'}
                 >
                   ▶
                 </button>
@@ -1878,10 +1968,22 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
               onClick={onPatPet}
               title={
                 pet.isSleeping
-                  ? `${pet.name} 正在呼呼大睡`
+                  ? lang === 'en'
+                    ? `${trSpeciesName(lang, pet.name)} is sleeping soundly`
+                    : lang === 'ja'
+                      ? `${trSpeciesName(lang, pet.name)}はぐっすり眠っています`
+                      : `${pet.name} 正在呼呼大睡`
                   : getPetBondInfo(pet).level >= MAX_BOND_LEVEL && pet.happiness >= 100
-                    ? `${pet.name} 亲密已达满级 Lv.10`
-                    : `点击抚摸宝可梦（当前亲密 Lv.${getPetBondInfo(pet).level}）`
+                    ? lang === 'en'
+                      ? `${trSpeciesName(lang, pet.name)} Bond MAX Lv.10`
+                      : lang === 'ja'
+                        ? `${trSpeciesName(lang, pet.name)} なつき度MAX Lv.10`
+                        : `${pet.name} 亲密已达满级 Lv.10`
+                    : lang === 'en'
+                      ? `Tap to pet Pokémon (Bond Lv.${getPetBondInfo(pet).level})`
+                      : lang === 'ja'
+                        ? `タップでなでる（なつき Lv.${getPetBondInfo(pet).level}）`
+                        : `点击抚摸宝可梦（当前亲密 Lv.${getPetBondInfo(pet).level}）`
               }
             >
               <div className="pet-shadow" />
@@ -1963,7 +2065,7 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                     type="button"
                     className="poop-btn"
                     onClick={onCleanPoop}
-                    title="点击清理场地 (+金币)"
+                    title={lang === 'en' ? 'Tap to clean (+Coins)' : lang === 'ja' ? 'タップでお掃除 (+コイン)' : '点击清理场地 (+金币)'}
                   >
                     <PixelOverlayIcon sprite={POOP_SPRITE} size={22} />
                   </button>
@@ -1983,8 +2085,8 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
                     disabled={isDisabled}
                     className={`lcd-sq-btn ${item.id === 'recall' ? 'is-recall' : ''} ${bezelIndex === idx && !isDisabled ? 'is-focused' : ''}`}
                     onClick={() => onHomeIconClick(item.id, idx)}
-                    title={getHomeActionTitle(item, pet, save.stamina)}
-                    aria-label={item.label}
+                    title={getHomeActionTitle(item, pet, save.stamina, lang)}
+                    aria-label={getHomeActionLabel(item, lang)}
                   >
                     <PixelItemImg src={imgSrc} size={30} />
                   </button>

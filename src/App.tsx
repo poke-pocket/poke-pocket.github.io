@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdoptionModal } from './components/AdoptionModal';
 import { HandheldConsole, type AppSettingsPatch } from './components/HandheldConsole';
 import { LandscapeFullscreenCover } from './components/LandscapeFullscreenCover';
+import { detectBrowserLang } from './data/i18nHub';
 import { dismissInitialBootPokeballCurtain, setBootCurtainProgress, syncBootShutterThemeCache } from './components/PokeballShutterOverlay';
 import { useFullscreenAndOrientation } from './utils/fullscreen';
 import {
@@ -155,6 +156,10 @@ export function App() {
       loaded = preset ? createPresetDebugSave(preset, now) : createInitialSave(now);
     } else {
       loaded = createInitialSave(now);
+      const browserLang = detectBrowserLang();
+      if (loaded.prefs) {
+        loaded = { ...loaded, prefs: { ...loaded.prefs, language: browserLang } };
+      }
     }
     const tickedPets = loaded.pets.map((p) => tickPet(p, now).pet);
     return {
@@ -2236,7 +2241,12 @@ export function App() {
       )}
 
       {needsAdoption && slotLockState === 'acquired' && (
-        <AdoptionModal isFirstPet onAdopt={handleAdopt} />
+        <AdoptionModal
+          isFirstPet
+          lang={save.prefs?.language ?? 'zh'}
+          onChangeLang={(nextLang) => handleUpdateSettings({ prefs: { language: nextLang } })}
+          onAdopt={handleAdopt}
+        />
       )}
 
       <LandscapeFullscreenCover
@@ -2246,6 +2256,7 @@ export function App() {
         }
         isManualGuide={manualFullscreenGuide}
         supportsFullscreen={supportsFullscreen}
+        lang={save.prefs?.language ?? 'zh'}
         onEnterFullscreen={async () => {
           const res = await enterFullscreen();
           if (res.ok) {

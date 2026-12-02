@@ -1,6 +1,15 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { SPECIES_CATALOG } from '../data/catalog';
 import type { AppLang } from '../data/i18n';
+import { trSkinMeta } from '../data/i18nAchievements';
+import { trSpeciesName } from '../data/i18nGame';
+import {
+  trHomeEcologyLabel,
+  trHotelTier,
+  trWeatherMeta,
+  trWorldCity,
+  trWorldZone,
+} from '../data/i18nWorldMap';
 import { getSkinDef, type MetaProgressState } from '../data/metaProgression';
 import {
   DEFAULT_WORLD_TOUR_STATE,
@@ -86,13 +95,15 @@ function mercYToLat(my: number): number {
   return Number(((180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)))).toFixed(4));
 }
 
-function formatRemainingStay(stayUntilTs: number | null, nowMs: number): string {
-  if (!stayUntilTs) return '永久免费';
+function formatRemainingStay(stayUntilTs: number | null, nowMs: number, lang: AppLang = 'zh'): string {
+  if (!stayUntilTs) return lang === 'en' ? 'Free Forever' : lang === 'ja' ? '永久無料' : '永久免费';
   const diff = stayUntilTs - nowMs;
-  if (diff <= 0) return '已退房到期';
+  if (diff <= 0) return lang === 'en' ? 'Checked Out' : lang === 'ja' ? '期限切れ' : '已退房到期';
   const totalHrs = Math.ceil(diff / 3600_000);
   const days = Math.floor(totalHrs / 24);
   const hrs = totalHrs % 24;
+  if (lang === 'en') return days > 0 ? `${days}d ${hrs}h left` : `${hrs}h left`;
+  if (lang === 'ja') return days > 0 ? `残り ${days}日${hrs}時間` : `残り ${hrs}時間`;
   if (days > 0) return `剩余 ${days}天${hrs}时`;
   return `剩余 ${hrs}小时`;
 }
@@ -240,6 +251,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
   onLaunchWorldRun,
   onClose,
 }) => {
+  const l = (zh: string, en: string, ja: string) => (lang === 'en' ? en : lang === 'ja' ? ja : zh);
   const tour: WorldTourState = meta.worldTour ?? DEFAULT_WORLD_TOUR_STATE;
   const settledIds = tour.settledCityIds ?? [];
   const defaultHome = useMemo(() => getDefaultHomeByLanguage(lang), [lang]);
@@ -638,10 +650,19 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
           zoom: 9.5,
         });
         sound.play('levelup');
+        const tCity = trWorldCity(lang, target);
         showToast(
           isSettledTarget
-            ? `🏡 已飞抵你的定居城市「${target.name}」，永久免费入住自有房产！`
-            : `✈ 已抵达${target.name}，顺利入住「${target.hotelNames[tier]}」(${tierMeta.days}天)！`,
+            ? l(
+                `🏡 已飞抵你的定居城市「${target.name}」，永久免费入住自有房产！`,
+                `🏡 Landed in your home city ${tCity.name}! Free stay in your residence.`,
+                `🏡 定住都市「${tCity.name}」に到着！マイホームに無料滞在できます！`,
+              )
+            : l(
+                `✈ 已抵达${target.name}，顺利入住「${target.hotelNames[tier]}」(${tierMeta.days}天)！`,
+                `✈ Arrived in ${tCity.name}! Checked into ${tCity.hotelNames[tier]} (${tierMeta.days}d).`,
+                `✈ ${tCity.name}に到着！「${tCity.hotelNames[tier]}」(${tierMeta.days}日) にチェックイン！`,
+              ),
         );
       } else {
         onUpdateMeta((prev) => ({
@@ -657,7 +678,13 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
         setSelectedZoneId(null);
         setCardOpen(true);
         sound.play('confirm');
-        showToast('🏠 已乘返程航班回到你的 GPS 家乡精灵中心！');
+        showToast(
+          l(
+            '🏠 已乘返程航班回到你的 GPS 家乡精灵中心！',
+            '🏠 Returned to your GPS Home Pokémon Center!',
+            '🏠 帰国便でGPS実家のポケモンセンターに戻りました！',
+          ),
+        );
       }
     }, flightAnim.durationMs);
     return () => window.clearTimeout(timer);
@@ -906,11 +933,23 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
         ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'alphabetic';
+        const fmtCapLabel = (cap: { id: string; name: string }) => {
+          if (lang !== 'en') return cap.name;
+          if (cap.id === 'xian') return "Xi'an";
+          if (cap.id === 'hongkong') return 'Hong Kong';
+          if (cap.id === 'newyork') return 'New York';
+          if (cap.id === 'losangeles') return 'Los Angeles';
+          if (cap.id === 'saopaulo') return 'Sao Paulo';
+          if (cap.id === 'capetown') return 'Cape Town';
+          if (cap.id === 'kualalumpur') return 'Kuala Lumpur';
+          return cap.id.replace(/(^|[_-])(\w)/g, (_m, sep, ch: string) => (sep ? ' ' : '') + ch.toUpperCase());
+        };
         for (const cap of REFERENCE_CITIES) {
           if (cap.tier === 'provincial' && c.zoom < 4.0) continue;
           const [cx, cy] = mercToScreen(lngToMercX(cap.lng), latToMercY(cap.lat), c);
           if (cx < -30 || cx > stageSize.w + 30 || cy < -30 || cy > stageSize.h + 30) continue;
-          const tw = Math.round(ctx.measureText(cap.name).width + 8);
+          const capLabel = fmtCapLabel(cap);
+          const tw = Math.round(ctx.measureText(capLabel).width + 8);
           if (!canPlaceAtlasLabel(cx, cy - 11, tw, 15)) continue;
 
           // Subtle square town dot
@@ -930,7 +969,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
           ctx.lineWidth = 1;
           ctx.strokeRect(lx, ly, tw, 13);
           ctx.fillStyle = '#e9ecef';
-          ctx.fillText(cap.name, Math.round(cx), ly + 10);
+          ctx.fillText(capLabel, Math.round(cx), ly + 10);
         }
         ctx.restore();
       }
@@ -1000,7 +1039,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
         ctx.fillStyle = isHomeHovered ? '#161420' : '#74c0fc';
         ctx.font = 'bold 10px monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('🏠 老家', Math.round(sx), Math.round(sy + 21));
+        ctx.fillText(l('🏠 老家', '🏠 Home', '🏠 実家'), Math.round(sx), Math.round(sy + 21));
       }
 
       // 7. City Gym Pins (with crisp hover glow & lifted label feedback)
@@ -1035,7 +1074,8 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
           ctx.fillRect(Math.round(sx + sz / 2 - 2), Math.round(sy - sz / 2 - 10), 2, 11);
         }
 
-        const lbl = isCurrent ? `📍${city.name}` : city.name;
+        const cityDisplayName = trWorldCity(lang, city).name;
+        const lbl = isCurrent ? `📍${cityDisplayName}` : cityDisplayName;
         ctx.font = 'bold 11px monospace';
         const tw = ctx.measureText(lbl).width + 10;
         const lx = Math.round(sx - tw / 2);
@@ -1133,10 +1173,19 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
       setCardOpen(true);
       setGpsStatus(null);
       sound.play('levelup');
+      const dispLabel = trHomeEcologyLabel(lang, label);
       showToast(
         isRealGps
-          ? `📍 GPS 重生点已锚定：${label}（可双指放大至街道级！）`
-          : `📡 室内卫星信号较弱，已通过网络定位锚定：${label}`,
+          ? l(
+              `📍 GPS 重生点已锚定：${label}（可双指放大至街道级！）`,
+              `📍 GPS Home anchored: ${dispLabel} (Pinch/zoom to street level!)`,
+              `📍 GPS拠点を設定：${dispLabel}（ストリートレベルまで拡大可！）`,
+            )
+          : l(
+              `📡 室内卫星信号较弱，已通过网络定位锚定：${label}`,
+              `📡 Weak indoor GPS — anchored via network: ${dispLabel}`,
+              `📡 室内GPS微弱のためIP位置で設定：${dispLabel}`,
+            ),
       );
     };
 
@@ -1188,30 +1237,30 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
     };
 
     if (!('geolocation' in navigator)) {
-      setGpsStatus('当前浏览器不支持原生 GPS，正在尝试网络定位...');
+      setGpsStatus(l('当前浏览器不支持原生 GPS，正在尝试网络定位...', 'Browser has no native GPS, trying network location...', 'GPS非対応のためネットワーク測位を試行中...'));
       const ipLoc = await tryIpFallback();
       if (ipLoc) {
         applyLocatedCoords(ipLoc.lat, ipLoc.lng, false, ipLoc.city);
       } else {
-        setGpsStatus('当前浏览器不支持 GPS，将按语言使用默认出生点，也可花钱在任意城市定居');
+        setGpsStatus(l('当前浏览器不支持 GPS，将按语言使用默认出生点，也可花钱在任意城市定居', 'GPS unsupported; using default home city. You can settle in any city!', 'GPS非対応のため初期拠点を使用します。好きな都市に定住できます！'));
         sound.play('error');
       }
       return;
     }
 
     if (typeof window !== 'undefined' && !window.isSecureContext) {
-      setGpsStatus('非 HTTPS 安全环境无法调用原生 GPS，正在尝试网络定位...');
+      setGpsStatus(l('非 HTTPS 安全环境无法调用原生 GPS，正在尝试网络定位...', 'Non-HTTPS context blocks GPS, trying network location...', '非HTTPS環境のためネットワーク測位を試行中...'));
       const ipLoc = await tryIpFallback();
       if (ipLoc) {
         applyLocatedCoords(ipLoc.lat, ipLoc.lng, false, ipLoc.city);
       } else {
-        setGpsStatus('浏览器要求通过 HTTPS 或 localhost 访问才可启用 GPS 定位');
+        setGpsStatus(l('浏览器要求通过 HTTPS 或 localhost 访问才可启用 GPS 定位', 'HTTPS or localhost is required for GPS access.', 'GPS利用にはHTTPSまたはlocalhost接続が必要です。'));
         sound.play('error');
       }
       return;
     }
 
-    setGpsStatus('正在获取定位（快速模式）...');
+    setGpsStatus(l('正在获取定位（快速模式）...', 'Locating (Fast Mode)...', '位置情報を取得中（高速モード）...'));
     let lastCode = 0;
 
     // Stage 1: Fast OS-cached or Wi-Fi/Cell fix (instant if OS already has a fix!)
@@ -1229,7 +1278,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
 
     // Stage 2: Direct hardware GNSS (GPS / BeiDou) — works in China even without Google Location Services!
     if (lastCode !== 1) {
-      setGpsStatus('正在连接手机 GPS / 北斗卫星定位（室内可能需要几秒）...');
+      setGpsStatus(l('正在连接手机 GPS / 北斗卫星定位（室内可能需要几秒）...', 'Connecting to GPS satellite (may take a few seconds indoors)...', 'GPS衛星に接続中（室内では数秒かかる場合があります）...'));
       try {
         const pos = await requestGeo({
           enableHighAccuracy: true,
@@ -1245,7 +1294,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
 
     // Stage 3: Indoors / GMS-blocked fallback -> HTTPS IP city geolocation so mobile users aren't stuck!
     if (lastCode !== 1) {
-      setGpsStatus('室内 GPS 卫星信号较弱，正在自动切换网络定位...');
+      setGpsStatus(l('室内 GPS 卫星信号较弱，正在自动切换网络定位...', 'Weak indoor GPS, switching to network location...', '室内GPS信号微弱のためネットワーク測位に切替中...'));
       const ipLoc = await tryIpFallback();
       if (ipLoc) {
         applyLocatedCoords(ipLoc.lat, ipLoc.lng, false, ipLoc.city);
@@ -1255,12 +1304,16 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
 
     if (lastCode === 1) {
       setGpsStatus(
-        '定位权限被系统拦截：请检查 ① 手机顶部「定位/GPS」总开关已开启 ② 系统设置已允许浏览器获取位置 ③ 网页已允许定位',
+        l(
+          '定位权限被系统拦截：请检查 ① 手机顶部「定位/GPS」总开关已开启 ② 系统设置已允许浏览器获取位置 ③ 网页已允许定位',
+          'Location permission denied. Please enable Location/GPS in device & browser settings.',
+          '位置情報権限が拒否されました。端末とブラウザの位置情報許可をご確認ください。',
+        ),
       );
     } else if (lastCode === 3) {
-      setGpsStatus('GPS 搜星超时（室内信号较弱）且网络定位失败，请移至窗边重试或直接在地图选城');
+      setGpsStatus(l('GPS 搜星超时（室内信号较弱）且网络定位失败，请移至窗边重试或直接在地图选城', 'GPS timed out and network lookup failed. Try near a window or pick a city on the map.', 'GPSタイムアウト。窓際で再試行するか地図から都市を選んでください。'));
     } else {
-      setGpsStatus('手机当前无法获取位置信号（室内无卫星信号或系统定位服务未就绪），请稍后重试');
+      setGpsStatus(l('手机当前无法获取位置信号（室内无卫星信号或系统定位服务未就绪），请稍后重试', 'Location signal unavailable right now. Please try again later.', '現在位置信号を取得できません。しばらくして再試行してください。'));
     }
     sound.play('error');
   };
@@ -1487,7 +1540,13 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
 
     if (coins < totalCost) {
       sound.play('error');
-      showToast(`金币不足！需要 ${totalCost.toLocaleString()} 宝可币（当前 ${coins.toLocaleString()}）`);
+      showToast(
+        l(
+          `金币不足！需要 ${totalCost.toLocaleString()} 宝可币（当前 ${coins.toLocaleString()}）`,
+          `Not enough coins! Need ${totalCost.toLocaleString()} (Have ${coins.toLocaleString()})`,
+          `コイン不足！${totalCost.toLocaleString()} 必要（所持 ${coins.toLocaleString()}）`,
+        ),
+      );
       return;
     }
     if (totalCost > 0) {
@@ -1524,12 +1583,21 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
     const oneWayCost = alreadySettled || isLocalWalk ? 0 : calcFlightTicketCost(distKm, false, 'one_way');
     const totalSettleCost = (alreadySettled ? 0 : city.settleCost) + oneWayCost;
 
+    const locCity = trWorldCity(lang, city);
     if (coins < totalSettleCost) {
       sound.play('error');
       showToast(
         oneWayCost > 0
-          ? `金币不足！在${city.name}买房定居 + 单程机票共需 ${totalSettleCost.toLocaleString()} 宝可币（当前 ${coins.toLocaleString()}）`
-          : `金币不足！在${city.name}买房定居需要 ${totalSettleCost.toLocaleString()} 宝可币（当前 ${coins.toLocaleString()}）`,
+          ? l(
+              `金币不足！在${city.name}买房定居 + 单程机票共需 ${totalSettleCost.toLocaleString()} 宝可币（当前 ${coins.toLocaleString()}）`,
+              `Not enough coins! Settling in ${locCity.name} + flight needs ${totalSettleCost.toLocaleString()} (Have ${coins.toLocaleString()})`,
+              `コイン不足！${locCity.name}定住＋片道便には ${totalSettleCost.toLocaleString()} 必要（所持 ${coins.toLocaleString()}）`,
+            )
+          : l(
+              `金币不足！在${city.name}买房定居需要 ${totalSettleCost.toLocaleString()} 宝可币（当前 ${coins.toLocaleString()}）`,
+              `Not enough coins! Settling in ${locCity.name} needs ${totalSettleCost.toLocaleString()} (Have ${coins.toLocaleString()})`,
+              `コイン不足！${locCity.name}定住には ${totalSettleCost.toLocaleString()} 必要（所持 ${coins.toLocaleString()}）`,
+            ),
       );
       return;
     }
@@ -1572,18 +1640,37 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
     sound.play('levelup');
     showToast(
       alreadySettled
-        ? `🏡 已将常驻私宅切换至「${city.name}」`
+        ? l(
+            `🏡 已将常驻私宅切换至「${city.name}」`,
+            `🏡 Switched main residence to ${locCity.name}!`,
+            `🏡 メイン自宅を「${locCity.name}」に切替えました！`,
+          )
         : oneWayCost > 0
-          ? `🏡 已购单程机票迁居并在${city.name}买房定居！以后再来只需买机票，永久免住酒店！`
-          : `🏡 恭喜在${city.name}买房定居！以后再来只需买机票，永久免住酒店并享全队增益！`,
+          ? l(
+              `🏡 已购单程机票迁居并在${city.name}买房定居！以后再来只需买机票，永久免住酒店！`,
+              `🏡 Relocated and settled in ${locCity.name}! Free stays forever — just pay airfare.`,
+              `🏡 片道便で${locCity.name}に定住！今後はホテル代が永久無料！`,
+            )
+          : l(
+              `🏡 恭喜在${city.name}买房定居！以后再来只需买机票，永久免住酒店并享全队增益！`,
+              `🏡 Settled in ${locCity.name}! Free stays forever + Squad ATK +12%!`,
+              `🏡 ${locCity.name}にマイホーム購入！永久無料滞在＆全隊バフ獲得！`,
+            ),
     );
   };
 
   const handleExtendStay = (city: WorldCityDef, tier: HotelTierId) => {
     const tierMeta = HOTEL_TIERS.find((t) => t.id === tier) ?? HOTEL_TIERS[0];
+    const locCity = trWorldCity(lang, city);
     if (coins < tierMeta.pricePerStay) {
       sound.play('error');
-      showToast(`金币不足，续住需要 ${tierMeta.pricePerStay} 宝可币`);
+      showToast(
+        l(
+          `金币不足，续住需要 ${tierMeta.pricePerStay} 宝可币`,
+          `Not enough coins — extending stay costs ${tierMeta.pricePerStay}`,
+          `コイン不足。延泊には ${tierMeta.pricePerStay} 必要です`,
+        ),
+      );
       return;
     }
     const baseTs = Math.max(Date.now(), tour.stayUntilTs ?? Date.now());
@@ -1600,7 +1687,13 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
       -tierMeta.pricePerStay,
     );
     sound.play('levelup');
-    showToast(`🏨 已续住「${city.hotelNames[tier]}」+${tierMeta.days} 天！`);
+    showToast(
+      l(
+        `🏨 已续住「${city.hotelNames[tier]}」+${tierMeta.days} 天！`,
+        `🏨 Extended stay at ${locCity.hotelNames[tier]} (+${tierMeta.days}d)!`,
+        `🏨 「${locCity.hotelNames[tier]}」を +${tierMeta.days}日 延泊しました！`,
+      ),
+    );
   };
 
   const handleFlyHome = () => {
@@ -1630,7 +1723,13 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
     const isSettledHere = Boolean(targetHere && settledIds.includes(targetHere.id));
     if (currentCity && !isSettledHere && isStayExpired) {
       sound.play('error');
-      showToast('酒店住宿已到期，请先续住或免费返回家乡！');
+      showToast(
+        l(
+          '酒店住宿已到期，请先续住或免费返回家乡！',
+          'Hotel stay expired! Extend your stay or fly home for free.',
+          'ホテルの滞在期限が切れました。延泊するか無料で帰宅してください！',
+        ),
+      );
       return;
     }
     if (targetHere) {
@@ -1685,17 +1784,26 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
   const centerLng = mercXToLng(cam.mx);
   const scaleInfo = formatScaleBar(centerLat, cam.zoom);
   const layerBadge =
-    cam.zoom < 6 ? '全球地貌' : cam.zoom < 11 ? '区域地形' : cam.zoom < 15 ? '城市区块' : '街道实景';
+    cam.zoom < 6
+      ? l('全球地貌', 'Global', '世界地形')
+      : cam.zoom < 11
+        ? l('区域地形', 'Region', '地方地形')
+        : cam.zoom < 15
+          ? l('城市区块', 'District', '都市区画')
+          : l('街道实景', 'Streets', '街並み');
+  const locSelectedZone = selectedZone ? trWorldZone(lang, selectedZone) : null;
+  const locSelectedCity = selectedCity ? trWorldCity(lang, selectedCity) : null;
+  const locViewedWeather = viewedWeather ? trWeatherMeta(lang, viewedWeather) : null;
 
   return (
     <div className="wt-overlay">
       <header className="wt-header">
         <button type="button" className="pkb-esc-btn" onClick={onClose}>
           <PixelIcon name="arrow_left" size={13} />
-          <span>返回</span>
+          <span>{l('返回', 'Back', '戻る')}</span>
         </button>
 
-        <div className="wt-city-chips" title="老家与已买房定居的城市快捷传送栏">
+        <div className="wt-city-chips" title={l('老家与已买房定居的城市快捷传送栏', 'Quick jump to Home & settled cities', '実家・定住都市へのクイック移動')}>
           <button
             type="button"
             className={`wt-chip ${cardOpen && isViewingHome ? 'active' : ''}`}
@@ -1711,10 +1819,11 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
               });
             }}
           >
-            🏠 老家
+            🏠 {l('老家', 'Home', '実家')}
           </button>
           {settledCities.map((c) => {
             const isHere = activeHereCity?.id === c.id;
+            const locC = trWorldCity(lang, c);
             return (
               <button
                 key={c.id}
@@ -1733,7 +1842,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                   }));
                 }}
               >
-                🏡 {c.name}
+                🏡 {locC.name}
               </button>
             );
           })}
@@ -1744,9 +1853,13 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
             type="button"
             className="wt-gps-btn"
             onClick={handleLocateGps}
-            title="使用浏览器真实 GPS 定位设置你的家乡重生点（仅本地运算，绝不上传）"
+            title={l(
+              '使用浏览器真实 GPS 定位设置你的家乡重生点（仅本地运算，绝不上传）',
+              'Use browser GPS to set your real-world Home spawn (local only, never uploaded)',
+              'ブラウザのGPSで実家リスポーンを設定（ローカル処理のみ・送信なし）',
+            )}
           >
-            <span>📍 GPS老家</span>
+            <span>📍 {l('GPS老家', 'GPS Home', 'GPS実家')}</span>
           </button>
           <div className="wt-coin-pill">
             <PixelItemImg src="/sprites/items/amulet-coin.png" size={15} />
@@ -1775,16 +1888,16 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
             <button
               type="button"
               onClick={() => zoomAroundScreenPoint(stageSize.w / 2, stageSize.h / 2, 0.75)}
-              aria-label="放大"
-              title="放大地图（支持直达街道级 Z18）"
+              aria-label={l('放大', 'Zoom In', '拡大')}
+              title={l('放大地图（支持直达街道级 Z18）', 'Zoom In (up to Street Z18)', '拡大（ストリート級Z18対応）')}
             >
               +
             </button>
             <button
               type="button"
               onClick={() => zoomAroundScreenPoint(stageSize.w / 2, stageSize.h / 2, -0.75)}
-              aria-label="缩小"
-              title="缩小地图"
+              aria-label={l('缩小', 'Zoom Out', '縮小')}
+              title={l('缩小地图', 'Zoom Out', '縮小')}
             >
               -
             </button>
@@ -1792,19 +1905,19 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
               type="button"
               onClick={() => setCam({ mx: lngToMercX(118.5), my: latToMercY(33.5), zoom: 4.3 })}
             >
-              东亚
+              {l('东亚', 'E.Asia', '東アジア')}
             </button>
             <button
               type="button"
               onClick={() => setCam({ mx: 0.5, my: 0.45, zoom: 1.8 })}
             >
-              全球
+              {l('全球', 'World', '世界')}
             </button>
           </div>
 
           <div className="wt-map-legend">
-            <span>S1 城市巡礼</span>
-            <em>道馆 {tour.clearedCityGyms.length}/{WORLD_CITIES.length}</em>
+            <span>{l('S1 城市巡礼', 'S1 World Tour', 'S1 都市ツアー')}</span>
+            <em>{l('道馆', 'Gyms', 'ジム')} {tour.clearedCityGyms.length}/{WORLD_CITIES.length}</em>
             <small>{layerBadge} · Z{cam.zoom.toFixed(1)}</small>
           </div>
 
@@ -1820,7 +1933,8 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
 
           {flightAnim && (
             <div className="wt-flight-banner">
-              ✈ 正在飞往 {flightAnim.targetCity ? flightAnim.targetCity.name : 'GPS 家乡'}...
+              ✈ {l('正在飞往', 'Flying to', 'フライト中：')}{' '}
+              {flightAnim.targetCity ? trWorldCity(lang, flightAnim.targetCity).name : l('GPS 家乡', 'GPS Home', 'GPS実家')}...
             </div>
           )}
 
@@ -1838,8 +1952,8 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
             >
               <div ref={arrowRef} className="wt-popover-arrow" />
 
-              {selectedZone && !selectedZone.unlocked && (() => {
-                const anomaly = selectedZone.anomaly;
+              {locSelectedZone && !locSelectedZone.unlocked && (() => {
+                const anomaly = locSelectedZone.anomaly;
                 const badgeIcon = anomaly ? anomaly.mapBadge.split(' ')[0] : '⚠';
                 return (
                   <div className="wt-card">
@@ -1847,13 +1961,13 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                       className="wt-card-head is-locked"
                       style={anomaly ? { backgroundColor: anomaly.accentColor } : undefined}
                     >
-                      <strong>{badgeIcon} {selectedZone.name}</strong>
+                      <strong>{badgeIcon} {locSelectedZone.name}</strong>
                       <div className="wt-card-head-right">
-                        <span>{anomaly?.alertTag ?? selectedZone.seasonTag}</span>
+                        <span>{anomaly?.alertTag ?? locSelectedZone.seasonTag}</span>
                         <button
                           type="button"
                           className="wt-card-close"
-                          aria-label="关闭卡片"
+                          aria-label={l('关闭卡片', 'Close Card', 'カードを閉じる')}
                           onClick={() => {
                             sound.play('cancel');
                             setCardOpen(false);
@@ -1868,7 +1982,9 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                         <div className="wt-anomaly-alert" style={{ borderColor: anomaly.accentColor }}>
                           <div className="wt-anomaly-title">
                             <strong>{anomaly.title}</strong>
-                            <small className="wt-anomaly-weather">气象：{anomaly.weatherLabel}</small>
+                            <small className="wt-anomaly-weather">
+                              {l('气象：', 'Weather: ', '気象：')}{anomaly.weatherLabel}
+                            </small>
                           </div>
                           <div className="wt-anomaly-pills">
                             {anomaly.blockedTransports.map((t) => (
@@ -1884,36 +2000,43 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                           <div className="wt-duel-fighter">
                             <img
                               src={SPECIES_CATALOG[anomaly.duelSpecies[0]].stageSprites.adult.static}
-                              alt={SPECIES_CATALOG[anomaly.duelSpecies[0]].defaultName}
+                              alt={trSpeciesName(lang, SPECIES_CATALOG[anomaly.duelSpecies[0]].defaultName)}
                             />
-                            <span>{SPECIES_CATALOG[anomaly.duelSpecies[0]].defaultName}</span>
+                            <span>{trSpeciesName(lang, SPECIES_CATALOG[anomaly.duelSpecies[0]].defaultName)}</span>
                           </div>
                           <em className="wt-duel-vs">VS</em>
                           <div className="wt-duel-fighter">
                             <img
                               src={SPECIES_CATALOG[anomaly.duelSpecies[1]].stageSprites.adult.static}
-                              alt={SPECIES_CATALOG[anomaly.duelSpecies[1]].defaultName}
+                              alt={trSpeciesName(lang, SPECIES_CATALOG[anomaly.duelSpecies[1]].defaultName)}
                             />
-                            <span>{SPECIES_CATALOG[anomaly.duelSpecies[1]].defaultName}</span>
+                            <span>{trSpeciesName(lang, SPECIES_CATALOG[anomaly.duelSpecies[1]].defaultName)}</span>
                           </div>
                         </div>
                       )}
 
-                      <p className="wt-desc">{selectedZone.teaserText}</p>
-                      <div className="wt-sec-lbl">卫星侦测到的野生精灵</div>
+                      <p className="wt-desc">{locSelectedZone.teaserText}</p>
+                      <div className="wt-sec-lbl">{l('卫星侦测到的野生精灵', 'Wild Pokémon Detected', '衛星で探知された野生ポケモン')}</div>
                       <div className="wt-poke-strip">
-                        {selectedZone.teaserSpecies.map((sp) => (
-                          <img
-                            key={sp}
-                            className="wt-poke-avatar"
-                            src={SPECIES_CATALOG[sp].stageSprites.baby.icon}
-                            alt={SPECIES_CATALOG[sp].defaultName}
-                            title={SPECIES_CATALOG[sp].defaultName}
-                          />
-                        ))}
+                        {locSelectedZone.teaserSpecies.map((sp) => {
+                          const spName = trSpeciesName(lang, SPECIES_CATALOG[sp].defaultName);
+                          return (
+                            <img
+                              key={sp}
+                              className="wt-poke-avatar"
+                              src={SPECIES_CATALOG[sp].stageSprites.baby.icon}
+                              alt={spName}
+                              title={spName}
+                            />
+                          );
+                        })}
                       </div>
                       <div className="wt-locked-note">
-                        📡 联盟调查队正持续监测能量波动，待精灵情绪平息、异象消散后将恢复通航。
+                        📡 {l(
+                          '联盟调查队正持续监测能量波动，待精灵情绪平息、异象消散后将恢复通航。',
+                          'League Rangers are monitoring energy surges. Routes will reopen once the anomaly subsides.',
+                          'リーグ調査隊がエネルギー変動を監視中。異変が収束次第、航路を再開します。',
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1927,13 +2050,13 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
             return (
               <div className="wt-card">
                 <div className="wt-card-head" style={{ backgroundColor: '#1c7ed6' }}>
-                  <strong>🏠 {effectiveHome.label}</strong>
+                  <strong>🏠 {trHomeEcologyLabel(lang, effectiveHome.label)}</strong>
                   <div className="wt-card-head-right">
-                    <span>永久免费</span>
+                    <span>{l('永久免费', 'Free Forever', '永久無料')}</span>
                     <button
                       type="button"
                       className="wt-card-close"
-                      aria-label="关闭卡片"
+                      aria-label={l('关闭卡片', 'Close Card', 'カードを閉じる')}
                       onClick={() => {
                         sound.play('cancel');
                         setCardOpen(false);
@@ -1944,48 +2067,61 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                   </div>
                 </div>
                 <div className="wt-card-body scroll-y">
-                  {viewedWeather && (
+                  {viewedWeather && locViewedWeather && (
                     <div
                       className="wt-weather-bar"
                       style={{ borderColor: viewedWeather.accentColor }}
                     >
                       <span className="wt-weather-main">
-                        {viewedWeather.emoji} <strong>{viewedWeather.label}</strong> {viewedWeather.tempC}°C
-                        <em>{viewedWeather.source === 'live' ? '实时气象' : '本地推演'}</em>
+                        {viewedWeather.emoji} <strong>{locViewedWeather.label}</strong> {viewedWeather.tempC}°C
+                        <em>
+                          {viewedWeather.source === 'live'
+                            ? l('实时气象', 'Live', 'リアルタイム')
+                            : l('本地推演', 'Simulated', 'ローカル予報')}
+                        </em>
                       </span>
-                      <small>{viewedWeather.buffText}</small>
+                      <small>{locViewedWeather.buffText}</small>
                     </div>
                   )}
                   <p className="wt-desc">
-                    当前匹配生态：<strong>{eco.regionLabel}</strong>（{lat.toFixed(3)}°, {lng.toFixed(3)}°）。
-                    {!tour.homeCoords && '未开启 GPS 时自动按界面语言定位（中文默认上海 / 日语默认东京），也可花钱在任意城市置业定居！'}
+                    {l('当前匹配生态：', 'Matched Biome: ', '現在の生態圏：')}
+                    <strong>{trHomeEcologyLabel(lang, eco.regionLabel)}</strong>（{lat.toFixed(3)}°, {lng.toFixed(3)}°）。
+                    {!tour.homeCoords &&
+                      l(
+                        '未开启 GPS 时自动按界面语言定位（中文默认上海 / 日语默认东京），也可花钱在任意城市置业定居！',
+                        'Without GPS, defaults by language — or buy a home to settle in any city!',
+                        'GPS未設定時は言語で初期配置（日本語は東京）。好きな都市に定住もできます！',
+                      )}
                   </p>
                   {!tour.homeCoords?.isRealGps && (
                     <button type="button" className="wt-secondary-btn" onClick={handleLocateGps}>
-                      📍 获取真实 GPS 坐标设为家乡
+                      📍 {l('获取真实 GPS 坐标设为家乡', 'Set Real GPS Location as Home', '現在地のGPS座標を実家に設定')}
                     </button>
                   )}
-                  <div className="wt-sec-lbl">家乡周边野生宝可梦</div>
+                  <div className="wt-sec-lbl">{l('家乡周边野生宝可梦', 'Local Wild Pokémon', '実家周辺の野生ポケモン')}</div>
                   <div className="wt-poke-strip">
-                    {eco.wildPool.slice(0, 8).map((sp) => (
-                      <img
-                        key={sp}
-                        className="wt-poke-avatar"
-                        src={SPECIES_CATALOG[sp].stageSprites.baby.icon}
-                        alt={SPECIES_CATALOG[sp].defaultName}
-                        title={SPECIES_CATALOG[sp].defaultName}
-                      />
-                    ))}
+                    {eco.wildPool.slice(0, 8).map((sp) => {
+                      const spName = trSpeciesName(lang, SPECIES_CATALOG[sp].defaultName);
+                      return (
+                        <img
+                          key={sp}
+                          className="wt-poke-avatar"
+                          src={SPECIES_CATALOG[sp].stageSprites.baby.icon}
+                          alt={spName}
+                          title={spName}
+                        />
+                      );
+                    })}
                   </div>
                 </div>
                 <div className="wt-card-footer">
                   {currentCity ? (
                     <button type="button" className="wt-primary-btn" onClick={handleFlyHome}>
-                      ✈ 免费乘机返回家乡
+                      ✈ {l('免费乘机返回家乡', 'Fly Home for Free', '無料で実家へ帰る')}
                     </button>
                   ) : (
                     <button type="button" className="wt-primary-btn" onClick={() => handleLaunchFromCurrent(false)}>
-                      🌿 在家乡原野自由探索 (3D)
+                      🌿 {l('在家乡原野自由探索 (3D)', 'Explore Home Wilds (3D)', '実家の原野を探索 (3D)')}
                     </button>
                   )}
                 </div>
@@ -1993,46 +2129,54 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
             );
           })()}
 
-          {selectedCity && isViewingCurrentCity && (() => {
+          {selectedCity && locSelectedCity && isViewingCurrentCity && (() => {
             const cleared = tour.clearedCityGyms.includes(selectedCity.id);
             const isSettled = settledIds.includes(selectedCity.id);
             const isFreeHomeStay = isSettled || isAtHomeCity;
-            const curTierMeta = HOTEL_TIERS.find((t) => t.id === tour.stayHotelTier) ?? HOTEL_TIERS[0];
+            const curTierMeta = trHotelTier(lang, HOTEL_TIERS.find((t) => t.id === tour.stayHotelTier) ?? HOTEL_TIERS[0]);
             return (
               <div className="wt-card">
                 <div className="wt-card-head" style={{ backgroundColor: selectedCity.accentColor }}>
                   <strong
                     title={
                       isSettled
-                        ? `${selectedCity.name}自有定居房产 · 永久免住宿费 · 异色概率 UP · 全队攻击 +12%`
+                        ? l(
+                            `${selectedCity.name}自有定居房产 · 永久免住宿费 · 异色概率 UP · 全队攻击 +12%`,
+                            `${locSelectedCity.name} Residence · Free stay · Shiny UP · Squad ATK +12%`,
+                            `${locSelectedCity.name}の自宅・永久無料滞在・色違いUP・全隊攻撃+12%`,
+                          )
                         : isAtHomeCity
-                          ? '当前身处本城，免机票免房费，可直接挑战道馆或出城探索'
-                          : `${selectedCity.hotelNames[curTierMeta.id]} · ${curTierMeta.perkLabel}`
+                          ? l(
+                              '当前身处本城，免机票免房费，可直接挑战道馆或出城探索',
+                              'Currently in this city — free to challenge the Gym or explore wilds!',
+                              'この都市に滞在中。無料でジム挑戦や原野探索が可能！',
+                            )
+                          : `${locSelectedCity.hotelNames[curTierMeta.id]} · ${curTierMeta.perkLabel}`
                     }
                   >
-                    {isSettled ? '🏡' : '📍'} {selectedCity.name}
+                    {isSettled ? '🏡' : '📍'} {locSelectedCity.name}
                   </strong>
                   <div className="wt-card-head-right">
                     <span
                       className={isFreeHomeStay ? 'is-home-tag' : isStayExpired ? 'is-expired-tag' : ''}
                       title={
                         isSettled
-                          ? '永久免住宿费 · 异色概率 UP · 全队攻击 +12%'
+                          ? l('永久免住宿费 · 异色概率 UP · 全队攻击 +12%', 'Free stay forever · Shiny UP · Squad ATK +12%', '永久無料・色違いUP・全隊攻撃+12%')
                           : isAtHomeCity
-                            ? '当前身处本城，免机票免房费'
-                            : `${selectedCity.hotelNames[curTierMeta.id]} · ${curTierMeta.perkLabel}`
+                            ? l('当前身处本城，免机票免房费', 'Home city — no ticket or hotel needed', '拠点都市・無料滞在')
+                            : `${locSelectedCity.hotelNames[curTierMeta.id]} · ${curTierMeta.perkLabel}`
                       }
                     >
                       {isSettled
-                        ? '永久定居'
+                        ? l('永久定居', 'Settled', '定住済')
                         : isAtHomeCity
-                          ? '本城常驻'
-                          : `🏨 ${formatRemainingStay(tour.stayUntilTs, nowMs)}`}
+                          ? l('本城常驻', 'Home Base', '拠点常駐')
+                          : `🏨 ${formatRemainingStay(tour.stayUntilTs, nowMs, lang)}`}
                     </span>
                     <button
                       type="button"
                       className="wt-card-close"
-                      aria-label="关闭卡片"
+                      aria-label={l('关闭卡片', 'Close Card', 'カードを閉じる')}
                       onClick={() => {
                         sound.play('cancel');
                         setCardOpen(false);
@@ -2044,20 +2188,24 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                 </div>
 
                 <div className="wt-card-body scroll-y">
-                  {viewedWeather && (
+                  {viewedWeather && locViewedWeather && (
                     <div
                       className="wt-weather-bar"
                       style={{ borderColor: viewedWeather.accentColor }}
                     >
                       <span className="wt-weather-main">
-                        {viewedWeather.emoji} <strong>{viewedWeather.label}</strong> {viewedWeather.tempC}°C
-                        <em>{viewedWeather.source === 'live' ? '实时气象' : '本地推演'}</em>
+                        {viewedWeather.emoji} <strong>{locViewedWeather.label}</strong> {viewedWeather.tempC}°C
+                        <em>
+                          {viewedWeather.source === 'live'
+                            ? l('实时气象', 'Live', 'リアルタイム')
+                            : l('本地推演', 'Simulated', 'ローカル予報')}
+                        </em>
                       </span>
-                      <small>{viewedWeather.buffText}</small>
+                      <small>{locViewedWeather.buffText}</small>
                     </div>
                   )}
 
-                  <p className="wt-desc">{selectedCity.fieldEffect}</p>
+                  <p className="wt-desc">{locSelectedCity.fieldEffect}</p>
 
                   <div
                     className={`wt-gym-card ${gymDetailOpen ? 'is-expanded' : ''} ${gymConfirmOpen ? 'is-confirming' : ''}`}
@@ -2066,7 +2214,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                       <button
                         type="button"
                         className="wt-gym-info-btn"
-                        title="点击查看或收起道馆详情"
+                        title={l('点击查看或收起道馆详情', 'Toggle Gym details', 'ジム詳細を表示/非表示')}
                         onClick={() => {
                           sound.play('cursor');
                           setGymConfirmOpen(false);
@@ -2075,15 +2223,15 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                       >
                         <img
                           src={SPECIES_CATALOG[selectedCity.gymBossSpecies].stageSprites.adult.static}
-                          alt={selectedCity.gymBossTitle}
+                          alt={locSelectedCity.gymBossTitle}
                         />
                         <div className="wt-gym-text">
                           <strong>
-                            {selectedCity.gymName} {cleared ? '👑' : ''}
+                            {locSelectedCity.gymName} {cleared ? '👑' : ''}
                             <i className="wt-gym-chevron">{gymDetailOpen ? '▴' : '▾'}</i>
                           </strong>
-                          <small>{selectedCity.gymLeaderName} · 王牌：{selectedCity.gymBossTitle}</small>
-                          <em>徽章：{selectedCity.gymBadgeName}</em>
+                          <small>{locSelectedCity.gymLeaderName} · {l('王牌：', 'Ace: ', '切り札：')}{locSelectedCity.gymBossTitle}</small>
+                          <em>{l('徽章：', 'Badge: ', 'バッジ：')}{locSelectedCity.gymBadgeName}</em>
                         </div>
                       </button>
                       <button
@@ -2092,10 +2240,10 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                         disabled={!isFreeHomeStay && isStayExpired}
                         title={
                           !isFreeHomeStay && isStayExpired
-                            ? '酒店住宿已到期，请先续住或返回家乡'
-                            : `挑战「${selectedCity.gymName}」`
+                            ? l('酒店住宿已到期，请先续住或返回家乡', 'Hotel stay expired — extend or return home', 'ホテル期限切れ：延泊または帰宅してください')
+                            : l(`挑战「${selectedCity.gymName}」`, `Challenge ${locSelectedCity.gymName}`, `「${locSelectedCity.gymName}」に挑戦`)
                         }
-                        aria-label={`挑战${selectedCity.gymName}`}
+                        aria-label={l(`挑战${selectedCity.gymName}`, `Challenge ${locSelectedCity.gymName}`, `${locSelectedCity.gymName}に挑戦`)}
                         onClick={(e) => {
                           e.stopPropagation();
                           if (!isFreeHomeStay && isStayExpired) {
@@ -2114,29 +2262,29 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                     {gymDetailOpen && (
                       <div className="wt-gym-detail">
                         <div className="wt-gym-detail-row">
-                          <span>馆主专精</span>
+                          <span>{l('馆主专精', 'Specialty', 'リーダー専門')}</span>
                           <strong>
-                            {selectedCity.gymLeaderName} · {selectedCity.gymTypeLabel}
+                            {locSelectedCity.gymLeaderName} · {locSelectedCity.gymTypeLabel}
                           </strong>
                         </div>
                         <div className="wt-gym-detail-row">
-                          <span>王牌宝可梦</span>
-                          <strong>{selectedCity.gymBossTitle}</strong>
+                          <span>{l('王牌宝可梦', 'Ace Pokémon', '切り札ポケモン')}</span>
+                          <strong>{locSelectedCity.gymBossTitle}</strong>
                         </div>
                         <div className="wt-gym-detail-row">
-                          <span>胜利奖励</span>
+                          <span>{l('胜利奖励', 'Victory Reward', '勝利報酬')}</span>
                           <strong>
-                            {selectedCity.gymBadgeName} + {selectedCity.rewardCoins} 币
-                            {cleared ? '（已征服）' : ''}
+                            {locSelectedCity.gymBadgeName} + {selectedCity.rewardCoins} {l('币', 'G', 'G')}
+                            {cleared ? l('（已征服）', ' (Cleared)', '（制覇済）') : ''}
                           </strong>
                         </div>
-                        <p className="wt-gym-detail-note">{selectedCity.description}</p>
+                        <p className="wt-gym-detail-note">{locSelectedCity.description}</p>
                       </div>
                     )}
 
                     {gymConfirmOpen && (
                       <div className="wt-gym-confirm">
-                        <span>确认挑战「{selectedCity.gymName}」(3D)？</span>
+                        <span>{l(`确认挑战「${selectedCity.gymName}」(3D)？`, `Challenge ${locSelectedCity.gymName} (3D)?`, `「${locSelectedCity.gymName}」(3D) に挑みますか？`)}</span>
                         <div className="wt-gym-confirm-ops">
                           <button
                             type="button"
@@ -2146,7 +2294,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                               setGymConfirmOpen(false);
                             }}
                           >
-                            取消
+                            {l('取消', 'Cancel', 'キャンセル')}
                           </button>
                           <button
                             type="button"
@@ -2156,7 +2304,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                               handleLaunchFromCurrent(true);
                             }}
                           >
-                            ⚔ 确认挑战
+                            ⚔ {l('确认挑战', 'Challenge!', '挑戦する')}
                           </button>
                         </div>
                       </div>
@@ -2164,23 +2312,27 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                   </div>
 
                   <div className="wt-sec-lbl">
-                    本城野生精灵
+                    {l('本城野生精灵', 'City Wild Pokémon', 'この都市の野生ポケモン')}
                     {selectedCity.regionalSkinId && (
                       <em style={{ marginLeft: 6, fontStyle: 'normal', color: getSkinDef(selectedCity.regionalSkinId).rarityColor }}>
-                        · 🏮限定色：{getSkinDef(selectedCity.regionalSkinId).name}
+                        · 🏮{l('限定色：', 'Regional Skin: ', '限定色：')}
+                        {trSkinMeta(lang, getSkinDef(selectedCity.regionalSkinId)).name}
                       </em>
                     )}
                   </div>
                   <div className="wt-poke-strip">
-                    {selectedCity.wildPool.map((sp) => (
-                      <img
-                        key={sp}
-                        className="wt-poke-avatar"
-                        src={SPECIES_CATALOG[sp].stageSprites.baby.icon}
-                        alt={SPECIES_CATALOG[sp].defaultName}
-                        title={SPECIES_CATALOG[sp].defaultName}
-                      />
-                    ))}
+                    {selectedCity.wildPool.map((sp) => {
+                      const spName = trSpeciesName(lang, SPECIES_CATALOG[sp].defaultName);
+                      return (
+                        <img
+                          key={sp}
+                          className="wt-poke-avatar"
+                          src={SPECIES_CATALOG[sp].stageSprites.baby.icon}
+                          alt={spName}
+                          title={spName}
+                        />
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -2191,7 +2343,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                     disabled={!isFreeHomeStay && isStayExpired}
                     onClick={() => handleLaunchFromCurrent(false)}
                   >
-                    🌿 出城探索 {selectedCity.name} 野外 (3D)
+                    🌿 {l(`出城探索 ${selectedCity.name} 野外 (3D)`, `Explore ${locSelectedCity.name} Wilds (3D)`, `${locSelectedCity.name}の原野を探索 (3D)`)}
                   </button>
                   {isAtHomeCity ? (
                     !isSettled && (
@@ -2201,7 +2353,11 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                         disabled={coins < selectedCity.settleCost}
                         onClick={() => handleSettleInCity(selectedCity)}
                       >
-                        🏡 在{selectedCity.name}买房定居 ({selectedCity.settleCost.toLocaleString()} 币 · 以后免酒店+全队攻+12%)
+                        🏡 {l(
+                          `在${selectedCity.name}买房定居 (${selectedCity.settleCost.toLocaleString()} 币 · 以后免酒店+全队攻+12%)`,
+                          `Settle in ${locSelectedCity.name} (${selectedCity.settleCost.toLocaleString()} G · Free Stay + ATK +12%)`,
+                          `${locSelectedCity.name}に定住 (${selectedCity.settleCost.toLocaleString()}G・宿無料＆攻撃+12%)`,
+                        )}
                       </button>
                     )
                   ) : !isSettled ? (
@@ -2212,19 +2368,19 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                         disabled={coins < selectedCity.settleCost}
                         onClick={() => handleSettleInCity(selectedCity)}
                       >
-                        🏡 买房定居 ({selectedCity.settleCost.toLocaleString()}币)
+                        🏡 {l(`买房定居 (${selectedCity.settleCost.toLocaleString()}币)`, `Settle (${selectedCity.settleCost.toLocaleString()}G)`, `定住 (${selectedCity.settleCost.toLocaleString()}G)`)}
                       </button>
                       <button
                         type="button"
                         className="wt-secondary-btn"
                         onClick={() => handleExtendStay(selectedCity, curTierMeta.id)}
                       >
-                        🔄 续住 +{curTierMeta.days}天 ({curTierMeta.pricePerStay}币)
+                        🔄 {l(`续住 +${curTierMeta.days}天 (${curTierMeta.pricePerStay}币)`, `Extend +${curTierMeta.days}d (${curTierMeta.pricePerStay}G)`, `延泊 +${curTierMeta.days}日 (${curTierMeta.pricePerStay}G)`)}
                       </button>
                     </div>
                   ) : (
                     <button type="button" className="wt-secondary-btn" onClick={handleFlyHome}>
-                      ✈ 持返程机票返回老家
+                      ✈ {l('持返程机票返回老家', 'Fly Back Home', '帰国便で実家へ戻る')}
                     </button>
                   )}
                 </div>
@@ -2232,7 +2388,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
             );
           })()}
 
-          {selectedCity && !isViewingCurrentCity && (() => {
+          {selectedCity && locSelectedCity && !isViewingCurrentCity && (() => {
             const distKm = calcGeoDistanceKm(originPoint.lat, originPoint.lng, selectedCity.lat, selectedCity.lng);
             const isRealHomeTurf = Boolean(
               tour.homeCoords?.isRealGps &&
@@ -2241,7 +2397,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
             const isSettled = settledIds.includes(selectedCity.id);
             const roundTripTicketCost = calcFlightTicketCost(distKm, isRealHomeTurf, 'round_trip');
             const oneWayTicketCost = calcFlightTicketCost(distKm, isRealHomeTurf, 'one_way');
-            const tierMeta = HOTEL_TIERS.find((t) => t.id === selectedHotel) ?? HOTEL_TIERS[0];
+            const tierMeta = trHotelTier(lang, HOTEL_TIERS.find((t) => t.id === selectedHotel) ?? HOTEL_TIERS[0]);
             const hotelCost = isRealHomeTurf || isSettled ? 0 : tierMeta.pricePerStay;
             const totalCost = roundTripTicketCost + hotelCost;
             const totalSettleCost = selectedCity.settleCost + oneWayTicketCost;
@@ -2250,13 +2406,13 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
             return (
               <div className="wt-card">
                 <div className="wt-card-head" style={{ backgroundColor: selectedCity.accentColor }}>
-                  <strong>{isSettled ? '🏡' : '✈'} 飞往 {selectedCity.name}</strong>
+                  <strong>{isSettled ? '🏡' : '✈'} {l(`飞往 ${selectedCity.name}`, `Fly to ${locSelectedCity.name}`, `${locSelectedCity.name}へ飛ぶ`)}</strong>
                   <div className="wt-card-head-right">
                     <span>{distKm.toLocaleString()} km</span>
                     <button
                       type="button"
                       className="wt-card-close"
-                      aria-label="关闭卡片"
+                      aria-label={l('关闭卡片', 'Close Card', 'カードを閉じる')}
                       onClick={() => {
                         sound.play('cancel');
                         setCardOpen(false);
@@ -2268,17 +2424,25 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                 </div>
 
                 <div className="wt-card-body scroll-y">
-                  <p className="wt-desc">{selectedCity.description}</p>
+                  <p className="wt-desc">{locSelectedCity.description}</p>
 
                   {isSettled && (
                     <div className="wt-hometurf-pill">
-                      🏡 已在{selectedCity.name}买房定居！无需花钱住酒店，只需支付往返机票即可入住自有私宅！
+                      🏡 {l(
+                        `已在${selectedCity.name}买房定居！无需花钱住酒店，只需支付往返机票即可入住自有私宅！`,
+                        `You own a home in ${locSelectedCity.name}! No hotel fee — pay airfare only.`,
+                        `${locSelectedCity.name}に定住済！ホテル代不要、航空券のみで滞在できます！`,
+                      )}
                     </div>
                   )}
 
                   {isRealHomeTurf && !isSettled && (
                     <div className="wt-hometurf-pill">
-                      🏠 真实 GPS 主场共鸣！免机票免住宿费 + 本地闪光 UP！
+                      🏠 {l(
+                        '真实 GPS 主场共鸣！免机票免住宿费 + 本地闪光 UP！',
+                        'Real GPS Home Turf! Free flight & hotel + Local Shiny UP!',
+                        'リアルGPS地元共鳴！航空券＆宿無料＋色違いUP！',
+                      )}
                     </div>
                   )}
 
@@ -2287,7 +2451,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                       <button
                         type="button"
                         className="wt-gym-info-btn"
-                        title="点击查看或收起道馆详情"
+                        title={l('点击查看或收起道馆详情', 'Toggle Gym details', 'ジム詳細を表示/非表示')}
                         onClick={() => {
                           sound.play('cursor');
                           setGymDetailOpen((v) => !v);
@@ -2295,26 +2459,32 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                       >
                         <img
                           src={SPECIES_CATALOG[selectedCity.gymBossSpecies].stageSprites.adult.static}
-                          alt={selectedCity.gymBossTitle}
+                          alt={locSelectedCity.gymBossTitle}
                         />
                         <div className="wt-gym-text">
                           <strong>
-                            {selectedCity.gymName} {cleared ? '👑' : ''}
+                            {locSelectedCity.gymName} {cleared ? '👑' : ''}
                             <i className="wt-gym-chevron">{gymDetailOpen ? '▴' : '▾'}</i>
                           </strong>
-                          <small>{selectedCity.gymTypeLabel} · {selectedCity.gymLeaderName}</small>
-                          <em>奖励：{selectedCity.gymBadgeName} + {selectedCity.rewardCoins} 币</em>
+                          <small>{locSelectedCity.gymTypeLabel} · {locSelectedCity.gymLeaderName}</small>
+                          <em>{l('奖励：', 'Reward: ', '報酬：')}{locSelectedCity.gymBadgeName} + {selectedCity.rewardCoins} {l('币', 'G', 'G')}</em>
                         </div>
                       </button>
                       <button
                         type="button"
                         className="wt-gym-challenge-btn is-remote"
-                        title="飞抵该城市后可挑战道馆"
-                        aria-label="飞抵后可挑战道馆"
+                        title={l('飞抵该城市后可挑战道馆', 'Fly here first to challenge this Gym', '到着後にジムへ挑戦できます')}
+                        aria-label={l('飞抵后可挑战道馆', 'Fly here to challenge Gym', '到着後に挑戦可')}
                         onClick={(e) => {
                           e.stopPropagation();
                           sound.play('error');
-                          showToast(`请先飞抵「${selectedCity.name}」后再挑战道馆！`);
+                          showToast(
+                            l(
+                              `请先飞抵「${selectedCity.name}」后再挑战道馆！`,
+                              `Fly to ${locSelectedCity.name} first to challenge the Gym!`,
+                              `先に「${locSelectedCity.name}」へ到着してから挑戦してください！`,
+                            ),
+                          );
                         }}
                       >
                         ⚔
@@ -2324,58 +2494,65 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                     {gymDetailOpen && (
                       <div className="wt-gym-detail">
                         <div className="wt-gym-detail-row">
-                          <span>王牌宝可梦</span>
-                          <strong>{selectedCity.gymBossTitle}</strong>
+                          <span>{l('王牌宝可梦', 'Ace Pokémon', '切り札ポケモン')}</span>
+                          <strong>{locSelectedCity.gymBossTitle}</strong>
                         </div>
                         <div className="wt-gym-detail-row">
-                          <span>场地效果</span>
-                          <strong>{selectedCity.fieldEffect}</strong>
+                          <span>{l('场地效果', 'Field Effect', 'フィールド効果')}</span>
+                          <strong>{locSelectedCity.fieldEffect}</strong>
                         </div>
                       </div>
                     )}
                   </div>
 
                   <div className="wt-sec-lbl">
-                    本城野生精灵
+                    {l('本城野生精灵', 'City Wild Pokémon', 'この都市の野生ポケモン')}
                     {selectedCity.regionalSkinId && (
                       <em style={{ marginLeft: 6, fontStyle: 'normal', color: getSkinDef(selectedCity.regionalSkinId).rarityColor }}>
-                        · 🏮限定色：{getSkinDef(selectedCity.regionalSkinId).name}
+                        · 🏮{l('限定色：', 'Regional Skin: ', '限定色：')}
+                        {trSkinMeta(lang, getSkinDef(selectedCity.regionalSkinId)).name}
                       </em>
                     )}
                   </div>
                   <div className="wt-poke-strip">
-                    {selectedCity.wildPool.map((sp) => (
-                      <img
-                        key={sp}
-                        className="wt-poke-avatar"
-                        src={SPECIES_CATALOG[sp].stageSprites.baby.icon}
-                        alt={SPECIES_CATALOG[sp].defaultName}
-                        title={SPECIES_CATALOG[sp].defaultName}
-                      />
-                    ))}
+                    {selectedCity.wildPool.map((sp) => {
+                      const spName = trSpeciesName(lang, SPECIES_CATALOG[sp].defaultName);
+                      return (
+                        <img
+                          key={sp}
+                          className="wt-poke-avatar"
+                          src={SPECIES_CATALOG[sp].stageSprites.baby.icon}
+                          alt={spName}
+                          title={spName}
+                        />
+                      );
+                    })}
                   </div>
 
                   {!isSettled && (
                     <>
-                      <div className="wt-sec-lbl">选择入住酒店与停留天数</div>
+                      <div className="wt-sec-lbl">{l('选择入住酒店与停留天数', 'Select Hotel & Stay Duration', '宿泊ホテルと滞在日数を選択')}</div>
                       <div className="wt-hotel-list">
-                        {HOTEL_TIERS.map((tier) => (
-                          <button
-                            key={tier.id}
-                            type="button"
-                            className={`wt-hotel-opt ${selectedHotel === tier.id ? 'active' : ''}`}
-                            onClick={() => {
-                              sound.play('cursor');
-                              setSelectedHotel(tier.id);
-                            }}
-                          >
-                            <div className="wt-hotel-top">
-                              <strong>{selectedCity.hotelNames[tier.id]}</strong>
-                              <span>{isRealHomeTurf ? '免费' : `${tier.pricePerStay} 币`}</span>
-                            </div>
-                            <small>{tier.perkLabel}</small>
-                          </button>
-                        ))}
+                        {HOTEL_TIERS.map((rawTier) => {
+                          const tier = trHotelTier(lang, rawTier);
+                          return (
+                            <button
+                              key={tier.id}
+                              type="button"
+                              className={`wt-hotel-opt ${selectedHotel === tier.id ? 'active' : ''}`}
+                              onClick={() => {
+                                sound.play('cursor');
+                                setSelectedHotel(tier.id);
+                              }}
+                            >
+                              <div className="wt-hotel-top">
+                                <strong>{locSelectedCity.hotelNames[tier.id]}</strong>
+                                <span>{isRealHomeTurf ? l('免费', 'Free', '無料') : `${tier.pricePerStay} ${l('币', 'G', 'G')}`}</span>
+                              </div>
+                              <small>{tier.perkLabel}</small>
+                            </button>
+                          );
+                        })}
                       </div>
                     </>
                   )}
@@ -2384,10 +2561,12 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                 <div className="wt-card-footer">
                   <div className="wt-ticket-summary">
                     <span>
-                      往返机票 {roundTripTicketCost.toLocaleString()} 币 +{' '}
-                      {isSettled ? '自有私宅 0 币' : `酒店 ${hotelCost.toLocaleString()} 币`}
+                      {l('往返机票', 'Round-trip', '往復便')} {roundTripTicketCost.toLocaleString()} {l('币', 'G', 'G')} +{' '}
+                      {isSettled
+                        ? l('自有私宅 0 币', 'Home 0 G', '自宅 0G')
+                        : `${l('酒店', 'Hotel', 'ホテル')} ${hotelCost.toLocaleString()} ${l('币', 'G', 'G')}`}
                     </span>
-                    <strong>合计 {totalCost.toLocaleString()} 币</strong>
+                    <strong>{l('合计', 'Total', '合計')} {totalCost.toLocaleString()} {l('币', 'G', 'G')}</strong>
                   </div>
 
                   <button
@@ -2397,12 +2576,16 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                     onClick={() => handleBookFlightAndStay(selectedCity)}
                   >
                     {flightAnim
-                      ? '✈ 正在飞行中...'
+                      ? `✈ ${l('正在飞行中...', 'In Flight...', 'フライト中...')}`
                       : coins < totalCost
-                        ? `宝可币不足（还差 ${(totalCost - coins).toLocaleString()} 币）`
+                        ? l(
+                            `宝可币不足（还差 ${(totalCost - coins).toLocaleString()} 币）`,
+                            `Need ${(totalCost - coins).toLocaleString()} more coins`,
+                            `あと ${(totalCost - coins).toLocaleString()} コイン不足`,
+                          )
                         : isSettled
-                          ? `✈ 买往返机票入住私宅 (${totalCost.toLocaleString()} 币)`
-                          : `✈ 买往返机票+酒店${tierMeta.days}天 (${totalCost.toLocaleString()} 币)`}
+                          ? `✈ ${l(`买往返机票入住私宅 (${totalCost.toLocaleString()} 币)`, `Fly to Residence (${totalCost.toLocaleString()} G)`, `往復便で自宅へ (${totalCost.toLocaleString()}G)`)}`
+                          : `✈ ${l(`买往返机票+酒店${tierMeta.days}天 (${totalCost.toLocaleString()} 币)`, `Book Flight + ${tierMeta.days}d Hotel (${totalCost.toLocaleString()} G)`, `往復便＋ホテル${tierMeta.days}日 (${totalCost.toLocaleString()}G)`)}`}
                   </button>
 
                   {!isSettled && (
@@ -2413,8 +2596,16 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                       onClick={() => handleSettleInCity(selectedCity)}
                     >
                       {coins < totalSettleCost
-                        ? `🏡 买房定居(${selectedCity.settleCost.toLocaleString()}) + 单程票(${oneWayTicketCost.toLocaleString()}) · 差 ${(totalSettleCost - coins).toLocaleString()} 币`
-                        : `🏡 单程迁居买房定居 (${totalSettleCost.toLocaleString()} 币 · 以后免酒店)`}
+                        ? l(
+                            `🏡 买房定居(${selectedCity.settleCost.toLocaleString()}) + 单程票(${oneWayTicketCost.toLocaleString()}) · 差 ${(totalSettleCost - coins).toLocaleString()} 币`,
+                            `🏡 Settle (${selectedCity.settleCost.toLocaleString()}) + 1-Way (${oneWayTicketCost.toLocaleString()}) · Need ${(totalSettleCost - coins).toLocaleString()} G`,
+                            `🏡 定住(${selectedCity.settleCost.toLocaleString()})＋片道(${oneWayTicketCost.toLocaleString()})・あと ${(totalSettleCost - coins).toLocaleString()}G`,
+                          )
+                        : l(
+                            `🏡 单程迁居买房定居 (${totalSettleCost.toLocaleString()} 币 · 以后免酒店)`,
+                            `🏡 Relocate & Settle (${totalSettleCost.toLocaleString()} G · Free Stays Forever)`,
+                            `🏡 片道移住＆定住 (${totalSettleCost.toLocaleString()}G・今後宿無料)`,
+                          )}
                     </button>
                   )}
                 </div>

@@ -39,8 +39,10 @@ import {
   trHeroName,
   trHudBuffLabel,
   trLocationLabel,
+  trRegionName,
 } from '../../data/i18n';
-import { trWorldOverlayText } from '../../data/i18nGame';
+import { trSpeciesName, trWorldOverlayText } from '../../data/i18nGame';
+import { trGymBadgeMeta, trTrainerTagMeta } from '../../data/i18nMeta';
 
 const POKEBALL_RING_PALETTE: Record<string, string> = {
   K: '#12101a',
@@ -407,17 +409,23 @@ function formatHudDistance(distM: number): string {
   return `${Math.round(distM / 1000)} km`;
 }
 
-function formatHudEta(sec: number): string {
-  if (!Number.isFinite(sec) || sec <= 0) return '即将抵达';
+function formatHudEta(sec: number, lang: AppLang = 'zh'): string {
+  if (!Number.isFinite(sec) || sec <= 0) {
+    return lang === 'en' ? 'Arriving' : lang === 'ja' ? 'まもなく到着' : '即将抵达';
+  }
   const s = Math.max(1, Math.round(sec));
-  if (s < 60) return `约 ${s}秒`;
+  if (s < 60) return lang === 'en' ? `~${s}s` : lang === 'ja' ? `約 ${s}秒` : `约 ${s}秒`;
   if (s < 3600) {
     const m = Math.floor(s / 60);
     const rem = s % 60;
+    if (lang === 'en') return rem > 0 ? `~${m}m ${rem}s` : `~${m}m`;
+    if (lang === 'ja') return rem > 0 ? `約 ${m}分${String(rem).padStart(2, '0')}秒` : `約 ${m}分`;
     return rem > 0 ? `约 ${m}分${String(rem).padStart(2, '0')}秒` : `约 ${m}分钟`;
   }
   const h = Math.floor(s / 3600);
   const m = Math.round((s % 3600) / 60);
+  if (lang === 'en') return m > 0 ? `~${h}h ${m}m` : `~${h}h`;
+  if (lang === 'ja') return m > 0 ? `約 ${h}時間${m}分` : `約 ${h}時間`;
   return m > 0 ? `约 ${h}小时${m}分` : `约 ${h}小时`;
 }
 
@@ -731,14 +739,18 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
   const locationLabel =
     adventureStyle === 'vampire_rogue'
       ? activeWorldRun?.isGymChallenge
-        ? regionMeta.name
-        : `随机秘境 · ${regionMeta.name}`
+        ? trRegionName(lang, regionMeta.name)
+        : lang === 'en'
+          ? `Wilds · ${trRegionName(lang, regionMeta.name)}`
+          : lang === 'ja'
+            ? `秘境・${trRegionName(lang, regionMeta.name)}`
+            : `随机秘境 · ${regionMeta.name}`
       : liveOverlandCity?.name ??
         activeWorldRun?.cityName ??
         WORLD_TOWNS_3D.find(
           (t) => Math.hypot(mapSnapshot.px - t.x, mapSnapshot.pz - t.z) < t.plazaRadius + 6,
         )?.name ??
-        '野外探索';
+        (lang === 'en' ? 'Open Wilds' : lang === 'ja' ? '野外探索' : '野外探索');
   const weatherPixelIcon = worldWeatherIcon(liveWeather.kind,solarInfo.phase);
   const weatherChipBg =
     liveWeather.kind === 'clear' && solarInfo.phase === 'night'
@@ -842,12 +854,20 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   Y: '#ffe066',
                   W: '#fffdf5',
                 };
+                const heroLocName = trHeroName(lang, activeHeroDef.id, activeHeroDef.name);
+                const locActiveTag = trTrainerTagMeta(lang, activeTag);
                 return (
                   <div
                     className="surv-hero-card is-clickable"
                     role="button"
                     tabIndex={0}
-                    title={`点击查看「${activeHeroDef.name}」角色详情与专属觉醒技`}
+                    title={
+                      lang === 'en'
+                        ? `View ${heroLocName} details & awakening skills`
+                        : lang === 'ja'
+                          ? `「${heroLocName}」の詳細＆覚醒技を見る`
+                          : `点击查看「${activeHeroDef.name}」角色详情与专属觉醒技`
+                    }
                     onClick={() => openHeroOrBadgeOverlay?.('heroes')}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -859,16 +879,16 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     <div className="surv-hero-avatar">
                       <img
                         src={activeHeroDef.avatarSprite}
-                        alt={activeHeroDef.name}
+                        alt={heroLocName}
                         draggable={false}
                       />
                       <em>LV.{hud.runLevel}</em>
                     </div>
                     <div className="surv-hero-info">
                       <div className="surv-hero-top">
-                        <strong>{trHeroName(lang, activeHeroDef.id, activeHeroDef.name)}</strong>
+                        <strong>{heroLocName}</strong>
                         {activeMountLabel ? (
-                          <span className="surv-surf-pill" title="Mount">
+                          <span className="surv-surf-pill" title={lang === 'en' ? 'Mount' : lang === 'ja' ? 'ライド' : '骑乘'}>
                             {trWorldOverlayText(lang, activeMountLabel)}
                             {hud.staminaExhausted && !isDevCheatActive('infiniteStamina') ? ` · ${tr(lang, 'mountFatigued')}` : ''}
                           </span>
@@ -891,7 +911,10 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                           }}
                         />
                       </div>
-                      <div className="surv-hero-xp-track" title={`经验 ${hud.xp}/${hud.xpNeed}`}>
+                      <div
+                        className="surv-hero-xp-track"
+                        title={lang === 'en' ? `EXP ${hud.xp}/${hud.xpNeed}` : lang === 'ja' ? `経験値 ${hud.xp}/${hud.xpNeed}` : `经验 ${hud.xp}/${hud.xpNeed}`}
+                      >
                         <div className="surv-hero-xp-fill" style={{ width: `${xpPct}%` }} />
                       </div>
                       {(() => {
@@ -912,8 +935,16 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                             }}
                             title={
                               staminaLocked
-                                ? '骑乘体力 ∞（调试无限体力锁已开启）'
-                                : `骑乘体力 ${curStam}/${maxStam}${isExh ? '（力竭减速中 · 徒步或安全区休整可恢复）' : ''} · 骑乘奔跑与高空飞行会持续消耗体力，可在研究所「耐力特训」提升上限`
+                                ? lang === 'en'
+                                  ? 'Mount Stamina ∞ (Dev Infinite Stamina)'
+                                  : lang === 'ja'
+                                    ? 'ライド体力 ∞（デバッグ無限ロック中）'
+                                    : '骑乘体力 ∞（调试无限体力锁已开启）'
+                                : lang === 'en'
+                                  ? `Mount Stamina ${curStam}/${maxStam}${isExh ? ' (Fatigued · Walk or rest to recover)' : ''} · Upgrade cap at Oak's Lab`
+                                  : lang === 'ja'
+                                    ? `ライド体力 ${curStam}/${maxStam}${isExh ? '（疲労中・徒歩や安全区で回復）' : ''}・研究所で上限強化可`
+                                    : `骑乘体力 ${curStam}/${maxStam}${isExh ? '（力竭减速中 · 徒步或安全区休整可恢复）' : ''} · 骑乘奔跑与高空飞行会持续消耗体力，可在研究所「耐力特训」提升上限`
                             }
                           >
                             <div
@@ -937,7 +968,13 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         className="surv-hero-sub-badges"
                         role="button"
                         tabIndex={0}
-                        title="点击查看训练师等级与道馆徽章成就"
+                        title={
+                          lang === 'en'
+                            ? 'View Trainer Ranks & Gym Badges'
+                            : lang === 'ja'
+                              ? 'トレーナーランク＆ジムバッジを見る'
+                              : '点击查看训练师等级与道馆徽章成就'
+                        }
                         onClick={(e) => {
                           e.stopPropagation();
                           openHeroOrBadgeOverlay?.('badges');
@@ -953,7 +990,13 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         <span
                           className="hero-badge-slot is-trainer-emblem is-earned"
                           style={{ borderColor: activeTag.color }}
-                          title={`训练师头衔：${activeTag.name}\n加成：${activeTag.perkText}\n点击查看头衔与徽章成就`}
+                          title={
+                            lang === 'en'
+                              ? `Rank: ${locActiveTag.name}\nBonus: ${locActiveTag.perkText}\nTap to view Ranks & Badges`
+                              : lang === 'ja'
+                                ? `ランク：${locActiveTag.name}\n効果：${locActiveTag.perkText}\nタップで一覧を見る`
+                                : `训练师头衔：${activeTag.name}\n加成：${activeTag.perkText}\n点击查看头衔与徽章成就`
+                          }
                         >
                           <PixelGrid
                             grid={TRAINER_EMBLEM_GRID}
@@ -963,8 +1006,9 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         </span>
                         <span className="hero-badge-divider" aria-hidden="true" />
                         {getShowcaseBadgeIds(meta).map((bid) => {
-                          const badge = GYM_BADGE_CATALOG.find((x) => x.id === bid);
-                          if (!badge) return null;
+                          const rawBadge = GYM_BADGE_CATALOG.find((x) => x.id === bid);
+                          if (!rawBadge) return null;
+                          const badge = trGymBadgeMeta(lang, rawBadge);
                           const isEarned = earnedSet.has(badge.id);
                           const art = GYM_BADGE_PIXEL_ART[badge.id];
                           return (
@@ -974,8 +1018,16 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                               style={isEarned ? { borderColor: badge.color } : undefined}
                               title={
                                 isEarned
-                                  ? `展示徽章：${badge.name}（${badge.gymName} · ${badge.leaderName}）\n加成：${badge.perkText}\n点击管理展示与目标徽章`
-                                  : `目标徽章：${badge.name}（${badge.gymName}）\n获取条件：${badge.unlockHint}\n点击管理展示与目标徽章`
+                                  ? lang === 'en'
+                                    ? `Badge: ${badge.name} (${badge.gymName} · ${badge.leaderName})\nBonus: ${badge.perkText}`
+                                    : lang === 'ja'
+                                      ? `バッジ：${badge.name}（${badge.gymName}・${badge.leaderName}）\n効果：${badge.perkText}`
+                                      : `展示徽章：${badge.name}（${badge.gymName} · ${badge.leaderName}）\n加成：${badge.perkText}\n点击管理展示与目标徽章`
+                                  : lang === 'en'
+                                    ? `Goal Badge: ${badge.name} (${badge.gymName})\nUnlock: ${badge.unlockHint}`
+                                    : lang === 'ja'
+                                      ? `目標バッジ：${badge.name}（${badge.gymName}）\n解放条件：${badge.unlockHint}`
+                                      : `目标徽章：${badge.name}（${badge.gymName}）\n获取条件：${badge.unlockHint}\n点击管理展示与目标徽章`
                               }
                             >
                               {art ? (
@@ -1074,7 +1126,13 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                               }}
                               className={`party-ball-slot ${dragOverFollowerIdx === fIdx ? 'is-drag-over' : ''}`}
                               style={{ opacity: isFainted ? 0.56 : 1 }}
-                              title={`${f.name} [${roleInfo.label} · ${natureInfo.shortTag}] Lv.${f.level} · ${isFainted ? `球内休整中 (${vitals.reviveSec}s)` : `HP ${vitals.hp}/${vitals.maxHp}`}\n特性：${abilityInfo.icon}${abilityInfo.name}（${abilityInfo.desc}）\n亡语：${deathrattleInfo.icon}${deathrattleInfo.name}（${deathrattleInfo.desc}）\n（点击头像查看详情与技能）`}
+                              title={
+                                lang === 'zh'
+                                  ? `${f.name} [${roleInfo.label} · ${natureInfo.shortTag}] Lv.${f.level} · ${isFainted ? `球内休整中 (${vitals.reviveSec}s)` : `HP ${vitals.hp}/${vitals.maxHp}`}\n特性：${abilityInfo.icon}${abilityInfo.name}（${abilityInfo.desc}）\n亡语：${deathrattleInfo.icon}${deathrattleInfo.name}（${deathrattleInfo.desc}）\n（点击头像查看详情与技能）`
+                                  : lang === 'ja'
+                                    ? `${trSpeciesName(lang, f.name)} [${trCombatRoleTag(lang, roleInfo.shortTag)}] Lv.${f.level} · ${isFainted ? `ボールで回復中 (${vitals.reviveSec}s)` : `HP ${vitals.hp}/${vitals.maxHp}`}`
+                                    : `${trSpeciesName(lang, f.name)} [${trCombatRoleTag(lang, roleInfo.shortTag)}] Lv.${f.level} · ${isFainted ? `Resting in Ball (${vitals.reviveSec}s)` : `HP ${vitals.hp}/${vitals.maxHp}`} (Tap to inspect)`
+                              }
                               onClick={() => {
                                 if (f.sourcePetId) {
                                   onOpenPokemonManager('party_detail', true, f.sourcePetId);
@@ -1259,8 +1317,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         <button
                           type="button"
                           className="party-compact-expand-btn"
-                          aria-label="向下展开队伍详情列表"
-                          title="展开完整队伍列表"
+                          aria-label={lang === 'en' ? 'Expand squad list' : lang === 'ja' ? 'パーティ一覧を展開' : '向下展开队伍详情列表'}
+                          title={lang === 'en' ? 'Expand squad list' : lang === 'ja' ? 'パーティ一覧を展開' : '展开完整队伍列表'}
                           onClick={() => {
                             sound.play('confirm');
                             setMobilePartyOpen(true);
@@ -1272,11 +1330,19 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                           type="button"
                           className={`party-micro-px-btn is-wide-focus ${hud.focusedTargetName ? 'is-focus-locked' : ''}`}
                           {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('focus_target'))}
-                          aria-label="集火锁敌"
+                          aria-label={lang === 'en' ? 'Focus Target' : lang === 'ja' ? 'ターゲットロック' : '集火锁敌'}
                           title={
                             hud.focusedTargetName
-                              ? `当前锁定：【${hud.focusedTargetName}】· 点击切换下一个目标 [I]`
-                              : '集火锁敌 [I]：循环锁定附近目标（优先异色/新图鉴/Boss），投球也优先捕捉锁定怪！'
+                              ? lang === 'en'
+                                ? `Locked: ${trWorldOverlayText(lang, hud.focusedTargetName)} · Tap to cycle [I]`
+                                : lang === 'ja'
+                                  ? `ロック中：${hud.focusedTargetName}・タップで切替 [I]`
+                                  : `当前锁定：【${hud.focusedTargetName}】· 点击切换下一个目标 [I]`
+                              : lang === 'en'
+                                ? 'Focus Target [I]: Lock nearest priority foe (Shiny / New / Boss)'
+                                : lang === 'ja'
+                                  ? 'ターゲットロック [I]：近くの優先目標をロック'
+                                  : '集火锁敌 [I]：循环锁定附近目标（优先异色/新图鉴/Boss），投球也优先捕捉锁定怪！'
                           }
                         >
                           <PixelGrid
@@ -1292,15 +1358,15 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                       <button
                         type="button"
                         className="party-collapse-top-btn"
-                        aria-label="收起队伍列表"
-                        title="收起为精灵球精简视图"
+                        aria-label={lang === 'en' ? 'Collapse squad' : lang === 'ja' ? 'パーティを折りたたむ' : '收起队伍列表'}
+                        title={lang === 'en' ? 'Collapse to compact Poké Ball view' : lang === 'ja' ? 'コンパクト表示に戻す' : '收起为精灵球精简视图'}
                         onClick={() => {
                           sound.play('cancel');
                           setMobilePartyOpen(false);
                         }}
                       >
                         <span>▲</span>
-                        <strong>收起队伍</strong>
+                        <strong>{lang === 'en' ? 'Collapse' : lang === 'ja' ? '閉じる' : '收起队伍'}</strong>
                       </button>
                       <div className="surv-party-cards-wrap">
                         {followersView.map((f, fIdx) => {
@@ -1376,7 +1442,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                               <div className="party-info">
                                 <div className="party-head-line">
                                   <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                    <span>{f.name}</span>
+                                    <span>{trSpeciesName(lang, f.name)}</span>
                                     <span
                                       style={{
                                         fontSize: 10,
@@ -1388,7 +1454,13 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                         fontWeight: 800,
                                       }}
                                     >
-                                      {isFainted ? `休整 ${vitals.reviveSec}s` : roleInfo.label}
+                                      {isFainted
+                                        ? lang === 'en'
+                                          ? `Rest ${vitals.reviveSec}s`
+                                          : lang === 'ja'
+                                            ? `休養 ${vitals.reviveSec}s`
+                                            : `休整 ${vitals.reviveSec}s`
+                                        : trCombatRoleTag(lang, roleInfo.shortTag)}
                                     </span>
                                   </strong>
                                   <div className="party-skill-icons">
@@ -1431,8 +1503,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                       type="button"
                                       className="party-reorder-btn"
                                       disabled={fIdx === 0}
-                                      aria-label="上移出战顺序"
-                                      title="上移顺序"
+                                      aria-label={lang === 'en' ? 'Move up' : lang === 'ja' ? '上へ移動' : '上移出战顺序'}
+                                      title={lang === 'en' ? 'Move up' : lang === 'ja' ? '上へ' : '上移顺序'}
                                       onClick={() => reorderBattleFollowers(fIdx, fIdx - 1)}
                                     >
                                       ▲
@@ -1441,8 +1513,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                       type="button"
                                       className="party-reorder-btn"
                                       disabled={fIdx === followersView.length - 1}
-                                      aria-label="下移出战顺序"
-                                      title="下移顺序"
+                                      aria-label={lang === 'en' ? 'Move down' : lang === 'ja' ? '下へ移動' : '下移出战顺序'}
+                                      title={lang === 'en' ? 'Move down' : lang === 'ja' ? '下へ' : '下移顺序'}
                                       onClick={() => reorderBattleFollowers(fIdx, fIdx + 1)}
                                     >
                                       ▼
@@ -1451,12 +1523,12 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                   <button
                                     type="button"
                                     className="party-remove-btn"
-                                    aria-label={`将 ${f.name} 移出队伍`}
-                                    title={`将「${f.name}」移出当前队伍`}
+                                    aria-label={lang === 'en' ? `Remove ${trSpeciesName(lang, f.name)}` : lang === 'ja' ? `${trSpeciesName(lang, f.name)}を外す` : `将 ${f.name} 移出队伍`}
+                                    title={lang === 'en' ? `Remove ${trSpeciesName(lang, f.name)} from squad` : lang === 'ja' ? `パーティから外す` : `将「${f.name}」移出当前队伍`}
                                     onClick={() => removeBattleFollower(f.id)}
                                   >
-                                    <span>移出</span>
-                                    <span>队伍</span>
+                                    <span>{lang === 'en' ? 'Drop' : lang === 'ja' ? '外す' : '移出'}</span>
+                                    {lang === 'zh' && <span>队伍</span>}
                                   </button>
                                 </div>
                               )}
@@ -1529,7 +1601,10 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                           ? tr(lang, 'bgmModeShuffle')
                           : tr(lang, 'bgmModeLoop');
                     const bgmDisplayLabel = trBgmTrackLabel(lang, bgmTrackLabel);
-                    const modeTitle = `${BGM_PLAY_MODE_LABELS[modeNow]}`;
+                    const modeTitle =
+                      lang === 'zh'
+                        ? `${BGM_PLAY_MODE_LABELS[modeNow]}`
+                        : modeShortLabel;
                     return (
                       <div
                         className={`top-deck-center is-bgm-deck ${isPlayingNow ? 'is-playing' : 'is-muted'}`}
@@ -1568,12 +1643,12 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                           )}
                         </div>
 
-                        <div className="top-bgm-controls" role="group" aria-label="区域音乐播放控制">
+                        <div className="top-bgm-controls" role="group" aria-label={lang === 'en' ? 'Music Controls' : lang === 'ja' ? 'BGMコントロール' : '区域音乐播放控制'}>
                           <button
                             type="button"
                             className="top-bgm-btn"
-                            aria-label="上一首"
-                            title="上一首"
+                            aria-label={lang === 'en' ? 'Previous Track' : lang === 'ja' ? '前の曲' : '上一首'}
+                            title={lang === 'en' ? 'Previous Track' : lang === 'ja' ? '前の曲' : '上一首'}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleBgmPrev?.();
@@ -1590,8 +1665,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                           <button
                             type="button"
                             className={`top-bgm-btn is-play-toggle ${isPlayingNow ? 'is-active' : ''}`}
-                            aria-label={isPlayingNow ? '暂停音乐' : '播放音乐'}
-                            title={isPlayingNow ? '暂停音乐' : '播放音乐'}
+                            aria-label={isPlayingNow ? (lang === 'en' ? 'Pause Music' : lang === 'ja' ? '一時停止' : '暂停音乐') : (lang === 'en' ? 'Play Music' : lang === 'ja' ? '再生' : '播放音乐')}
+                            title={isPlayingNow ? (lang === 'en' ? 'Pause Music' : lang === 'ja' ? '一時停止' : '暂停音乐') : (lang === 'en' ? 'Play Music' : lang === 'ja' ? '再生' : '播放音乐')}
                             onClick={(e) => {
                               e.stopPropagation();
                               (handleBgmPlayPause ?? onToggleBgm)?.();
@@ -1615,8 +1690,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                           <button
                             type="button"
                             className="top-bgm-btn"
-                            aria-label="下一首"
-                            title="下一首"
+                            aria-label={lang === 'en' ? 'Next Track' : lang === 'ja' ? '次の曲' : '下一首'}
+                            title={lang === 'en' ? 'Next Track' : lang === 'ja' ? '次の曲' : '下一首'}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleBgmNext?.();
@@ -1633,7 +1708,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                           <button
                             type="button"
                             className={`top-bgm-btn is-mode-btn is-mode-${modeNow}`}
-                            aria-label={BGM_PLAY_MODE_LABELS[modeNow]}
+                            aria-label={modeTitle}
                             title={modeTitle}
                             onClick={(e) => {
                               e.stopPropagation();
@@ -1699,7 +1774,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                           className="surv-top-nav-eta"
                           title="ETA"
                         >
-                          ⏱ {formatHudEta(autoNavEtaSec)}
+                          ⏱ {formatHudEta(autoNavEtaSec, lang)}
                         </span>
                       )}
                       <button
@@ -1823,8 +1898,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   type="button"
                   className="surv-top-btn is-lg is-tactics"
                   onClick={() => onOpenPokemonManager('tactics', true)}
-                  aria-label="战术终端"
-                  title="战术终端（调整阵型、目标策略与随从技能）"
+                  aria-label={lang === 'en' ? 'Tactics Terminal' : lang === 'ja' ? '戦術ターミナル' : '战术终端'}
+                  title={lang === 'en' ? 'Tactics (formation, targeting & moves)' : lang === 'ja' ? '戦術設定（陣形・ターゲット・技）' : '战术终端（调整阵型、目标策略与随从技能）'}
                 >
                   <PixelIcon name="tactics_command" size={64} className="top-hud-bare-svg" />
                 </button>
@@ -1832,18 +1907,22 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   type="button"
                   className="surv-top-btn is-lg is-care-btn"
                   onClick={() => onOpenPokemonManager('home', true)}
-                  aria-label="掌机球舱"
-                  title="掌机球舱与球盒管理"
+                  aria-label={lang === 'en' ? 'Handheld Care & Box' : lang === 'ja' ? '携帯機ケア＆ボックス' : '掌机球舱'}
+                  title={lang === 'en' ? 'Handheld Care & Poké Box' : lang === 'ja' ? '携帯機ケア＆ボックス管理' : '掌机球舱与球盒管理'}
                 >
                   <TrimmedSpriteImg
                     src={activeRoom.ballSprite}
-                    alt="掌机球舱"
+                    alt={lang === 'en' ? 'Handheld' : lang === 'ja' ? '携帯機' : '掌机球舱'}
                     size={70}
                     fillRatio={0.9}
                     className="top-hud-bare-icon"
                   />
                 </button>
-                <WorldMenuButton onClick={() => onOpenPokemonManager('menu', true)} />
+                <WorldMenuButton
+                  onClick={() => onOpenPokemonManager('menu', true)}
+                  label={lang === 'en' ? 'Trainer Menu & Settings' : lang === 'ja' ? 'メニュー＆設定' : '训练家菜单与设置'}
+                  title={lang === 'en' ? 'Trainer Menu & Settings (Camera view in Settings)' : lang === 'ja' ? 'メニュー＆システム設定（視点切替可）' : '训练家菜单与系统设置（镜头视角可在设置中切换）'}
+                />
               </div>
 
               {!resultModal && !externalPaused && (
@@ -1932,7 +2011,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
           {!externalPaused && !levelChoices && !shopOpen && !resultModal && !captureOffer && (
             <div
               className="vpad-touch-zone"
-              aria-label="左侧触控移动区域"
+              aria-label={lang === 'en' ? 'Left Touch Movement Joystick' : lang === 'ja' ? '左タッチ移動スティック' : '左侧触控移动区域'}
               onPointerDown={(e) => {
                 e.stopPropagation();
                 if (vPadPointerRef.current !== null) return;
@@ -2043,7 +2122,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('dismiss_ko', nearbyKoTarget.enemyId))}
                 >
                   <PixelIcon name="paw" size={12} />
-                  <span>放走</span>
+                  <span>{lang === 'en' ? 'Pass' : lang === 'ja' ? '見送る' : '放走'}</span>
                 </button>
               </div>
             </div>
@@ -2153,8 +2232,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     sound.play('cursor');
                     setBallPickerOpen((v) => !v);
                   }}
-                  aria-label="投球"
-                  title={`${activeBallMeta.shortName}（${activeBallStat.desc}）· 点按投球，长按或点左侧弧线切换精灵球`}
+                  aria-label={lang === 'en' ? 'Throw Poké Ball' : lang === 'ja' ? 'ボールを投げる' : '投球'}
+                  title={lang === 'en' ? 'Tap to throw Poké Ball · Hold to switch ball' : lang === 'ja' ? 'タップで投球・長押しでボール切替' : `${activeBallMeta.shortName}（${activeBallStat.desc}）· 点按投球，长按或点左侧弧线切换精灵球`}
                 >
                   <PixelGrid
                     grid={MOBA_CIRCLE_GRID}
@@ -2185,8 +2264,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                 className={`moba-btn is-pixel-circle is-sat is-sat-0 is-salvo ${hud.actionCds.salvo > 0 ? 'is-cd' : ''}`}
                 disabled={hud.actionCds.salvo > 0}
                 {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('salvo'), hud.actionCds.salvo > 0)}
-                aria-label="齐射"
-                title="齐射：全队瞬间满蓝，同步释放招牌绝招！"
+                aria-label={lang === 'en' ? 'Squad Salvo' : lang === 'ja' ? '一斉攻撃' : '齐射'}
+                title={lang === 'en' ? 'Squad Salvo: Full MP burst across all partners!' : lang === 'ja' ? '一斉攻撃：全味方がMP満タンで必殺技を連発！' : '齐射：全队瞬间满蓝，同步释放招牌绝招！'}
               >
                 <PixelGrid
                   grid={MOBA_CIRCLE_GRID}
@@ -2276,8 +2355,8 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     sound.play('cursor');
                     setItemPickerOpen?.((v) => !v);
                   }}
-                  aria-label="伤药"
-                  title={`${activeQuickItem.shortName}：${activeQuickItem.desc}（点左侧弧线切换其他物品）`}
+                  aria-label={lang === 'en' ? 'Quick Item' : lang === 'ja' ? 'クイックアイテム' : '伤药'}
+                  title={lang === 'en' ? 'Use quick battle item (tap left arc to swap)' : lang === 'ja' ? 'バトルアイテム使用（左弧で切替）' : `${activeQuickItem.shortName}：${activeQuickItem.desc}（点左侧弧线切换其他物品）`}
                 >
                   <PixelGrid
                     grid={MOBA_CIRCLE_GRID}

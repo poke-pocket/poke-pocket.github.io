@@ -11,6 +11,8 @@ import {
   getSpeciesMoves,
   getTypeMultiplier,
 } from '../data/battleMoves';
+import { type AppLang, trTypeLabel } from '../data/i18n';
+import { trMoveName, trSpeciesSummary, trStageName } from '../data/i18nGame';
 import type { GrowthStage, PokemonElement, RarityTier, SpeciesId } from '../types/pet';
 import { sound } from '../utils/sound';
 import { PixelIcon } from './PixelSprite';
@@ -19,6 +21,7 @@ export interface PokedexCollectibleCardProps {
   species: SpeciesId;
   stage: GrowthStage;
   discovered: boolean;
+  lang?: AppLang;
   closing?: boolean;
   swapDir?: -1 | 0 | 1;
   swapSeq?: number;
@@ -146,6 +149,7 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
   species,
   stage,
   discovered,
+  lang = 'zh',
   closing = false,
   swapDir = 0,
   swapSeq = 0,
@@ -153,6 +157,7 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
   onStepSpecies,
   onClose,
 }) => {
+  const l = (zh: string, en: string, ja: string) => (lang === 'en' ? en : lang === 'ja' ? ja : zh);
   const meta = SPECIES_CATALOG[species];
   const cardTheme = ELEMENT_CARD_THEMES[meta.element] ?? ELEMENT_CARD_THEMES.normal;
   const isHoloRare = meta.rarity === 'SR' || meta.rarity === 'SSR';
@@ -165,7 +170,11 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
   }, [meta.id, meta.evoLevels.adult, meta.evoLevels.teen]);
 
   const activeStage: GrowthStage = stages.includes(stage) ? stage : 'baby';
-  const stageTitle = discovered ? meta.stageNames[activeStage] : '???';
+  const stageTitle = discovered
+    ? trStageName(lang, meta, activeStage)
+    : '???';
+  const typeLabelText = trTypeLabel(lang, meta.typeLabel);
+  const speciesSummary = trSpeciesSummary(lang, meta);
   const stageDexNo = meta.stageDexNos[activeStage];
   const stageCode =
     activeStage === 'adult' ? 'STAGE 2' : activeStage === 'teen' ? 'STAGE 1' : 'BASIC';
@@ -372,8 +381,8 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
         type="button"
         className={`tcg-corner-flip is-${corner.id}`}
         onClick={(e) => triggerCornerFlip(corner.dir, e)}
-        aria-label={corner.label}
-        title="点击角落翻面"
+        aria-label={l(corner.label, 'Flip Card', 'カードを裏返す')}
+        title={l('点击角落翻面', 'Click corner to flip', '角をクリックして裏返す')}
       />
     ));
 
@@ -423,7 +432,7 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
                       <span
                         className="tcg-energy-medallion"
                         style={{ backgroundColor: meta.typeColor }}
-                        title={meta.typeLabel}
+                        title={typeLabelText}
                       >
                         <PixelIcon name={meta.typeIcon} size={16} />
                       </span>
@@ -437,7 +446,11 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
                       onClick={triggerPokemonCry}
                       role="button"
                       tabIndex={0}
-                      title={discovered ? `点击「${stageTitle}」听叫声` : '尚未收录的神秘精灵'}
+                      title={
+                        discovered
+                          ? l(`点击「${stageTitle}」听叫声`, `Tap ${stageTitle} to hear cry`, `「${stageTitle}」タップで鳴き声`)
+                          : l('尚未收录的神秘精灵', 'Undiscovered Pokémon', '未発見のポケモン')
+                      }
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
@@ -473,19 +486,21 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
                 <div className="tcg-spec-ribbon">
                   <span>{stageDexNo}</span>
                   <span>·</span>
-                  <span>{meta.typeLabel}宝可梦</span>
+                  <span>{l(`${meta.typeLabel}宝可梦`, `${typeLabelText} Pokémon`, `${typeLabelText}ポケモン`)}</span>
                   <span>·</span>
-                  <span>身高 {discovered ? `${metrics.heightM}m` : '?.?m'}</span>
+                  <span>{l('身高', 'HT', '高さ')} {discovered ? `${metrics.heightM}m` : '?.?m'}</span>
                   <span>·</span>
-                  <span>体重 {discovered ? `${metrics.weightKg}kg` : '?.?kg'}</span>
+                  <span>{l('体重', 'WT', '重さ')} {discovered ? `${metrics.weightKg}kg` : '?.?kg'}</span>
                 </div>
 
                 {/* Signature Trait + Authentic Moves */}
                 <div className="tcg-body-panel">
                   <div className="tcg-trait-banner">
-                    <span className="tcg-trait-tag">特性</span>
+                    <span className="tcg-trait-tag">{l('特性', 'Trait', '特性')}</span>
                     <span className="tcg-trait-text">
-                      {discovered ? meta.trait : '未知生态习性 · 捕获后解锁档案'}
+                      {discovered
+                        ? speciesSummary.trait
+                        : l('未知生态习性 · 捕获后解锁档案', 'Unknown trait · Catch to unlock', '生態不明・捕獲で解放')}
                     </span>
                   </div>
 
@@ -493,6 +508,22 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
                     {moves.map((mv, idx) => {
                       const moveCol = ELEMENT_COLORS[mv.element] ?? meta.typeColor;
                       const energyPips = mv.power >= 65 ? 2 : 1;
+                      const mvName = trMoveName(lang, mv.id, mv.name);
+                      const mvTypeText = trTypeLabel(lang, ELEMENT_LABELS[mv.element]);
+                      const mvDesc =
+                        lang === 'zh'
+                          ? mv.description
+                          : mv.kind === 'heal'
+                            ? l('', `Restores user's HP during battle.`, 'バトル中に自分のHPを回復する。')
+                            : mv.kind === 'buff_atk'
+                              ? l('', `Raises Attack power sharply.`, '自分の攻撃力を大きく上げる。')
+                              : mv.kind === 'buff_def'
+                                ? l('', `Raises Defense to endure hits.`, '自分の防御力を上げて守りを固める。')
+                                : l(
+                                    '',
+                                    `${mvTypeText}-type attack · Power ${mv.power}${mv.bonusCoins ? ' · Bonus Coins' : ''}`,
+                                    `${mvTypeText}タイプの攻撃・威力 ${mv.power}${mv.bonusCoins ? '・コイン獲得' : ''}`,
+                                  );
                       return (
                         <div key={mv.id} className="tcg-move-row">
                           <div className="tcg-move-cost">
@@ -505,14 +536,24 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
                             ))}
                           </div>
                           <div className="tcg-move-info">
-                            <strong>{discovered ? mv.name : idx === 0 ? '神秘招式 I' : '神秘招式 II'}</strong>
-                            <small>{discovered ? mv.description : '待图鉴收录后揭示招式详情'}</small>
+                            <strong>
+                              {discovered
+                                ? mvName
+                                : idx === 0
+                                  ? l('神秘招式 I', 'Mystery Move I', '謎の技 I')
+                                  : l('神秘招式 II', 'Mystery Move II', '謎の技 II')}
+                            </strong>
+                            <small>
+                              {discovered
+                                ? mvDesc
+                                : l('待图鉴收录后揭示招式详情', 'Register in Pokédex to reveal', '図鑑登録で詳細が解放')}
+                            </small>
                           </div>
                           <span className="tcg-move-pwr">
                             {discovered
                               ? mv.power > 0
                                 ? `${mv.power + (activeStage === 'adult' ? 25 : activeStage === 'teen' ? 10 : 0)}`
-                                : '辅助'
+                                : l('辅助', 'Status', '変化')
                               : '--'}
                           </span>
                         </div>
@@ -524,27 +565,27 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
                 {/* Weakness / Resistance / Retreat Footer */}
                 <div className="tcg-stats-footer">
                   <div className="tcg-stat-cell">
-                    <em>弱点</em>
+                    <em>{l('弱点', 'Weakness', '弱点')}</em>
                     {weaknessEl ? (
                       <span className="tcg-el-chip" style={{ backgroundColor: ELEMENT_COLORS[weaknessEl] }}>
-                        {ELEMENT_LABELS[weaknessEl]} ×2
+                        {trTypeLabel(lang, ELEMENT_LABELS[weaknessEl])} ×2
                       </span>
                     ) : (
-                      <span>无</span>
+                      <span>{l('无', 'None', 'なし')}</span>
                     )}
                   </div>
                   <div className="tcg-stat-cell">
-                    <em>抵抗</em>
+                    <em>{l('抵抗', 'Resist', '抵抗力')}</em>
                     {resistEl ? (
                       <span className="tcg-el-chip" style={{ backgroundColor: ELEMENT_COLORS[resistEl] }}>
-                        {ELEMENT_LABELS[resistEl]} -30
+                        {trTypeLabel(lang, ELEMENT_LABELS[resistEl])} -30
                       </span>
                     ) : (
-                      <span>无</span>
+                      <span>{l('无', 'None', 'なし')}</span>
                     )}
                   </div>
                   <div className="tcg-stat-cell">
-                    <em>撤退</em>
+                    <em>{l('撤退', 'Retreat', 'にげる')}</em>
                     <span className="tcg-retreat-stars">
                       {activeStage === 'adult' ? '★★' : '★'}
                     </span>
@@ -554,8 +595,12 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
                 {/* Flavor Lore & Foil Collector Edition Serial */}
                 <p className="tcg-flavor-note">
                   {discovered
-                    ? meta.description
-                    : '在 3D 野外或市场盲盒中邂逅它，点亮这张专属全息珍藏闪卡！'}
+                    ? speciesSummary.description
+                    : l(
+                        '在 3D 野外或市场盲盒中邂逅它，点亮这张专属全息珍藏闪卡！',
+                        'Encounter it in the 3D Wilds or Mystery Box to illuminate this holographic collector card!',
+                        '3D原野やガチャで出会い、このホログラムカードを開放しよう！',
+                      )}
                 </p>
                 <div className="tcg-serial-bar">
                   <span>POKé POCKET · {isPrismatic ? 'PRISM HOLO' : 'COLLECTOR'}</span>
@@ -597,12 +642,18 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
         </div>
 
         {/* Sleek In-Place Card Switcher Dock (Evolution Stages + Prev/Next Species + Flip/Close) */}
-        <div className="tcg-card-controls" role="toolbar" aria-label="珍藏卡切换控制">
+        <div className="tcg-card-controls" role="toolbar" aria-label={l('珍藏卡切换控制', 'Card Controls', 'カード操作')}>
           {stages.length > 1 && onSelectStage && (
-            <div className="tcg-stage-pills" role="tablist" aria-label="进化阶段卡片">
+            <div className="tcg-stage-pills" role="tablist" aria-label={l('进化阶段卡片', 'Evolution Stages', '進化段階カード')}>
               {stages.map((st) => {
                 const isCur = st === activeStage;
-                const label = discovered ? meta.stageNames[st] : st === 'baby' ? '初始' : st === 'teen' ? '一阶' : '终阶';
+                const label = discovered
+                  ? trStageName(lang, meta, st)
+                  : st === 'baby'
+                    ? l('初始', 'Basic', '初期')
+                    : st === 'teen'
+                      ? l('一阶', 'Stage 1', '1進化')
+                      : l('终阶', 'Final', '最終');
                 return (
                   <button
                     key={st}
@@ -625,27 +676,27 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
                 type="button"
                 className="tcg-ctrl-btn"
                 onClick={() => onStepSpecies(-1)}
-                title="上一只宝可梦（键盘 ←）"
+                title={l('上一只宝可梦（键盘 ←）', 'Previous Pokémon (←)', '前のポケモン (←)')}
               >
-                ‹ 上一只
+                ‹ {l('上一只', 'Prev', '前へ')}
               </button>
             )}
             <button
               type="button"
               className="tcg-ctrl-btn"
               onClick={(e) => triggerCornerFlip(1, e)}
-              title="翻转卡面（快捷键 F）"
+              title={l('翻转卡面（快捷键 F）', 'Flip Card (F)', '裏返す (F)')}
             >
-              翻面
+              {l('翻面', 'Flip', '裏返す')}
             </button>
             {onClose && (
               <button
                 type="button"
                 className="tcg-ctrl-btn is-close"
                 onClick={onClose}
-                title="收起珍藏卡（Esc）"
+                title={l('收起珍藏卡（Esc）', 'Close Card (Esc)', 'カードを閉じる (Esc)')}
               >
-                收起
+                {l('收起', 'Close', '閉じる')}
               </button>
             )}
             {onStepSpecies && (
@@ -653,9 +704,9 @@ export const PokedexCollectibleCard: React.FC<PokedexCollectibleCardProps> = ({
                 type="button"
                 className="tcg-ctrl-btn"
                 onClick={() => onStepSpecies(1)}
-                title="下一只宝可梦（键盘 →）"
+                title={l('下一只宝可梦（键盘 →）', 'Next Pokémon (→)', '次のポケモン (→)')}
               >
-                下一只 ›
+                {l('下一只', 'Next', '次へ')} ›
               </button>
             )}
           </div>

@@ -46,6 +46,8 @@ import { canAccessOpenWorldAdventure, useDevGrants, useDevMode } from '../utils/
 import { sound } from '../utils/sound';
 import { PixelItemImg } from './PixelSprite';
 import { type AppLang, tr } from '../data/i18n';
+import { trCityName } from '../data/i18nHandheld';
+import { trNavTargetText, trPhysicalBiomeLabel, trPoiTypeLabel } from '../data/i18nWorldMap';
 
 export interface MapMarkerDot {
   x: number;
@@ -1863,15 +1865,19 @@ interface HandheldWorldMapViewProps {
   onClose?: () => void;
   onDismissTo3D?: () => void;
   closeLabel?: string;
+  lang?: AppLang;
 }
 
 export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
   data,
   onClose,
   onDismissTo3D,
-  closeLabel = '关闭',
+  closeLabel,
+  lang = 'zh',
 }) => {
   const { biome, regionName, snapshot } = data;
+  const l = (zh: string, en: string, ja: string) => (lang === 'en' ? en : lang === 'ja' ? ja : zh);
+  const resolvedCloseLabel = closeLabel ?? l('关闭', 'Close', '閉じる');
   const [devMode] = useDevMode();
   const [devGrants] = useDevGrants();
   const canTeleport = devMode && devGrants.mapTeleport && Boolean(data.onTeleportTo);
@@ -2531,6 +2537,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
   const poiTypes = (Object.keys(POI_META) as WorldPoi['type'][]).map((type) => ({
     type,
     ...POI_META[type],
+    label: trPoiTypeLabel(lang, type, POI_META[type].label),
     count: pois.filter((p) => p.type === type).length,
   }));
 
@@ -2675,16 +2682,17 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
               const rw = getActiveRogueWorldMap3D();
               if (rw) {
                 const rg = sampleRogueGeography3D(rw, snapshot.px, snapshot.pz);
-                return `随机世界 · ${PHYSICAL_BIOME_LABELS_ZH[rg.physicalBiome]}`;
+                const bioLbl = trPhysicalBiomeLabel(lang, rg.physicalBiome, PHYSICAL_BIOME_LABELS_ZH[rg.physicalBiome]);
+                return `${l('随机世界', 'Random World', 'ランダム世界')} · ${bioLbl}`;
               }
-              if (isRogueWildernessMode3D()) return `随机秘境 · ${regionName}`;
-              return (
+              if (isRogueWildernessMode3D()) return `${l('随机秘境', 'Wilds', 'ランダム秘境')} · ${trCityName(lang, regionName)}`;
+              const rawTitle =
                 getActiveGeoTerrainOrigin()?.startCityName ??
                 WORLD_TOWNS_3D.find(
                   (t) => Math.hypot(snapshot.px - t.x, snapshot.pz - t.z) < t.plazaRadius + 10,
                 )?.name ??
-                regionName
-              );
+                regionName;
+              return trCityName(lang, rawTitle);
             })()}
           </strong>
           {(() => {
@@ -2715,9 +2723,13 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
                 onClose?.();
                 data.onOpenGlobalWorldMap?.();
               }}
-              title="打开全球航线与道馆巡礼大地图（关闭后返回当前游戏）"
+              title={l(
+                '打开全球航线与道馆巡礼大地图（关闭后返回当前游戏）',
+                'Open Global Flights & Gym Tour World Map',
+                'グローバル航路＆ジム巡礼マップを開く',
+              )}
             >
-              全球地图
+              {l('全球地图', 'World', '世界')}
             </button>
           )}
           {getActiveGeoTerrainOrigin() && (
@@ -2728,9 +2740,11 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
                 sound.play('cursor');
                 setShowLiveStreetTiles((v) => !v);
               }}
-              title="切换像素地球地图 / 真实街景底图"
+              title={l('切换像素地球地图 / 真实街景底图', 'Toggle Pixel Earth / Street Map', 'ピクセル地球／実景地図を切替')}
             >
-              {showLiveStreetTiles ? '像素地图' : '实景底图'}
+              {showLiveStreetTiles
+                ? l('像素地图', 'Pixel', 'ピクセル')
+                : l('实景底图', 'Street', '実景')}
             </button>
           )}
           <button
@@ -2741,11 +2755,11 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
               setDrawerOpen((v) => !v);
             }}
           >
-            {drawerOpen ? '收起寻路' : '寻路/导航'}
+            {drawerOpen ? l('收起寻路', 'Hide Nav', 'ナビ閉じる') : l('寻路/导航', 'Nav', 'ナビ')}
           </button>
           {onClose && (
             <button type="button" className="lcd-map-float-btn is-close" onClick={onClose}>
-              {closeLabel}
+              {resolvedCloseLabel}
             </button>
           )}
         </div>
@@ -2789,13 +2803,13 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
                   (onDismissTo3D ?? onClose)?.();
                   const tx = latestPin.x;
                   const tz = latestPin.z;
-                  const lbl = `地图标点 (${Math.round(tx)}, ${Math.round(tz)})`;
+                  const lbl = `${l('地图标点', 'Map Pin', 'マップピン')} (${Math.round(tx)}, ${Math.round(tz)})`;
                   window.requestAnimationFrame(() => {
                     data.onAutoWalkTo?.(tx, tz, lbl);
                   });
                 }}
               >
-                🧭 自动寻路至最新标点 · 距离 {pinDistStr}
+                🧭 {l(`自动寻路至最新标点 · 距离 ${pinDistStr}`, `Auto-Walk to Pin · ${pinDistStr}`, `最新ピンへ自動移動・${pinDistStr}`)}
               </button>
               {canTeleport && (
                 <button
@@ -2808,19 +2822,19 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
                     padding: '5px 12px',
                     whiteSpace: 'nowrap',
                   }}
-                  title="调试模式：直接传送至该标点位置"
+                  title={l('调试模式：直接传送至该标点位置', 'Dev Mode: Teleport directly to pin', '開発モード：ピン位置へワープ')}
                   onClick={() => {
                     sound.play('levelup');
                     (onDismissTo3D ?? onClose)?.();
                     const tx = latestPin.x;
                     const tz = latestPin.z;
-                    const lbl = `地图标点 (${Math.round(tx)}, ${Math.round(tz)})`;
+                    const lbl = `${l('地图标点', 'Map Pin', 'マップピン')} (${Math.round(tx)}, ${Math.round(tz)})`;
                     window.requestAnimationFrame(() => {
                       data.onTeleportTo?.(tx, tz, lbl);
                     });
                   }}
                 >
-                  ⚡ 传送
+                  ⚡ {l('传送', 'Warp', 'ワープ')}
                 </button>
               )}
             </div>
@@ -2828,7 +2842,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
         })()}
 
         {/* Bottom-Left Retro Pixel Compass Rose + Live Zoom Scale */}
-        <div className="wm-compass-rose is-lcd" aria-label="指南针">
+        <div className="wm-compass-rose is-lcd" aria-label={l('指南针', 'Compass', 'コンパス')}>
           <svg viewBox="0 0 40 40" width="38" height="38" shapeRendering="crispEdges">
             <rect x="2" y="2" width="36" height="36" fill="#fffdf4" stroke="#161420" strokeWidth="2.5" />
             <rect x="5" y="5" width="30" height="30" fill="#f1ece0" stroke="#c8bfa8" strokeWidth="1" />
@@ -2849,7 +2863,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
         <div className="wm-zoom-bar is-lcd">
           <button
             type="button"
-            title="放大地图"
+            title={l('放大地图', 'Zoom In', '拡大')}
             onClick={() => {
               sound.play('cursor');
               const nz = Math.min(20, Number((zoomRef.current * 1.45).toFixed(6)));
@@ -2862,7 +2876,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
           </button>
           <button
             type="button"
-            title="缩小地图"
+            title={l('缩小地图', 'Zoom Out', '縮小')}
             onClick={() => {
               sound.play('cursor');
               const nz = Math.max(minZoom, Number((zoomRef.current / 1.45).toFixed(7)));
@@ -2876,7 +2890,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
           <button
             type="button"
             className="wm-locate-btn"
-            title="快速回到主角位置"
+            title={l('快速回到主角位置', 'Center on Player', '現在地へ移動')}
             onClick={() => {
               sound.play('confirm');
               setFocusedPoiId(null);
@@ -2885,11 +2899,11 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
               setPan({ x: 0, z: 0 });
             }}
           >
-            定位
+            {l('定位', 'Me', '現在地')}
           </button>
           <button
             type="button"
-            title="重置 1:1 比例并回到主角"
+            title={l('重置 1:1 比例并回到主角', 'Reset 1:1 Zoom & Center', '1:1にリセット')}
             onClick={() => {
               sound.play('cursor');
               setFocusedPoiId(null);
@@ -2908,11 +2922,14 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
         {drawerOpen && (
           <aside className="lcd-map-drawer scroll-y">
             {data.onReturnToHubCity && (() => {
-              const hubFull = data.hubCityName ?? geoOrigin?.startCityName ?? regionName;
-              const hubShort = hubFull.replace(/市$/, '');
+              const hubFullRaw = data.hubCityName ?? geoOrigin?.startCityName ?? regionName;
+              const hubFull = trCityName(lang, hubFullRaw);
+              const hubShort = lang === 'zh' ? hubFull.replace(/市$/, '') : hubFull;
               return (
                 <>
-                  <div className="lcd-map-side-head">🏠 当前主城返回（{hubFull}）</div>
+                  <div className="lcd-map-side-head">
+                    🏠 {l(`当前主城返回（${hubFull}）`, `Return to Hub (${hubFull})`, `拠点へ戻る（${hubFull}）`)}
+                  </div>
                   <div className="lcd-map-poi-list">
                     <div style={{ display: 'flex', gap: 5, alignItems: 'stretch' }}>
                       <button
@@ -2926,14 +2943,14 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
                           fontWeight: 900,
                           padding: '6px 6px',
                         }}
-                        title={`立即传送回当前主城「${hubFull}」中心广场`}
+                        title={l(`立即传送回当前主城「${hubFull}」中心广场`, `Warp to ${hubFull} Plaza`, `${hubFull}の中央広場へ移動`)}
                         onClick={() => {
                           sound.play('confirm');
                           (onDismissTo3D ?? onClose)?.();
                           data.onReturnToHubCity?.('plaza');
                         }}
                       >
-                        🏙️ 回{hubShort}主城
+                        🏙️ {l(`回${hubShort}主城`, `${hubShort} Plaza`, `${hubShort}広場へ`)}
                       </button>
                       <button
                         type="button"
@@ -2946,14 +2963,14 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
                           fontWeight: 900,
                           padding: '6px 6px',
                         }}
-                        title={`立即传送回当前主城「${hubFull}」的家中室内`}
+                        title={l(`立即传送回当前主城「${hubFull}」的家中室内`, `Warp inside ${hubFull} Home`, `${hubFull}の自宅室内へ移動`)}
                         onClick={() => {
                           sound.play('confirm');
                           (onDismissTo3D ?? onClose)?.();
                           data.onReturnToHubCity?.('home');
                         }}
                       >
-                        🏠 回{hubShort}的家
+                        🏠 {l(`回${hubShort}的家`, `${hubShort} Home`, `${hubShort}の自宅へ`)}
                       </button>
                     </div>
                   </div>
@@ -2962,12 +2979,16 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
             })()}
             {data.navTargets && data.navTargets.length > 0 && data.onAutoWalkTo && (
               <>
-                <div className="lcd-map-side-head">🧭 城市设施自动寻路 (A* 避障直达门内)</div>
+                <div className="lcd-map-side-head">
+                  🧭 {l('城市设施自动寻路 (A* 避障直达门内)', 'City Auto-Nav (A* Pathfinding)', '都市施設オートナビ (A*経路)')}
+                </div>
                 <div className="lcd-map-poi-list">
                   {data.navTargets.map((item) => {
                     const distM = Math.round(
                       Math.hypot(item.x - snapshot.px, item.z - snapshot.pz) * metersPerWorldUnit,
                     );
+                    const navLabel = trNavTargetText(lang, item.label);
+                    const navSub = trNavTargetText(lang, item.subLabel);
                     return (
                       <div
                         key={item.id}
@@ -2988,12 +3009,12 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
                             setZoom(nextZoom);
                             setDrawerOpen(false);
                           }}
-                          title={`${item.subLabel}（点击在地图上预览位置）`}
+                          title={l(`${navSub}（点击在地图上预览位置）`, `${navSub} (Click to preview on map)`, `${navSub}（クリックで地図プレビュー）`)}
                         >
                           <span className="lcd-map-poi-ico">
                             <PixelItemImg src={item.icon} size={13} />
                           </span>
-                          <span className="lcd-map-poi-lbl">{item.label}</span>
+                          <span className="lcd-map-poi-lbl">{navLabel}</span>
                           <em>
                             {distM < 1000
                               ? `${Math.max(1, distM)}m`
@@ -3017,19 +3038,19 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
                             color: '#161420',
                             fontWeight: 900,
                           }}
-                          title={`自动寻路前往${item.label}`}
+                          title={l(`自动寻路前往${navLabel}`, `Auto-walk to ${navLabel}`, `${navLabel}へ自動移動`)}
                           onClick={() => {
                             sound.play('confirm');
                             (onDismissTo3D ?? onClose)?.();
                             const tx = item.x;
                             const tz = item.z;
-                            const lbl = item.label;
+                            const lbl = navLabel;
                             window.requestAnimationFrame(() => {
                               data.onAutoWalkTo?.(tx, tz, lbl);
                             });
                           }}
                         >
-                          寻路
+                          {l('寻路', 'Go', '案内')}
                         </button>
                         {canTeleport && (
                           <button
@@ -3045,19 +3066,19 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
                               color: '#161420',
                               fontWeight: 900,
                             }}
-                            title={`直接传送至${item.label}`}
+                            title={l(`直接传送至${navLabel}`, `Warp directly to ${navLabel}`, `${navLabel}へワープ`)}
                             onClick={() => {
                               sound.play('levelup');
                               (onDismissTo3D ?? onClose)?.();
                               const tx = item.x;
                               const tz = item.z;
-                              const lbl = item.label;
+                              const lbl = navLabel;
                               window.requestAnimationFrame(() => {
                                 data.onTeleportTo?.(tx, tz, lbl);
                               });
                             }}
                           >
-                            传送
+                            {l('传送', 'Warp', 'ワープ')}
                           </button>
                         )}
                       </div>
@@ -3068,7 +3089,9 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
             )}
             {geoOrigin && (
               <>
-                <div className="lcd-map-side-head">真实城市方位 (点击在地图上预览；跨城请前往全球航线)</div>
+                <div className="lcd-map-side-head">
+                  {l('真实城市方位 (点击在地图上预览；跨城请前往全球航线)', 'Real Cities (Preview; use World Map to fly)', '実在都市の位置（プレビュー；長距離は世界地図から）')}
+                </div>
                 <div className="lcd-map-poi-list">
                   {getProjectedGeoCities()
                     .sort(
@@ -3082,6 +3105,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
                       );
                       const isOriginCity = gc.city.id === (geoOrigin.startCityId ?? 'shanghai');
                       const isCurrent = isOriginCity && dKm < 2;
+                      const cityLbl = trCityName(lang, gc.city.name);
                       return (
                         <div
                           key={gc.city.id}
@@ -3106,10 +3130,10 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
                               <PixelItemImg src="/sprites/items/town-map.png" size={13} />
                             </span>
                             <span className="lcd-map-poi-lbl">
-                              {gc.city.name}
-                              {isOriginCity ? ' · 主城' : ''}
+                              {cityLbl}
+                              {isOriginCity ? l(' · 主城', ' · Hub', '・拠点') : ''}
                             </span>
-                            <em>{isCurrent ? '当前' : `${Math.max(1, dKm)}km`}</em>
+                            <em>{isCurrent ? l('当前', 'Here', '現在地') : `${Math.max(1, dKm)}km`}</em>
                           </button>
                           {canTeleport && (
                             <button
@@ -3125,19 +3149,19 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
                                 color: '#161420',
                                 fontWeight: 900,
                               }}
-                              title={`直接传送至${gc.city.name}`}
+                              title={l(`直接传送至${cityLbl}`, `Warp to ${cityLbl}`, `${cityLbl}へワープ`)}
                               onClick={() => {
                                 sound.play('levelup');
                                 (onDismissTo3D ?? onClose)?.();
                                 const tx = gc.x;
                                 const tz = gc.z;
-                                const lbl = gc.city.name;
+                                const lbl = cityLbl;
                                 window.requestAnimationFrame(() => {
                                   data.onTeleportTo?.(tx, tz, lbl);
                                 });
                               }}
                             >
-                              传送
+                              {l('传送', 'Warp', 'ワープ')}
                             </button>
                           )}
                         </div>
@@ -3147,7 +3171,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
               </>
             )}
 
-            <div className="lcd-map-side-head">地点导航 (点击定位)</div>
+            <div className="lcd-map-side-head">{l('地点导航 (点击定位)', 'Landmarks (Tap to Focus)', 'ランドマーク案内（タップで表示）')}</div>
             <div className="lcd-map-poi-list">
               {poiTypes.map((it) => {
                 const active = highlightType === it.type;
@@ -3169,7 +3193,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
             </div>
 
             <div className="lcd-map-pin-bar">
-              <strong>自定义标记 ({pins.length})</strong>
+              <strong>{l(`自定义标记 (${pins.length})`, `Custom Pins (${pins.length})`, `カスタムピン (${pins.length})`)}</strong>
               {pins.length > 0 && (
                 <button
                   type="button"
@@ -3179,13 +3203,17 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
                     setPins([]);
                   }}
                 >
-                  清空
+                  {l('清空', 'Clear', '消去')}
                 </button>
               )}
             </div>
 
             <p className="lcd-map-hint">
-              拖拽平移 · 滚轮自由缩放 · 点击地图放置/移除无限标记
+              {l(
+                '拖拽平移 · 滚轮自由缩放 · 点击地图放置/移除无限标记',
+                'Drag to pan · Scroll/pinch to zoom · Tap map to place/remove pins',
+                'ドラッグで移動・ホイールで拡大縮小・タップでピン配置/削除',
+              )}
             </p>
           </aside>
         )}

@@ -8,6 +8,7 @@ import { MAX_PET_SLOTS, getPetIVs, getPetNature, getReleaseReward } from '../../
 import { sound } from '../../utils/sound';
 import { type AppLang, trTypeLabel } from '../../data/i18n';
 import { trSpeciesName } from '../../data/i18nGame';
+import { trNature } from '../../data/i18nHandheld';
 import { PixelIcon, PixelItemImg, PixelPetSprite } from '../PixelSprite';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -395,13 +396,14 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                 <div className="squad-preset-scroll">
                   {presets.map((pr, idx) => {
                     const cnt = pr.petIds.filter((id) => save.pets.some((p) => p.id === id)).length;
+                    const presetLabel = lang === 'zh' ? pr.name : l('', `Squad ${idx + 1}`, `パーティ ${idx + 1}`);
                     return (
                       <button
                         key={pr.id}
                         type="button"
                         className={`squad-preset-pill ${idx === activeIdx ? 'active' : ''}`}
-                        title={`${pr.name}（${cnt}/${maxSquadSize} 只）`}
-                        aria-label={`${pr.name}，当前 ${cnt} 只`}
+                        title={l(`${pr.name}（${cnt}/${maxSquadSize} 只）`, `${presetLabel} (${cnt}/${maxSquadSize})`, `${presetLabel}（${cnt}/${maxSquadSize}匹）`)}
+                        aria-label={l(`${pr.name}，当前 ${cnt} 只`, `${presetLabel}, ${cnt} Pokémon`, `${presetLabel}、${cnt}匹`)}
                         onClick={() => selectPreset(idx)}
                       >
                         <PixelItemImg src="/sprites/items/poke-ball.png" size={12} />
@@ -414,8 +416,8 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                     <button
                       type="button"
                       className="squad-preset-add is-icon-only"
-                      title="新建编队方案"
-                      aria-label="新建编队方案"
+                      title={l('新建编队方案', 'New Squad Preset', '新規パーティ作成')}
+                      aria-label={l('新建编队方案', 'New Squad Preset', '新規パーティ作成')}
                       onClick={addNewPreset}
                     >
                       +
@@ -457,14 +459,14 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                           key={`empty_${slotIdx}`}
                           type="button"
                           className="squad-add-card"
-                          title="点击从精灵球盒选择宝可梦加入队伍"
+                          title={l('点击从精灵球盒选择宝可梦加入队伍', 'Pick a Pokémon from Box to join squad', 'ボックスからパーティに加えるポケモンを選択')}
                           onClick={() => {
                             sound.play('cursor');
                             setSquadPickerSlot(slotIdx);
                           }}
                         >
                           <span className="squad-add-plus">+</span>
-                          <small>选择宝可梦</small>
+                          <small>{l('选择宝可梦', 'Add Pokémon', 'ポケモン選択')}</small>
                         </button>
                       );
                     }
@@ -525,7 +527,11 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                         <button
                           type="button"
                           className="squad-slot-main"
-                          title={`查看「${p.name}」详情与快捷养护（HP ${hpVal}% · 饱食 ${hungerVal}% · 清洁 ${cleanVal}% · 心情 ${happyVal}% · 精力 ${energyVal}%）`}
+                          title={l(
+                            `查看「${p.name}」详情与快捷养护（HP ${hpVal}% · 饱食 ${hungerVal}% · 清洁 ${cleanVal}% · 心情 ${happyVal}% · 精力 ${energyVal}%）`,
+                            `Inspect ${trSpeciesName(lang, p.name)} (HP ${hpVal}% · Full ${hungerVal}% · Clean ${cleanVal}% · Mood ${happyVal}% · Energy ${energyVal}%)`,
+                            `${trSpeciesName(lang, p.name)}の詳細＆ケア（HP ${hpVal}%・満腹 ${hungerVal}%・清潔 ${cleanVal}%・機嫌 ${happyVal}%・元気 ${energyVal}%）`,
+                          )}
                           onClick={() => {
                             setSelectedPartyPetId(p.id);
                             setPartyDetailTab('stats');
@@ -1218,11 +1224,11 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                         title={
                           partyBatchMode
                             ? isCur
-                              ? '当前出战伙伴不可批量操作'
+                              ? l('当前出战伙伴不可批量操作', 'Active lead Pokémon cannot be batch-edited', '先頭ポケモンは一括操作できません')
                               : isVirtual
-                                ? '调试「全精灵」体验精灵不可批量寄存/放生（关闭调试开关即可移除）'
-                                : `点击${isChecked ? '取消' : '选中'}「${p.name}」`
-                            : `${p.name}${isVirtual ? '（调试体验）' : ''} · Lv.${p.level} · ${NATURE_CATALOG[getPetNature(p)].name} · ${ivRank}级`
+                                ? l('调试「全精灵」体验精灵不可批量寄存/放生（关闭调试开关即可移除）', 'Dev preview Pokémon cannot be stored/released', 'デバッグ用ポケモンは操作不可')
+                                : l(`点击${isChecked ? '取消' : '选中'}「${p.name}」`, `Tap to ${isChecked ? 'unselect' : 'select'} ${trSpeciesName(lang, p.name)}`, `タップで${trSpeciesName(lang, p.name)}を${isChecked ? '解除' : '選択'}`)
+                            : `${trSpeciesName(lang, p.name)}${isVirtual ? l('（调试体验）', ' (Dev)', '（デバッグ）') : ''} · Lv.${p.level} · ${trNature(lang, NATURE_CATALOG[getPetNature(p)]).name} · ${ivRank}${l('级', '', '')}`
                         }
                         onClick={() => {
                           if (partyBatchMode) {

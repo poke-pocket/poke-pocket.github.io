@@ -8,8 +8,23 @@ import { POKEMON_TYPE_PIXEL_GRIDS, getPokemonTypePixelPalette } from '../../data
 import type { SpeciesId } from '../../types/pet';
 import { getAccessoryAvailability, getBallAvailability, getPetIVs } from '../../utils/petEngine';
 import { sound } from '../../utils/sound';
-import { type AppLang } from '../../data/i18n';
-import { trSpeciesName } from '../../data/i18nGame';
+import { type AppLang, trTypeLabel } from '../../data/i18n';
+import {
+  trItemLabel,
+  trMoveDesc,
+  trMoveName,
+  trSpeciesName,
+  trSpeciesSummary,
+  trStageName,
+} from '../../data/i18nGame';
+import {
+  trAchievement,
+  trCollectorRank,
+  trDifficultyMeta,
+  trSkinMeta,
+} from '../../data/i18nAchievements';
+import { trDiaryText } from '../../data/i18nHandheld';
+import { trGymBadgeMeta } from '../../data/i18nMeta';
 import { PixelGrid, PixelIcon, PixelItemImg, PixelPetPortrait, PixelPetSprite } from '../PixelSprite';
 import { SkillDetailModal } from './SkillDetailModal';
 
@@ -125,16 +140,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
           const totalPossible = Math.max(1, pokeTotal + skillsTotal + itemsTotal + journeyTotal);
           const overallPct = Math.min(100, Math.round((totalCollected / totalPossible) * 100));
 
-          const collectorRank =
-            overallPct >= 95
-              ? '传说收藏家'
-              : overallPct >= 70
-                ? '关都大师'
-                : overallPct >= 45
-                  ? '资深图鉴专家'
-                  : overallPct >= 20
-                    ? '见习研究员'
-                    : '新手收藏家';
+          const collectorRank = trCollectorRank(lang, overallPct);
 
           const categoryCards: {
             tab: 'pokemon' | 'skills' | 'items' | 'journey';
@@ -146,7 +152,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
           }[] = [
             {
               tab: 'pokemon',
-              title: '宝可梦',
+              title: l('宝可梦', 'Pokémon', 'ポケモン'),
               owned: pokeOwned,
               total: pokeTotal,
               color: '#ff6b6b',
@@ -154,7 +160,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
             },
             {
               tab: 'skills',
-              title: '招式',
+              title: l('招式', 'Moves', 'わざ'),
               owned: skillsOwned,
               total: skillsTotal,
               color: '#f59f00',
@@ -162,7 +168,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
             },
             {
               tab: 'items',
-              title: '道具与球舱',
+              title: l('道具与球舱', 'Items & Balls', 'どうぐ・ボール'),
               owned: itemsOwned,
               total: itemsTotal,
               color: '#339af0',
@@ -170,7 +176,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
             },
             {
               tab: 'journey',
-              title: '成就与历程',
+              title: l('成就与历程', 'Journey Log', '実績・記録'),
               owned: journeyOwned,
               total: journeyTotal,
               color: '#40c057',
@@ -254,21 +260,25 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                       style={{
                         background: `conic-gradient(#f59f00 0% ${overallPct}%, rgba(22, 20, 32, 0.14) ${overallPct}% 100%)`,
                       }}
-                      aria-label={`总收集完成度 ${overallPct}%`}
+                      aria-label={l(`总收集完成度 ${overallPct}%`, `Total completion ${overallPct}%`, `総合達成度 ${overallPct}%`)}
                     >
                       <div className="dex-donut-inner">
                         <strong>{overallPct}%</strong>
-                        <small>完成度</small>
+                        <small>{l('完成度', 'Done', '達成度')}</small>
                       </div>
                     </div>
                     <div className="dex-rank-meta">
                       <span className="dex-rank-kicker inline-icon-row">
                         <PixelIcon name="crown" size={11} />
-                        <span>宝可梦图鉴+</span>
+                        <span>{l('宝可梦图鉴+', 'POKéDEX+', 'ポケモン図鑑+')}</span>
                       </span>
                       <strong className="dex-rank-title">{collectorRank}</strong>
                       <small>
-                        全图鉴收录 {totalCollected} / {totalPossible} 项
+                        {l(
+                          `全图鉴收录 ${totalCollected} / ${totalPossible} 项`,
+                          `Collected ${totalCollected} / ${totalPossible}`,
+                          `登録数 ${totalCollected} / ${totalPossible}`,
+                        )}
                       </small>
                     </div>
                   </div>
@@ -299,8 +309,8 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                             />
                           </div>
                           <div className="dex-cat-foot">
-                            <small>{pct}% 已收录</small>
-                            <span>查看 ›</span>
+                            <small>{l(`${pct}% 已收录`, `${pct}% Collected`, `${pct}% 登録済`)}</small>
+                            <span>{l('查看 ›', 'View ›', '見る ›')}</span>
                           </div>
                         </button>
                       );
@@ -313,7 +323,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
               {dexTab === 'pokemon' && (
                 <div className="dex-pokemon-panel">
                   <div className="dex-filter-bar">
-                    <div className="dex-gen-pills" role="tablist" aria-label="世代筛选">
+                    <div className="dex-gen-pills" role="tablist" aria-label={l('世代筛选', 'Generation Filter', '世代フィルター')}>
                       {DEX_GEN_TABS.map((t) => (
                         <button
                           key={t.gen}
@@ -341,7 +351,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                           type="button"
                           className="dex-search-clear"
                           onClick={() => setDexSearch('')}
-                          aria-label="清除搜索"
+                          aria-label={l('清除搜索', 'Clear search', '検索をクリア')}
                         >
                           ×
                         </button>
@@ -354,7 +364,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                   <div className="lcd-grid-4 dex-compact-grid scroll-y">
                     {filteredDexSpecies.length === 0 ? (
                       <div className="dex-owned-empty" style={{ gridColumn: '1 / -1' }}>
-                        <span>未找到匹配的宝可梦，试试切换世代或更换关键词</span>
+                        <span>{l('未找到匹配的宝可梦，试试切换世代或更换关键词', 'No matching Pokémon found — try another generation or keyword.', '一致するポケモンが見つかりません。')}</span>
                       </div>
                     ) : (
                       filteredDexSpecies.map((sp) => {
@@ -403,8 +413,10 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                   if (!sq) return true;
                   return (
                     sk.name.toLowerCase().includes(sq) ||
+                    trMoveName('en', id, sk.name).toLowerCase().includes(sq) ||
                     sk.desc.toLowerCase().includes(sq) ||
                     sk.typeLabel.toLowerCase().includes(sq) ||
+                    trTypeLabel('en', sk.typeLabel).toLowerCase().includes(sq) ||
                     sk.tag.toLowerCase().includes(sq) ||
                     String(sk.moveNo).includes(sq)
                   );
@@ -440,7 +452,11 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                         <input
                           type="text"
                           className="party-search-input"
-                          placeholder="搜索 865 招式名 / 属性 / 编号 / 效果..."
+                          placeholder={l(
+                            '搜索 865 招式名 / 属性 / 编号 / 效果...',
+                            'Search 865 moves by name, type, or #No...',
+                            '865技を名前・タイプ・番号で検索...',
+                          )}
                           value={dexSkillSearch}
                           onChange={(e) => {
                             setDexSkillSearch(e.target.value);
@@ -451,7 +467,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                           <button
                             type="button"
                             className="party-search-clear"
-                            aria-label="清空招式搜索"
+                            aria-label={l('清空招式搜索', 'Clear move search', '技検索をクリア')}
                             onClick={() => {
                               setDexSkillSearch('');
                               setDexSkillLimit(48);
@@ -463,10 +479,10 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                       </div>
                       <div className="party-filter-pills">
                         {([
-                          ['all', `全部 ${ALL_SURVIVOR_SKILL_IDS.length}`],
-                          ['physical', `物理 ${physTotal}`],
-                          ['special', `特殊 ${specTotal}`],
-                          ['status', `变化 ${statusTotal}`],
+                          ['all', l(`全部 ${ALL_SURVIVOR_SKILL_IDS.length}`, `All ${ALL_SURVIVOR_SKILL_IDS.length}`, `全て ${ALL_SURVIVOR_SKILL_IDS.length}`)],
+                          ['physical', l(`物理 ${physTotal}`, `Phys ${physTotal}`, `物理 ${physTotal}`)],
+                          ['special', l(`特殊 ${specTotal}`, `Spec ${specTotal}`, `特殊 ${specTotal}`)],
+                          ['status', l(`变化 ${statusTotal}`, `Stat ${statusTotal}`, `変化 ${statusTotal}`)],
                         ] as const).map(([cat, label]) => (
                           <button
                             key={cat}
@@ -486,7 +502,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     <div
                       className="dex-type-icon-bar"
                       role="tablist"
-                      aria-label="按 18 种宝可梦属性筛选招式"
+                      aria-label={l('按 18 种宝可梦属性筛选招式', 'Filter moves by 18 Pokémon types', '18タイプで技を絞り込み')}
                       style={{
                         display: 'flex',
                         flexWrap: 'nowrap',
@@ -499,8 +515,8 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     >
                       <button
                         type="button"
-                        title={`全属性（${ALL_SURVIVOR_SKILL_IDS.length} 招）`}
-                        aria-label="全属性"
+                        title={l(`全属性（${ALL_SURVIVOR_SKILL_IDS.length} 招）`, `All Types (${ALL_SURVIVOR_SKILL_IDS.length} moves)`, `全タイプ（${ALL_SURVIVOR_SKILL_IDS.length}技）`)}
+                        aria-label={l('全属性', 'All Types', '全タイプ')}
                         style={{
                           flex: '0 0 24px',
                           width: 24,
@@ -530,12 +546,13 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                       {TYPE_ID_ORDER.filter((t) => t !== 'stellar').map((tKey) => {
                         const tm = POKEMON_TYPE_18_META[tKey];
                         const isAct = dexSkillType === tKey;
+                        const tLoc = trTypeLabel(lang, tm.label);
                         return (
                           <button
                             key={tKey}
                             type="button"
-                            title={`${tm.label}属性`}
-                            aria-label={`${tm.label}属性`}
+                            title={l(`${tm.label}属性`, `${tLoc} Type`, `${tLoc}タイプ`)}
+                            aria-label={l(`${tm.label}属性`, `${tLoc} Type`, `${tLoc}タイプ`)}
                             style={{
                               flex: '0 0 24px',
                               width: 24,
@@ -568,15 +585,15 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     {/* Compact Summary & Sort Strip */}
                     <div className="skill-list-subbar">
                       <span className="skill-list-count">
-                        共 <strong>{filteredSkillIds.length}</strong> 招 · 已收录 {seenInFiltered}
-                        {dexSkillType !== 'all' && ` · ${POKEMON_TYPE_18_META[dexSkillType].label}系`}
+                        {l('共', 'Total', '計')} <strong>{filteredSkillIds.length}</strong> {l('招 · 已收录', '· Seen', '技 · 登録')} {seenInFiltered}
+                        {dexSkillType !== 'all' && ` · ${lang === 'zh' ? `${POKEMON_TYPE_18_META[dexSkillType].label}系` : trTypeLabel(lang, POKEMON_TYPE_18_META[dexSkillType].label)}`}
                       </span>
                       <div className="skill-sort-pills">
                         {([
-                          ['dex', '编号'],
-                          ['power', '威力↓'],
-                          ['cd', '冷却↑'],
-                          ['unlocked', '已收录'],
+                          ['dex', l('编号', '#No', '番号')],
+                          ['power', l('威力↓', 'PWR↓', '威力↓')],
+                          ['cd', l('冷却↑', 'CD↑', 'CD↑')],
+                          ['unlocked', l('已收录', 'Seen', '登録')],
                         ] as const).map(([sKey, sLab]) => (
                           <button
                             key={sKey}
@@ -600,14 +617,14 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                             setDexSkillLimit(48);
                           }}
                         >
-                          仅已解锁
+                          {l('仅已解锁', 'Unlocked', '解放済')}
                         </button>
                       </div>
                     </div>
                     <div className="dex-skill-grid scroll-y">
                       {visibleSkillIds.length === 0 ? (
                         <div className="party-empty-hint" style={{ gridColumn: '1 / -1' }}>
-                          未找到匹配的招式，试试更换关键词或属性筛选
+                          {l('未找到匹配的招式，试试更换关键词或属性筛选', 'No matching moves found — try another keyword or type.', '一致する技が見つかりません。')}
                         </div>
                       ) : (
                         <>
@@ -618,10 +635,10 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                             const isSupport = sk.category === 'support';
                             const clsLabel =
                               sk.damageClass === 'status'
-                                ? '变化'
+                                ? l('变化', 'Stat', '変化')
                                 : sk.damageClass === 'physical'
-                                  ? '物理'
-                                  : '特殊';
+                                  ? l('物理', 'Phys', '物理')
+                                  : l('特殊', 'Spec', '特殊');
                             const clsBg =
                               sk.damageClass === 'status'
                                 ? '#12b886'
@@ -659,14 +676,14 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                                   </div>
                                   <div className="dex-skill-head-meta">
                                     <div className="dex-skill-name-line">
-                                      <strong>{sk.name}</strong>
+                                      <strong>{trMoveName(lang, sid, sk.name)}</strong>
                                       <span className="dex-skill-no">#{String(sk.moveNo).padStart(3, '0')}</span>
                                       <em
                                         className={`dex-mastery-badge ${
                                           isMaxed ? 'is-maxed' : isSeen ? 'is-seen' : 'is-unseen'
                                         }`}
                                       >
-                                        {isMaxed ? '★满级' : isSeen ? '已解锁' : '未收录'}
+                                        {isMaxed ? l('★满级', '★MAX', '★MAX') : isSeen ? l('已解锁', 'Seen', '解放済') : l('未收录', 'New', '未登録')}
                                       </em>
                                     </div>
                                     <div className="dex-skill-chip-line">
@@ -679,27 +696,27 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                                           palette={getPokemonTypePixelPalette(sk.pokemonType, sk.color, true)}
                                           size={9}
                                         />
-                                        <span>{sk.typeLabel}</span>
+                                        <span>{trTypeLabel(lang, sk.typeLabel)}</span>
                                       </span>
                                       <span className="sk-tag" style={{ backgroundColor: clsBg, fontSize: 9 }}>
                                         {clsLabel}
                                       </span>
                                       <span className="dex-skill-stat-chip">
                                         {isSupport && sk.powerMult === 0
-                                          ? `辅助 · ${sk.baseCd}s`
-                                          : `威${sk.rawPower > 0 ? sk.rawPower : '变'} · ${sk.baseCd}s`}
+                                          ? `${l('辅助', 'Supp', '補助')} · ${sk.baseCd}s`
+                                          : `${l('威', 'PWR ', '威')}${sk.rawPower > 0 ? sk.rawPower : l('变', 'Var', '変')} · ${sk.baseCd}s`}
                                       </span>
                                       {sk.priority > 0 && (
                                         <span className="sk-tag" style={{ backgroundColor: '#f59f00', color: '#161420', fontSize: 8 }}>
-                                          先+{sk.priority}
+                                          {l(`先+${sk.priority}`, `Prio+${sk.priority}`, `先+${sk.priority}`)}
                                         </span>
                                       )}
                                     </div>
                                   </div>
                                 </div>
                                 <div className="dex-skill-foot">
-                                  <p className="dex-skill-desc">{sk.desc}</p>
-                                  <span className="dex-skill-more-cue">详情 ›</span>
+                                  <p className="dex-skill-desc">{trMoveDesc(lang, sk)}</p>
+                                  <span className="dex-skill-more-cue">{l('详情 ›', 'Info ›', '詳細 ›')}</span>
                                 </div>
                               </div>
                             );
@@ -714,7 +731,11 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                                 setDexSkillLimit((n) => n + 60);
                               }}
                             >
-                              加载更多招式（已显示 {visibleSkillIds.length}/{filteredSkillIds.length}，还有 {remainingSkills} 招）
+                              {l(
+                                `加载更多招式（已显示 ${visibleSkillIds.length}/${filteredSkillIds.length}，还有 ${remainingSkills} 招）`,
+                                `Load More Moves (${visibleSkillIds.length}/${filteredSkillIds.length} shown · ${remainingSkills} left)`,
+                                `さらに読み込む（${visibleSkillIds.length}/${filteredSkillIds.length} 表示・残り ${remainingSkills}）`,
+                              )}
                             </button>
                           )}
                         </>
@@ -723,6 +744,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     {selectedSkillId && SURVIVOR_SKILLS[selectedSkillId] && (
                       <SkillDetailModal
                         skillId={selectedSkillId}
+                        lang={lang}
                         onClose={() => setSelectedSkillId(null)}
                         onPrev={
                           activeSkillIdx > 0
@@ -763,7 +785,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
               {dexTab === 'items' && (
                 <div className="dex-items-wrap scroll-y">
                   <div className="dex-section-bar">
-                    <span>树果与美食</span>
+                    <span>{l('树果与美食', 'Berries & Treats', 'きのみ・おやつ')}</span>
                     <em>
                       {ownedFoodsCount}/{FOOD_CATALOG.length}
                     </em>
@@ -771,18 +793,19 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                   <div className="dex-item-grid">
                     {FOOD_CATALOG.map((food) => {
                       const owned = food.unlimited || (save.inventory[food.id] ?? 0) > 0;
+                      const fName = trItemLabel(lang, food.name, food.itemSprite, food.id);
                       return (
                         <div
                           key={food.id}
                           className={`dex-item-card ${owned ? 'is-owned' : 'is-missing'}`}
-                          title={`${food.name} · ${food.description}`}
+                          title={lang === 'zh' ? `${food.name} · ${food.description}` : fName}
                         >
                           <div className={`dex-item-ico ${owned ? '' : 'is-dim'}`}>
                             <PixelItemImg src={food.itemSprite} size={28} />
                           </div>
-                          <strong>{food.name}</strong>
+                          <strong>{fName}</strong>
                           <em className={`dex-item-state ${owned ? 'is-owned' : ''}`}>
-                            {owned ? '已收录' : '未获得'}
+                            {owned ? l('已收录', 'Owned', '登録済') : l('未获得', 'Locked', '未獲得')}
                           </em>
                         </div>
                       );
@@ -790,7 +813,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                   </div>
 
                   <div className="dex-section-bar">
-                    <span>携带道具</span>
+                    <span>{l('携带道具', 'Held Items', 'もちもの')}</span>
                     <em>
                       {ownedAccCount}/{realAccessories.length}
                     </em>
@@ -800,18 +823,19 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                       const owned =
                         save.unlockedAccessories.includes(acc.id) ||
                         getAccessoryAvailability(save, acc.id).total > 0;
+                      const aName = trItemLabel(lang, acc.name, acc.itemSprite, acc.id);
                       return (
                         <div
                           key={acc.id}
                           className={`dex-item-card ${owned ? 'is-owned' : 'is-missing'}`}
-                          title={`${acc.name} · ${acc.description}`}
+                          title={lang === 'zh' ? `${acc.name} · ${acc.description}` : aName}
                         >
                           <div className={`dex-item-ico ${owned ? '' : 'is-dim'}`}>
                             <PixelItemImg src={acc.itemSprite} size={28} />
                           </div>
-                          <strong>{acc.name}</strong>
+                          <strong>{aName}</strong>
                           <em className={`dex-item-state ${owned ? 'is-owned' : ''}`}>
-                            {owned ? '已收录' : '未获得'}
+                            {owned ? l('已收录', 'Owned', '登録済') : l('未获得', 'Locked', '未獲得')}
                           </em>
                         </div>
                       );
@@ -819,7 +843,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                   </div>
 
                   <div className="dex-section-bar">
-                    <span>精灵球舱</span>
+                    <span>{l('精灵球舱', 'Poké Ball Capsules', 'ボールルーム')}</span>
                     <em>
                       {ownedRoomsCount}/{ROOM_CATALOG.length}
                     </em>
@@ -830,18 +854,19 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                         rm.id === 'pokeball_room' ||
                         save.unlockedRooms.includes(rm.id) ||
                         getBallAvailability(save, rm.id).total > 0;
+                      const rName = trItemLabel(lang, rm.shortName, rm.ballSprite, rm.id);
                       return (
                         <div
                           key={rm.id}
                           className={`dex-item-card ${owned ? 'is-owned' : 'is-missing'}`}
-                          title={`${rm.shortName} · ${rm.description}`}
+                          title={lang === 'zh' ? `${rm.shortName} · ${rm.description}` : rName}
                         >
                           <div className={`dex-item-ico ${owned ? '' : 'is-dim'}`}>
                             <PixelItemImg src={rm.ballSprite} size={28} />
                           </div>
-                          <strong>{rm.shortName}</strong>
+                          <strong>{rName}</strong>
                           <em className={`dex-item-state ${owned ? 'is-owned' : ''}`}>
-                            {owned ? '已收录' : '未获得'}
+                            {owned ? l('已收录', 'Owned', '登録済') : l('未获得', 'Locked', '未獲得')}
                           </em>
                         </div>
                       );
@@ -849,13 +874,14 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                   </div>
 
                   <div className="dex-section-bar">
-                    <span>精灵外观涂装</span>
+                    <span>{l('精灵外观涂装', 'Pokémon Skins', 'ポケモンスキン')}</span>
                     <em>
                       {ownedSkinsCount}/{collectibleSkins.length}
                     </em>
                   </div>
                   <div className="dex-item-grid">
-                    {collectibleSkins.map((sk) => {
+                    {collectibleSkins.map((rawSk) => {
+                      const sk = trSkinMeta(lang, rawSk);
                       const owned =
                         (meta.unlockedSkins ?? []).includes(sk.id) ||
                         save.pets.some((p) => p.skin === sk.id);
@@ -879,7 +905,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                           </div>
                           <strong>{sk.name}</strong>
                           <em className={`dex-item-state ${owned ? 'is-owned' : ''}`}>
-                            {owned ? '已收录' : '未获得'}
+                            {owned ? l('已收录', 'Owned', '登録済') : l('未获得', 'Locked', '未獲得')}
                           </em>
                         </div>
                       );
@@ -892,13 +918,14 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
               {dexTab === 'journey' && (
                 <div className="dex-journey-wrap scroll-y">
                   <div className="dex-section-bar">
-                    <span>难度制霸印记</span>
+                    <span>{l('难度制霸印记', 'Difficulty Clear Seals', '難易度制覇スタンプ')}</span>
                     <em>
                       {meta.clearedDifficulties.length}/{DIFFICULTIES.length}
                     </em>
                   </div>
                   <div className="dex-medal-row is-diff-row">
-                    {DIFFICULTIES.map((diff) => {
+                    {DIFFICULTIES.map((rawDiff) => {
+                      const diff = trDifficultyMeta(lang, rawDiff);
                       const cleared = meta.clearedDifficulties.includes(diff.id);
                       return (
                         <div
@@ -908,20 +935,21 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                         >
                           <PixelIcon name={cleared ? 'trophy' : 'lock'} size={13} />
                           <strong>{diff.label}</strong>
-                          <small>{cleared ? '已通关' : '未征服'}</small>
+                          <small>{cleared ? l('已通关', 'Cleared', '制覇済') : l('未征服', 'Locked', '未制覇')}</small>
                         </div>
                       );
                     })}
                   </div>
 
                   <div className="dex-section-bar">
-                    <span>联盟道馆徽章</span>
+                    <span>{l('联盟道馆徽章', 'League Gym Badges', 'リーグ・ジムバッジ')}</span>
                     <em>
                       {earnedBadgesCount}/{GYM_BADGE_CATALOG.length}
                     </em>
                   </div>
                   <div className="dex-medal-row">
-                    {GYM_BADGE_CATALOG.map((badge) => {
+                    {GYM_BADGE_CATALOG.map((rawBadge) => {
+                      const badge = trGymBadgeMeta(lang, rawBadge);
                       const earned = (meta.unlockedBadges ?? []).includes(badge.id);
                       return (
                         <div
@@ -935,7 +963,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                           </div>
                           <strong>{badge.name}</strong>
                           <em className={`dex-medal-state ${earned ? 'is-cleared' : ''}`}>
-                            {earned ? '已获得' : '未挑战'}
+                            {earned ? l('已获得', 'Earned', '獲得済') : l('未挑战', 'Locked', '未獲得')}
                           </em>
                         </div>
                       );
@@ -943,27 +971,27 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                   </div>
 
                   <div className="dex-section-bar">
-                    <span>冒险生涯档案</span>
+                    <span>{l('冒险生涯档案', 'Adventure Career Stats', '冒険キャリア記録')}</span>
                   </div>
                   <div className="dex-kpi-row">
                     <div className="dex-kpi-card">
-                      <span>总击败</span>
+                      <span>{l('总击败', 'Total KOs', '総撃破')}</span>
                       <strong>{meta.totalKills}</strong>
                     </div>
                     <div className="dex-kpi-card">
-                      <span>击败首领</span>
+                      <span>{l('击败首领', 'Boss KOs', 'ボス撃破')}</span>
                       <strong>{meta.totalBossesDefeated}</strong>
                     </div>
                     <div className="dex-kpi-card">
-                      <span>探索局数</span>
+                      <span>{l('探索局数', 'Runs', '冒険回数')}</span>
                       <strong>{meta.totalRuns}</strong>
                     </div>
                     <div className="dex-kpi-card">
-                      <span>累计金币</span>
+                      <span>{l('累计金币', 'Coins Earned', '累計コイン')}</span>
                       <strong>{meta.totalCoinsEarned}</strong>
                     </div>
                     <div className="dex-kpi-card">
-                      <span>已解锁徽章</span>
+                      <span>{l('已解锁徽章', 'Achievements', '実績バッジ')}</span>
                       <strong>
                         {save.unlockedAchievements.length}/{ACHIEVEMENTS.length}
                       </strong>
@@ -978,14 +1006,16 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
         {/* POKEDEX 2ND-LEVEL DETAIL (With Tabs: 进化路线 | 已拥有伙伴!) */}
         {mode === 'pokedex_detail' && (() => {
           const ownedOfSpecies = save.pets.filter((x) => x.species === selectedDexSpecies);
+          const spDisplayName = trSpeciesName(lang, dexSpeciesMeta.title);
+          const spSummary = trSpeciesSummary(lang, dexSpeciesMeta);
           return (
             <div className="lcd-submenu">
               <div className="lcd-submenu-head">
                 <span className="inline-icon-row">
                   <PixelItemImg src="/sprites/items/town-map.png" size={15} />
                   <span>
-                    图鉴 · {dexSpeciesMeta.dexNo}{' '}
-                    {dexDiscovered ? dexSpeciesMeta.title : '未发现'}
+                    {l('图鉴', 'Dex', '図鑑')} · {dexSpeciesMeta.dexNo}{' '}
+                    {dexDiscovered ? spDisplayName : l('未发现', 'Unknown', '未発見')}
                   </span>
                 </span>
                 <div className="dex-head-actions">
@@ -993,10 +1023,10 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     type="button"
                     className={`dex-card-btn ${dexCardOpen ? 'is-active' : ''}`}
                     onClick={() => onToggleDexCard?.(selectedDexSpecies, 'baby', dexDiscovered)}
-                    title={dexCardOpen ? '收起珍藏实体闪卡' : '展开 3D 实体全息珍藏卡'}
+                    title={dexCardOpen ? l('收起珍藏实体闪卡', 'Hide 3D Holo Card', 'ホロカードを閉じる') : l('展开 3D 实体全息珍藏卡', 'View 3D Holo Card', '3Dホロカードを見る')}
                   >
                     <PixelIcon name="sparkle" size={11} />
-                    <span>{dexCardOpen ? '收起卡片' : '珍藏卡'}</span>
+                    <span>{dexCardOpen ? l('收起卡片', 'Hide Card', '閉じる') : l('珍藏卡', 'Holo Card', 'カード')}</span>
                   </button>
                   <button
                     type="button"
@@ -1006,7 +1036,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                       onGoBack();
                     }}
                   >
-                    返回
+                    {l('返回', 'Back', '戻る')}
                   </button>
                 </div>
               </div>
@@ -1018,7 +1048,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                   </div>
                   <div className="lcd-dex-meta">
                     <div className="inline-icon-row">
-                      <strong>{dexDiscovered ? dexSpeciesMeta.title : '???'}</strong>
+                      <strong>{dexDiscovered ? spDisplayName : '???'}</strong>
                       <span className={`rarity-pill r-${dexSpeciesMeta.rarity}`}>
                         {dexSpeciesMeta.rarity}
                       </span>
@@ -1027,26 +1057,30 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                         style={{ backgroundColor: dexSpeciesMeta.typeColor }}
                       >
                         <PixelIcon name={dexSpeciesMeta.typeIcon} size={9} />
-                        <span>{dexSpeciesMeta.typeLabel}</span>
+                        <span>{trTypeLabel(lang, dexSpeciesMeta.typeLabel)}</span>
                       </span>
                       {dexDiscovered && (
                         <button
                           type="button"
                           className="cry-play-btn"
                           onClick={() => sound.playCry(getPokemonCryId(selectedDexSpecies, 5))}
-                          title={`聆听 ${dexSpeciesMeta.title} 的叫声`}
-                          aria-label="聆听叫声"
+                          title={l(`聆听 ${dexSpeciesMeta.title} 的叫声`, `Play ${spDisplayName}'s cry`, `${spDisplayName} の鳴き声を聞く`)}
+                          aria-label={l('聆听叫声', 'Play cry', '鳴き声を再生')}
                         >
                           <PixelIcon name="sound_on" size={11} />
-                          <span>叫声</span>
+                          <span>{l('叫声', 'Cry', '鳴き声')}</span>
                         </button>
                       )}
                     </div>
-                    <small>{dexSpeciesMeta.trait}</small>
+                    <small>{spSummary.trait}</small>
                     <small>
                       {dexDiscovered
-                        ? dexSpeciesMeta.description
-                        : '尚未收录此宝可梦，可前往「市场盲盒」抽取解锁！'}
+                        ? spSummary.description
+                        : l(
+                            '尚未收录此宝可梦，可前往「市场盲盒」抽取解锁！',
+                            'Not yet registered — catch it in 3D wilds or draw from the Mart Gacha!',
+                            '未登録です。3D冒険で捕獲するかショップガチャで仲間にしよう！',
+                          )}
                     </small>
                   </div>
                 </div>
@@ -1060,7 +1094,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                       onClick={() => setDexDetailTab('evo')}
                     >
                       <PixelIcon name="sparkle" size={11} />
-                      <span>进化路线</span>
+                      <span>{l('进化路线', 'Evolution', '進化ルート')}</span>
                     </button>
                     <button
                       type="button"
@@ -1068,7 +1102,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                       onClick={() => setDexDetailTab('owned')}
                     >
                       <PixelItemImg src="/sprites/items/poke-ball.png" size={12} />
-                      <span>已拥有 ({ownedOfSpecies.length})</span>
+                      <span>{l('已拥有', 'Owned', '所持中')} ({ownedOfSpecies.length})</span>
                     </button>
                   </div>
                 </div>
@@ -1080,42 +1114,43 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                       : dexSpeciesMeta.evoLevels.adult === dexSpeciesMeta.evoLevels.teen
                         ? (['baby', 'teen'] as const)
                         : (['baby', 'teen', 'adult'] as const)
-                    ).map((st, idx) => (
-                      <React.Fragment key={st}>
-                        {idx > 0 && <span className="evo-next">→</span>}
-                        <div
-                          className={`lcd-evo-node is-card-clickable ${dexDiscovered ? 'reached' : 'locked'} ${dexCardOpen && dexCardStage === st ? 'is-card-focused' : ''}`}
-                          role="button"
-                          tabIndex={0}
-                          title={`点击查看「${dexDiscovered ? dexSpeciesMeta.stageNames[st] : '???'}」实体珍藏闪卡`}
-                          onClick={() => onToggleDexCard?.(selectedDexSpecies, st, dexDiscovered, true)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              onToggleDexCard?.(selectedDexSpecies, st, dexDiscovered, true);
-                            }
-                          }}
-                        >
-                          <div className={dexDiscovered ? '' : 'silhouette-wrap'}>
-                            <PixelPetSprite
-                              species={selectedDexSpecies}
-                              stage={st}
-                              size={58}
-                              pose="idle0"
-                              useStatic={!dexDiscovered}
-                            />
+                    ).map((st, idx) => {
+                      const stageLabel = dexDiscovered ? trStageName(lang, dexSpeciesMeta, st) : '???';
+                      return (
+                        <React.Fragment key={st}>
+                          {idx > 0 && <span className="evo-next">→</span>}
+                          <div
+                            className={`lcd-evo-node is-card-clickable ${dexDiscovered ? 'reached' : 'locked'} ${dexCardOpen && dexCardStage === st ? 'is-card-focused' : ''}`}
+                            role="button"
+                            tabIndex={0}
+                            title={l(`点击查看「${stageLabel}」实体珍藏闪卡`, `Inspect ${stageLabel} Holo Card`, `「${stageLabel}」ホロカードを見る`)}
+                            onClick={() => onToggleDexCard?.(selectedDexSpecies, st, dexDiscovered, true)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                onToggleDexCard?.(selectedDexSpecies, st, dexDiscovered, true);
+                              }
+                            }}
+                          >
+                            <div className={dexDiscovered ? '' : 'silhouette-wrap'}>
+                              <PixelPetSprite
+                                species={selectedDexSpecies}
+                                stage={st}
+                                size={58}
+                                pose="idle0"
+                                useStatic={!dexDiscovered}
+                              />
+                            </div>
+                            <strong>{stageLabel}</strong>
+                            <small>
+                              {st === 'baby'
+                                ? `${dexSpeciesMeta.stageDexNos[st]} · ${l('初始', 'Base', '初期')}`
+                                : `${dexSpeciesMeta.stageDexNos[st]} · Lv.${dexSpeciesMeta.evoLevels[st]}`}
+                            </small>
                           </div>
-                          <strong>
-                            {dexDiscovered ? dexSpeciesMeta.stageNames[st] : '???'}
-                          </strong>
-                          <small>
-                            {st === 'baby'
-                              ? `${dexSpeciesMeta.stageDexNos[st]} · 初始`
-                              : `${dexSpeciesMeta.stageDexNos[st]} · Lv.${dexSpeciesMeta.evoLevels[st]}`}
-                          </small>
-                        </div>
-                      </React.Fragment>
-                    ))}
+                        </React.Fragment>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -1123,7 +1158,13 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                   ownedOfSpecies.length === 0 ? (
                     <div className="dex-owned-empty">
                       <PixelItemImg src="/sprites/items/poke-ball.png" size={24} />
-                      <span>球盒中暂无该品种宝可梦，去盲盒商店或 3D 野外收服吧！</span>
+                      <span>
+                        {l(
+                          '球盒中暂无该品种宝可梦，去盲盒商店或 3D 野外收服吧！',
+                          'None in your Poké Box yet — catch one in 3D wilds or Mart Gacha!',
+                          'ボックスにこのポケモンはいません。3D冒険やガチャで仲間にしよう！',
+                        )}
+                      </span>
                     </div>
                   ) : (
                     <div className="lcd-grid-3 dex-owned-grid scroll-y">
@@ -1150,7 +1191,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                             <div className="tile-tl-group">
                               <PixelItemImg src={oBall.ballSprite} size={18} />
                               {isActive ? (
-                                <em className="tile-tl-badge is-cur">当前</em>
+                                <em className="tile-tl-badge is-cur">{l('当前', 'Active', '現在')}</em>
                               ) : (
                                 <em className={`tile-tl-badge iv-${oRank}`}>{oRank}</em>
                               )}
@@ -1159,7 +1200,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                             <div className="party-sprite-hero">
                               <PixelPetSprite species={op.species} stage={ost} size={56} pose="idle0" useStatic />
                             </div>
-                            <span className="tile-corner-name">{op.name}</span>
+                            <span className="tile-corner-name">{trSpeciesName(lang, op.name)}</span>
                           </button>
                         );
                       })}
@@ -1177,10 +1218,10 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
             <div className="lcd-submenu-head">
               <span className="inline-icon-row">
                 <PixelItemImg src="/sprites/items/vs-seeker.png" size={15} />
-                <span>选择特训小游戏</span>
+                <span>{l('选择特训小游戏', 'Choose Training Mini-Game', '特訓ミニゲーム選択')}</span>
               </span>
               <button type="button" className="lcd-mini-close" onClick={onExitMode}>
-                返回
+                {l('返回', 'Back', '戻る')}
               </button>
             </div>
             <div className="lcd-grid-2 play-menu-grid">
@@ -1192,11 +1233,11 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                 <div className="game-tile-ico">
                   <PixelItemImg src="/sprites/items/oran-berry.png" size={32} />
                 </div>
-                <strong>接树果大作战</strong>
-                <small>接住树果与星星，躲避炸弹赢金币！</small>
+                <strong>{l('接树果大作战', 'Berry Catch', 'きのみキャッチ')}</strong>
+                <small>{l('接住树果与星星，躲避炸弹赢金币！', 'Catch berries & stars, dodge bombs for coins!', 'きのみと星をキャッチ、爆弾を避けてコイン獲得！')}</small>
                 <span className="game-tile-tag">
                   <PixelIcon name="coin" size={10} />
-                  金币 & 亲密
+                  {l('金币 & 亲密', 'Coins & Bond', 'コイン＆絆')}
                 </span>
               </button>
               <button
@@ -1207,11 +1248,17 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                 <div className="game-tile-ico">
                   <PixelItemImg src="/sprites/items/poke-ball.png" size={32} />
                 </div>
-                <strong>草丛猜方向</strong>
-                <small>5 轮直觉对决，猜中 {pet.name} 会扑向哪边！</small>
+                <strong>{l('草丛猜方向', 'Bush Peekaboo', '草むら方向当て')}</strong>
+                <small>
+                  {l(
+                    `5 轮直觉对决，猜中 ${pet.name} 会扑向哪边！`,
+                    `5-round intuition duel — guess where ${trSpeciesName(lang, pet.name)} leaps!`,
+                    `5ラウンド勝負！${trSpeciesName(lang, pet.name)}の飛び出す方向を当てよう！`,
+                  )}
+                </small>
                 <span className="game-tile-tag">
                   <PixelIcon name="star" size={10} />
-                  直觉特训
+                  {l('直觉特训', 'Intuition Drill', '直感トレーニング')}
                 </span>
               </button>
             </div>
@@ -1221,12 +1268,12 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
         {/* ACHIEVEMENTS */}
         {mode === 'achievements' && (() => {
           const ACH_TABS: { id: 'all' | 'care' | 'dex' | 'battle' | 'collect' | 'legend'; label: string }[] = [
-            { id: 'all', label: '全部' },
-            { id: 'care', label: '养成' },
-            { id: 'dex', label: '图鉴' },
-            { id: 'battle', label: '战斗' },
-            { id: 'collect', label: '收藏' },
-            { id: 'legend', label: '传说' },
+            { id: 'all', label: l('全部', 'All', '全て') },
+            { id: 'care', label: l('养成', 'Care', '育成') },
+            { id: 'dex', label: l('图鉴', 'Dex', '図鑑') },
+            { id: 'battle', label: l('战斗', 'Battle', '戦闘') },
+            { id: 'collect', label: l('收藏', 'Collect', '収集') },
+            { id: 'legend', label: l('传说', 'Legend', '伝説') },
           ];
           const filteredAchs = ACHIEVEMENTS.filter(
             (a) => achCategory === 'all' || a.category === achCategory,
@@ -1240,7 +1287,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
               <div className="lcd-submenu-head">
                 <span className="inline-icon-row">
                   <PixelItemImg src="/sprites/items/kings-rock.png" size={15} />
-                  <span>成就徽章 ({save.unlockedAchievements.length}/{ACHIEVEMENTS.length})</span>
+                  <span>{l('成就徽章', 'Achievements', '実績バッジ')} ({save.unlockedAchievements.length}/{ACHIEVEMENTS.length})</span>
                 </span>
                 <button
                   type="button"
@@ -1250,7 +1297,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     onGoBack();
                   }}
                 >
-                  返回
+                  {l('返回', 'Back', '戻る')}
                 </button>
               </div>
               <div className="ach-cat-bar">
@@ -1277,6 +1324,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
               <div className="lcd-grid-2 compact-grid scroll-y">
                 {filteredAchs.map((ach) => {
                   const done = save.unlockedAchievements.includes(ach.id);
+                  const trAch = trAchievement(lang, ach);
                   return (
                     <div
                       key={ach.id}
@@ -1288,13 +1336,13 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                             name={done ? resolveBadgeIconName(ach.badge) : 'lock'}
                             size={14}
                           />
-                          <strong>{ach.title}</strong>
+                          <strong>{trAch.title}</strong>
                         </div>
                         <span className={`ach-reward-pill ${done ? 'is-done' : ''}`}>
-                          {done ? '✓ 已达成' : `+${ach.rewardCoins}币`}
+                          {done ? l('✓ 已达成', '✓ Done', '✓ 達成') : `+${ach.rewardCoins}${l('币', '¢', '¢')}`}
                         </span>
                       </div>
-                      <small className="ach-card-desc">{ach.description}</small>
+                      <small className="ach-card-desc">{trAch.description}</small>
                     </div>
                   );
                 })}
@@ -1309,7 +1357,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
             <div className="lcd-submenu-head">
               <span className="inline-icon-row">
                 <PixelItemImg src="/sprites/items/adventure-diary.png" size={16} />
-                <span>冒险日记</span>
+                <span>{l('冒险日记', 'Adventure Diary', '冒険日記')}</span>
               </span>
               <button
                 type="button"
@@ -1319,7 +1367,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                   onGoBack();
                 }}
               >
-                返回
+                {l('返回', 'Back', '戻る')}
               </button>
             </div>
             <div className="lcd-diary-wrap">
@@ -1329,7 +1377,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     <span className="row-left">
                       <PixelIcon name={resolveBadgeIconName(entry.badge)} size={13} />
                       <span className="diary-snippet">
-                        {entry.petName}: {entry.text}
+                        {trSpeciesName(lang, entry.petName)}: {trDiaryText(lang, entry.text)}
                       </span>
                     </span>
                   </div>
@@ -1344,7 +1392,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     onNavigateMode('saves');
                   }}
                 >
-                  存档管理
+                  {l('存档管理', 'Save Manager', 'セーブ管理')}
                 </button>
                 {!confirmReset ? (
                   <button
@@ -1352,7 +1400,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                     className="lcd-mini-close"
                     onClick={() => setConfirmReset(true)}
                   >
-                    重置存档
+                    {l('重置存档', 'Reset Save', 'データ初期化')}
                   </button>
                 ) : (
                   <div className="inline-icon-row">
@@ -1364,14 +1412,14 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                         onResetSave();
                       }}
                     >
-                      确认清空
+                      {l('确认清空', 'Confirm Wipe', '初期化確定')}
                     </button>
                     <button
                       type="button"
                       className="lcd-mini-close"
                       onClick={() => setConfirmReset(false)}
                     >
-                      取消
+                      {l('取消', 'Cancel', 'キャンセル')}
                     </button>
                   </div>
                 )}

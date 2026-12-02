@@ -1,4 +1,7 @@
 import React from 'react';
+import type { AppLang } from '../../data/i18n';
+import { trCityName } from '../../data/i18nHandheld';
+import { trNavTargetText } from '../../data/i18nWorldMap';
 import { WORLD_CITIES } from '../../data/worldTour';
 import { sound } from '../../utils/sound';
 import { getHeldHotelKeycard, type TownInteractPoint } from '../../world3d/townTypes';
@@ -548,6 +551,8 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
     squadEditorOpen,
     captureCutscene,
   } = ctx;
+  const lang: AppLang = (ctx.lang as AppLang) ?? 'zh';
+  const l = (zh: string, en: string, ja: string) => (lang === 'en' ? en : lang === 'ja' ? ja : zh);
 
   const curSim = simRef.current;
   const px = curSim?.px ?? 0;
@@ -578,9 +583,9 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
   const compassDir = (tx: number, tz: number) => {
     const dx = tx - px;
     const dz = tz - pz;
-    const ns = dz < -8 ? '北' : dz > 8 ? '南' : '';
-    const ew = dx > 8 ? '东' : dx < -8 ? '西' : '';
-    return `${ns}${ew}` || '附近';
+    const ns = dz < -8 ? l('北', 'N', '北') : dz > 8 ? l('南', 'S', '南') : '';
+    const ew = dx > 8 ? l('东', 'E', '東') : dx < -8 ? l('西', 'W', '西') : '';
+    return `${ns}${ew}` || l('附近', 'Near', '近く');
   };
 
   return (
@@ -755,7 +760,7 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
                   flexShrink: 0,
                 }}
               >
-                TAB 切换
+                TAB {l('切换', 'Switch', '切替')}
               </span>
             )}
           </div>
@@ -834,13 +839,14 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: '#74c0fc' }}>
-                <span>🧭 点击地点自动带路前往：</span>
+                <span>🧭 {l('点击地点自动带路前往：', 'Tap destination to auto-walk:', 'タップで目的地へ自動案内：')}</span>
                 <span style={{ cursor: 'pointer', color: '#adb5bd' }} onClick={() => setAskQuickNavOpen(false)}>
                   ✕
                 </span>
               </div>
               {navList.slice(0, 5).map((item) => {
                 const distM = Math.max(1, Math.round(Math.hypot(item.x - px, item.z - pz)));
+                const locLabel = trNavTargetText(lang, item.label);
                 return (
                   <button
                     key={item.id}
@@ -848,7 +854,7 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
                     onClick={(e) => {
                       e.stopPropagation();
                       setAskQuickNavOpen(false);
-                      startAutoNavRef?.current?.({ label: item.label, x: item.x, z: item.z });
+                      startAutoNavRef?.current?.({ label: locLabel, x: item.x, z: item.z });
                     }}
                     style={{
                       display: 'flex',
@@ -863,7 +869,7 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
                     }}
                   >
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {item.label}
+                      {locLabel}
                     </span>
                     <em style={{ fontStyle: 'normal', color: '#ffd43b', flexShrink: 0 }}>
                       {compassDir(item.x, item.z)} {distM}m
@@ -947,10 +953,19 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
                       <PixelItemImg src="/sprites/items/town-map.png" size={24} />
                       <div>
                         <strong style={{ fontSize: 16, color: '#ffd43b' }}>
-                          🚏 {townName} · {curStopItem ? curStopItem.label.replace(/^🚏\s*/, '') : '市内公交与陆路客运站'}
+                          🚏 {trCityName(lang, townName)} ·{' '}
+                          {curStopItem
+                            ? trNavTargetText(lang, curStopItem.label.replace(/^🚏\s*/, ''))
+                            : l('市内公交与陆路客运站', 'City Bus & Coach Terminal', '市内バス＆長距離バスターミナル')}
                         </strong>
                         <div style={{ fontSize: 11.5, color: '#adb5bd' }}>
-                          当班司机：{VEHICLE_DRIVER_CONFIGS.city_bus.displayName}（{VEHICLE_DRIVER_CONFIGS.city_bus.roleTitle}）·「{VEHICLE_DRIVER_CONFIGS.city_bus.greeting}」
+                          {lang === 'zh'
+                            ? `当班司机：${VEHICLE_DRIVER_CONFIGS.city_bus.displayName}（${VEHICLE_DRIVER_CONFIGS.city_bus.roleTitle}）·「${VEHICLE_DRIVER_CONFIGS.city_bus.greeting}」`
+                            : l(
+                                '',
+                                'On-Duty Driver: Capt. Lin (City Loop Bus) · "All aboard! Free ride between city stops!"',
+                                '担当運転手：林キャプテン（市内循環バス）・「ご乗車ありがとう！市内停留所は無料です！」',
+                              )}
                         </div>
                       </div>
                     </div>
@@ -966,12 +981,12 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
                         cursor: 'pointer',
                       }}
                     >
-                      关闭
+                      {l('关闭', 'Close', '閉じる')}
                     </button>
                   </div>
 
                   <div style={{ fontSize: 12.5, fontWeight: 700, color: '#74c0fc', margin: '8px 0 6px' }}>
-                    🚏 市内双向环线公交站（仅停靠设站候车亭 · 免费双向往返）
+                    🚏 {l('市内双向环线公交站（仅停靠设站候车亭 · 免费双向往返）', 'City Loop Bus Stops (Free Two-Way Service)', '市内循環バス停（停留所間・無料往復）')}
                   </div>
                   <div
                     style={{
@@ -990,6 +1005,8 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
                       const distMeters = Math.max(1, Math.round(rawUnits * 10));
                       const distLabel =
                         distMeters >= 1000 ? `${(distMeters / 1000).toFixed(1)}km` : `${distMeters}m`;
+                      const stLabel = trNavTargetText(lang, st.label);
+                      const stSub = st.subLabel ? trNavTargetText(lang, st.subLabel) : undefined;
                       return (
                         <button
                           key={st.id}
@@ -998,7 +1015,7 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
                           onClick={() => {
                             if (isHere) return;
                             closeBus();
-                            teleportIntraCityBusRef?.current?.(st.x, st.z, st.label);
+                            teleportIntraCityBusRef?.current?.(st.x, st.z, stLabel);
                           }}
                           style={{
                             display: 'flex',
@@ -1021,7 +1038,7 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
                         >
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, width: '100%' }}>
                             <span style={{ fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {st.label}
+                              {stLabel}
                             </span>
                             <span
                               style={{
@@ -1031,12 +1048,14 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
                                 flexShrink: 0,
                               }}
                             >
-                              {isHere ? '📍 本站' : `${distLabel} · 乘车`}
+                              {isHere
+                                ? `📍 ${l('本站', 'Here', '現在地')}`
+                                : `${distLabel} · ${l('乘车', 'Board', '乗車')}`}
                             </span>
                           </div>
-                          {st.subLabel && (
+                          {stSub && (
                             <div style={{ fontSize: 10.5, color: '#adb5bd', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {st.subLabel}
+                              {stSub}
                             </div>
                           )}
                         </button>
@@ -1045,7 +1064,7 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
                   </div>
 
                   <div style={{ fontSize: 12.5, fontWeight: 700, color: '#69db7c', margin: '6px 0 6px' }}>
-                    🛣️ 陆路城际长途巴士（仅限周边公路邻城 · 不可跨海飞行）
+                    🛣️ {l('陆路城际长途巴士（仅限周边公路邻城 · 不可跨海飞行）', 'Overland Inter-City Coach (Nearby Cities by Road)', '長距離都市間バス（周辺道路接続都市のみ）')}
                   </div>
                   {overlandCoachCities.length > 0 ? (
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8 }}>
@@ -1070,8 +1089,8 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
                             fontSize: 12.5,
                           }}
                         >
-                          <span>🚌 前往 {city.name}</span>
-                          <em style={{ fontStyle: 'normal', color: '#b2f2bb', fontSize: 11.5 }}>公路 {distKm}km</em>
+                          <span>🚌 {l('前往', 'To', '行き先：')} {trCityName(lang, city.name)}</span>
+                          <em style={{ fontStyle: 'normal', color: '#b2f2bb', fontSize: 11.5 }}>{l('公路', 'Road', '道路')} {distKm}km</em>
                         </button>
                       ))}
                     </div>
@@ -1085,7 +1104,11 @@ export const ArenaTownSocialAndBusOverlay: React.FC<{ ctx: ArenaSharedCtx }> = (
                         fontSize: 12,
                       }}
                     >
-                      当前城市周边 380km 内暂无直达公路大巴班次，请乘上方市内公交前往「🚄 城郊高铁站」换乘！
+                      {l(
+                        '当前城市周边 380km 内暂无直达公路大巴班次，请乘上方市内公交前往「🚄 城郊高铁站」换乘！',
+                        'No direct highway coach within 380 km — take the City Bus above to the 🚄 HSR Station to transfer!',
+                        '周辺380km以内に直行長距離バスはありません。上の市内バスで「🚄 郊外新幹線駅」へお乗換えください！',
+                      )}
                     </div>
                   )}
                 </>

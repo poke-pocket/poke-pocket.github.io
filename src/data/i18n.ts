@@ -995,6 +995,114 @@ export function trBattleBannerMsg(lang: AppLang, msg: string): string {
   if (msg.includes('已切换默认快捷物品')) {
     return lang === 'ja' ? '🎒 クイックアイテムを切り替えました' : '🎒 Quick item switched!';
   }
+  if (msg.includes('镜头模式：')) {
+    return lang === 'ja' ? '🎥 カメラモードを切り替えました' : '🎥 Camera mode switched!';
+  }
+  if (msg.includes('还没有体型足够大的可骑乘')) {
+    return lang === 'ja' ? '🐴 ライド可能な大型ポケモンが手持ちにいません！' : '🐴 No large rideable Pokémon in your squad yet!';
+  }
+  if (msg.includes('已退出飞行')) {
+    return lang === 'ja' ? '🪂 飛行解除（空中でジャンプ2回で再滑空）' : '🪂 Exited flight (double-tap Jump midair to glide again)!';
+  }
+  if (msg.includes('需收服体型足够大的可飞行')) {
+    return lang === 'ja' ? '🦅 飛行できる大型ポケモン（リザードン・カイリュー等）が必要です！' : '🦅 Catch a large Flying Pokémon (Charizard, Pidgeot, Dragonite) to fly!';
+  }
+  if (msg.includes('已平稳降落')) {
+    return lang === 'ja' ? '🛬 無事に着陸しました！' : '🛬 Landed safely!';
+  }
+  if (msg.includes('已切换骑乘')) {
+    return lang === 'ja' ? '🐎 ライドポケモンを切り替えました！' : '🐎 Switched ride mount!';
+  }
+  if (msg.includes('至少保留 1 只宝可梦')) {
+    return lang === 'ja' ? 'パーティには最低1匹のポケモンが必要です！' : 'Keep at least 1 Pokémon in your squad!';
+  }
+  if (msg.includes('移出当前队伍')) {
+    return lang === 'ja' ? 'パーティから外しました（ボックスから再編成可能）' : 'Removed from active squad (re-add anytime from Box).';
+  }
+  if (msg.includes('已连接游戏手柄')) {
+    return lang === 'ja' ? '🎮 ゲームパッドを接続しました！' : '🎮 Gamepad connected!';
+  }
+  if (msg.includes('最多同时携带')) {
+    return lang === 'ja' ? '出撃パーティの上限に達しています！' : 'Max active squad size reached!';
+  }
+  if (msg.includes('该招式槽尚未解锁')) {
+    return lang === 'ja' ? '未解放の技スロットです（レベルアップで解放）' : 'Move slot locked — level up in battle to unlock!';
+  }
+  if (msg.includes('随机冒险模式仅可装配')) {
+    return lang === 'ja' ? 'ランダム冒険では今回習得した技のみ装備可能です' : 'Random Wilds only equips moves learned during this run!';
+  }
+  if (msg.includes('已停止自动寻路')) {
+    return lang === 'ja' ? '🧭 オートナビを停止しました' : '🧭 Auto-navigation stopped.';
+  }
+  if (msg.includes('已出发前往')) {
+    return lang === 'ja' ? '🧭 目的地へ自動移動中（WASDで手動切替）' : '🧭 Auto-navigating to destination (WASD to take over).';
+  }
+  if (msg.includes('已切换为手动移动控制')) {
+    return lang === 'ja' ? '🕹️ 手動操作に切り替えました' : '🕹️ Switched to manual movement.';
+  }
+  if (msg.includes('已抵达')) {
+    return lang === 'ja' ? '✅ 目的地に到着しました！' : '✅ Arrived at destination!';
+  }
+  if (msg.includes('前方是深水')) {
+    return lang === 'ja' ? '🌊 深い水域です！橋を渡るか水・飛行ライドを使おう！' : '🌊 Deep water ahead! Use a bridge, Surf mount, or fly!';
+  }
+  if (msg.includes('腾空滑翔')) {
+    return lang === 'ja' ? '🦅 空へ滑空！飛行ライド展開！' : '🦅 Sky gliding! Flying mount deployed!';
+  }
+  if (msg.includes('完成体能特训')) {
+    return lang === 'ja' ? '💪 体能特訓完了！最大HP +24%＆HP回復！' : '💪 Training complete! Max HP +24% & restored!';
+  }
+  if (msg.includes('叮咚！成功收服了')) {
+    return lang === 'ja' ? '★ ゲットだぜ！ボックス＆パーティに加わりました！' : '★ Gotcha! Wild Pokémon caught & joined your Box!';
+  }
+  if (msg.includes('挣脱了精灵球')) {
+    return lang === 'ja' ? '💨 ボールから出てしまった！もう一度狙おう！' : '💨 It broke free! Throw another Poké Ball!';
+  }
+  if (msg.includes('乔伊小姐：')) {
+    return lang === 'ja' ? '🏥 ジョーイさん：みんな元気いっぱいになりました！' : '🏥 Nurse Joy: Your squad is fully restored to 100% HP!';
+  }
+  if (msg.includes('羁绊能量已满')) {
+    return lang === 'ja' ? '💎 きずなエネルギー100%！[Y]でテラバースト発動可能！' : '💎 Bond Energy 100%! Press [Y] or tap Tera Burst!';
+  }
+  if (msg.includes('护盾击破 BREAK')) {
+    return lang === 'ja' ? '💥 シールドブレイク！敵が気絶し補給ドロップ！' : '💥 Guard BREAK! Enemy stunned & dropped supply orb!';
+  }
+  if (msg.includes('倒地昏迷！走近它即可投掷精灵球')) {
+    return lang === 'ja' ? '✨ 野生ポケモンが気絶！近づいて [E] で捕獲チャンス！' : '✨ Wild Pokémon KO’d! Approach & press [E] to catch!';
+  }
+  if (msg.includes('倒下休整')) {
+    return lang === 'ja' ? '💫 味方がダウン！ボール内で休養中 (16s)' : '💫 Partner fainted — resting in Poké Ball (16s)!';
+  }
+  if (msg.includes('吹哨完美闪避')) {
+    return lang === 'ja' ? '✨ ジャスト回避成功！全味方CD -2.5s＆絆 +22%！' : '✨ Perfect Whistle Dodge! Squad CD -2.5s & Bond +22%!';
+  }
+  if (msg.includes('已切换为「')) {
+    return lang === 'ja' ? '⚪ 使用するボールを切り替えました' : '⚪ Switched active Poké Ball!';
+  }
+  if (msg.includes('已传送至') || msg.includes('[调试传送]')) {
+    return lang === 'ja' ? '⚡ テレポートしました！' : '⚡ Teleported!';
+  }
+  if (msg.includes('大世界冒险暂未对外开放')) {
+    return lang === 'ja' ? '🚧 オープンワールドはデバッグモード限定です' : '🚧 Open World is only available in Debug Mode.';
+  }
+  if (msg.includes('踏入「') && msg.includes('群系')) {
+    return lang === 'ja' ? '🗺️ 新たなバイオームに進入しました！' : '🗺️ Entered a new biome!';
+  }
+  if (msg.includes('领悟') || msg.includes('升至 Lv.')) {
+    return lang === 'ja' ? '✨ パートナーが技を習得・強化しました！' : '✨ Partner learned / upgraded a move!';
+  }
+  if (msg.includes('公交已抵达')) {
+    return lang === 'ja' ? '🚌 バスが停留所に到着しました！' : '🚌 Bus arrived at stop!';
+  }
+  if (msg.includes('抛出精灵球接受切磋')) {
+    return lang === 'ja' ? '⚔️ ストリートバトル開始！' : '⚔️ Challenger accepted your street duel!';
+  }
+  if (msg.includes('生效（5分钟）')) {
+    return lang === 'ja' ? '🍱 料理バフ発動（5分間）！' : '🍱 Meal buff active for 5 minutes!';
+  }
+  if (msg.includes('发动（') && msg.includes('秒）')) {
+    return lang === 'ja' ? '✨ 強化バフが発動しました！' : '✨ Power boost activated!';
+  }
   return msg;
 }
 

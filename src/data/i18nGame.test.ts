@@ -1,12 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { trDraftTag, trItemLabel, trSpeciesName, trTrainerName, trWorldOverlayText } from './i18nGame';
+import {
+  trDraftTag,
+  trItemLabel,
+  trMoveName,
+  trMoveTag,
+  trSpeciesName,
+  trTrainerName,
+  trWorldOverlayText,
+} from './i18nGame';
 
 describe('i18nGame runtime translators', () => {
   it('translates Pokemon species names from SPECIES_CATALOG automatically', () => {
     expect(trSpeciesName('en', '伊布')).toBe('Eevee');
     expect(trSpeciesName('en', '皮卡丘')).toBe('Pikachu');
-    expect(trSpeciesName('en', '皮可西')).toBe('Clefairy');
+    expect(trSpeciesName('en', '皮皮')).toBe('Clefairy');
+    expect(trSpeciesName('en', '皮可西')).toBe('Clefable');
     expect(trSpeciesName('zh', '伊布')).toBe('伊布');
+  });
+
+  it('translates moves, move tags, and boss title prefixes cleanly', () => {
+    expect(trMoveName('en', 'x_scissor', '十字剪')).toBe('X-Scissor');
+    expect(trMoveName('en', 'thunderbolt', '十万伏特')).toBe('Thunderbolt');
+    expect(trMoveName('zh', 'thunderbolt', '十万伏特')).toBe('十万伏特');
+    expect(trMoveTag('en', '落雷')).toBe('Bolt');
+    expect(trMoveTag('en', '物理')).toBe('Phys');
+    expect(trWorldOverlayText('en', '火山终极Boss·超梦')).toBe('Volcano Apex · Mewtwo');
   });
 
   it('translates trainers, off-screen edge pills, and combat callouts', () => {
