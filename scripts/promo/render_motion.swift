@@ -531,7 +531,7 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
         } else {
             bandY = (pos == "impact_center") ? HF * 0.40 : 62.0
         }
-        let maxRibbonW: CGFloat = isVertical ? WF : min(WF - 160, 1480.0)
+        let maxRibbonW: CGFloat = isVertical ? WF : min(WF - 260, 1080.0)
         let swipeW = maxRibbonW * CGFloat(easeOutCubic(clamp01(lt / 0.16)))
         let ribbonX = (WF - swipeW) * 0.5
 
@@ -604,10 +604,11 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
         return
     }
 
-    // Neo-Brutalist Kinetic Pixel Card (responsive 9:16 + 16:9!)
-    let boxW: CGFloat = isVertical ? (WF - 84) : min(1140, WF - 120)
-    let boxH: CGFloat = isVertical ? 178 : 154
-    let boxX: CGFloat = isVertical ? 42 : 56
+    // Neo-Brutalist Kinetic Pixel Card (responsive 9:16 + 16:9 + side_left!)
+    let isSideLeft = !isVertical && pos == "side_left"
+    let boxW: CGFloat = isVertical ? (WF - 84) : (isSideLeft ? 492 : min(1040, WF - 180))
+    let boxH: CGFloat = isVertical ? 178 : (isSideLeft ? 196 : 154)
+    let boxX: CGFloat = isVertical ? 42 : (isSideLeft ? 38 : 56)
     let baseBoxY: CGFloat
     if isVertical {
         switch pos {
@@ -616,23 +617,25 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
         default: baseBoxY = 148
         }
     } else {
-        baseBoxY = 48
+        baseBoxY = isSideLeft ? (HF * 0.5 - boxH * 0.5) : 48
     }
     let boxY = baseBoxY + slideY
 
     ctx.saveGState()
     ctx.setAlpha(masterAlpha)
 
-    // Soft local scrim halo
-    let scrimH: CGFloat = boxH + (isVertical ? 130 : 100)
-    let scrimY: CGFloat = max(0, boxY - 48)
-    let gradColors = [
-        NSColor(calibratedRed: 0.03, green: 0.04, blue: 0.09, alpha: 0.0).cgColor,
-        NSColor(calibratedRed: 0.03, green: 0.04, blue: 0.09, alpha: 0.46).cgColor,
-        NSColor(calibratedRed: 0.03, green: 0.04, blue: 0.09, alpha: 0.0).cgColor,
-    ] as CFArray
-    let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: gradColors, locations: [0.0, 0.5, 1.0])!
-    ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: scrimY), end: CGPoint(x: 0, y: scrimY + scrimH), options: [])
+    // Soft local scrim halo (skip full-width band for side_left so centered Game Boy stays 100% bright!)
+    if !isSideLeft {
+        let scrimH: CGFloat = boxH + (isVertical ? 130 : 100)
+        let scrimY: CGFloat = max(0, boxY - 48)
+        let gradColors = [
+            NSColor(calibratedRed: 0.03, green: 0.04, blue: 0.09, alpha: 0.0).cgColor,
+            NSColor(calibratedRed: 0.03, green: 0.04, blue: 0.09, alpha: 0.46).cgColor,
+            NSColor(calibratedRed: 0.03, green: 0.04, blue: 0.09, alpha: 0.0).cgColor,
+        ] as CFArray
+        let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: gradColors, locations: [0.0, 0.5, 1.0])!
+        ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: scrimY), end: CGPoint(x: 0, y: scrimY + scrimH), options: [])
+    }
 
     let cardCX = boxX + boxW * 0.5
     let cardCY = boxY + boxH * 0.5
@@ -694,9 +697,9 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
     let headShiftX = CGFloat((1.0 - headP) * -28.0)
     let titleFont = fitFont(
         sc.title,
-        maxWidth: boxW - 64,
-        startSize: isCJK ? (isVertical ? 45 : 44) : (isVertical ? 50 : 48),
-        minSize: 28,
+        maxWidth: boxW - 58,
+        startSize: isSideLeft ? (isCJK ? 38 : 42) : (isCJK ? (isVertical ? 45 : 44) : (isVertical ? 50 : 48)),
+        minSize: 24,
         factory: makeHeavyFont
     )
     ctx.saveGState()
@@ -707,8 +710,8 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
         font: titleFont,
         baseColor: .white,
         highlightColor: accent,
-        x: boxX + 34 + headShiftX,
-        y: boxY + (isVertical ? 62 : 52),
+        x: boxX + 32 + headShiftX,
+        y: boxY + (isSideLeft ? 78 : (isVertical ? 62 : 52)),
         shadowOffset: 3.5,
         centered: false
     )
@@ -717,11 +720,11 @@ func drawSceneOverlay(ctx: CGContext, sc: PromoScene, lt: Double, beatPulse: Dou
     // Subtitle
     if let sub = sc.subtitle, !sub.isEmpty {
         let subP = easeOutCubic(clamp01((lt - 0.11) / 0.20))
-        let subFont = fitFont(sub, maxWidth: boxW - 64, startSize: isCJK ? 23 : 25, minSize: 17, factory: makeSubFont)
+        let subFont = fitFont(sub, maxWidth: boxW - 58, startSize: isSideLeft ? (isCJK ? 20 : 21) : (isCJK ? 23 : 25), minSize: 15, factory: makeSubFont)
         ctx.saveGState()
         ctx.setAlpha(masterAlpha * CGFloat(subP))
         (sub as NSString).draw(
-            at: CGPoint(x: boxX + 34 + CGFloat((1.0 - subP) * -18.0), y: boxY + (isVertical ? 20 : 15)),
+            at: CGPoint(x: boxX + 32 + CGFloat((1.0 - subP) * -18.0), y: boxY + (isSideLeft ? 28 : (isVertical ? 20 : 15))),
             withAttributes: [.font: subFont, .foregroundColor: NSColor(calibratedRed: 0.87, green: 0.93, blue: 1.0, alpha: 0.97)]
         )
         ctx.restoreGState()

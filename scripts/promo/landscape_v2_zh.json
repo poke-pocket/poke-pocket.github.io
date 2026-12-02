@@ -10,8 +10,8 @@
   "scenes": [
     {
       "id": "b1_hook_gb",
-      "clip": "${CLIPS_DIR}/w16_clip1_handheld_squad_dex.mp4",
-      "start": 1.5,
+      "clip": "${CLIPS_DIR}/w16_zh_clip1_handheld.mp4",
+      "start": 2.0,
       "duration": 1.714,
       "speed": 1.0,
       "zoomStart": 1.0,
@@ -25,7 +25,7 @@
         0.85,
         0.28
       ],
-      "position": "bottom",
+      "position": "side_left",
       "style": "card",
       "transitionIn": "none",
       "fx": [
@@ -46,8 +46,8 @@
     },
     {
       "id": "b2_drop_combat",
-      "clip": "${CLIPS_DIR}/w16_clip2_world.mp4",
-      "start": 54.5,
+      "clip": "${CLIPS_DIR}/w16_zh_clip2_world.mp4",
+      "start": 4.5,
       "duration": 2.143,
       "speed": 1.0,
       "zoomStart": 1.0,
@@ -88,8 +88,8 @@
     },
     {
       "id": "b3_squad",
-      "clip": "${CLIPS_DIR}/w16_clip1_handheld_squad_dex.mp4",
-      "start": 20.1,
+      "clip": "${CLIPS_DIR}/w16_zh_clip1_handheld.mp4",
+      "start": 20.3,
       "duration": 2.143,
       "speed": 1.0,
       "zoomStart": 1.0,
@@ -103,14 +103,14 @@
         0.45,
         0.36
       ],
-      "position": "bottom",
+      "position": "side_left",
       "style": "card",
       "transitionIn": "whip_left"
     },
     {
       "id": "b4_pokedex",
-      "clip": "${CLIPS_DIR}/w16_clip1_handheld_squad_dex.mp4",
-      "start": 69.2,
+      "clip": "${CLIPS_DIR}/w16_zh_clip1_handheld.mp4",
+      "start": 24.4,
       "duration": 2.143,
       "speed": 1.8,
       "zoomStart": 1.0,
@@ -124,14 +124,14 @@
         0.9,
         0.94
       ],
-      "position": "bottom",
+      "position": "side_left",
       "style": "card",
       "transitionIn": "whip_up"
     },
     {
       "id": "b5_levelup",
-      "clip": "${CLIPS_DIR}/w16_clip2_world.mp4",
-      "start": 22.2,
+      "clip": "${CLIPS_DIR}/w16_zh_clip2_world.mp4",
+      "start": 30.0,
       "duration": 2.571,
       "speed": 1.0,
       "zoomStart": 1.0,
@@ -139,7 +139,7 @@
       "tag": "局内肉鸽强化",
       "title": "激战中实时领悟新招",
       "highlight": "实时领悟",
-      "subtitle": "升级三选一：流星群、战术充能、火花实时进化",
+      "subtitle": "升级三选一：冲浪、闪焰冲锋、实时强化招式",
       "accent": [
         0.76,
         0.56,
@@ -176,8 +176,8 @@
     },
     {
       "id": "b6_catch",
-      "clip": "${CLIPS_DIR}/w16_clip2_world.mp4",
-      "start": 64.0,
+      "clip": "${CLIPS_DIR}/w16_zh_clip2_world.mp4",
+      "start": 102.0,
       "duration": 3.857,
       "speed": 1.0,
       "zoomStart": 1.0,
@@ -191,7 +191,7 @@
         0.88,
         0.46
       ],
-      "position": "combat_safe",
+      "position": "side_left",
       "style": "card",
       "transitionIn": "white_flash",
       "fx": [
@@ -238,8 +238,8 @@
     },
     {
       "id": "b7_ocean_surf",
-      "clip": "${CLIPS_DIR}/w16_clip2_world.mp4",
-      "start": 73.9,
+      "clip": "${CLIPS_DIR}/w16_zh_clip2_world.mp4",
+      "start": 24.0,
       "duration": 1.714,
       "speed": 1.0,
       "zoomStart": 1.0,
@@ -285,8 +285,8 @@
     },
     {
       "id": "b8_snow_city",
-      "clip": "${CLIPS_DIR}/w16_clip3_snow_city.mp4",
-      "start": 14.0,
+      "clip": "${CLIPS_DIR}/w16_zh_clip3_snow.mp4",
+      "start": 15.2,
       "duration": 1.286,
       "speed": 1.0,
       "zoomStart": 1.0,
@@ -314,8 +314,8 @@
     },
     {
       "id": "b9_night_rain",
-      "clip": "${CLIPS_DIR}/w16_clip4_night_rain_city.mp4",
-      "start": 10.5,
+      "clip": "${CLIPS_DIR}/w16_zh_clip4_night.mp4",
+      "start": 20.4,
       "duration": 1.714,
       "speed": 1.0,
       "zoomStart": 1.0,
@@ -343,8 +343,8 @@
     },
     {
       "id": "b10_sky_soar",
-      "clip": "${CLIPS_DIR}/w16_clip2_world.mp4",
-      "start": 124.0,
+      "clip": "${CLIPS_DIR}/w16_zh_clip2_world.mp4",
+      "start": 63.0,
       "duration": 2.571,
       "speed": 1.0,
       "zoomStart": 1.0,

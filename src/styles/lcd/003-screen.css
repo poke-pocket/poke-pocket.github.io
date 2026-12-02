@@ -6,7 +6,7 @@
   /* Size-driven (not window-driven) responsive rules: children can use `@container lcd (...)` */
   container-type: inline-size;
   container-name: lcd;
-  height: min(468px, 56vh);
+  height: min(468px, max(280px, calc(100dvh - 350px)));
   border: 3px solid #12141a;
   border-radius: 0;
   overflow: hidden;
