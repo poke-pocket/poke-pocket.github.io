@@ -14,48 +14,76 @@
       "start": 1.5,
       "duration": 1.714,
       "speed": 1.0,
-      "zoomStart": 1.00,
-      "zoomEnd": 1.07,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "像素情怀回归",
       "title": "还记得掌机宝可梦吗？",
       "highlight": "掌机宝可梦",
       "subtitle": "下一秒，直接冲进 3D 开放世界...",
-      "accent": [1.0, 0.85, 0.28],
+      "accent": [
+        1.0,
+        0.85,
+        0.28
+      ],
       "position": "bottom",
       "style": "card",
       "transitionIn": "none",
       "fx": [
-        { "kind": "crt", "at": 0.0, "duration": 1.714, "intensity": 0.80 }
+        {
+          "kind": "crt",
+          "at": 0.0,
+          "duration": 1.714,
+          "intensity": 0.8
+        }
       ],
       "sfx": [
-        { "kind": "gb_boot", "at": 0.14, "gain": 1.0 }
+        {
+          "kind": "gb_boot",
+          "at": 0.14,
+          "gain": 1.0
+        }
       ]
     },
     {
       "id": "b2_drop_combat",
       "clip": "${CLIPS_DIR}/w16_clip2_world.mp4",
-      "start": 52.0,
+      "start": 54.5,
       "duration": 2.143,
       "speed": 1.0,
-      "zoomStart": 1.07,
-      "zoomEnd": 1.00,
-      "shakeAt": 0.18,
-      "shakeDur": 0.42,
-      "shakeAmp": 14,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "全 3D 实时团战",
       "title": "6 精灵同屏开大",
       "highlight": "6 精灵",
       "subtitle": "网页直玩 · 自动连招 + 一键全队爆发",
-      "accent": [1.0, 0.84, 0.24],
+      "accent": [
+        1.0,
+        0.84,
+        0.24
+      ],
       "position": "combat_safe",
       "style": "impact",
       "transitionIn": "pokeball_iris",
       "fx": [
-        { "kind": "speedlines", "at": 0.0, "duration": 0.72, "intensity": 0.90 },
-        { "kind": "pulse_frame", "at": 0.0, "duration": 2.143, "intensity": 0.78 }
+        {
+          "kind": "speedlines",
+          "at": 0.0,
+          "duration": 0.72,
+          "intensity": 0.9
+        },
+        {
+          "kind": "pulse_frame",
+          "at": 0.0,
+          "duration": 2.143,
+          "intensity": 0.78
+        }
       ],
       "sfx": [
-        { "kind": "zap", "at": 0.22, "gain": 0.95 }
+        {
+          "kind": "zap",
+          "at": 0.22,
+          "gain": 0.95
+        }
       ]
     },
     {
@@ -64,13 +92,17 @@
       "start": 20.1,
       "duration": 2.143,
       "speed": 1.0,
-      "zoomStart": 1.00,
-      "zoomEnd": 1.06,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "自由阵容编成",
       "title": "打造你的 6 人梦之队",
       "highlight": "6 人梦之队",
       "subtitle": "6 精灵满编出击 · 切换领队与一键全队照料",
-      "accent": [1.0, 0.45, 0.36],
+      "accent": [
+        1.0,
+        0.45,
+        0.36
+      ],
       "position": "bottom",
       "style": "card",
       "transitionIn": "whip_left"
@@ -80,14 +112,18 @@
       "clip": "${CLIPS_DIR}/w16_clip1_handheld_squad_dex.mp4",
       "start": 69.2,
       "duration": 2.143,
-      "speed": 1.80,
-      "zoomStart": 1.06,
-      "zoomEnd": 1.00,
+      "speed": 1.8,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "590/590 全国图鉴",
       "title": "1–9 世代图鉴全收录",
       "highlight": "1–9 世代",
       "subtitle": "跨世代全地区宝可梦与进化链，收集党狂喜",
-      "accent": [0.34, 0.90, 0.94],
+      "accent": [
+        0.34,
+        0.9,
+        0.94
+      ],
       "position": "bottom",
       "style": "card",
       "transitionIn": "whip_up"
@@ -98,25 +134,44 @@
       "start": 22.2,
       "duration": 2.571,
       "speed": 1.0,
-      "zoomStart": 1.00,
-      "zoomEnd": 1.04,
-      "shakeAt": 1.48,
-      "shakeDur": 0.32,
-      "shakeAmp": 10,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "局内肉鸽强化",
       "title": "激战中实时领悟新招",
       "highlight": "实时领悟",
       "subtitle": "升级三选一：流星群、战术充能、火花实时进化",
-      "accent": [0.76, 0.56, 1.0],
+      "accent": [
+        0.76,
+        0.56,
+        1.0
+      ],
       "position": "bottom",
       "style": "card",
       "transitionIn": "zoom_burst",
       "fx": [
-        { "kind": "flash", "at": 1.48, "duration": 0.24, "color": [0.88, 0.76, 1.0], "intensity": 0.72 }
+        {
+          "kind": "flash",
+          "at": 1.48,
+          "duration": 0.24,
+          "color": [
+            0.88,
+            0.76,
+            1.0
+          ],
+          "intensity": 0.72
+        }
       ],
       "sfx": [
-        { "kind": "levelup", "at": 0.10, "gain": 0.92 },
-        { "kind": "whoosh", "at": 1.42, "gain": 0.80 }
+        {
+          "kind": "levelup",
+          "at": 0.1,
+          "gain": 0.92
+        },
+        {
+          "kind": "whoosh",
+          "at": 1.42,
+          "gain": 0.8
+        }
       ]
     },
     {
@@ -125,28 +180,60 @@
       "start": 64.0,
       "duration": 3.857,
       "speed": 1.0,
-      "zoomStart": 1.00,
-      "zoomEnd": 1.05,
-      "shakeAt": 1.98,
-      "shakeDur": 0.36,
-      "shakeAmp": 11,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "3D 实景收服",
       "title": "亲手投掷精灵球捕捉",
       "highlight": "精灵球",
       "subtitle": "三段摇晃 · 叮咚收服 · 同步存入球盒图鉴",
-      "accent": [0.34, 0.88, 0.46],
+      "accent": [
+        0.34,
+        0.88,
+        0.46
+      ],
       "position": "combat_safe",
       "style": "card",
       "transitionIn": "white_flash",
       "fx": [
-        { "kind": "flash", "at": 1.95, "duration": 0.28, "color": [1.0, 0.96, 0.78], "intensity": 0.82 },
-        { "kind": "speedlines", "at": 1.95, "duration": 0.60, "intensity": 0.75 }
+        {
+          "kind": "flash",
+          "at": 1.95,
+          "duration": 0.28,
+          "color": [
+            1.0,
+            0.96,
+            0.78
+          ],
+          "intensity": 0.82
+        },
+        {
+          "kind": "speedlines",
+          "at": 1.95,
+          "duration": 0.6,
+          "intensity": 0.75
+        }
       ],
       "sfx": [
-        { "kind": "wobble", "at": 0.45, "gain": 0.95 },
-        { "kind": "wobble", "at": 0.98, "gain": 0.95 },
-        { "kind": "wobble", "at": 1.48, "gain": 1.00 },
-        { "kind": "gotcha", "at": 1.95, "gain": 1.12 }
+        {
+          "kind": "wobble",
+          "at": 0.45,
+          "gain": 0.95
+        },
+        {
+          "kind": "wobble",
+          "at": 0.98,
+          "gain": 0.95
+        },
+        {
+          "kind": "wobble",
+          "at": 1.48,
+          "gain": 1.0
+        },
+        {
+          "kind": "gotcha",
+          "at": 1.95,
+          "gain": 1.12
+        }
       ]
     },
     {
@@ -155,25 +242,45 @@
       "start": 73.9,
       "duration": 1.714,
       "speed": 1.0,
-      "zoomStart": 1.06,
-      "zoomEnd": 1.00,
-      "shakeAt": 0.08,
-      "shakeDur": 0.28,
-      "shakeAmp": 8,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "无缝开放大世界",
       "title": "骑乘拉普拉斯跨海冲浪",
       "highlight": "跨海冲浪",
       "subtitle": "岸边疾驰无缝切入碧蓝水域御浪探索",
-      "accent": [0.24, 0.86, 1.0],
+      "accent": [
+        0.24,
+        0.86,
+        1.0
+      ],
       "position": "combat_safe",
       "style": "impact",
       "transitionIn": "zoom_burst",
       "fx": [
-        { "kind": "speedlines", "at": 0.0, "duration": 0.55, "color": [0.24, 0.86, 1.0], "intensity": 0.80 },
-        { "kind": "pulse_frame", "at": 0.0, "duration": 1.714, "intensity": 0.80 }
+        {
+          "kind": "speedlines",
+          "at": 0.0,
+          "duration": 0.55,
+          "color": [
+            0.24,
+            0.86,
+            1.0
+          ],
+          "intensity": 0.8
+        },
+        {
+          "kind": "pulse_frame",
+          "at": 0.0,
+          "duration": 1.714,
+          "intensity": 0.8
+        }
       ],
       "sfx": [
-        { "kind": "soar", "at": 0.06, "gain": 0.95 }
+        {
+          "kind": "soar",
+          "at": 0.06,
+          "gain": 0.95
+        }
       ]
     },
     {
@@ -182,18 +289,27 @@
       "start": 14.0,
       "duration": 1.286,
       "speed": 1.0,
-      "zoomStart": 1.00,
-      "zoomEnd": 1.06,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "动态实时天气",
       "title": "大雪纷飞的冬日街景",
       "highlight": "大雪纷飞",
       "subtitle": "晴空、飘雪、雨夜无缝实时切换",
-      "accent": [0.72, 0.92, 1.0],
+      "accent": [
+        0.72,
+        0.92,
+        1.0
+      ],
       "position": "combat_safe",
       "style": "impact",
       "transitionIn": "white_flash",
       "fx": [
-        { "kind": "pulse_frame", "at": 0.0, "duration": 1.286, "intensity": 0.72 }
+        {
+          "kind": "pulse_frame",
+          "at": 0.0,
+          "duration": 1.286,
+          "intensity": 0.72
+        }
       ]
     },
     {
@@ -202,18 +318,27 @@
       "start": 10.5,
       "duration": 1.714,
       "speed": 1.0,
-      "zoomStart": 1.06,
-      "zoomEnd": 1.00,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "真实昼夜交替",
       "title": "漫步霓虹雨夜都市",
       "highlight": "霓虹雨夜",
       "subtitle": "暖黄路灯光晕与细雨交织的像素之城",
-      "accent": [1.0, 0.78, 0.24],
+      "accent": [
+        1.0,
+        0.78,
+        0.24
+      ],
       "position": "combat_safe",
       "style": "impact",
       "transitionIn": "whip_left",
       "fx": [
-        { "kind": "pulse_frame", "at": 0.0, "duration": 1.714, "intensity": 0.80 }
+        {
+          "kind": "pulse_frame",
+          "at": 0.0,
+          "duration": 1.714,
+          "intensity": 0.8
+        }
       ]
     },
     {
@@ -222,25 +347,45 @@
       "start": 124.0,
       "duration": 2.571,
       "speed": 1.0,
-      "zoomStart": 1.08,
-      "zoomEnd": 1.00,
-      "shakeAt": 0.12,
-      "shakeDur": 0.30,
-      "shakeAmp": 9,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "高空自由翱翔",
       "title": "驾驭喷火龙俯瞰世界",
       "highlight": "喷火龙",
       "subtitle": "掠过蔚蓝海岸与原野，全队相伴自由探索",
-      "accent": [0.42, 0.82, 1.0],
+      "accent": [
+        0.42,
+        0.82,
+        1.0
+      ],
       "position": "combat_safe",
       "style": "impact",
       "transitionIn": "zoom_burst",
       "fx": [
-        { "kind": "speedlines", "at": 0.0, "duration": 0.80, "color": [0.45, 0.84, 1.0], "intensity": 0.90 },
-        { "kind": "pulse_frame", "at": 0.0, "duration": 2.571, "intensity": 0.88 }
+        {
+          "kind": "speedlines",
+          "at": 0.0,
+          "duration": 0.8,
+          "color": [
+            0.45,
+            0.84,
+            1.0
+          ],
+          "intensity": 0.9
+        },
+        {
+          "kind": "pulse_frame",
+          "at": 0.0,
+          "duration": 2.571,
+          "intensity": 0.88
+        }
       ],
       "sfx": [
-        { "kind": "soar", "at": 0.08, "gain": 1.08 }
+        {
+          "kind": "soar",
+          "at": 0.08,
+          "gain": 1.08
+        }
       ]
     }
   ],
@@ -251,7 +396,11 @@
     "subtitle": "战斗 · 捕捉 · 冲浪 · 探索 · 翱翔",
     "url": "poke-pocket.github.io",
     "cta": "立即免费开玩",
-    "chips": ["590+ 宝可梦", "3D 开放世界", "打开即玩"],
+    "chips": [
+      "590+ 宝可梦",
+      "3D 开放世界",
+      "打开即玩"
+    ],
     "footnote": "手机 / 电脑浏览器丝滑直玩 — 点击链接直接启程！"
   }
 }

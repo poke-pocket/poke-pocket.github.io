@@ -14,48 +14,76 @@
       "start": 1.5,
       "duration": 1.714,
       "speed": 1.0,
-      "zoomStart": 1.00,
-      "zoomEnd": 1.07,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "あの頃の感動を再び",
       "title": "ゲームボーイの記憶が蘇る",
       "highlight": "ゲームボーイ",
       "subtitle": "次の瞬間、鮮やかな3D世界へ飛び出す…",
-      "accent": [1.0, 0.85, 0.28],
+      "accent": [
+        1.0,
+        0.85,
+        0.28
+      ],
       "position": "bottom",
       "style": "card",
       "transitionIn": "none",
       "fx": [
-        { "kind": "crt", "at": 0.0, "duration": 1.714, "intensity": 0.80 }
+        {
+          "kind": "crt",
+          "at": 0.0,
+          "duration": 1.714,
+          "intensity": 0.8
+        }
       ],
       "sfx": [
-        { "kind": "gb_boot", "at": 0.14, "gain": 1.0 }
+        {
+          "kind": "gb_boot",
+          "at": 0.14,
+          "gain": 1.0
+        }
       ]
     },
     {
       "id": "b2_drop_combat",
       "clip": "${CLIPS_DIR}/w16_clip2_world.mp4",
-      "start": 52.0,
+      "start": 54.5,
       "duration": 2.143,
       "speed": 1.0,
-      "zoomStart": 1.07,
-      "zoomEnd": 1.00,
-      "shakeAt": 0.18,
-      "shakeDur": 0.42,
-      "shakeAmp": 14,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "フル3Dリアルタイムバトル",
       "title": "6体同時の爽快アクション",
       "highlight": "6体同時",
       "subtitle": "ブラウザ完結・オート連携＆一斉必殺技！",
-      "accent": [1.0, 0.84, 0.24],
+      "accent": [
+        1.0,
+        0.84,
+        0.24
+      ],
       "position": "combat_safe",
       "style": "impact",
       "transitionIn": "pokeball_iris",
       "fx": [
-        { "kind": "speedlines", "at": 0.0, "duration": 0.72, "intensity": 0.90 },
-        { "kind": "pulse_frame", "at": 0.0, "duration": 2.143, "intensity": 0.78 }
+        {
+          "kind": "speedlines",
+          "at": 0.0,
+          "duration": 0.72,
+          "intensity": 0.9
+        },
+        {
+          "kind": "pulse_frame",
+          "at": 0.0,
+          "duration": 2.143,
+          "intensity": 0.78
+        }
       ],
       "sfx": [
-        { "kind": "zap", "at": 0.22, "gain": 0.95 }
+        {
+          "kind": "zap",
+          "at": 0.22,
+          "gain": 0.95
+        }
       ]
     },
     {
@@ -64,13 +92,17 @@
       "start": 20.1,
       "duration": 2.143,
       "speed": 1.0,
-      "zoomStart": 1.00,
-      "zoomEnd": 1.06,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "パーティ編成",
       "title": "最強の6体チームを組もう",
       "highlight": "最強の6体",
       "subtitle": "先頭切替も一括ケアもワンタップで自在に編成",
-      "accent": [1.0, 0.45, 0.36],
+      "accent": [
+        1.0,
+        0.45,
+        0.36
+      ],
       "position": "bottom",
       "style": "card",
       "transitionIn": "whip_left"
@@ -80,14 +112,18 @@
       "clip": "${CLIPS_DIR}/w16_clip1_handheld_squad_dex.mp4",
       "start": 69.2,
       "duration": 2.143,
-      "speed": 1.80,
-      "zoomStart": 1.06,
-      "zoomEnd": 1.00,
+      "speed": 1.8,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "590/590 全国図鑑",
       "title": "第1〜9世代を完全収録",
       "highlight": "第1〜9世代",
       "subtitle": "全地方のポケモンと進化ラインを図鑑コンプリート",
-      "accent": [0.34, 0.90, 0.94],
+      "accent": [
+        0.34,
+        0.9,
+        0.94
+      ],
       "position": "bottom",
       "style": "card",
       "transitionIn": "whip_up"
@@ -98,25 +134,44 @@
       "start": 22.2,
       "duration": 2.571,
       "speed": 1.0,
-      "zoomStart": 1.00,
-      "zoomEnd": 1.04,
-      "shakeAt": 1.48,
-      "shakeDur": 0.32,
-      "shakeAmp": 10,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "バトル中ビルド強化",
       "title": "戦いながら新ワザ習得",
       "highlight": "新ワザ習得",
       "subtitle": "りゅうせいぐん・一斉チャージなど3択で即パワーアップ",
-      "accent": [0.76, 0.56, 1.0],
+      "accent": [
+        0.76,
+        0.56,
+        1.0
+      ],
       "position": "bottom",
       "style": "card",
       "transitionIn": "zoom_burst",
       "fx": [
-        { "kind": "flash", "at": 1.48, "duration": 0.24, "color": [0.88, 0.76, 1.0], "intensity": 0.72 }
+        {
+          "kind": "flash",
+          "at": 1.48,
+          "duration": 0.24,
+          "color": [
+            0.88,
+            0.76,
+            1.0
+          ],
+          "intensity": 0.72
+        }
       ],
       "sfx": [
-        { "kind": "levelup", "at": 0.10, "gain": 0.92 },
-        { "kind": "whoosh", "at": 1.42, "gain": 0.80 }
+        {
+          "kind": "levelup",
+          "at": 0.1,
+          "gain": 0.92
+        },
+        {
+          "kind": "whoosh",
+          "at": 1.42,
+          "gain": 0.8
+        }
       ]
     },
     {
@@ -125,28 +180,60 @@
       "start": 64.0,
       "duration": 3.857,
       "speed": 1.0,
-      "zoomStart": 1.00,
-      "zoomEnd": 1.05,
-      "shakeAt": 1.98,
-      "shakeDur": 0.36,
-      "shakeAmp": 11,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "3Dモンスターボール捕獲",
       "title": "3Dでボールを投げてゲット",
       "highlight": "ゲット",
       "subtitle": "3回ゆれてカチッ！そのままボックス＆図鑑へ",
-      "accent": [0.34, 0.88, 0.46],
+      "accent": [
+        0.34,
+        0.88,
+        0.46
+      ],
       "position": "combat_safe",
       "style": "card",
       "transitionIn": "white_flash",
       "fx": [
-        { "kind": "flash", "at": 1.95, "duration": 0.28, "color": [1.0, 0.96, 0.78], "intensity": 0.82 },
-        { "kind": "speedlines", "at": 1.95, "duration": 0.60, "intensity": 0.75 }
+        {
+          "kind": "flash",
+          "at": 1.95,
+          "duration": 0.28,
+          "color": [
+            1.0,
+            0.96,
+            0.78
+          ],
+          "intensity": 0.82
+        },
+        {
+          "kind": "speedlines",
+          "at": 1.95,
+          "duration": 0.6,
+          "intensity": 0.75
+        }
       ],
       "sfx": [
-        { "kind": "wobble", "at": 0.45, "gain": 0.95 },
-        { "kind": "wobble", "at": 0.98, "gain": 0.95 },
-        { "kind": "wobble", "at": 1.48, "gain": 1.00 },
-        { "kind": "gotcha", "at": 1.95, "gain": 1.12 }
+        {
+          "kind": "wobble",
+          "at": 0.45,
+          "gain": 0.95
+        },
+        {
+          "kind": "wobble",
+          "at": 0.98,
+          "gain": 0.95
+        },
+        {
+          "kind": "wobble",
+          "at": 1.48,
+          "gain": 1.0
+        },
+        {
+          "kind": "gotcha",
+          "at": 1.95,
+          "gain": 1.12
+        }
       ]
     },
     {
@@ -155,25 +242,45 @@
       "start": 73.9,
       "duration": 1.714,
       "speed": 1.0,
-      "zoomStart": 1.06,
-      "zoomEnd": 1.00,
-      "shakeAt": 0.08,
-      "shakeDur": 0.28,
-      "shakeAmp": 8,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "シームレスオープンワールド",
       "title": "ラプラスで海をなみのり",
       "highlight": "なみのり",
       "subtitle": "岸辺からそのまま碧い水面へシームレスにライド",
-      "accent": [0.24, 0.86, 1.0],
+      "accent": [
+        0.24,
+        0.86,
+        1.0
+      ],
       "position": "combat_safe",
       "style": "impact",
       "transitionIn": "zoom_burst",
       "fx": [
-        { "kind": "speedlines", "at": 0.0, "duration": 0.55, "color": [0.24, 0.86, 1.0], "intensity": 0.80 },
-        { "kind": "pulse_frame", "at": 0.0, "duration": 1.714, "intensity": 0.80 }
+        {
+          "kind": "speedlines",
+          "at": 0.0,
+          "duration": 0.55,
+          "color": [
+            0.24,
+            0.86,
+            1.0
+          ],
+          "intensity": 0.8
+        },
+        {
+          "kind": "pulse_frame",
+          "at": 0.0,
+          "duration": 1.714,
+          "intensity": 0.8
+        }
       ],
       "sfx": [
-        { "kind": "soar", "at": 0.06, "gain": 0.95 }
+        {
+          "kind": "soar",
+          "at": 0.06,
+          "gain": 0.95
+        }
       ]
     },
     {
@@ -182,18 +289,27 @@
       "start": 14.0,
       "duration": 1.286,
       "speed": 1.0,
-      "zoomStart": 1.00,
-      "zoomEnd": 1.06,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "ダイナミック天候",
       "title": "雪舞う冬のストリート",
       "highlight": "雪舞う",
       "subtitle": "晴れ・吹雪・雨雲がリアルタイムに変化",
-      "accent": [0.72, 0.92, 1.0],
+      "accent": [
+        0.72,
+        0.92,
+        1.0
+      ],
       "position": "combat_safe",
       "style": "impact",
       "transitionIn": "white_flash",
       "fx": [
-        { "kind": "pulse_frame", "at": 0.0, "duration": 1.286, "intensity": 0.72 }
+        {
+          "kind": "pulse_frame",
+          "at": 0.0,
+          "duration": 1.286,
+          "intensity": 0.72
+        }
       ]
     },
     {
@@ -202,18 +318,27 @@
       "start": 10.5,
       "duration": 1.714,
       "speed": 1.0,
-      "zoomStart": 1.06,
-      "zoomEnd": 1.00,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "昼夜サイクル",
       "title": "ネオン輝く雨夜の街へ",
       "highlight": "ネオン輝く",
       "subtitle": "街灯が濡れた路面を照らすピクセル都会",
-      "accent": [1.0, 0.78, 0.24],
+      "accent": [
+        1.0,
+        0.78,
+        0.24
+      ],
       "position": "combat_safe",
       "style": "impact",
       "transitionIn": "whip_left",
       "fx": [
-        { "kind": "pulse_frame", "at": 0.0, "duration": 1.714, "intensity": 0.80 }
+        {
+          "kind": "pulse_frame",
+          "at": 0.0,
+          "duration": 1.714,
+          "intensity": 0.8
+        }
       ]
     },
     {
@@ -222,25 +347,45 @@
       "start": 124.0,
       "duration": 2.571,
       "speed": 1.0,
-      "zoomStart": 1.08,
-      "zoomEnd": 1.00,
-      "shakeAt": 0.12,
-      "shakeDur": 0.30,
-      "shakeAmp": 9,
+      "zoomStart": 1.0,
+      "zoomEnd": 1.0,
       "tag": "大空へライド",
       "title": "リザードンで空を駆けろ",
       "highlight": "空を駆けろ",
       "subtitle": "陸も海も空も、仲間と一緒にどこまでも",
-      "accent": [0.42, 0.82, 1.0],
+      "accent": [
+        0.42,
+        0.82,
+        1.0
+      ],
       "position": "combat_safe",
       "style": "impact",
       "transitionIn": "zoom_burst",
       "fx": [
-        { "kind": "speedlines", "at": 0.0, "duration": 0.80, "color": [0.45, 0.84, 1.0], "intensity": 0.90 },
-        { "kind": "pulse_frame", "at": 0.0, "duration": 2.571, "intensity": 0.88 }
+        {
+          "kind": "speedlines",
+          "at": 0.0,
+          "duration": 0.8,
+          "color": [
+            0.45,
+            0.84,
+            1.0
+          ],
+          "intensity": 0.9
+        },
+        {
+          "kind": "pulse_frame",
+          "at": 0.0,
+          "duration": 2.571,
+          "intensity": 0.88
+        }
       ],
       "sfx": [
-        { "kind": "soar", "at": 0.08, "gain": 1.08 }
+        {
+          "kind": "soar",
+          "at": 0.08,
+          "gain": 1.08
+        }
       ]
     }
   ],
@@ -251,7 +396,11 @@
     "subtitle": "バトル・捕獲・なみのり・そらをとぶ",
     "url": "poke-pocket.github.io",
     "cta": "今すぐ無料でプレイ",
-    "chips": ["590体以上収録", "3Dオープンワールド", "DL不要"],
+    "chips": [
+      "590体以上収録",
+      "3Dオープンワールド",
+      "DL不要"
+    ],
     "footnote": "スマホ・PCのブラウザでサクサク動作 — リンクからすぐ冒険へ！"
   }
 }
