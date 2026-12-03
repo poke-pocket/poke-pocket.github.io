@@ -43,6 +43,7 @@ import { canPokemonFlyMount3D, canPokemonJetCruise3D, canPokemonLandMount3D, can
 import { createDynamicSpriteShadowMesh, disposeDynamicSpriteShadowMesh, syncGlobalShadowActiveLamps3D, syncGlobalSpriteShadowEnvironment3D } from '../world3d/dynamicSpriteShadow3D';
 import { setGlobalVehicleInteriorLight3D, setVehicleInteriorLightMode3D } from '../world3d/vehicleInteriorLights3D';
 import { setupHubWildlifeDiorama3D } from './arena3d/arenaWildlifeDiorama3D';
+import { createAwakeningCrown3D, disposeAwakeningCrown3D } from '../data/awakeningVfx3D';
 import { createArenaCombatActions3D } from './arena3d/arenaCombatActions3D';
 import { ArenaHubAndMapOverlay } from './arena3d/ArenaHubAndMapOverlay';
 import { ArenaPlayingHudOverlay } from './arena3d/ArenaPlayingHudOverlay';
@@ -664,6 +665,11 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         reviveSec: number;
         ailments?: string[];
         manualCmdCd?: number;
+        awakeningKind?: import('../data/awakeningForms').AwakeningKind;
+        awakeningSprite?: string;
+        awakeningLabel?: string;
+        awakeningLeft?: number;
+        isAlpha?: boolean;
       }
     >;
     actionCds: { ball: number; heal: number; boost: number; salvo: number; whistle?: number; item?: number };
@@ -753,6 +759,19 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
   rideModeRef.current = rideMode;
   const [playerAltitudeM, setPlayerAltitudeM] = useState(2);
   const lastAltSyncMsRef = useRef(0);
+
+  // Sync live preferredAwakeningForm & isAlpha changes from Handheld Party Detail drawer into active 3D followers
+  useEffect(() => {
+    const sim = simRef.current;
+    if (!sim) return;
+    for (const f of sim.followers) {
+      if (!f.sourcePetId) continue;
+      const bp = save.pets.find((p) => p.id === f.sourcePetId);
+      if (!bp) continue;
+      f.preferredAwakeningForm = bp.preferredAwakeningForm;
+      if (bp.isAlpha) f.isAlpha = true;
+    }
+  }, [save.pets]);
 
   const cycleRideMode = () => {
     const sim = simRef.current;
@@ -1750,9 +1769,17 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     }
     if (f.tauntRing) scene.remove(f.tauntRing);
     if (f.leafMeshes) f.leafMeshes.forEach((m) => scene.remove(m));
+    if (f.awakeningCrown) {
+      disposeAwakeningCrown3D(f.awakeningCrown, scene);
+      f.awakeningCrown = undefined;
+    }
+    if (f.alphaCrown) {
+      disposeAwakeningCrown3D(f.alphaCrown, scene);
+      f.alphaCrown = undefined;
+    }
 
     const stageAsset = SPECIES_CATALOG[f.species].stageSprites[f.stage];
-    const worldScale = getPokemonWorldScale3D(f.species, f.stage, 1.0);
+    const worldScale = getPokemonWorldScale3D(f.species, f.stage, f.isAlpha ? 1.24 : 1.0);
     const skinDef = f.skin ? getSkinDef(f.skin) : undefined;
     const { sprite, shadow, animSheet, backAnimSheet, pmdSheet } = createSpriteEntity(
       stageAsset.static,
@@ -1790,6 +1817,12 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     f.backAnimSheet = backAnimSheet;
     f.pmdSheet = pmdSheet;
     f.leafMeshes = [];
+    if (f.isAlpha) {
+      const aCrown = createAwakeningCrown3D({ kind: 'alpha', auraHex: 0xff2a4b });
+      aCrown.group.position.set(f.x, f.y, f.z);
+      scene.add(aCrown.group);
+      f.alphaCrown = aCrown;
+    }
   };
 
   const detachFollowerMeshes = (f: ActiveFollower) => {
@@ -1802,6 +1835,14 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     }
     if (f.tauntRing) scene.remove(f.tauntRing);
     if (f.leafMeshes) f.leafMeshes.forEach((m) => scene.remove(m));
+    if (f.awakeningCrown) {
+      disposeAwakeningCrown3D(f.awakeningCrown, scene);
+      f.awakeningCrown = undefined;
+    }
+    if (f.alphaCrown) {
+      disposeAwakeningCrown3D(f.alphaCrown, scene);
+      f.alphaCrown = undefined;
+    }
   };
 
   const addFollowerToRun = (
@@ -1810,6 +1851,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     stage: 'baby' | 'teen' | 'adult' = 'baby',
     sourcePetId?: string,
     skin?: PetSkinId,
+    isAlpha?: boolean,
   ): boolean => {
     const sim = simRef.current;
     if (!sim || sim.followers.length >= maxFollowersRef.current) return false;
@@ -1862,6 +1904,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       cds: [0.25],
       orbitAngle: ang,
       facingLeft: false,
+      isAlpha: Boolean(isAlpha || boxSrc?.isAlpha),
+      preferredAwakeningForm: boxSrc?.preferredAwakeningForm,
     };
     sim.followers.push(f);
     attachFollowerMeshes(f);
@@ -3039,6 +3083,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         cds: [0.25 + idx * 0.1],
         orbitAngle: ang,
         facingLeft: false,
+        isAlpha: Boolean(p.isAlpha),
+        preferredAwakeningForm: p.preferredAwakeningForm,
       };
       initialFollowers.push(f);
       attachFollowerMeshes(f);
@@ -5051,7 +5097,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             horizonBackdrop.userData.skyUniforms.uTime.value = now * 0.001;
           }
 
-          stepArenaHudProjection3D({ activeInteriorNow, activeTownNow, activeWorldRun, activeZone, autoNavTargetsRef, camOrbitRef, camera, closestNode, closestTownPoint, comboRef, dt, externalPausedRef, fpsSmooth, gameMode, handleFastTravelCity, interactActionCountRef, interactOptionIdxRef, latestMapSnapshotRef, liveOverlandCityRef, nearbyKoIdRef, nearestDist, nearestZone, occludeTown, onSyncWorldMapData, onUpdateMeta, overlandCityIdRef, pet, phase, projVec, regionMeta, returnToHubCityRef, scene, selectedBiome, setAskQuickNavOpen, setEdgeIndicators, setFloatingTags, setHud, setInteractOptionIdx, setLiveOverlandCity, setMapSnapshot, setNearbyInteract, setNearbyKoTarget, setProjectedBubbles, setWorldMapOpen, showBanner, sim, startAutoNavRef, teleportDirectRef, terrainMat, worldBubblesRef });
+          stepArenaHudProjection3D({ activeInteriorNow, activeTownNow, activeWorldRun, activeZone, autoNavTargetsRef, camOrbitRef, camera, closestNode, closestTownPoint, comboRef, dt, externalPausedRef, fpsSmooth, gameMode, handleFastTravelCity, interactActionCountRef, interactOptionIdxRef, latestMapSnapshotRef, liveOverlandCityRef, nearbyKoIdRef, nearestDist, nearestZone, occludeTown, onSyncWorldMapData, onUpdateMeta, overlandCityIdRef, pet, phase, prefsRef, projVec, regionMeta, returnToHubCityRef, scene, selectedBiome, setAskQuickNavOpen, setEdgeIndicators, setFloatingTags, setHud, setInteractOptionIdx, setLiveOverlandCity, setMapSnapshot, setNearbyInteract, setNearbyKoTarget, setProjectedBubbles, setWorldMapOpen, showBanner, sim, startAutoNavRef, teleportDirectRef, terrainMat, worldBubblesRef });
         } else if (sim.activeCaptures.length > 0 && !externalPausedRef.current && !endedRef.current) {
           stepArenaCaptureCinema3D({ addFollowerToRun, buildResultSummary, camera, captureFinishRef, damageEnemy3D, diffMeta, dt, endedRef, gameMode, horizonBackdrop, maxFollowersRef, now, onCaptureBoss, onShowCaptureInHandheld, pausedRef, pet, prefsRef, regionMeta, save, scene, setCaptureCutscene, setResultSummary, sim, spawnAuraColumn3D, spawnGlowFlash, spawnGroundDecalWave, spawnPixelParticles, spawnShockwaveTorus3D, spawnVfxLight3D, syncFloraBillboards, tickVfxLights3D, vfxAtlas, waterMat });
         }

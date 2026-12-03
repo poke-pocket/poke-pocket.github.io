@@ -127,6 +127,7 @@ interface HandheldConsoleProps {
       skin?: import('../types/pet').PetSkinId;
       skinCost?: number;
       unlockSkin?: string;
+      preferredAwakeningForm?: string;
     },
   ) => boolean;
   onUpdateSettings: (patch: AppSettingsPatch) => void;

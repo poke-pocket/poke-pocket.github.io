@@ -281,6 +281,11 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                         >
                           <div className="tile-tl-group">
                             {inTeam && <em className="tile-tl-badge is-lock">{l('在队', 'Squad', '編成中')}</em>}
+                            {p.isAlpha && (
+                              <em className="tile-tl-badge" style={{ background: '#d61f47', color: '#fff' }}>
+                                {l('头目', 'α', '親')}
+                              </em>
+                            )}
                             <em className={`tile-tl-badge iv-${ivRank}`}>{ivRank}</em>
                           </div>
                           <em className="tile-tr-lv">Lv.{p.level}</em>
@@ -541,6 +546,11 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                         >
                           <div className="squad-slot-top">
                             <span className="squad-slot-badges">
+                              {p.isAlpha && (
+                                <span className="tile-tl-badge" style={{ background: '#d61f47', color: '#fff' }}>
+                                  {l('头目', 'α', '親')}
+                                </span>
+                              )}
                               <span className={`tile-tl-badge iv-${ivRank}`}>{ivRank}</span>
                               <span
                                 className="squad-type-chip"
@@ -1261,6 +1271,11 @@ export const LcdSquadAndPartyView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) =
                             </>
                           )}
                           <em className={`tile-tl-badge iv-${ivRank}`}>{ivRank}</em>
+                          {p.isAlpha && (
+                            <em className="tile-tl-badge" style={{ background: '#d61f47', color: '#fff' }}>
+                              {l('头目', 'α', '親')}
+                            </em>
+                          )}
                           {p.isSleeping && <em className="tile-tl-badge is-sleep">{l('休眠', 'Zzz', '睡眠')}</em>}
                         </div>
                         <em className="tile-tr-lv">Lv.{p.level}</em>

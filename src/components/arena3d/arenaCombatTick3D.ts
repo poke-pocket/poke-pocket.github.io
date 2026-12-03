@@ -6,6 +6,9 @@ import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
 import { pickBossPattern3D, pickEnemyAttackStyle3D, resolveEnemyCombatProfile3D, type EnemyCombatProfile3D, type EnemyTelegraphKind } from '../../data/enemyCombatProfiles3D';
 import { isAerialSpecies3D, mapFallbackBiomeToPhysical, planEcologicalSpawnBatch3D } from '../../data/ecologicalWildSpawns3D';
 import { resolveSpecialPokemonVfx3D } from '../../data/specialPokemonVfx3D';
+import { disposeAwakeningCrown3D, updateAwakeningCrown3D } from '../../data/awakeningVfx3D';
+const _tmpAwakeWhite = new THREE.Color(0xffffff);
+const _tmpAwakeTint = new THREE.Color();
 import {
   DUEL_CLEAR_ZONE_RADIUS_3D,
   SANCTUARY_AURA_RADIUS_3D,
@@ -746,6 +749,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                       if (en.sprite) scene.remove(en.sprite);
                       if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
                       if (en.auraRing) scene.remove(en.auraRing);
+                      if (en.alphaCrown) { disposeAwakeningCrown3D(en.alphaCrown, scene); en.alphaCrown = undefined; }
                       removeEnemyClearZoneRing3D(scene, en);
                       sim.enemies.splice(ei, 1);
                     }
@@ -1114,6 +1118,25 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             if (f.castAnim > 0) f.castAnim = Math.max(0, f.castAnim - dt);
             if (f.invuln > 0) f.invuln = Math.max(0, f.invuln - dt);
             if ((f.shieldTimer ?? 0) > 0) f.shieldTimer = Math.max(0, (f.shieldTimer ?? 0) - dt);
+            if ((f.awakeningTimer ?? 0) > 0) {
+              f.awakeningTimer = Math.max(0, (f.awakeningTimer ?? 0) - dt);
+              if (f.awakeningTimer <= 0) {
+                if (f.awakeningCrown) {
+                  disposeAwakeningCrown3D(f.awakeningCrown, scene);
+                  f.awakeningCrown = undefined;
+                }
+                f.awakeningForm = null;
+                f.awakeningTex = undefined;
+                if (f.alphaCrown && !f.fainted) {
+                  f.alphaCrown.group.visible = true;
+                }
+                if (f.sprite) {
+                  const skinDef = f.skin ? getSkinDef(f.skin) : undefined;
+                  const baseTint = skinDef && skinDef.id !== 'classic' && !skinDef.usesOfficialShiny ? skinDef.tintHex3D : 0xffffff;
+                  (f.sprite.material as THREE.MeshBasicMaterial).color.setHex(baseTint);
+                }
+              }
+            }
             if (f.hitFlash > 0) {
               f.hitFlash = Math.max(0, f.hitFlash - dt);
               if (f.hitFlash <= 0 && f.sprite) {
@@ -1149,6 +1172,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               if (f.sprite) f.sprite.visible = false;
               if (f.shadow) f.shadow.visible = false;
               if (f.tauntRing) f.tauntRing.visible = false;
+              if (f.awakeningCrown) f.awakeningCrown.group.visible = false;
+              if (f.alphaCrown) f.alphaCrown.group.visible = false;
               if (f.leafMeshes) {
                 for (const bm of f.leafMeshes) bm.visible = false;
               }
@@ -1168,6 +1193,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 f.y = Math.max(WATER_LEVEL_3D + 0.1, getWalkableSurfaceHeight3D(f.x, f.z));
                 if (f.sprite) f.sprite.visible = true;
                 if (f.shadow) f.shadow.visible = true;
+                if (f.alphaCrown && !((f.awakeningTimer ?? 0) > 0)) f.alphaCrown.group.visible = true;
                 if (f.tauntRing) f.tauntRing.visible = true;
                 spawnGroundDecalWave(f.x, f.y, f.z, vfxAtlas.healCircleDecal, 2.8, 0.42);
                 spawnPixelParticles(f.x, f.y + 0.6, f.z, vfxAtlas.starGlint, 8, 3.8, 0.72, 3.4, 6.0);
@@ -1630,17 +1656,37 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               const fzDir = f.faceZ ?? Math.cos(sim.facingAngle);
               const fRelFwd = fxDir * camFwdX + fzDir * camFwdZ;
               const fRelRight = fxDir * camRightX + fzDir * camRightZ;
-              // Crisp anime squash-and-stretch impulse on skill cast + persistent Mega/Boost Surge scale!
+              // Crisp anime squash-and-stretch impulse on skill cast + Real Mega / Primal / G-Max / Terastal & Alpha Stature!
               const boostEnv = sim.boostTimer > 0 ? Math.min(1, sim.boostTimer / 0.55) : 0;
               const boostScaleMult = boostEnv > 0 ? 1 + boostEnv * (0.22 + Math.sin(sim.elapsed * 9 + i) * 0.03) : 1.0;
+              const awakeEnv = (f.awakeningTimer ?? 0) > 0 && f.awakeningForm ? Math.min(1, f.awakeningTimer! / 0.55) : 0;
+              const awakeScaleMult =
+                awakeEnv > 0 && f.awakeningForm
+                  ? 1 + awakeEnv * (f.awakeningForm.scaleMult - 1 + Math.sin(sim.elapsed * 8.5 + i) * 0.03)
+                  : boostScaleMult;
+              const alphaScaleMult = f.isAlpha ? 1.24 : 1.0;
               const stretchX = f.castAnim > 0 ? 1 + Math.sin(castPhase * Math.PI * 2) * 0.13 + castLungeEnv * 0.06 : 1.0;
               const stretchY = f.castAnim > 0 ? 1 - Math.sin(castPhase * Math.PI * 2) * 0.09 + castLungeEnv * 0.15 : 1.0;
-              const rawFScale = getPokemonWorldScale3D(f.species, f.stage, 1.0) * boostScaleMult;
-              const fScale = activeInteriorNow ? Math.min(3.4, rawFScale) : rawFScale;
+              const rawFScale = getPokemonWorldScale3D(f.species, f.stage, alphaScaleMult) * awakeScaleMult;
+              const fScale = activeInteriorNow ? Math.min(3.4, rawFScale) : Math.min(4.65, rawFScale);
               const flightBank = isFlightForm ? Math.max(-0.14, Math.min(0.14, -fRelRight * 0.12)) : 0;
               f.sprite.position.set(f.x + lungeOffX, f.y + stepBob + castJump + 0.02, f.z + lungeOffZ);
               f.sprite.rotation.set(bbTiltX * 0.45, camYawNow, flightBank, 'YXZ');
-              if (f.pmdSheet?.ready) {
+              const awakeImg = f.awakeningTex?.image as HTMLImageElement | undefined;
+              const useAwakenedTex = Boolean(
+                awakeEnv > 0 && f.awakeningForm && f.awakeningTex && awakeImg?.complete && awakeImg.naturalWidth > 0,
+              );
+              if (useAwakenedTex && f.awakeningTex) {
+                (f.sprite.material as THREE.MeshBasicMaterial).map = f.awakeningTex;
+                if (Math.abs(fRelRight) > 0.12) {
+                  f.facingLeft = fRelRight > 0;
+                }
+                f.sprite.scale.set(
+                  (f.facingLeft ? -fScale : fScale) * stretchX,
+                  fScale * stretchY,
+                  1,
+                );
+              } else if (f.pmdSheet?.ready) {
                 const dirIdx = pickPmdDirIndex(fRelFwd, fRelRight);
                 const walkAnimT =
                   isFollowerWalking || f.castAnim > 0 || isFlightForm
@@ -1677,6 +1723,49 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   fScale * stretchY,
                   1,
                 );
+              }
+              // Crystalline Terastal shimmer & G-Max crimson glow pulse when awakened!
+              if (awakeEnv > 0 && f.awakeningForm && f.hitFlash <= 0 && !f.castHex) {
+                const sMat = f.sprite.material as THREE.MeshBasicMaterial;
+                if (f.awakeningForm.kind === 'terastal') {
+                  _tmpAwakeTint.setHex(f.awakeningForm.auraHex);
+                  sMat.color.copy(_tmpAwakeWhite).lerp(_tmpAwakeTint, 0.24 + 0.16 * Math.sin(sim.elapsed * 7.2 + i));
+                } else if (f.awakeningForm.kind === 'gmax') {
+                  _tmpAwakeTint.setHex(0xff4d79);
+                  sMat.color.copy(_tmpAwakeWhite).lerp(_tmpAwakeTint, 0.14 + 0.08 * Math.sin(sim.elapsed * 6.0 + i));
+                }
+              }
+              if (f.awakeningCrown && awakeEnv > 0) {
+                f.awakeningCrown.group.visible = true;
+                updateAwakeningCrown3D(
+                  f.awakeningCrown,
+                  sim.elapsed,
+                  f.x + lungeOffX,
+                  f.y,
+                  f.z + lungeOffZ,
+                  fScale,
+                  i * 1.3,
+                );
+              } else if (f.alphaCrown) {
+                f.alphaCrown.group.visible = true;
+                updateAwakeningCrown3D(
+                  f.alphaCrown,
+                  sim.elapsed,
+                  f.x + lungeOffX,
+                  f.y,
+                  f.z + lungeOffZ,
+                  fScale,
+                  i * 1.3,
+                );
+              }
+              if (awakeEnv > 0 && f.awakeningForm && Math.random() < dt * 3.0) {
+                const aTex =
+                  f.awakeningForm.kind === 'terastal'
+                    ? (Math.random() < 0.55 ? vfxAtlas.iceShard : vfxAtlas.starGlint)
+                    : f.awakeningForm.kind === 'gmax'
+                      ? (Math.random() < 0.65 ? vfxAtlas.emberPuff : vfxAtlas.starGlint)
+                      : vfxAtlas.starGlint;
+                spawnPixelParticles(f.x, f.y + fScale * 0.55, f.z, aTex, 1, 2.0, 0.52, 2.8, 2.4);
               }
             }
             if (f.shadow) {
@@ -1838,12 +1927,17 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     effWeatherCd.tempC,
                   ).cdMult;
                   const skUp = getSkillUpgradeState(f.skillUpgrades, sid);
+                  const awakeCdAdjust =
+                    (f.awakeningTimer ?? 0) > 0 && f.awakeningForm
+                      ? f.awakeningForm.cdMult / (sim.boostTimer > 0 ? 0.65 : 1.0)
+                      : 1.0;
                   f.cds[sIdx] = zeroCdCheat
                     ? 0.16
                     : Math.max(
                         0.34,
                         SURVIVOR_SKILLS[sid].baseCd *
                           cdFactor *
+                          awakeCdAdjust *
                           wModCd *
                           slotPace *
                           skUp.cdMult *
@@ -2817,6 +2911,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   if (en.sprite) scene.remove(en.sprite);
                   if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
                   if (en.auraRing) scene.remove(en.auraRing);
+                  if (en.alphaCrown) { disposeAwakeningCrown3D(en.alphaCrown, scene); en.alphaCrown = undefined; }
                   removeEnemyClearZoneRing3D(scene, en);
                   sim.enemies.splice(i, 1);
                   continue;
@@ -2832,6 +2927,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 const pulse = 0.92 + Math.sin(en.animTime * 6) * 0.14;
                 en.auraRing.scale.setScalar(pulse);
                 en.auraRing.position.set(en.x, en.y + 0.1, en.z);
+              }
+              if (en.alphaCrown) {
+                en.alphaCrown.group.visible = !en.beingCaptured;
+                updateAwakeningCrown3D(en.alphaCrown, sim.elapsed, en.x, en.y, en.z, en.worldScale * 0.78, en.id);
               }
               en.shinyTimer = (en.shinyTimer ?? 0.5) - dt;
               if (en.shinyTimer <= 0) {
@@ -2850,6 +2949,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
             if (en.hp <= 0) {
               if (en.auraRing) scene.remove(en.auraRing);
+              if (en.alphaCrown) { disposeAwakeningCrown3D(en.alphaCrown, scene); en.alphaCrown = undefined; }
               removeEnemyClearZoneRing3D(scene, en);
               sim.enemies.splice(i, 1);
               continue;
@@ -2966,6 +3066,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 if (en.sprite) scene.remove(en.sprite);
                 if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
                 if (en.auraRing) scene.remove(en.auraRing);
+                if (en.alphaCrown) { disposeAwakeningCrown3D(en.alphaCrown, scene); en.alphaCrown = undefined; }
                 removeEnemyClearZoneRing3D(scene, en);
                 sim.enemies.splice(i, 1);
                 continue;
@@ -3028,6 +3129,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               if (en.sprite) scene.remove(en.sprite);
               if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
               if (en.auraRing) scene.remove(en.auraRing);
+              if (en.alphaCrown) { disposeAwakeningCrown3D(en.alphaCrown, scene); en.alphaCrown = undefined; }
               removeEnemyClearZoneRing3D(scene, en);
               sim.enemies.splice(i, 1);
               continue;
@@ -3774,9 +3876,13 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               });
             }
             if (en.auraRing) {
-              const pulse = 0.94 + Math.sin(en.animTime * (en.isShiny ? 7 : 4)) * 0.1;
+              const pulse = 0.94 + Math.sin(en.animTime * (en.isShiny || en.isAlpha ? 7 : 4)) * 0.1;
               en.auraRing.scale.setScalar(pulse);
               en.auraRing.position.set(en.x, en.y + 0.09, en.z);
+            }
+            if (en.alphaCrown) {
+              en.alphaCrown.group.visible = !en.beingCaptured;
+              updateAwakeningCrown3D(en.alphaCrown, sim.elapsed, en.x, en.y + aerialLiftY, en.z, sc, en.id);
             }
             if (en.sanctuaryRingMesh) {
               const ringPulse = 0.985 + Math.sin(en.animTime * 2.4) * 0.022;
@@ -4219,11 +4325,12 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     : Math.min(28, Math.max(4, pet.level + (en.quality === 'epic' ? 2 : en.isShiny ? 2 : 0)));
                   const spName = SPECIES_CATALOG[en.species].stageNames[en.stage] ?? SPECIES_CATALOG[en.species].defaultName;
                   const rSkinLabel = en.regionalSkin ? `🏮[${getSkinDef(en.regionalSkin).name}] ` : '';
-                  const tagTxt = en.isShiny ? '★异色 ' : rSkinLabel || (MONSTER_QUALITY_META[en.quality].label ? `[${MONSTER_QUALITY_META[en.quality].label}] ` : '');
+                  const alphaLabel = en.isAlpha ? '[头目] ' : '';
+                  const tagTxt = `${en.isShiny ? '★异色 ' : ''}${alphaLabel}${!en.isShiny && !en.isAlpha ? (rSkinLabel || (MONSTER_QUALITY_META[en.quality].label ? `[${MONSTER_QUALITY_META[en.quality].label}] ` : '')) : ''}`;
                   const caughtSkin: PetSkinId | undefined = en.isShiny ? 'shiny' : en.regionalSkin;
-                  onCaptureBoss?.(en.species, catchLv, caughtSkin);
+                  onCaptureBoss?.(en.species, catchLv, caughtSkin, en.isAlpha);
                   if (sim.followers.length < maxFollowersRef.current) {
-                    addFollowerToRun(en.species, `${en.isShiny ? '★' : ''}${spName}`, en.stage, undefined, caughtSkin);
+                    addFollowerToRun(en.species, `${en.isShiny ? '★' : ''}${spName}`, en.stage, undefined, caughtSkin, en.isAlpha);
                   }
                   if (en.isBoss) {
                     sim.capturedBoss = { species: en.species, name: spName, level: catchLv };
@@ -4232,6 +4339,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   if (en.sprite) scene.remove(en.sprite);
                   if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
                   if (en.auraRing) scene.remove(en.auraRing);
+                  if (en.alphaCrown) { disposeAwakeningCrown3D(en.alphaCrown, scene); en.alphaCrown = undefined; }
                   removeEnemyClearZoneRing3D(scene, en);
                   const eIdx = sim.enemies.indexOf(en);
                   if (eIdx !== -1) sim.enemies.splice(eIdx, 1);
@@ -4243,6 +4351,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   spawnVfxLight3D?.(cap.targetX, gyT, cap.targetZ, 0xff6b6b, 2.8, 13, 0.34);
                   spawnGlowFlash(cap.targetX, gyT, cap.targetZ, 0xff6b6b, 3.0, 0.35);
                   en.beingCaptured = false;
+                  if (en.alphaCrown) en.alphaCrown.group.visible = true;
                   if (en.sprite) {
                     en.sprite.visible = true;
                     en.sprite.scale.set(en.worldScale, en.worldScale, 1);

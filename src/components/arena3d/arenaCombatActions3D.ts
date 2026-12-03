@@ -46,6 +46,11 @@ import {
 } from '../../data/buffAndStatus3D';
 import { getNpcWalkSpriteFrames } from '../../data/worldTextures3D';
 import { resolveNatureBehavior3D, rollWildPokemonNature3D } from '../../data/pokemonNatureAI3D';
+import {
+  getAwakeningFormSpriteUrl,
+  resolveActiveAwakeningForm,
+} from '../../data/awakeningForms';
+import { createAwakeningCrown3D, disposeAwakeningCrown3D } from '../../data/awakeningVfx3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
@@ -2200,6 +2205,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           !en.isTrainerPet &&
           !en.isStreetDuel &&
           (en.isBoss ||
+            en.isAlpha ||
             (activeKoNonBoss < 2 &&
               (en.isShiny || Boolean(en.regionalSkin) || Boolean(en.isSanctuaryFriendly) || en.quality === 'elite' || en.quality === 'epic')));
         if (isCatchableKo) {
@@ -2208,7 +2214,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           en.koTimer = en.isBoss
             ? 999999
             : Math.round(
-                (en.isShiny ? 45 : en.regionalSkin ? 38 : en.quality === 'epic' ? 32 : 18) * koMult,
+                (en.isShiny ? 45 : en.isAlpha ? 42 : en.regionalSkin ? 38 : en.quality === 'epic' ? 32 : 18) * koMult,
               );
           en.hp = 0;
           if (en.sprite) {
@@ -2239,7 +2245,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           sound.play(en.isBoss ? 'levelup' : 'ko');
           const spTitle = SPECIES_CATALOG[en.species].stageNames[en.stage] ?? SPECIES_CATALOG[en.species].defaultName;
           const rSkinTag = en.regionalSkin ? `🏮[${getSkinDef(en.regionalSkin).name}] ` : '';
-          const tagPrefix = en.isShiny ? '★异色 ' : rSkinTag || (qMeta.label ? `[${qMeta.label}] ` : '');
+          const alphaTag = en.isAlpha ? '[头目] ' : '';
+          const tagPrefix = `${en.isShiny ? '★异色 ' : ''}${alphaTag}${!en.isShiny && !en.isAlpha ? (rSkinTag || (qMeta.label ? `[${qMeta.label}] ` : '')) : ''}`;
           showBanner(`✨ ${tagPrefix}${spTitle} 倒地昏迷！走近它即可投掷精灵球收服！`, 3600);
         } else if (en.isTrainer && en.trainerFaction === 'rocket') {
           // Defeated Villain stays on-field temporarily so the player can interrogate, comfort, or dismiss them via Tab+E!
@@ -2353,6 +2360,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           }
           if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
           if (en.auraRing) scene.remove(en.auraRing);
+          if (en.alphaCrown) { disposeAwakeningCrown3D(en.alphaCrown, scene); en.alphaCrown = undefined; }
           removeEnemyClearZoneRing3D(scene, en);
         }
       }
@@ -2799,7 +2807,11 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const tac = tacticsRef.current;
       const modeMult =
         (tac.castMode === 'charged' ? 1.32 : salvoBonus && tac.castMode === 'salvo' ? 1.2 : 1.0) *
-        (sim.boostTimer > 0 ? 1.35 : 1.0) *
+        ((f.awakeningTimer ?? 0) > 0 && f.awakeningForm
+          ? f.awakeningForm.dmgMult
+          : sim.boostTimer > 0
+            ? 1.35
+            : 1.0) *
         ((sim.atkBuffTimer ?? 0) > 0 ? 1.35 : 1.0) *
         ((sim.calmMindTimer ?? 0) > 0 ? 1.24 : 1.0) *
         ((sim.helpingHandTimer ?? 0) > 0 ? 1.28 : 1.0);
@@ -4849,6 +4861,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         isRescueTarget?: boolean;
         rescueEventId?: number;
         rescueAmbusherForEventId?: number;
+        isAlpha?: boolean;
       },
     ) => {
       const sim = simRef.current;
@@ -4865,8 +4878,19 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const isAquatic = Boolean(opts?.isAquatic);
       const isRescueTarget = Boolean(opts?.isRescueTarget);
       const isSanctuaryFriendly = Boolean(opts?.isSanctuaryFriendly) && !isBoss && !isTrainer && !isTrainerPet && !isStreetDuel && !isRescueTarget;
+      const activeAlphaCount = sim.enemies.filter((e: Enemy3D) => e.isAlpha && e.hp > 0 && !e.knockedOut).length;
+      const isAlpha =
+        !isBoss &&
+        !isTrainer &&
+        !isTrainerPet &&
+        !isStreetDuel &&
+        !isSanctuaryFriendly &&
+        !isRescueTarget &&
+        (opts?.isAlpha !== undefined
+          ? Boolean(opts.isAlpha)
+          : activeAlphaCount < 2 && sim.elapsed >= 8 && Math.random() < 0.055);
       let species: SpeciesId = rawSpecies;
-      if (!isBoss && !isTrainer && !isTrainerPet && !isStreetDuel && !isAquatic && !isSanctuaryFriendly && !opts?.forcedStage && !opts?.forcedQuality && adventureStyleRef.current === 'care_world' && Math.random() < 0.62) {
+      if (!isBoss && !isAlpha && !isTrainer && !isTrainerPet && !isStreetDuel && !isAquatic && !isSanctuaryFriendly && !opts?.forcedStage && !opts?.forcedQuality && adventureStyleRef.current === 'care_world' && Math.random() < 0.62) {
         const ecoPool = getSolarEcologicalSpeciesPool(solarInfoRef.current.phase);
         if (ecoPool.length > 0) {
           species = ecoPool[Math.floor(Math.random() * ecoPool.length)];
@@ -4874,7 +4898,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
       const quality: MonsterQuality = opts?.forcedQuality
         ? opts.forcedQuality
-        : isBoss
+        : isBoss || isAlpha
           ? 'epic'
           : isTrainer || isTrainerPet
             ? 'elite'
@@ -4894,7 +4918,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const temperament: 'docile' | 'territorial' | 'aggressive' =
         isSanctuaryFriendly
           ? 'docile'
-          : isBoss || isTrainer || isTrainerPet || isStreetDuel
+          : isBoss || isAlpha || isTrainer || isTrainerPet || isStreetDuel
             ? 'aggressive'
             : docileSpecies.has(species)
               ? 'docile'
@@ -4904,7 +4928,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const qMeta = MONSTER_QUALITY_META[quality];
       const stage: 'baby' | 'teen' | 'adult' = opts?.forcedStage
         ? opts.forcedStage
-        : isBoss
+        : isBoss || isAlpha
           ? 'adult'
           : quality === 'epic'
             ? 'adult'
@@ -4916,7 +4940,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const animGif = isTrainer ? undefined : stageAsset.animated;
       const worldScale = isTrainer
         ? 2.35
-        : getPokemonWorldScale3D(species, stage, qMeta.scaleMult * (isBoss ? 1.2 : 1.0));
+        : getPokemonWorldScale3D(species, stage, qMeta.scaleMult * (isBoss ? 1.2 : isAlpha ? 1.42 : 1.0));
       const { sprite, shadow, animSheet, backAnimSheet, pmdSheet } = createSpriteEntity(
         url,
         worldScale,
@@ -4944,7 +4968,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         ? resolveSpecialPokemonVfx3D({ species, isShiny, skinId: regionalSkin, quality, isBoss })
         : null;
       let auraRing: THREE.Mesh | undefined;
-      if (isTrainer || isSanctuaryFriendly || isTrainerPet || isStreetDuel || quality !== 'normal' || isShiny || isBoss || Boolean(regionalSkinDef) || Boolean(specialVfx)) {
+      if (isTrainer || isSanctuaryFriendly || isTrainerPet || isStreetDuel || quality !== 'normal' || isShiny || isBoss || isAlpha || Boolean(regionalSkinDef) || Boolean(specialVfx)) {
         const ringColor = isTrainer
           ? trainerFaction === 'rocket'
             ? trainerMood === 'slacking'
@@ -4953,29 +4977,31 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             : 0x4dabf7
           : isSanctuaryFriendly
             ? 0x69db7c
-            : isTrainerPet || isStreetDuel
-              ? 0xff6b6b
-              : isShiny
-                ? 0xffe066
-                : regionalSkinDef
-                  ? regionalSkinDef.tintHex3D
-                  : specialVfx
-                    ? specialVfx.accentHex
-                    : qMeta.hex;
+            : isAlpha
+              ? 0xff2a4b
+              : isTrainerPet || isStreetDuel
+                ? 0xff6b6b
+                : isShiny
+                  ? 0xffe066
+                  : regionalSkinDef
+                    ? regionalSkinDef.tintHex3D
+                    : specialVfx
+                      ? specialVfx.accentHex
+                      : qMeta.hex;
         auraRing = new THREE.Mesh(
           pxGeos.unitDiscGeo,
           new THREE.MeshBasicMaterial({
             map: pickVfxVar(vfxAtlas.pixelRuneRings),
             color: ringColor,
             transparent: true,
-            opacity: isTrainer || isSanctuaryFriendly ? 0.78 : isShiny || isBoss || isTrainerPet ? 0.84 : regionalSkinDef ? 0.72 : 0.6,
+            opacity: isAlpha ? 0.92 : isTrainer || isSanctuaryFriendly ? 0.78 : isShiny || isBoss || isTrainerPet ? 0.84 : regionalSkinDef ? 0.72 : 0.6,
             blending: THREE.AdditiveBlending,
             side: THREE.DoubleSide,
             depthWrite: false,
           }),
         );
         auraRing.rotation.x = -Math.PI / 2;
-        auraRing.scale.setScalar(worldScale * 0.5);
+        auraRing.scale.setScalar(worldScale * (isAlpha ? 0.56 : 0.5));
         auraRing.position.set(x, gy + 0.09, z);
         scene.add(auraRing);
       }
@@ -4986,8 +5012,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         scene.add(sanctuaryRingMesh);
       }
 
-      const finalHp = Math.round(hp * (isBoss || isTrainer || isTrainerPet || isStreetDuel ? 1 : qMeta.hpMult) * (isShiny ? 1.25 : 1));
-      const finalDmg = Math.round(dmg * (isBoss || isTrainer || isTrainerPet || isStreetDuel ? 1 : qMeta.dmgMult));
+      const finalHp = Math.round(hp * (isBoss || isTrainer || isTrainerPet || isStreetDuel ? 1 : qMeta.hpMult) * (isShiny ? 1.25 : 1) * (isAlpha ? 1.9 : 1));
+      const finalDmg = Math.round(dmg * (isBoss || isTrainer || isTrainerPet || isStreetDuel ? 1 : qMeta.dmgMult) * (isAlpha ? 1.25 : 1));
       const trainerPartyQueue = isTrainer
         ? (opts?.trainerSquad && opts.trainerSquad.length > 0
             ? opts.trainerSquad.map((m) => ({
@@ -4998,6 +5024,25 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         : undefined;
       const initIsAerial = !isTrainer && (opts?.isAerial ?? isAerialSpecies3D(species, stage));
       const initFlyAlt = initIsAerial ? 2.2 + Math.random() * 2.2 : 0;
+      const alphaCrown = isAlpha ? createAwakeningCrown3D({ kind: 'alpha', auraHex: 0xff2a4b }) : undefined;
+      if (alphaCrown) {
+        alphaCrown.group.position.set(x, gy, z);
+        scene.add(alphaCrown.group);
+      }
+      if (isAlpha && !isBoss) {
+        const spName = SPECIES_CATALOG[species].stageNames[stage] ?? SPECIES_CATALOG[species].defaultName;
+        const lang = (prefsRef.current.language ?? 'zh') as 'zh' | 'en' | 'ja';
+        spawnShockwaveTorus3D(x, gy + 0.16, z, 0xff2a4b, Math.max(3.4, worldScale * 1.25), 0.52);
+        spawnAuraColumn3D(x, gy, z, 0xff2a4b, Math.max(1.3, worldScale * 0.5), 5.2, 0.65);
+        showBanner(
+          lang === 'en'
+            ? `[ALPHA] Wild ${spName} appeared! Catch it to permanently keep its giant Alpha stature & elite IVs!`
+            : lang === 'ja'
+              ? `[オヤブン] 野生の${spName}が出現！捕獲すると巨大なオヤブン体格と高個体値を永久継承！`
+              : `[头目] 发现野生头目【${spName}】！击败后投球收服，永久保留头目巨躯与高个体值！`,
+          3600,
+        );
+      }
       if (isShiny && !isBoss) {
         sound.play('levelup');
         showBanner(
@@ -5061,6 +5106,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         worldScale,
         quality,
         isShiny,
+        isAlpha,
+        alphaCrown,
         regionalSkin,
         isBoss,
         isTrainer,
@@ -5144,6 +5191,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         return;
       }
       target.beingCaptured = true;
+      if (target.alphaCrown) target.alphaCrown.group.visible = false;
       const activeBallId = selectedBallIdRef?.current ?? 'pokeball_room';
       const selectedBallMeta =
         ROOM_CATALOG.find((r) => r.id === activeBallId) ?? ROOM_CATALOG[0];
@@ -5288,6 +5336,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           if (en.sprite) scene.remove(en.sprite);
           if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
           if (en.auraRing) scene.remove(en.auraRing);
+          if (en.alphaCrown) { disposeAwakeningCrown3D(en.alphaCrown, scene); en.alphaCrown = undefined; }
           removeEnemyClearZoneRing3D(scene, en);
           sim.enemies.splice(idx, 1);
           setNearbyKoTarget(null);
@@ -5528,32 +5577,119 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         return;
       }
 
+      const activateFollowerAwakening3D = (
+        f: ActiveFollower,
+        durationSec: number,
+        forceTerastal = false,
+      ) => {
+        const lang = (prefsRef.current.language ?? 'zh') as 'zh' | 'en' | 'ja';
+        const form = resolveActiveAwakeningForm(
+          f.species,
+          f.stage,
+          forceTerastal ? 'terastal' : f.preferredAwakeningForm,
+        );
+        if (f.awakeningCrown) {
+          disposeAwakeningCrown3D(f.awakeningCrown, scene);
+          f.awakeningCrown = undefined;
+        }
+        f.awakeningForm = form;
+        f.awakeningTimer = Math.max(f.awakeningTimer ?? 0, durationSec);
+        const sUrl = getAwakeningFormSpriteUrl(form, f.skin === 'shiny');
+        f.awakeningTex = sUrl ? getPixelTexture(sUrl) : undefined;
+        f.awakeningCrown = createAwakeningCrown3D({
+          kind: form.kind,
+          teraType: form.teraType,
+          auraHex: form.auraHex,
+        });
+        f.awakeningCrown.group.position.set(f.x, f.y, f.z);
+        scene.add(f.awakeningCrown.group);
+        if (f.alphaCrown) {
+          f.alphaCrown.group.visible = false;
+        }
+
+        // Signature per-system transformation VFX burst!
+        if (form.kind === 'gmax') {
+          spawnAuraColumn3D(f.x, f.y, f.z, 0xff2a6d, 2.1, 7.6, 0.82);
+          spawnVortex3D(f.x, f.y, f.z, 0xff2a6d, 3.2, 5.4, 0.72, -1);
+          spawnShockwaveTorus3D(f.x, f.y + 0.16, f.z, 0xff2a6d, 6.2, 0.55);
+          spawnPixelParticles(f.x, f.y + 1.1, f.z, vfxAtlas.emberPuff, 8, 4.6, 0.82, 4.4, 3.5);
+        } else if (form.kind === 'terastal') {
+          spawnAuraColumn3D(f.x, f.y, f.z, form.auraHex, 1.5, 5.8, 0.72);
+          spawnShockwaveTorus3D(f.x, f.y + 0.14, f.z, form.auraHex, 4.8, 0.45);
+          spawnPixelParticles(f.x, f.y + 1.0, f.z, vfxAtlas.iceShard, 6, 4.2, 0.74, 4.2, 4.0);
+          spawnPixelParticles(f.x, f.y + 1.0, f.z, vfxAtlas.starGlint, 6, 4.6, 0.78, 4.6, 3.8);
+        } else {
+          // Mega Evolution / Primal Reversion / Battle Bond / Ultra Burst!
+          spawnAuraColumn3D(f.x, f.y, f.z, form.auraHex, 1.75, 6.4, 0.78);
+          spawnOrbitBlades3D(f.x, f.y, f.z, form.auraHex, 5, 1.9, 0.72);
+          spawnShockwaveTorus3D(f.x, f.y + 0.15, f.z, form.auraHex, 5.4, 0.48);
+          spawnPixelParticles(f.x, f.y + 0.9, f.z, vfxAtlas.starGlint, 8, 4.8, 0.8, 4.8, 4.5);
+        }
+
+        // Apply form-specific team sustain/shield synergy perks!
+        if (form.teamShieldSec && form.teamShieldSec > 0) {
+          for (const ally of sim.followers) {
+            if (!ally.fainted) {
+              ally.shieldTimer = Math.max(ally.shieldTimer ?? 0, form.teamShieldSec);
+            }
+          }
+        }
+        if (form.teamHealPct && form.teamHealPct > 0) {
+          const heroHeal = Math.max(4, Math.round(sim.maxHp * form.teamHealPct));
+          sim.hp = Math.min(sim.maxHp, sim.hp + heroHeal);
+          for (const ally of sim.followers) {
+            if (!ally.fainted) {
+              ally.hp = Math.min(ally.maxHp, ally.hp + Math.max(4, Math.round(ally.maxHp * form.teamHealPct)));
+            }
+          }
+        }
+
+        sim.dmgPops.push({
+          id: sim.nextId++,
+          wx: f.x,
+          wy: f.y + 2.6,
+          wz: f.z,
+          text: `${form.name[lang]}!`,
+          color: form.auraColor,
+          life: 1.45,
+        });
+        return form;
+      };
+
       if (kind === 'salvo') {
         if (sim.actionCds.salvo > 0) {
           sound.play('error');
           return;
         }
         sim.actionCds.salvo = 22;
-        sim.boostTimer = Math.max(sim.boostTimer, 5.0); // Triggers 5s Mega / Gigantamax Surge!
+        sim.boostTimer = Math.max(sim.boostTimer, 12.0); // Full 12s Official Mega / Primal / G-Max / Terastal Awakening!
         sound.play('levelup');
-        triggerFovPunch(-3.2);
-        spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 6.8, 0.56);
-        spawnAuraColumn3D(sim.px, sim.py, sim.pz, 0xda77f2, 2.2, 6.2, 0.72);
-        spawnOrbitBlades3D(sim.px, sim.py, sim.pz, 0xff6b9d, 6, 2.4, 0.8);
-        spawnVortex3D(sim.px, sim.py, sim.pz, 0xff6b9d, 3.6, 5.0, 0.72, -1);
-        spawnShockwaveTorus3D(sim.px, sim.py, sim.pz, 0xda77f2, 7.2, 0.52);
-        spawnVfxLight3D(sim.px, sim.py, sim.pz, 0xda77f2, 4.0, 22, 0.58);
-        spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.starGlint, 16, 6.4, 0.9, 5.2, 8.0);
+        triggerFovPunch(-3.8);
+        spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 7.6, 0.62);
+        spawnAuraColumn3D(sim.px, sim.py, sim.pz, 0xda77f2, 2.4, 6.8, 0.78);
+        spawnOrbitBlades3D(sim.px, sim.py, sim.pz, 0xff6b9d, 6, 2.6, 0.85);
+        spawnVortex3D(sim.px, sim.py, sim.pz, 0xff6b9d, 3.8, 5.4, 0.75, -1);
+        spawnShockwaveTorus3D(sim.px, sim.py, sim.pz, 0xda77f2, 7.8, 0.56);
+        spawnVfxLight3D(sim.px, sim.py, sim.pz, 0xda77f2, 4.4, 24, 0.65);
+        spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.starGlint, 18, 6.8, 0.94, 5.6, 7.5);
+        const lang = (prefsRef.current.language ?? 'zh') as 'zh' | 'en' | 'ja';
+        const awakenedLabels: string[] = [];
         for (const f of sim.followers) {
           if (f.fainted) continue;
+          const form = activateFollowerAwakening3D(f, 12.0, false);
+          awakenedLabels.push(form.name[lang]);
           f.cds = f.cds.map(() => 0);
           fireSkill(f, f.skills[0], true);
-          if (f.sprite) {
-            const megaSc = getPokemonWorldScale3D(f.species, f.stage) * 1.38;
-            f.sprite.scale.set(megaSc, megaSc, 1);
-          }
         }
-        showBanner('✨ 超进化 / 极巨齐射爆发！全队进入 5 秒高能形态并释放招牌绝招！', 2800);
+        const preview = awakenedLabels.slice(0, 3).join(' · ') + (awakenedLabels.length > 3 ? ` +${awakenedLabels.length - 3}` : '');
+        showBanner(
+          lang === 'en'
+            ? `SQUAD AWAKENING (12s)! ${preview || 'Mega · G-Max · Terastal Unleashed!'}`
+            : lang === 'ja'
+              ? `全隊真形態覚醒（12秒）！${preview || 'メガ・キョダイ・テラス解放！'}`
+              : `全队真形态觉醒（12秒）！${preview || '超级进化 · 超极巨 · 太晶化爆发！'}`,
+          3400,
+        );
         return;
       }
 
@@ -5637,6 +5773,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           .sort((a, b) => {
             const score = (e: Enemy3D) =>
               (e.isShiny ? 400 : 0) +
+              (e.isAlpha ? 260 : 0) +
               (!save.discoveredSpecies.includes(e.species) ? 220 : 0) +
               (e.isBoss ? 180 : 0) +
               (e.quality === 'epic' ? 120 : e.quality === 'elite' ? 75 : 0) -
@@ -5665,9 +5802,11 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           nextTarget.species;
         const tag = nextTarget.isShiny
           ? '★异色 '
-          : !save.discoveredSpecies.includes(nextTarget.species)
-            ? '🆕新图鉴 '
-            : '';
+          : nextTarget.isAlpha
+            ? '[头目] '
+            : !save.discoveredSpecies.includes(nextTarget.species)
+              ? '🆕新图鉴 '
+              : '';
         showBanner(`🎯 集火锁定：【${tag}${spName}】！全队优先攻击，投球也会优先捕捉它！`, 2400);
         return;
       }
@@ -5712,16 +5851,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnPixelParticles(bx, by + 1.0, bz, vfxAtlas.starGlint, 14, 6.2, 0.96, 5.8, 4.2);
         for (const fl of sim.followers) {
           if (fl.fainted) continue;
+          activateFollowerAwakening3D(fl, 18.0, true);
           fl.cds = fl.cds.map(() => 0);
-          spawnAuraColumn3D(
-            fl.x,
-            fl.y,
-            fl.z,
-            fl.id === focusFollower?.id ? 0xffe066 : 0x9775fa,
-            fl.id === focusFollower?.id ? 1.9 : 1.25,
-            fl.id === focusFollower?.id ? 6.2 : 4.4,
-            0.72,
-          );
         }
         showBanner(
           focusFollower

@@ -1018,6 +1018,7 @@ export function App() {
         skin?: import('./types/pet').PetSkinId;
         skinCost?: number;
         unlockSkin?: string;
+        preferredAwakeningForm?: string;
       },
     ): boolean => {
       if (isDevVirtualPetId(petId)) {
@@ -1029,6 +1030,10 @@ export function App() {
           pinnedSkills: patch.pinnedSkills ?? cur?.pinnedSkills,
           bannedSkills: patch.bannedSkills ?? cur?.bannedSkills,
           skin: patch.skin ?? cur?.skin,
+          preferredAwakeningForm:
+            patch.preferredAwakeningForm !== undefined
+              ? patch.preferredAwakeningForm
+              : cur?.preferredAwakeningForm,
         });
         sound.play('confirm');
         return true;
@@ -1049,6 +1054,10 @@ export function App() {
             pinnedSkills: patch.pinnedSkills ?? p.pinnedSkills,
             bannedSkills: patch.bannedSkills ?? p.bannedSkills,
             skin: patch.skin ?? p.skin,
+            preferredAwakeningForm:
+              patch.preferredAwakeningForm !== undefined
+                ? patch.preferredAwakeningForm
+                : p.preferredAwakeningForm,
           };
         });
         const curMeta = ensureFreshMetaProgress(prev.meta);
@@ -1146,8 +1155,8 @@ export function App() {
   );
 
   const handleCaptureBoss = useCallback(
-    (species: SpeciesId, level: number, skin?: import('./types/pet').PetSkinId) => {
-      setSave((prev) => captureBossPet(prev, species, level, Date.now(), skin).save);
+    (species: SpeciesId, level: number, skin?: import('./types/pet').PetSkinId, isAlpha?: boolean) => {
+      setSave((prev) => captureBossPet(prev, species, level, Date.now(), skin, isAlpha).save);
     },
     [],
   );

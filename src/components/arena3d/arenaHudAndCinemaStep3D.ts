@@ -22,6 +22,8 @@ import {
 import { MONSTER_QUALITY_META, removeEnemyClearZoneRing3D, type Enemy3D, type FloatingTag2D, type TacticalHazardNode3D } from './arenaTypesAndProps';
 import { PLEDGE_FIELD_META, TACTICAL_HAZARD_META, formatWeakTypesBadge3D, type PledgeFieldKind } from '../../data/combatEnhancements3D';
 import { TRAVEL_MEAL_BUFFS, formatStatStageBadge3D, type TravelMealBuffId } from '../../data/buffAndStatus3D';
+import { getAwakeningFormSpriteUrl, type AwakeningKind } from '../../data/awakeningForms';
+import { disposeAwakeningCrown3D } from '../../data/awakeningVfx3D';
 import {
   PHYSICAL_BIOME_LABELS_ZH,
   getActiveRogueWorldMap3D,
@@ -32,7 +34,7 @@ import {
 const _tmpFogColor = new THREE.Color();
 
 export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeWorldRun, activeZone, autoNavTargetsRef, camOrbitRef, camera, closestNode, closestTownPoint, comboRef, dt, externalPausedRef, fpsSmooth, gameMode, interactActionCountRef, interactOptionIdxRef, latestMapSnapshotRef, liveOverlandCityRef, nearbyKoIdRef, nearestDist, nearestZone, occludeTown, onSyncWorldMapData, onUpdateMeta, overlandCityIdRef, pet, phase, projVec, regionMeta, returnToHubCityRef, scene, selectedBiome, setAskQuickNavOpen, setEdgeIndicators, setFloatingTags, setHud, setInteractOptionIdx, setLiveOverlandCity, setMapSnapshot, setNearbyInteract, setNearbyKoTarget, setProjectedBubbles, setWorldMapOpen, showBanner, sim, startAutoNavRef, teleportDirectRef, terrainMat, worldBubblesRef } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeWorldRun, activeZone, autoNavTargetsRef, camOrbitRef, camera, closestNode, closestTownPoint, comboRef, dt, externalPausedRef, fpsSmooth, gameMode, interactActionCountRef, interactOptionIdxRef, latestMapSnapshotRef, liveOverlandCityRef, nearbyKoIdRef, nearestDist, nearestZone, occludeTown, onSyncWorldMapData, onUpdateMeta, overlandCityIdRef, pet, phase, prefsRef, projVec, regionMeta, returnToHubCityRef, scene, selectedBiome, setAskQuickNavOpen, setEdgeIndicators, setFloatingTags, setHud, setInteractOptionIdx, setLiveOverlandCity, setMapSnapshot, setNearbyInteract, setNearbyKoTarget, setProjectedBubbles, setWorldMapOpen, showBanner, sim, startAutoNavRef, teleportDirectRef, terrainMat, worldBubblesRef } = rawCtx as ArenaSharedCtx;
           // Smooth Minecraft-style live biome atmosphere transition (only override fog color in Fantasy Rogue mode; Real-Earth mode uses unified Solar Horizon Mist!)
           const curBiomeAtPlayer = getSeamlessBiomeAt3D(sim.px, sim.pz, sim.py, selectedBiome);
           if (getActiveGeoTerrainOrigin() === null) {
@@ -167,8 +169,14 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 reviveSec: number;
                 ailments?: string[];
                 manualCmdCd?: number;
+                awakeningKind?: AwakeningKind;
+                awakeningSprite?: string;
+                awakeningLabel?: string;
+                awakeningLeft?: number;
+                isAlpha?: boolean;
               }
             > = {};
+            const hudLang = (prefsRef?.current?.language ?? 'zh') as 'zh' | 'en' | 'ja';
             for (const f of sim.followers) {
               const fMaxHp = Math.max(1, Math.round(f.maxHp));
               const fHp = f.fainted ? 0 : Math.max(0, Math.ceil(f.hp));
@@ -183,6 +191,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 if ((f.paralyzeTimer ?? 0) > 0) ailments.push('⚡');
                 if ((f.sleepTimer ?? 0) > 0) ailments.push('💤');
               }
+              const isAwakened = !f.fainted && (f.awakeningTimer ?? 0) > 0 && Boolean(f.awakeningForm);
               followerVitals[f.id] = {
                 hp: fHp,
                 maxHp: fMaxHp,
@@ -193,6 +202,15 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 reviveSec: f.fainted ? Math.max(1, Math.ceil(f.reviveTimer)) : 0,
                 ailments,
                 manualCmdCd: Math.max(0, Math.ceil(f.manualCmdCd ?? 0)),
+                awakeningKind: isAwakened ? f.awakeningForm!.kind : undefined,
+                awakeningSprite: isAwakened
+                  ? (getAwakeningFormSpriteUrl(f.awakeningForm!, f.skin === 'shiny') ?? undefined)
+                  : undefined,
+                awakeningLabel: isAwakened
+                  ? f.awakeningForm!.shortLabel[hudLang]
+                  : undefined,
+                awakeningLeft: isAwakened ? Math.max(1, Math.ceil(f.awakeningTimer!)) : 0,
+                isAlpha: Boolean(f.isAlpha),
               };
             }
 
@@ -339,6 +357,9 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                     pv.fainted === v.fainted &&
                     pv.reviveSec === v.reviveSec &&
                     (pv.manualCmdCd ?? 0) === (v.manualCmdCd ?? 0) &&
+                    (pv.awakeningKind ?? '') === (v.awakeningKind ?? '') &&
+                    (pv.awakeningLeft ?? 0) === (v.awakeningLeft ?? 0) &&
+                    Boolean(pv.isAlpha) === Boolean(v.isAlpha) &&
                     (pv.ailments?.join('') ?? '') === (v.ailments?.join('') ?? '') &&
                     Math.abs(pv.mp - v.mp) <= 6
                   );
@@ -547,6 +568,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 en.isStreetDuel ||
                 en.knockedOut ||
                 en.isShiny ||
+                Boolean(en.isAlpha) ||
                 Boolean(en.isSanctuaryFriendly && !en.sanctuaryHostile) ||
                 Boolean(en.isRescueTarget) ||
                 en.id === sim.focusedEnemyId ||
@@ -619,7 +641,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                       ? ` 🛡️${Math.ceil(en.shieldHp!)}[弱:${formatWeakTypesBadge3D(en.shieldWeakTypes)}]`
                       : '';
                 const label = en.knockedOut
-                  ? `✨ ${en.isShiny ? '★异色 ' : ''}${spName} · 可收服${koCountdown}`
+                  ? `✨ ${en.isShiny ? '★异色 ' : ''}${en.isAlpha ? '[头目] ' : ''}${spName} · 可收服${koCountdown}`
                   : isRescueReady
                     ? `🎉 获救·${spName} [E邀请入队]`
                     : isRescuePending
@@ -640,7 +662,9 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                                     ? `${en.trainerName ?? '训练师'}${trainerBallTag}`
                                     : en.isTrainerPet || en.isStreetDuel
                                       ? `${focusPrefix}🔴 ${ownerShort ? `${ownerShort}·` : ''}${spName}${shieldSuffix}`
-                                      : `${focusPrefix}${en.isShiny ? '★异色 ' : ''}${qMeta.label ? `[${qMeta.label}] ` : ''}${spName}${shieldSuffix}`;
+                                      : en.isAlpha
+                                        ? `${focusPrefix}[头目] ${en.isShiny ? '★异色 ' : ''}${spName}${shieldSuffix}`
+                                        : `${focusPrefix}${en.isShiny ? '★异色 ' : ''}${qMeta.label ? `[${qMeta.label}] ` : ''}${spName}${shieldSuffix}`;
                 tags.push({
                   id: 900000 + en.id,
                   sx: ((projVec.x + 1) / 2) * 100,
@@ -649,15 +673,17 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                   color:
                     en.knockedOut || en.isShiny || isSlackingVillain || isDefeatedVillain || isRescueReady || isRescuePending
                       ? '#ffe066'
-                      : isPeacefulSanctuary
-                        ? '#69db7c'
-                        : isPeacefulFriendlyTrainer || isActiveFriendlyDuel
-                          ? '#74c0fc'
-                          : en.id === sim.focusedEnemyId
-                            ? '#ff8787'
-                            : en.isTrainer || en.isTrainerPet || en.isStreetDuel
-                              ? '#ff6b6b'
-                              : qMeta.color,
+                      : en.isAlpha
+                        ? '#ff4d6d'
+                        : isPeacefulSanctuary
+                          ? '#69db7c'
+                          : isPeacefulFriendlyTrainer || isActiveFriendlyDuel
+                            ? '#74c0fc'
+                            : en.id === sim.focusedEnemyId
+                              ? '#ff8787'
+                              : en.isTrainer || en.isTrainerPet || en.isStreetDuel
+                                ? '#ff6b6b'
+                                : qMeta.color,
                   isHpBar:
                     !en.knockedOut &&
                     !isPeacefulSanctuary &&
@@ -668,7 +694,7 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                     !isRescueReady,
                   hpPct: Math.round((Math.max(0, en.hp) / Math.max(1, en.maxHp)) * 100),
                 });
-              } else if (en.isBoss || en.knockedOut || en.isShiny || en.isTrainer || (en.isSanctuaryFriendly && !en.sanctuaryHostile)) {
+              } else if (en.isBoss || en.knockedOut || en.isShiny || en.isAlpha || en.isTrainer || (en.isSanctuaryFriendly && !en.sanctuaryHostile)) {
                 // Screen-perimeter directional arrow pointing toward off-screen priority targets!
                 let nx = projVec.x;
                 let ny = projVec.y;
@@ -691,16 +717,18 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                     sy,
                   angleDeg,
                   distM,
-                  kind: en.knockedOut ? 'ko' : en.isBoss ? 'boss' : en.isShiny ? 'shiny' : 'trainer',
+                  kind: en.knockedOut ? 'ko' : en.isBoss || en.isAlpha ? 'boss' : en.isShiny ? 'shiny' : 'trainer',
                   label: en.knockedOut
                     ? `可收服 ${spName}`
                     : en.isBoss
                       ? `守护者 ${spName}`
-                      : en.isShiny
-                        ? `★异色 ${spName}`
-                        : en.isSanctuaryFriendly && !en.sanctuaryHostile
-                          ? `温和·${spName}`
-                          : (en.trainerName ?? '训练师'),
+                      : en.isAlpha
+                        ? `[头目] ${spName}`
+                        : en.isShiny
+                          ? `★异色 ${spName}`
+                          : en.isSanctuaryFriendly && !en.sanctuaryHostile
+                            ? `温和·${spName}`
+                            : (en.trainerName ?? '训练师'),
                   icon: en.knockedOut
                     ? '/sprites/items/poke-ball.png'
                     : en.isBoss
@@ -855,9 +883,9 @@ export function stepArenaCaptureCinema3D(rawCtx: Record<string, any>): void {
               spawnGlowFlash(cap.targetX, gyT, cap.targetZ, 0xffe066, 4.4, 0.55);
               spawnPixelParticles(cap.targetX, gyT + 0.9, cap.targetZ, vfxAtlas.starGlint, 16, 6.2, 1.05, 5.8, 5.5);
               const caughtSkin: PetSkinId | undefined = en.isShiny ? 'shiny' : en.regionalSkin;
-              onCaptureBoss?.(en.species, catchLv, caughtSkin);
+              onCaptureBoss?.(en.species, catchLv, caughtSkin, en.isAlpha);
               if (sim.followers.length < maxFollowersRef.current) {
-                addFollowerToRun(en.species, `${en.isShiny ? '★' : ''}${spName}`, en.stage, undefined, caughtSkin);
+                addFollowerToRun(en.species, `${en.isShiny ? '★' : ''}${spName}`, en.stage, undefined, caughtSkin, en.isAlpha);
               }
               if (en.isBoss) {
                 sim.capturedBoss = { species: en.species, name: spName, level: catchLv };
@@ -865,6 +893,7 @@ export function stepArenaCaptureCinema3D(rawCtx: Record<string, any>): void {
               if (en.sprite) scene.remove(en.sprite);
               if (en.shadow) { scene.remove(en.shadow); disposeDynamicSpriteShadowMesh(en.shadow); }
               if (en.auraRing) scene.remove(en.auraRing);
+              if (en.alphaCrown) { disposeAwakeningCrown3D(en.alphaCrown, scene); en.alphaCrown = undefined; }
               removeEnemyClearZoneRing3D(scene, en);
               const eIdx = sim.enemies.indexOf(en);
               if (eIdx !== -1) sim.enemies.splice(eIdx, 1);
@@ -885,20 +914,25 @@ export function stepArenaCaptureCinema3D(rawCtx: Record<string, any>): void {
                       sprite: spMeta.stageSprites[en.stage].animated,
                       level: catchLv,
                       isShiny: en.isShiny,
+                      isAlpha: en.isAlpha,
                       regionalSkin: en.regionalSkin,
                       isNewSpecies: isNewSp,
                       dexNo: spMeta.dexNo,
                       typeLabel: spMeta.typeLabel,
                       typeColor: spMeta.typeColor,
                       lore: spMeta.description,
-                      heightM: phys.heightM,
-                      weightKg: phys.weightKg,
-                      qualityLabel: en.regionalSkin
-                        ? `🏮${getSkinDef(en.regionalSkin).name}`
-                        : MONSTER_QUALITY_META[en.quality].label,
-                      qualityColor: en.regionalSkin
-                        ? getSkinDef(en.regionalSkin).rarityColor
-                        : MONSTER_QUALITY_META[en.quality].color,
+                      heightM: en.isAlpha ? Number((phys.heightM * 1.4).toFixed(1)) : phys.heightM,
+                      weightKg: en.isAlpha ? Number((phys.weightKg * 1.65).toFixed(1)) : phys.weightKg,
+                      qualityLabel: en.isAlpha
+                        ? '头目'
+                        : en.regionalSkin
+                          ? `🏮${getSkinDef(en.regionalSkin).name}`
+                          : MONSTER_QUALITY_META[en.quality].label,
+                      qualityColor: en.isAlpha
+                        ? '#ff4d6d'
+                        : en.regionalSkin
+                          ? getSkinDef(en.regionalSkin).rarityColor
+                          : MONSTER_QUALITY_META[en.quality].color,
                     },
                     () => {
                       if (en.isBoss && gameMode === 'story' && !endedRef.current) {
@@ -921,6 +955,7 @@ export function stepArenaCaptureCinema3D(rawCtx: Record<string, any>): void {
               spawnVfxLight3D?.(cap.targetX, gyT, cap.targetZ, 0xff6b6b, 2.8, 13, 0.34);
               spawnGlowFlash(cap.targetX, gyT, cap.targetZ, 0xff6b6b, 3.2, 0.35);
               en.beingCaptured = false;
+              if (en.alphaCrown) en.alphaCrown.group.visible = true;
               if (en.sprite) {
                 en.sprite.visible = true;
                 en.sprite.scale.set(en.worldScale, en.worldScale, 1);

@@ -219,6 +219,7 @@ interface LcdScreenProps {
       skin?: import('../types/pet').PetSkinId;
       skinCost?: number;
       unlockSkin?: string;
+      preferredAwakeningForm?: string;
     },
   ) => boolean;
   onUpdateSettings: (patch: AppSettingsPatch) => void;
@@ -1628,7 +1629,15 @@ export const LcdScreen: React.FC<LcdScreenProps> = ({
             <div className="cap-lcd-body">
               <div className="cap-head-strip">
                 {captureReveal.isShiny && <span className="ko-badge is-shiny">{tr(lang, 'shinyTag')}</span>}
-                {capQualityLabel && (
+                {captureReveal.isAlpha && (
+                  <span
+                    className="ko-badge"
+                    style={{ backgroundColor: '#e03131', color: '#ffffff' }}
+                  >
+                    {lang === 'en' ? 'ALPHA' : lang === 'ja' ? 'オヤブン' : '头目'}
+                  </span>
+                )}
+                {capQualityLabel && !captureReveal.isAlpha && (
                   <span className="ko-badge" style={{ backgroundColor: captureReveal.qualityColor }}>
                     {capQualityLabel}
                   </span>

@@ -2542,6 +2542,7 @@ export function captureBossPet(
   level: number,
   now = Date.now(),
   skin?: import('../types/pet').PetSkinId,
+  isAlpha?: boolean,
 ): ActionOutcome {
   if (save.pets.length >= MAX_PET_SLOTS) {
     return {
@@ -2553,10 +2554,21 @@ export function captureBossPet(
   const taken = save.pets.map((p) => p.name);
   const caughtName = pickRandomPetName(species, taken);
   const basePet = createPet(species, caughtName, now, 'pokeball_room');
+  // Alpha wild Pokémon carry guaranteed elite IV boosts (authentic Legends: Arceus reward!)
+  const alphaIvs = isAlpha && basePet.ivs
+    ? {
+        atk: Math.min(31, Math.max(26, basePet.ivs.atk + 6)),
+        def: Math.min(31, Math.max(26, basePet.ivs.def + 6)),
+        spd: Math.min(31, Math.max(24, basePet.ivs.spd + 4)),
+        charm: Math.min(31, Math.max(24, basePet.ivs.charm + 4)),
+      }
+    : basePet.ivs;
   const newPet: PetRecord = {
     ...basePet,
+    ivs: alphaIvs,
     level: Math.max(5, Math.min(35, Math.round(level))),
     ...(skin ? { skin } : {}),
+    ...(isAlpha ? { isAlpha: true } : {}),
   };
   const nextMeta =
     skin && skin !== 'classic' && save.meta
@@ -2567,11 +2579,12 @@ export function captureBossPet(
       : save.meta;
   const discoveredSpecies = Array.from(new Set([...save.discoveredSpecies, species]));
   const skinNote = skin && skin !== 'classic' ? '（地区限定配色）' : '';
+  const alphaNote = isAlpha ? '[头目] ' : '';
   const diary = addDiary(
     save,
     newPet,
     'pokeball',
-    `在 3D 野外探索中成功收服了【${caughtName}${skinNote} (Lv.${newPet.level})】！`,
+    `在 3D 野外探索中成功收服了【${alphaNote}${caughtName}${skinNote} (Lv.${newPet.level})】！`,
     now,
   );
   return {

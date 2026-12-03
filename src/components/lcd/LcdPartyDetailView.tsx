@@ -2,6 +2,13 @@ import type { LcdSharedCtx } from './lcdViewTypes';
 import React, { useState } from 'react';
 import { ACCESSORY_CATALOG, FOOD_CATALOG, NATURE_CATALOG, ROOM_CATALOG, SPECIES_CATALOG, TALENT_CATALOG, getGrowthStage, getIvRank, getNextEvolutionHint, getPokemonCryId, getPokemonDexNo, getPokemonStageName, getXpForNextLevel } from '../../data/catalog';
 import { BOND_MILESTONES, POKEMON_SKIN_CATALOG, SPECIES_MEGA_FORMS, computePetBondBonuses, ensureFreshMetaProgress, getSkinDef } from '../../data/metaProgression';
+import {
+  getAvailableAwakeningForms,
+  getAwakeningFormSpriteUrl,
+  getAwakeningKindLabel,
+  resolveActiveAwakeningForm,
+  type AwakeningKind,
+} from '../../data/awakeningForms';
 import { resolvePokemonDisplayVisual } from '../../data/shinySprites';
 import { ALL_SURVIVOR_SKILL_IDS, POKEMON_TYPE_18_META, SURVIVOR_SKILLS, TYPE_ID_ORDER, getLearnableSkillsForPokemon, getPokemonCombatRole, isOmniLearnPokemon, type PokemonType18, type SurvivorSkillId } from '../../data/survivorsTactics';
 import { POKEMON_TYPE_PIXEL_GRIDS, getPokemonTypePixelPalette } from '../../data/pokemonTypeIcons';
@@ -83,6 +90,11 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                 <span className="inline-icon-row">
                   <PixelItemImg src="/sprites/items/poke-ball.png" size={14} />
                   <span>{petDisplayName}</span>
+                  {p.isAlpha && (
+                    <em className="alpha-pixel-badge">
+                      {l('头目', 'ALPHA', 'オヤブン')}
+                    </em>
+                  )}
                   {isVirtualPet && <em className="dev-pet-chip">{l('调试', 'DEV', 'DEV')}</em>}
                 </span>
                 {/* Top-Right Pokémon Actions: Status/Lead + Quick Care (Feed/Heal/Bath/Pat) + More + Back */}
@@ -518,8 +530,96 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                     const ownedSkins = new Set(curMeta.unlockedSkins ?? ['classic']);
                     const pDexId = getPokemonCryId(p.species, p.level);
                     const curSkin = trSkinMeta(lang, getSkinDef(p.skin));
+                    const availableForms = getAvailableAwakeningForms(p.species);
+                    const selectedForm =
+                      (p.preferredAwakeningForm
+                        ? availableForms.find((f) => f.formKey === p.preferredAwakeningForm)
+                        : null) ?? availableForms[0];
+                    const activeBattleForm = resolveActiveAwakeningForm(p.species, st, p.preferredAwakeningForm);
+                    const previewUrl = getAwakeningFormSpriteUrl(selectedForm, p.skin === 'shiny');
+                    const fallbackVis = resolvePokemonDisplayVisual({
+                      normalSprite: meta.stageSprites[st].static,
+                      dexId: pDexId,
+                      skinId: p.skin,
+                    });
+                    const needsFinalStage = st !== 'adult' && selectedForm.kind !== 'terastal';
+                    const kindPixelIcon = (kind: AwakeningKind) =>
+                      kind === 'gmax' ? 'fire' : kind === 'terastal' ? 'star' : kind === 'primal' || kind === 'bond' ? 'crown' : 'sparkle';
                     return (
                       <div className="bond-mega-wrap scroll-y">
+                        {/* 0. Crisp Pixel-Art 3D Awakening Form Selector (Mega / Primal / Bond / G-Max / Terastal) */}
+                        <div className="awakening-studio-card">
+                          <div className="awakening-studio-top">
+                            <div
+                              className="awakening-sprite-box"
+                              style={{ '--awake-accent': selectedForm.auraColor } as React.CSSProperties}
+                            >
+                              <img
+                                src={previewUrl ?? fallbackVis.src}
+                                alt={selectedForm.name[lang]}
+                              />
+                            </div>
+                            <div className="awakening-studio-info">
+                              <div className="awakening-studio-title">
+                                <PixelIcon name={kindPixelIcon(selectedForm.kind)} size={12} />
+                                <strong>{selectedForm.name[lang]}</strong>
+                                <span
+                                  className="awakening-kind-tag"
+                                  style={{ backgroundColor: selectedForm.auraColor }}
+                                >
+                                  {getAwakeningKindLabel(lang, selectedForm.kind)}
+                                </span>
+                              </div>
+                              <div className="awakening-studio-perk">
+                                {selectedForm.perk[lang]}
+                              </div>
+                              <div className="awakening-stat-row">
+                                <span className="awakening-stat-chip">
+                                  ATK x{selectedForm.dmgMult.toFixed(2)}
+                                </span>
+                                <span className="awakening-stat-chip is-cd">
+                                  CD -{Math.round((1 - selectedForm.cdMult) * 100)}%
+                                </span>
+                                <span className="awakening-stat-chip is-size">
+                                  {l('体型', 'SIZE', '体格')} x{selectedForm.scaleMult.toFixed(2)}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="awakening-form-bar">
+                            {availableForms.map((formOpt) => {
+                              const isSelected = selectedForm.formKey === formOpt.formKey;
+                              return (
+                                <button
+                                  key={formOpt.formKey}
+                                  type="button"
+                                  className={`awakening-form-btn ${isSelected ? 'is-active' : ''}`}
+                                  onClick={() => {
+                                    sound.play('confirm');
+                                    onUpdatePetConfig?.(p.id, { preferredAwakeningForm: formOpt.formKey });
+                                  }}
+                                >
+                                  <PixelIcon name={kindPixelIcon(formOpt.kind)} size={10} />
+                                  <span>{formOpt.shortLabel[lang]}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <small className={`awakening-studio-hint ${needsFinalStage ? 'is-warn' : ''}`}>
+                            {needsFinalStage
+                              ? l(
+                                  `进化至最终阶段后在 3D 觉醒为「${selectedForm.name.zh}」（当前以「${activeBattleForm.name.zh}」出战）`,
+                                  `Unlocks 3D ${selectedForm.name.en} at Final Stage (currently uses ${activeBattleForm.name.en})`,
+                                  `最終進化で3D「${selectedForm.name.ja}」解放（現在は「${activeBattleForm.name.ja}」で出撃）`,
+                                )
+                              : l(
+                                  '3D 战斗按 [U] 真形态觉醒（12秒）即刻变身；满羁绊触发全队太晶结晶化！',
+                                  'Press [U] Squad Awakening (12s) in 3D to transform; 100% Bond triggers full-squad Terastal!',
+                                  '3Dバトル中 [U] 真形態覚醒（12秒）で変身！絆100%で全隊テラスタル発動！',
+                                )}
+                          </small>
+                        </div>
+
                         {/* 1. Bond Progress & Mega Evolution Banner */}
                         <div className="bond-hero-banner">
                           <div className="bond-heart-badge">

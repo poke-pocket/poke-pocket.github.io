@@ -66,7 +66,7 @@ export interface Survivors3DArenaProps {
   onFinish: (petId: string, payload: SurvivorsResultPayload, returnToRoom?: boolean) => void;
   onHealParty: () => void;
   onSpendCoinsInRun: (cost: number) => boolean;
-  onCaptureBoss?: (species: SpeciesId, level: number, skin?: PetSkinId) => void;
+  onCaptureBoss?: (species: SpeciesId, level: number, skin?: PetSkinId, isAlpha?: boolean) => void;
   onShowCaptureInHandheld?: (
     info: import('../../types/pet').CaptureRevealPayload,
     onClosed?: () => void,
@@ -88,6 +88,7 @@ export interface Survivors3DArenaProps {
       skin?: PetSkinId;
       skinCost?: number;
       unlockSkin?: string;
+      preferredAwakeningForm?: string;
     },
   ) => boolean;
   onBackLayerActiveChange?: (active: boolean) => void;
@@ -171,6 +172,16 @@ export interface ActiveFollower {
   sprite?: THREE.Mesh;
   shadow?: THREE.Mesh;
   leafMeshes?: THREE.Sprite[];
+  /** True if this companion was captured as a towering Alpha wild Pokémon */
+  isAlpha?: boolean;
+  /** User-selected preferred awakening formKey (Mega X/Y, G-Max, Terastal, etc.) */
+  preferredAwakeningForm?: string;
+  /** Live battle transformation (Mega Evolution / Primal / Battle Bond / Gigantamax / Terastal) */
+  awakeningForm?: import('../../data/awakeningForms').AwakeningFormDef | null;
+  awakeningTimer?: number;
+  awakeningTex?: THREE.Texture;
+  awakeningCrown?: import('../../data/awakeningVfx3D').AwakeningCrownHandle3D;
+  alphaCrown?: import('../../data/awakeningVfx3D').AwakeningCrownHandle3D;
 }
 
 export interface Enemy3D {
@@ -187,6 +198,8 @@ export interface Enemy3D {
   worldScale: number;
   quality: MonsterQuality;
   isShiny: boolean;
+  isAlpha?: boolean;
+  alphaCrown?: import('../../data/awakeningVfx3D').AwakeningCrownHandle3D;
   regionalSkin?: PetSkinId;
   isBoss: boolean;
   isTrainer: boolean;

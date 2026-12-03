@@ -321,6 +321,7 @@ export interface CaptureRevealPayload {
   sprite: string;
   level: number;
   isShiny: boolean;
+  isAlpha?: boolean;
   regionalSkin?: PetSkinId;
   dexId?: number;
   isNewSpecies: boolean;
@@ -441,6 +442,10 @@ export interface PetRecord {
   /** Banished Survivor skills excluded from this pet's 3D skill pool (slots scale with Level & IV Rank) */
   bannedSkills?: string[];
   skin?: PetSkinId;
+  /** Preferred battle awakening formKey (e.g. 'charizard_mega_x', 'charizard_mega_y', 'charizard_gmax', 'terastal') */
+  preferredAwakeningForm?: string;
+  /** True when caught as a towering red-eyed Alpha wild Pokémon (keeps permanent giant stature & Alpha badge!) */
+  isAlpha?: boolean;
 }
 
 export interface DiaryEntry {

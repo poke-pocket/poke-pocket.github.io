@@ -42,6 +42,7 @@ import {
   trRegionName,
 } from '../../data/i18n';
 import { trSpeciesName, trWorldOverlayText } from '../../data/i18nGame';
+import { H, trHudFloatText } from '../../data/i18nHub';
 import { trGymBadgeMeta, trTrainerTagMeta } from '../../data/i18nMeta';
 
 const POKEBALL_RING_PALETTE: Record<string, string> = {
@@ -674,7 +675,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
     sound.play('confirm');
     setSelectedBallId?.(rm.id);
     setBallPickerOpen(false);
-    showBanner?.(`已切换为「${rm.shortName}」（${st.desc}）`, 2000);
+    showBanner?.(H(lang, '已切换为「{name}」（{desc}）', { name: H(lang, rm.shortName), desc: H(lang, st.desc) }), 2000);
   };
 
   const handleBallBtnPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -775,10 +776,10 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
         onBuyAccessory={(aid) => onBuyAccessory?.(aid)}
         onBuyPokeball={(rid) => onBuyPokeball?.(rid)}
         onPullGacha={(bid) =>
-          onPullGacha?.(bid) ?? { ok: false, save, message: '暂不可用' }
+          onPullGacha?.(bid) ?? { ok: false, save, message: H(lang, '暂不可用') }
         }
         onPullGachaTen={(bid) =>
-          onPullGachaTen?.(bid) ?? { ok: false, save, results: [], message: '暂不可用' }
+          onPullGachaTen?.(bid) ?? { ok: false, save, results: [], message: H(lang, '暂不可用') }
         }
         onUpdatePetConfig={onUpdatePetConfig}
       />
@@ -798,7 +799,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   className={`surv-float-tag ${t.isHpBar ? 'is-trainer-tag' : ''} ${isCallout ? 'is-callout' : ''}`}
                   style={{ left: `${t.sx}%`, top: `${t.sy}%`, color: t.color }}
                 >
-                  <span>{trWorldOverlayText(lang, t.text)}</span>
+                  <span>{trHudFloatText(lang, t.text)}</span>
                   {t.isHpBar && (
                     <div className="tag-hp-track">
                       <div className="tag-hp-fill" style={{ width: `${t.hpPct ?? 100}%` }} />
@@ -1079,6 +1080,16 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         const abilityInfo = resolvePokemonAbility3D(f.species);
                         const deathrattleInfo = resolvePokemonDeathrattle3D(f.species, roleKey, f.skills);
                         const weatherSkillInfo = resolveWeatherSkillForFollower3D(f.species, f.skills);
+                        const weatherSkillName = weatherSkillInfo
+                          ? lang === 'zh'
+                            ? weatherSkillInfo.name
+                            : ({
+                                sunny_day: lang === 'ja' ? 'にほんばれ' : 'Sunny Day',
+                                rain_dance: lang === 'ja' ? 'あまごい' : 'Rain Dance',
+                                snowscape: lang === 'ja' ? 'ゆきげしき' : 'Snowscape',
+                                sandstorm: lang === 'ja' ? 'すなあらし' : 'Sandstorm',
+                              } as Record<string, string>)[weatherSkillInfo.id] ?? weatherSkillInfo.name
+                          : '';
                         const natureInfo = resolveNatureBehavior3D(f.nature);
                         const bondPct = Math.min(100, Math.max(0, hud.bondEnergy ?? 0));
                         const isTeraActive = (hud.teraBurstLeft ?? 0) > 0;
@@ -1144,11 +1155,27 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                               <span className="party-ball-avatar-wrap" style={{ position: 'relative' }}>
                                 <span
                                   className="party-ball-well"
-                                  style={{ filter: isFainted ? 'grayscale(0.95)' : undefined }}
+                                  style={{
+                                    filter: isFainted ? 'grayscale(0.95)' : undefined,
+                                    outline:
+                                      !isFainted && vitals.awakeningKind
+                                        ? vitals.awakeningKind === 'gmax'
+                                          ? '2px solid #ff2a6d'
+                                          : vitals.awakeningKind === 'terastal'
+                                            ? '2px solid #22b8cf'
+                                            : '2px solid #da77f2'
+                                        : !isFainted && vitals.isAlpha
+                                          ? '2px solid #e03131'
+                                          : undefined,
+                                  }}
                                 >
                                   <TrimmedSpriteImg
-                                    src={f.staticSprite ?? f.sprite}
-                                    alt={f.name}
+                                    src={
+                                      !isFainted && vitals.awakeningSprite
+                                        ? vitals.awakeningSprite
+                                        : (f.staticSprite ?? f.sprite)
+                                    }
+                                    alt={trSpeciesName(lang, f.name)}
                                     size={32}
                                     fillRatio={0.88}
                                   />
@@ -1159,6 +1186,61 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                   size={46}
                                   className="party-ball-ring-svg"
                                 />
+                                {!isFainted && vitals.isAlpha && !vitals.awakeningKind && (
+                                  <span
+                                    title={lang === 'en' ? 'Alpha Pokémon' : lang === 'ja' ? 'オヤブンポケモン' : '头目宝可梦'}
+                                    style={{
+                                      position: 'absolute',
+                                      left: -2,
+                                      top: -2,
+                                      fontSize: 8,
+                                      lineHeight: '11px',
+                                      padding: '0 3px',
+                                      borderRadius: 0,
+                                      fontWeight: 900,
+                                      background: '#e03131',
+                                      color: '#ffffff',
+                                      border: '1px solid #141522',
+                                      zIndex: 5,
+                                      pointerEvents: 'none',
+                                    }}
+                                  >
+                                    {lang === 'en' ? 'α' : lang === 'ja' ? '親' : '头'}
+                                  </span>
+                                )}
+                                {!isFainted && vitals.awakeningKind && (
+                                  <span
+                                    style={{
+                                      position: 'absolute',
+                                      left: '50%',
+                                      bottom: -3,
+                                      transform: 'translateX(-50%)',
+                                      fontSize: 8,
+                                      lineHeight: '11px',
+                                      padding: '0 3px',
+                                      borderRadius: 0,
+                                      fontWeight: 900,
+                                      whiteSpace: 'nowrap',
+                                      background:
+                                        vitals.awakeningKind === 'gmax'
+                                          ? '#e03131'
+                                          : vitals.awakeningKind === 'terastal'
+                                            ? '#1098ad'
+                                            : '#9c36b5',
+                                      color: '#ffffff',
+                                      border: '1px solid #141522',
+                                      zIndex: 6,
+                                      pointerEvents: 'none',
+                                    }}
+                                  >
+                                    {vitals.awakeningKind === 'gmax'
+                                      ? (lang === 'en' ? 'G' : lang === 'ja' ? '巨' : '巨')
+                                      : vitals.awakeningKind === 'terastal'
+                                        ? (lang === 'en' ? 'T' : lang === 'ja' ? '晶' : '晶')
+                                        : (lang === 'en' ? 'M' : lang === 'ja' ? 'M' : '超')}
+                                    {vitals.awakeningLeft ?? 0}s
+                                  </span>
+                                )}
                                 <span
                                   className="party-ball-role-badge"
                                   style={{
@@ -1229,11 +1311,19 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                   () => triggerBattleActionRef.current?.('bond_burst', undefined, f.id),
                                   isFainted || !teraReady,
                                 )}
-                                aria-label={`${f.name} 太晶爆气`}
+                                aria-label={lang === 'zh' ? `${f.name} 太晶爆气` : lang === 'ja' ? `${trSpeciesName(lang, f.name)} テラバースト` : `${trSpeciesName(lang, f.name)} Tera Burst`}
                                 title={
                                   isThisTeraStar
-                                    ? `${f.name} 太晶结晶化激活中（剩余 ${Math.ceil(hud.teraBurstLeft ?? 0)}s）`
-                                    : `为「${f.name}」发动太晶结晶爆气（当前羁绊 ${bondPct}%，蓄满 100% 可点选激活，[Y] 快捷触发）`
+                                    ? lang === 'zh'
+                                      ? `${f.name} 太晶结晶化激活中（剩余 ${Math.ceil(hud.teraBurstLeft ?? 0)}s）`
+                                      : lang === 'ja'
+                                        ? `${trSpeciesName(lang, f.name)} テラスタル発動中（残り ${Math.ceil(hud.teraBurstLeft ?? 0)}秒）`
+                                        : `${trSpeciesName(lang, f.name)} Tera Burst active (${Math.ceil(hud.teraBurstLeft ?? 0)}s left)`
+                                    : lang === 'zh'
+                                      ? `为「${f.name}」发动太晶结晶爆气（当前羁绊 ${bondPct}%，蓄满 100% 可点选激活，[Y] 快捷触发）`
+                                      : lang === 'ja'
+                                        ? `「${trSpeciesName(lang, f.name)}」のテラバースト（きずな ${bondPct}%・100%で発動可・[Y]キー）`
+                                        : `Tera Burst for ${trSpeciesName(lang, f.name)} (Bond ${bondPct}% · tap at 100% · hotkey [Y])`
                                 }
                                 style={{ opacity: isFainted ? 0.45 : undefined }}
                               >
@@ -1269,13 +1359,29 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                 )}
                                 aria-label={
                                   weatherSkillInfo
-                                    ? `${f.name} 施放${weatherSkillInfo.name}`
-                                    : `${f.name} 立即出招`
+                                    ? lang === 'zh'
+                                      ? `${f.name} 施放${weatherSkillInfo.name}`
+                                      : lang === 'ja'
+                                        ? `${trSpeciesName(lang, f.name)} が${weatherSkillName}を使う`
+                                        : `${trSpeciesName(lang, f.name)} casts ${weatherSkillName}`
+                                    : lang === 'zh'
+                                      ? `${f.name} 立即出招`
+                                      : lang === 'ja'
+                                        ? `${trSpeciesName(lang, f.name)} に即コマンド`
+                                        : `Command ${trSpeciesName(lang, f.name)} now`
                                 }
                                 title={
                                   weatherSkillInfo
-                                    ? `号令「${f.name}」发动天气招式【${weatherSkillInfo.name}】并立即连击！\n${weatherSkillInfo.desc}`
-                                    : `号令「${f.name}」立即刷新冷却并发动强力连招！（7s 独立冷却）`
+                                    ? lang === 'zh'
+                                      ? `号令「${f.name}」发动天气招式【${weatherSkillInfo.name}】并立即连击！\n${weatherSkillInfo.desc}`
+                                      : lang === 'ja'
+                                        ? `「${trSpeciesName(lang, f.name)}」に天候技【${weatherSkillName}】を指示し、すぐ連撃！`
+                                        : `Order ${trSpeciesName(lang, f.name)} to use weather move [${weatherSkillName}] and combo instantly!`
+                                    : lang === 'zh'
+                                      ? `号令「${f.name}」立即刷新冷却并发动强力连招！（7s 独立冷却）`
+                                      : lang === 'ja'
+                                        ? `「${trSpeciesName(lang, f.name)}」のクールダウンを更新し強力コンボを発動！（個別7秒CD）`
+                                        : `Order ${trSpeciesName(lang, f.name)}: refresh cooldown & unleash a power combo! (7s own cooldown)`
                                 }
                                 style={{
                                   borderColor: !cmdDisabled && weatherSkillInfo ? weatherSkillInfo.color : undefined,
@@ -1421,7 +1527,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                               }}
                               className={`surv-party-card ${dragOverFollowerIdx === fIdx ? 'is-drag-over' : ''}`}
                               style={{ '--unit-accent': accentCol, opacity: isFainted ? 0.62 : 1 } as React.CSSProperties}
-                              title={`${f.name} [${roleInfo.label}] Lv.${f.level} · ${isFainted ? `休整中 (${vitals.reviveSec}s)` : `HP ${vitals.hp}/${vitals.maxHp}`} · 右侧可调序或移出队伍`}
+                              title={H(lang, '{name} [{role}] Lv.{lv} · {state} · 右侧可调序或移出队伍', { name: trSpeciesName(lang, f.name), role: lang === 'zh' ? roleInfo.label : trCombatRoleTag(lang, roleInfo.shortTag), lv: f.level, state: isFainted ? H(lang, '休整中 ({n}s)', { n: vitals.reviveSec }) : `HP ${vitals.hp}/${vitals.maxHp}` })}
                               onClick={() => {
                                 if (f.sourcePetId) {
                                   onOpenPokemonManager('party_detail', true, f.sourcePetId);
@@ -1433,7 +1539,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                               <div className="party-portrait" style={{ filter: isFainted ? 'grayscale(0.95)' : undefined }}>
                                 <TrimmedSpriteImg
                                   src={f.sprite}
-                                  alt={f.name}
+                                  alt={trSpeciesName(lang, f.name)}
                                   size={38}
                                   fillRatio={0.86}
                                 />
@@ -1758,7 +1864,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         sound.play('confirm');
                         toggleWorldMap();
                       }}
-                      title={`正在前往：${autoNavActiveLabel}（点击打开地图）`}
+                      title={H(lang, '正在前往：{name}（点击打开地图）', { name: lang === 'zh' ? autoNavActiveLabel : trWorldOverlayText(lang, autoNavActiveLabel) })}
                     >
                       <span className="surv-top-nav-compass">🧭</span>
                       <span className="surv-top-nav-name">{tr(lang, 'navGoingTo')} {autoNavActiveLabel}</span>
@@ -1993,7 +2099,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                       }}
                     >
                       <span className="mobile-ready-ava">
-                        <TrimmedSpriteImg src={item.sprite} alt={item.name} size={24} fillRatio={0.9} />
+                        <TrimmedSpriteImg src={item.sprite} alt={trSpeciesName(lang, item.name)} size={24} fillRatio={0.9} />
                       </span>
                       <span className="mobile-ready-ico">
                         <PixelGrid grid={ico.grid} palette={ico.palette} size={15} />
@@ -2077,7 +2183,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
             <div className="surv-ko-prompt">
               <div className="ko-prompt-left">
                 <div className="ko-prompt-thumb">
-                  <TrimmedSpriteImg src={nearbyKoTarget.sprite} alt={nearbyKoTarget.name} size={46} fillRatio={0.86} />
+                  <TrimmedSpriteImg src={nearbyKoTarget.sprite} alt={trSpeciesName(lang, nearbyKoTarget.name)} size={46} fillRatio={0.86} />
                 </div>
                 <div className="ko-prompt-meta">
                   <div className="ko-prompt-title">
@@ -2139,7 +2245,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   <div
                     className="moba-ball-picker is-icon-only"
                     role="listbox"
-                    aria-label="切换持有的精灵球"
+                    aria-label={H(lang, '切换持有的精灵球')}
                     onPointerDown={(e) => e.stopPropagation()}
                   >
                     {ownedBalls.map((rm) => {
@@ -2153,7 +2259,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                           type="button"
                           role="option"
                           aria-selected={isCur}
-                          aria-label={`${rm.shortName}（${stat.desc}，${qtyText}）`}
+                          aria-label={`${H(lang, rm.shortName)}（${H(lang, stat.desc)}，${qtyText}）`}
                           data-ball-id={rm.id}
                           className={`moba-ball-opt is-icon-only ${isCur ? 'is-active' : ''} ${stat.guaranteed ? 'is-master' : ''}`}
                           style={{ '--ball-accent': stat.accent } as React.CSSProperties}
@@ -2161,9 +2267,9 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                             e.stopPropagation();
                             choosePokeball(rm.id);
                           }}
-                          title={`${rm.shortName} · ${stat.desc} · ${qtyText}`}
+                          title={`${H(lang, rm.shortName)} · ${H(lang, stat.desc)} · ${qtyText}`}
                         >
-                          <TrimmedSpriteImg src={rm.ballSprite} alt={rm.shortName} size={38} fillRatio={0.9} />
+                          <TrimmedSpriteImg src={rm.ballSprite} alt={H(lang, rm.shortName)} size={38} fillRatio={0.9} />
                         </button>
                       );
                     })}
@@ -2251,7 +2357,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   />
                   <TrimmedSpriteImg
                     src={activeBallMeta.ballSprite}
-                    alt={activeBallMeta.shortName}
+                    alt={H(lang, activeBallMeta.shortName)}
                     size={54}
                     fillRatio={0.9}
                     className="moba-icon-fill"
@@ -2272,8 +2378,20 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                 className={`moba-btn is-pixel-circle is-sat is-sat-0 is-salvo ${hud.actionCds.salvo > 0 ? 'is-cd' : ''}`}
                 disabled={hud.actionCds.salvo > 0}
                 {...bindMultiTouchAction(() => triggerBattleActionRef.current?.('salvo'), hud.actionCds.salvo > 0)}
-                aria-label={lang === 'en' ? 'Squad Salvo' : lang === 'ja' ? '一斉攻撃' : '齐射'}
-                title={lang === 'en' ? 'Squad Salvo: Full MP burst across all partners!' : lang === 'ja' ? '一斉攻撃：全味方がMP満タンで必殺技を連発！' : '齐射：全队瞬间满蓝，同步释放招牌绝招！'}
+                aria-label={
+                  lang === 'en'
+                    ? 'Squad Awakening (Mega / G-Max / Tera)'
+                    : lang === 'ja'
+                      ? '全隊真形態覚醒（メガ・キョダイ・テラス）'
+                      : '真形态觉醒齐射（Mega / 超极巨 / 太晶）'
+                }
+                title={
+                  lang === 'en'
+                    ? 'Squad Awakening (12s): Mega Evolution, Gigantamax & Terastallization + instant signature salvo!'
+                    : lang === 'ja'
+                      ? '全隊真形態覚醒（12秒）：メガシンカ・キョダイマックス・テラスタル解放＆必殺技一斉発射！'
+                      : '真形态觉醒齐射（12秒）：全队变身官方 Mega / 超极巨 / 太晶真形态并同步释放招牌绝招！'
+                }
               >
                 <PixelGrid
                   grid={MOBA_CIRCLE_GRID}
@@ -2293,7 +2411,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   <div
                     className="moba-ball-picker is-icon-only"
                     role="listbox"
-                    aria-label="切换快捷战斗物品"
+                    aria-label={H(lang, '切换快捷战斗物品')}
                     onPointerDown={(e) => e.stopPropagation()}
                   >
                     {QUICK_BATTLE_ITEMS_3D.map((item) => {
@@ -2302,14 +2420,14 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         ? `×${hud.healCharges}`
                         : item.coinCost
                           ? `${item.coinCost}G`
-                          : '免费';
+                          : H(lang, '免费');
                       return (
                         <button
                           key={item.id}
                           type="button"
                           role="option"
                           aria-selected={isCur}
-                          aria-label={`${item.shortName}（${item.desc}，${qtyBadge}）`}
+                          aria-label={`${H(lang, item.shortName)}（${H(lang, item.desc)}，${qtyBadge}）`}
                           className={`moba-ball-opt is-icon-only ${isCur ? 'is-active' : ''}`}
                           style={{ '--ball-accent': item.accent } as React.CSSProperties}
                           onClick={(e) => {
@@ -2317,11 +2435,11 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                             sound.play('confirm');
                             setSelectedQuickItemId?.(item.id);
                             setItemPickerOpen?.(false);
-                            showBanner(`🎒 已切换默认快捷物品为【${item.shortName}】（${item.desc}）`, 2200);
+                            showBanner(H(lang, '🎒 已切换默认快捷物品为【{name}】（{desc}）', { name: H(lang, item.shortName), desc: H(lang, item.desc) }), 2200);
                           }}
-                          title={`${item.shortName}（${qtyBadge}）· ${item.desc}`}
+                          title={H(lang, '{name}（{qty}）· {desc}', { name: H(lang, item.shortName), qty: qtyBadge, desc: H(lang, item.desc) })}
                         >
-                          <TrimmedSpriteImg src={item.sprite} alt={item.shortName} size={38} fillRatio={0.9} />
+                          <TrimmedSpriteImg src={item.sprite} alt={H(lang, item.shortName)} size={38} fillRatio={0.9} />
                         </button>
                       );
                     })}
@@ -2382,7 +2500,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   />
                   <TrimmedSpriteImg
                     src={activeQuickItem.sprite}
-                    alt={activeQuickItem.shortName}
+                    alt={H(lang, activeQuickItem.shortName)}
                     size={54}
                     fillRatio={0.9}
                     className="moba-icon-fill"
@@ -2437,7 +2555,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   <div
                     className="moba-ball-picker is-icon-only"
                     role="listbox"
-                    aria-label="选择可骑乘的宝可梦"
+                    aria-label={H(lang, '选择可骑乘的宝可梦')}
                     style={{
                       position: 'absolute',
                       right: 122,
@@ -2454,7 +2572,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         role="option"
                         data-mount-idx="walk"
                         aria-selected={false}
-                        aria-label="收起坐骑恢复徒步"
+                        aria-label={H(lang, '收起坐骑恢复徒步')}
                         className="moba-ball-opt is-icon-only"
                         style={{ '--ball-accent': '#adb5bd', fontSize: 11, fontWeight: 900, color: '#fffdf5' } as React.CSSProperties}
                         onClick={(e) => {
@@ -2509,16 +2627,16 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                           role="option"
                           data-mount-idx={String(mIdx)}
                           aria-selected={isCurMount}
-                          aria-label={`骑乘 ${opt.name}（${opt.favoredTerrainSummary} · ${opt.speedSummary}）`}
+                          aria-label={lang === 'zh' ? `骑乘 ${opt.name}（${opt.favoredTerrainSummary} · ${opt.speedSummary}）` : H(lang, '骑乘 {name}（{tag}）', { name: trSpeciesName(lang, opt.name), tag: domTag })}
                           className={`moba-ball-opt is-icon-only ${isCurMount ? 'is-active' : ''}`}
                           style={{ '--ball-accent': domColor, position: 'relative' } as React.CSSProperties}
                           onClick={(e) => {
                             e.stopPropagation();
                             chooseMountFromPicker(opt);
                           }}
-                          title={`骑乘「${opt.name}」[${domTag}] · ${opt.favoredTerrainSummary} · ${opt.mobilityTags.join(' / ')} · ${opt.speedSummary}`}
+                          title={lang === 'zh' ? `骑乘「${opt.name}」[${domTag}] · ${opt.favoredTerrainSummary} · ${opt.mobilityTags.join(' / ')} · ${opt.speedSummary}` : H(lang, '骑乘「{name}」[{tag}]', { name: trSpeciesName(lang, opt.name), tag: domTag })}
                         >
-                          <TrimmedSpriteImg src={opt.spriteUrl} alt={opt.name} size={40} fillRatio={0.9} />
+                          <TrimmedSpriteImg src={opt.spriteUrl} alt={trSpeciesName(lang, opt.name)} size={40} fillRatio={0.9} />
                           {hasDoubleJump && (
                             <span
                               style={{
