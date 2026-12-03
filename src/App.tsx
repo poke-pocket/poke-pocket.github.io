@@ -1156,7 +1156,17 @@ export function App() {
 
   const handleCaptureBoss = useCallback(
     (species: SpeciesId, level: number, skin?: import('./types/pet').PetSkinId, isAlpha?: boolean) => {
-      setSave((prev) => captureBossPet(prev, species, level, Date.now(), skin, isAlpha).save);
+      setSave((prev) => {
+        const next = captureBossPet(prev, species, level, Date.now(), skin, isAlpha).save;
+        if (!isAlpha) return next;
+        const curMeta = ensureFreshMetaProgress(next.meta);
+        const badges = curMeta.unlockedBadges ?? [];
+        if (badges.includes('alpha_tamer_badge')) return next;
+        return {
+          ...next,
+          meta: { ...curMeta, unlockedBadges: [...badges, 'alpha_tamer_badge'] },
+        };
+      });
     },
     [],
   );

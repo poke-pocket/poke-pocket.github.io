@@ -6,7 +6,15 @@ import {
   type PokemonCombatRole,
   type SurvivorSkillId,
 } from './survivorsTactics';
-import type { SpeciesId } from '../types/pet';
+import type { AppLanguage, PetSkinId, SpeciesId } from '../types/pet';
+import {
+  getAvailableAwakeningForms,
+  getAwakeningFormSpriteUrl,
+  getAwakeningKindLabel,
+  type AwakeningFormDef,
+  type AwakeningKind,
+} from './awakeningForms';
+import { AWAKENING_PACT_CATALOG, type AwakeningPactId } from './awakeningSynergies';
 
 export type SkillUpgradeAspectId =
   | 'power'
@@ -50,10 +58,22 @@ export interface DraftFollowerInput {
   skillUpgrades?: Partial<Record<SurvivorSkillId, SkillUpgradeState>>;
   pinnedSkills?: SurvivorSkillId[];
   bannedSkills?: SurvivorSkillId[];
+  skin?: PetSkinId;
+  preferredAwakeningForm?: string;
+  permanentAwakeningFormKey?: string | null;
+  awakeningOverclockLv?: number;
 }
 
 export interface DynamicLevelChoice {
-  kind: 'learn_skill' | 'upgrade_skill' | 'upgrade_follower' | 'passive' | 'item';
+  kind:
+    | 'learn_skill'
+    | 'upgrade_skill'
+    | 'upgrade_follower'
+    | 'awaken_follower'
+    | 'awakening_overload'
+    | 'awakening_pact'
+    | 'passive'
+    | 'item';
   id: string;
   title: string;
   desc: string;
@@ -65,6 +85,10 @@ export interface DynamicLevelChoice {
   followerId?: string;
   skillId?: SurvivorSkillId;
   upgradeAspect?: SkillUpgradeAspectId;
+  awakeningFormKey?: string;
+  awakeningKind?: AwakeningKind;
+  awakeningForm?: AwakeningFormDef;
+  awakeningPactId?: AwakeningPactId;
   passiveId?: 'speed' | 'vitality' | 'atk' | 'haste' | 'greed';
   itemId?: 'super_potion' | 'rare_candy_boost' | 'salvo_charge' | 'coin_pouch';
 }
@@ -647,15 +671,155 @@ export function buildDynamicLevelChoices(params: {
   passiveLevels: Record<string, number>;
   banishedIds: Set<string>;
   allowReserveLearn?: boolean;
+  runLevel?: number;
+  maxAwakeningSlots?: number;
+  activePacts?: Set<AwakeningPactId> | AwakeningPactId[];
+  pactRollChanceBonus?: number;
+  lang?: AppLanguage;
   rng?: () => number;
 }): DynamicLevelChoice[] {
-  const { followers, passiveLevels, banishedIds, allowReserveLearn = false, rng = Math.random } = params;
+  const {
+    followers,
+    passiveLevels,
+    banishedIds,
+    allowReserveLearn = false,
+    runLevel = 1,
+    maxAwakeningSlots = 1,
+    activePacts = [],
+    pactRollChanceBonus = 0,
+    lang = 'zh',
+    rng = Math.random,
+  } = params;
 
+  const activePactSet = activePacts instanceof Set ? activePacts : new Set(activePacts);
   const learnCandidates: DynamicLevelChoice[] = [];
   const upgradeCandidates: DynamicLevelChoice[] = [];
   const bodyCandidates: DynamicLevelChoice[] = [];
+  const awakenCandidates: DynamicLevelChoice[] = [];
+  const overloadCandidates: DynamicLevelChoice[] = [];
+  const pactCandidates: DynamicLevelChoice[] = [];
+
+  const permanentAwakenedCount = followers.filter((f) => Boolean(f.permanentAwakeningFormKey)).length;
+  const remainingAwakeningSlots = Math.max(0, maxAwakeningSlots - permanentAwakenedCount);
+  const firstAwakenMilestone = maxAwakeningSlots >= 2 ? 2 : 3;
+  const isAwakenMilestone =
+    remainingAwakeningSlots > 0 &&
+    runLevel >= firstAwakenMilestone &&
+    (runLevel - firstAwakenMilestone) % 2 === 0;
+  const canRollAwakening = remainingAwakeningSlots > 0 && runLevel >= firstAwakenMilestone;
+
+  const buildAwakeningChoice = (f: DraftFollowerInput, form: AwakeningFormDef): DynamicLevelChoice => {
+    const formSprite =
+      getAwakeningFormSpriteUrl(form, f.skin === 'shiny') ??
+      SPECIES_CATALOG[f.species].stageSprites[f.stage].static;
+    const kindLabel = getAwakeningKindLabel(lang, form.kind);
+    const badgeLabel =
+      lang === 'en' ? 'RUN FORM' : lang === 'ja' ? '本戦常駐' : '本局常驻';
+    const atkTxt = `ATK x${form.dmgMult.toFixed(2)}`;
+    const cdTxt = `CD -${Math.round((1 - form.cdMult) * 100)}%`;
+    const title =
+      lang === 'en'
+        ? `${f.name} → ${form.name.en}`
+        : lang === 'ja'
+          ? `${f.name} → ${form.name.ja}`
+          : `${f.name} → ${form.name.zh}`;
+    const desc =
+      lang === 'en'
+        ? `Permanently awaken for this run! ${atkTxt} · ${cdTxt} · ${form.perk.en}`
+        : lang === 'ja'
+          ? `本戦中ずっと真形態を維持！${atkTxt}・${cdTxt}・${form.perk.ja}`
+          : `本局永久保持真形态！${atkTxt} · ${cdTxt} · ${form.perk.zh}`;
+    const skillSprite =
+      form.kind === 'gmax'
+        ? '/sprites/items/life-orb.png'
+        : form.kind === 'terastal'
+          ? '/sprites/items/bright-powder.png'
+          : '/sprites/items/kings-rock.png';
+    return {
+      kind: 'awaken_follower',
+      id: `awake_${f.id}_${form.formKey}`,
+      title,
+      desc,
+      sprite: formSprite,
+      skillSprite,
+      kindTag: kindLabel,
+      badge: badgeLabel,
+      color: form.auraColor,
+      followerId: f.id,
+      awakeningFormKey: form.formKey,
+      awakeningKind: form.kind,
+      awakeningForm: form,
+    };
+  };
 
   for (const f of followers) {
+    // 0. Trainer Level-Up True Form Awakening Cards (Mega / Primal / Bond / G-Max / Terastal)
+    if (canRollAwakening && !f.permanentAwakeningFormKey) {
+      const forms = getAvailableAwakeningForms(f.species);
+      if (forms.length > 0) {
+        const preferred =
+          (f.preferredAwakeningForm
+            ? forms.find((fm) => fm.formKey === f.preferredAwakeningForm)
+            : null) ?? forms[0];
+        const primaryCard = buildAwakeningChoice(f, preferred);
+        if (!banishedIds.has(primaryCard.id)) {
+          awakenCandidates.push(primaryCard);
+        }
+        // For multi-form species (e.g. Charizard X/Y/G-Max, Pikachu G-Max/Raichu X/Y), occasionally offer an alternate branch too!
+        const altForms = forms.filter((fm) => fm.formKey !== preferred.formKey && fm.kind !== 'terastal');
+        if (altForms.length > 0 && rng() < 0.4) {
+          const alt = altForms[Math.floor(rng() * altForms.length)];
+          const altCard = buildAwakeningChoice(f, alt);
+          if (!banishedIds.has(altCard.id)) {
+            awakenCandidates.push(altCard);
+          }
+        }
+      }
+    } else if (f.permanentAwakeningFormKey && (f.awakeningOverclockLv ?? 0) < 3) {
+      // 0b. Awakening Overclock (+1) for already-awakened followers!
+      const forms = getAvailableAwakeningForms(f.species);
+      const curForm = forms.find((fm) => fm.formKey === f.permanentAwakeningFormKey) ?? forms[0];
+      if (curForm) {
+        const curOv = f.awakeningOverclockLv ?? 0;
+        const nextOv = curOv + 1;
+        const formSprite =
+          getAwakeningFormSpriteUrl(curForm, f.skin === 'shiny') ??
+          SPECIES_CATALOG[f.species].stageSprites[f.stage].static;
+        const procLabel =
+          curForm.kind === 'gmax'
+            ? (lang === 'en' ? 'G-Max Stomp' : lang === 'ja' ? 'キョダイ震地' : '极巨震地波')
+            : curForm.kind === 'terastal'
+              ? (lang === 'en' ? 'Tera Shatter' : lang === 'ja' ? 'テラス砕晶' : '太晶碎晶折光')
+              : (lang === 'en' ? 'Keystone Nova' : lang === 'ja' ? '鍵石余震' : '键石余震冲击');
+        const ovCard: DynamicLevelChoice = {
+          kind: 'awakening_overload',
+          id: `awake_ov_${f.id}_${nextOv}`,
+          title:
+            lang === 'en'
+              ? `${curForm.name.en} · Overclock +${nextOv}`
+              : lang === 'ja'
+                ? `${curForm.name.ja}・共鳴超頻 +${nextOv}`
+                : `${curForm.name.zh} · 共鸣超频 +${nextOv}`,
+          desc:
+            lang === 'en'
+              ? `Boosts awakened DMG +18% & ${procLabel} power +25%, plus +30% Bond Energy!`
+              : lang === 'ja'
+                ? `真形態ダメージ+18%＆${procLabel}威力+25%、さらに絆エネルギー+30%！`
+                : `该真形态伤害再 +18%、「${procLabel}」威力 +25%，并立刻回复 +30% 羁绊能量！`,
+          sprite: formSprite,
+          skillSprite: '/sprites/items/kings-rock.png',
+          kindTag: lang === 'en' ? 'OVERCLOCK' : lang === 'ja' ? '覚醒超頻' : '觉醒超频',
+          badge: `Lv.${curOv}→${nextOv}`,
+          color: curForm.auraColor,
+          followerId: f.id,
+          awakeningKind: curForm.kind,
+          awakeningFormKey: curForm.formKey,
+        };
+        if (!banishedIds.has(ovCard.id)) {
+          overloadCandidates.push(ovCard);
+        }
+      }
+    }
     // A. Chance to unlock a brand-new move (direct slot when < 4, or reserve pool up to 8 when `allowReserveLearn` is active!)
     const unlockedCount = new Set<SurvivorSkillId>([...f.skills, ...(f.unlockedSkills ?? [])]).size;
     const canUnlockReserve =
@@ -859,16 +1023,46 @@ export function buildDynamicLevelChoices(params: {
     return false;
   };
 
+  // Build horizontal Awakening Build Pact candidates (unlocked from Trainer Lv.2+)
+  if (runLevel >= 2) {
+    for (const pact of AWAKENING_PACT_CATALOG) {
+      if (activePactSet.has(pact.id)) continue;
+      const cid = `pact_${pact.id}`;
+      if (banishedIds.has(cid)) continue;
+      pactCandidates.push({
+        kind: 'awakening_pact',
+        id: cid,
+        title: pact.title[lang],
+        desc: pact.desc[lang],
+        sprite: pact.icon,
+        kindTag: pact.badge[lang],
+        badge: lang === 'en' ? 'BUILD PACT' : lang === 'ja' ? '流派契約' : '流派契约',
+        color: pact.color,
+        awakeningPactId: pact.id,
+      });
+    }
+  }
+
+  // Slot 0 (Trainer Milestone Awakening!): Guaranteed on Awakening Milestone levels (e.g. Lv.2/4/6 or Lv.3/5/7),
+  // and 45% chance on non-milestone levels while Awakening slots remain!
+  if (awakenCandidates.length > 0 && (isAwakenMilestone || rng() < 0.45)) {
+    tryPick(awakenCandidates);
+  } else if (overloadCandidates.length > 0 && rng() < 0.34) {
+    tryPick(overloadCandidates);
+  }
+
   // Slot 1: Strong chance to offer unlocking a brand-new move when any follower has < 4 skills!
   // Higher probability (78%) when some follower still only has 1 skill, 58% when 2-3 skills.
   const minSkillsOwned = followers.reduce((m, f) => Math.min(m, f.skills.length), MAX_FOLLOWER_SKILLS);
   const learnChance = minSkillsOwned <= 1 ? 0.78 : minSkillsOwned === 2 ? 0.62 : 0.48;
-  if (learnCandidates.length > 0 && rng() < learnChance) {
+  if (chosen.length < 3 && learnCandidates.length > 0 && rng() < learnChance) {
     tryPick(learnCandidates);
   }
 
   // Slot 2 (and Slot 1 fallback): Specific single-skill upgrade card!
-  tryPick(upgradeCandidates, true);
+  if (chosen.length < 3) {
+    tryPick(upgradeCandidates, true);
+  }
   if (chosen.length < 2) {
     // Either a second distinct single-skill upgrade or a new skill unlock
     if (rng() < 0.65 || learnCandidates.length === 0) {
@@ -878,23 +1072,30 @@ export function buildDynamicLevelChoices(params: {
     }
   }
 
-  // Slot 3: Dynamic wildcard — mixes another skill upgrade / new skill / body training / passive / item!
-  const slot3Roll = rng();
-  if (slot3Roll < 0.36 && upgradeCandidates.length > 0) {
-    tryPick(upgradeCandidates, true);
-  } else if (slot3Roll < 0.50 && learnCandidates.length > 0) {
-    tryPick(learnCandidates);
-  } else if (slot3Roll < 0.62 && bodyCandidates.length > 0) {
-    tryPick(bodyCandidates);
-  } else if (slot3Roll < 0.84 && passiveCards.length > 0) {
-    tryPick(passiveCards);
-  } else if (itemCards.length > 0) {
-    tryPick(itemCards);
+  // Slot 3: Dynamic wildcard — mixes Awakening Pact / Overclock / skill upgrade / body training / passive / item!
+  if (chosen.length < 3) {
+    const pactChance = Math.min(0.45, 0.22 + pactRollChanceBonus);
+    const slot3Roll = rng();
+    if (pactCandidates.length > 0 && slot3Roll < pactChance) {
+      tryPick(pactCandidates);
+    } else if (overloadCandidates.length > 0 && slot3Roll < pactChance + 0.14) {
+      tryPick(overloadCandidates);
+    } else if (slot3Roll < 0.56 && upgradeCandidates.length > 0) {
+      tryPick(upgradeCandidates, true);
+    } else if (slot3Roll < 0.66 && learnCandidates.length > 0) {
+      tryPick(learnCandidates);
+    } else if (slot3Roll < 0.76 && bodyCandidates.length > 0) {
+      tryPick(bodyCandidates);
+    } else if (slot3Roll < 0.90 && passiveCards.length > 0) {
+      tryPick(passiveCards);
+    } else if (itemCards.length > 0) {
+      tryPick(itemCards);
+    }
   }
 
   // Backfill up to 3 cards cleanly if any bucket was empty or banished
   const fallbackPool = shuffleWithRng(
-    [...upgradeCandidates, ...learnCandidates, ...passiveCards, ...itemCards, ...bodyCandidates],
+    [...upgradeCandidates, ...learnCandidates, ...awakenCandidates, ...overloadCandidates, ...pactCandidates, ...passiveCards, ...itemCards, ...bodyCandidates],
     rng,
   );
   for (const c of fallbackPool) {

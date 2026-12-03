@@ -2,6 +2,11 @@ import type { LcdSharedCtx } from './lcdViewTypes';
 import React, { useMemo, useState } from 'react';
 import { ACCESSORY_CATALOG, ACHIEVEMENTS, FOOD_CATALOG, POKEDEX_ORDER, ROOM_CATALOG, SPECIES_CATALOG, getDexGenerationByNo, getGrowthStage, getIvRank, getPokemonCryId } from '../../data/catalog';
 import { GYM_BADGE_CATALOG, POKEMON_SKIN_CATALOG, ensureFreshMetaProgress } from '../../data/metaProgression';
+import {
+  getAvailableAwakeningForms,
+  getAwakeningFormSpriteUrl,
+  getAwakeningKindLabel,
+} from '../../data/awakeningForms';
 import { resolveBadgeIconName } from '../../data/pixelIcons';
 import { ALL_SURVIVOR_SKILL_IDS, DIFFICULTIES, POKEMON_TYPE_18_META, SURVIVOR_SKILLS, TYPE_ID_ORDER, type PokemonType18, type SurvivorSkillId } from '../../data/survivorsTactics';
 import { POKEMON_TYPE_PIXEL_GRIDS, getPokemonTypePixelPalette } from '../../data/pokemonTypeIcons';
@@ -49,6 +54,7 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
   const isJa = lang === 'ja';
   const l = (zh: string, en: string, ja: string) => (isEn ? en : isJa ? ja : zh);
   const [dexGenFilter, setDexGenFilter] = useState<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>(0);
+  const [dexFormShinyPreview, setDexFormShinyPreview] = useState(false);
   const [dexSearch, setDexSearch] = useState('');
   const [dexSkillFilter, setDexSkillFilter] = useState<'all' | 'physical' | 'special' | 'status'>('all');
   const [dexSkillType, setDexSkillType] = useState<'all' | PokemonType18>('all');
@@ -1107,52 +1113,115 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                   </div>
                 </div>
 
-                {dexDetailTab === 'evo' && (
-                  <div className="lcd-evo-chain compact">
-                    {(dexSpeciesMeta.id === 'mew'
-                      ? (['baby'] as const)
-                      : dexSpeciesMeta.evoLevels.adult === dexSpeciesMeta.evoLevels.teen
-                        ? (['baby', 'teen'] as const)
-                        : (['baby', 'teen', 'adult'] as const)
-                    ).map((st, idx) => {
-                      const stageLabel = dexDiscovered ? trStageName(lang, dexSpeciesMeta, st) : '???';
-                      return (
-                        <React.Fragment key={st}>
-                          {idx > 0 && <span className="evo-next">→</span>}
-                          <div
-                            className={`lcd-evo-node is-card-clickable ${dexDiscovered ? 'reached' : 'locked'} ${dexCardOpen && dexCardStage === st ? 'is-card-focused' : ''}`}
-                            role="button"
-                            tabIndex={0}
-                            title={l(`点击查看「${stageLabel}」实体珍藏闪卡`, `Inspect ${stageLabel} Holo Card`, `「${stageLabel}」ホロカードを見る`)}
-                            onClick={() => onToggleDexCard?.(selectedDexSpecies, st, dexDiscovered, true)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                onToggleDexCard?.(selectedDexSpecies, st, dexDiscovered, true);
-                              }
+                {dexDetailTab === 'evo' && (() => {
+                  const dexAwakeForms = getAvailableAwakeningForms(selectedDexSpecies);
+                  return (
+                  <div className="dex-evo-forms-stack scroll-y">
+                    <div className="lcd-evo-chain compact">
+                      {(dexSpeciesMeta.id === 'mew'
+                        ? (['baby'] as const)
+                        : dexSpeciesMeta.evoLevels.adult === dexSpeciesMeta.evoLevels.teen
+                          ? (['baby', 'teen'] as const)
+                          : (['baby', 'teen', 'adult'] as const)
+                      ).map((st, idx) => {
+                        const stageLabel = dexDiscovered ? trStageName(lang, dexSpeciesMeta, st) : '???';
+                        return (
+                          <React.Fragment key={st}>
+                            {idx > 0 && <span className="evo-next">→</span>}
+                            <div
+                              className={`lcd-evo-node is-card-clickable ${dexDiscovered ? 'reached' : 'locked'} ${dexCardOpen && dexCardStage === st ? 'is-card-focused' : ''}`}
+                              role="button"
+                              tabIndex={0}
+                              title={l(`点击查看「${stageLabel}」实体珍藏闪卡`, `Inspect ${stageLabel} Holo Card`, `「${stageLabel}」ホロカードを見る`)}
+                              onClick={() => onToggleDexCard?.(selectedDexSpecies, st, dexDiscovered, true)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  onToggleDexCard?.(selectedDexSpecies, st, dexDiscovered, true);
+                                }
+                              }}
+                            >
+                              <div className={dexDiscovered ? '' : 'silhouette-wrap'}>
+                                <PixelPetSprite
+                                  species={selectedDexSpecies}
+                                  stage={st}
+                                  size={58}
+                                  pose="idle0"
+                                  useStatic={!dexDiscovered}
+                                />
+                              </div>
+                              <strong>{stageLabel}</strong>
+                              <small>
+                                {st === 'baby'
+                                  ? `${dexSpeciesMeta.stageDexNos[st]} · ${l('初始', 'Base', '初期')}`
+                                  : `${dexSpeciesMeta.stageDexNos[st]} · Lv.${dexSpeciesMeta.evoLevels[st]}`}
+                              </small>
+                            </div>
+                          </React.Fragment>
+                        );
+                      })}
+                    </div>
+
+                    {/* True-Form Awakening Encyclopedia (Official Mega / Primal / Bond / G-Max / 18-Type Terastal) */}
+                    {dexAwakeForms.length > 0 && (
+                      <div className="dex-true-forms-box">
+                        <div className="dex-true-forms-head">
+                          <span className="inline-icon-row">
+                            <PixelIcon name="sparkle" size={11} />
+                            <strong>
+                              {l(
+                                `真形态图谱 (${dexAwakeForms.length})`,
+                                `True Forms (${dexAwakeForms.length})`,
+                                `真形態図譜 (${dexAwakeForms.length})`,
+                              )}
+                            </strong>
+                          </span>
+                          <button
+                            type="button"
+                            className={`awakening-form-btn ${dexFormShinyPreview ? 'is-active' : ''}`}
+                            onClick={() => {
+                              sound.play('cursor');
+                              setDexFormShinyPreview((v) => !v);
                             }}
                           >
-                            <div className={dexDiscovered ? '' : 'silhouette-wrap'}>
-                              <PixelPetSprite
-                                species={selectedDexSpecies}
-                                stage={st}
-                                size={58}
-                                pose="idle0"
-                                useStatic={!dexDiscovered}
-                              />
-                            </div>
-                            <strong>{stageLabel}</strong>
-                            <small>
-                              {st === 'baby'
-                                ? `${dexSpeciesMeta.stageDexNos[st]} · ${l('初始', 'Base', '初期')}`
-                                : `${dexSpeciesMeta.stageDexNos[st]} · Lv.${dexSpeciesMeta.evoLevels[st]}`}
-                            </small>
-                          </div>
-                        </React.Fragment>
-                      );
-                    })}
+                            <PixelIcon name="star" size={9} />
+                            <span>{dexFormShinyPreview ? l('异色预览', 'Shiny', '色違い') : l('原色预览', 'Normal', '通常色')}</span>
+                          </button>
+                        </div>
+                        <div className="dex-true-forms-grid">
+                          {dexAwakeForms.map((fm) => {
+                            const formUrl =
+                              getAwakeningFormSpriteUrl(fm, dexFormShinyPreview) ??
+                              dexSpeciesMeta.stageSprites.adult.static;
+                            return (
+                              <button
+                                key={fm.formKey}
+                                type="button"
+                                className="dex-true-form-card"
+                                style={{ '--awake-accent': fm.auraColor } as React.CSSProperties}
+                                onClick={() => sound.playCry(getPokemonCryId(selectedDexSpecies, 50))}
+                                title={`${fm.name[lang]} · ${fm.perk[lang]}`}
+                              >
+                                <span
+                                  className="awakening-kind-tag"
+                                  style={{ backgroundColor: fm.auraColor }}
+                                >
+                                  {getAwakeningKindLabel(lang, fm.kind)}
+                                </span>
+                                <div className={dexDiscovered ? 'dex-true-form-img-wrap' : 'dex-true-form-img-wrap silhouette-wrap'}>
+                                  <img src={formUrl} alt={dexDiscovered ? fm.name[lang] : '???'} />
+                                </div>
+                                <strong>{dexDiscovered ? fm.shortLabel[lang] : '???'}</strong>
+                                <small>ATK x{fm.dmgMult.toFixed(2)}</small>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
+                  );
+                })()}
 
                 {dexDetailTab === 'owned' && (
                   ownedOfSpecies.length === 0 ? (
@@ -1190,6 +1259,11 @@ export const LcdPokedexAndRecordsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx 
                           >
                             <div className="tile-tl-group">
                               <PixelItemImg src={oBall.ballSprite} size={18} />
+                              {op.isAlpha && (
+                                <em className="tile-tl-badge" style={{ background: '#e03131', color: '#fff' }}>
+                                  {l('头目', 'α', '親')}
+                                </em>
+                              )}
                               {isActive ? (
                                 <em className="tile-tl-badge is-cur">{l('当前', 'Active', '現在')}</em>
                               ) : (

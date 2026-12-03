@@ -95,6 +95,50 @@ const LAB_UPGRADE_I18N: Record<
     desc: { en: 'Increases max stamina for longer sprinting, riding & sky soaring.', ja: '主人公とライドの最大スタミナを強化。' },
     perLevel: { en: 'Max Stamina +25', ja: '最大スタミナ +25' },
   },
+  mega_resonance: {
+    name: { en: 'Keystone Resonance', ja: 'キーストーン共鳴' },
+    desc: {
+      en: 'Boosts Mega, Gigantamax & Terastal damage, extends Squad Awakening duration & lowers cooldown.',
+      ja: 'メガ・キョダイ・テラスの真形態ダメージを強化し、覚醒時間を延長・冷却を短縮。',
+    },
+    perLevel: {
+      en: 'Form DMG +6% · +1.5s · CD -5%',
+      ja: '真形態ダメ+6%・+1.5秒・CD-5%',
+    },
+  },
+  awakening_slots: {
+    name: { en: 'Awakening Slots', ja: '共鳴覚醒枠' },
+    desc: {
+      en: 'Expands permanent run Awakening slots from Trainer Level-Ups (up to 6/6) and speeds up Bond Tera charge.',
+      ja: 'レベルアップ時の常駐覚醒枠を拡張（最大6/6）し、絆テラス充電を加速。',
+    },
+    perLevel: {
+      en: 'Awakening Slot +1 · Bond +15%',
+      ja: '常駐覚醒枠 +1・絆充電 +15%',
+    },
+  },
+  alpha_radar: {
+    name: { en: 'Alpha Radar', ja: 'オヤブンレーダー' },
+    desc: {
+      en: 'Boosts wild Alpha encounter rate, catch rate, and permanently strengthens your own Alpha Pokémon in 3D runs.',
+      ja: '野生オヤブン出現率と捕獲率を上げ、味方オヤブンの3D火力を永久強化。',
+    },
+    perLevel: {
+      en: 'Alpha Spawn +2.5% · Alpha DMG +6%',
+      ja: '出現+2.5%・味方オヤブン+6%',
+    },
+  },
+  trinity_catalyst: {
+    name: { en: 'Resonance Catalyst', ja: '時空触媒装置' },
+    desc: {
+      en: 'Amplifies Keystone Nova, G-Max Stomp, Tera Shatter & Trinity Meteor damage and raises rare Pact card odds.',
+      ja: '鍵石余震・キョダイ震地・テラス砕晶・三位一体星隕を強化し、契約カード出現率UP。',
+    },
+    perLevel: {
+      en: 'Form Proc +15% · Pact Rate +8%',
+      ja: '形態技+15%・契約率+8%',
+    },
+  },
 };
 
 export function trLabUpgrade(
@@ -129,6 +173,22 @@ export function trLabEffectSummary(lang: AppLang, id: LabUpgradeId, lv: number, 
     case 'catch_master': return ja ? `捕獲 +${n * 4}% / 猶予 +${n * 20}%` : `Catch +${n * 4}% / Time +${n * 20}%`;
     case 'supply_pack': return ja ? `初期傷薬 +${n}` : `Potions +${n}`;
     case 'stamina_max': return ja ? `スタミナ +${n * 25}` : `Stamina +${n * 25}`;
+    case 'mega_resonance':
+      return ja
+        ? `真形態 +${n * 6}% / +${+(n * 1.5).toFixed(1)}秒 / CD -${n * 5}%`
+        : `Form +${n * 6}% / +${+(n * 1.5).toFixed(1)}s / CD -${n * 5}%`;
+    case 'awakening_slots':
+      return ja
+        ? `覚醒枠 +${n} / 絆充電 +${n * 15}%`
+        : `Slots +${n} / Bond +${n * 15}%`;
+    case 'alpha_radar':
+      return ja
+        ? `オヤブン出現 +${+(n * 2.5).toFixed(1)}% / 火力 +${n * 6}%`
+        : `Alpha +${+(n * 2.5).toFixed(1)}% / DMG +${n * 6}%`;
+    case 'trinity_catalyst':
+      return ja
+        ? `形態技 +${n * 15}% / 契約率 +${n * 8}%`
+        : `Procs +${n * 15}% / Pact +${n * 8}%`;
   }
 }
 
@@ -276,32 +336,50 @@ const TRAINER_TAG_I18N: Record<TrainerTagId, { name: BiText; unlock: BiText; per
   rookie_trainer: {
     name: { en: 'Rookie Trainer', ja: '見習いトレーナー' },
     unlock: { en: 'Unlocked by default', ja: '初期解放' },
-    perk: { en: 'All Pokémon HP +8% · ATK +5%', ja: '全ポケモン HP +8%・攻撃 +5%' },
+    perk: {
+      en: 'All HP +8% · ATK +5% · 1 Run Awakening Slot',
+      ja: '全HP +8%・攻撃 +5%・常駐覚醒枠 1',
+    },
   },
   forest_ranger: {
     name: { en: 'Rising Trainer', ja: '中堅トレーナー' },
     unlock: { en: 'Defeat 60 wild Pokémon total', ja: 'ポケモン累計60体撃破' },
-    perk: { en: 'Grass/Elec/Normal ATK +16% · SPD +6%', ja: '草/電/ノーマル 攻撃+16%・速度+6%' },
+    perk: {
+      en: 'Grass/Elec/Normal ATK +16% · 2 Awakening Slots (12s)',
+      ja: '草/電/無 攻撃+16%・常駐覚醒枠 2（12秒）',
+    },
   },
   gym_challenger: {
     name: { en: 'Ace Challenger', ja: 'エリートトレーナー' },
     unlock: { en: 'Earn any 1 Gym Badge', ja: 'ジムバッジを1個獲得' },
-    perk: { en: 'Boss/Elite DMG +18% · Squad CD -6%', ja: 'ボス/精鋭ダメージ+18%・CD -6%' },
+    perk: {
+      en: 'Boss DMG +18% · CD -6% · 3 Awakening Slots (+8% Form DMG)',
+      ja: 'ボスダメ+18%・CD-6%・常駐覚醒枠 3（真形態+8%）',
+    },
   },
   gym_leader: {
     name: { en: 'Vanguard Trainer', ja: 'エーストレーナー' },
     unlock: { en: 'Earn 3 Gym Badges total', ja: 'ジムバッジ累計3個獲得' },
-    perk: { en: 'All Pokémon ATK +16% · HP +15% · CD -8%', ja: '全ポケモン 攻撃+16%・HP+15%・CD -8%' },
+    perk: {
+      en: 'All ATK +16% · HP +15% · 4 Awakening Slots (+12% Form DMG)',
+      ja: '全攻撃+16%・HP+15%・常駐覚醒枠 4（真形態+12%）',
+    },
   },
   elite_four: {
     name: { en: 'Master Trainer', ja: 'マスタートレーナー' },
     unlock: { en: 'Earn 5 Gym Badges total', ja: 'ジムバッジ累計5個獲得' },
-    perk: { en: 'Fire/Water/Ghost/Dragon ATK +24% · Coins +20%', ja: '炎/水/霊/竜 攻撃+24%・コイン+20%' },
+    perk: {
+      en: 'Fire/Water/Ghost/Dragon +24% · 5 Awakening Slots (+16%)',
+      ja: '炎/水/霊/竜+24%・常駐覚醒枠 5（真形態+16%）',
+    },
   },
   kanto_champion: {
     name: { en: 'Champion', ja: 'チャンピオン' },
     unlock: { en: 'Earn 6 Gym Badges total', ja: 'ジムバッジ累計6個獲得' },
-    perk: { en: 'All Pokémon ATK +28% · HP +25% · CD -12%', ja: '全ポケモン 攻撃+28%・HP+25%・CD -12%' },
+    perk: {
+      en: 'All ATK +28% · HP +25% · Full 6/6 Awakening Slots (+22%)',
+      ja: '全攻撃+28%・HP+25%・6/6 全隊常駐覚醒枠（+22%）',
+    },
   },
 };
 
@@ -416,6 +494,24 @@ export const GYM_BADGE_I18N: Record<GymBadgeId, { name: BiText; gym: BiText; hin
     gym: { en: 'Pokémon League Hall', ja: 'ポケモンリーグ殿堂' },
     hint: { en: 'Defeat 10 Bosses & clear all Kanto regions', ja: 'ボス10体撃破＆カントー全エリア制覇' },
     perk: { en: 'All ATK +16% · CD -6% · Coins +12%', ja: '全攻撃+16%・CD -6%・コイン+12%' },
+  },
+  mega_awakener_badge: {
+    name: { en: 'Keystone Awakener Badge', ja: 'キーストーン覚醒バッジ' },
+    gym: { en: 'True-Form Resonance Hall', ja: '真形態共鳴殿堂' },
+    hint: { en: 'Permanently awaken any partner via a run Level-Up card', ja: 'レベルアップで味方1体を常駐真形態覚醒' },
+    perk: { en: 'All ATK +8% · True-Form CD -5%', ja: '全攻撃+8%・真形態CD -5%' },
+  },
+  trinity_resonance_badge: {
+    name: { en: 'Trinity Resonance Badge', ja: '時空三位一体バッジ' },
+    gym: { en: 'Kalos · Galar · Paldea Nexus', ja: 'カロス・ガラル・パルデア合鳴' },
+    hint: { en: 'Activate Trinity Resonance (Mega + G-Max + Tera together)', ja: 'メガ＋キョダイ＋テラスの三位一体共鳴を発動' },
+    perk: { en: 'All ATK +14% · CD -6% · Coins +10%', ja: '全攻撃+14%・CD -6%・コイン+10%' },
+  },
+  alpha_tamer_badge: {
+    name: { en: 'Alpha Tamer Badge', ja: 'オヤブンテイマーバッジ' },
+    gym: { en: 'Hisui Alpha Guild', ja: 'ヒスイ・オヤブン協会' },
+    hint: { en: 'Catch any wild giant Alpha Pokémon', ja: '野生の巨大オヤブンポケモンを捕獲' },
+    perk: { en: 'All ATK +10% · Coins +8%', ja: '全攻撃+10%・コイン+8%' },
   },
 };
 

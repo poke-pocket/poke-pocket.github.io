@@ -44,6 +44,8 @@ import { createDynamicSpriteShadowMesh, disposeDynamicSpriteShadowMesh, syncGlob
 import { setGlobalVehicleInteriorLight3D, setVehicleInteriorLightMode3D } from '../world3d/vehicleInteriorLights3D';
 import { setupHubWildlifeDiorama3D } from './arena3d/arenaWildlifeDiorama3D';
 import { createAwakeningCrown3D, disposeAwakeningCrown3D } from '../data/awakeningVfx3D';
+import { AWAKENING_PACT_CATALOG, type AwakeningPactId } from '../data/awakeningSynergies';
+import type { AwakeningFormDef } from '../data/awakeningForms';
 import { createArenaCombatActions3D } from './arena3d/arenaCombatActions3D';
 import { ArenaHubAndMapOverlay } from './arena3d/ArenaHubAndMapOverlay';
 import { ArenaPlayingHudOverlay } from './arena3d/ArenaPlayingHudOverlay';
@@ -351,6 +353,15 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
   const [banishMode, setBanishMode] = useState(false);
   const banishedIdsRef = useRef<Set<string>>(new Set());
   const passiveLevelsRef = useRef<Record<string, number>>({});
+  const activeAwakeningPactsRef = useRef<Set<AwakeningPactId>>(new Set());
+  const activateFollowerAwakeningRef = useRef<
+    | ((
+        f: ActiveFollower,
+        durationSec: number,
+        opts?: { forceTerastal?: boolean; permanent?: boolean; explicitForm?: AwakeningFormDef },
+      ) => AwakeningFormDef | null)
+    | null
+  >(null);
   const rebuildChoicesRef = useRef<(() => LevelChoice[]) | null>(null);
 
   const trainerProfile: TrainerProfile = {
@@ -669,6 +680,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         awakeningSprite?: string;
         awakeningLabel?: string;
         awakeningLeft?: number;
+        awakeningPermanent?: boolean;
+        awakeningOverclockLv?: number;
         isAlpha?: boolean;
       }
     >;
@@ -678,6 +691,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     bondEnergy?: number;
     teraBurstLeft?: number;
     teraFocusFollowerId?: string;
+    awakeningSlotsUsed?: number;
+    awakeningSlotsMax?: number;
     stamina?: number;
     maxStamina?: number;
     staminaExhausted?: boolean;
@@ -1599,6 +1614,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     hitstopTimer?: number;
     hitstopCooldown?: number;
     ecologyStage?: number;
+    activePacts?: Set<AwakeningPactId>;
+    trinityMeteorCd?: number;
+    trinityBadgeAwarded?: boolean;
+    synergyRegenAccum?: number;
     timers: {
       spawn: number;
       trainer: number;
@@ -1868,7 +1887,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       bannedSkills: boxSrc?.bannedSkills as SurvivorSkillId[] | undefined,
       randomize: adventureStyleRef.current === 'vampire_rogue',
     });
-    const fMaxHp = computeFollowerMaxHp3D(sim.maxHp, role, 1, stage);
+    const fMaxHp = Math.round(computeFollowerMaxHp3D(sim.maxHp, role, 1, stage) * (isAlpha ? 1.2 : 1.0));
     const f: ActiveFollower = {
       id: sourcePetId ? `box_${sourcePetId}` : `rec_${Date.now()}_${sim.nextId++}`,
       sourcePetId,
@@ -2054,7 +2073,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           bannedSkills: boxPet.bannedSkills as SurvivorSkillId[] | undefined,
           randomize: adventureStyleRef.current === 'vampire_rogue',
         });
-        const fMaxHp = computeFollowerMaxHp3D(sim.maxHp, role, 1, stage);
+        const fMaxHp = Math.round(computeFollowerMaxHp3D(sim.maxHp, role, 1, stage) * (boxPet.isAlpha ? 1.2 : 1.0));
         const fresh: ActiveFollower = {
           id: `box_${boxPet.id}`,
           sourcePetId: boxPet.id,
@@ -2063,6 +2082,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           stage,
           level: 1,
           skin: boxPet.skin,
+          isAlpha: Boolean(boxPet.isAlpha),
+          preferredAwakeningForm: boxPet.preferredAwakeningForm,
           nature: boxPet.nature,
           role,
           hp: fMaxHp,
@@ -3238,6 +3259,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       actionCds: { ball: 0, heal: 0, boost: 0, salvo: 0, whistle: 0, item: 0 },
       healCharges: 2 + mb.extraHealCharges + Math.min(2, (save.inventory?.oran_berry ?? 0) + (save.inventory?.sitrus_berry ?? 0)),
       revivesLeft: mb.revives,
+      activePacts: activeAwakeningPactsRef.current,
+      trinityMeteorCd: 3.5,
+      trinityBadgeAwarded: false,
+      synergyRegenAccum: 0,
       boostTimer: 0,
       bondEnergy: 0,
       teraBurstTimer: 0,
@@ -3461,7 +3486,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     }, { localOnly: true });
     syncSafeZones3D(0, 0);
 
-    const { vfxAtlas, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnStatusRing3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnGroundPillar3D, spawnSkyMeteor3D, spawnTrainerSummonBall3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, detonateTacticalHazard3D } = createArenaCombatActions3D({ activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef });
+    const { vfxAtlas, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnStatusRing3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnGroundPillar3D, spawnSkyMeteor3D, spawnTrainerSummonBall3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, detonateTacticalHazard3D } = createArenaCombatActions3D({ activateFollowerAwakeningRef, activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef });
 
     startStreetDuelRef.current = ({ npcName, species, x, z }) => {
       const curSim = simRef.current;
@@ -3830,11 +3855,20 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             skillUpgrades: f.skillUpgrades,
             pinnedSkills: srcPet?.pinnedSkills as SurvivorSkillId[] | undefined,
             bannedSkills: srcPet?.bannedSkills as SurvivorSkillId[] | undefined,
+            skin: f.skin,
+            preferredAwakeningForm: f.preferredAwakeningForm,
+            permanentAwakeningFormKey: f.permanentAwakeningForm?.formKey ?? null,
+            awakeningOverclockLv: f.awakeningOverclockLv ?? 0,
           };
         }),
         passiveLevels: passiveLevelsRef.current,
         banishedIds: banishedIdsRef.current,
         allowReserveLearn: adventureStyleRef.current === 'vampire_rogue',
+        runLevel: sim.runLevel,
+        maxAwakeningSlots: metaBonusesRef.current.awakeningSlots,
+        activePacts: activeAwakeningPactsRef.current,
+        pactRollChanceBonus: metaBonusesRef.current.pactRollChanceBonus,
+        lang: (prefsRef.current.language ?? 'zh') as 'zh' | 'en' | 'ja',
       });
     };
     rebuildChoicesRef.current = buildLevelChoices;
@@ -5059,7 +5093,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             sim.hitstopTimer = Math.max(0, (sim.hitstopTimer ?? 0) - dt);
             combatDt = dt * 0.16;
           }
-          stepArenaCombatSimulation3D({ activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, detonateTacticalHazard3D, diffMeta, difficultyId, dt: combatDt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, solarInfoRef, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas });
+          stepArenaCombatSimulation3D({ activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, detonateTacticalHazard3D, diffMeta, difficultyId, dt: combatDt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, onUpdateMeta, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, solarInfoRef, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas });
           // Unified Physical 3D Camera Rig (Spring-Arm Wall Zoom-In + Under-Viaduct Ducking + 1F/2F Room Zoom — ZERO Wall Piercing!)
           const occludeTown =
             activeTownNow ??
@@ -5097,7 +5131,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             horizonBackdrop.userData.skyUniforms.uTime.value = now * 0.001;
           }
 
-          stepArenaHudProjection3D({ activeInteriorNow, activeTownNow, activeWorldRun, activeZone, autoNavTargetsRef, camOrbitRef, camera, closestNode, closestTownPoint, comboRef, dt, externalPausedRef, fpsSmooth, gameMode, handleFastTravelCity, interactActionCountRef, interactOptionIdxRef, latestMapSnapshotRef, liveOverlandCityRef, nearbyKoIdRef, nearestDist, nearestZone, occludeTown, onSyncWorldMapData, onUpdateMeta, overlandCityIdRef, pet, phase, prefsRef, projVec, regionMeta, returnToHubCityRef, scene, selectedBiome, setAskQuickNavOpen, setEdgeIndicators, setFloatingTags, setHud, setInteractOptionIdx, setLiveOverlandCity, setMapSnapshot, setNearbyInteract, setNearbyKoTarget, setProjectedBubbles, setWorldMapOpen, showBanner, sim, startAutoNavRef, teleportDirectRef, terrainMat, worldBubblesRef });
+          stepArenaHudProjection3D({ activeInteriorNow, activeTownNow, activeWorldRun, activeZone, autoNavTargetsRef, camOrbitRef, camera, closestNode, closestTownPoint, comboRef, dt, externalPausedRef, fpsSmooth, gameMode, handleFastTravelCity, interactActionCountRef, interactOptionIdxRef, latestMapSnapshotRef, liveOverlandCityRef, metaBonusesRef, nearbyKoIdRef, nearestDist, nearestZone, occludeTown, onSyncWorldMapData, onUpdateMeta, overlandCityIdRef, pet, phase, prefsRef, projVec, regionMeta, returnToHubCityRef, scene, selectedBiome, setAskQuickNavOpen, setEdgeIndicators, setFloatingTags, setHud, setInteractOptionIdx, setLiveOverlandCity, setMapSnapshot, setNearbyInteract, setNearbyKoTarget, setProjectedBubbles, setWorldMapOpen, showBanner, sim, startAutoNavRef, teleportDirectRef, terrainMat, worldBubblesRef });
         } else if (sim.activeCaptures.length > 0 && !externalPausedRef.current && !endedRef.current) {
           stepArenaCaptureCinema3D({ addFollowerToRun, buildResultSummary, camera, captureFinishRef, damageEnemy3D, diffMeta, dt, endedRef, gameMode, horizonBackdrop, maxFollowersRef, now, onCaptureBoss, onShowCaptureInHandheld, pausedRef, pet, prefsRef, regionMeta, save, scene, setCaptureCutscene, setResultSummary, sim, spawnAuraColumn3D, spawnGlowFlash, spawnGroundDecalWave, spawnPixelParticles, spawnShockwaveTorus3D, spawnVfxLight3D, syncFloraBillboards, tickVfxLights3D, vfxAtlas, waterMat });
         }
@@ -5236,6 +5270,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       liveOverlandCityRef.current = null;
       overlandCityIdRef.current = null;
       passiveLevelsRef.current = {};
+      activeAwakeningPactsRef.current = new Set();
     }
   }, [phase]);
 
@@ -5485,6 +5520,71 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           3000,
         );
         syncFollowersView();
+      }
+    } else if (choice.kind === 'awaken_follower' && choice.followerId && choice.awakeningForm) {
+      const f = sim.followers.find((x) => x.id === choice.followerId);
+      if (f) {
+        sound.play('hatch');
+        const applied = activateFollowerAwakeningRef.current?.(f, 0, {
+          permanent: true,
+          explicitForm: choice.awakeningForm,
+        });
+        const ul = (prefsRef.current.language ?? 'zh') as 'zh' | 'en' | 'ja';
+        const formLabel = (applied ?? choice.awakeningForm).name[ul];
+        showBanner(
+          ul === 'en'
+            ? `[RUN AWAKENED] ${f.name} permanently transformed into ${formLabel} for this run!`
+            : ul === 'ja'
+              ? `[常駐覚醒] ${f.name}が「${formLabel}」へ本戦常駐覚醒！`
+              : `[本局常驻觉醒] ${f.name} 已永久进化为【${formLabel}】！`,
+          3600,
+        );
+        // Auto-unlock Keystone Awakener Honor Badge!
+        onUpdateMeta?.((prev) => {
+          const cur = prev.unlockedBadges ?? [];
+          if (cur.includes('mega_awakener_badge')) return prev;
+          return { ...prev, unlockedBadges: [...cur, 'mega_awakener_badge'] };
+        });
+        syncFollowersView();
+      }
+    } else if (choice.kind === 'awakening_overload' && choice.followerId) {
+      const f = sim.followers.find((x) => x.id === choice.followerId);
+      if (f) {
+        sound.play('levelup');
+        f.awakeningOverclockLv = (f.awakeningOverclockLv ?? 0) + 1;
+        sim.bondEnergy = Math.min(100, (sim.bondEnergy ?? 0) + 30);
+        if (!f.fainted) {
+          f.hp = Math.min(f.maxHp, f.hp + Math.round(f.maxHp * 0.2));
+        }
+        const ul = (prefsRef.current.language ?? 'zh') as 'zh' | 'en' | 'ja';
+        showBanner(
+          ul === 'en'
+            ? `[OVERCLOCK +${f.awakeningOverclockLv}] ${f.name} True-Form DMG +18%, Proc +25%, Bond +30%!`
+            : ul === 'ja'
+              ? `[覚醒超頻 +${f.awakeningOverclockLv}] ${f.name}の真形態火力+18%・形態技+25%・絆+30%！`
+              : `[觉醒超频 +${f.awakeningOverclockLv}] ${f.name} 真形态伤害 +18%、专属触发 +25%、羁绊 +30%！`,
+          3200,
+        );
+        syncFollowersView();
+      }
+    } else if (choice.kind === 'awakening_pact' && choice.awakeningPactId) {
+      sound.play('levelup');
+      activeAwakeningPactsRef.current.add(choice.awakeningPactId);
+      sim.activePacts = activeAwakeningPactsRef.current;
+      if (choice.awakeningPactId === 'keystone_overclock') {
+        sim.actionCds.salvo = 0;
+      }
+      const pactDef = AWAKENING_PACT_CATALOG.find((p) => p.id === choice.awakeningPactId);
+      const ul = (prefsRef.current.language ?? 'zh') as 'zh' | 'en' | 'ja';
+      if (pactDef) {
+        showBanner(
+          ul === 'en'
+            ? `[BUILD PACT] ${pactDef.title.en} active! ${pactDef.desc.en}`
+            : ul === 'ja'
+              ? `[流派契約] ${pactDef.title.ja} 発動！${pactDef.desc.ja}`
+              : `[流派契约] 「${pactDef.title.zh}」生效！${pactDef.desc.zh}`,
+          3600,
+        );
       }
     } else if (choice.kind === 'upgrade_follower' && choice.followerId) {
       const f = sim.followers.find((x) => x.id === choice.followerId);

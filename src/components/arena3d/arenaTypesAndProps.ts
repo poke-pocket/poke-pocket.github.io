@@ -178,6 +178,16 @@ export interface ActiveFollower {
   preferredAwakeningForm?: string;
   /** Live battle transformation (Mega Evolution / Primal / Battle Bond / Gigantamax / Terastal) */
   awakeningForm?: import('../../data/awakeningForms').AwakeningFormDef | null;
+  /** Permanently unlocked form for the entire current run via Trainer Level-Up Draft Card */
+  permanentAwakeningForm?: import('../../data/awakeningForms').AwakeningFormDef | null;
+  /** Awakening Overclock stacks (+1..+3) drafted during the run */
+  awakeningOverclockLv?: number;
+  /** Cast counter used to trigger Mega Keystone Nova shockwaves */
+  awakeningCastCounter?: number;
+  /** Cooldown timer for Gigantamax periodic tremor stomp */
+  gmaxStompCd?: number;
+  /** Cooldown timer for owned Alpha intimidation slow pulse */
+  alphaPresenceCd?: number;
   awakeningTimer?: number;
   awakeningTex?: THREE.Texture;
   awakeningCrown?: import('../../data/awakeningVfx3D').AwakeningCrownHandle3D;

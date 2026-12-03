@@ -7,6 +7,7 @@ import { pickBossPattern3D, pickEnemyAttackStyle3D, resolveEnemyCombatProfile3D,
 import { isAerialSpecies3D, mapFallbackBiomeToPhysical, planEcologicalSpawnBatch3D } from '../../data/ecologicalWildSpawns3D';
 import { resolveSpecialPokemonVfx3D } from '../../data/specialPokemonVfx3D';
 import { disposeAwakeningCrown3D, updateAwakeningCrown3D } from '../../data/awakeningVfx3D';
+import { evaluateAwakeningSynergies } from '../../data/awakeningSynergies';
 const _tmpAwakeWhite = new THREE.Color(0xffffff);
 const _tmpAwakeTint = new THREE.Color();
 import {
@@ -61,7 +62,7 @@ const TAIL_DIR_VEC = new THREE.Vector3();
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, detonateTacticalHazard3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, solarInfoRef, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, detonateTacticalHazard3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, onUpdateMeta, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, solarInfoRef, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
 
           // 0. Dynamic Pooled 3D Skill Impact Lights + Frame-Synchronized Rhythmic Combat Beat Queue!
           tickVfxLights3D?.(dt);
@@ -1095,9 +1096,82 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               }
             }
           }
+          // Cross-System Awakening Squad Synergies (Dual Mega / Twin G-Max / Prism Choir / Hidden Trinity Resonance / Alpha Dominion!)
+          const liveSyn = evaluateAwakeningSynergies(
+            sim.followers.map((fl) => {
+              const activeForm = fl.permanentAwakeningForm ?? ((fl.awakeningTimer ?? 0) > 0 ? fl.awakeningForm : null);
+              return {
+                fainted: fl.fainted,
+                isAlpha: fl.isAlpha,
+                awakeningKind: activeForm?.kind ?? null,
+                permanentAwakened: Boolean(fl.permanentAwakeningForm),
+              };
+            }),
+            sim.activePacts ?? [],
+            (prefsRef.current.language ?? 'zh') as 'zh' | 'en' | 'ja',
+          );
+          if (liveSyn.regenPctPerSec > 0) {
+            sim.synergyRegenAccum = (sim.synergyRegenAccum ?? 0) + dt;
+            if (sim.synergyRegenAccum >= 1.0) {
+              sim.synergyRegenAccum -= 1.0;
+              sim.hp = Math.min(sim.maxHp, sim.hp + Math.max(2, Math.round(sim.maxHp * liveSyn.regenPctPerSec)));
+              for (const fl of sim.followers) {
+                if (!fl.fainted && fl.hp < fl.maxHp) {
+                  fl.hp = Math.min(fl.maxHp, fl.hp + Math.max(2, Math.round(fl.maxHp * liveSyn.regenPctPerSec)));
+                }
+              }
+            }
+          }
+          if (liveSyn.hasTrinity) {
+            if (!sim.trinityBadgeAwarded) {
+              sim.trinityBadgeAwarded = true;
+              sound.play('levelup');
+              const tl = (prefsRef.current.language ?? 'zh') as 'zh' | 'en' | 'ja';
+              showBanner(
+                tl === 'en'
+                  ? '[TRINITY RESONANCE] Mega + G-Max + Terastal united! Squad DMG +28%, CD -18%, auto Sky Meteors!'
+                  : tl === 'ja'
+                    ? '[三位一体共鳴] メガ・キョダイ・テラス集結！全隊ダメ+28%・CD-18%・星隕自動発動！'
+                    : '[三位一体共鸣] Mega + 超极巨 + 太晶同台！全队伤 +28%、冷却 -18%，每 6 秒天降星陨！',
+                4200,
+              );
+              onUpdateMeta?.((prev) => {
+                const cur = prev.unlockedBadges ?? [];
+                if (cur.includes('trinity_resonance_badge')) return prev;
+                return { ...prev, unlockedBadges: [...cur, 'trinity_resonance_badge'] };
+              });
+            }
+            sim.trinityMeteorCd = (sim.trinityMeteorCd ?? 4.0) - dt;
+            if (sim.trinityMeteorCd <= 0 && !inTownPeaceZone) {
+              sim.trinityMeteorCd = 6.0;
+              const liveFoes = sim.enemies.filter((e) => isCombatTargetableEnemy3D(e) && Math.hypot(e.x - sim.px, e.z - sim.pz) <= 24);
+              if (liveFoes.length > 0) {
+                const target = liveFoes[Math.floor(Math.random() * liveFoes.length)];
+                const meteorRad = 6.8;
+                const procMult = metaBonusesRef.current.awakeningProcDmgMult ?? 1;
+                const meteorDmg = Math.max(36, Math.round(sim.baseAtk * sim.atkMult * 2.1 * procMult));
+                spawnSkyMeteor3D?.(target.x, target.y, target.z, 0xffd43b, meteorRad, 0.52);
+                spawnShockwaveTorus3D?.(target.x, target.y + 0.18, target.z, 0xda77f2, meteorRad, 0.48);
+                spawnPixelParticles(target.x, target.y + 1.0, target.z, vfxAtlas.starGlint, 10, 5.4, 0.85, 4.8, 5.0);
+                for (const en of liveFoes) {
+                  if (Math.hypot(en.x - target.x, en.z - target.z) <= meteorRad) {
+                    damageEnemy3D(en, meteorDmg, '#ffe066', undefined, { isCrit: true });
+                  }
+                }
+                // Pull nearby XP/coins on Trinity Starfall!
+                for (const lt of sim.loots) {
+                  if ((lt.kind === 'xp' || lt.kind === 'coin') && Math.hypot(lt.x - sim.px, lt.z - sim.pz) <= 22) {
+                    lt.x = sim.px + (Math.random() - 0.5) * 1.4;
+                    lt.z = sim.pz + (Math.random() - 0.5) * 1.4;
+                  }
+                }
+              }
+            }
+          }
           const tac = tacticsRef.current;
           const cdFactor =
             sim.cdMult *
+            liveSyn.cdMult *
             (tac.castMode === 'charged' ? 1.3 : 1.0) *
             (sim.boostTimer > 0 ? 0.65 : 1.0) *
             ((sim.tailwindTimer ?? 0) > 0 ? 0.78 : 1.0) *
@@ -1120,7 +1194,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             if ((f.shieldTimer ?? 0) > 0) f.shieldTimer = Math.max(0, (f.shieldTimer ?? 0) - dt);
             if ((f.awakeningTimer ?? 0) > 0) {
               f.awakeningTimer = Math.max(0, (f.awakeningTimer ?? 0) - dt);
-              if (f.awakeningTimer <= 0) {
+              if (f.awakeningTimer <= 0 && !f.permanentAwakeningForm) {
                 if (f.awakeningCrown) {
                   disposeAwakeningCrown3D(f.awakeningCrown, scene);
                   f.awakeningCrown = undefined;
@@ -1134,6 +1208,60 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   const skinDef = f.skin ? getSkinDef(f.skin) : undefined;
                   const baseTint = skinDef && skinDef.id !== 'classic' && !skinDef.usesOfficialShiny ? skinDef.tintHex3D : 0xffffff;
                   (f.sprite.material as THREE.MeshBasicMaterial).color.setHex(baseTint);
+                }
+              }
+            }
+            // Gigantamax Periodic Combat Proc: G-Max Stomp (crimson knockback shockwave + shield shred + team shield!)
+            const activeFollowerForm = f.permanentAwakeningForm ?? ((f.awakeningTimer ?? 0) > 0 ? f.awakeningForm : null);
+            if (!f.fainted && !inTownPeaceZone && activeFollowerForm?.kind === 'gmax') {
+              f.gmaxStompCd = (f.gmaxStompCd ?? 1.8) - dt;
+              if (f.gmaxStompCd <= 0) {
+                f.gmaxStompCd = liveSyn.gmaxStompIntervalSec;
+                const stompRad = 5.8 * liveSyn.gmaxStompRadiusMult;
+                const nearFoes = sim.enemies.filter(
+                  (e) => isCombatTargetableEnemy3D(e) && Math.hypot(e.x - f.x, e.z - f.z) <= stompRad + 4.5,
+                );
+                if (nearFoes.length > 0) {
+                  const ovMult = 1 + (f.awakeningOverclockLv ?? 0) * 0.25;
+                  const procMult = metaBonusesRef.current.awakeningProcDmgMult ?? 1;
+                  const stompDmg = Math.max(22, Math.round(sim.baseAtk * sim.atkMult * 1.1 * ovMult * procMult));
+                  spawnShockwaveTorus3D?.(f.x, f.y + 0.14, f.z, 0xff2a6d, stompRad, 0.42);
+                  spawnPixelParticles(f.x, f.y + 0.65, f.z, vfxAtlas.emberPuff, 6, 4.2, 0.72, 3.2, 4.5);
+                  for (const en of nearFoes) {
+                    const distEn = Math.hypot(en.x - f.x, en.z - f.z);
+                    if (distEn <= stompRad) {
+                      if ((en.shieldHp ?? 0) > 0) en.shieldHp = Math.max(0, en.shieldHp! - 1.5);
+                      en.slowTimer = Math.max(en.slowTimer ?? 0, 1.8);
+                      damageEnemy3D(en, stompDmg, '#ff4d6d', f.id, {
+                        kbDirX: en.x - f.x,
+                        kbDirZ: en.z - f.z,
+                      });
+                    }
+                  }
+                  const hasFortressPact = Boolean(sim.activePacts?.has('gmax_fortress'));
+                  for (const ally of sim.followers) {
+                    if (!ally.fainted) {
+                      ally.shieldTimer = Math.max(ally.shieldTimer ?? 0, 3.2);
+                      if (hasFortressPact) {
+                        ally.hp = Math.min(ally.maxHp, ally.hp + Math.max(3, Math.round(ally.maxHp * 0.04)));
+                      }
+                    }
+                  }
+                  if (hasFortressPact) {
+                    sim.hp = Math.min(sim.maxHp, sim.hp + Math.max(3, Math.round(sim.maxHp * 0.04)));
+                  }
+                }
+              }
+            }
+            // Owned Alpha Presence: intimidating red-ring slow aura on nearby wild foes!
+            if (!f.fainted && f.isAlpha && !inTownPeaceZone) {
+              f.alphaPresenceCd = (f.alphaPresenceCd ?? 0.6) - dt;
+              if (f.alphaPresenceCd <= 0) {
+                f.alphaPresenceCd = 1.2;
+                for (const en of sim.enemies) {
+                  if (isCombatTargetableEnemy3D(en) && !en.isBoss && Math.hypot(en.x - f.x, en.z - f.z) <= 6.5) {
+                    en.slowTimer = Math.max(en.slowTimer ?? 0, 1.5);
+                  }
                 }
               }
             }
@@ -1659,10 +1787,15 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               // Crisp anime squash-and-stretch impulse on skill cast + Real Mega / Primal / G-Max / Terastal & Alpha Stature!
               const boostEnv = sim.boostTimer > 0 ? Math.min(1, sim.boostTimer / 0.55) : 0;
               const boostScaleMult = boostEnv > 0 ? 1 + boostEnv * (0.22 + Math.sin(sim.elapsed * 9 + i) * 0.03) : 1.0;
-              const awakeEnv = (f.awakeningTimer ?? 0) > 0 && f.awakeningForm ? Math.min(1, f.awakeningTimer! / 0.55) : 0;
+              const renderAwakeForm = f.permanentAwakeningForm ?? ((f.awakeningTimer ?? 0) > 0 ? f.awakeningForm : null);
+              const awakeEnv = f.permanentAwakeningForm
+                ? 1.0
+                : (f.awakeningTimer ?? 0) > 0 && renderAwakeForm
+                  ? Math.min(1, f.awakeningTimer! / 0.55)
+                  : 0;
               const awakeScaleMult =
-                awakeEnv > 0 && f.awakeningForm
-                  ? 1 + awakeEnv * (f.awakeningForm.scaleMult - 1 + Math.sin(sim.elapsed * 8.5 + i) * 0.03)
+                awakeEnv > 0 && renderAwakeForm
+                  ? 1 + awakeEnv * (renderAwakeForm.scaleMult - 1 + Math.sin(sim.elapsed * 8.5 + i) * 0.03)
                   : boostScaleMult;
               const alphaScaleMult = f.isAlpha ? 1.24 : 1.0;
               const stretchX = f.castAnim > 0 ? 1 + Math.sin(castPhase * Math.PI * 2) * 0.13 + castLungeEnv * 0.06 : 1.0;
@@ -1927,10 +2060,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     effWeatherCd.tempC,
                   ).cdMult;
                   const skUp = getSkillUpgradeState(f.skillUpgrades, sid);
-                  const awakeCdAdjust =
-                    (f.awakeningTimer ?? 0) > 0 && f.awakeningForm
-                      ? f.awakeningForm.cdMult / (sim.boostTimer > 0 ? 0.65 : 1.0)
-                      : 1.0;
+                  const awakeCdForm = f.permanentAwakeningForm ?? ((f.awakeningTimer ?? 0) > 0 ? f.awakeningForm : null);
+                  const awakeCdAdjust = awakeCdForm
+                    ? awakeCdForm.cdMult / (sim.boostTimer > 0 ? 0.65 : 1.0)
+                    : 1.0;
                   f.cds[sIdx] = zeroCdCheat
                     ? 0.16
                     : Math.max(

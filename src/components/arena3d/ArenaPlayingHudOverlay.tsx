@@ -1238,7 +1238,11 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                                       : vitals.awakeningKind === 'terastal'
                                         ? (lang === 'en' ? 'T' : lang === 'ja' ? '晶' : '晶')
                                         : (lang === 'en' ? 'M' : lang === 'ja' ? 'M' : '超')}
-                                    {vitals.awakeningLeft ?? 0}s
+                                    {(vitals.awakeningLeft ?? 0) > 0
+                                      ? `${vitals.awakeningLeft}s`
+                                      : (vitals.awakeningOverclockLv ?? 0) > 0
+                                        ? `+${vitals.awakeningOverclockLv}`
+                                        : ''}
                                   </span>
                                 )}
                                 <span
@@ -1983,14 +1987,15 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                         padding: '1.5px 7px',
                         fontSize: 10,
                         fontWeight: 900,
-                        color: '#fff',
+                        color: bf.color === '#ffd43b' || bf.color === '#66d9e8' ? '#161420' : '#ffffff',
                         backgroundColor: bf.color,
                         border: '1.5px solid #161420',
                         boxShadow: '1.5px 1.5px 0 #161420',
                         lineHeight: 1.25,
                       }}
                     >
-                      {trHudBuffLabel(lang, bf.label)} {bf.sec}s
+                      {trHudBuffLabel(lang, bf.label)}
+                      {bf.sec > 0 ? ` ${bf.sec}s` : ''}
                     </span>
                   ))}
                 </div>

@@ -498,6 +498,30 @@ export const ACHIEVEMENT_I18N: Record<string, AchBiEntry> = {
     en: { title: '100-Crown Legend', desc: 'Unlock any 100 achievement badges total.' },
     ja: { title: '百冠の伝説マスター', desc: '実績バッジを累計100個解放する' },
   },
+  alpha_catch_1: {
+    en: { title: 'First Alpha Encounter', desc: 'Catch your first giant wild Alpha Pokémon.' },
+    ja: { title: 'オヤブン初捕獲', desc: '野生の巨大オヤブンポケモンを初めて捕獲する' },
+  },
+  alpha_catch_3: {
+    en: { title: 'Alpha Tamer Squad', desc: 'Own 3 giant Alpha Pokémon in your Poké Box.' },
+    ja: { title: 'オヤブン調教団', desc: 'ボックスにオヤブンポケモンを累計3体所持する' },
+  },
+  alpha_catch_6: {
+    en: { title: 'Hisui Alpha Legion', desc: 'Own 6 giant Alpha Pokémon in your Poké Box.' },
+    ja: { title: 'ヒスイ覇者軍団', desc: 'ボックスにオヤブンポケモンを累計6体所持する' },
+  },
+  awakening_first_run: {
+    en: { title: 'Keystone Awakener', desc: 'Permanently awaken any partner via a run Trainer Level-Up card.' },
+    ja: { title: 'キーストーン覚醒者', desc: 'レベルアップカードで味方1体を常駐真形態覚醒させる' },
+  },
+  trinity_resonance_ach: {
+    en: { title: 'Trinity Resonance Master', desc: 'Activate Trinity Resonance (Mega + G-Max + Terastal together) in combat.' },
+    ja: { title: '時空共鳴マスター', desc: 'バトル中に三位一体共鳴（メガ＋キョダイ＋テラス）を発動する' },
+  },
+  awakening_lab_master: {
+    en: { title: 'Resonance Lab Scholar', desc: 'Reach 8 total levels across the 4 True-Form Lab upgrades.' },
+    ja: { title: '真形態研究所の学者', desc: '研究所の真形態系4項目を合計Lv.8まで強化する' },
+  },
 };
 
 export function trAchievement(lang: AppLang, ach: AchievementMeta): { title: string; description: string } {

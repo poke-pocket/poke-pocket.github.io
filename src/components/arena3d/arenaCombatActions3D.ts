@@ -49,12 +49,14 @@ import { resolveNatureBehavior3D, rollWildPokemonNature3D } from '../../data/pok
 import {
   getAwakeningFormSpriteUrl,
   resolveActiveAwakeningForm,
+  type AwakeningFormDef,
 } from '../../data/awakeningForms';
 import { createAwakeningCrown3D, disposeAwakeningCrown3D } from '../../data/awakeningVfx3D';
+import { evaluateAwakeningSynergies } from '../../data/awakeningSynergies';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
-  const { activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx & { selectedQuickItemIdRef?: { current: QuickBattleItemId }; setTactics?: (updater: (t: any) => any) => void };
+  const { activateFollowerAwakeningRef, activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx & { activateFollowerAwakeningRef?: { current: any }; selectedQuickItemIdRef?: { current: QuickBattleItemId }; setTactics?: (updater: (t: any) => any) => void };
     const triggerFovPunch = (deltaDeg: number) => {
       if (!fovPunchRef || !prefsRef.current.screenShake) return;
       if (Math.abs(deltaDeg) > Math.abs(fovPunchRef.current)) {
@@ -1810,13 +1812,29 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
     const addBondEnergy = (sim: NonNullable<typeof simRef.current>, gain: number) => {
       if ((sim.teraBurstTimer ?? 0) > 0 || gain <= 0) return;
       const prev = sim.bondEnergy ?? 0;
-      const next = Math.min(100, prev + gain);
+      const scaledGain = gain * (metaBonusesRef.current.bondChargeMult ?? 1);
+      const next = Math.min(100, prev + scaledGain);
       sim.bondEnergy = next;
       if (prev < 100 && next >= 100) {
         sound.play('levelup');
-        showBanner('💎 羁绊能量已满 100%！按 [Y] 或点击「太晶爆气」发动 18 秒结晶高光形态！', 3400);
+        showBanner('羁绊能量已满 100%！按 [Y] 或点击「太晶爆气」发动 18 秒全队太晶结晶化！', 3400);
       }
     };
+
+    const getLiveSynergy = (sim: NonNullable<typeof simRef.current>) =>
+      evaluateAwakeningSynergies(
+        sim.followers.map((fl) => {
+          const activeForm = fl.permanentAwakeningForm ?? ((fl.awakeningTimer ?? 0) > 0 ? fl.awakeningForm : null);
+          return {
+            fainted: fl.fainted,
+            isAlpha: fl.isAlpha,
+            awakeningKind: activeForm?.kind ?? null,
+            permanentAwakened: Boolean(fl.permanentAwakeningForm),
+          };
+        }),
+        sim.activePacts ?? [],
+        (prefsRef.current.language ?? 'zh') as 'zh' | 'en' | 'ja',
+      );
 
     const damageEnemy3D = (
       en: Enemy3D,
@@ -1853,9 +1871,23 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const breakMult = (en.breakTimer ?? 0) > 0 ? 1.38 : 1.0;
       const teraMult = (sim.teraBurstTimer ?? 0) > 0 ? 1.55 : 1.0;
       const pledgeMult = sim.activePledge?.kind === 'rainbow_pledge' ? 1.22 : 1.0;
+      const srcActiveAwake = srcFollower
+        ? (srcFollower.permanentAwakeningForm ?? ((srcFollower.awakeningTimer ?? 0) > 0 ? srcFollower.awakeningForm : null))
+        : null;
+      const megaExecMult =
+        sim.activePacts?.has('mega_execute') &&
+        srcActiveAwake &&
+        (srcActiveAwake.kind === 'mega' || srcActiveAwake.kind === 'primal' || srcActiveAwake.kind === 'bond') &&
+        (en.hp / Math.max(1, en.maxHp) <= 0.35 || (en.breakTimer ?? 0) > 0)
+          ? 1.35
+          : 1.0;
+      const alphaDomBossMult =
+        (en.isBoss || en.quality === 'epic' || en.quality === 'elite') && sim.followers.some((fl) => !fl.fainted && fl.isAlpha)
+          ? 1.12
+          : 1.0;
       const scaledAmount = Math.max(
         1,
-        Math.round(rawAmount * vulnMult * breakMult * teraMult * pledgeMult * terrainMod.dmgMult),
+        Math.round(rawAmount * vulnMult * breakMult * teraMult * pledgeMult * terrainMod.dmgMult * megaExecMult * alphaDomBossMult),
       );
       const rawFinalAmount = isDevCheatActive('oneHitKill')
         ? Math.max(scaledAmount * 99, Math.ceil(en.hp) + 999)
@@ -2017,7 +2049,49 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
 
       if (en.hp <= 0) {
         sim.kills += 1;
-        addBondEnergy(sim, en.isBoss ? 24 : en.quality === 'epic' ? 10 : 3.5);
+        addBondEnergy(sim, en.isBoss ? 24 : en.isAlpha ? 18 : en.quality === 'epic' ? 10 : 3.5);
+        // Alpha Hunter Build Pact: defeating any wild Alpha drops bonus XP/coins + massive Bond surge!
+        if (en.isAlpha && sim.activePacts?.has('alpha_hunter')) {
+          addBondEnergy(sim, 35);
+          for (let li = 0; li < 4; li++) {
+            const ang = (li * Math.PI) / 2;
+            spawnLoot3D(en.x + Math.cos(ang) * 1.1, en.z + Math.sin(ang) * 1.1, 'xp', 18);
+            spawnLoot3D(en.x - Math.cos(ang) * 0.9, en.z - Math.sin(ang) * 0.9, 'coin', 14);
+          }
+        }
+        // Terastal Combat Proc: Tera Prism Shatter (refracts crystal damage onto nearby enemies & shreds shields!)
+        if (
+          !inElementalReactionPass &&
+          srcFollower &&
+          (srcActiveAwake?.kind === 'terastal' || (sim.teraBurstTimer ?? 0) > 0)
+        ) {
+          const liveSyn = getLiveSynergy(sim);
+          if (Math.random() < liveSyn.teraShatterChance) {
+            const shatterRadius = sim.activePacts?.has('tera_prism_chain') ? 7.8 : 6.0;
+            const shatterTargets = sim.enemies
+              .filter((o) => o.id !== en.id && isCombatTargetableEnemy3D(o) && Math.hypot(o.x - en.x, o.z - en.z) <= shatterRadius)
+              .slice(0, liveSyn.teraShatterTargets);
+            if (shatterTargets.length > 0) {
+              const shatterHex = srcActiveAwake?.auraHex ?? 0x66d9e8;
+              const shatterColor = srcActiveAwake?.auraColor ?? '#66d9e8';
+              const ovMult = 1 + (srcFollower.awakeningOverclockLv ?? 0) * 0.25;
+              const procMult = metaBonusesRef.current.awakeningProcDmgMult ?? 1;
+              const shatterDmg = Math.max(10, Math.round(amount * 0.52 * ovMult * procMult));
+              spawnShockwaveTorus3D(en.x, en.y + 0.16, en.z, shatterHex, shatterRadius * 0.72, 0.34);
+              spawnPixelParticles(en.x, en.y + 0.9, en.z, vfxAtlas.iceShard, 6, 4.8, 0.7, 3.6, 6.2);
+              addBondEnergy(sim, sim.activePacts?.has('tera_prism_chain') ? 11 : 6);
+              inElementalReactionPass = true;
+              try {
+                for (const st of shatterTargets) {
+                  if ((st.shieldHp ?? 0) > 0) st.shieldHp = Math.max(0, st.shieldHp! - 2);
+                  damageEnemy3D(st, shatterDmg, shatterColor, srcFollower.id);
+                }
+              } finally {
+                inElementalReactionPass = false;
+              }
+            }
+          }
+        }
         if (sim.focusedEnemyId === en.id) {
           sim.focusedEnemyId = null;
         }
@@ -2805,16 +2879,61 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
 
       f.castHex = blendHitFlashHex(meta.color);
       const tac = tacticsRef.current;
+      const activeAwakeForm = f.permanentAwakeningForm ?? ((f.awakeningTimer ?? 0) > 0 ? f.awakeningForm : null);
+      const liveSyn = getLiveSynergy(sim);
+      const awakeFormDmgMult = activeAwakeForm
+        ? activeAwakeForm.dmgMult +
+          (metaBonusesRef.current.awakeningDmgBonus ?? 0) +
+          (f.awakeningOverclockLv ?? 0) * 0.18 +
+          (f.permanentAwakeningForm && (f.awakeningTimer ?? 0) > 0 ? 0.18 : 0)
+        : sim.boostTimer > 0
+          ? 1.35
+          : 1.0;
+      const alphaAllyMult = f.isAlpha ? 1.15 + (metaBonusesRef.current.alphaAllyDmgBonus ?? 0) : 1.0;
       const modeMult =
         (tac.castMode === 'charged' ? 1.32 : salvoBonus && tac.castMode === 'salvo' ? 1.2 : 1.0) *
-        ((f.awakeningTimer ?? 0) > 0 && f.awakeningForm
-          ? f.awakeningForm.dmgMult
-          : sim.boostTimer > 0
-            ? 1.35
-            : 1.0) *
+        awakeFormDmgMult *
+        liveSyn.dmgMult *
+        alphaAllyMult *
         ((sim.atkBuffTimer ?? 0) > 0 ? 1.35 : 1.0) *
         ((sim.calmMindTimer ?? 0) > 0 ? 1.24 : 1.0) *
         ((sim.helpingHandTimer ?? 0) > 0 ? 1.28 : 1.0);
+
+      // Mega / Primal / Bond Combat Proc: Keystone Nova every 2-3 casts!
+      if (
+        !inElementalReactionPass &&
+        activeAwakeForm &&
+        (activeAwakeForm.kind === 'mega' || activeAwakeForm.kind === 'primal' || activeAwakeForm.kind === 'bond')
+      ) {
+        f.awakeningCastCounter = (f.awakeningCastCounter ?? 0) + 1;
+        if (f.awakeningCastCounter >= liveSyn.keystoneNovaEvery) {
+          f.awakeningCastCounter = 0;
+          const novaTarget = pickTargetForFollower(f, sim.enemies, tacticsRef.current.priority)[0];
+          const nx = novaTarget ? novaTarget.x : f.x;
+          const ny = novaTarget ? novaTarget.y : f.y;
+          const nz = novaTarget ? novaTarget.z : f.z;
+          const novaRad = 5.4;
+          const ovMult = 1 + (f.awakeningOverclockLv ?? 0) * 0.25;
+          const procMult = metaBonusesRef.current.awakeningProcDmgMult ?? 1;
+          const novaDmg = Math.max(
+            18,
+            Math.round(sim.baseAtk * sim.atkMult * 1.15 * awakeFormDmgMult * ovMult * procMult),
+          );
+          spawnShockwaveTorus3D(nx, ny + 0.16, nz, activeAwakeForm.auraHex, novaRad, 0.36);
+          spawnPixelParticles(nx, ny + 0.85, nz, vfxAtlas.starGlint, 6, 4.4, 0.68, 3.6, 5.2);
+          addBondEnergy(sim, 4);
+          inElementalReactionPass = true;
+          try {
+            for (const en of sim.enemies) {
+              if (isCombatTargetableEnemy3D(en) && Math.hypot(en.x - nx, en.z - nz) <= novaRad) {
+                damageEnemy3D(en, novaDmg, activeAwakeForm.auraColor, f.id, { isCrit: true });
+              }
+            }
+          } finally {
+            inElementalReactionPass = false;
+          }
+        }
+      }
       const syn = getElementalSynergyBonus(SPECIES_CATALOG[f.species].element, metaRef.current);
       const effWeather =
         sim.battleWeatherOverride && sim.battleWeatherOverride.timer > 0
@@ -4879,6 +4998,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       const isRescueTarget = Boolean(opts?.isRescueTarget);
       const isSanctuaryFriendly = Boolean(opts?.isSanctuaryFriendly) && !isBoss && !isTrainer && !isTrainerPet && !isStreetDuel && !isRescueTarget;
       const activeAlphaCount = sim.enemies.filter((e: Enemy3D) => e.isAlpha && e.hp > 0 && !e.knockedOut).length;
+      const baseAlphaChance =
+        (0.055 + (metaBonusesRef.current.alphaSpawnRateBonus ?? 0)) *
+        (sim.activePacts?.has('alpha_hunter') ? 2.5 : 1.0);
       const isAlpha =
         !isBoss &&
         !isTrainer &&
@@ -4888,7 +5010,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         !isRescueTarget &&
         (opts?.isAlpha !== undefined
           ? Boolean(opts.isAlpha)
-          : activeAlphaCount < 2 && sim.elapsed >= 8 && Math.random() < 0.055);
+          : activeAlphaCount < (sim.activePacts?.has('alpha_hunter') ? 3 : 2) &&
+            sim.elapsed >= 8 &&
+            Math.random() < Math.min(0.36, baseAlphaChance));
       let species: SpeciesId = rawSpecies;
       if (!isBoss && !isAlpha && !isTrainer && !isTrainerPet && !isStreetDuel && !isAquatic && !isSanctuaryFriendly && !opts?.forcedStage && !opts?.forcedQuality && adventureStyleRef.current === 'care_world' && Math.random() < 0.62) {
         const ecoPool = getSolarEcologicalSpeciesPool(solarInfoRef.current.phase);
@@ -5324,6 +5448,117 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       captureFinishRef.current = finishCaptureModal;
     };
 
+    const activateFollowerAwakening3D = (
+      f: ActiveFollower,
+      durationSec: number,
+      opts?: { forceTerastal?: boolean; permanent?: boolean; explicitForm?: AwakeningFormDef },
+    ) => {
+      const simNow = simRef.current;
+      if (!simNow) return null;
+      const lang = (prefsRef.current.language ?? 'zh') as 'zh' | 'en' | 'ja';
+      const forceTerastal = Boolean(opts?.forceTerastal);
+      const isPermanent = Boolean(opts?.permanent);
+      // If follower already permanently awakened via Trainer Level-Up Draft, preserve their permanent Mega/G-Max form during [U]/Tera Overdrive!
+      const form =
+        opts?.explicitForm ??
+        (f.permanentAwakeningForm && !isPermanent
+          ? f.permanentAwakeningForm
+          : resolveActiveAwakeningForm(
+              f.species,
+              isPermanent ? 'adult' : f.stage,
+              forceTerastal ? 'terastal' : f.preferredAwakeningForm,
+            ));
+
+      const alreadySamePermanent = Boolean(
+        f.permanentAwakeningForm && !isPermanent && f.awakeningForm?.formKey === form.formKey && f.awakeningCrown,
+      );
+      if (isPermanent) {
+        f.permanentAwakeningForm = form;
+      }
+      f.awakeningForm = form;
+      if (!isPermanent && durationSec > 0) {
+        f.awakeningTimer = Math.max(f.awakeningTimer ?? 0, durationSec);
+      }
+
+      if (!alreadySamePermanent) {
+        if (f.awakeningCrown) {
+          disposeAwakeningCrown3D(f.awakeningCrown, scene);
+          f.awakeningCrown = undefined;
+        }
+        const sUrl = getAwakeningFormSpriteUrl(form, f.skin === 'shiny');
+        f.awakeningTex = sUrl ? getPixelTexture(sUrl) : undefined;
+        f.awakeningCrown = createAwakeningCrown3D({
+          kind: form.kind,
+          teraType: form.teraType,
+          auraHex: form.auraHex,
+        });
+        f.awakeningCrown.group.position.set(f.x, f.y, f.z);
+        scene.add(f.awakeningCrown.group);
+        if (f.alphaCrown) {
+          f.alphaCrown.group.visible = false;
+        }
+      }
+
+      // Primal Reversion signature weather override!
+      if (form.kind === 'primal') {
+        if (f.species === 'groudon') {
+          activateBattleWeather3D('sunny_day', form.name[lang], f.x, f.y, f.z);
+        } else if (f.species === 'kyogre') {
+          activateBattleWeather3D('rain_dance', form.name[lang], f.x, f.y, f.z);
+        }
+      }
+
+      // Signature per-system transformation VFX burst!
+      if (form.kind === 'gmax') {
+        spawnAuraColumn3D(f.x, f.y, f.z, 0xff2a6d, 2.1, 7.6, 0.82);
+        spawnVortex3D(f.x, f.y, f.z, 0xff2a6d, 3.2, 5.4, 0.72, -1);
+        spawnShockwaveTorus3D(f.x, f.y + 0.16, f.z, 0xff2a6d, 6.2, 0.55);
+        spawnPixelParticles(f.x, f.y + 1.1, f.z, vfxAtlas.emberPuff, 8, 4.6, 0.82, 4.4, 3.5);
+      } else if (form.kind === 'terastal' || forceTerastal) {
+        spawnAuraColumn3D(f.x, f.y, f.z, form.auraHex, 1.5, 5.8, 0.72);
+        spawnShockwaveTorus3D(f.x, f.y + 0.14, f.z, form.auraHex, 4.8, 0.45);
+        spawnPixelParticles(f.x, f.y + 1.0, f.z, vfxAtlas.iceShard, 6, 4.2, 0.74, 4.2, 4.0);
+        spawnPixelParticles(f.x, f.y + 1.0, f.z, vfxAtlas.starGlint, 6, 4.6, 0.78, 4.6, 3.8);
+      } else {
+        spawnAuraColumn3D(f.x, f.y, f.z, form.auraHex, 1.75, 6.4, 0.78);
+        spawnOrbitBlades3D(f.x, f.y, f.z, form.auraHex, 5, 1.9, 0.72);
+        spawnShockwaveTorus3D(f.x, f.y + 0.15, f.z, form.auraHex, 5.4, 0.48);
+        spawnPixelParticles(f.x, f.y + 0.9, f.z, vfxAtlas.starGlint, 8, 4.8, 0.8, 4.8, 4.5);
+      }
+
+      // Apply form-specific team sustain/shield synergy perks!
+      if (form.teamShieldSec && form.teamShieldSec > 0) {
+        for (const ally of simNow.followers) {
+          if (!ally.fainted) {
+            ally.shieldTimer = Math.max(ally.shieldTimer ?? 0, form.teamShieldSec);
+          }
+        }
+      }
+      if (form.teamHealPct && form.teamHealPct > 0) {
+        const heroHeal = Math.max(4, Math.round(simNow.maxHp * form.teamHealPct));
+        simNow.hp = Math.min(simNow.maxHp, simNow.hp + heroHeal);
+        for (const ally of simNow.followers) {
+          if (!ally.fainted) {
+            ally.hp = Math.min(ally.maxHp, ally.hp + Math.max(4, Math.round(ally.maxHp * form.teamHealPct)));
+          }
+        }
+      }
+
+      simNow.dmgPops.push({
+        id: simNow.nextId++,
+        wx: f.x,
+        wy: f.y + 2.6,
+        wz: f.z,
+        text: alreadySamePermanent ? `${form.name[lang]} OVERDRIVE!` : `${form.name[lang]}!`,
+        color: form.auraColor,
+        life: 1.45,
+      });
+      return form;
+    };
+    if (activateFollowerAwakeningRef) {
+      activateFollowerAwakeningRef.current = activateFollowerAwakening3D;
+    }
+
     // Wire Active Combat Commands (Throw Ball / Heal Potion / Boost Candy / Team Salvo / Per-Pokémon Commands!)
     triggerBattleActionRef.current = (kind, enemyId, followerId) => {
       const sim = simRef.current;
@@ -5577,92 +5812,22 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         return;
       }
 
-      const activateFollowerAwakening3D = (
-        f: ActiveFollower,
-        durationSec: number,
-        forceTerastal = false,
-      ) => {
-        const lang = (prefsRef.current.language ?? 'zh') as 'zh' | 'en' | 'ja';
-        const form = resolveActiveAwakeningForm(
-          f.species,
-          f.stage,
-          forceTerastal ? 'terastal' : f.preferredAwakeningForm,
-        );
-        if (f.awakeningCrown) {
-          disposeAwakeningCrown3D(f.awakeningCrown, scene);
-          f.awakeningCrown = undefined;
-        }
-        f.awakeningForm = form;
-        f.awakeningTimer = Math.max(f.awakeningTimer ?? 0, durationSec);
-        const sUrl = getAwakeningFormSpriteUrl(form, f.skin === 'shiny');
-        f.awakeningTex = sUrl ? getPixelTexture(sUrl) : undefined;
-        f.awakeningCrown = createAwakeningCrown3D({
-          kind: form.kind,
-          teraType: form.teraType,
-          auraHex: form.auraHex,
-        });
-        f.awakeningCrown.group.position.set(f.x, f.y, f.z);
-        scene.add(f.awakeningCrown.group);
-        if (f.alphaCrown) {
-          f.alphaCrown.group.visible = false;
-        }
-
-        // Signature per-system transformation VFX burst!
-        if (form.kind === 'gmax') {
-          spawnAuraColumn3D(f.x, f.y, f.z, 0xff2a6d, 2.1, 7.6, 0.82);
-          spawnVortex3D(f.x, f.y, f.z, 0xff2a6d, 3.2, 5.4, 0.72, -1);
-          spawnShockwaveTorus3D(f.x, f.y + 0.16, f.z, 0xff2a6d, 6.2, 0.55);
-          spawnPixelParticles(f.x, f.y + 1.1, f.z, vfxAtlas.emberPuff, 8, 4.6, 0.82, 4.4, 3.5);
-        } else if (form.kind === 'terastal') {
-          spawnAuraColumn3D(f.x, f.y, f.z, form.auraHex, 1.5, 5.8, 0.72);
-          spawnShockwaveTorus3D(f.x, f.y + 0.14, f.z, form.auraHex, 4.8, 0.45);
-          spawnPixelParticles(f.x, f.y + 1.0, f.z, vfxAtlas.iceShard, 6, 4.2, 0.74, 4.2, 4.0);
-          spawnPixelParticles(f.x, f.y + 1.0, f.z, vfxAtlas.starGlint, 6, 4.6, 0.78, 4.6, 3.8);
-        } else {
-          // Mega Evolution / Primal Reversion / Battle Bond / Ultra Burst!
-          spawnAuraColumn3D(f.x, f.y, f.z, form.auraHex, 1.75, 6.4, 0.78);
-          spawnOrbitBlades3D(f.x, f.y, f.z, form.auraHex, 5, 1.9, 0.72);
-          spawnShockwaveTorus3D(f.x, f.y + 0.15, f.z, form.auraHex, 5.4, 0.48);
-          spawnPixelParticles(f.x, f.y + 0.9, f.z, vfxAtlas.starGlint, 8, 4.8, 0.8, 4.8, 4.5);
-        }
-
-        // Apply form-specific team sustain/shield synergy perks!
-        if (form.teamShieldSec && form.teamShieldSec > 0) {
-          for (const ally of sim.followers) {
-            if (!ally.fainted) {
-              ally.shieldTimer = Math.max(ally.shieldTimer ?? 0, form.teamShieldSec);
-            }
-          }
-        }
-        if (form.teamHealPct && form.teamHealPct > 0) {
-          const heroHeal = Math.max(4, Math.round(sim.maxHp * form.teamHealPct));
-          sim.hp = Math.min(sim.maxHp, sim.hp + heroHeal);
-          for (const ally of sim.followers) {
-            if (!ally.fainted) {
-              ally.hp = Math.min(ally.maxHp, ally.hp + Math.max(4, Math.round(ally.maxHp * form.teamHealPct)));
-            }
-          }
-        }
-
-        sim.dmgPops.push({
-          id: sim.nextId++,
-          wx: f.x,
-          wy: f.y + 2.6,
-          wz: f.z,
-          text: `${form.name[lang]}!`,
-          color: form.auraColor,
-          life: 1.45,
-        });
-        return form;
-      };
-
       if (kind === 'salvo') {
         if (sim.actionCds.salvo > 0) {
           sound.play('error');
           return;
         }
-        sim.actionCds.salvo = 22;
-        sim.boostTimer = Math.max(sim.boostTimer, 12.0); // Full 12s Official Mega / Primal / G-Max / Terastal Awakening!
+        const salvoDur = metaBonusesRef.current.awakeningDurationSec ?? 12.0;
+        const salvoCd = Math.max(
+          9,
+          Math.round(
+            22 *
+              (metaBonusesRef.current.awakeningSalvoCdMult ?? 1.0) *
+              (sim.activePacts?.has('keystone_overclock') ? 0.7 : 1.0),
+          ),
+        );
+        sim.actionCds.salvo = salvoCd;
+        sim.boostTimer = Math.max(sim.boostTimer, salvoDur);
         sound.play('levelup');
         triggerFovPunch(-3.8);
         spawnGroundDecalWave(sim.px, sim.py, sim.pz, vfxAtlas.arcaneRingDecal, 7.6, 0.62);
@@ -5673,21 +5838,26 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnVfxLight3D(sim.px, sim.py, sim.pz, 0xda77f2, 4.4, 24, 0.65);
         spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.starGlint, 18, 6.8, 0.94, 5.6, 7.5);
         const lang = (prefsRef.current.language ?? 'zh') as 'zh' | 'en' | 'ja';
+        const doubleCast = Boolean(sim.activePacts?.has('keystone_overclock'));
         const awakenedLabels: string[] = [];
         for (const f of sim.followers) {
           if (f.fainted) continue;
-          const form = activateFollowerAwakening3D(f, 12.0, false);
-          awakenedLabels.push(form.name[lang]);
+          const form = activateFollowerAwakening3D(f, salvoDur, { forceTerastal: false });
+          if (form) awakenedLabels.push(form.name[lang]);
           f.cds = f.cds.map(() => 0);
           fireSkill(f, f.skills[0], true);
+          if (doubleCast && f.skills[0]) {
+            fireSkill(f, f.skills[1] ?? f.skills[0], true);
+          }
         }
         const preview = awakenedLabels.slice(0, 3).join(' · ') + (awakenedLabels.length > 3 ? ` +${awakenedLabels.length - 3}` : '');
+        const durTxt = `${Math.round(salvoDur)}s`;
         showBanner(
           lang === 'en'
-            ? `SQUAD AWAKENING (12s)! ${preview || 'Mega · G-Max · Terastal Unleashed!'}`
+            ? `SQUAD AWAKENING (${durTxt})! ${preview || 'Mega · G-Max · Terastal Unleashed!'}`
             : lang === 'ja'
-              ? `全隊真形態覚醒（12秒）！${preview || 'メガ・キョダイ・テラス解放！'}`
-              : `全队真形态觉醒（12秒）！${preview || '超级进化 · 超极巨 · 太晶化爆发！'}`,
+              ? `全隊真形態覚醒（${Math.round(salvoDur)}秒）！${preview || 'メガ・キョダイ・テラス解放！'}`
+              : `全队真形态觉醒（${Math.round(salvoDur)}秒）！${preview || '超级进化 · 超极巨 · 太晶化爆发！'}`,
           3400,
         );
         return;
@@ -5851,7 +6021,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnPixelParticles(bx, by + 1.0, bz, vfxAtlas.starGlint, 14, 6.2, 0.96, 5.8, 4.2);
         for (const fl of sim.followers) {
           if (fl.fainted) continue;
-          activateFollowerAwakening3D(fl, 18.0, true);
+          activateFollowerAwakening3D(fl, 18.0, { forceTerastal: true });
           fl.cds = fl.cds.map(() => 0);
         }
         showBanner(

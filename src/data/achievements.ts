@@ -26,6 +26,8 @@ export interface AchievementEvalContext {
   sRankCount: number;
   ssRankCount: number;
   aRankOrHigherCount: number;
+  alphaOwnedCount: number;
+  awakeningLabLevels: number;
   unlockedCount: number;
 }
 
@@ -67,6 +69,12 @@ export function buildAchievementContext(
   const totalLabLevels = meta?.labLevels
     ? Object.values(meta.labLevels).reduce((s, v) => s + (v ?? 0), 0)
     : 0;
+  const awakeningLabLevels =
+    (meta?.labLevels?.mega_resonance ?? 0) +
+    (meta?.labLevels?.awakening_slots ?? 0) +
+    (meta?.labLevels?.alpha_radar ?? 0) +
+    (meta?.labLevels?.trinity_catalyst ?? 0);
+  const alphaOwnedCount = save.pets.filter((p) => Boolean(p.isAlpha)).length;
   const totalHeroSkillLevels = meta?.heroSkillLevels
     ? Object.values(meta.heroSkillLevels).reduce((s, v) => s + (v ?? 0), 0)
     : 0;
@@ -119,6 +127,8 @@ export function buildAchievementContext(
     sRankCount,
     ssRankCount,
     aRankOrHigherCount,
+    alphaOwnedCount,
+    awakeningLabLevels,
     unlockedCount,
   };
 }
@@ -1225,5 +1235,59 @@ export const ACHIEVEMENTS: AchievementMeta[] = [
     category: 'legend',
     isMeta: true,
     check: (c) => c.unlockedCount >= 100,
+  },
+  {
+    id: 'alpha_catch_1',
+    title: '头目初遇',
+    description: '野外成功收服首只巨型头目宝可梦',
+    rewardCoins: 140,
+    badge: 'star',
+    category: 'battle',
+    check: (c) => c.alphaOwnedCount >= 1 || (c.save.meta?.unlockedBadges ?? []).includes('alpha_tamer_badge'),
+  },
+  {
+    id: 'alpha_catch_3',
+    title: '头目驯兽团',
+    description: '球盒中累计拥有 3 只巨型头目宝可梦',
+    rewardCoins: 280,
+    badge: 'trophy',
+    category: 'collect',
+    check: (c) => c.alphaOwnedCount >= 3,
+  },
+  {
+    id: 'alpha_catch_6',
+    title: '洗翠霸主军团',
+    description: '球盒中累计拥有 6 只巨型头目宝可梦',
+    rewardCoins: 520,
+    badge: 'crown',
+    category: 'legend',
+    check: (c) => c.alphaOwnedCount >= 6,
+  },
+  {
+    id: 'awakening_first_run',
+    title: '键石觉醒者',
+    description: '在局内通过训练师升级完成任意 1 次常驻真形态觉醒',
+    rewardCoins: 160,
+    badge: 'sparkle',
+    category: 'battle',
+    check: (c) => (c.save.meta?.unlockedBadges ?? []).includes('mega_awakener_badge'),
+  },
+  {
+    id: 'trinity_resonance_ach',
+    title: '时空合鸣大师',
+    description: '在战斗中同场激活「三位一体共鸣」（Mega + 超极巨 + 太晶）',
+    rewardCoins: 360,
+    badge: 'crown',
+    category: 'legend',
+    check: (c) => (c.save.meta?.unlockedBadges ?? []).includes('trinity_resonance_badge'),
+  },
+  {
+    id: 'awakening_lab_master',
+    title: '真形态研习学者',
+    description: '研究所四项真形态研习（键石共鸣/觉醒槽/头目雷达/时空催化）累计达 8 级',
+    rewardCoins: 300,
+    badge: 'sparkle',
+    category: 'legend',
+    check: (c) => c.awakeningLabLevels >= 8,
   },
 ];

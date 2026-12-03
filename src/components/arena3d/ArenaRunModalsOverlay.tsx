@@ -25,31 +25,65 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
             <div className={`surv-modal-backdrop ${closingLevelUp ? 'is-closing' : ''}`}>
               <div className="surv-draft-stage">
                 <div className="surv-draft-ribbon">
-                  <span>{isEn ? `LEVEL ${hud.runLevel}!` : isJa ? `レベル ${hud.runLevel}！` : `等级 ${hud.runLevel}！`}</span>
+                  {(() => {
+                    const liveLv = simRef.current?.runLevel ?? hud.runLevel;
+                    return (
+                      <span>{isEn ? `LEVEL ${liveLv}!` : isJa ? `レベル ${liveLv}！` : `等级 ${liveLv}！`}</span>
+                    );
+                  })()}
+                  <span
+                    style={{
+                      marginLeft: 10,
+                      padding: '2px 7px',
+                      fontSize: 11,
+                      fontWeight: 900,
+                      background: '#161420',
+                      color: '#ffe066',
+                      border: '2px solid #ffe066',
+                      letterSpacing: 0.4,
+                    }}
+                  >
+                    {isEn
+                      ? `AWAKEN SLOTS ${hud.awakeningSlotsUsed ?? 0}/${hud.awakeningSlotsMax ?? 1}`
+                      : isJa
+                        ? `常駐覚醒枠 ${hud.awakeningSlotsUsed ?? 0}/${hud.awakeningSlotsMax ?? 1}`
+                        : `常驻觉醒席位 ${hud.awakeningSlotsUsed ?? 0}/${hud.awakeningSlotsMax ?? 1}`}
+                  </span>
                 </div>
 
                 <div className="surv-draft-grid">
                   {levelChoices.map((opt, idx) => {
-                    const kindLabel = trDraftTag(
-                      lang,
-                      opt.kindTag ??
-                        (opt.kind === 'learn_skill'
-                          ? '领悟新招'
-                          : opt.kind === 'upgrade_skill'
-                            ? '招式强化'
-                            : opt.kind === 'upgrade_follower'
-                              ? '体能特训'
-                              : opt.kind === 'item'
-                                ? '实战道具'
-                                : opt.badge === '新被动'
-                                  ? '获取被动'
-                                  : '提升被动'),
-                    );
+                    const isNativeLocalizedAwake =
+                      opt.kind === 'awaken_follower' ||
+                      opt.kind === 'awakening_overload' ||
+                      opt.kind === 'awakening_pact';
+                    const kindLabel = isNativeLocalizedAwake
+                      ? (opt.kindTag ?? '')
+                      : trDraftTag(
+                          lang,
+                          opt.kindTag ??
+                            (opt.kind === 'learn_skill'
+                              ? '领悟新招'
+                              : opt.kind === 'upgrade_skill'
+                                ? '招式强化'
+                                : opt.kind === 'upgrade_follower'
+                                  ? '体能特训'
+                                  : opt.kind === 'item'
+                                    ? '实战道具'
+                                    : opt.badge === '新被动'
+                                      ? '获取被动'
+                                      : '提升被动'),
+                        );
                     return (
                       <button
                         key={opt.id}
                         type="button"
                         className={`surv-draft-card ${banishMode ? 'is-banish-target' : ''}`}
+                        style={
+                          isNativeLocalizedAwake
+                            ? { outline: `2px solid ${opt.color}`, outlineOffset: -2 }
+                            : undefined
+                        }
                         onClick={() => {
                           if (banishMode) {
                             banishedIdsRef.current.add(opt.id);
@@ -62,10 +96,12 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                         }}
                       >
                         <div className="draft-card-banner" style={{ '--card-col': opt.color } as React.CSSProperties}>
-                          <span className={`draft-tl-tag ${opt.kind === 'learn_skill' ? 'is-new-skill' : ''}`}>
+                          <span className={`draft-tl-tag ${opt.kind === 'learn_skill' || isNativeLocalizedAwake ? 'is-new-skill' : ''}`}>
                             {kindLabel}
                           </span>
-                          <span className="draft-tr-tag">{trDraftTag(lang, opt.badge)}</span>
+                          <span className="draft-tr-tag">
+                            {isNativeLocalizedAwake ? opt.badge : trDraftTag(lang, opt.badge)}
+                          </span>
                           <div className="draft-hero-art">
                             <TrimmedSpriteImg
                               src={opt.sprite}
@@ -81,8 +117,8 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                           )}
                         </div>
                         <div className="draft-card-body">
-                          <strong>{trWorldOverlayText(lang, opt.title)}</strong>
-                          <p>{trWorldOverlayText(lang, opt.desc)}</p>
+                          <strong>{isNativeLocalizedAwake ? opt.title : trWorldOverlayText(lang, opt.title)}</strong>
+                          <p>{isNativeLocalizedAwake ? opt.desc : trWorldOverlayText(lang, opt.desc)}</p>
                           <div className="draft-card-foot">
                             <span className="draft-action-hint">
                               {banishMode

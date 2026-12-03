@@ -24,6 +24,7 @@ import { PLEDGE_FIELD_META, TACTICAL_HAZARD_META, formatWeakTypesBadge3D, type P
 import { TRAVEL_MEAL_BUFFS, formatStatStageBadge3D, type TravelMealBuffId } from '../../data/buffAndStatus3D';
 import { getAwakeningFormSpriteUrl, type AwakeningKind } from '../../data/awakeningForms';
 import { disposeAwakeningCrown3D } from '../../data/awakeningVfx3D';
+import { evaluateAwakeningSynergies } from '../../data/awakeningSynergies';
 import {
   PHYSICAL_BIOME_LABELS_ZH,
   getActiveRogueWorldMap3D,
@@ -34,7 +35,7 @@ import {
 const _tmpFogColor = new THREE.Color();
 
 export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeWorldRun, activeZone, autoNavTargetsRef, camOrbitRef, camera, closestNode, closestTownPoint, comboRef, dt, externalPausedRef, fpsSmooth, gameMode, interactActionCountRef, interactOptionIdxRef, latestMapSnapshotRef, liveOverlandCityRef, nearbyKoIdRef, nearestDist, nearestZone, occludeTown, onSyncWorldMapData, onUpdateMeta, overlandCityIdRef, pet, phase, prefsRef, projVec, regionMeta, returnToHubCityRef, scene, selectedBiome, setAskQuickNavOpen, setEdgeIndicators, setFloatingTags, setHud, setInteractOptionIdx, setLiveOverlandCity, setMapSnapshot, setNearbyInteract, setNearbyKoTarget, setProjectedBubbles, setWorldMapOpen, showBanner, sim, startAutoNavRef, teleportDirectRef, terrainMat, worldBubblesRef } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeWorldRun, activeZone, autoNavTargetsRef, camOrbitRef, camera, closestNode, closestTownPoint, comboRef, dt, externalPausedRef, fpsSmooth, gameMode, interactActionCountRef, interactOptionIdxRef, latestMapSnapshotRef, liveOverlandCityRef, metaBonusesRef, nearbyKoIdRef, nearestDist, nearestZone, occludeTown, onSyncWorldMapData, onUpdateMeta, overlandCityIdRef, pet, phase, prefsRef, projVec, regionMeta, returnToHubCityRef, scene, selectedBiome, setAskQuickNavOpen, setEdgeIndicators, setFloatingTags, setHud, setInteractOptionIdx, setLiveOverlandCity, setMapSnapshot, setNearbyInteract, setNearbyKoTarget, setProjectedBubbles, setWorldMapOpen, showBanner, sim, startAutoNavRef, teleportDirectRef, terrainMat, worldBubblesRef } = rawCtx as ArenaSharedCtx;
           // Smooth Minecraft-style live biome atmosphere transition (only override fog color in Fantasy Rogue mode; Real-Earth mode uses unified Solar Horizon Mist!)
           const curBiomeAtPlayer = getSeamlessBiomeAt3D(sim.px, sim.pz, sim.py, selectedBiome);
           if (getActiveGeoTerrainOrigin() === null) {
@@ -173,10 +174,13 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 awakeningSprite?: string;
                 awakeningLabel?: string;
                 awakeningLeft?: number;
+                awakeningPermanent?: boolean;
+                awakeningOverclockLv?: number;
                 isAlpha?: boolean;
               }
             > = {};
             const hudLang = (prefsRef?.current?.language ?? 'zh') as 'zh' | 'en' | 'ja';
+            let awakeningSlotsUsed = 0;
             for (const f of sim.followers) {
               const fMaxHp = Math.max(1, Math.round(f.maxHp));
               const fHp = f.fainted ? 0 : Math.max(0, Math.ceil(f.hp));
@@ -191,7 +195,11 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 if ((f.paralyzeTimer ?? 0) > 0) ailments.push('⚡');
                 if ((f.sleepTimer ?? 0) > 0) ailments.push('💤');
               }
-              const isAwakened = !f.fainted && (f.awakeningTimer ?? 0) > 0 && Boolean(f.awakeningForm);
+              if (f.permanentAwakeningForm) awakeningSlotsUsed += 1;
+              const activeAwakeForm = !f.fainted
+                ? (f.permanentAwakeningForm ?? ((f.awakeningTimer ?? 0) > 0 ? f.awakeningForm : null))
+                : null;
+              const isAwakened = Boolean(activeAwakeForm);
               followerVitals[f.id] = {
                 hp: fHp,
                 maxHp: fMaxHp,
@@ -202,17 +210,30 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 reviveSec: f.fainted ? Math.max(1, Math.ceil(f.reviveTimer)) : 0,
                 ailments,
                 manualCmdCd: Math.max(0, Math.ceil(f.manualCmdCd ?? 0)),
-                awakeningKind: isAwakened ? f.awakeningForm!.kind : undefined,
+                awakeningKind: isAwakened ? activeAwakeForm!.kind : undefined,
                 awakeningSprite: isAwakened
-                  ? (getAwakeningFormSpriteUrl(f.awakeningForm!, f.skin === 'shiny') ?? undefined)
+                  ? (getAwakeningFormSpriteUrl(activeAwakeForm!, f.skin === 'shiny') ?? undefined)
                   : undefined,
-                awakeningLabel: isAwakened
-                  ? f.awakeningForm!.shortLabel[hudLang]
-                  : undefined,
-                awakeningLeft: isAwakened ? Math.max(1, Math.ceil(f.awakeningTimer!)) : 0,
+                awakeningLabel: isAwakened ? activeAwakeForm!.shortLabel[hudLang] : undefined,
+                awakeningLeft: isAwakened && (f.awakeningTimer ?? 0) > 0 ? Math.max(1, Math.ceil(f.awakeningTimer!)) : 0,
+                awakeningPermanent: Boolean(f.permanentAwakeningForm),
+                awakeningOverclockLv: f.awakeningOverclockLv ?? 0,
                 isAlpha: Boolean(f.isAlpha),
               };
             }
+            const liveHudSyn = evaluateAwakeningSynergies(
+              sim.followers.map((fl) => {
+                const af = fl.permanentAwakeningForm ?? ((fl.awakeningTimer ?? 0) > 0 ? fl.awakeningForm : null);
+                return {
+                  fainted: fl.fainted,
+                  isAlpha: fl.isAlpha,
+                  awakeningKind: af?.kind ?? null,
+                  permanentAwakened: Boolean(fl.permanentAwakeningForm),
+                };
+              }),
+              sim.activePacts ?? [],
+              hudLang,
+            );
 
             const nextHud = {
               hp: Math.ceil(sim.hp),
@@ -251,6 +272,8 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
               bondEnergy: Math.floor(sim.bondEnergy ?? 0),
               teraBurstLeft: Number((sim.teraBurstTimer ?? 0).toFixed(1)),
               teraFocusFollowerId: (sim.teraBurstTimer ?? 0) > 0 ? (sim.teraFocusFollowerId ?? '') : '',
+              awakeningSlotsUsed,
+              awakeningSlotsMax: metaBonusesRef?.current?.awakeningSlots ?? 1,
               stamina: Math.ceil(sim.stamina ?? 100),
               maxStamina: Math.round(sim.maxStamina ?? 100),
               staminaExhausted: (sim.staminaExhaustedTimer ?? 0) > 0,
@@ -265,6 +288,11 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 ? PLEDGE_FIELD_META[sim.activePledge.kind as PledgeFieldKind]?.label ?? ''
                 : '',
               activeBuffs: [
+                ...liveHudSyn.activeBadges.map((sb) => ({
+                  label: sb.label,
+                  sec: 0,
+                  color: sb.color,
+                })),
                 ...(sim.battleWeatherOverride && sim.battleWeatherOverride.timer > 0
                   ? [
                       {
@@ -334,6 +362,10 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                 prev.bondEnergy === nextHud.bondEnergy &&
                 prev.teraBurstLeft === nextHud.teraBurstLeft &&
                 prev.teraFocusFollowerId === nextHud.teraFocusFollowerId &&
+                (prev.awakeningSlotsUsed ?? 0) === (nextHud.awakeningSlotsUsed ?? 0) &&
+                (prev.awakeningSlotsMax ?? 1) === (nextHud.awakeningSlotsMax ?? 1) &&
+                (prev.activeBuffs?.map((b: any) => b.label).join('|') ?? '') ===
+                  (nextHud.activeBuffs?.map((b: any) => b.label).join('|') ?? '') &&
                 prev.stamina === nextHud.stamina &&
                 prev.maxStamina === nextHud.maxStamina &&
                 prev.staminaExhausted === nextHud.staminaExhausted &&
@@ -359,6 +391,8 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                     (pv.manualCmdCd ?? 0) === (v.manualCmdCd ?? 0) &&
                     (pv.awakeningKind ?? '') === (v.awakeningKind ?? '') &&
                     (pv.awakeningLeft ?? 0) === (v.awakeningLeft ?? 0) &&
+                    Boolean(pv.awakeningPermanent) === Boolean(v.awakeningPermanent) &&
+                    (pv.awakeningOverclockLv ?? 0) === (v.awakeningOverclockLv ?? 0) &&
                     Boolean(pv.isAlpha) === Boolean(v.isAlpha) &&
                     (pv.ailments?.join('') ?? '') === (v.ailments?.join('') ?? '') &&
                     Math.abs(pv.mp - v.mp) <= 6

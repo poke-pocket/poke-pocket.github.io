@@ -10,6 +10,21 @@ const EDITION_I18N: Record<
   string,
   { date: BiText; title: BiText; subtitle: BiText; weatherBrief: BiText }
 > = {
+  ed_v2_5: {
+    date: { en: 'Dec 4', ja: '12月4日' },
+    title: {
+      en: 'Mega, Gigantamax & 18-Type Terastal Awaken! Giant Alpha Wilds & Dual-Track Trainer Resonance Launch',
+      ja: 'メガシンカ・キョダイマックス・18タイプテラスタル解禁！野生オヤブン＆トレーナー共鳴実装',
+    },
+    subtitle: {
+      en: '110 official pixel True Forms · Run-permanent Level-Up Awakenings · Trinity Resonance · Permanent Alpha Pokémon',
+      ja: '公式110種の真形態ドット・レベルアップ常駐覚醒・三位一体共鳴・巨大オヤブン永久継承',
+    },
+    weatherBrief: {
+      en: 'Lumiose Wilds 18°C Clear · Wild Area 15°C Dynamax Clouds · Area Zero 20°C Crystal · Hisui 9°C Crisp',
+      ja: 'ミアレ原野 18°C 晴・ワイルドエリア 15°C 紅雲・エリアゼロ 20°C 結晶・ヒスイ高地 9°C 爽晴',
+    },
+  },
   ed_v2_4: {
     date: { en: 'Nov 30', ja: '11月30日' },
     title: {
@@ -219,6 +234,70 @@ const TAG_I18N: Record<string, BiText> = {
 };
 
 const ARTICLE_I18N: Record<string, { title: BiText; body: BiText; details?: { en: string[]; ja: string[] } }> = {
+  ann_v2_5_true_awakening: {
+    title: {
+      en: 'Three Awakening Systems Unite! 110 Official Mega, Gigantamax, Primal & 18-Type Terastal Forms Go Live in 3D',
+      ja: '三体系の真形態が一斉覚醒！公式110種のメガ・キョダイ・ゲンシ・18タイプテラスタルが3D実戦投入',
+    },
+    body: {
+      en: 'Cross-generation True-Form Awakenings are now live in 3D combat! Transform with 110 crisp official pixel sprites (normal & shiny) including Mega Charizard X/Y, Mega Lucario, Mega Dragonite, Primal Groudon/Kyogre, Ash-Greninja, G-Max Lapras, G-Max Pikachu, plus universal 18-type rotating 3D crystal Terastallization for all 590+ species.',
+      ja: 'メガリザードンX/Y・メガルカリオ・メガカイリュー・ゲンシグラードン＆カイオーガ・キョダイラプラス＆ピカチュウ・全ポケモン対応の3D菱面テラスタル結晶まで、公式110種の真形態（色違い含む）が3Dバトルでリアルタイム変身！携帯機でいつでも形態切替も可能です。',
+    },
+    details: {
+      en: [
+        'Mega, Primal & Bond forms unleash Keystone Nova shockwaves every 2–3 casts; Primal Groudon & Kyogre override battlefield weather on transform.',
+        'Gigantamax giants trigger periodic G-Max Stomps that knock back foes, shred Boss shields, and refresh squad shields.',
+        '18-Type Terastallization works on every species and triggers Tera Prism Shatter on KOs to refract damage & charge Bond Energy.',
+      ],
+      ja: [
+        'メガ・ゲンシ・キズナ形態は2〜3回ごとに「鍵石余震」を発動。ゲンシグラードン＆カイオーガは天候も書き換えます。',
+        'キョダイマックスは定期的に「キョダイ震地波」を放ち、敵を吹き飛ばしてシールドを削り味方を守ります。',
+        '18タイプテラスタルは全種対応。撃破時に「テラス砕晶屈折」で周囲へ連鎖ダメージ＆絆充電。',
+      ],
+    },
+  },
+  ann_v2_5_trainer_resonance: {
+    title: {
+      en: 'Trainer Level-Up × Lab Resonance! Draft Permanent Run Awakenings, 6 Build Pacts & Hidden Trinity Resonance',
+      ja: 'トレーナー育成×研究所の双軌連動！レベルアップ常駐覚醒＆6種流派契約、隠れ「三位一体共鳴」登場',
+    },
+    body: {
+      en: 'In-run Trainer Level-Up 3-pick drafts now feature permanent Awakening cards, Awakening Overclock +1 cards, and 6 build-defining Pacts! Expand permanent Awakening slots up to 6/6 via Trainer Ranks (Lv.1–Lv.6) and 4 new Star Sand Lab upgrades: Keystone Resonance, Awakening Slots, Alpha Radar, and Resonance Catalyst.',
+      ja: 'バトル中のレベルアップ3択に「常駐真形態覚醒」「覚醒超頻+1」「6種の流派契約」カードを追加！トレーナーランク昇格と研究所の新4項目（キーストーン共鳴・共鳴覚醒枠・オヤブンレーダー・時空触媒装置）で最大6/6枠まで拡張できます。',
+    },
+    details: {
+      en: [
+        '6 cross-system Squad Synergies activate dynamically, crowned by hidden Trinity Resonance (Mega + G-Max + Tera together) calling down Sky Meteors every 6s.',
+        '6 horizontal Build Pacts reshape each run: Keystone Overclock, Alpha Hunter Radar, Trinity Harmony, G-Max Fortress, Tera Prism Chain, and Keystone Finisher.',
+        'Includes 3 new Honor Badges and 6 new Achievements with coin rewards.',
+      ],
+      ja: [
+        '6種のクロス共鳴シナジーが自動発動。メガ＋キョダイ＋テラス集結で「三位一体共鳴」が点灯し6秒ごとに星隕が降り注ぎます。',
+        '6種の流派契約カードにより毎戦異なるローグライク構築を楽しめます。',
+        '新栄誉バッジ3種と新実績6種を同時追加しました。',
+      ],
+    },
+  },
+  ann_v2_5_wild_alpha: {
+    title: {
+      en: 'Giant Wild Alpha Pokémon Roam the Frontier! Catch for Permanent Giant Stature, Alpha Presence & Dex True Forms',
+      ja: '荒野に巨大オヤブンポケモン出現！捕獲で巨体＆威圧オーラを永久継承、図鑑に真形態図譜も追加',
+    },
+    body: {
+      en: 'Towering 1.42x Alpha Pokémon encircled by crimson territory runes now spawn across the wilds and always enter a catchable KO state when defeated. Captured Alphas permanently retain 1.24x giant stature, elite IV floors, +20% HP, +15% DMG, and an intimidating slow aura — and can stack with Mega/G-Max/Terastal! Plus, the Handheld Pokédex now includes an interactive True-Form Encyclopedia.',
+      ja: '深紅の領地リングを纏う1.42倍の巨大オヤブンが野生出現。撃破後は必ず捕獲チャンスが発生し、仲間にすると1.24倍巨体・高個体値保証・HP+20%・攻撃+15%・周囲減速の威圧オーラを永久継承します！図鑑には全種の真形態図譜も追加。',
+    },
+    details: {
+      en: [
+        'Alpha companions carry crisp pixel Alpha badges across Squad, Poké Box, Detail View, Capture Reveal, and the 3D HUD.',
+        'Open any species in the Handheld Pokédex Evolution tab to preview all its official Mega, G-Max, Primal, and Terastal sprites in Normal or Shiny colors.',
+      ],
+      ja: [
+        'パーティ・ボックス・詳細画面・捕獲結果・3D HUDのすべてに鮮明なドット「オヤブン」徽章を表示。',
+        '図鑑の進化タブから全ポケモンの公式真形態（通常色＆色違い）をいつでも鑑賞できます。',
+      ],
+    },
+  },
   ann_v2_4_trainer_squads: {
     title: {
       en: '"Go, My Ace Squad!" — Gym Leaders & Rival Blue Patrol the 3D Wilds for Full Team Duels',

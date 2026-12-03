@@ -19,7 +19,11 @@ export type LabUpgradeId =
   | 'armor'
   | 'catch_master'
   | 'supply_pack'
-  | 'stamina_max';
+  | 'stamina_max'
+  | 'mega_resonance'
+  | 'awakening_slots'
+  | 'alpha_radar'
+  | 'trinity_catalyst';
 
 export interface LabUpgradeDef {
   id: LabUpgradeId;
@@ -240,6 +244,54 @@ export const LAB_UPGRADES: LabUpgradeDef[] = [
     icon: '/sprites/items/moomoo-milk.png',
     accent: '#fab005',
   },
+  {
+    id: 'mega_resonance',
+    name: '键石共鸣',
+    desc: '永久强化超级进化、超极巨化与太晶真形态的伤害，延长齐射觉醒时长并缩短冷却。',
+    perLevelLabel: '真形态伤 +6% / 时长 +1.5s / CD -5%',
+    maxLevel: 5,
+    baseCost: 160,
+    costStep: 320,
+    costCurve: [160, 480, 1400, 3800, 9600],
+    icon: '/sprites/items/kings-rock.png',
+    accent: '#ae3ec9',
+  },
+  {
+    id: 'awakening_slots',
+    name: '共鸣觉醒槽',
+    desc: '永久扩充局内训练师升级可常驻觉醒的宝可梦席位上限（最高全队 6 席），并加速羁绊太晶充能。',
+    perLevelLabel: '常驻觉醒席位 +1 / 羁绊充能 +15%',
+    maxLevel: 3,
+    baseCost: 360,
+    costStep: 840,
+    costCurve: [360, 1200, 3800],
+    icon: '/sprites/items/bright-powder.png',
+    accent: '#1098ad',
+  },
+  {
+    id: 'alpha_radar',
+    name: '头目雷达',
+    desc: '提升野外巨型头目宝可梦刷新概率，并永久强化己方头目宝可梦出战伤害与野外收服率。',
+    perLevelLabel: '头目刷新 +2.5% / 己方头目伤 +6%',
+    maxLevel: 5,
+    baseCost: 180,
+    costStep: 360,
+    costCurve: [180, 540, 1500, 4000, 10500],
+    icon: '/sprites/items/vs-seeker.png',
+    accent: '#e03131',
+  },
+  {
+    id: 'trinity_catalyst',
+    name: '时空催化仪',
+    desc: '增幅键石余震、极巨震地、太晶碎晶与三位一体星陨特效伤害，并提升局内稀有流派契约卡刷新率。',
+    perLevelLabel: '形态特效伤 +15% / 契约刷新 +8%',
+    maxLevel: 5,
+    baseCost: 220,
+    costStep: 420,
+    costCurve: [220, 680, 1850, 4900, 12800],
+    icon: '/sprites/items/light-ball.png',
+    accent: '#f06595',
+  },
 ];
 
 export function getLabUpgradeCost(def: LabUpgradeDef, currentLv: number): number {
@@ -289,6 +341,14 @@ export function getLabUpgradeEffectSummary(id: LabUpgradeId, lv: number): string
       return `初始伤药 +${n}`;
     case 'stamina_max':
       return `骑乘体力上限 +${n * 25}`;
+    case 'mega_resonance':
+      return `真形态伤 +${n * 6}% / 时长 +${+(n * 1.5).toFixed(1)}s / CD -${n * 5}%`;
+    case 'awakening_slots':
+      return `觉醒席位 +${n} / 羁绊充能 +${n * 15}%`;
+    case 'alpha_radar':
+      return `头目刷新 +${+(n * 2.5).toFixed(1)}% / 头目伤 +${n * 6}%`;
+    case 'trinity_catalyst':
+      return `形态特效 +${n * 15}% / 契约率 +${n * 8}%`;
   }
 }
 
@@ -544,6 +604,12 @@ export interface TrainerTagDef {
   speedBonus: number;
   bossBonus: number;
   coinBonus: number;
+  /** Max squad Pokémon that can permanently awaken via in-run Trainer Level-Up Draft cards (1..6) */
+  awakeningSlots: number;
+  /** Duration (sec) of [U] Squad Awakening surge */
+  awakeningDurationSec: number;
+  /** Bonus damage multiplier while in any Awakening form */
+  awakeningDmgBonus: number;
 }
 
 export const TRAINER_TAG_CATALOG: TrainerTagDef[] = [
@@ -554,13 +620,16 @@ export const TRAINER_TAG_CATALOG: TrainerTagDef[] = [
     color: '#4dabf7',
     icon: '/sprites/items/poke-ball.png',
     unlockText: '初始解锁',
-    perkText: '全属性宝可梦 生命 +8%、攻击 +5%',
+    perkText: '全属性生命 +8%、攻击 +5% · 局内觉醒席位 1 席',
     atkBonus: 0.05,
     hpPctBonus: 0.08,
     cdMultBonus: 1.0,
     speedBonus: 0,
     bossBonus: 0,
     coinBonus: 0,
+    awakeningSlots: 1,
+    awakeningDurationSec: 10,
+    awakeningDmgBonus: 0,
   },
   {
     id: 'forest_ranger',
@@ -569,7 +638,7 @@ export const TRAINER_TAG_CATALOG: TrainerTagDef[] = [
     color: '#51cf66',
     icon: '/sprites/items/miracle-seed.png',
     unlockText: '累计击败 60 只宝可梦',
-    perkText: '草 / 电 / 一般系宝可梦 攻击 +16%、移速 +6%',
+    perkText: '草/电/一般 攻击 +16%、移速 +6% · 局内觉醒席位 2 席（齐射 12s）',
     targetElements: ['grass', 'electric', 'normal'],
     atkBonus: 0.16,
     hpPctBonus: 0.05,
@@ -577,6 +646,9 @@ export const TRAINER_TAG_CATALOG: TrainerTagDef[] = [
     speedBonus: 0.06,
     bossBonus: 0,
     coinBonus: 0.05,
+    awakeningSlots: 2,
+    awakeningDurationSec: 12,
+    awakeningDmgBonus: 0.04,
   },
   {
     id: 'gym_challenger',
@@ -585,13 +657,16 @@ export const TRAINER_TAG_CATALOG: TrainerTagDef[] = [
     color: '#ff922b',
     icon: '/sprites/items/great-ball.png',
     unlockText: '获得任意 1 枚道馆徽章',
-    perkText: '对守护者/精英伤害 +18%、全队冷却 -6%',
+    perkText: '对守护者/精英伤害 +18%、冷却 -6% · 觉醒席位 3 席（形态伤 +8%）',
     atkBonus: 0.08,
     hpPctBonus: 0.1,
     cdMultBonus: 0.94,
     speedBonus: 0.03,
     bossBonus: 0.18,
     coinBonus: 0.08,
+    awakeningSlots: 3,
+    awakeningDurationSec: 13,
+    awakeningDmgBonus: 0.08,
   },
   {
     id: 'gym_leader',
@@ -600,13 +675,16 @@ export const TRAINER_TAG_CATALOG: TrainerTagDef[] = [
     color: '#ae3ec9',
     icon: '/sprites/items/ultra-ball.png',
     unlockText: '累计获得 3 枚道馆徽章',
-    perkText: '全属性宝可梦 攻击 +16%、生命 +15%、冷却 -8%',
+    perkText: '全属性攻击 +16%、生命 +15%、冷却 -8% · 觉醒席位 4 席（形态伤 +12%）',
     atkBonus: 0.16,
     hpPctBonus: 0.15,
     cdMultBonus: 0.92,
     speedBonus: 0.04,
     bossBonus: 0.12,
     coinBonus: 0.12,
+    awakeningSlots: 4,
+    awakeningDurationSec: 14,
+    awakeningDmgBonus: 0.12,
   },
   {
     id: 'elite_four',
@@ -615,7 +693,7 @@ export const TRAINER_TAG_CATALOG: TrainerTagDef[] = [
     color: '#f03e3e',
     icon: '/sprites/items/kings-rock.png',
     unlockText: '累计获得 5 枚道馆徽章',
-    perkText: '火 / 水 / 幽灵 / 龙系 攻击 +24%、金币 +20%',
+    perkText: '火/水/幽灵/龙 攻击 +24%、金币 +20% · 觉醒席位 5 席（形态伤 +16%）',
     targetElements: ['fire', 'water', 'ghost', 'dragon', 'psychic'],
     atkBonus: 0.24,
     hpPctBonus: 0.18,
@@ -623,6 +701,9 @@ export const TRAINER_TAG_CATALOG: TrainerTagDef[] = [
     speedBonus: 0.05,
     bossBonus: 0.2,
     coinBonus: 0.2,
+    awakeningSlots: 5,
+    awakeningDurationSec: 15,
+    awakeningDmgBonus: 0.16,
   },
   {
     id: 'kanto_champion',
@@ -631,13 +712,16 @@ export const TRAINER_TAG_CATALOG: TrainerTagDef[] = [
     color: '#ffd43b',
     icon: '/sprites/items/master-ball.png',
     unlockText: '累计获得 6 枚道馆徽章',
-    perkText: '全属性宝可梦 攻击 +28%、生命 +25%、冷却 -12%',
+    perkText: '全属性攻击 +28%、生命 +25%、冷却 -12% · 6/6 全队觉醒席位（形态伤 +22%）',
     atkBonus: 0.28,
     hpPctBonus: 0.25,
     cdMultBonus: 0.88,
     speedBonus: 0.08,
     bossBonus: 0.25,
     coinBonus: 0.25,
+    awakeningSlots: 6,
+    awakeningDurationSec: 16,
+    awakeningDmgBonus: 0.22,
   },
 ];
 
@@ -661,6 +745,9 @@ export type GymBadgeId =
   | 'shiny_hunter_badge'
   | 'dex_professor_badge'
   | 'league_champion_badge'
+  | 'mega_awakener_badge'
+  | 'trinity_resonance_badge'
+  | 'alpha_tamer_badge'
   | (string & {});
 
 export const MAX_SHOWCASE_BADGES = 6;
@@ -936,6 +1023,50 @@ export const GYM_BADGE_CATALOG: GymBadgeDef[] = [
     atkBonus: 0.16,
     cdReduction: 0.06,
     coinBonus: 0.12,
+  },
+  {
+    id: 'mega_awakener_badge',
+    category: 'master',
+    name: '键石觉醒徽章',
+    gymName: '真形态共鸣殿堂',
+    leaderName: '共鸣宗师',
+    color: '#da77f2',
+    icon: '/sprites/items/kings-rock.png',
+    unlockHint: '在局内通过训练师升级完成任意 1 次常驻真形态觉醒',
+    perkText: '全系宝可梦 攻击 +8%、真形态冷却 -5%',
+    elements: ['all'],
+    atkBonus: 0.08,
+    cdReduction: 0.05,
+  },
+  {
+    id: 'trinity_resonance_badge',
+    category: 'master',
+    name: '时空三位一体徽章',
+    gymName: '帕底亚·伽勒尔·卡洛斯合鸣',
+    leaderName: '时空行者',
+    color: '#ffd43b',
+    icon: '/sprites/items/bright-powder.png',
+    unlockHint: '同场激活「三位一体共鸣」（Mega + 超极巨 + 太晶同台）',
+    perkText: '全系宝可梦 攻击 +14%、冷却 -6%、金币 +10%',
+    elements: ['all'],
+    atkBonus: 0.14,
+    cdReduction: 0.06,
+    coinBonus: 0.1,
+  },
+  {
+    id: 'alpha_tamer_badge',
+    category: 'master',
+    name: '头目驯兽师徽章',
+    gymName: '洗翠头目猎人公会',
+    leaderName: '巨兽猎手',
+    color: '#e03131',
+    icon: '/sprites/items/vs-seeker.png',
+    unlockHint: '野外成功收服任意 1 只巨型头目宝可梦',
+    perkText: '全系宝可梦 攻击 +10%、金币 +8%',
+    elements: ['all'],
+    atkBonus: 0.1,
+    cdReduction: 0.03,
+    coinBonus: 0.08,
   },
 ];
 
@@ -1353,6 +1484,16 @@ export interface ComputedCombatBonuses {
   catchRateBonus: number;
   koDurationMult: number;
   extraHealCharges: number;
+  // Trainer Rank + Lab Awakening Resonance mastery
+  awakeningSlots: number;
+  awakeningDurationSec: number;
+  awakeningDmgBonus: number;
+  awakeningSalvoCdMult: number;
+  bondChargeMult: number;
+  alphaSpawnRateBonus: number;
+  alphaAllyDmgBonus: number;
+  awakeningProcDmgMult: number;
+  pactRollChanceBonus: number;
   // Active hero signature mechanics
   heroId: HeroId;
   heroEvoTier: 0 | 1 | 2;
@@ -2403,6 +2544,23 @@ export function computeMetaCombatBonuses(meta: MetaProgressState): ComputedComba
   const s1 = meta.heroSkillLevels[hero.skills[1].id] ?? 0;
   const evo = getHeroEvolutionStage(hero.id, meta.heroSkillLevels);
   const tag = getActiveTrainerTagDef(meta);
+  const unlockedRankIds = getUnlockedTrainerTags(meta);
+  const highestRankDef =
+    TRAINER_TAG_CATALOG.find((t) => t.id === unlockedRankIds[unlockedRankIds.length - 1]) ?? tag;
+  const awakeningSlots = Math.min(
+    6,
+    Math.max(tag.awakeningSlots, highestRankDef.awakeningSlots) + lv('awakening_slots'),
+  );
+  const awakeningDurationSec =
+    Math.max(tag.awakeningDurationSec, highestRankDef.awakeningDurationSec) + lv('mega_resonance') * 1.5;
+  const awakeningDmgBonus =
+    Math.max(tag.awakeningDmgBonus, highestRankDef.awakeningDmgBonus) + lv('mega_resonance') * 0.06;
+  const awakeningSalvoCdMult = Math.max(0.65, 1 - lv('mega_resonance') * 0.05);
+  const bondChargeMult = 1 + lv('awakening_slots') * 0.15;
+  const alphaSpawnRateBonus = lv('alpha_radar') * 0.025;
+  const alphaAllyDmgBonus = lv('alpha_radar') * 0.06;
+  const awakeningProcDmgMult = 1 + lv('trinity_catalyst') * 0.15;
+  const pactRollChanceBonus = lv('trinity_catalyst') * 0.08;
   const earnedBadges = new Set(meta.unlockedBadges ?? []);
 
   let dmgMult = 1 + lv('training') * 0.05 + hero.baseAtkBonus;
@@ -2419,7 +2577,7 @@ export function computeMetaCombatBonuses(meta: MetaProgressState): ComputedComba
   const rerolls = lv('reroll');
   const extraSquadSlots = lv('squad_cap');
   const revives = lv('revives');
-  const catchRateBonus = lv('catch_master') * 0.04;
+  const catchRateBonus = lv('catch_master') * 0.04 + lv('alpha_radar') * 0.03;
   const koDurationMult = 1 + lv('catch_master') * 0.2;
   const extraHealCharges = lv('supply_pack');
   const maxStaminaBonus = lv('stamina_max') * 25;
@@ -2474,6 +2632,15 @@ export function computeMetaCombatBonuses(meta: MetaProgressState): ComputedComba
     koDurationMult,
     extraHealCharges,
     maxStaminaBonus,
+    awakeningSlots,
+    awakeningDurationSec,
+    awakeningDmgBonus,
+    awakeningSalvoCdMult,
+    bondChargeMult,
+    alphaSpawnRateBonus,
+    alphaAllyDmgBonus,
+    awakeningProcDmgMult,
+    pactRollChanceBonus,
     heroId: hero.id,
     heroEvoTier: evo.tier,
     redBallLv: hero.id === 'red' ? s1 : 0,
