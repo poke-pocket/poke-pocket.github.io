@@ -8,7 +8,8 @@ import { TrimmedSpriteImg } from '../TrimmedSpriteImg';
 import { type AppLang, trDifficultyLabel, trRegionName } from '../../data/i18n';
 import { trDifficultyMeta } from '../../data/i18nAchievements';
 import { trDraftTag, trMoveName, trSpeciesName, trWorldOverlayText } from '../../data/i18nGame';
-import { H } from '../../data/i18nHub';
+import { H, trGuardianName } from '../../data/i18nHub';
+import '../../styles/hub/120-hub-i18n.css';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ ctx: rawCtx }) => {
@@ -320,7 +321,7 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                   <div className="res-boss-box">
                     <img
                       src={SPECIES_CATALOG[regionMeta.bossSpecies].stageSprites.adult.animated}
-                      alt={regionMeta.bossName}
+                      alt={trGuardianName(lang, regionMeta.bossName)}
                       className="res-boss-sprite"
                       draggable={false}
                     />
@@ -329,7 +330,7 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                         ? isEn ? 'Caught!' : isJa ? 'ゲット！' : '已收服!'
                         : resultSummary.payload.cleared
                           ? isEn ? 'Defeated' : isJa ? '撃破済' : '已讨伐'
-                          : trWorldOverlayText(lang, regionMeta.bossName)}
+                          : trGuardianName(lang, regionMeta.bossName)}
                     </em>
                   </div>
                 </header>
@@ -403,12 +404,12 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                         <PixelItemImg src="/sprites/items/poke-ball.png" size={22} />
                         <img
                           src={SPECIES_CATALOG[resultSummary.capturedBoss.species].stageSprites.adult.animated}
-                          alt={resultSummary.capturedBoss.name}
+                          alt={trGuardianName(lang, resultSummary.capturedBoss.name)}
                           className="res-cap-ico"
                           draggable={false}
                         />
                         <span>
-                          {H(lang, '成功收服守护者 {name} (Lv.{lv}) 已入球盒！', { name: trWorldOverlayText(lang, resultSummary.capturedBoss.name), lv: resultSummary.capturedBoss.level })}
+                          {H(lang, '成功收服守护者 {name} (Lv.{lv}) 已入球盒！', { name: trGuardianName(lang, resultSummary.capturedBoss.name), lv: resultSummary.capturedBoss.level })}
                         </span>
                       </div>
                     )}

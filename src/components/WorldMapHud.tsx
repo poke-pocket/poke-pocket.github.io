@@ -48,6 +48,18 @@ import { PixelItemImg } from './PixelSprite';
 import { type AppLang, tr } from '../data/i18n';
 import { trCityName } from '../data/i18nHandheld';
 import { trNavTargetText, trPhysicalBiomeLabel, trPoiTypeLabel } from '../data/i18nWorldMap';
+import { hasHan, hasSimplifiedChinese } from '../data/i18nHub';
+
+/**
+ * Canvas minimap labels are drawn by module-level helpers (no props): the components set
+ * `canvasLang` on render; `cvTxt` translates, or drops labels with no EN/JA name (never leaks Chinese).
+ */
+let canvasLang: AppLang = 'zh';
+function cvTxt(s: string): string {
+  if (canvasLang === 'zh' || !s) return s;
+  const out = trNavTargetText(canvasLang, s);
+  return (canvasLang === 'en' ? hasHan(out) : hasSimplifiedChinese(out)) ? '' : out;
+}
 
 export interface MapMarkerDot {
   x: number;
@@ -492,7 +504,7 @@ function paintRoadsAndTownsOnMap(
     for (const riv of REAL_WORLD_RIVERS) {
       if (!detailed || eqUpp <= 2.2 || eqUpp >= 160) continue;
       ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", monospace';
-      const rw = ctx.measureText(riv.name).width + 8;
+      const rw = ctx.measureText(cvTxt(riv.name)).width + 8;
       for (const frac of [0.55, 0.36, 0.72, 0.24]) {
         const idx = Math.min(riv.points.length - 1, Math.max(0, Math.floor(riv.points.length * frac)));
         const [mLat, mLng] = riv.points[idx];
@@ -505,9 +517,9 @@ function paintRoadsAndTownsOnMap(
         ctx.fillStyle = '#0b3d66';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(riv.name, mid.sx + 1, mid.sy + 1);
+        ctx.fillText(cvTxt(riv.name), mid.sx + 1, mid.sy + 1);
         ctx.fillStyle = '#d0ebff';
-        ctx.fillText(riv.name, mid.sx, mid.sy);
+        ctx.fillText(cvTxt(riv.name), mid.sx, mid.sy);
         break;
       }
     }
@@ -523,14 +535,14 @@ function paintRoadsAndTownsOnMap(
           dl.tier === 'city'
             ? 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif'
             : 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
-        const lw = ctx.measureText(dl.name).width + 8;
+        const lw = ctx.measureText(cvTxt(dl.name)).width + 8;
         if (!canPlaceGeoLabel(lp.sx, lp.sy, lw, 14)) continue;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = dl.tier === 'island' ? 'rgba(15, 45, 75, 0.85)' : 'rgba(255, 252, 245, 0.82)';
-        ctx.fillText(dl.name, lp.sx + 1, lp.sy + 1);
+        ctx.fillText(cvTxt(dl.name), lp.sx + 1, lp.sy + 1);
         ctx.fillStyle = dl.tier === 'city' ? '#1e293b' : dl.tier === 'island' ? '#e7f5ff' : '#334155';
-        ctx.fillText(dl.name, lp.sx, lp.sy);
+        ctx.fillText(cvTxt(dl.name), lp.sx, lp.sy);
       }
     }
     if (detailed && eqUpp > 0.22 && eqUpp < 85) {
@@ -540,14 +552,14 @@ function paintRoadsAndTownsOnMap(
         if (!wp) continue;
         const lp = toScreen(wp.x, wp.z);
         ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", monospace';
-        const lw = ctx.measureText(lk.name).width + 8;
+        const lw = ctx.measureText(cvTxt(lk.name)).width + 8;
         if (!canPlaceGeoLabel(lp.sx, lp.sy, lw, 14)) continue;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#0b3d66';
-        ctx.fillText(lk.name, lp.sx + 1, lp.sy + 1);
+        ctx.fillText(cvTxt(lk.name), lp.sx + 1, lp.sy + 1);
         ctx.fillStyle = '#e7f5ff';
-        ctx.fillText(lk.name, lp.sx, lp.sy);
+        ctx.fillText(cvTxt(lk.name), lp.sx, lp.sy);
       }
     }
 
@@ -761,9 +773,9 @@ function paintRoadsAndTownsOnMap(
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillStyle = '#0b3d66';
-            ctx.fillText(riv.name, rp.sx + 1, rp.sy + 1);
+            ctx.fillText(cvTxt(riv.name), rp.sx + 1, rp.sy + 1);
             ctx.fillStyle = '#e7f5ff';
-            ctx.fillText(riv.name, rp.sx, rp.sy);
+            ctx.fillText(cvTxt(riv.name), rp.sx, rp.sy);
           }
         }
 
@@ -904,10 +916,10 @@ function paintRoadsAndTownsOnMap(
                 ctx.textAlign = 'left';
                 ctx.textBaseline = 'middle';
                 ctx.fillStyle = 'rgba(255, 252, 240, 0.86)';
-                const tw = ctx.measureText(st.name).width + 4;
+                const tw = ctx.measureText(cvTxt(st.name)).width + 4;
                 ctx.fillRect(sp.sx + 5, sp.sy - 5, tw, 10);
                 ctx.fillStyle = '#1b202c';
-                ctx.fillText(st.name, sp.sx + 7, sp.sy + 0.5);
+                ctx.fillText(cvTxt(st.name), sp.sx + 7, sp.sy + 0.5);
               }
             }
           }
@@ -1003,7 +1015,7 @@ function paintRoadsAndTownsOnMap(
               ctx.textAlign = 'left';
               ctx.textBaseline = 'middle';
               ctx.fillStyle = '#fff9db';
-              const shortBs = bs.name.replace(/公交站$/, '站');
+              const shortBs = cvTxt(bs.name.replace(/公交站$/, '站'));
               const tw = ctx.measureText(shortBs).width + 4;
               ctx.fillStyle = 'rgba(20, 28, 46, 0.85)';
               ctx.fillRect(bp.sx + 6, bp.sy - 5, tw, 10);
@@ -1299,7 +1311,7 @@ function paintRoadsAndTownsOnMap(
       // Crisp City Name Banner right above Central Plaza!
       const c = toScreen(town.x, town.z);
       ctx.font = 'bold 11px monospace';
-      const label = `🏙️ ${town.name}`;
+      const label = `🏙️ ${cvTxt(town.name)}`;
       const tw = ctx.measureText(label).width + 12;
       const lx = Math.round(c.sx - tw / 2);
       const ly = Math.round(c.sy - 28);
@@ -1326,7 +1338,7 @@ function paintRoadsAndTownsOnMap(
     ctx.font = 'bold 9px monospace';
     for (const sh of shields) {
       const sp = toScreen(sh.x, sh.z);
-      const tw = ctx.measureText(sh.code).width + 8;
+      const tw = ctx.measureText(cvTxt(sh.code)).width + 8;
       ctx.fillStyle = '#2b8a3e';
       ctx.fillRect(Math.round(sp.sx - tw / 2), Math.round(sp.sy - 7), tw, 14);
       ctx.strokeStyle = '#ffffff';
@@ -1335,7 +1347,7 @@ function paintRoadsAndTownsOnMap(
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(sh.code, sp.sx, sp.sy + 0.5);
+      ctx.fillText(cvTxt(sh.code), sp.sx, sp.sy + 0.5);
     }
   }
 
@@ -1707,6 +1719,7 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
   onToggleExpand,
   lang = 'zh',
 }) => {
+  canvasLang = lang;
   const miniCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rogueVer = getRogueWildernessSeedVersion3D();
   const pois = useMemo(() => generateRegionalPois(), [rogueVer]);
@@ -1876,6 +1889,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
   lang = 'zh',
 }) => {
   const { biome, regionName, snapshot } = data;
+  canvasLang = lang;
   const l = (zh: string, en: string, ja: string) => (lang === 'en' ? en : lang === 'ja' ? ja : zh);
   const resolvedCloseLabel = closeLabel ?? l('关闭', 'Close', '閉じる');
   const [devMode] = useDevMode();
@@ -2348,10 +2362,10 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
         const eqUppCity = unitsPerPx / (GEO_UNITS_PER_KM / 20);
         const cityTag =
           eqUppCity > 90
-            ? gc.city.name
+            ? cvTxt(gc.city.name)
             : distKm <= 2
-              ? `📍${gc.city.name}`
-              : `${gc.city.name} ${distKm}km`;
+              ? `📍${cvTxt(gc.city.name)}`
+              : `${cvTxt(gc.city.name)} ${distKm}km`;
         ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", monospace';
         const tw = ctx.measureText(cityTag).width + 8;
         if (!overlapsLabel(cxPin, cyPin - 13, tw, 13)) {
@@ -2389,7 +2403,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
           ctx.fillRect(cxPin - 0.5, cyPin - 0.5, 1.5, 1.5);
 
           ctx.font = 'bold 8.5px "PingFang SC", "Microsoft YaHei", monospace';
-          const tw = ctx.measureText(cap.name).width + 6;
+          const tw = ctx.measureText(cvTxt(cap.name)).width + 6;
           if (!overlapsLabel(cxPin, cyPin - 11, tw, 12)) {
             placedLabels.push({ x: cxPin, y: cyPin - 11, w: tw, h: 12 });
             ctx.fillStyle = 'rgba(20, 24, 36, 0.82)';
@@ -2400,7 +2414,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
             ctx.fillStyle = '#fff9db';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(cap.name, cxPin, cyPin - 11.2);
+            ctx.fillText(cvTxt(cap.name), cxPin, cyPin - 11.2);
           }
         }
       }
@@ -2437,7 +2451,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
       ctx.font = 'bold 8px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('主角', pPos.sx, pPos.sy + 17);
+      ctx.fillText(canvasLang === 'en' ? 'You' : canvasLang === 'ja' ? '主人公' : '主角', pPos.sx, pPos.sy + 17);
     } else {
       const dxH = pPos.sx - W / 2;
       const dyH = pPos.sy - H / 2;
@@ -2472,7 +2486,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
       ctx.fill();
       ctx.restore();
 
-      const heroOffTxt = `主角 ${
+      const heroOffTxt = `${canvasLang === 'en' ? 'You' : canvasLang === 'ja' ? '主人公' : '主角'} ${
         distM < 1000
           ? `${distM}m`
           : distM < 10000

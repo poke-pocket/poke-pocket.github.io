@@ -1,0 +1,169 @@
+/* Oak's Lab starter modal — never clip on phones; compact layout for 375–432px widths.
+   (Imported from AdoptionModal.tsx; selectors are boosted with [role] to win over 026-buttons-modals.css.) */
+
+.modal-backdrop[role='dialog'] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  align-items: flex-start;
+  -webkit-overflow-scrolling: touch;
+}
+
+.modal-backdrop[role='dialog'] > .pixel-modal {
+  margin: auto;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.pixel-modal .modal-header h2 {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.adopt-lang-btn {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #e7f5ff;
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .modal-backdrop[role='dialog'] {
+    padding: 8px;
+  }
+  .modal-backdrop[role='dialog'] > .pixel-modal {
+    padding: 12px;
+    border-width: 3px;
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+  .pixel-modal .modal-header h2 {
+    font-size: 14px;
+    line-height: 1.25;
+  }
+  .pixel-modal .modal-subtitle {
+    margin-bottom: 8px;
+    font-size: 11px;
+    line-height: 1.35;
+  }
+  .pixel-modal .species-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+    margin-bottom: 8px;
+  }
+  .pixel-modal .species-card {
+    min-width: 0;
+    gap: 2px;
+    padding: 4px 1px 5px;
+    border-width: 2px;
+    box-shadow: 2px 2px 0 var(--ink);
+  }
+  .pixel-modal .species-card .dex-mini {
+    font-size: 7px;
+  }
+  .pixel-modal .species-card .pixel-pet-wrap {
+    width: 52px !important;
+    height: 52px !important;
+  }
+  .pixel-modal .species-card strong {
+    max-width: 100%;
+    font-size: 10px;
+    line-height: 1.15;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .pixel-modal .species-card .poke-type-pill {
+    max-width: 100%;
+    padding: 1px 3px;
+    font-size: 9px;
+    gap: 2px;
+  }
+  .pixel-modal .selected-species-box {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px;
+    margin-bottom: 8px;
+    border-width: 2px;
+  }
+  .pixel-modal .selected-preview {
+    width: 64px;
+    height: 64px;
+    border-width: 2px;
+  }
+  .pixel-modal .selected-preview .pixel-pet-wrap {
+    width: 56px !important;
+    height: 56px !important;
+  }
+  .pixel-modal .selected-info {
+    min-width: 0;
+  }
+  .pixel-modal .info-title {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .pixel-modal .selected-info p {
+    margin: 3px 0;
+    font-size: 11px;
+    line-height: 1.3;
+  }
+  .pixel-modal .fav-line {
+    margin-bottom: 6px;
+    font-size: 11px;
+    line-height: 1.3;
+  }
+  .pixel-modal .name-input-row {
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+  .pixel-modal .name-input-row label {
+    flex: 0 0 auto;
+    font-size: 11px;
+  }
+  .pixel-modal .name-input-row input {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    padding: 5px 6px;
+  }
+  .pixel-modal .name-input-row .pixel-btn {
+    flex: 0 0 auto;
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  .pixel-modal .modal-footer {
+    justify-content: stretch;
+  }
+  .pixel-modal .modal-footer .pixel-btn.large {
+    width: 100%;
+    padding: 9px 8px;
+    font-size: 12px;
+    line-height: 1.25;
+  }
+  .pixel-modal .hatch-stage {
+    padding: 8px 4px;
+    gap: 10px;
+  }
+  .pixel-modal .hatch-tip {
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Run-result boss stamp: long localized guardian names must wrap, not run off-screen. */
+.res-boss-box .res-boss-stamp {
+  right: -6px;
+  width: max-content;
+  max-width: min(150px, 46vw);
+  padding: 1px 5px;
+  font-size: 9px;
+  line-height: 1.2;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: break-word;
+}

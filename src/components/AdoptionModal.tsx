@@ -10,6 +10,7 @@ import { type AppLang, trTypeLabel } from '../data/i18n';
 import { trItemLabel, trSpeciesName, trSpeciesSummary, trStageName } from '../data/i18nGame';
 import { sound } from '../utils/sound';
 import { PixelIcon, PixelItemImg, PixelPetSprite } from './PixelSprite';
+import '../styles/hub/120-hub-i18n.css';
 
 const STARTER_LIST: SpeciesId[] = ['bulbasaur', 'charmander', 'squirtle', 'pikachu'];
 
@@ -72,6 +73,12 @@ export const AdoptionModal: React.FC<AdoptionModalProps> = ({
   };
 
   const displayPetName = name.trim() || selectedNameLoc;
+  // Final stage may be a shiny/awakened variant of the teen form (e.g. Pikachu → Raichu → Shiny Raichu).
+  const adultZh = selectedMeta.stageNames.adult;
+  const adultStageLabel =
+    lang !== 'zh' && adultZh.startsWith('闪光') && selectedMeta.stageDexNos.adult === selectedMeta.stageDexNos.teen
+      ? `${lang === 'ja' ? 'ひかる' : 'Shiny '}${trStageName(lang, selectedMeta, 'teen')}`
+      : trStageName(lang, selectedMeta, 'adult');
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true">
@@ -89,8 +96,8 @@ export const AdoptionModal: React.FC<AdoptionModalProps> = ({
             {onChangeLang && (
               <button
                 type="button"
-                className="pixel-btn secondary"
-                style={{ padding: '4px 8px', fontSize: 11 }}
+                className="adopt-lang-btn"
+                aria-label={l('切换界面语言', 'Switch language', '言語を切り替え')}
                 onClick={() => {
                   const nextLang: AppLang = lang === 'zh' ? 'en' : lang === 'en' ? 'ja' : 'zh';
                   onChangeLang(nextLang);
@@ -161,7 +168,7 @@ export const AdoptionModal: React.FC<AdoptionModalProps> = ({
                 <div className="fav-line">
                   {l('进化路线：', 'Evolution: ', '進化ルート：')}
                   {trStageName(lang, selectedMeta, 'baby')} → {trStageName(lang, selectedMeta, 'teen')} →{' '}
-                  {trStageName(lang, selectedMeta, 'adult')} · {l('最爱：', 'Fav: ', '好物：')}
+                  {adultStageLabel} · {l('最爱：', 'Fav: ', '好物：')}
                   <span>{favFoodName}</span>
                 </div>
                 <div className="name-input-row">

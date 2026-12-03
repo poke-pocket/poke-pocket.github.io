@@ -290,7 +290,7 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
               }}
             >
               <PixelItemImg src="/sprites/items/sitrus-berry.png" size={30} />
-              <em>{l('树果', 'Berry', '木実')}</em>
+              <em>{l('树果', 'Berry', 'きのみ')}</em>
             </button>
             <button
               type="button"
@@ -314,7 +314,7 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
               }}
             >
               <PixelItemImg src="/sprites/items/ultra-ball.png" size={30} />
-              <em>{l('精灵球', 'Balls', '球')}</em>
+              <em>{l('精灵球', 'Balls', 'ボール')}</em>
             </button>
             <button
               type="button"
@@ -326,7 +326,7 @@ export const ShopOverlay: React.FC<ShopOverlayProps> = ({
               }}
             >
               <PixelItemImg src="/sprites/items/light-ball.png" size={30} />
-              <em>{l('外观', 'Skins', '姿')}</em>
+              <em>{l('外观', 'Skins', 'スキン')}</em>
             </button>
             <button
               type="button"

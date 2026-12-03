@@ -580,7 +580,7 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
               className="pkb-util-btn is-lang"
               onClick={cycleLanguage}
               aria-label={l('语言', 'Language', '言語')}
-              title={l('切换界面语言 (中文 / English / 日本語)', 'Switch Language (中文 / English / 日本語)', '表示言語を切替 (中文 / English / 日本語)')}
+              title={l('切换界面语言 (中文 / English / 日本語)', 'Switch Language (Chinese / English / Japanese)', '表示言語を切替 (中国語 / English / 日本語)')}
             >
               <PixelItemImg src="/sprites/items/town-map.png" size={15} />
               <span>{LANG_LABELS[lang]}</span>
@@ -763,10 +763,10 @@ export const ArenaHubAndMapOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
               onBuyAccessory={(aid) => onBuyAccessory?.(aid)}
               onBuyPokeball={(rid) => onBuyPokeball?.(rid)}
               onPullGacha={(bid) =>
-                onPullGacha?.(bid) ?? { ok: false, save, message: '暂不可用' }
+                onPullGacha?.(bid) ?? { ok: false, save, message: l('暂不可用', 'Unavailable right now', '現在利用できません') }
               }
               onPullGachaTen={(bid) =>
-                onPullGachaTen?.(bid) ?? { ok: false, save, results: [], message: '暂不可用' }
+                onPullGachaTen?.(bid) ?? { ok: false, save, results: [], message: l('暂不可用', 'Unavailable right now', '現在利用できません') }
               }
               onUpdatePetConfig={onUpdatePetConfig}
             />

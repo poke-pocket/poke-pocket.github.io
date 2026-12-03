@@ -1,0 +1,48 @@
+/* 120 — Meta overlays (Lab / Quests) i18n-safe narrow-screen layout.
+   Longer en/ja strings must never collapse into 1-char-per-line columns. */
+@media (max-width: 480px) {
+  /* Trainer rank cards: title gets its own row, status tag drops below. */
+  .lab-tag-head {
+    flex-wrap: wrap;
+    row-gap: 3px;
+  }
+  .lab-tag-title {
+    flex: 1 1 64px;
+    min-width: 64px;
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .lab-tag-title strong {
+    flex: 1 1 100%;
+    min-width: 0;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  .lab-tag-equipped {
+    flex: 0 0 100%;
+    text-align: center;
+    box-sizing: border-box;
+  }
+
+  /* Lab upgrade / hero / bounty text never shrinks below readable width. */
+  .lab-card strong,
+  .hero-pick-info strong,
+  .hero-sk-title strong,
+  .bounty-info strong,
+  .lab-badge-top strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .bounty-info .inline-icon-row,
+  .hero-pick-info .inline-icon-row,
+  .hero-sk-title .inline-icon-row {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .bounty-countdown,
+  .bounty-col-head small,
+  .stardust-pill small {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

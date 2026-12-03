@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { SPECIES_CATALOG } from '../data/catalog';
-import { type AppLang } from '../data/i18n';
+import { type AppLang, trLocationLabel } from '../data/i18n';
 import { trSpeciesName } from '../data/i18nGame';
 import { trCityName } from '../data/i18nHandheld';
 import type { SpeciesId } from '../types/pet';
@@ -198,7 +198,11 @@ export const TimeEcologyModal: React.FC<TimeEcologyModalProps> = ({
   const activeMeta = SOLAR_PHASE_ECOLOGY[selectedTab];
   const activePhaseTr = PHASE_I18N[selectedTab];
   const curPhaseLabel = lang === 'zh' ? solar.phaseLabel : PHASE_I18N[solar.phase].tab[lang];
-  const locDisplay = trCityName(lang, locationName);
+  const locDisplay = ((): string => {
+    if (lang === 'zh') return locationName;
+    const viaLabel = trLocationLabel(lang, locationName);
+    return viaLabel !== locationName ? viaLabel : trCityName(lang, locationName);
+  })();
 
   // Parse HH:MM to percentage along 24h bar
   const parsePct = (hhmm: string) => {

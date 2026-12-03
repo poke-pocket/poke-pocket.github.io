@@ -38,7 +38,7 @@ const LAB_UPGRADE_I18N: Record<
   fortune: {
     name: { en: 'Fortune', ja: 'ラッキー' },
     desc: { en: 'Boosts Star Sand rewards and lucky critical strike chance.', ja: 'ほしのすな報酬倍率とラッキー急所率を上昇。' },
-    perLevel: { en: 'Sand +8% · Luck +1.5%', ja: '星砂 +8% · 運 +1.5%' },
+    perLevel: { en: 'Star Sand +8% · Luck +1.5%', ja: 'ほしのすな +8% · 運 +1.5%' },
   },
   magnet: {
     name: { en: 'Magnet', ja: 'マグネット' },
@@ -117,7 +117,7 @@ export function trLabEffectSummary(lang: AppLang, id: LabUpgradeId, lv: number, 
     case 'agility': return ja ? `移動速度 +${+(n * 2.5).toFixed(1)}%` : `Speed +${+(n * 2.5).toFixed(1)}%`;
     case 'study': return ja ? `経験値 +${n * 6}%` : `XP +${n * 6}%`;
     case 'trade': return ja ? `コイン +${n * 10}%` : `Coins +${n * 10}%`;
-    case 'fortune': return ja ? `星砂 +${n * 8}% / 運 +${+(n * 1.5).toFixed(1)}%` : `Sand +${n * 8}% / Luck +${+(n * 1.5).toFixed(1)}%`;
+    case 'fortune': return ja ? `ほしのすな +${n * 8}% / 運 +${+(n * 1.5).toFixed(1)}%` : `Star Sand +${n * 8}% / Luck +${+(n * 1.5).toFixed(1)}%`;
     case 'magnet': return ja ? `回収 +${+(n * 0.7).toFixed(1)}m` : `Pickup +${+(n * 0.7).toFixed(1)}m`;
     case 'leftovers': return ja ? `再生 +${+(n * 0.5).toFixed(1)} HP/秒` : `Regen +${+(n * 0.5).toFixed(1)} HP/s`;
     case 'haste': return ja ? `攻撃速度 +${n * 3}%` : `Haste +${n * 3}%`;
@@ -237,7 +237,7 @@ const HERO_SKILL_I18N: Record<string, { name: BiText; desc: BiText; evolvedName:
     name: { en: 'Weakness Insight', ja: '弱点看破' },
     desc: { en: 'Deals +10%/Lv bonus damage to trainers and Guardian Bosses.', ja: 'トレーナーと守護者ボスへのダメージ+10%/Lv。' },
     evolvedName: { en: 'Fated Finale', ja: '宿命の終結' },
-    evolvedDesc: { en: 'Awakened! +75% boss damage and double Star Sand from bosses!', ja: '覚醒！ボスダメージ+75%＆ボス星砂2倍！' },
+    evolvedDesc: { en: 'Awakened! +75% boss damage and double Star Sand from bosses!', ja: '覚醒！ボスダメージ+75%＆ボスほしのすな2倍！' },
   },
 };
 
@@ -299,7 +299,7 @@ const TRAINER_TAG_I18N: Record<TrainerTagId, { name: BiText; unlock: BiText; per
     perk: { en: 'Fire/Water/Ghost/Dragon ATK +24% · Coins +20%', ja: '炎/水/霊/竜 攻撃+24%・コイン+20%' },
   },
   kanto_champion: {
-    name: { en: 'Champion', ja: 'チャンピオントレーナー' },
+    name: { en: 'Champion', ja: 'チャンピオン' },
     unlock: { en: 'Earn 6 Gym Badges total', ja: 'ジムバッジ累計6個獲得' },
     perk: { en: 'All Pokémon ATK +28% · HP +25% · CD -12%', ja: '全ポケモン 攻撃+28%・HP+25%・CD -12%' },
   },

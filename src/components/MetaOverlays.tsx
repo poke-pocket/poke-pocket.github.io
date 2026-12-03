@@ -138,7 +138,7 @@ export const LabOverlay: React.FC<LabOverlayProps> = ({
             <div className="stardust-pill" title={l('星星沙子 · 通过 3D 讨伐、首领与委托获取', 'Star Sand · Earned from 3D runs, bosses & quests', 'ほしのすな · 3Dバトル・ボス・依頼で獲得')}>
               <PixelItemImg src="/sprites/items/bright-powder.png" size={18} />
               <strong>{meta.stardust.toLocaleString()}</strong>
-              <small>{l('星沙', 'Sand', '星砂')}</small>
+              <small>{l('星沙', 'Star Sand', 'ほしのすな')}</small>
             </div>
           </div>
         </header>
@@ -714,8 +714,8 @@ export const BountiesOverlay: React.FC<BountiesOverlayProps> = ({
             <strong>{isDaily ? l('每日全勤大奖', 'Daily Bonus Chest', 'デイリー皆勤宝箱') : l('每周全勤大奖', 'Weekly Bonus Chest', 'ウィークリー皆勤宝箱')}</strong>
             <small>
               {isDaily
-                ? l(`领取全部 3 条委托解锁 (${doneCnt}/3) · 奖励 +80 星沙 +120 金币`, `Claim all 3 quests (${doneCnt}/3) · +80 Sand +120G`, `3件達成で解放 (${doneCnt}/3) · +80 星砂 +120G`)
-                : l(`领取全部 3 条委托解锁 (${doneCnt}/3) · 奖励 +450 星沙 +500 金币`, `Claim all 3 quests (${doneCnt}/3) · +450 Sand +500G`, `3件達成で解放 (${doneCnt}/3) · +450 星砂 +500G`)}
+                ? l(`领取全部 3 条委托解锁 (${doneCnt}/3) · 奖励 +80 星沙 +120 金币`, `Claim all 3 quests (${doneCnt}/3) · +80 Star Sand +120G`, `3件達成で解放 (${doneCnt}/3) · +80 ほしのすな +120G`)
+                : l(`领取全部 3 条委托解锁 (${doneCnt}/3) · 奖励 +450 星沙 +500 金币`, `Claim all 3 quests (${doneCnt}/3) · +450 Star Sand +500G`, `3件達成で解放 (${doneCnt}/3) · +450 ほしのすな +500G`)}
             </small>
           </div>
           <button
@@ -755,7 +755,7 @@ export const BountiesOverlay: React.FC<BountiesOverlayProps> = ({
           <div className="stardust-pill">
             <PixelItemImg src="/sprites/items/bright-powder.png" size={18} />
             <strong>{meta.stardust}</strong>
-            <small>{l('星沙', 'Sand', '星砂')}</small>
+            <small>{l('星沙', 'Star Sand', 'ほしのすな')}</small>
           </div>
         </header>
         <div className="bounties-grid-2 scroll-y">
