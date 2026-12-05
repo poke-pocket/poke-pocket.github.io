@@ -18,6 +18,7 @@ import { PixelStyleAutoGovernor } from './pixelStyleAutoGovernor';
 import { buildBenchmarkRecommendations } from './pixelStyleBenchmark';
 import { SPLAT_DENSITY_BUDGET, createPixelSplatVfx3D } from './pixelSplatVfx3D';
 import { createPixelSplatWorld3D } from './pixelSplatWorld3D';
+import { createPixelSplatTerrain3D } from './pixelSplatTerrain3D';
 
 describe('Ink-Studio 3D Pixel Style Pipeline, Auto Governor & Benchmark', () => {
   it('resolves presets, custom targets, powerSaver guardrails & auto tier cleanly', () => {
@@ -316,5 +317,86 @@ describe('Ink-Studio 3D Pixel Style Pipeline, Auto Governor & Benchmark', () => 
     expect(worldSplats.motesMesh.visible).toBe(false);
 
     worldSplats.dispose();
+  });
+
+  it('bakes multi-tier near/mid 3D ground turf splats, masks roads/water/indoors & adapts to snow', () => {
+    const scene = new THREE.Scene();
+    const terrainSplats = createPixelSplatTerrain3D(scene);
+    expect(terrainSplats.turfMesh.userData.pixelStyleCat).toBe('terrain');
+
+    // Dry rolling meadow with a road along x in [-2, 2]
+    terrainSplats.update({
+      timeSec: 1.0,
+      playerX: 10,
+      playerY: 2.0,
+      playerZ: 10,
+      config: PIXEL_STYLE_TIER_PRESETS.standard,
+      solarPhase: 'day',
+      snowCover: 0,
+      windSway: 1.0,
+      groundLightScale: 1.0,
+      biome: 'verdant_forest',
+      isIndoor: false,
+      getHeight: () => 2.0,
+      isExcluded: (wx) => Math.abs(wx) < 2,
+    });
+    expect(terrainSplats.turfMesh.visible).toBe(true);
+    expect(terrainSplats.getActiveCount()).toBeGreaterThan(500);
+
+    // Underwater terrain produces zero grass splats
+    terrainSplats.update({
+      timeSec: 2.0,
+      playerX: 100,
+      playerY: -2.0,
+      playerZ: 100,
+      config: PIXEL_STYLE_TIER_PRESETS.standard,
+      solarPhase: 'day',
+      snowCover: 0,
+      windSway: 1.0,
+      groundLightScale: 1.0,
+      biome: 'verdant_forest',
+      isIndoor: false,
+      getHeight: () => -1.5,
+      isExcluded: () => false,
+    });
+    expect(terrainSplats.getActiveCount()).toBe(0);
+
+    // Snow cover rebakes into rounded Frozen-Angel snow cushions on dry land
+    terrainSplats.update({
+      timeSec: 3.0,
+      playerX: 10,
+      playerY: 2.0,
+      playerZ: 10,
+      config: PIXEL_STYLE_TIER_PRESETS.standard,
+      solarPhase: 'day',
+      snowCover: 0.9,
+      windSway: 1.0,
+      groundLightScale: 1.0,
+      biome: 'verdant_forest',
+      isIndoor: false,
+      getHeight: () => 2.0,
+      isExcluded: () => false,
+    });
+    expect(terrainSplats.getActiveCount()).toBeGreaterThan(200);
+
+    // Indoors or preset OFF hides turf mesh cleanly
+    terrainSplats.update({
+      timeSec: 3.5,
+      playerX: 10,
+      playerY: 2.0,
+      playerZ: 10,
+      config: PIXEL_STYLE_TIER_PRESETS.standard,
+      solarPhase: 'day',
+      snowCover: 0,
+      windSway: 1.0,
+      groundLightScale: 1.0,
+      biome: 'verdant_forest',
+      isIndoor: true,
+      getHeight: () => 2.0,
+      isExcluded: () => false,
+    });
+    expect(terrainSplats.turfMesh.visible).toBe(false);
+
+    terrainSplats.dispose();
   });
 });

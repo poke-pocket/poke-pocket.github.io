@@ -26,6 +26,7 @@ import { DEFAULT_GAME_PREFS, DEFAULT_TRAINER_PROFILE, resolveEffectivePixelStyle
 import { createPixelStylePipeline3D, tagSceneCategory3D } from '../world3d/pixelStylePipeline3D';
 import { createPixelSplatVfx3D } from '../world3d/pixelSplatVfx3D';
 import { createPixelSplatWorld3D } from '../world3d/pixelSplatWorld3D';
+import { createPixelSplatTerrain3D } from '../world3d/pixelSplatTerrain3D';
 import { PixelStyleAutoGovernor, estimateInitialAutoTier, publishPixelStyleAutoStatus } from '../world3d/pixelStyleAutoGovernor';
 import { canAccessOpenWorldAdventure, getDevGrants, isDevCheatActive, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
 import { HERO_ROSTER, LAB_UPGRADES, computeMetaCombatBonuses, countClaimableBounties, ensureFreshMetaProgress, getHeroDef, getLabUpgradeCost, getSkinDef, rerollBountySlot, type HeroId, type LabUpgradeId, type MetaProgressState } from '../data/metaProgression';
@@ -2499,6 +2500,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const pixelStylePipeline = createPixelStylePipeline3D();
     const pixelSplatVfx = createPixelSplatVfx3D(scene);
     const pixelSplatWorld = createPixelSplatWorld3D(scene);
+    const pixelSplatTerrain = createPixelSplatTerrain3D(scene);
     const pixelStyleAutoGovernor = new PixelStyleAutoGovernor({
       initialTier: estimateInitialAutoTier(
         prefsRef.current.pixelStyle?.lastBenchmark,
@@ -4361,6 +4363,22 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             config: effectivePixelStyle,
             solarPhase: solarInfoRef.current.phase,
           });
+          pixelSplatTerrain.update({
+            timeSec: now * 0.001,
+            playerX: sim.px,
+            playerY: sim.py,
+            playerZ: sim.pz,
+            config: effectivePixelStyle,
+            solarPhase: solarInfoRef.current.phase,
+            snowCover: smoothSnowCover,
+            windSway: smoothWindSway,
+            groundLightScale: smoothGroundLight,
+            biome: selectedBiome,
+            isIndoor: phase === 'playing' && activeInteriorAudioRef.current,
+            getHeight: getTerrainHeight3D,
+            isExcluded: (wx, wz) =>
+              isInsideAnyTownPlaza(wx, wz, 1.8) || isNearAnyRoadOrRailForFlora3D(wx, wz, 0.9),
+          });
           pixelStylePipeline.render(renderer, scene, camera, effectivePixelStyle);
         };
 
@@ -5245,6 +5263,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       pixelStylePipeline.dispose();
       pixelSplatVfx.dispose();
       pixelSplatWorld.dispose();
+      pixelSplatTerrain.dispose();
       weatherVisuals3D.dispose();
       geoHighwayStreamer?.dispose();
       setWalkableBuildingFloorZones3D([]);
