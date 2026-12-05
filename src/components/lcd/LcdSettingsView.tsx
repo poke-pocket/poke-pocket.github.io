@@ -40,6 +40,7 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
   }, []);
   const debugAvailable = devMode || demoDebug;
   const [debugCategory, setDebugCategory] = useState<'time' | 'weather' | 'temperature' | 'progress' | 'resources' | 'performance'>('time');
+  const [perfCategory, setPerfCategory] = useState<'pixel' | 'benchmark' | 'perf' | 'camera' | 'vfx'>('pixel');
   useEffect(() => {
     if (debugSettingsRequest) { setSettingsTab('debug'); setDebugCategory(debugSettingsRequest.category); }
   }, [debugSettingsRequest, setSettingsTab]);
@@ -477,268 +478,327 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                 )}
 
                 {settingsTab === 'perf' && (
-                  <div className="settings-grid-2">
-                    <PixelStyleSettingsCard prefs={prefs} setPref={setPref} t={t} />
+                  <div className="keys-split-shell perf-settings-shell">
+                    <aside className="keys-side-tabs perf-settings-tabs" aria-label={t('画面分类')}>
+                      {(
+                        [
+                          ['pixel', t('像素'), 'star'],
+                          ['benchmark', t('压测'), 'bolt'],
+                          ['perf', t('性能'), 'chart'],
+                          ['camera', t('视角'), 'eyes'],
+                          ['vfx', t('特效'), 'fire'],
+                        ] as const
+                      ).map(([id, label, icon]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          className={`keys-side-tab ${perfCategory === id ? 'active' : ''}`}
+                          aria-label={label}
+                          title={label}
+                          aria-pressed={perfCategory === id}
+                          onClick={() => {
+                            sound.play('cursor');
+                            setPerfCategory(id);
+                          }}
+                        >
+                          <PixelIcon name={icon} size={15} />
+                          <strong>{label}</strong>
+                        </button>
+                      ))}
+                    </aside>
 
-                    <div className="settings-card is-span-2">
-                      <div className="settings-card-head is-stacked">
-                        <div>
-                          <strong>{t('3D 镜头视角模式')}</strong>
-                          <small className="audio-track-hint">{t('户外四档视角任选，进入室内或高架桥下时自动平滑缩放推进')}</small>
-                        </div>
-                        <div className="inline-icon-row" style={{ flexWrap: 'wrap' }}>
-                          {(
-                            [
-                              ['hd2d', t('HD-2D俯视')],
-                              ['chase', t('自动追尾')],
-                              ['free', t('自由环绕')],
-                              ['overhead', t('高空鸟瞰')],
-                            ] as const
-                          ).map(([cId, cLbl]) => (
-                            <button
-                              key={cId}
-                              type="button"
-                              className={`lcd-subtab ${(prefs.cameraFollowMode ?? 'hd2d') === cId ? 'active' : ''}`}
-                              onClick={() => {
-                                sound.play('cursor');
-                                setPref({ cameraFollowMode: cId });
-                              }}
-                            >
-                              {cLbl}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
+                    <div className="settings-stack scroll-y keys-main-pane">
+                      {perfCategory === 'pixel' && (
+                        <PixelStyleSettingsCard
+                          prefs={prefs}
+                          setPref={setPref}
+                          t={t}
+                          section="style"
+                          onJumpToBenchmark={() => setPerfCategory('benchmark')}
+                        />
+                      )}
 
-                    {onToggleFullscreen && (
-                      <div className="settings-card">
-                        <div className="settings-card-head">
-                          <div>
-                            <strong>{t('全屏模式')}</strong>
-                            <small className="audio-track-hint">{t('切换网站浏览器全屏')}</small>
+                      {perfCategory === 'benchmark' && (
+                        <PixelStyleSettingsCard
+                          prefs={prefs}
+                          setPref={setPref}
+                          t={t}
+                          section="benchmark"
+                        />
+                      )}
+
+                      {perfCategory === 'perf' && (
+                        <div className="settings-grid-2">
+                          <div className="settings-card">
+                            <div className="settings-card-head">
+                              <strong>{t('画质品质')}</strong>
+                              <div className="inline-icon-row">
+                                {(['high', 'medium', 'low'] as GraphicsQualityMode[]).map((q) => (
+                                  <button
+                                    key={q}
+                                    type="button"
+                                    className={`lcd-subtab ${prefs.graphicsQuality === q ? 'active' : ''}`}
+                                    onClick={() => setPref({ graphicsQuality: q })}
+                                  >
+                                    {q === 'high' ? t('高') : q === 'medium' ? t('中') : t('低')}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
                           </div>
-                          <button
-                            type="button"
-                            className={`px-switch ${isFullscreen ? 'is-on' : ''}`}
-                            onClick={onToggleFullscreen}
-                          >
-                            {isFullscreen ? t('开') : t('关')}
-                          </button>
+
+                          <div className="settings-card">
+                            <div className="settings-card-head">
+                              <div>
+                                <strong>{t('省电模式')}</strong>
+                                <small className="audio-track-hint">{t('限 30 帧并降低分辨率')}</small>
+                              </div>
+                              <button
+                                type="button"
+                                className={`px-switch ${prefs.powerSaver ? 'is-on' : ''}`}
+                                onClick={() => setPref({ powerSaver: !prefs.powerSaver })}
+                              >
+                                {prefs.powerSaver ? t('开') : t('关')}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="settings-card is-span-2">
+                            <div className="settings-card-head is-stacked">
+                              <strong>{t('帧率上限')}</strong>
+                              <div className="inline-icon-row">
+                                {([0, 30, 60, 90, 120] as const).map((cap) => (
+                                  <button
+                                    key={cap}
+                                    type="button"
+                                    className={`lcd-subtab ${prefs.fpsLimit === cap ? 'active' : ''}`}
+                                    onClick={() => setPref({ fpsLimit: cap })}
+                                  >
+                                    {cap === 0 ? t('无限制') : cap}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          {onToggleFullscreen && (
+                            <div className="settings-card">
+                              <div className="settings-card-head">
+                                <div>
+                                  <strong>{t('全屏模式')}</strong>
+                                  <small className="audio-track-hint">{t('切换网站浏览器全屏')}</small>
+                                </div>
+                                <button
+                                  type="button"
+                                  className={`px-switch ${isFullscreen ? 'is-on' : ''}`}
+                                  onClick={onToggleFullscreen}
+                                >
+                                  {isFullscreen ? t('开') : t('关')}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="settings-card">
+                            <div className="settings-card-head">
+                              <div>
+                                <strong>{t('显示 FPS')}</strong>
+                                <small className="audio-track-hint">{t('实时帧率监测')}</small>
+                              </div>
+                              <button
+                                type="button"
+                                className={`px-switch ${prefs.showFps ? 'is-on' : ''}`}
+                                onClick={() => setPref({ showFps: !prefs.showFps })}
+                              >
+                                {prefs.showFps ? t('开') : t('关')}
+                              </button>
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      )}
 
-                    <div className="settings-card">
-                      <div className="settings-card-head">
-                        <strong>{t('画质品质')}</strong>
-                        <div className="inline-icon-row">
-                          {(['high', 'medium', 'low'] as GraphicsQualityMode[]).map((q) => (
-                            <button
-                              key={q}
-                              type="button"
-                              className={`lcd-subtab ${prefs.graphicsQuality === q ? 'active' : ''}`}
-                              onClick={() => setPref({ graphicsQuality: q })}
-                            >
-                              {q === 'high' ? t('高') : q === 'medium' ? t('中') : t('低')}
-                            </button>
-                          ))}
+                      {perfCategory === 'camera' && (
+                        <div className="settings-grid-2">
+                          <div className="settings-card is-span-2">
+                            <div className="settings-card-head is-stacked">
+                              <div>
+                                <strong>{t('3D 镜头视角模式')}</strong>
+                                <small className="audio-track-hint">{t('户外四档视角任选，进入室内或高架桥下时自动平滑缩放推进')}</small>
+                              </div>
+                              <div className="inline-icon-row" style={{ flexWrap: 'wrap' }}>
+                                {(
+                                  [
+                                    ['hd2d', t('HD-2D俯视')],
+                                    ['chase', t('自动追尾')],
+                                    ['free', t('自由环绕')],
+                                    ['overhead', t('高空鸟瞰')],
+                                  ] as const
+                                ).map(([cId, cLbl]) => (
+                                  <button
+                                    key={cId}
+                                    type="button"
+                                    className={`lcd-subtab ${(prefs.cameraFollowMode ?? 'hd2d') === cId ? 'active' : ''}`}
+                                    onClick={() => {
+                                      sound.play('cursor');
+                                      setPref({ cameraFollowMode: cId });
+                                    }}
+                                  >
+                                    {cLbl}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="settings-card is-span-2">
+                            <div className="settings-card-head is-stacked">
+                              <strong>{t('显示的敌人')}</strong>
+                              <div className="inline-icon-row">
+                                {(
+                                  [
+                                    ['all', t('全部')],
+                                    ['near', t('附近')],
+                                    ['very_near', t('非常近')],
+                                    ['shadow_only', t('只显示阴影')],
+                                  ] as [EnemyDisplayMode, string][]
+                                ).map(([val, lbl]) => (
+                                  <button
+                                    key={val}
+                                    type="button"
+                                    className={`lcd-subtab ${prefs.enemyDisplayMode === val ? 'active' : ''}`}
+                                    onClick={() => setPref({ enemyDisplayMode: val })}
+                                  >
+                                    {lbl}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="settings-card is-span-2">
+                            <div className="settings-card-head is-stacked">
+                              <div>
+                                <strong>{t('车辆内部灯光')}</strong>
+                                <small className="audio-track-hint">{t('控制公交车、出租车、轿车与高铁车厢内的照明灯光')}</small>
+                              </div>
+                              <div className="inline-icon-row">
+                                {(
+                                  [
+                                    ['auto', t('自动（夜间亮）')],
+                                    ['on', t('开启')],
+                                    ['off', t('关闭')],
+                                  ] as const
+                                ).map(([modeId, lbl]) => (
+                                  <button
+                                    key={modeId}
+                                    type="button"
+                                    className={`lcd-subtab ${(prefs.vehicleInteriorLights ?? 'auto') === modeId ? 'active' : ''}`}
+                                    onClick={() => {
+                                      sound.play('cursor');
+                                      setPref({ vehicleInteriorLights: modeId });
+                                    }}
+                                  >
+                                    {lbl}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </div>
+                      )}
 
-                    <div className="settings-card">
-                      <div className="settings-card-head">
-                        <div>
-                          <strong>{t('省电模式')}</strong>
-                          <small className="audio-track-hint">{t('限 30 帧并降低分辨率')}</small>
+                      {perfCategory === 'vfx' && (
+                        <div className="settings-grid-2">
+                          <div className="settings-card">
+                            <div className="settings-card-head">
+                              <strong>{t('屏幕震动')}</strong>
+                              <button
+                                type="button"
+                                className={`px-switch ${prefs.screenShake ? 'is-on' : ''}`}
+                                onClick={() => setPref({ screenShake: !prefs.screenShake })}
+                              >
+                                {prefs.screenShake ? t('开') : t('关')}
+                              </button>
+                            </div>
+                            <input
+                              type="range"
+                              className="pkb-range is-blue"
+                              min={0}
+                              max={100}
+                              step={10}
+                              value={prefs.shakeIntensity}
+                              style={{ '--val': `${prefs.shakeIntensity}%` } as React.CSSProperties}
+                              onChange={(e) => setPref({ shakeIntensity: Number(e.target.value) })}
+                            />
+                          </div>
+
+                          <div className="settings-card">
+                            <div className="settings-card-head">
+                              <strong>{t('特效不透明度')}</strong>
+                              <em className="vol-pill">{prefs.vfxOpacity}%</em>
+                            </div>
+                            <input
+                              type="range"
+                              className="pkb-range is-blue"
+                              min={20}
+                              max={100}
+                              step={5}
+                              value={prefs.vfxOpacity}
+                              style={{ '--val': `${((prefs.vfxOpacity - 20) / 80) * 100}%` } as React.CSSProperties}
+                              onChange={(e) => setPref({ vfxOpacity: Number(e.target.value) })}
+                            />
+                          </div>
+
+                          <div className="settings-card">
+                            <div className="settings-card-head">
+                              <strong>{t('我方攻击不透明度')}</strong>
+                              <em className="vol-pill">{prefs.playerAttackOpacity}%</em>
+                            </div>
+                            <input
+                              type="range"
+                              className="pkb-range is-blue"
+                              min={15}
+                              max={100}
+                              step={5}
+                              value={prefs.playerAttackOpacity}
+                              style={{ '--val': `${((prefs.playerAttackOpacity - 15) / 85) * 100}%` } as React.CSSProperties}
+                              onChange={(e) => setPref({ playerAttackOpacity: Number(e.target.value) })}
+                            />
+                          </div>
+
+                          <div className="settings-card">
+                            <div className="settings-card-head">
+                              <div>
+                                <strong>{t('隐藏我方攻击')}</strong>
+                                <small className="audio-track-hint">{t('弹幕过多时提升视野')}</small>
+                              </div>
+                              <button
+                                type="button"
+                                className={`px-switch ${prefs.hidePlayerAttacks ? 'is-on' : ''}`}
+                                onClick={() => setPref({ hidePlayerAttacks: !prefs.hidePlayerAttacks })}
+                              >
+                                {prefs.hidePlayerAttacks ? t('开') : t('关')}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="settings-card is-span-2">
+                            <div className="settings-card-head">
+                              <div>
+                                <strong>{t('减少闪光')}</strong>
+                                <small className="audio-track-hint">{t('柔和过场与光效')}</small>
+                              </div>
+                              <button
+                                type="button"
+                                className={`px-switch ${prefs.reduceFlashes ? 'is-on' : ''}`}
+                                onClick={() => setPref({ reduceFlashes: !prefs.reduceFlashes })}
+                              >
+                                {prefs.reduceFlashes ? t('开') : t('关')}
+                              </button>
+                            </div>
+                          </div>
                         </div>
-                        <button
-                          type="button"
-                          className={`px-switch ${prefs.powerSaver ? 'is-on' : ''}`}
-                          onClick={() => setPref({ powerSaver: !prefs.powerSaver })}
-                        >
-                          {prefs.powerSaver ? t('开') : t('关')}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="settings-card is-span-2">
-                      <div className="settings-card-head is-stacked">
-                        <strong>{t('帧率上限')}</strong>
-                        <div className="inline-icon-row">
-                          {([0, 30, 60, 90, 120] as const).map((cap) => (
-                            <button
-                              key={cap}
-                              type="button"
-                              className={`lcd-subtab ${prefs.fpsLimit === cap ? 'active' : ''}`}
-                              onClick={() => setPref({ fpsLimit: cap })}
-                            >
-                              {cap === 0 ? t('无限制') : cap}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="settings-card">
-                      <div className="settings-card-head">
-                        <strong>{t('屏幕震动')}</strong>
-                        <button
-                          type="button"
-                          className={`px-switch ${prefs.screenShake ? 'is-on' : ''}`}
-                          onClick={() => setPref({ screenShake: !prefs.screenShake })}
-                        >
-                          {prefs.screenShake ? t('开') : t('关')}
-                        </button>
-                      </div>
-                      <input
-                        type="range"
-                        className="pkb-range is-blue"
-                        min={0}
-                        max={100}
-                        step={10}
-                        value={prefs.shakeIntensity}
-                        style={{ '--val': `${prefs.shakeIntensity}%` } as React.CSSProperties}
-                        onChange={(e) => setPref({ shakeIntensity: Number(e.target.value) })}
-                      />
-                    </div>
-
-                    <div className="settings-card">
-                      <div className="settings-card-head">
-                        <strong>{t('特效不透明度')}</strong>
-                        <em className="vol-pill">{prefs.vfxOpacity}%</em>
-                      </div>
-                      <input
-                        type="range"
-                        className="pkb-range is-blue"
-                        min={20}
-                        max={100}
-                        step={5}
-                        value={prefs.vfxOpacity}
-                        style={{ '--val': `${((prefs.vfxOpacity - 20) / 80) * 100}%` } as React.CSSProperties}
-                        onChange={(e) => setPref({ vfxOpacity: Number(e.target.value) })}
-                      />
-                    </div>
-
-                    <div className="settings-card">
-                      <div className="settings-card-head">
-                        <strong>{t('我方攻击不透明度')}</strong>
-                        <em className="vol-pill">{prefs.playerAttackOpacity}%</em>
-                      </div>
-                      <input
-                        type="range"
-                        className="pkb-range is-blue"
-                        min={15}
-                        max={100}
-                        step={5}
-                        value={prefs.playerAttackOpacity}
-                        style={{ '--val': `${((prefs.playerAttackOpacity - 15) / 85) * 100}%` } as React.CSSProperties}
-                        onChange={(e) => setPref({ playerAttackOpacity: Number(e.target.value) })}
-                      />
-                    </div>
-
-                    <div className="settings-card">
-                      <div className="settings-card-head">
-                        <div>
-                          <strong>{t('隐藏我方攻击')}</strong>
-                          <small className="audio-track-hint">{t('弹幕过多时提升视野')}</small>
-                        </div>
-                        <button
-                          type="button"
-                          className={`px-switch ${prefs.hidePlayerAttacks ? 'is-on' : ''}`}
-                          onClick={() => setPref({ hidePlayerAttacks: !prefs.hidePlayerAttacks })}
-                        >
-                          {prefs.hidePlayerAttacks ? t('开') : t('关')}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="settings-card is-span-2">
-                      <div className="settings-card-head is-stacked">
-                        <strong>{t('显示的敌人')}</strong>
-                        <div className="inline-icon-row">
-                          {(
-                            [
-                              ['all', t('全部')],
-                              ['near', t('附近')],
-                              ['very_near', t('非常近')],
-                              ['shadow_only', t('只显示阴影')],
-                            ] as [EnemyDisplayMode, string][]
-                          ).map(([val, lbl]) => (
-                            <button
-                              key={val}
-                              type="button"
-                              className={`lcd-subtab ${prefs.enemyDisplayMode === val ? 'active' : ''}`}
-                              onClick={() => setPref({ enemyDisplayMode: val })}
-                            >
-                              {lbl}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="settings-card">
-                      <div className="settings-card-head is-stacked">
-                        <div>
-                          <strong>{t('车辆内部灯光')}</strong>
-                          <small className="audio-track-hint">{t('控制公交车、出租车、轿车与高铁车厢内的照明灯光')}</small>
-                        </div>
-                        <div className="inline-icon-row">
-                          {(
-                            [
-                              ['auto', t('自动（夜间亮）')],
-                              ['on', t('开启')],
-                              ['off', t('关闭')],
-                            ] as const
-                          ).map(([modeId, lbl]) => (
-                            <button
-                              key={modeId}
-                              type="button"
-                              className={`lcd-subtab ${(prefs.vehicleInteriorLights ?? 'auto') === modeId ? 'active' : ''}`}
-                              onClick={() => {
-                                sound.play('cursor');
-                                setPref({ vehicleInteriorLights: modeId });
-                              }}
-                            >
-                              {lbl}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="settings-card">
-                      <div className="settings-card-head">
-                        <div>
-                          <strong>{t('减少闪光')}</strong>
-                          <small className="audio-track-hint">{t('柔和过场与光效')}</small>
-                        </div>
-                        <button
-                          type="button"
-                          className={`px-switch ${prefs.reduceFlashes ? 'is-on' : ''}`}
-                          onClick={() => setPref({ reduceFlashes: !prefs.reduceFlashes })}
-                        >
-                          {prefs.reduceFlashes ? t('开') : t('关')}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="settings-card">
-                      <div className="settings-card-head">
-                        <div>
-                          <strong>{t('显示 FPS')}</strong>
-                          <small className="audio-track-hint">{t('实时帧率监测')}</small>
-                        </div>
-                        <button
-                          type="button"
-                          className={`px-switch ${prefs.showFps ? 'is-on' : ''}`}
-                          onClick={() => setPref({ showFps: !prefs.showFps })}
-                        >
-                          {prefs.showFps ? t('开') : t('关')}
-                        </button>
-                      </div>
+                      )}
                     </div>
                   </div>
                 )}

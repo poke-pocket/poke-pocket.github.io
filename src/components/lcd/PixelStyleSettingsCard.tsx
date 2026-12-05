@@ -33,6 +33,9 @@ interface PixelStyleSettingsCardProps {
   prefs: GamePrefs;
   setPref: (patch: Partial<GamePrefs>) => void;
   t: (zh: string) => string;
+  /** 'style' renders presets/category switches/fine controls; 'benchmark' renders device stress test & 3-tier profiles; 'all' renders both */
+  section?: 'style' | 'benchmark' | 'all';
+  onJumpToBenchmark?: () => void;
 }
 
 const CATEGORY_META: Record<PixelStyleCategory, { zh: string; icon: PixelIconName }> = {
@@ -76,6 +79,8 @@ export const PixelStyleSettingsCard: React.FC<PixelStyleSettingsCardProps> = ({
   prefs,
   setPref,
   t,
+  section = 'all',
+  onJumpToBenchmark,
 }) => {
   const norm = normalizePixelStylePrefs(prefs.pixelStyle);
   const [autoStatus, setAutoStatus] = useState<AutoGovernorStatus | null>(() =>
@@ -252,8 +257,13 @@ export const PixelStyleSettingsCard: React.FC<PixelStyleSettingsCardProps> = ({
           ? t('阶段 3/3 · 4000 粒子 3D 点云爆发')
           : t('压测完成');
 
+  const showStyle = section === 'all' || section === 'style';
+  const showBenchmark = section === 'all' || section === 'benchmark';
+
   return (
     <div className="settings-card is-span-2 px-style-card">
+      {showStyle && (
+        <>
       <div className="settings-card-head">
         <div>
           <strong className="px-style-title">
@@ -264,9 +274,24 @@ export const PixelStyleSettingsCard: React.FC<PixelStyleSettingsCardProps> = ({
             {t('为 3D 建筑、地形、花草与特效开启像素点云质感，各分类可独立开关')}
           </small>
         </div>
-        <em className={`vol-pill px-style-status-pill ${norm.preset === 'off' ? 'is-off' : 'is-live'}`}>
-          {liveBadgeText}
-        </em>
+        <div className="inline-icon-row">
+          {onJumpToBenchmark && (
+            <button
+              type="button"
+              className="lcd-subtab inline-icon-btn"
+              onClick={() => {
+                sound.play('cursor');
+                onJumpToBenchmark();
+              }}
+            >
+              <PixelIcon name="bolt" size={10} />
+              <span>{t('设备压测')}</span>
+            </button>
+          )}
+          <em className={`vol-pill px-style-status-pill ${norm.preset === 'off' ? 'is-off' : 'is-live'}`}>
+            {liveBadgeText}
+          </em>
+        </div>
       </div>
 
       {/* 1. Preset Mode Row */}
@@ -452,9 +477,20 @@ export const PixelStyleSettingsCard: React.FC<PixelStyleSettingsCardProps> = ({
           )}
         </div>
       )}
+        </>
+      )}
 
       {/* 4. One-Click Device Stress Benchmark + 3 Selectable Profiles (轻松 / 标准 / 极限) */}
-      <div className="px-style-bench-box">
+      {showBenchmark && (
+      <div className={`px-style-bench-box ${section === 'benchmark' ? 'is-standalone' : ''}`}>
+        {section === 'benchmark' && (
+          <div className="px-style-row-between px-style-bench-current">
+            <span className="px-style-sublabel">{t('当前生效方案')}</span>
+            <em className={`vol-pill px-style-status-pill ${norm.preset === 'off' ? 'is-off' : 'is-live'}`}>
+              {liveBadgeText}
+            </em>
+          </div>
+        )}
         <div className="px-style-bench-head">
           <div>
             <strong className="px-style-bench-title">
@@ -562,6 +598,7 @@ export const PixelStyleSettingsCard: React.FC<PixelStyleSettingsCardProps> = ({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 };

@@ -423,7 +423,46 @@
   justify-content: center;
 }
 
+/* 3. Graphics (画面) Tab Left Vertical Sub-Tabs (mirrors Debug / Keys split shell) */
+.perf-settings-shell {
+  flex: 1;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.perf-settings-tabs {
+  width: 54px;
+  gap: 5px;
+}
+
+.perf-settings-tabs .keys-side-tab {
+  min-height: 42px;
+  padding: 5px 3px;
+  gap: 2px;
+}
+
+.perf-settings-tabs .keys-side-tab strong {
+  font-size: 9.5px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.px-style-bench-box.is-standalone {
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.px-style-bench-current {
+  padding-bottom: 6px;
+  border-bottom: 2px dashed rgba(22, 20, 32, 0.16);
+}
+
 @media (max-width: 520px) {
+  .perf-settings-tabs {
+    width: 46px;
+  }
   .px-style-cat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

@@ -322,6 +322,13 @@ const SETTINGS_EN: Record<string, string> = {
   '以压测基准启用「自动」模式': 'Enable Auto Mode from Benchmark',
   '3D 体积点云树冠与光尘': '3D Volumetric Point-Cloud Trees & Motes',
   '将近景树冠升级为 3D 蓬松点云团，并增加随风飘浮光尘与 3D 表面体素颗粒': 'Sculpt nearby trees into 3D swaying point-cloud crowns with floating motes & 3D voxel grain',
+  '画面分类': 'Graphics Category',
+  '像素': 'Pixel',
+  '压测': 'Bench',
+  '视角': 'Camera',
+  '特效': 'VFX',
+  '设备压测': 'Benchmark',
+  '当前生效方案': 'Active Profile',
 };
 
 const SETTINGS_JA: Record<string, string> = {
@@ -646,6 +653,13 @@ const SETTINGS_JA: Record<string, string> = {
   '以压测基准启用「自动」模式': '計測結果を基準に「自動」モードを開始',
   '3D 体积点云树冠与光尘': '3D立体点群の樹冠＆浮遊光粒',
   '将近景树冠升级为 3D 蓬松点云团，并增加随风飘浮光尘与 3D 表面体素颗粒': '近景の木々を風で揺れる3D点群樹冠へ変換し、光粒と3D表面ボクセル質感を追加',
+  '画面分类': '画面カテゴリ',
+  '像素': 'ドット',
+  '压测': '計測',
+  '视角': '視点',
+  '特效': '演出',
+  '设备压测': '端末計測',
+  '当前生效方案': '現在の設定',
 };
 
 export function trSettings(lang: AppLang, zh: string): string {
