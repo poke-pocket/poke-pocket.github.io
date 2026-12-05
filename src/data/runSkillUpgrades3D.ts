@@ -8,6 +8,7 @@ import {
 } from './survivorsTactics';
 import type { AppLanguage, PetSkinId, SpeciesId } from '../types/pet';
 import {
+  evaluateAwakeningEligibility,
   getAvailableAwakeningForms,
   getAwakeningFormSpriteUrl,
   getAwakeningKindLabel,
@@ -62,6 +63,8 @@ export interface DraftFollowerInput {
   preferredAwakeningForm?: string;
   permanentAwakeningFormKey?: string | null;
   awakeningOverclockLv?: number;
+  /** Partner Bond level (1..10); defaults to 1 if omitted */
+  bondLevel?: number;
 }
 
 export interface DynamicLevelChoice {
@@ -675,6 +678,10 @@ export function buildDynamicLevelChoices(params: {
   maxAwakeningSlots?: number;
   activePacts?: Set<AwakeningPactId> | AwakeningPactId[];
   pactRollChanceBonus?: number;
+  trainerRankLevel?: number;
+  badgeCount?: number;
+  megaResonanceLv?: number;
+  bossesDefeated?: number;
   lang?: AppLanguage;
   rng?: () => number;
 }): DynamicLevelChoice[] {
@@ -687,6 +694,10 @@ export function buildDynamicLevelChoices(params: {
     maxAwakeningSlots = 1,
     activePacts = [],
     pactRollChanceBonus = 0,
+    trainerRankLevel = 1,
+    badgeCount = 0,
+    megaResonanceLv = 0,
+    bossesDefeated = 0,
     lang = 'zh',
     rng = Math.random,
   } = params;
@@ -701,12 +712,11 @@ export function buildDynamicLevelChoices(params: {
 
   const permanentAwakenedCount = followers.filter((f) => Boolean(f.permanentAwakeningFormKey)).length;
   const remainingAwakeningSlots = Math.max(0, maxAwakeningSlots - permanentAwakenedCount);
-  const firstAwakenMilestone = maxAwakeningSlots >= 2 ? 2 : 3;
+  // Awakening cards only start rolling once a follower passes full multi-condition gates (earliest Terastal at Run Lv.5,
+  // Mega at Run Lv.7, Primal at Run Lv.8, Gigantamax at Run Lv.9+ with Boss/Lv.12). No more Lv.2/3 free handouts!
+  const canRollAwakening = remainingAwakeningSlots > 0 && runLevel >= 5;
   const isAwakenMilestone =
-    remainingAwakeningSlots > 0 &&
-    runLevel >= firstAwakenMilestone &&
-    (runLevel - firstAwakenMilestone) % 2 === 0;
-  const canRollAwakening = remainingAwakeningSlots > 0 && runLevel >= firstAwakenMilestone;
+    canRollAwakening && (runLevel === 7 || runLevel === 10 || runLevel === 14 || runLevel === 18);
 
   const buildAwakeningChoice = (f: DraftFollowerInput, form: AwakeningFormDef): DynamicLevelChoice => {
     const formSprite =
@@ -753,25 +763,47 @@ export function buildDynamicLevelChoices(params: {
   };
 
   for (const f of followers) {
-    // 0. Trainer Level-Up True Form Awakening Cards (Mega / Primal / Bond / G-Max / Terastal)
+    // 0. Trainer Level-Up True Form Awakening Cards (strictly gated by Pet Lv, Stage, Bond Lv, Badges/Rank, Run Lv & Moves!)
     if (canRollAwakening && !f.permanentAwakeningFormKey) {
       const forms = getAvailableAwakeningForms(f.species);
       if (forms.length > 0) {
-        const preferred =
-          (f.preferredAwakeningForm
-            ? forms.find((fm) => fm.formKey === f.preferredAwakeningForm)
-            : null) ?? forms[0];
-        const primaryCard = buildAwakeningChoice(f, preferred);
-        if (!banishedIds.has(primaryCard.id)) {
-          awakenCandidates.push(primaryCard);
-        }
-        // For multi-form species (e.g. Charizard X/Y/G-Max, Pikachu G-Max/Raichu X/Y), occasionally offer an alternate branch too!
-        const altForms = forms.filter((fm) => fm.formKey !== preferred.formKey && fm.kind !== 'terastal');
-        if (altForms.length > 0 && rng() < 0.4) {
-          const alt = altForms[Math.floor(rng() * altForms.length)];
-          const altCard = buildAwakeningChoice(f, alt);
-          if (!banishedIds.has(altCard.id)) {
-            awakenCandidates.push(altCard);
+        const upgradeTotal = Object.values(f.skillUpgrades ?? {}).reduce(
+          (sum, st) => sum + Math.max(0, (st?.level ?? 1) - 1),
+          0,
+        );
+        const eligibilityCtx = {
+          species: f.species,
+          stage: f.stage,
+          petLevel: f.level,
+          bondLevel: f.bondLevel ?? 1,
+          runLevel,
+          skillsCount: f.skills.length,
+          skillUpgradeTotal: upgradeTotal,
+          trainerRankLevel,
+          badgeCount,
+          megaResonanceLv,
+          bossesDefeatedInRun: bossesDefeated,
+        };
+        const eligibleForms = forms.filter((fm) => evaluateAwakeningEligibility(fm, eligibilityCtx).eligible);
+        if (eligibleForms.length > 0) {
+          const preferred =
+            (f.preferredAwakeningForm
+              ? eligibleForms.find((fm) => fm.formKey === f.preferredAwakeningForm)
+              : null) ?? eligibleForms[0];
+          const primaryCard = buildAwakeningChoice(f, preferred);
+          if (!banishedIds.has(primaryCard.id)) {
+            awakenCandidates.push(primaryCard);
+          }
+          // For multi-form species (e.g. Charizard X/Y/G-Max), occasionally offer an alternate eligible official branch too!
+          const altForms = eligibleForms.filter(
+            (fm) => fm.formKey !== preferred.formKey && fm.kind !== 'terastal',
+          );
+          if (altForms.length > 0 && rng() < 0.35) {
+            const alt = altForms[Math.floor(rng() * altForms.length)];
+            const altCard = buildAwakeningChoice(f, alt);
+            if (!banishedIds.has(altCard.id)) {
+              awakenCandidates.push(altCard);
+            }
           }
         }
       }
@@ -1023,8 +1055,8 @@ export function buildDynamicLevelChoices(params: {
     return false;
   };
 
-  // Build horizontal Awakening Build Pact candidates (unlocked from Trainer Lv.2+)
-  if (runLevel >= 2) {
+  // Build horizontal Awakening Build Pact candidates (unlocked once Awakening tier starts at Run Lv.5+)
+  if (runLevel >= 5) {
     for (const pact of AWAKENING_PACT_CATALOG) {
       if (activePactSet.has(pact.id)) continue;
       const cid = `pact_${pact.id}`;
@@ -1043,11 +1075,11 @@ export function buildDynamicLevelChoices(params: {
     }
   }
 
-  // Slot 0 (Trainer Milestone Awakening!): Guaranteed on Awakening Milestone levels (e.g. Lv.2/4/6 or Lv.3/5/7),
-  // and 45% chance on non-milestone levels while Awakening slots remain!
-  if (awakenCandidates.length > 0 && (isAwakenMilestone || rng() < 0.45)) {
+  // Slot 0 (Earned True-Form Awakening): Rolls ONLY when a partner meets full level/bond/rank/run prerequisites;
+  // elevated chance on late milestones (Lv.7/10/14/18 -> 62%) and rare drop (24%) on other eligible levels.
+  if (awakenCandidates.length > 0 && rng() < (isAwakenMilestone ? 0.62 : 0.24)) {
     tryPick(awakenCandidates);
-  } else if (overloadCandidates.length > 0 && rng() < 0.34) {
+  } else if (overloadCandidates.length > 0 && rng() < 0.30) {
     tryPick(overloadCandidates);
   }
 

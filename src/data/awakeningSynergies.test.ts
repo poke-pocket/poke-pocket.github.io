@@ -53,27 +53,139 @@ describe('Awakening Synergies, Trainer Progression & Level-Up Draft', () => {
     expect(upBonuses.awakeningProcDmgMult).toBeCloseTo(1.3, 5);
   });
 
-  it('guarantees an Awakening Draft card on Trainer Level-Up milestones when slots remain', () => {
-    const choices = buildDynamicLevelChoices({
+  it('strictly gates Terastal, Mega & Gigantamax cards behind Pet Lv, Stage, Bond, Badges & Run Progress', () => {
+    // 1. Early Lv.3 run with a fresh Lv.1 Bond Lv.1 Lapras must NEVER roll Gigantamax or Terastal!
+    const earlyChoices = buildDynamicLevelChoices({
+      followers: [
+        {
+          id: 'f_lapras_early',
+          species: 'lapras',
+          name: '海歌姬',
+          stage: 'adult',
+          level: 1,
+          bondLevel: 1,
+          role: 'tank',
+          skills: ['surf'],
+        },
+      ],
+      passiveLevels: {},
+      banishedIds: new Set(),
+      runLevel: 3,
+      maxAwakeningSlots: 2,
+      trainerRankLevel: 1,
+      badgeCount: 0,
+      bossesDefeated: 0,
+      lang: 'zh',
+      rng: () => 0.05,
+    });
+    expect(earlyChoices.some((c) => c.kind === 'awaken_follower')).toBe(false);
+
+    // 2. Mid-run Lv.5 with Pet Lv.6 + Bond Lv.3 + 2 moves gracefully unlocks Terastal (NOT Gigantamax yet!)
+    const midChoices = buildDynamicLevelChoices({
+      followers: [
+        {
+          id: 'f_lapras_mid',
+          species: 'lapras',
+          name: '海歌姬',
+          stage: 'adult',
+          level: 6,
+          bondLevel: 3,
+          role: 'tank',
+          skills: ['surf', 'ice_beam'],
+        },
+      ],
+      passiveLevels: {},
+      banishedIds: new Set(),
+      runLevel: 5,
+      maxAwakeningSlots: 1,
+      trainerRankLevel: 1,
+      badgeCount: 0,
+      bossesDefeated: 0,
+      lang: 'zh',
+      rng: () => 0.05,
+    });
+    const midAwake = midChoices.find((c) => c.kind === 'awaken_follower');
+    expect(midAwake?.awakeningKind).toBe('terastal');
+
+    // 3. Mature Lv.18 Adult Charizard + Bond Lv.5 + Rank 2 + 3 moves at Run Lv.7 unlocks Mega Evolution!
+    const megaChoices = buildDynamicLevelChoices({
       followers: [
         {
           id: 'f_zard',
           species: 'charmander',
           name: '喷火龙',
           stage: 'adult',
-          level: 1,
+          level: 18,
+          bondLevel: 5,
           role: 'dps',
-          skills: ['flamethrower'],
+          skills: ['flamethrower', 'ember', 'dragon_claw'],
         },
       ],
       passiveLevels: {},
       banishedIds: new Set(),
-      runLevel: 3,
+      runLevel: 7,
       maxAwakeningSlots: 1,
+      trainerRankLevel: 2,
+      badgeCount: 0,
+      bossesDefeated: 0,
       lang: 'zh',
       rng: () => 0.1,
     });
-    expect(choices.some((c) => c.kind === 'awaken_follower')).toBe(true);
+    const megaCard = megaChoices.find((c) => c.kind === 'awaken_follower');
+    expect(megaCard?.awakeningKind).toBe('mega');
+
+    // 4. Gigantamax Lapras stays locked at Run Lv.9 if no boss defeated yet, then unlocks once Boss KO >= 1 (or Run Lv.12+)!
+    const gmaxBlockedNoBoss = buildDynamicLevelChoices({
+      followers: [
+        {
+          id: 'f_lapras_gmax',
+          species: 'lapras',
+          name: '海歌姬',
+          stage: 'adult',
+          level: 22,
+          bondLevel: 5,
+          preferredAwakeningForm: 'lapras_gmax',
+          role: 'tank',
+          skills: ['surf', 'ice_beam', 'blizzard'],
+        },
+      ],
+      passiveLevels: {},
+      banishedIds: new Set(),
+      runLevel: 9,
+      maxAwakeningSlots: 1,
+      trainerRankLevel: 3,
+      badgeCount: 1,
+      bossesDefeated: 0,
+      lang: 'zh',
+      rng: () => 0.05,
+    });
+    expect(gmaxBlockedNoBoss.some((c) => c.awakeningKind === 'gmax')).toBe(false);
+
+    const gmaxUnlocked = buildDynamicLevelChoices({
+      followers: [
+        {
+          id: 'f_lapras_gmax',
+          species: 'lapras',
+          name: '海歌姬',
+          stage: 'adult',
+          level: 22,
+          bondLevel: 5,
+          preferredAwakeningForm: 'lapras_gmax',
+          role: 'tank',
+          skills: ['surf', 'ice_beam', 'blizzard'],
+        },
+      ],
+      passiveLevels: {},
+      banishedIds: new Set(),
+      runLevel: 10,
+      maxAwakeningSlots: 1,
+      trainerRankLevel: 3,
+      badgeCount: 1,
+      bossesDefeated: 1,
+      lang: 'zh',
+      rng: () => 0.05,
+    });
+    expect(gmaxUnlocked.some((c) => c.awakeningKind === 'gmax')).toBe(true);
     expect(AWAKENING_PACT_CATALOG.length).toBe(6);
   });
 });

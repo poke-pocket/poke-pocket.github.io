@@ -9,14 +9,14 @@ import { tagSceneCategory3D } from './pixelStylePipeline3D';
  *   scaled proportionally to EVERY tree size (3m park saplings up to 12m wild pines -> dense & lush even 2m close!)
  * - Single GPU draw call via InstancedBufferGeometry + custom GLSL3 Gaussian disc shader with spherical dome shading.
  */
-export const MAX_VOLUMETRIC_FOLIAGE_SPLATS = 22000;
+export const MAX_VOLUMETRIC_FOLIAGE_SPLATS = 26000;
 export const MAX_AMBIENT_WORLD_MOTES = 140;
 
 const FOLIAGE_BUDGET_BY_DENSITY: Record<SplatVfxDensityId, number> = {
   off: 0,
-  low: 6800,
-  medium: 14000,
-  high: 22000,
+  low: 8000,
+  medium: 16500,
+  high: 26000,
 };
 
 const MOTE_BUDGET_BY_DENSITY: Record<SplatVfxDensityId, number> = {
@@ -365,7 +365,7 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
       return;
     }
 
-    const MAX_RADIUS = 104;
+    const MAX_RADIUS = 116;
     const MAX_RADIUS_SQ = MAX_RADIUS * MAX_RADIUS;
     const candidates: ResolvedTreeCandidate[] = [];
 
@@ -438,15 +438,66 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
 
     for (let ci = 0; ci < candidates.length; ci++) {
       const tree = candidates[ci];
-      const isNear = tree.distSq < 34 * 34;
-      const isMid = !isNear && tree.distSq < 68 * 68;
+      // 5-Tier Distance-Driven Gaussian-Splat Detail LOD:
+      // Closer trees receive MUCH denser, smaller sculpted spheres + root flares + forked boughs + sunlit micro-leaf clusters;
+      // Farther trees smoothly drop sphere count while enlarging disc radii to keep one seamless unified silhouette to 116m!
+      const dSq = tree.distSq;
+      let lodTier: 0 | 1 | 2 | 3 | 4;
+      let trunkCount: number;
+      let coreCount: number;
+      let lobeCount: number;
+      let tuftCount: number;
+      let microRimCount: number;
+      let radiusCompensation: number;
 
-      // 3-Tier Distance LOD across full 104m horizon so near & far trees share ONE unified sunlit pixel-art style!
-      const coreCount = isNear ? 30 : isMid ? 14 : 8;
-      const lobeCount = isNear ? 96 : isMid ? 44 : 18;
-      const tuftCount = isNear ? 72 : isMid ? 28 : 10;
-      const trunkCount = isNear ? 24 : isMid ? 12 : 6;
-      const totalNeeded = coreCount + lobeCount + tuftCount + trunkCount;
+      if (dSq < 16 * 16) {
+        // Tier 0 · Hero Close-Up (< 16m): ultra-rich Inkwell Rebirth detail (~284 splats/tree!)
+        lodTier = 0;
+        trunkCount = 30;
+        coreCount = 34;
+        lobeCount = 108;
+        tuftCount = 84;
+        microRimCount = 28;
+        radiusCompensation = 0.92;
+      } else if (dSq < 32 * 32) {
+        // Tier 1 · Near (16m–32m): lush sculpted 3-layer detail (~164 splats/tree)
+        lodTier = 1;
+        trunkCount = 20;
+        coreCount = 24;
+        lobeCount = 66;
+        tuftCount = 46;
+        microRimCount = 8;
+        radiusCompensation = 1.0;
+      } else if (dSq < 54 * 54) {
+        // Tier 2 · Mid (32m–54m): balanced medium splats (~84 splats/tree)
+        lodTier = 2;
+        trunkCount = 12;
+        coreCount = 14;
+        lobeCount = 36;
+        tuftCount = 22;
+        microRimCount = 0;
+        radiusCompensation = 1.15;
+      } else if (dSq < 84 * 84) {
+        // Tier 3 · Far (54m–84m): compact broad silhouette (~34 splats/tree)
+        lodTier = 3;
+        trunkCount = 6;
+        coreCount = 8;
+        lobeCount = 14;
+        tuftCount = 6;
+        microRimCount = 0;
+        radiusCompensation = 1.38;
+      } else {
+        // Tier 4 · Horizon (84m–116m): ultra-light mist proxy (~14 splats/tree)
+        lodTier = 4;
+        trunkCount = 3;
+        coreCount = 4;
+        lobeCount = 5;
+        tuftCount = 2;
+        microRimCount = 0;
+        radiusCompensation = 1.68;
+      }
+
+      const totalNeeded = trunkCount + coreCount + lobeCount + tuftCount + microRimCount;
       if (writeIdx + totalNeeded > budget) break;
 
       const pal = TREE_PALETTES[tree.paletteKind];
@@ -475,17 +526,19 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
       const crownR = Math.max(1.15, tree.w * 0.44);
       const isPine = tree.paletteKind === 'pine';
 
-      // (A) SOLID CONTINUOUS TAPERED TRUNK + 2 UPPER FORKED BOUGHS (zero dotted corkscrew gaps!)
+      // (A) SOLID CONTINUOUS TAPERED TRUNK + ROOT FLARES (Tier 0) + FORKED UPPER BOUGHS
       const trunkH = tree.h * 0.46;
       const trunkDiamBase = Math.max(0.46, Math.min(1.25, tree.w * 0.22));
-      const mainTrunkSteps = Math.max(10, Math.floor(trunkCount * 0.72));
+      const rootFlareCount = lodTier === 0 ? 4 : 0;
+      const boughSplats = lodTier <= 1 ? Math.max(4, Math.floor((trunkCount - rootFlareCount) * 0.32)) : lodTier === 2 ? 2 : 0;
+      const mainTrunkSteps = Math.max(3, trunkCount - rootFlareCount - boughSplats);
       const leanX = (rnd() - 0.5) * 0.14 * crownR;
       const leanZ = (rnd() - 0.5) * 0.14 * crownR;
 
       for (let ti = 0; ti < mainTrunkSteps; ti++) {
         const frac = ti / Math.max(1, mainTrunkSteps - 1);
         const flare = frac < 0.18 ? 1.38 - frac * 1.9 : 1.0 - frac * 0.34;
-        // Guarantee overlap >= 70% even on tall 11m trunks!
+        // Guarantee overlap >= 70% even on tall 11m trunks across ALL 5 LOD tiers!
         const minOverlapDiam = (trunkH / mainTrunkSteps) * 2.15;
         const diam = Math.max(minOverlapDiam, trunkDiamBase * flare);
         const tx = tree.wx + leanX * frac * frac;
@@ -495,19 +548,37 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
         writeSplat(writeIdx++, tx, ty, tz, diam, 0.0, barkHex, 0.92 + rnd() * 0.14);
       }
 
-      // Two short forked upper limbs entering the canopy (like Inkwell Rebirth's G.branch!)
-      const boughSplats = trunkCount - mainTrunkSteps;
+      // Hero Close-Up gnarled buttress root flares anchoring the trunk into the grass!
+      for (let ri = 0; ri < rootFlareCount; ri++) {
+        const ra = (ri / rootFlareCount) * Math.PI * 2 + rnd() * 0.5;
+        const rOff = trunkDiamBase * (0.46 + rnd() * 0.18);
+        writeSplat(
+          writeIdx++,
+          tree.wx + Math.cos(ra) * rOff,
+          tree.wy + 0.16,
+          tree.wz + Math.sin(ra) * rOff,
+          trunkDiamBase * 0.58,
+          0.0,
+          pal.trunkDark,
+          0.88 + rnd() * 0.10,
+        );
+      }
+
+      // Forked upper boughs branching cleanly into the canopy (like Inkwell Rebirth's G.branch!)
       const forkBaseX = tree.wx + leanX;
-      const forkBaseY = tree.wy + trunkH * 0.85;
+      const forkBaseY = tree.wy + trunkH * 0.84;
       const forkBaseZ = tree.wz + leanZ;
+      const forkArms = lodTier === 0 ? 3 : 2;
       for (let bi = 0; bi < boughSplats; bi++) {
-        const side = bi % 2 === 0 ? 1 : -1;
-        const step = Math.floor(bi / 2) / Math.max(1, Math.ceil(boughSplats / 2));
-        const bx = forkBaseX + side * (0.22 + step * 0.36) * crownR;
-        const by = forkBaseY + (0.1 + step * 0.24) * crownH;
-        const bz = forkBaseZ + side * 0.15 * crownR * (step - 0.2);
-        const bDiam = trunkDiamBase * (0.68 - step * 0.18);
-        writeSplat(writeIdx++, bx, by, bz, bDiam, 0.05, pal.trunkDark, 0.95);
+        const arm = bi % forkArms;
+        const armAngle = (arm / forkArms) * Math.PI * 2 + tree.seed * 0.37;
+        const step = Math.floor(bi / forkArms) / Math.max(1, Math.ceil(boughSplats / forkArms));
+        const reach = (0.20 + step * 0.42) * crownR;
+        const bx = forkBaseX + Math.cos(armAngle) * reach;
+        const by = forkBaseY + (0.08 + step * 0.28) * crownH;
+        const bz = forkBaseZ + Math.sin(armAngle) * reach;
+        const bDiam = trunkDiamBase * (0.64 - step * 0.22);
+        writeSplat(writeIdx++, bx, by, bz, bDiam, 0.05, bi % 2 === 0 ? pal.trunkDark : pal.trunkLight, 0.94);
       }
 
       // 5 nested organic canopy lobes (tightly overlapping so there are ZERO sky holes even 2m away!)
@@ -527,7 +598,7 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
             { ox: 0.18, oy: 0.66, oz: 0.22, r: 0.66 },
           ];
 
-      // (B) LAYER 1: SOLID OPAQUE INNER CORE (seals interior gaps tightly without giant balloon spheres!)
+      // (B) LAYER 1: SOLID OPAQUE INNER CORE (seals interior gaps tightly across all 5 LOD tiers!)
       for (let i = 0; i < coreCount; i++) {
         const lobe = lobes[i % lobes.length];
         const theta = rnd() * Math.PI * 2;
@@ -537,7 +608,7 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
         const sx = tree.wx + leanX + lobe.ox * crownR * 0.80 + Math.sin(phi) * Math.cos(theta) * rad;
         const sy = crownBaseY + hNorm * crownH;
         const sz = tree.wz + leanZ + lobe.oz * crownR * 0.80 + Math.sin(phi) * Math.sin(theta) * rad;
-        const diam = (0.48 + rnd() * 0.20) * crownR * lobe.r;
+        const diam = (0.48 + rnd() * 0.20) * crownR * lobe.r * radiusCompensation;
         const hex = hNorm < 0.30 ? pal.deep : hNorm < 0.62 ? pal.dark : pal.mid;
         writeSplat(writeIdx++, sx, sy, sz, diam, 0.22, hex, 1.0);
       }
@@ -552,7 +623,7 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
         const sx = tree.wx + leanX + lobe.ox * crownR + Math.sin(phi) * Math.cos(theta) * rad;
         const sy = crownBaseY + hNorm * crownH;
         const sz = tree.wz + leanZ + lobe.oz * crownR + Math.sin(phi) * Math.sin(theta) * rad;
-        const diam = (0.30 + rnd() * 0.16) * crownR * Math.max(0.65, lobe.r);
+        const diam = (0.29 + rnd() * 0.15) * crownR * Math.max(0.65, lobe.r) * radiusCompensation;
         const swayW = Math.min(1.0, 0.28 + hNorm * 0.65);
 
         const sunBias = hNorm * 0.60 + (Math.cos(theta + 0.85) * 0.5 + 0.5) * 0.40;
@@ -575,7 +646,7 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
         const sx = tree.wx + leanX + lobe.ox * crownR + Math.sin(phi) * Math.cos(theta) * rad;
         const sy = crownBaseY + hNorm * crownH;
         const sz = tree.wz + leanZ + lobe.oz * crownR + Math.sin(phi) * Math.sin(theta) * rad;
-        const diam = (0.19 + rnd() * 0.13) * crownR * Math.max(0.7, lobe.r);
+        const diam = (0.18 + rnd() * 0.12) * crownR * Math.max(0.68, lobe.r) * radiusCompensation;
         const swayW = Math.min(1.0, 0.42 + hNorm * 0.55);
 
         const sunBias = hNorm * 0.62 + (Math.cos(theta + 0.85) * 0.5 + 0.5) * 0.38;
@@ -586,6 +657,21 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
         else hex = pal.rim;
 
         writeSplat(writeIdx++, sx, sy, sz, diam, swayW, hex, 0.98 + rnd() * 0.12);
+      }
+
+      // (E) LAYER 4 (HERO CLOSE-UP ONLY · Tier 0 & Tier 1): DELICATE SUNLIT MICRO-LEAF & BLOSSOM FLECKS!
+      for (let i = 0; i < microRimCount; i++) {
+        const lobe = lobes[i % lobes.length];
+        const theta = rnd() * Math.PI * 2;
+        const phi = Math.acos(0.15 + 0.85 * rnd()); // upper sunlit hemisphere!
+        const rad = (0.76 + 0.28 * rnd()) * crownR * lobe.r;
+        const hNorm = Math.max(0.32, Math.min(1.02, lobe.oy + Math.cos(phi) * 0.36));
+        const sx = tree.wx + leanX + lobe.ox * crownR + Math.sin(phi) * Math.cos(theta) * rad;
+        const sy = crownBaseY + hNorm * crownH;
+        const sz = tree.wz + leanZ + lobe.oz * crownR + Math.sin(phi) * Math.sin(theta) * rad;
+        const diam = (0.11 + rnd() * 0.06) * crownR * Math.max(0.75, lobe.r);
+        const hex = rnd() < 0.68 ? pal.rim : pal.light;
+        writeSplat(writeIdx++, sx, sy, sz, diam, 0.95, hex, 1.04 + rnd() * 0.10);
       }
     }
 
@@ -658,7 +744,7 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
     if (
       targetFoliageBudget !== lastBakeBudget ||
       (targetFoliageBudget > 0 &&
-        (movedSq > 81 || floraCountNow !== lastFloraChildCount || townCountNow !== lastTownChildCount))
+        (movedSq > 20.25 || floraCountNow !== lastFloraChildCount || townCountNow !== lastTownChildCount))
     ) {
       lastBakeX = playerX;
       lastBakeZ = playerZ;

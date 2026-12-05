@@ -5480,6 +5480,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
               f.species,
               isPermanent ? 'adult' : f.stage,
               forceTerastal ? 'terastal' : f.preferredAwakeningForm,
+              isPermanent ? undefined : (f.bondLevel ?? 1),
             ));
 
       const alreadySamePermanent = Boolean(

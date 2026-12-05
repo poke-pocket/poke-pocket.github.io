@@ -1,8 +1,10 @@
 import type { LcdSharedCtx } from './lcdViewTypes';
 import React, { useState } from 'react';
 import { ACCESSORY_CATALOG, FOOD_CATALOG, NATURE_CATALOG, ROOM_CATALOG, SPECIES_CATALOG, TALENT_CATALOG, getGrowthStage, getIvRank, getNextEvolutionHint, getPokemonCryId, getPokemonDexNo, getPokemonStageName, getXpForNextLevel } from '../../data/catalog';
-import { BOND_MILESTONES, POKEMON_SKIN_CATALOG, SPECIES_MEGA_FORMS, computePetBondBonuses, ensureFreshMetaProgress, getSkinDef } from '../../data/metaProgression';
+import { BOND_MILESTONES, POKEMON_SKIN_CATALOG, SPECIES_MEGA_FORMS, computePetBondBonuses, ensureFreshMetaProgress, getSkinDef, getUnlockedTrainerTags } from '../../data/metaProgression';
 import {
+  evaluateAwakeningEligibility,
+  formatAwakeningConditionsShort,
   getAvailableAwakeningForms,
   getAwakeningFormSpriteUrl,
   getAwakeningKindLabel,
@@ -535,14 +537,31 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                       (p.preferredAwakeningForm
                         ? availableForms.find((f) => f.formKey === p.preferredAwakeningForm)
                         : null) ?? availableForms[0];
-                    const activeBattleForm = resolveActiveAwakeningForm(p.species, st, p.preferredAwakeningForm);
+                    const activeBattleForm = resolveActiveAwakeningForm(p.species, st, p.preferredAwakeningForm, bond.level);
                     const previewUrl = getAwakeningFormSpriteUrl(selectedForm, p.skin === 'shiny');
                     const fallbackVis = resolvePokemonDisplayVisual({
                       normalSprite: meta.stageSprites[st].static,
                       dexId: pDexId,
                       skinId: p.skin,
                     });
-                    const needsFinalStage = st !== 'adult' && selectedForm.kind !== 'terastal';
+                    const trainerRankLv = Math.max(1, getUnlockedTrainerTags(curMeta).length);
+                    const badgeCnt = (curMeta.unlockedBadges ?? []).length;
+                    const resonanceLv = curMeta.labLevels?.mega_resonance ?? 0;
+                    const formGate = evaluateAwakeningEligibility(selectedForm, {
+                      species: p.species,
+                      stage: st,
+                      petLevel: p.level,
+                      bondLevel: bond.level,
+                      runLevel: 99,
+                      skillsCount: 4,
+                      skillUpgradeTotal: 4,
+                      trainerRankLevel: trainerRankLv,
+                      badgeCount: badgeCnt,
+                      megaResonanceLv: resonanceLv,
+                      bossesDefeatedInRun: 1,
+                    });
+                    const condSummary = formatAwakeningConditionsShort(lang, selectedForm.kind);
+                    const needsMetaUnlock = !formGate.metaReady;
                     const kindPixelIcon = (kind: AwakeningKind) =>
                       kind === 'gmax' ? 'fire' : kind === 'terastal' ? 'star' : kind === 'primal' || kind === 'bond' ? 'crown' : 'sparkle';
                     return (
@@ -605,17 +624,17 @@ export const LcdPartyDetailView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) => 
                               );
                             })}
                           </div>
-                          <small className={`awakening-studio-hint ${needsFinalStage ? 'is-warn' : ''}`}>
-                            {needsFinalStage
+                          <small className={`awakening-studio-hint ${needsMetaUnlock ? 'is-warn' : ''}`}>
+                            {needsMetaUnlock
                               ? l(
-                                  `进化至最终阶段后在 3D 觉醒为「${selectedForm.name.zh}」（当前以「${activeBattleForm.name.zh}」出战）`,
-                                  `Unlocks 3D ${selectedForm.name.en} at Final Stage (currently uses ${activeBattleForm.name.en})`,
-                                  `最終進化で3D「${selectedForm.name.ja}」解放（現在は「${activeBattleForm.name.ja}」で出撃）`,
+                                  `尚未满足常驻/真形态条件（需：${condSummary}；当前以「${activeBattleForm.name.zh}」出战）`,
+                                  `Locked (${condSummary}; currently uses ${activeBattleForm.name.en})`,
+                                  `解放条件未達（${condSummary}・現在は「${activeBattleForm.name.ja}」）`,
                                 )
                               : l(
-                                  '3D 战斗按 [U] 真形态觉醒（12秒）即刻变身；满羁绊触发全队太晶结晶化！',
-                                  'Press [U] Squad Awakening (12s) in 3D to transform; 100% Bond triggers full-squad Terastal!',
-                                  '3Dバトル中 [U] 真形態覚醒（12秒）で変身！絆100%で全隊テラスタル発動！',
+                                  `已达成养成资格！局内满足条件即可刷出（${condSummary}）`,
+                                  `Meta ready! Appears in-run once unlocked (${condSummary})`,
+                                  `育成条件達成！バトル中に条件達成で出現（${condSummary}）`,
                                 )}
                           </small>
                         </div>

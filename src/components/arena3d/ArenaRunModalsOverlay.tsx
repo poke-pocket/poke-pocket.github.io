@@ -27,28 +27,33 @@ export const ArenaRunModalsOverlay: React.FC<{ ctx: Record<string, any> }> = ({ 
                 <div className="surv-draft-ribbon">
                   {(() => {
                     const liveLv = simRef.current?.runLevel ?? hud.runLevel;
+                    const showAwakenSlots = liveLv >= 5 || (hud.awakeningSlotsUsed ?? 0) > 0;
                     return (
-                      <span>{isEn ? `LEVEL ${liveLv}!` : isJa ? `レベル ${liveLv}！` : `等级 ${liveLv}！`}</span>
+                      <>
+                        <span>{isEn ? `LEVEL ${liveLv}!` : isJa ? `レベル ${liveLv}！` : `等级 ${liveLv}！`}</span>
+                        {showAwakenSlots && (
+                          <span
+                            style={{
+                              marginLeft: 10,
+                              padding: '2px 7px',
+                              fontSize: 11,
+                              fontWeight: 900,
+                              background: '#161420',
+                              color: '#ffe066',
+                              border: '2px solid #ffe066',
+                              letterSpacing: 0.4,
+                            }}
+                          >
+                            {isEn
+                              ? `AWAKEN SLOTS ${hud.awakeningSlotsUsed ?? 0}/${hud.awakeningSlotsMax ?? 1}`
+                              : isJa
+                                ? `常駐覚醒枠 ${hud.awakeningSlotsUsed ?? 0}/${hud.awakeningSlotsMax ?? 1}`
+                                : `常驻觉醒席位 ${hud.awakeningSlotsUsed ?? 0}/${hud.awakeningSlotsMax ?? 1}`}
+                          </span>
+                        )}
+                      </>
                     );
                   })()}
-                  <span
-                    style={{
-                      marginLeft: 10,
-                      padding: '2px 7px',
-                      fontSize: 11,
-                      fontWeight: 900,
-                      background: '#161420',
-                      color: '#ffe066',
-                      border: '2px solid #ffe066',
-                      letterSpacing: 0.4,
-                    }}
-                  >
-                    {isEn
-                      ? `AWAKEN SLOTS ${hud.awakeningSlotsUsed ?? 0}/${hud.awakeningSlotsMax ?? 1}`
-                      : isJa
-                        ? `常駐覚醒枠 ${hud.awakeningSlotsUsed ?? 0}/${hud.awakeningSlotsMax ?? 1}`
-                        : `常驻觉醒席位 ${hud.awakeningSlotsUsed ?? 0}/${hud.awakeningSlotsMax ?? 1}`}
-                  </span>
                 </div>
 
                 <div className="surv-draft-grid">

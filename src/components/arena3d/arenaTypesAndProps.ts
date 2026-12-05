@@ -176,6 +176,8 @@ export interface ActiveFollower {
   isAlpha?: boolean;
   /** User-selected preferred awakening formKey (Mega X/Y, G-Max, Terastal, etc.) */
   preferredAwakeningForm?: string;
+  /** Partner Bond level (1..10) synced from PetRecord for authentic Awakening gating */
+  bondLevel?: number;
   /** Live battle transformation (Mega Evolution / Primal / Battle Bond / Gigantamax / Terastal) */
   awakeningForm?: import('../../data/awakeningForms').AwakeningFormDef | null;
   /** Permanently unlocked form for the entire current run via Trainer Level-Up Draft Card */

@@ -116,10 +116,14 @@
   box-shadow: 2px 2px 0 #161420;
 }
 
-.draft-hero-art .trimmed-sprite-box,
-.draft-hero-art img {
-  filter: drop-shadow(4px 4px 0 #161420);
+.draft-hero-art .trimmed-sprite-box {
+  filter: drop-shadow(3px 3px 0 #161420);
   transition: transform 0.16s ease;
+}
+
+.draft-hero-art img {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 .surv-draft-card:hover .draft-hero-art .trimmed-sprite-box {

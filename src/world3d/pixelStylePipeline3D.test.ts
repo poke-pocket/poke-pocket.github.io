@@ -294,10 +294,28 @@ describe('Ink-Studio 3D Pixel Style Pipeline, Auto Governor & Benchmark', () => 
     });
 
     // Nearby 2D paper billboard is hidden while 3D volumetric crown splats render!
-    expect(worldSplats.getFoliageSplatCount()).toBeGreaterThan(20);
+    const nearTreeSplats = worldSplats.getFoliageSplatCount();
+    expect(nearTreeSplats).toBeGreaterThan(200); // Hero close-up Tier 0 (<16m) uses dense rich splats!
     expect(worldSplats.foliageMesh.visible).toBe(true);
     expect(wildBillboard.visible).toBe(false);
     expect(worldSplats.motesMesh.visible).toBe(true);
+
+    // Moving the same tree far away (72m, Tier 3) smoothly scales down sphere count for high FPS!
+    wildTree.position.set(72, 0, 0);
+    worldSplats.update({
+      dt: 0.016,
+      timeSec: 1.2,
+      playerX: 10,
+      playerY: 0,
+      playerZ: 0,
+      floraGroup,
+      townsGroup,
+      config: PIXEL_STYLE_TIER_PRESETS.standard,
+      solarPhase: 'day',
+    });
+    const farTreeSplats = worldSplats.getFoliageSplatCount();
+    expect(farTreeSplats).toBeGreaterThan(10);
+    expect(farTreeSplats).toBeLessThan(nearTreeSplats / 3);
 
     // Turning OFF restores 2D paper billboard cleanly!
     worldSplats.update({

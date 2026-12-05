@@ -29,12 +29,12 @@ import { createPixelSplatWorld3D } from '../world3d/pixelSplatWorld3D';
 import { createPixelSplatTerrain3D } from '../world3d/pixelSplatTerrain3D';
 import { PixelStyleAutoGovernor, estimateInitialAutoTier, publishPixelStyleAutoStatus } from '../world3d/pixelStyleAutoGovernor';
 import { canAccessOpenWorldAdventure, getDevGrants, isDevCheatActive, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
-import { HERO_ROSTER, LAB_UPGRADES, computeMetaCombatBonuses, countClaimableBounties, ensureFreshMetaProgress, getHeroDef, getLabUpgradeCost, getSkinDef, rerollBountySlot, type HeroId, type LabUpgradeId, type MetaProgressState } from '../data/metaProgression';
+import { HERO_ROSTER, LAB_UPGRADES, computeMetaCombatBonuses, countClaimableBounties, ensureFreshMetaProgress, getHeroDef, getLabUpgradeCost, getSkinDef, getUnlockedTrainerTags, rerollBountySlot, type HeroId, type LabUpgradeId, type MetaProgressState } from '../data/metaProgression';
 import { type AppLang } from '../data/i18n';
 import { LATEST_TICKER_ANNOUNCEMENTS } from './MetaOverlays';
 import { PokeballShutterOverlay, dismissInitialBootPokeballCurtain, setBootCurtainProgress, type PokeballShutterState } from './PokeballShutterOverlay';
 import { type LiveMapSnapshot, type ScenicMountainSpot } from './WorldMapHud';
-import type { SurvivorsResultPayload } from '../utils/petEngine';
+import { getPetBondInfo, type SurvivorsResultPayload } from '../utils/petEngine';
 import { getRegionalBgmPlaylist, sound, type BgmPlayerState, type BgmTrackId } from '../utils/sound';
 import { clearTownLayoutCache, hashCitySeed } from '../utils/townStreetGen';
 import { buildInterTownRoadNetwork3D, buildProceduralTown3D, clearNightReactiveHooks, resolveTownWallCollisions, setGlobalNightLampGlow3D, type ProceduralTownInstance } from '../utils/townBuilder3D';
@@ -1934,6 +1934,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       facingLeft: false,
       isAlpha: Boolean(isAlpha || boxSrc?.isAlpha),
       preferredAwakeningForm: boxSrc?.preferredAwakeningForm,
+      bondLevel: boxSrc ? getPetBondInfo(boxSrc).level : 1,
     };
     sim.followers.push(f);
     attachFollowerMeshes(f);
@@ -2093,6 +2094,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           skin: boxPet.skin,
           isAlpha: Boolean(boxPet.isAlpha),
           preferredAwakeningForm: boxPet.preferredAwakeningForm,
+          bondLevel: getPetBondInfo(boxPet).level,
           nature: boxPet.nature,
           role,
           hp: fMaxHp,
@@ -3146,6 +3148,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         facingLeft: false,
         isAlpha: Boolean(p.isAlpha),
         preferredAwakeningForm: p.preferredAwakeningForm,
+        bondLevel: getPetBondInfo(p).level,
       };
       initialFollowers.push(f);
       attachFollowerMeshes(f);
@@ -3882,9 +3885,15 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       const sim = simRef.current;
       if (!sim) return [];
       const petById = new Map(save.pets.map((p) => [p.id, p]));
+      const metaNow = metaRef.current;
+      const trainerRankLevel = Math.max(1, getUnlockedTrainerTags(metaNow).length);
+      const badgeCount = (metaNow.unlockedBadges ?? []).length;
+      const megaResonanceLv = metaNow.labLevels?.mega_resonance ?? 0;
+      const bossesDefeated = (sim.trainersDefeated ?? 0) + (sim.guardianWaveCount ?? 0);
       return buildDynamicLevelChoices({
         followers: sim.followers.map((f) => {
           const srcPet = f.sourcePetId ? petById.get(f.sourcePetId) : undefined;
+          const bondLevel = srcPet ? getPetBondInfo(srcPet).level : (f.bondLevel ?? 1);
           return {
             id: f.id,
             species: f.species,
@@ -3901,6 +3910,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             preferredAwakeningForm: f.preferredAwakeningForm,
             permanentAwakeningFormKey: f.permanentAwakeningForm?.formKey ?? null,
             awakeningOverclockLv: f.awakeningOverclockLv ?? 0,
+            bondLevel,
           };
         }),
         passiveLevels: passiveLevelsRef.current,
@@ -3910,6 +3920,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         maxAwakeningSlots: metaBonusesRef.current.awakeningSlots,
         activePacts: activeAwakeningPactsRef.current,
         pactRollChanceBonus: metaBonusesRef.current.pactRollChanceBonus,
+        trainerRankLevel,
+        badgeCount,
+        megaResonanceLv,
+        bossesDefeated,
         lang: (prefsRef.current.language ?? 'zh') as 'zh' | 'en' | 'ja',
       });
     };

@@ -386,33 +386,218 @@ export function getAvailableAwakeningForms(species: SpeciesId): AwakeningFormDef
  * Resolves the active awakening transformation when Squad Awakening / Salvo triggers.
  * - Baby/unevolved forms of multi-stage species gracefully Terastallize (authentic to Pokémon!),
  *   unless they are iconic single-stage/base forms (Pikachu, Eevee, Meowth, Lapras, etc.).
+ * - Also requires Bond Lv.5+ (`unlocksMega`) when `bondLevel` is provided, matching BOND_MILESTONES!
  * - Adult forms use the pet's selected preferredFormKey, or auto-pick their #1 signature Mega/Primal/Bond/G-Max!
  */
 const BASE_STAGE_CAN_GMAX = new Set<SpeciesId>(['pikachu', 'eevee', 'meowth', 'lapras', 'kubfu']);
+
+export interface AwakeningRuleRequirements {
+  minPetLevel: number;
+  minBondLevel: number;
+  minRunLevel: number;
+  minSkills: number;
+  minSkillUpgrades: number;
+  requiresAdultStage: boolean;
+  requiresBadgeOrResonance: boolean;
+  /** For G-Max: requires defeating at least 1 boss/trainer/guardian in-run, OR reaching this late run level */
+  requiresBossOrLateRunLevel: number | null;
+}
+
+export interface AwakeningEligibilityInput {
+  species: SpeciesId;
+  stage: GrowthStage;
+  petLevel: number;
+  bondLevel: number;
+  runLevel: number;
+  skillsCount: number;
+  skillUpgradeTotal: number;
+  trainerRankLevel: number;
+  badgeCount: number;
+  megaResonanceLv: number;
+  bossesDefeatedInRun: number;
+}
+
+export interface AwakeningEligibilityResult {
+  eligible: boolean;
+  metaReady: boolean;
+  requirements: AwakeningRuleRequirements;
+  checks: {
+    stageOk: boolean;
+    petLevelOk: boolean;
+    bondLevelOk: boolean;
+    trainerQualOk: boolean;
+    runLevelOk: boolean;
+    skillsOk: boolean;
+    bossOrLateOk: boolean;
+  };
+}
+
+/**
+ * Tiered canonical progression gates across all 3 awakening systems:
+ * - Terastal (入门觉醒): Pet Lv.5 · Bond Lv.2 · Run Lv.5 · ≥2 skills or ≥1 upgrade
+ * - Mega / Battle Bond (王牌觉醒): Adult/Single-Stage · Pet Lv.15 · Bond Lv.5 · Rank Lv.2 / Badge / Resonance · Run Lv.7 · ≥3 skills or ≥2 upgrades
+ * - Primal / Ultra (传说回归): Pet Lv.20 · Bond Lv.5 · ≥1 Badge or Resonance · Run Lv.8 · ≥3 skills or ≥2 upgrades
+ * - Gigantamax (终极超极巨): Adult or canonical G-Max base · Pet Lv.20 · Bond Lv.5 · ≥1 Badge or Resonance · Run Lv.9 · ≥3 skills or ≥3 upgrades · Boss/Trainer KO or Run Lv.12+
+ */
+export function getAwakeningRequirements(kind: AwakeningKind): AwakeningRuleRequirements {
+  switch (kind) {
+    case 'terastal':
+      return {
+        minPetLevel: 5,
+        minBondLevel: 2,
+        minRunLevel: 5,
+        minSkills: 2,
+        minSkillUpgrades: 1,
+        requiresAdultStage: false,
+        requiresBadgeOrResonance: false,
+        requiresBossOrLateRunLevel: null,
+      };
+    case 'mega':
+    case 'bond':
+      return {
+        minPetLevel: 15,
+        minBondLevel: 5,
+        minRunLevel: 7,
+        minSkills: 3,
+        minSkillUpgrades: 2,
+        requiresAdultStage: true,
+        requiresBadgeOrResonance: true,
+        requiresBossOrLateRunLevel: null,
+      };
+    case 'primal':
+      return {
+        minPetLevel: 20,
+        minBondLevel: 5,
+        minRunLevel: 8,
+        minSkills: 3,
+        minSkillUpgrades: 2,
+        requiresAdultStage: true,
+        requiresBadgeOrResonance: true,
+        requiresBossOrLateRunLevel: null,
+      };
+    case 'gmax':
+      return {
+        minPetLevel: 20,
+        minBondLevel: 5,
+        minRunLevel: 9,
+        minSkills: 3,
+        minSkillUpgrades: 3,
+        requiresAdultStage: true,
+        requiresBadgeOrResonance: true,
+        requiresBossOrLateRunLevel: 12,
+      };
+  }
+}
+
+export function isSpeciesStageEligibleForAwakening(
+  species: SpeciesId,
+  stage: GrowthStage,
+  kind: AwakeningKind,
+): boolean {
+  if (kind === 'terastal') return true;
+  if (stage === 'adult') return true;
+  const cat = SPECIES_CATALOG[species];
+  const isSingleStage = Boolean(
+    cat &&
+      cat.stageNames.baby === cat.stageNames.adult &&
+      cat.stageNames.teen === cat.stageNames.adult,
+  );
+  if (isSingleStage) return true;
+  if (kind === 'gmax' && BASE_STAGE_CAN_GMAX.has(species)) return true;
+  return false;
+}
+
+export function evaluateAwakeningEligibility(
+  form: Pick<AwakeningFormDef, 'kind'>,
+  input: AwakeningEligibilityInput,
+): AwakeningEligibilityResult {
+  const req = getAwakeningRequirements(form.kind);
+  const stageOk = !req.requiresAdultStage || isSpeciesStageEligibleForAwakening(input.species, input.stage, form.kind);
+  const petLevelOk = input.petLevel >= req.minPetLevel;
+  const bondLevelOk = input.bondLevel >= req.minBondLevel;
+  const trainerQualOk = !req.requiresBadgeOrResonance
+    ? true
+    : form.kind === 'mega' || form.kind === 'bond'
+      ? input.trainerRankLevel >= 2 || input.badgeCount >= 1 || input.megaResonanceLv >= 1
+      : input.badgeCount >= 1 || input.megaResonanceLv >= 1;
+  const runLevelOk = input.runLevel >= req.minRunLevel;
+  const skillsOk = input.skillsCount >= req.minSkills || input.skillUpgradeTotal >= req.minSkillUpgrades;
+  const bossOrLateOk =
+    req.requiresBossOrLateRunLevel === null
+      ? true
+      : input.bossesDefeatedInRun >= 1 || input.runLevel >= req.requiresBossOrLateRunLevel;
+
+  const metaReady = stageOk && petLevelOk && bondLevelOk && trainerQualOk;
+  const eligible = metaReady && runLevelOk && skillsOk && bossOrLateOk;
+  return {
+    eligible,
+    metaReady,
+    requirements: req,
+    checks: {
+      stageOk,
+      petLevelOk,
+      bondLevelOk,
+      trainerQualOk,
+      runLevelOk,
+      skillsOk,
+      bossOrLateOk,
+    },
+  };
+}
+
+export function formatAwakeningConditionsShort(lang: AppLanguage, kind: AwakeningKind): string {
+  const req = getAwakeningRequirements(kind);
+  if (lang === 'en') {
+    const parts = [`Pet Lv.${req.minPetLevel}`, `Bond Lv.${req.minBondLevel}`];
+    if (req.requiresBadgeOrResonance) {
+      parts.push(kind === 'mega' || kind === 'bond' ? 'Rank 2 / Badge' : '1 Badge / Lab');
+    }
+    parts.push(`Run Lv.${req.minRunLevel} & ${req.minSkills} Moves`);
+    if (req.requiresBossOrLateRunLevel !== null) {
+      parts.push(`Boss KO or Run Lv.${req.requiresBossOrLateRunLevel}`);
+    }
+    return parts.join(' · ');
+  }
+  if (lang === 'ja') {
+    const parts = [`仲間Lv.${req.minPetLevel}`, `絆Lv.${req.minBondLevel}`];
+    if (req.requiresBadgeOrResonance) {
+      parts.push(kind === 'mega' || kind === 'bond' ? 'ランク2/バッジ' : 'バッジ1/共鳴');
+    }
+    parts.push(`戦Lv.${req.minRunLevel}・技${req.minSkills}`);
+    if (req.requiresBossOrLateRunLevel !== null) {
+      parts.push(`ボス撃破/戦Lv.${req.requiresBossOrLateRunLevel}`);
+    }
+    return parts.join('・');
+  }
+  const parts = [`伙伴Lv.${req.minPetLevel}`, `亲密Lv.${req.minBondLevel}`];
+  if (req.requiresBadgeOrResonance) {
+    parts.push(kind === 'mega' || kind === 'bond' ? '进阶/徽章/共鸣' : '道馆徽章/共鸣');
+  }
+  parts.push(`局内Lv.${req.minRunLevel}+${req.minSkills}招`);
+  if (req.requiresBossOrLateRunLevel !== null) {
+    parts.push(`击败首领或局内Lv.${req.requiresBossOrLateRunLevel}`);
+  }
+  return parts.join(' · ');
+}
 
 export function resolveActiveAwakeningForm(
   species: SpeciesId,
   stage: GrowthStage,
   preferredFormKey?: string,
+  bondLevel?: number,
 ): AwakeningFormDef {
   const tera = buildTerastalFormDef(species);
   if (preferredFormKey === 'terastal') return tera;
+  if (typeof bondLevel === 'number' && bondLevel < 5) return tera;
   const official = SPECIES_AWAKENING_FORMS[species];
   if (!official || official.length === 0) return tera;
 
-  const cat = SPECIES_CATALOG[species];
-  const isSingleStage =
-    cat &&
-    cat.stageNames.baby === cat.stageNames.adult &&
-    cat.stageNames.teen === cat.stageNames.adult;
-  const canUseOfficial = stage === 'adult' || isSingleStage || BASE_STAGE_CAN_GMAX.has(species);
-  if (!canUseOfficial) return tera;
-
-  if (preferredFormKey) {
-    const picked = official.find((f) => f.formKey === preferredFormKey);
-    if (picked) return picked;
+  const picked = preferredFormKey ? official.find((f) => f.formKey === preferredFormKey) : undefined;
+  const target = picked ?? official[0];
+  if (!isSpeciesStageEligibleForAwakening(species, stage, target.kind)) {
+    return tera;
   }
-  return official[0];
+  return target;
 }
 
 export function getAwakeningFormSpriteUrl(form: AwakeningFormDef, isShiny = false): string | null {
