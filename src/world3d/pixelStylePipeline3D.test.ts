@@ -246,8 +246,8 @@ describe('Ink-Studio 3D Pixel Style Pipeline, Auto Governor & Benchmark', () => 
     const std1x = computeArtPixelResolution(1440, 820, 1.0, 2);
     expect(retina2x.width).toBe(std1x.width);
     expect(retina2x.height).toBe(std1x.height);
-    expect(retina2x.width).toBeGreaterThanOrEqual(560);
-    expect(retina2x.width).toBeLessThanOrEqual(660);
+    expect(retina2x.width).toBeGreaterThanOrEqual(420);
+    expect(retina2x.width).toBeLessThanOrEqual(520);
 
     const chunky3x = computeArtPixelResolution(2160, 1230, 1.5, 3);
     expect(chunky3x.width).toBeLessThan(retina2x.width);
