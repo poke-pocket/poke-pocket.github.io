@@ -1,5 +1,12 @@
 import * as THREE from 'three';
-import { VoxelGrid3D, getSharedIndoorLitVoxelMaterial, getSharedVoxelArchMaterial } from './voxelMesher3D';
+import { VoxelGrid3D, getSharedVoxelArchMaterial } from './voxelMesher3D';
+
+import {buildCachedVoxelMesh, fillBevelLayer} from './voxelPropMesh3D';
+export {buildCachedVoxelMesh, fillBevelLayer} from './voxelPropMesh3D';
+import {createStudyDeskFrame,gamingDeskAccent,type StudyDeskFrame} from './interiors/studyDeskFrame3D';
+import {setFurnitureSupport} from './furnitureSupport3D';
+import {createStudyChair,type StudyChairOptions} from './interiors/studyChair3D';
+import {createStudyComputer} from './interiors/studyComputer3D';
 
 /**
  * Pure Discrete MagicaVoxel 3D Prop & Furniture Engine (`纯离散体素室内外家具与商业道具引擎`):
@@ -10,54 +17,7 @@ import { VoxelGrid3D, getSharedIndoorLitVoxelMaterial, getSharedVoxelArchMateria
  * - Every prop geometry is cached and rendered in **1 single draw call** via `getSharedVoxelArchMaterial()`.
  */
 
-const PROP_GEO_CACHE = new Map<string, THREE.BufferGeometry>();
-
-function buildCachedVoxelMesh(
-  key: string,
-  nx: number,
-  ny: number,
-  nz: number,
-  voxelSize: number,
-  sculpt: (g: VoxelGrid3D) => void,
-  indoorLit = true,
-): THREE.Mesh {
-  let geo = PROP_GEO_CACHE.get(key);
-  if (!geo) {
-    const grid = new VoxelGrid3D(nx, ny, nz);
-    sculpt(grid);
-    geo = grid.toGreedyGeometry(voxelSize);
-    PROP_GEO_CACHE.set(key, geo);
-  }
-  const mesh = new THREE.Mesh(geo, indoorLit ? getSharedIndoorLitVoxelMaterial() : getSharedVoxelArchMaterial());
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-/** Helper: fill a horizontal rounded-corner voxel rectangle (clips the 4 extreme corner voxels for authentic MagicaVoxel bevel!) */
-function fillBevelLayer(
-  g: VoxelGrid3D,
-  x0: number,
-  x1: number,
-  y0: number,
-  y1: number,
-  z0: number,
-  z1: number,
-  rgb: number,
-  bevel = 1,
-  emit = 0,
-): void {
-  for (let y = y0; y <= y1; y++) {
-    for (let z = z0; z <= z1; z++) {
-      const dz = Math.min(z - z0, z1 - z);
-      for (let x = x0; x <= x1; x++) {
-        const dx = Math.min(x - x0, x1 - x);
-        if (dx + dz < bevel) continue;
-        g.set(x, y, z, rgb, emit);
-      }
-    }
-  }
-}
+const boxGeometryCache = new Map<string, THREE.BufferGeometry>();
 
 /** Helper: fill a discrete 3D voxel ellipsoid (`((x-cx)/rx)^2 + ((y-cy)/ry)^2 + ((z-cz)/rz)^2 <= 1`) */
 function fillVoxelEllipsoid(
@@ -114,12 +74,12 @@ export function addVoxelBox(
     const nz = Math.max(1, Math.round(d / vs));
     const hex = singleMat.color.getHex();
     const key = `vbox_${nx}_${ny}_${nz}_${vs.toFixed(3)}_${hex}`;
-    let geo = PROP_GEO_CACHE.get(key);
+    let geo = boxGeometryCache.get(key);
     if (!geo) {
       const grid = new VoxelGrid3D(nx, ny, nz);
       grid.fillBox(0, 0, 0, nx - 1, ny - 1, nz - 1, hex);
       geo = grid.toGreedyGeometry(w / nx, h / ny, d / nz);
-      PROP_GEO_CACHE.set(key, geo);
+      boxGeometryCache.set(key, geo);
     }
     const mesh = new THREE.Mesh(geo, getSharedVoxelArchMaterial());
     mesh.position.set(x, yBottom, z);
@@ -455,8 +415,7 @@ export function createVoxelTealGlassTable(w = 3.0, d = 2.3): THREE.Group {
   const vs = 0.08;
   const nx = Math.max(20, Math.round(w / vs));
   const nz = Math.max(16, Math.round(d / vs));
-  g.add(
-    buildCachedVoxelMesh(`vox_teal_tbl_${nx}_${nz}`, nx, 10, nz, vs, (v) => {
+  const body=buildCachedVoxelMesh(`vox_teal_tbl_${nx}_${nz}`, nx, 10, nz, vs, (v) => {
       // 4 voxel legs (`3x3` cubes)
       for (const lx of [2, nx - 5]) {
         for (const lz of [2, nz - 5]) {
@@ -475,9 +434,9 @@ export function createVoxelTealGlassTable(w = 3.0, d = 2.3): THREE.Group {
           else if (diag === 5) v.set(x, 9, z, 0x74cfc8);
         }
       }
-    }),
-  );
-  return g;
+    });
+  g.add(body);
+  return setFurnitureSupport(g,body,10*vs);
 }
 
 /**
@@ -564,7 +523,7 @@ export function createVoxelMartCheckoutCounter(): THREE.Group {
   return g;
 }
 
-export function createVoxelGlassFreezer(spanW = 3.4): THREE.Group {
+export function createVoxelGlassFreezer(spanW = 3.4, stocked = true): THREE.Group {
   const g = new THREE.Group();
   const vs = 0.08;
   const nx = Math.max(24, Math.round(spanW / vs));
@@ -572,7 +531,7 @@ export function createVoxelGlassFreezer(spanW = 3.4): THREE.Group {
   const nz = 15;
   const drinkCols = [0xfa5252, 0xfcc419, 0x51cf66, 0x339af0, 0xff922b];
   g.add(
-    buildCachedVoxelMesh(`vox_freezer_${nx}`, nx, ny, nz, vs, (v) => {
+    buildCachedVoxelMesh(`vox_freezer_${nx}${stocked?'':'_empty'}`, nx, ny, nz, vs, (v) => {
       fillBevelLayer(v, 0, nx - 1, 0, ny - 1, 0, nz - 1, 0xdbe4f0, 1);
       v.fillBox(2, ny - 3, 2, nx - 3, ny - 2, nz - 1, 0x339af0, 0x1c7ed6); // Illuminated freezer header
       // Carve interior chilled showcase & place 3D voxel beverage cans!
@@ -580,6 +539,7 @@ export function createVoxelGlassFreezer(spanW = 3.4): THREE.Group {
       v.fillBox(2, 3, 3, nx - 3, ny - 5, 3, 0xa5d8ff, 0x3bc9db); // Glowing ice-blue backwall
       for (const sy of [3, 10, 17]) {
         v.fillBox(2, sy, 4, nx - 3, sy, nz - 3, 0xe2e8f0);
+        if (!stocked) continue;
         for (let cx = 4; cx < nx - 4; cx += 3) {
           v.fillBox(cx, sy + 1, 7, cx + 1, sy + 4, 9, drinkCols[(cx + sy) % drinkCols.length]);
           v.set(cx, sy + 4, 8, 0xf8f9fa);
@@ -602,8 +562,7 @@ export function createVoxelDiningSet(dishVariant = 0): THREE.Group {
   const g = new THREE.Group();
   const vs = 0.08;
   // Unified 60 x 16 x 28 voxel diorama (`4.8u x 1.28u x 2.24u`): Table + Checkered Runner + 2 Voxel Ramen Bowls + 2 Voxel Chairs!
-  g.add(
-    buildCachedVoxelMesh(`vox_dining_set_${dishVariant % 2}`, 60, 16, 28, vs, (v) => {
+  const body=buildCachedVoxelMesh(`vox_dining_set_${dishVariant % 2}`, 60, 16, 28, vs, (v) => {
       // Table legs (`x = 14..45, z = 3..24`)
       for (const lx of [15, 42]) {
         for (const lz of [4, 21]) {
@@ -641,60 +600,72 @@ export function createVoxelDiningSet(dishVariant = 0): THREE.Group {
         v.fillBox(backX, 7, 17, backX + 1, 14, 18, 0x8d5b3c);
         v.fillBox(backX, 11, 9, backX + 1, 14, 18, 0xa47148);
       }
-    }),
-  );
-  return g;
+    });
+  g.add(body);
+  return setFurnitureSupport(g,body,12*vs);
 }
 
 export function createVoxelKitchenRangeUnit(): THREE.Group {
   const g = new THREE.Group();
   const vs = 0.08;
-  g.add(
-    buildCachedVoxelMesh('vox_kitchen_range_v2', 30, 38, 19, vs, (v) => {
-      // Stainless stove cabinet (`y = 0..12` = 1.04u) + dark oven window + red knobs
-      fillBevelLayer(v, 0, 29, 0, 12, 1, 17, 0xced4da, 1);
-      v.fillBox(4, 2, 17, 25, 8, 17, 0x2b3040);
-      for (let kx = 5; kx <= 24; kx += 4) v.set(kx, 10, 17, 0xfa5252);
-      // Glowing voxel gas burners + 3D stepped copper stew pot!
-      fillBevelLayer(v, 4, 11, 13, 13, 6, 13, 0xff6b35, 2, 0xff6b35);
-      fillBevelLayer(v, 18, 25, 13, 13, 6, 13, 0xff6b35, 2, 0xff6b35);
-      fillVoxelEllipsoid(v, 7.5, 16, 9.5, 4.2, 3.0, 4.2, (_x, y) =>
-        y >= 18 ? { rgb: 0xffe066 } : { rgb: 0xd9480f },
-      );
-      // Stepped pyramid range hood (`y = 29..37`)
-      fillBevelLayer(v, 0, 29, 29, 31, 0, 18, 0xdee2e6, 1);
-      fillBevelLayer(v, 4, 25, 32, 33, 2, 14, 0xcbd5e1, 1);
-      v.fillBox(10, 34, 3, 19, 37, 10, 0xadb5bd);
-    }),
-  );
-  return g;
+  const stove=buildCachedVoxelMesh('vox_kitchen_range_base', 30, 20, 19, vs, (v) => {
+    // Stainless stove cabinet (`y = 0..12` = 1.04u) + dark oven window + red knobs
+    fillBevelLayer(v, 0, 29, 0, 12, 1, 17, 0xced4da, 1);
+    v.fillBox(4, 2, 17, 25, 8, 17, 0x2b3040);
+    for (let kx = 5; kx <= 24; kx += 4) v.set(kx, 10, 17, 0xfa5252);
+    // Glowing voxel gas burners + 3D stepped copper stew pot!
+    fillBevelLayer(v, 4, 11, 13, 13, 6, 13, 0xff6b35, 2, 0xff6b35);
+    fillBevelLayer(v, 18, 25, 13, 13, 6, 13, 0xff6b35, 2, 0xff6b35);
+    fillVoxelEllipsoid(v, 7.5, 16, 9.5, 4.2, 3.0, 4.2, (_x, y) =>
+      y >= 18 ? { rgb: 0xffe066 } : { rgb: 0xd9480f },
+    );
+  });
+  const hood=buildCachedVoxelMesh('vox_kitchen_range_hood',30,38,19,vs,v=>{
+    // Stepped pyramid range hood (`y = 29..37`)
+    fillBevelLayer(v, 0, 29, 29, 31, 0, 18, 0xdee2e6, 1);
+    fillBevelLayer(v, 4, 25, 32, 33, 2, 14, 0xcbd5e1, 1);
+    v.fillBox(10, 34, 3, 19, 37, 10, 0xadb5bd);
+  });
+  hood.userData.noGround=true;
+  hood.userData.skipStaticMerge=true;
+  g.add(stove,hood);
+  return setFurnitureSupport(g,stove,13*vs);
 }
 
 /**
  * 12. True MagicaVoxel Double Bed (`床` — `48×17×56` voxels @ `0.08m`!)
  *     Carved wooden corner posts, slatted headboard, stepped white mattress, overhanging pixel-folded quilt & puffy pillows!
  */
-export function createVoxelDoubleBed(blanketColor: 'berry' | 'azure' | 'mint' = 'azure'): THREE.Group {
+export function createVoxelDoubleBed(blanketColor: 'berry' | 'azure' | 'mint' | 'indigo' | 'flax' | 'moss' | 'clay' = 'azure',
+  {platform=false,single=false,weave='stripes'}: {platform?:boolean; single?:boolean; weave?:'stripes'|'check'|'border'} = {},
+): THREE.Group {
   const g = new THREE.Group();
   const vs = 0.08;
   const pal = {
+    indigo: [0x344c65,0x516785,0x98adba], flax:[0xb7a38b,0xd6c4a2,0xece3d1],
+    moss: [0x677560,0x8e9a7c,0xbac4a7], clay:[0x955f55,0xb97e6d,0xe3b49d],
     berry: [0xc2255c, 0xe64980, 0xff8787],
     azure: [0x1971c2, 0x339af0, 0x74c0fc],
     mint: [0x0ca678, 0x20c997, 0x63e6be],
   }[blanketColor];
 
-  g.add(
-    buildCachedVoxelMesh(`vox_double_bed_${blanketColor}`, 48, 17, 56, vs, (v) => {
-      // 4 chunky 4x4 wooden corner bedposts + side rails (`y = 0..5`)
-      v.fillBox(1, 0, 1, 4, 16, 4, 0x6f4528);
-      v.fillBox(43, 0, 1, 46, 16, 4, 0x6f4528);
-      v.fillBox(1, 0, 51, 4, 7, 54, 0x6f4528);
-      v.fillBox(43, 0, 51, 46, 7, 54, 0x6f4528);
-      // Slatted carved wooden headboard (`z = 1..3, y = 4..15`)
-      v.fillBox(5, 3, 2, 42, 14, 3, 0x8c583a);
-      v.fillBox(4, 14, 1, 43, 15, 4, 0xa47148);
-      for (let sx = 8; sx <= 39; sx += 5) {
-        v.fillBox(sx, 6, 3, sx + 2, 12, 3, 0x6f4528);
+  const body=buildCachedVoxelMesh(`vox_double_bed_${blanketColor}_${platform}_${single}_${weave}`, 48, 17, 56, vs, (v) => {
+      if (platform) {
+        v.fillBox(3, 0, 3, 44, 2, 52, 0x674f3d);
+        fillBevelLayer(v, 0, 47, 2, 4, 0, 55, 0xb29470, 1);
+        v.fillBox(3, 5, 1, 44, 8, 2, 0xb29470);
+      } else {
+        // 4 chunky 4x4 wooden corner bedposts + side rails (`y = 0..5`)
+        v.fillBox(1, 0, 1, 4, 16, 4, 0x6f4528);
+        v.fillBox(43, 0, 1, 46, 16, 4, 0x6f4528);
+        v.fillBox(1, 0, 51, 4, 7, 54, 0x6f4528);
+        v.fillBox(43, 0, 51, 46, 7, 54, 0x6f4528);
+        // Slatted carved wooden headboard (`z = 1..3, y = 4..15`)
+        v.fillBox(5, 3, 2, 42, 14, 3, 0x8c583a);
+        v.fillBox(4, 14, 1, 43, 15, 4, 0xa47148);
+        for (let sx = 8; sx <= 39; sx += 5) {
+          v.fillBox(sx, 6, 3, sx + 2, 12, 3, 0x6f4528);
+        }
       }
       // Wooden bed frame platform (`y = 2..4`)
       v.fillBox(2, 2, 3, 45, 4, 53, 0x8c583a);
@@ -703,24 +674,33 @@ export function createVoxelDoubleBed(blanketColor: 'berry' | 'azure' | 'mint' = 
       // Overhanging cozy voxel quilt (`z = 19..52`) with white folded sheet cuff & pixel stripe pattern!
       fillBevelLayer(v, 3, 44, 5, 9, 19, 52, pal[1], 2);
       fillBevelLayer(v, 3, 44, 9, 9, 19, 23, 0xffffff, 1); // Folded top sheet cuff!
-      for (let z = 28; z <= 46; z += 6) {
-        v.fillBox(6, 9, z, 41, 9, z + 1, pal[2]);
+      if (weave==='border') {
+        for(const x of [5,41]) v.fillBox(x,9,25,x+1,9,49,pal[2]);
+        for(const z of [25,48]) v.fillBox(5,9,z,42,9,z+1,pal[2]);
+      } else {
+        for (let z = 28; z <= 46; z += 6) v.fillBox(6, 9, z, 41, 9, z + 1, pal[2]);
+        if (weave==='check') for(let x=7;x<=40;x+=8) v.fillBox(x,9,24,x,9,50,pal[0]);
       }
-      // Twin puffy stepped MagicaVoxel pillows (`z = 6..15, y = 9..11`)!
-      fillBevelLayer(v, 7, 21, 9, 10, 6, 15, 0xffffff, 2);
-      fillBevelLayer(v, 9, 19, 11, 11, 8, 13, 0xf1f5f9, 1);
-      fillBevelLayer(v, 26, 40, 9, 10, 6, 15, 0xffffff, 2);
-      fillBevelLayer(v, 28, 38, 11, 11, 8, 13, 0xf1f5f9, 1);
-    }),
-  );
-  return g;
+      if(single){
+        fillBevelLayer(v, 11, 36, 9, 10, 6, 15, 0xffffff, 2);
+        fillBevelLayer(v, 13, 34, 11, 11, 8, 13, 0xf1f5f9, 1);
+      }else{
+        // Twin puffy stepped MagicaVoxel pillows (`z = 6..15, y = 9..11`)!
+        fillBevelLayer(v, 7, 21, 9, 10, 6, 15, 0xffffff, 2);
+        fillBevelLayer(v, 9, 19, 11, 11, 8, 13, 0xf1f5f9, 1);
+        fillBevelLayer(v, 26, 40, 9, 10, 6, 15, 0xffffff, 2);
+        fillBevelLayer(v, 28, 38, 11, 11, 8, 13, 0xf1f5f9, 1);
+      }
+    });
+  g.add(body);
+  g.userData.bed={halfWidth:24*vs,halfLength:28*vs,pillowX:single?0:-10*vs};
+  return setFurnitureSupport(g,body,10*vs);
 }
 
 export function createVoxelNightstandWithLamp(): THREE.Group {
   const g = new THREE.Group();
   const vs = 0.08;
-  g.add(
-    buildCachedVoxelMesh('vox_nightstand_lamp_v2', 15, 19, 14, vs, (v) => {
+  const body=buildCachedVoxelMesh('vox_nightstand_lamp_v2', 15, 19, 14, vs, (v) => {
       // Wooden nightstand with 2 recessed drawers & gold pixel knobs
       fillBevelLayer(v, 1, 13, 0, 9, 1, 12, 0x8c583a, 1);
       v.fillBox(0, 9, 0, 14, 9, 13, 0xa47148);
@@ -732,12 +712,12 @@ export function createVoxelNightstandWithLamp(): THREE.Group {
       v.fillBox(6, 10, 5, 8, 12, 7, 0xd97706);
       fillBevelLayer(v, 3, 11, 13, 15, 2, 10, 0xffe066, 2, 0xffd43b);
       fillBevelLayer(v, 4, 10, 16, 18, 3, 9, 0xfff3bf, 2, 0xffe066);
-    }),
-  );
-  return g;
+    });
+  g.add(body);
+  return setFurnitureSupport(g,body,10*vs);
 }
 
-export function createVoxelLoungeSofa(spanW = 4.4, hex = '#4263eb'): THREE.Group {
+export function createVoxelLoungeSofa(spanW = 4.4, hex = '#4263eb', timberArms = false, pillow?:boolean): THREE.Group {
   const g = new THREE.Group();
   const vs = 0.08;
   const nx = Math.max(28, Math.round(spanW / vs));
@@ -745,9 +725,9 @@ export function createVoxelLoungeSofa(spanW = 4.4, hex = '#4263eb'): THREE.Group
   const mainRgb = baseCol.getHex();
   const hiRgb = baseCol.clone().lerp(new THREE.Color(0xffffff), 0.25).getHex();
   const darkRgb = baseCol.clone().lerp(new THREE.Color(0x101420), 0.28).getHex();
+  const weaveRgb = baseCol.clone().lerp(new THREE.Color(hiRgb),.28).getHex();
 
-  g.add(
-    buildCachedVoxelMesh(`vox_sofa_${nx}_${hex}`, nx, 16, 22, vs, (v) => {
+  const body=buildCachedVoxelMesh(`vox_sofa_${nx}_${hex}_${timberArms}_${pillow}`, nx, 16, 22, vs, (v) => {
       // Wooden stub feet
       for (const lx of [2, nx - 5]) {
         for (const lz of [2, 17]) v.fillBox(lx, 0, lz, lx + 2, 1, lz + 2, 0x4a3525);
@@ -759,41 +739,101 @@ export function createVoxelLoungeSofa(spanW = 4.4, hex = '#4263eb'): THREE.Group
       fillBevelLayer(v, 5, mid - 1, 6, 7, 5, 19, mainRgb, 1);
       fillBevelLayer(v, mid + 1, nx - 6, 6, 7, 5, 19, mainRgb, 1);
       // Rolled stepped voxel armrests (`y = 6..10`)
-      fillBevelLayer(v, 0, 4, 5, 10, 2, 19, hiRgb, 1);
-      fillBevelLayer(v, nx - 5, nx - 1, 5, 10, 2, 19, hiRgb, 1);
-      // Puffy stepped backrest (`y = 6..15, z = 1..5`)
-      fillBevelLayer(v, 2, nx - 3, 6, 14, 1, 5, mainRgb, 2);
-      fillBevelLayer(v, 4, nx - 5, 15, 15, 2, 4, hiRgb, 1);
-    }),
-  );
-  return g;
+      if (timberArms) {
+        for (const x of [0,nx-4]) {
+          for (const z of [4,16]) v.fillBox(x+1,3,z,x+2,9,z+1,0x825d44);
+          fillBevelLayer(v,x,x+3,9,10,2,19,0xa27b58,1);
+        }
+      } else {
+        fillBevelLayer(v, 0, 4, 5, 10, 2, 19, hiRgb, 1);
+        fillBevelLayer(v, nx - 5, nx - 1, 5, 10, 2, 19, hiRgb, 1);
+      }
+      // Individual back cushions taper toward their top seam and meet at the seat split.
+      fillBevelLayer(v,2,nx-3,5,10,1,4,darkRgb,1);
+      for (const [left,right] of [[3,mid-1],[mid+1,nx-4]]) {
+        fillBevelLayer(v,left,right,8,12,1,6,mainRgb,2);
+        fillBevelLayer(v,left,right,13,14,1,5,mainRgb,2);
+        fillBevelLayer(v,left+1,right-1,15,15,2,4,hiRgb,1);
+        v.fillBox(left+2,6,19,right-2,6,19,hiRgb);
+        for(let x=left+2;x<right-2;x+=6){
+          v.set(x,11,6,darkRgb);v.set(x+1,12,6,hiRgb);
+          for(let z=8;z<18;z+=5)v.set(x+(z%2),7,z,weaveRgb);
+        }
+      }
+      if(pillow){
+        const end=nx-7,start=Math.max(mid+1,end-8);
+        const cream=0xe0bd90, stitch=0x9d7057;
+        for(let y=8;y<=15;y++){
+          const edge=y===8||y===15?2:y===9||y===14?1:0;
+          const front=9-Math.floor((y-8)/4);
+          v.fillBox(start+edge,y,5,end-edge,y,front,cream);
+          for(let x=start+edge;x<=end-edge;x++)if((x-start+Math.abs(y-11))%6===1)v.set(x,y,front,stitch);
+        }
+      }
+    },true,pillow===undefined?'legacy':'srgb');
+  g.add(body);
+  return setFurnitureSupport(g,body,8*vs);
 }
 
-export function createVoxelStudyDeskSet(): THREE.Group {
+export function createVoxelStudyDeskSet(
+  equipment: 'monitor'|'laptop'|'writing' = 'monitor',
+  dimensions?: {width:number; depth:number; frame?:StudyDeskFrame; underDeskTower?:boolean},
+  chair?: StudyChairOptions,
+): THREE.Group {
   const g = new THREE.Group();
-  const vs = 0.08;
-  g.add(
-    buildCachedVoxelMesh('vox_study_desk_v2', 38, 22, 26, vs, (v) => {
-      // Left legs + right drawer pedestal + beveled oak desktop (`y = 10..11` = `0.92u`)
-      v.fillBox(2, 0, 2, 4, 9, 4, 0x7f5539);
-      v.fillBox(2, 0, 15, 4, 9, 17, 0x7f5539);
-      fillBevelLayer(v, 25, 35, 0, 9, 2, 17, 0x8c583a, 1);
-      v.set(30, 4, 17, 0xfcc419);
-      v.set(30, 7, 17, 0xfcc419);
-      fillBevelLayer(v, 0, 37, 10, 11, 1, 18, 0xb07d56, 2);
-      // Voxel Widescreen Monitor + Stand + Pixel Keyboard + Mouse!
-      v.fillBox(13, 12, 4, 16, 13, 6, 0x334155);
-      fillBevelLayer(v, 7, 22, 14, 21, 4, 5, 0x1e293b, 1);
-      v.fillBox(8, 15, 5, 21, 20, 5, 0x339af0, 0x228be6);
-      v.fillBox(9, 12, 11, 19, 12, 14, 0xe2e8f0);
-      v.fillBox(22, 12, 12, 23, 12, 14, 0xf8f9fa);
-      // Matching Voxel Swivel Study Chair tucked in front (`z = 17..25`)
-      v.fillBox(13, 0, 20, 15, 4, 22, 0x334155);
-      v.fillBox(11, 0, 21, 17, 0, 21, 0x475569);
-      v.fillBox(14, 0, 18, 14, 0, 24, 0x475569);
-      fillBevelLayer(v, 10, 18, 5, 6, 17, 24, 0x3b82f6, 1);
-      fillBevelLayer(v, 10, 18, 7, 13, 23, 25, 0x2563eb, 1);
-    }),
-  );
-  return g;
+  const vs = .08;
+  const frame=dimensions?.frame?createStudyDeskFrame(dimensions.frame):buildCachedVoxelMesh('study_desk_frame',38,12,26,vs,v=>{
+    for(const z of [2,15])v.fillBox(2,0,z,4,9,z+2,0x7f5539);
+    fillBevelLayer(v,25,35,0,9,2,17,0x8c583a,1);
+    for(const y of [3,6,9])v.fillBox(26,y,17,34,y,17,0x674a3c);
+    for(const y of [4,7])v.set(30,y,17,0xfcc419);
+    fillBevelLayer(v,0,37,10,11,1,18,0xb07d56,2);
+  });
+  // The front edge stays in reach of the chair. Only the worktop and its support
+  // frame change size; the chair, keys, case and display retain their proportions.
+  if(dimensions){
+    frame.scale.set(dimensions.width/(38*vs),1,dimensions.depth/(18*vs));
+    frame.position.z=.48*(1-frame.scale.z);
+  }
+  g.add(frame);
+  if(equipment==='writing'){
+    const book=buildCachedVoxelMesh('study_notebook_paper',55,4,37,.021,v=>{
+      fillBevelLayer(v,0,54,0,0,0,36,0x718781,2);
+      for(const [left,right] of [[1,26],[28,53]]){
+        fillBevelLayer(v,left,right,1,1,1,35,0xc9c2aa,1);
+        fillBevelLayer(v,left,right,2,2,1,34,0xf0e7ce,1);
+        for(let line=0;line<6;line++){
+          const z=7+line*4;
+          v.fillBox(left+4,2,z,right-4-line%3,2,z,0xc9c8b8);
+        }
+      }
+      v.fillBox(24,2,1,25,3,34,0xeae0c8);
+      v.fillBox(28,2,1,29,3,34,0xe1d7bf);
+      v.fillBox(27,2,25,27,2,36,0xb67c60);
+    },true,'srgb');
+    book.position.set(-.30,.96,-.13);
+    g.add(book);
+    if(!dimensions){
+      g.add(buildCachedVoxelMesh('study_writing_pens',38,19,26,vs,v=>{
+        v.fillBox(28,12,4,31,15,7,0x809a8c);
+        v.fillBox(29,15,5,30,15,6,0x465552);
+        v.set(29,16,5,0x544331);v.fillBox(31,16,6,31,18,6,0xb86b47);
+      }));
+    }
+  }
+  g.add(createStudyChair(chair));
+  if(equipment!=='writing'){
+    const computer=createStudyComputer(equipment,gamingDeskAccent(dimensions?.frame));
+    computer.position.set(-.36,.96,-.20);
+    if(equipment==='monitor'&&dimensions?.underDeskTower){
+      // Trestles and drawer pedestals occupy the outer right bay. With an open
+      // frame the case can sit farther out, inside the leg and headset hanger.
+      const openFrame=dimensions.frame?.style==='gaming'||dimensions.frame?.style==='studio';
+      const x=dimensions.width*(openFrame ? .21 : .10);
+      const tower=computer.getObjectByName('Study_tower')!;
+      tower.position.set(x,0,.13).sub(computer.position);
+    }
+    g.add(computer);
+  }
+  return setFurnitureSupport(g,frame,12*vs);
 }

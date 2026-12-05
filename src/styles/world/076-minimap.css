@@ -46,9 +46,9 @@
   pointer-events: none;
 }
 
-.mm-tab-chip {
+.mm-tab-chip,
+.mm-floor-chip {
   position: absolute;
-  right: 2px;
   bottom: 2px;
   padding: 1px 4px;
   font-family: var(--font-pixel);
@@ -57,6 +57,13 @@
   background: #ffe066;
   border: 1px solid #161420;
   pointer-events: none;
+}
+
+.mm-tab-chip { right: 2px; }
+.mm-floor-chip {
+  left: 2px;
+  color: #fffdf5;
+  background: #201f30;
 }
 
 .surv-combo-badge {
@@ -139,3 +146,42 @@
 .wm-compass.is-w { left: 6px; top: 50%; transform: translateY(-50%); }
 .wm-compass.is-e { right: 6px; top: 50%; transform: translateY(-50%); }
 
+
+.map-floor-picker,
+.map-floor-more:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  pointer-events: auto;
+}
+.map-floor-picker button {
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  color: #201f30;
+  background: #fffdf5;
+  border: 2px solid #201f30;
+  cursor: pointer;
+  padding: 3px 6px;
+}
+.map-floor-picker button[aria-pressed="true"] { background: #ffe58c; }
+.map-floor-more {
+  position: absolute;
+  left: calc(100% + 4px);
+  bottom: 0;
+  width: max-content;
+  max-height: min(144px, 32vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: #fffdf5;
+  padding: 3px;
+  border: 2px solid #201f30;
+}
+.map-floor-more button { flex: none; }
+.lcd-map-floor-control {
+  position: absolute;
+  left: 8px;
+  bottom: 62px;
+  max-width: 65%;
+  z-index: 5;
+}

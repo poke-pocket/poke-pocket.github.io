@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStaticMeshesInGroup3D } from './mergeStaticMeshes3D';
 import { addVoxelBox } from './voxelProps3D';
 import type { TownCollider } from './townTypes';
 import type { DemoCurtain } from './windowCurtains3D';
@@ -19,10 +20,12 @@ export function createInteractiveWindow(id:string,width:number,height:number,mec
  const thickness=.1;
  for(const x of [-width/2,width/2])addVoxelBox(group,thickness,height,thickness,frame,x,0,0);
  for(const y of [0,height-.1])addVoxelBox(group,width,.1,thickness,frame,0,y,0);
+ mergeStaticMeshesInGroup3D(group,undefined,true);
  const makePane=(w:number,h:number)=>{const pane=new THREE.Group();
   const glazing=new THREE.Mesh(new THREE.BoxGeometry(w-.12,h-.12,.045),glass);glazing.position.y=h/2;pane.add(glazing);
   for(const x of [-w/2+.05,w/2-.05])addVoxelBox(pane,.1,h,.09,frame,x,0,0);
   for(const y of [0,h-.1])addVoxelBox(pane,w,.1,.09,frame,0,y,0);
+  mergeStaticMeshesInGroup3D(pane,undefined,true);
   return pane;
  };
  let update:(progress:number)=>void;

@@ -1,8 +1,12 @@
 import * as THREE from 'three';
+import { mergeStaticMeshesInGroup3D } from './mergeStaticMeshes3D';
 import { addVoxelBox } from './voxelProps3D';
 
 export interface DemoCurtain {
  id:string; label:string; x:number; y:number; z:number; radius:number;
+ group?:THREE.Object3D;
+ roller?:boolean;
+ picksInstance?:(object:THREE.Object3D,index?:number)=>boolean;
  canInteract?:(x:number,z:number)=>boolean;
  getOpen:()=>number; setOpen:(value:number)=>void;
 }
@@ -18,6 +22,7 @@ export function createCurtain(id:string,width:number,height:number):{group:THREE
  for(const panel of [left,right]){
   addVoxelBox(panel,half,height,.12,fabric,0,0,0);
   for(let i=0;i<5;i++)addVoxelBox(panel,.055,height-.08,.055,fold,-half/2+half*(i+.5)/5,.04,.08);
+  mergeStaticMeshesInGroup3D(panel,undefined,true);
  }
  let open=50;
  const setOpen=(value:number)=>{

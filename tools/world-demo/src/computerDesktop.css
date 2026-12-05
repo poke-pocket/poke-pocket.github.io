@@ -1,0 +1,24 @@
+.pc-session[open]{display:grid;position:fixed;inset:0;place-items:center;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;color:#203c40;overflow:hidden;font:16px 'Fusion Pixel',monospace}
+.pc-session::backdrop{background:transparent}
+.demo-computer-open :is(#demo-shared-hud,.demo-scene-selector,.demo-object-hotspot,.mobile-controls){visibility:hidden}
+.pc-session [hidden]{display:none}
+.pc-display{overflow:hidden;container-type:size;box-sizing:border-box}
+.pc-session button,.pc-session textarea{font:inherit}
+.pc-session button{cursor:pointer}
+.pc-session button:focus-visible,.pc-session textarea:focus-visible{outline:2px dashed #f6ba64;outline-offset:-3px}
+.pc-desktop{--paper:#f6f1da;display:flex;flex-direction:column;height:100%;background:#8ab7b3 url('/sprites/desk-wallpaper.png') center/100% 100%;image-rendering:pixelated;color:#1c393e;font-size:clamp(11px,3.1cqh,19px)}
+.pc-desktop header,.pc-desktop footer{display:flex;align-items:center;justify-content:space-between;padding:0 .7em;background:#ebedda;border-bottom:2px solid #3e6163;min-height:2.05em}
+.pc-desktop header button,.pc-calc button,.pc-cancel{border:1px solid #384d4a;box-shadow:inset -2px -2px #b7c1ad,inset 2px 2px #fffced;background:var(--paper,#f6f1da);color:#243e40;padding:.16em .55em}
+.pc-desktop footer{margin-top:auto;min-height:1.45em;border-bottom:0;border-top:2px solid #527474;font-size:.86em}
+.pc-desktop nav{display:flex;align-items:flex-start;gap:1em;padding:1em}
+.pc-desktop nav button{border:0;padding:.4em .36em;display:grid;justify-items:center;gap:.35em;background:transparent;color:#fff}
+.pc-desktop nav button:hover,.pc-desktop nav button:focus-visible{background:#326b7080}
+.pc-desktop nav span{background:#315457;padding:.1em .35em}
+.pc-window{box-sizing:border-box;flex:1;min-height:0;margin:.55em;overflow:auto;border:2px solid #5f7772;background:var(--paper)}
+.pc-notes,.pc-clock{height:100%;box-sizing:border-box;display:flex;flex-direction:column;padding:.6em;gap:.4em}
+.pc-notes textarea{width:100%;box-sizing:border-box;flex:1;min-height:1em;resize:none;background:#fffbeb;color:#283e3d;border:1px solid #9daca1;padding:.5em}
+.pc-clock{justify-content:center;align-items:center}.pc-clock time{font-size:clamp(2em,15cqh,5em);color:#365852}
+.pc-calc{display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:1.3fr repeat(5,1fr);max-width:16em;height:100%;min-height:8em;box-sizing:border-box;margin:auto;padding:.3em;gap:2px}
+.pc-calc output{text-align:right;background:#ccd6af;border:1px solid #81916e;grid-column:span 4;padding:0 .3em;align-content:center}
+.pc-calc button{line-height:1;padding:0}.pc-calc button:last-child{grid-column:span 4}
+.pc-cancel{position:absolute;right:3vw;bottom:4vh}

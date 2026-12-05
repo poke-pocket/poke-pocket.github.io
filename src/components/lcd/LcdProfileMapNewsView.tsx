@@ -125,6 +125,7 @@ export const LcdProfileMapNewsView: React.FC<{ ctx: LcdSharedCtx }> = ({ ctx }) 
           <div className="lcd-submenu is-fullbleed-map">
             {worldMapData ? (
               <HandheldWorldMapView
+                key={worldMapData.localMap?.key}
                 data={worldMapData}
                 lang={lang}
                 closeLabel={l('返回', 'Back', '戻る')}

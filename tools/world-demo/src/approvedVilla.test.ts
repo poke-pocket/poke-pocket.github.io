@@ -1,3 +1,4 @@
+import {furnitureHandleTargets,buildNearbyInteractionActions} from './nearbyInteraction';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { buildApprovedVilla } from './approvedVilla';
@@ -96,6 +97,12 @@ describe('approved walkable villa',()=>{
   for(const id of ['test-villa_fridge','test-villa_Villa_bedroom_wardrobe_1_0','test-villa_Villa_kitchen_counter_sink_0','test-villa_Villa_study_bookcase_top_0']){
    const d=b.autoDoors.find(item=>item.id===id)!;expect(d,id).toBeDefined();expect(d.interactionKind).toBeTruthy();
    const point=b.interactPoints.find(item=>item.doorRef===d)!;
+   const targets=furnitureHandleTargets(point);
+   expect(targets.length).toBe(d.furnitureParts!.length);
+   targets.forEach((target,i)=>{
+    expect(target.markerObject?.parent).toBe(target.pickObjects![0]);
+    expect(buildNearbyInteractionActions([{id:target.id,point:target}]).map(a=>a.actionId)).toEqual(['furniture_toggle_'+i]);
+   });
    expect(buildInteractActionsForTarget(point,null).actions[0]?.label).toMatch(/打开/);
    d.isOpen=true;updateProximityAutoDoors3D([d],[{x:d.worldX,y:d.worldY,z:d.worldZ}],1);
    expect(d.openT).toBeCloseTo(1);expect(buildInteractActionsForTarget(point,null).actions[0]?.label).toMatch(/关闭/);

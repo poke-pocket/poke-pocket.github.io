@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import {streetApronDepth,streetEntries} from './glassTower/plan';
 
 export type ParkingSide='front'|'back'|'left'|'right';
 export interface ParkingOptions {front:boolean;back:boolean;left:boolean;right:boolean;count:number}
 export type ParkingSettings=Record<string,ParkingOptions>;
 export interface ParkingRect {minX:number;maxX:number;minZ:number;maxZ:number}
-export interface ParkingTarget {id:string;label:string;bounds:ParkingRect;frontDoors?:number[];backDoors?:number[]}
+type ParkingEntrance=number|{center:number;width:number};
+export interface ParkingTarget {id:string;label:string;bounds:ParkingRect;frontDoors?:ParkingEntrance[];backDoors?:ParkingEntrance[]}
 export interface ParkingPlan {target:string;side:ParkingSide;rect:ParkingRect}
 export const EMPTY_PARKING:ParkingOptions={front:false,back:false,left:false,right:false,count:2};
 export const DEFAULT_PARKING:ParkingSettings={'architecture:hotel':{...EMPTY_PARKING,front:true,back:true,count:4}};
@@ -12,6 +14,7 @@ const BAY_WIDTH=7,BAY_LENGTH=14,GAP=.6,BACK_GAP=2,DOOR_CLEAR=6.8;
 const HOTEL_ROW_AISLE=8;
 /** All walk-in facades share this street-facing building line. */
 export const ARCHITECTURE_FRONT_Z=15.98;
+export const commercialSiteBounds:ParkingRect={minX:-100,maxX:100,minZ:-76,maxZ:76};
 export const architectureBuildingZ=(depth:number)=>ARCHITECTURE_FRONT_Z-depth*.94/2;
 const intersects=(a:ParkingRect,b:ParkingRect)=>a.minX<b.maxX&&a.maxX>b.minX&&a.minZ<b.maxZ&&a.maxZ>b.minZ;
 
@@ -26,8 +29,9 @@ export function parkingTargets(scene:string,corridorWidth=6.4):ParkingTarget[]{
   {id:'architecture:tower',label:'摩天大楼',bounds:{minX:68.5,maxX:103.5,minZ:-16,maxZ:16},frontDoors:[86]},
  ];
  if(scene==='gallery-apartment')return [{id:'gallery-apartment:building',label:'外廊公寓',bounds:{minX:-35,maxX:22.5,minZ:-17,maxZ:3+corridorWidth},frontDoors:[-11.35,3.65,18.65],backDoors:[-20]}];
- if(scene==='sunken-plaza')return [{id:'sunken-plaza:plaza',label:'广场地面',bounds:{minX:-40,maxX:40,minZ:-32,maxZ:32},frontDoors:[0]}];
- if(scene==='tower')return [{id:'tower:building',label:'现代玻璃大楼',bounds:{minX:-25.2,maxX:25.2,minZ:-19.2,maxZ:19.2},frontDoors:[0]}];
+ if(scene==='sunken-plaza')return [{id:'sunken-plaza:plaza',label:'广场地面',bounds:commercialSiteBounds,frontDoors:[0]}];
+ if(scene==='tower')return [{id:'tower:building',label:'现代玻璃大楼',bounds:commercialSiteBounds,
+   frontDoors:streetEntries.map(({x,width})=>({center:2*x+commercialSiteBounds.minX,width:2*(width+1.2)})),backDoors:[0]}];
  if(scene==='bridged')return [
   {id:'bridged:left',label:'左侧塔楼',bounds:{minX:-33.5,maxX:-9.5,minZ:-9.5,maxZ:9.5},frontDoors:[-21.5]},
   {id:'bridged:right',label:'右侧塔楼',bounds:{minX:9.5,maxX:33.5,minZ:-9.5,maxZ:9.5},frontDoors:[21.5]},
@@ -54,15 +58,16 @@ export function planBuildingParking(targets:ParkingTarget[],settings:ParkingSett
    const alongX=side==='front'||side==='back',start=alongX?b.minX:b.minZ,end=alongX?b.maxX:b.maxZ,span=alongX?BAY_WIDTH:BAY_LENGTH;
    const doors=side==='front'?target.frontDoors:side==='back'?target.backDoors:undefined;
    let segments:[number,number][]=[[start,end]];
-   for(const door of doors??[]){const lo=door-DOOR_CLEAR/2-.35,hi=door+DOOR_CLEAR/2+.35;
+   for(const door of doors??[]){
+    const {center,width}=typeof door==='number'?{center:door,width:DOOR_CLEAR}:door;
+    const lo=center-width/2-.35,hi=center+width/2+.35;
     segments=segments.flatMap(([a,b])=>hi<=a||lo>=b?[[a,b]]:[[a,Math.max(a,lo)],[Math.min(b,hi),b]].filter(([l,r])=>r>l) as [number,number][]);
    }
-   const candidates:number[]=[];for(const [a,b] of segments)for(let center=a+span/2;center<=b-span/2+.001;center+=span)candidates.push(center);
+   const candidates:number[]=[];for(const [a,b] of segments)for(let center=a+span/2;center<=b-span/2+1e-9;center+=span)candidates.push(center);
    candidates.sort((a,b2)=>Math.abs(a-(start+end)/2)-Math.abs(b2-(start+end)/2));
    const rows=target.id==='architecture:hotel'&&side==='front'?[0,1]:[0];
    for(const row of rows)for(const center of candidates){
     if(report[target.id][side].placed>=count)break;
-    if(doors?.some(door=>Math.abs(center-door)<BAY_WIDTH/2+DOOR_CLEAR/2+.35))continue;
     const x=side==='left'?b.minX-GAP-BAY_WIDTH/2:side==='right'?b.maxX+GAP+BAY_WIDTH/2:center;
     const z=side==='front'?b.maxZ+GAP+BAY_LENGTH/2+row*(BAY_LENGTH+HOTEL_ROW_AISLE):side==='back'?b.minZ-BACK_GAP-BAY_LENGTH/2:center;
     const rect={minX:x-BAY_WIDTH/2,maxX:x+BAY_WIDTH/2,minZ:z-BAY_LENGTH/2,maxZ:z+BAY_LENGTH/2};
@@ -78,13 +83,14 @@ export function planBuildingParking(targets:ParkingTarget[],settings:ParkingSett
 
 /** Replace only the preview parking overlay; all markings are walkable. */
 export function applyBuildingParking(root:THREE.Group,scene:string,settings:ParkingSettings,corridorWidth=6.4){
- const old=root.getObjectByName('Configurable_building_parking');if(old){root.remove(old);old.traverse(o=>{const mesh=o as THREE.Mesh;if(mesh.isMesh){mesh.geometry.dispose();(Array.isArray(mesh.material)?mesh.material:[mesh.material]).forEach(m=>m.dispose())}})}
+ const old=root.getObjectByName('Configurable_building_parking');if(old){if(root.userData.groundSurfaces)root.userData.groundSurfaces=root.userData.groundSurfaces.filter((o:THREE.Object3D)=>o!==old);root.remove(old);old.traverse(o=>{const mesh=o as THREE.Mesh;if(mesh.isMesh){mesh.geometry.dispose();(Array.isArray(mesh.material)?mesh.material:[mesh.material]).forEach(m=>m.dispose())}})}
  const targets=parkingTargets(scene,corridorWidth),hasFront=targets.some(t=>settings[t.id]?.front)||(scene==='architecture'&&Boolean(root.getObjectByName('Front_yard_lawn')||root.getObjectByName('Home_parking_surface')));
  const hotelConfig=settings['architecture:hotel'],largeHotelLot=scene==='architecture'&&!!hotelConfig?.front&&hotelConfig.count>4;
  const architectureRoadZ=largeHotelLot?75:hasFront?50:33;
  const street=root.getObjectByName('Architecture_showcase_street');if(street)street.position.z=architectureRoadZ;
  const lane=root.getObjectByName('walkable_lane');if(lane)lane.position.z=hasFront?40:23;
  const towerRoad=root.getObjectByName('Tower_access_road');if(towerRoad){const initial=(towerRoad.userData.parkingOriginalZ??=towerRoad.position.z) as number;towerRoad.position.z=initial+(hasFront?16:0)}
+ if(scene==='tower')root.userData.setStreetApproachDepth?.(streetApronDepth+(hasFront?8:0));
  const blocked:ParkingRect[]=[];
  if(scene==='architecture'){
   const road=architectureRoadZ;blocked.push({minX:-130,maxX:130,minZ:road-16.575,maxZ:road+16.575});
@@ -128,8 +134,11 @@ export function applyBuildingParking(root:THREE.Group,scene:string,settings:Park
  }
  if(scene==='sunken-plaza'&&planned.length){
   // Extend the upper ground around the plaza without covering its sunken courtyard.
-  box('Building_parking_apron',110,.22,23,0,-.22,43.5,paving);box('Building_parking_apron',110,.22,23,0,-.22,-43.5,paving);
-  box('Building_parking_apron',15,.22,64,-47.5,-.22,0,paving);box('Building_parking_apron',15,.22,64,47.5,-.22,0,paving);
+  const bounds=targets[0].bounds, margin=24, w=bounds.maxX-bounds.minX,d=bounds.maxZ-bounds.minZ;
+  for(const sign of [-1,1]){
+   box('Building_parking_apron',w+2*margin,.22,margin,0,-.22,sign*(d+margin)/2,paving);
+   box('Building_parking_apron',margin,.22,d,sign*(w+margin)/2,-.22,0,paving);
+  }
  }
  for(const bay of planned){const {rect}=bay,x=(rect.minX+rect.maxX)/2,z=(rect.minZ+rect.maxZ)/2;
   box('Building_parking_bay',BAY_WIDTH,.04,BAY_LENGTH,x,baseY+.02,z,paving);
@@ -138,6 +147,6 @@ export function applyBuildingParking(root:THREE.Group,scene:string,settings:Park
   box('Building_parking_end',BAY_WIDTH-.24,.018,.14,x,baseY+.062,stopZ,line);
   box('Building_parking_wheel_stop',2.4,.13,.3,x,baseY+.06,stopZ+(bay.side==='back'?-.45:.45),stop);
  }
- root.add(group);root.userData.parkingReport=report;
+ root.add(group);if(root.userData.groundSurfaces)root.userData.groundSurfaces.push(group);root.userData.parkingReport=report;
  return report;
 }

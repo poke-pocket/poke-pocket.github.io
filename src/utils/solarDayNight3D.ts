@@ -40,6 +40,13 @@ export interface SolarDayNightState {
   lampGlow: number; // 0 in daytime, 1 at night
 }
 
+/** Direction from the observer to the sun or the elevated night-time key light. */
+export function solarKeyDirection(solar:SolarDayNightState, out:THREE.Vector3){
+  const elevation=Math.max(.42,Math.abs(solar.solarElevationDeg)*Math.PI/180);
+  const azimuth=solar.solarAzimuthRad;
+  return out.set(Math.sin(azimuth)*Math.cos(elevation),Math.sin(elevation),Math.cos(azimuth)*Math.cos(elevation));
+}
+
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }

@@ -1,3 +1,5 @@
+import {mountRaisedLetters} from '../../../src/world3d/signage/raisedLetters';
+import { registerMapArea } from './demoFloorPlans';
 import * as THREE from 'three';
 import { createVoxelDoubleBed, createVoxelBookshelf, createVoxelPottedPlant, createVoxelStudyDeskSet, createVoxelKitchenRangeUnit } from '../../../src/world3d/voxelProps3D';
 import { createRestaurantDiningTable } from '../../../src/world3d/interiors/restaurantFurniture3D';
@@ -47,8 +49,11 @@ export function buildThemedArchitecture(theme:ArchitecturalTheme):THREE.Group {
  add('entry_door',3.75,3.85,.2,1.875,0,0,mats.wood,hinge);add('door_handle',.17,.17,.15,3.3,1.8,.16,mats.neon,hinge);
  const dc=makeObbCollider(cx-1,front,2,.22,0,4,theme,-.1,4);colliders.push(dc);
  const id=`${theme}-door`;const door:ProximityAutoDoor3D={id,mode:'manual',label:'🚪 打开建筑',worldX:cx-1,worldY:0,worldZ:front,triggerRadius:3,openT:0,isOpen:false,swingDir:1,normalX:0,normalZ:1,collider:dc,applyOpenT:(t,dir)=>{hinge.rotation.y=1.42*dir*t}};
- doors.push(door);points.push({id:`${id}-point`,townName:'Demo',kind:'building_door',label:'🚪 建筑入口',hint:'开关门',doorRef:door,x:cx-1,y:0,z:front,radius:2.8});
- const furnishing=(name:string,object:THREE.Object3D,x:number,z:number,hw:number,hd:number,height:number)=>{object.name=name;object.position.set(x,0,z);root.add(object);colliders.push(makeObbCollider(x,z,hw,hd,0,height,theme,-.1,height))};
+ doors.push(door);points.push({id:`${id}-point`,townName:'Demo',kind:'building_door',label:'🚪 建筑入口',hint:'开关门',doorRef:door,pickObjects:[hinge],markerObject:hinge.getObjectByName('door_handle'),x:cx-1,y:0,z:front,radius:2.8});
+ const furnishing=(name:string,object:THREE.Object3D,x:number,z:number,hw:number,hd:number,height:number)=>{object.name=name;object.position.set(x,0,z);root.add(object);
+  const bodyHeight=object.userData.furnitureBodyHeight??height;
+  const solid=makeObbCollider(x,z,hw,hd,0,bodyHeight,theme,-.1,bodyHeight);colliders.push(solid);
+  if(object.getObjectByName('Study_computer'))object.userData.deskCollider=solid;};
  furnishing('bed',createVoxelDoubleBed(theme==='cyberpunk'?'azure':'mint'),cx+7,z-4,1.9,2.2,1.3);
  furnishing('bookshelf',createVoxelBookshelf(3),cx-8,z-d/2+.72,1.5,.6,3.04);
  furnishing('dining_table',createRestaurantDiningTable(4),cx+4,z+2,2.5,2.2,1.6);
@@ -90,7 +95,7 @@ export function buildThemedArchitecture(theme:ArchitecturalTheme):THREE.Group {
   roofParts.push(add('roof_studio_cap',13,.25,10,cx+4,h+4.35,z-3,mats.roof));
   for(let x=cx-12;x<=cx+12;x+=2)roofParts.push(add('roof_edge_voxel',1.6,.4,.55,x,h+.35,front+.25,mats.roof));
   for(let i=0;i<3;i++)roofParts.push(add('roof_vent_voxel',1,.7,1,cx-8+i*1.3,h+.35,z-5,mats.stone));
-  const roofSign=createVoxelLetterSign('霓虹',7,2.5,0xff66c4);roofSign.name='Rooftop_neon_letters';roofSign.position.set(cx+4,h+6,z+1);root.add(roofSign);roofParts.push(roofSign);
+  const roofSign=createVoxelLetterSign('霓虹',7,2.5,0xff66c4,.6);roofSign.name='Rooftop_neon_letters';roofSign.position.set(cx+4,h+6,z+1);root.add(roofSign);roofParts.push(roofSign);
   for(const side of [-1,1])roofParts.push(add('Neon_rooftop_support',.18,3,.18,cx+4+side*3,h+4.5,z+1,mats.wood));
   roofParts.push(add('Neon_rooftop_rail',7,.18,.2,cx+4,h+5,z+1,mats.wood));
   frontParts.push(add('neon_fascia',19,.18,.3,cx,7.25,front+.36,mats.neon));
@@ -98,13 +103,8 @@ export function buildThemedArchitecture(theme:ArchitecturalTheme):THREE.Group {
   for(const x of [cx-7,cx+5])frontParts.push(add('neon_window_sill',4,.14,.15,x,1.9,front+.4,mats.pink));
   // A projecting sign, asymmetric awning and rounded side pod break up the silhouette.
   frontParts.push(add('neon_sign_back',9,1.55,.35,cx-1,5.55,front+.45,mats.roof));
-  if(typeof document!=='undefined'){
-    const canvas=document.createElement('canvas');canvas.width=512;canvas.height=96;
-    const ctx=canvas.getContext('2d');if(ctx){ctx.fillStyle='#102139';ctx.fillRect(0,0,512,96);ctx.strokeStyle='#ff63aa';ctx.lineWidth=5;ctx.strokeRect(4,4,504,88);ctx.fillStyle='#8af8ff';ctx.font='bold 48px sans-serif';ctx.textAlign='center';ctx.fillText('夜航  NEON  24',256,65);
-      const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;tex.magFilter=THREE.NearestFilter;tex.userData.previewOwned=true;
-      const sign=new THREE.Mesh(new THREE.PlaneGeometry(8.7,1.3),new THREE.MeshBasicMaterial({map:tex}));sign.name='neon_shop_sign';sign.position.set(cx-1,6.32,front+.65);root.add(sign);frontParts.push(sign);
-    }
-  }
+  const sign=mountRaisedLetters(root,'夜航  NEON  24',cx-1,6.325,front+.625,8.4,.95,0,0x8af8ff);
+  sign.name='neon_shop_sign';sign.material.emissive.setHex(0x287476);frontParts.push(sign);
   const canopy=add('neon_entry_canopy',8,.26,3.3,cx-1,5.2,front+1.9,mats.roof);roofParts.push(canopy);
   frontParts.push(add('canopy_light',8,.13,.16,cx-1,5.07,front+3.4,mats.pink));
   const pod=voxelRoundTower('cyberpunk',p.wall,p.roof,p.glass);pod.position.set(cx+13,0,z-1);root.add(pod);
@@ -152,12 +152,18 @@ export function buildThemedArchitecture(theme:ArchitecturalTheme):THREE.Group {
   for(const x of [-41,-31])add('garden_column',.3,3,.3,x,0,-4,mats.wood);
   add('garden_pergola',10.4,.25,.35,-36,3,-4,mats.wood);
  }
- const fade=createCutawayFader();
+ registerMapArea(root,{name:theme==='medieval'?'旅舍':'住宅',bounds:{minX:cx-w/2,maxX:cx+w/2,minZ:z-d/2,maxZ:front},ceiling:h,
+   floors:[{label:'1F',y:0}]});
+ const fade=createCutawayFader(),shadeProbe=new THREE.Vector3();
+ root.userData.isCoveredAt=(world:THREE.Vector3)=>{
+  const q=root.worldToLocal(shadeProbe.copy(world));
+  return q.x>cx-w/2&&q.x<cx+w/2&&q.z>z-d/2&&q.z<front&&q.y<h;
+ };
  root.userData.updateInterior=(world:THREE.Vector3,cameraWorld:THREE.Vector3,dt:number)=>{const q=root.worldToLocal(world.clone()),c=root.worldToLocal(cameraWorld.clone());const inside=q.x>cx-w/2&&q.x<cx+w/2&&q.z>z-d/2&&q.z<front&&q.y<h;
   const side=inside?cameraFacingWall(q,c,{minX:cx-w/2,maxX:cx+w/2,minZ:z-d/2,maxZ:front}):null,targets=new Map<THREE.Object3D,number>();
   for(const o of roofParts)targets.set(o,inside&&c.y>h?0:1);for(const o of frontParts)targets.set(o,side==='front'?0:1);
   targets.set(backWall,side==='back'?0:1);targets.set(leftWall,side==='left'?0:1);targets.set(rightWall,side==='right'?0:1);fade(targets,dt);
  };
- root.userData.disposePreview=()=>{};
+ root.userData.disposePreview=fade.clear;
  return root;
 }

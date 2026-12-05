@@ -31,7 +31,10 @@ export function buildApprovedVilla(opts:{interiorId:string;townName:string;lotX:
  };
  const wp=(x:number,z:number)=>({x:lotX+x*Math.cos(rotY)+z*Math.sin(rotY),z:lotZ-x*Math.sin(rotY)+z*Math.cos(rotY)});
  const collider=(x:number,z:number,hx:number,hz:number,y0:number,y1:number)=>{const p=wp(x,z),r=Math.hypot(hx,hz);const c:TownCollider={minX:p.x-r,maxX:p.x+r,minZ:p.z-r,maxZ:p.z+r,cx:p.x,cz:p.z,halfW:hx,halfD:hz,rotY,height:y1-y0,minY:y0,maxY:y1,interiorId};colliders.push(c);return c};
- const slab=(name:string,x0:number,z0:number,x1:number,z1:number,y:number,m:THREE.Material,level=1)=>add(name,X(x1)-X(x0),.20,Z(z1)-Z(z0),(X(x0)+X(x1))/2,y-.10,(Z(z0)+Z(z1))/2,m,level,true);
+ const slab=(name:string,x0:number,z0:number,x1:number,z1:number,y:number,m:THREE.Material,level=1)=>{
+  const mesh=add(name,X(x1)-X(x0),.20,Z(z1)-Z(z0),(X(x0)+X(x1))/2,y-.10,(Z(z0)+Z(z1))/2,m,level,true);
+  mesh.userData.blocksInteraction=true;return mesh;
+ };
  slab('Villa_ground_floor',0,0,16,12,fy,floor);slab('Villa_garage_floor',16,3.8,22,12,fy,deck);
  slab('Villa_covered_yard',16,0,22,3.8,fy,deck);
  slab('Villa_ground_bath_tile',.03,6.43,3.97,8.87,fy+.025,deck);
@@ -107,7 +110,7 @@ export function buildApprovedVilla(opts:{interiorId:string;townName:string;lotX:
    const curtainId=`${id}_curtain`,curtain=createCurtain(curtainId,actualWidth,h-.1);
    curtain.group.position.set(x,base+.05,z-.19);group.add(curtain.group);upperObjects.push(curtain.group);
    const curtainPoint=wp(x,z-.8);
-   curtains.push({id:curtainId,label:'主卧阳台门窗帘',x:curtainPoint.x,y:base+.5,z:curtainPoint.z,radius:2.8,getOpen:curtain.getOpen,setOpen:curtain.setOpen});
+   curtains.push({id:curtainId,label:'主卧阳台门窗帘',x:curtainPoint.x,y:base+.5,z:curtainPoint.z,radius:2.8,group:curtain.group,getOpen:curtain.getOpen,setOpen:curtain.setOpen});
   }
   const door:ProximityAutoDoor3D={id,mode:'manual',mechanism:kind==='door'?'swing':'sliding',label,worldX:p.x,worldY:base,worldZ:p.z,triggerRadius:2.6,openT:0,isOpen:false,swingDir:1,normalX:horizontal?Math.sin(rotY):Math.cos(rotY),normalZ:horizontal?Math.cos(rotY):-Math.sin(rotY),collider:c,applyOpenT:(t,dir)=>{
    if(kind==='door')pivot.rotation.y=(horizontal?1:-1)*1.5*dir*t;
@@ -119,7 +122,7 @@ export function buildApprovedVilla(opts:{interiorId:string;townName:string;lotX:
    else if(balconySlider){leaf.position.x=-actualWidth/8-actualWidth/4*t;if(balconyRight)balconyRight.position.x=actualWidth/8+actualWidth/4*t;}
    else if(horizontal)pivot.position.x=x+actualWidth*.55*t;else pivot.position.z=z+actualWidth*.55*t;
   }};
-  doors.push(door);points.push({id:id+'_pt',townName,kind:'building_door',label,hint:kind==='sliding'?'推拉开关':'手动开关',doorRef:door,markerObject:handle,x:p.x,y:base,z:p.z,radius:2.7});
+  doors.push(door);points.push({id:id+'_pt',townName,kind:'building_door',label,hint:kind==='sliding'?'推拉开关':'手动开关',doorRef:door,pickObjects:[pivot],markerObject:handle,x:p.x,y:base,z:p.z,radius:2.7});
  };
  const wall=(axis:'h'|'v',fixed:number,a:number,b:number,level:1|2,openings:Opening[]=[],facade?:keyof typeof sides,partitionGlass=false)=>{
   const base=level===1?fy:upper,h=level===1?story-.2:story,th=.26;
@@ -139,7 +142,7 @@ export function buildApprovedVilla(opts:{interiorId:string;townName:string;lotX:
     if(interactive){
      const curtainId=`${interiorId}_curtain_${level}_${o.a}`,windowId=`${interiorId}_window_${level}_${o.a}`,ww=(o.b-o.a)*sx,wh=head-sill-.1,cx=X((o.a+o.b)/2),cz=Z(fixed);
      const curtain=createCurtain(curtainId,ww,wh);curtain.group.position.set(cx,base+sill+.04,cz+.18);group.add(curtain.group);if(level===2)upperObjects.push(curtain.group);side(curtain.group,facade);
-     const p=wp(cx,cz+1),curtainInfo:DemoCurtain={id:curtainId,label:level===1?'一楼阅读区窗帘':'二楼卧室窗帘',x:p.x,y:base+.5,z:p.z,radius:2.8,getOpen:curtain.getOpen,setOpen:curtain.setOpen};curtains.push(curtainInfo);
+     const p=wp(cx,cz+1),curtainInfo:DemoCurtain={id:curtainId,label:level===1?'一楼阅读区窗帘':'二楼卧室窗帘',x:p.x,y:base+.5,z:p.z,radius:2.8,group:curtain.group,getOpen:curtain.getOpen,setOpen:curtain.setOpen};curtains.push(curtainInfo);
      const moving=collider(cx-ww/4,cz,ww/4,.09,base+sill,base+head),fixedPane=collider(cx+ww/4,cz,ww/4,.09,base+sill,base+head);
      const mechanism=level===2&&o.a>=11?'casement':'sliding',window=createInteractiveWindow(windowId,ww,wh,mechanism,glass,trim,[moving,fixedPane]);
      window.group.name='Villa_openable_window';window.group.position.set(cx,base+sill,cz);group.add(window.group);if(level===2)upperObjects.push(window.group);side(window.group,facade);
@@ -228,22 +231,25 @@ export function buildApprovedVilla(opts:{interiorId:string;townName:string;lotX:
  for(const [i,name] of ['Mop','Broom'].entries()){const x=X(2.7+i*.28),z=Z(2.0+i*.35);add(`Villa_under_stair_${name}`,.12,2.1,.12,x,fy+1.05,z,wood);add(`Villa_under_stair_${name}_head`,.42,.12,.25,x,fy+.06,z,white)}
  add('Villa_under_stair_bucket',.55,.62,.55,X(3.2),fy+.31,Z(2.8),metal);
  // Room fixtures are positioned in plan coordinates; their geometry stays voxel based.
- const place=(name:string,o:THREE.Object3D,x:number,z:number,level:1|2,rot=0,scalex=1)=>{o.name=name;o.position.set(X(x),level===1?fy:upper,Z(z));o.rotation.y=rot;o.scale.x=scalex;o.userData.noGround=true;group.add(o);if(level===2)upperObjects.push(o);return o};
+ const place=(name:string,o:THREE.Object3D,x:number,z:number,level:1|2,rot=0,scalex=1)=>{o.name=name;o.position.set(X(x),level===1?fy:upper,Z(z));o.rotation.y=rot;o.scale.x=scalex;o.userData.noGround=o.userData.furnitureBodyHeight===undefined;group.add(o);if(level===2)upperObjects.push(o);return o};
  const solidProp=(o:THREE.Object3D,level:1|2)=>{
   group.updateWorldMatrix(true,true);const box=new THREE.Box3().setFromObject(o),local=new THREE.Box3();
   for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z])local.expandByPoint(group.worldToLocal(new THREE.Vector3(x,y,z)));
-  if(!local.isEmpty())collider((local.min.x+local.max.x)/2,(local.min.z+local.max.z)/2,(local.max.x-local.min.x)/2,(local.max.z-local.min.z)/2,level===1?fy:upper,local.max.y);
+  if(local.isEmpty())return;
+  o.userData.noGround=false;
+  const solid=collider((local.min.x+local.max.x)/2,(local.min.z+local.max.z)/2,(local.max.x-local.min.x)/2,(local.max.z-local.min.z)/2,level===1?fy:upper,o.userData.furnitureBodyHeight!==undefined?o.position.y+o.userData.furnitureBodyHeight*o.scale.y:local.max.y);
+  if(o.getObjectByName('Study_computer'))o.userData.deskCollider=solid;
  };
  const placeSolid=(name:string,o:THREE.Object3D,x:number,z:number,level:1|2,rot=0)=>{const placed=place(name,o,x,z,level,rot);solidProp(placed,level);return placed};
- const furniture=(name:string,x0:number,z0:number,x1:number,z1:number,h:number,level:1|2,m=white)=>{const base=level===1?fy:upper,x=(X(x0)+X(x1))/2,z=(Z(z0)+Z(z1))/2,bw=X(x1)-X(x0),bd=Z(z1)-Z(z0);const o=add(name,bw,h,bd,x,base+h/2,z,m,level);collider(x,z,bw/2,bd/2,base,base+h);return o};
+ const furniture=(name:string,x0:number,z0:number,x1:number,z1:number,h:number,level:1|2,m=white)=>{const base=level===1?fy:upper,x=(X(x0)+X(x1))/2,z=(Z(z0)+Z(z1))/2,bw=X(x1)-X(x0),bd=Z(z1)-Z(z0);const o=add(name,bw,h,bd,x,base+h/2,z,m,level,true);collider(x,z,bw/2,bd/2,base,base+h);return o};
  const furnitureControl=(id:string,label:string,x:number,z:number,level:1|2,applyOpenT:(t:number)=>void,interactionKind:'cabinet'|'fridge'|'washer'|'dryer'='cabinet',showPoint=true)=>{
   const p=wp(x,z),base=level===1?fy:upper,ref:ProximityAutoDoor3D={id:`${interiorId}_${id}`,label,interactionKind,mode:'manual',mechanism:'swing',worldX:p.x,worldY:base,worldZ:p.z,triggerRadius:2.8,openT:0,isOpen:false,applyOpenT};
   doors.push(ref);if(showPoint)points.push({id:`${ref.id}_pt`,townName,kind:'building_door',label,hint:'打开或关闭',doorRef:ref,x:p.x,y:base,z:p.z,radius:2.8});return ref;
  };
- const furnitureParts=(id:string,label:string,x:number,z:number,level:1|2,parts:{label:string;apply:(t:number)=>void}[],kind:'cabinet'|'fridge'='cabinet',markerY?:number)=>{
-  const refs=parts.map((part,i)=>({label:part.label,door:furnitureControl(i===0?id:`${id}_${i}`,label,x,z,level,part.apply,kind,false)}));
+ const furnitureParts=(id:string,label:string,x:number,z:number,level:1|2,parts:{label:string;object:THREE.Object3D;handle:THREE.Object3D;apply:(t:number)=>void}[],kind:'cabinet'|'fridge'='cabinet',markerY?:number)=>{
+  const refs=parts.map((part,i)=>({label:part.label,handle:part.handle,door:furnitureControl(i===0?id:`${id}_${i}`,label,x,z,level,part.apply,kind,false)}));
   const root=refs[0].door,p=wp(x,z);root.furnitureParts=refs;
-  points.push({id:`${root.id}_pt`,townName,kind:'building_door',label,hint:'选择要开关的部分',doorRef:root,markerY,x:p.x,y:level===1?fy:upper,z:p.z,radius:2.8});
+  points.push({id:`${root.id}_pt`,townName,kind:'building_door',label,hint:'选择要开关的部分',doorRef:root,pickObjects:parts.map(part=>part.object),markerY,x:p.x,y:level===1?fy:upper,z:p.z,radius:2.8});
  };
  furniture('Villa_foyer_cabinet',6.1,8.9,6.85,12,story-.25,1);
  furniture('Villa_water_bar',6.1,6.4,6.85,8.9,1.25,1,wood);
@@ -266,7 +272,7 @@ export function buildApprovedVilla(opts:{interiorId:string;townName:string;lotX:
  const readRug=new THREE.Mesh(new THREE.CircleGeometry(1,16),rug);readRug.name='Villa_reading_rug';readRug.rotation.x=-Math.PI/2;readRug.scale.set(1.35*sx,.8*sz,1);readRug.position.set(X(7.25),fy+.025,Z(2.65));readRug.userData.noGround=true;group.add(readRug);
  // Eight-seat table with separate legs, pixel chairs and place settings.
  const tx=(X(10.55)+X(15.05))/2,tz=(Z(2)+Z(3.45))/2,tw=X(15.05)-X(10.55),td=Z(3.45)-Z(2);
- add('Villa_dining_table',tw,.18,td,tx,fy+1.02,tz,wood);collider(tx,tz,tw/2,td/2,fy,fy+1.15);
+ add('Villa_dining_table',tw,.18,td,tx,fy+1.02,tz,wood,1,true);collider(tx,tz,tw/2,td/2,fy,fy+1.15);
  for(const dx of [-tw/2+.35,tw/2-.35])for(const dz of [-td/2+.28,td/2-.28])add('Villa_dining_leg',.22,.95,.22,tx+dx,fy+.475,tz+dz,wood);
  for(const dx of [-tw*.25,0,tw*.25])for(const dz of [-td*.22,td*.22])add('Villa_dining_place',.55,.045,.55,tx+dx,fy+1.135,tz+dz,white);
  const chairGrid=new VoxelGrid3D(14,20,14);chairGrid.fillBox(1,0,1,3,7,3,0x795b46);chairGrid.fillBox(10,0,1,12,7,3,0x795b46);chairGrid.fillBox(1,0,10,3,7,12,0x795b46);chairGrid.fillBox(10,0,10,12,7,12,0x795b46);chairGrid.fillBox(0,7,0,13,10,13,0xb49c85);chairGrid.fillBox(0,10,0,13,19,2,0xa38570);
@@ -289,13 +295,13 @@ export function buildApprovedVilla(opts:{interiorId:string;townName:string;lotX:
  place('Villa_double_fridge',fridge,(fridgeX0+fridgeX1)/2,(fridgeZ0+fridgeZ1)/2,1,Math.PI/2);solidProp(fridge,1);
  const fridgeFace=X(fridgeX1)+.035,fridgeCenterZ=(Z(fridgeZ0)+Z(fridgeZ1))/2,fridgeDoorWidth=fridgeWidth/2-.07;
  add('Villa_fridge_interior',.02,fridgeHeight-.12,fridgeWidth-.12,fridgeFace-.03,fy+fridgeHeight/2,fridgeCenterZ,dark);
- const fridgeDoors:THREE.Group[]=[];
+ const fridgeDoors:THREE.Group[]=[],fridgeHandles:THREE.Mesh[]=[];
  for(const dir of [-1,1]){
   const pivot=new THREE.Group();pivot.name='Villa_fridge_door_pivot';pivot.position.set(fridgeFace,fy+fridgeHeight/2,fridgeCenterZ+dir*fridgeWidth/2);group.add(pivot);
   const panel=new THREE.Mesh(new THREE.BoxGeometry(.12,fridgeHeight-.1,fridgeDoorWidth),cabinetFace);panel.name='Villa_fridge_door';panel.position.z=-dir*fridgeDoorWidth/2;pivot.add(panel);
-  const handle=new THREE.Mesh(new THREE.BoxGeometry(.12,.7,.1),metal);handle.position.set(.12,0,-dir*(fridgeDoorWidth-.2));pivot.add(handle);fridgeDoors.push(pivot);
+  const handle=new THREE.Mesh(new THREE.BoxGeometry(.12,.7,.1),metal);handle.position.set(.12,0,-dir*(fridgeDoorWidth-.2));pivot.add(handle);fridgeDoors.push(pivot);fridgeHandles.push(handle);
  }
- furnitureParts('fridge','双开门冰箱',fridgeFace,fridgeCenterZ,1,[{label:'左侧冰箱门',apply:t=>{fridgeDoors[0].rotation.y=1.25*t}},{label:'右侧冰箱门',apply:t=>{fridgeDoors[1].rotation.y=-1.25*t}}],'fridge',fy+fridgeHeight/2);
+ furnitureParts('fridge','双开门冰箱',fridgeFace,fridgeCenterZ,1,[{label:'左侧冰箱门',object:fridgeDoors[0],handle:fridgeHandles[0],apply:t=>{fridgeDoors[0].rotation.y=1.25*t}},{label:'右侧冰箱门',object:fridgeDoors[1],handle:fridgeHandles[1],apply:t=>{fridgeDoors[1].rotation.y=-1.25*t}}],'fridge',fy+fridgeHeight/2);
  const tallCabinetZ0=6.46;
  furniture('Villa_kitchen_tall_cabinet',fridgeX0,tallCabinetZ0,fridgeX1,fridgeZ0,story-.2,1);
  const cabinetTop=story-.2,overFridgeHeight=cabinetTop-fridgeHeight;
@@ -321,7 +327,7 @@ export function buildApprovedVilla(opts:{interiorId:string;townName:string;lotX:
   const ring=new THREE.Mesh(ringGeometry,fridgeMaterial);ring.name=`Villa_${name}_door`;ring.rotation.y=-Math.PI/2;ring.position.z=ringSize/2;hinge.add(ring);group.add(hinge);
   const handle=new THREE.Mesh(new THREE.BoxGeometry(.1,.25,.1),metal);handle.position.set(-.08,ringSize/2,ringSize-.13);hinge.add(handle);
   const control=furnitureControl(name,label,front-.1,cz,1,t=>{hinge.rotation.y=-1.3*t},name);control.worldY=base;
-  const point=points[points.length-1];point.y=base;point.markerObject=handle;
+  const point=points[points.length-1];point.y=base;point.markerObject=handle;point.pickObjects=[hinge];
  };
  laundryMachine('dryer','烘干机',0);laundryMachine('washer','洗衣机',2.15);
  furniture('Villa_yard_bench',16.05,1.8,16.6,2.55,.85,1,wood);
@@ -364,7 +370,7 @@ export function buildApprovedVilla(opts:{interiorId:string;townName:string;lotX:
   const sign=front.endsWith('+')?1:-1,rows=h>3?[[.08,.8],[.86,h-.95],[h-.89,h-.08]]:[[.08,h*.49],[h*.53,h-.07]];
   const names:Record<string,string>={Villa_tv_cabinet:'电视柜',Villa_window_bench:'窗边收纳柜',Villa_water_bar:'水吧柜',Villa_foyer_cabinet:'玄关鞋柜和酒柜',Villa_kitchen_counter_sink:'水槽柜',Villa_kitchen_counter_right:'灶台柜',Villa_kitchen_tall_cabinet:'厨房高柜',Villa_fridge_overhead_cabinet:'冰箱上方柜',Villa_utility_storage:'家务柜',Villa_storage_left:'储物柜',Villa_storage_back:'储物柜',Villa_storage_front:'储物柜',Villa_under_landing_cabinet:'楼梯下储物柜',Villa_bedroom_wardrobe_1:'次卧一衣柜',Villa_bedroom_wardrobe_2:'次卧二衣柜',Villa_master_vanity:'主卧梳妆柜',Villa_master_side_table:'主卧边柜',Villa_dressing_side_wardrobe:'更衣柜',Villa_dressing_wardrobe:'更衣柜',Villa_study_bookcase_base:'书柜下柜',Villa_study_bookcase_top:'书柜上柜',Villa_master_bath_storage:'主卫洗手柜',Villa_master_mirror_cabinet:'主卫镜上柜'};
   for(let col=0;col<columns;col++){
-   const span=(end-start)/columns-.09,pos=start+(col+.5)*(end-start)/columns,parts:{label:string;apply:(t:number)=>void}[]=[];
+   const span=(end-start)/columns-.09,pos=start+(col+.5)*(end-start)/columns,parts:{label:string;object:THREE.Object3D;handle:THREE.Object3D;apply:(t:number)=>void}[]=[];
    for(let row=0;row<rows.length;row++){
     const [lo,hi]=rows[row],y=base+(lo+hi)/2,drawer=row===0&&baseOffset===0;
     const cavityFace=face-sign*.06;
@@ -376,7 +382,7 @@ export function buildApprovedVilla(opts:{interiorId:string;townName:string;lotX:
     const handle=new THREE.Mesh(new THREE.BoxGeometry(alongX?.25:.07,.07,alongX?.07:.25),metal);handle.name=`${name}_handle`;
     handle.position.set(alongX?(drawer?0:span*.85):sign*.075,0,alongX?sign*.075:(drawer?0:span*.85));hinge.add(handle);
     if(level===2)upperObjects.push(hinge);
-    parts.push({label:drawer?'抽屉':rows.length===3?(row===1?'中层柜门':'上层柜门'):(row===0?'下层柜门':'上层柜门'),apply:t=>{
+    parts.push({object:hinge,handle,label:drawer?'抽屉':rows.length===3?(row===1?'中层柜门':'上层柜门'):(row===0?'下层柜门':'上层柜门'),apply:t=>{
      if(drawer){if(alongX)hinge.position.z=face+sign*.6*t;else hinge.position.x=face+sign*.6*t}
      else hinge.rotation.y=(alongX?-sign:sign)*1.25*t;
     }});

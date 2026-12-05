@@ -5,7 +5,9 @@ import { createFlushRoomLight } from '../buildingServices3D';
 import { createVoxelMartATM, createVoxelMartChestFreezer, createVoxelMartRefrigerator, DEFAULT_MART_FEATURES, DEFAULT_MART_SHELF_SCALE, planMartFixtures, type MartFeatures } from './martFixtures3D';
 import { registerNightReactiveHook } from '../townAssetLoader';
 import { buildArchetypeProfileById } from '../../data/npcDialogues3D';
-import type { TownCollider, ProximityAutoDoor3D, TownInteractPoint } from '../townTypes';
+import {WALK_IN_WALL_THICKNESS} from '../walkInStairPlan3D';
+import {createAccessFog} from '../accessFog3D';
+import { getHeldHotelKeycard, type TownCollider, type ProximityAutoDoor3D, type TownInteractPoint } from '../townTypes';
 import {
   addVoxelBox,
   createVoxelBookshelf,
@@ -31,6 +33,7 @@ import {
 export type WalkInBuildingKind = 'pokemon_center' | 'poke_mart' | 'hotel' | 'restaurant' | 'house';
 
 export interface InteriorFurnishContext {
+  walkOnFurniture?: boolean;
   kind: WalkInBuildingKind;
   martFeatures?: Partial<MartFeatures>;
   martShelfScale?: number;
@@ -80,7 +83,7 @@ export interface InteriorFurnishContext {
       roomNumber?: string;
       inspectNote?: string;
     },
-  ) => void;
+  ) => ProximityAutoDoor3D;
   addSolidPartition: (floorIdx: 1 | 2, axis: 'x' | 'z', fixedCoord: number, s0: number, s1: number) => void;
 }
 
@@ -187,10 +190,13 @@ export function furnishWalkInInterior3D(ctx: InteriorFurnishContext): void {
     if (opts.solid !== false && opts.halfW && opts.halfD) {
       const fIdx = opts.floor ?? 1;
       const minY = baseWorldY + (fIdx === 2 ? floor2Y : floor1Y) - 0.2;
-      const maxY = minY + (fIdx === 2 ? H2 : H1);
-      colliders.push(
-        makeLocalObb(opts.x, opts.z, opts.halfW, opts.halfD, opts.rotY ?? 0, opts.colH ?? 1.2, minY, maxY),
-      );
+      const bodyHeight = obj.userData.furnitureBodyHeight;
+      const maxY = ctx.walkOnFurniture
+        ? baseWorldY + opts.y + (bodyHeight !== undefined ? bodyHeight * obj.scale.y : opts.colH ?? new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3()).y)
+        : minY + (fIdx === 2 ? H2 : H1);
+      const solid=makeLocalObb(opts.x, opts.z, opts.halfW, opts.halfD, opts.rotY ?? 0, opts.colH ?? 1.2, minY, maxY);
+      colliders.push(solid);
+      if(obj.getObjectByName('Study_computer'))obj.userData.deskCollider=solid;
     }
   };
 
@@ -213,7 +219,7 @@ export function furnishWalkInInterior3D(ctx: InteriorFurnishContext): void {
     const wp=localToWorldXZ(x0+doorWidth/2,z);
     const door:ProximityAutoDoor3D={id,mode:'manual',mechanism:'sliding',label,worldX:wp.wx,worldY:baseWorldY+y,worldZ:wp.wz,triggerRadius:2.5,openT:0,isOpen:false,swingDir:1,normalX:Math.sin(ctx.rotY),normalZ:Math.cos(ctx.rotY),collider,applyOpenT:(t)=>{pivot.position.x=x0+doorWidth*t}};
     autoDoors.push(door);
-    pushLocalInteract(x0+doorWidth/2,y,z,{id:`${id}_pt`,kind:'building_door',label,hint:'打开或关闭淋浴玻璃门',doorRef:door,markerObject:handle,radius:2.5});
+    pushLocalInteract(x0+doorWidth/2,y,z,{id:`${id}_pt`,kind:'building_door',label,hint:'打开或关闭淋浴玻璃门',doorRef:door,pickObjects:[pivot],markerObject:handle,radius:2.5});
   };
 
   if (kind === 'pokemon_center') {
@@ -910,7 +916,7 @@ export function furnishWalkInInterior3D(ctx: InteriorFurnishContext): void {
       const sx0 = eastSpanStart + si * suiteSpan;
       const sx1 = sx0 + suiteSpan;
       const scx = (sx0 + sx1) * 0.5;
-      addInteriorWallWithDoor(2, 'x', corrZ, sx0, sx1, scx, 3.3, {
+      const suiteDoor = addInteriorWallWithDoor(2, 'x', corrZ, sx0, sx1, scx, 3.3, {
         id: `${interiorId}_suite_door_${roomNo}`,
         mode: 'hotel_keycard',
         hotelId: interiorId,
@@ -918,6 +924,16 @@ export function furnishWalkInInterior3D(ctx: InteriorFurnishContext): void {
         label: `🔒 ${roomNo} 豪华客房门`,
         inspectNote: suiteInspectNotes[si],
       });
+      const privacy = new THREE.Group();
+      privacy.name = '客房门禁 '+roomNo;
+      privacy.position.y = floor2Y;
+      privacy.userData.skipStaticMerge = true;
+      const backFace=(-d+WALK_IN_WALL_THICKNESS)/2;
+      const rightFace=si===2?(w-WALK_IN_WALL_THICKNESS)/2:sx1-.21;
+      privacy.add(createAccessFog([[sx0+.21,.02,backFace,rightFace,H2-.04,corrZ-.21]]));
+      privacy.visible = getHeldHotelKeycard(interiorId) !== roomNo;
+      shellGroup.add(privacy);
+      suiteDoor.accessFog = privacy;
       addSolidPartition(2, 'z', sx0, -d * 0.49, corrZ);
 
       const hasBathroom = suiteSpan >= 9.8 && d >= 25;
@@ -960,6 +976,7 @@ export function furnishWalkInInterior3D(ctx: InteriorFurnishContext): void {
       pushLocalInteract(bedX + 1, floor2Y, bedZ, {
         id: `${interiorId}_suite_bed_${si}`,
         kind: 'hotel_bed',
+        pickObjects:[hotelBed],
         hotelId: interiorId,
         roomNumber: roomNo,
         label: `🛏️ ${roomNo} 豪华客房大床`,

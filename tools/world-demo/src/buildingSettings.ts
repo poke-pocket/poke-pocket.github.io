@@ -1,13 +1,16 @@
 import type { ResidentialOutdoorOptions } from '../../../src/world3d/residentialOutdoor3D';
 import type { StorefrontStyle } from '../../../src/world3d/storefrontSign3D';
 import { DEFAULT_MART_FEATURES, DEFAULT_MART_SHELF_SCALE, type MartFeatures } from '../../../src/world3d/interiors/martFixtures3D';
+import {defaultHouseholdOptions,resolveHouseholdOptions,type HouseholdOptions} from './gallery/household';
 import {DEFAULT_PARKING,EMPTY_PARKING,parkingTargets,type ParkingSettings,type ParkingSide} from './buildingParking';
 
-export interface GalleryOptions {drying:boolean;laundrySeed:number;railingStyle:'solid'|'slatted';railingColor:string;floors:number;corridorWidth:number}
-export const DEFAULT_GALLERY_OPTIONS:GalleryOptions={drying:true,laundrySeed:1,railingStyle:'solid',railingColor:'#3a4b4c',floors:2,corridorWidth:6.4};
-export interface DemoBuildingOptions { storefrontStyle: StorefrontStyle; outdoor: ResidentialOutdoorOptions; posterWear: number; mart: MartFeatures; martShelfScale:number;gallery:GalleryOptions;parking:ParkingSettings }
+import {arcadeTextLimit,resolveArcadeText,entranceSignStyles,type EntranceSignStyle,defaultGlassTowerOptions, officeFloorRange, resolveOptions as resolveTowerOptions, type GlassTowerOptions} from './glassTower/plan';
+
+export interface GalleryOptions extends HouseholdOptions {drying:boolean;laundrySeed:number;railingStyle:'solid'|'slatted';railingColor:string;floors:number;corridorWidth:number}
+export const DEFAULT_GALLERY_OPTIONS:GalleryOptions={...defaultHouseholdOptions,drying:true,laundrySeed:1,railingStyle:'solid',railingColor:'#3a4b4c',floors:2,corridorWidth:6.4};
+export interface DemoBuildingOptions { storefrontStyle: StorefrontStyle; outdoor: ResidentialOutdoorOptions; posterWear: number; mart: MartFeatures; martShelfScale:number;gallery:GalleryOptions;tower:GlassTowerOptions;parking:ParkingSettings }
 const KEY = 'pixel-world-demo-building-options-v1';
-const defaults = ():DemoBuildingOptions => ({ storefrontStyle: 'friendly', outdoor: { frontYard: true, sideYard: false, parking: false }, posterWear: .4, mart:{...DEFAULT_MART_FEATURES},martShelfScale:DEFAULT_MART_SHELF_SCALE,gallery:{...DEFAULT_GALLERY_OPTIONS},parking:Object.fromEntries(Object.entries(DEFAULT_PARKING).map(([id,config])=>[id,{...config}])) });
+const defaults = ():DemoBuildingOptions => ({ storefrontStyle: 'friendly', outdoor: { frontYard: true, sideYard: false, parking: false }, posterWear: .4, mart:{...DEFAULT_MART_FEATURES},martShelfScale:DEFAULT_MART_SHELF_SCALE,gallery:{...DEFAULT_GALLERY_OPTIONS},tower:{...defaultGlassTowerOptions},parking:Object.fromEntries(Object.entries(DEFAULT_PARKING).map(([id,config])=>[id,{...config}])) });
 
 export function readDemoBuildingOptions(): DemoBuildingOptions {
   const fallback=defaults();
@@ -24,7 +27,9 @@ export function readDemoBuildingOptions(): DemoBuildingOptions {
         const legacyHotel=id==='architecture:hotel'&&value.parkingDefaultsVersion!==2&&p.front===true&&p.back!==true&&p.left!==true&&p.right!==true&&p.count===2;
         return [[id,{front:p.front===true,back:legacyHotel||p.back===true,left:p.left===true,right:p.right===true,count:legacyHotel?4:typeof p.count==='number'&&Number.isSafeInteger(p.count)&&p.count>0?p.count:2}]];
       })):fallback.parking,
+      tower:resolveTowerOptions(value.tower ?? {}),
       gallery:{
+        ...resolveHouseholdOptions(value.gallery??{}),
         drying:typeof value.gallery?.drying==='boolean'?value.gallery.drying:fallback.gallery.drying,
         laundrySeed:Number.isInteger(value.gallery?.laundrySeed)?Math.abs(value.gallery.laundrySeed)%100000:fallback.gallery.laundrySeed,
         railingStyle:value.gallery?.railingStyle==='slatted'?'slatted':'solid',
@@ -93,6 +98,68 @@ export function createBuildingOptionsControl(): HTMLElement {
     button.addEventListener('click',()=>{state={...state,outdoor:{...state.outdoor,[key]:!state.outdoor[key]}};apply()});
     row.append(text,button);yardCard.appendChild(row);toggles.push({key,button});
   }
+  const towerCard=document.createElement('section');
+  towerCard.className='settings-card';towerCard.dataset.sceneSettings='tower';
+  towerCard.innerHTML='<div class="settings-card-head"><strong>玻璃大楼</strong></div><label class="demo-scene-config-row">办公层数<input type="number" aria-label="办公层数"></label><label class="demo-scene-config-row">办公布局<select aria-label="办公布局"><option value="studio">开放工作室</option><option value="meeting">会议套间</option></select></label>';
+  const officeFloors=towerCard.querySelector('input')!,officeLayout=towerCard.querySelector('select')!;
+  officeFloors.min=String(officeFloorRange.min);officeFloors.max=String(officeFloorRange.max);officeFloors.step=String(officeFloorRange.step);
+  const signLabel=document.createElement('label');signLabel.className='demo-scene-config-row';signLabel.textContent='入口标识';
+  const signPicker=document.createElement('select');signPicker.setAttribute('aria-label','入口标识');
+  for(const [id,name] of Object.entries(entranceSignStyles))signPicker.add(new Option(name,id));
+  signLabel.append(signPicker);towerCard.append(signLabel);
+  signPicker.addEventListener('change',()=>{
+    state={...state,tower:{...state.tower,entranceSign:signPicker.value as EntranceSignStyle}};apply();
+  });
+  const arcadeLabel=document.createElement('label');arcadeLabel.className='demo-scene-config-row';arcadeLabel.textContent='商廊门头文字';
+  const arcadeInput=document.createElement('input');arcadeInput.type='text';arcadeInput.maxLength=arcadeTextLimit;
+  arcadeInput.placeholder=defaultGlassTowerOptions.arcadeEntranceText;
+  arcadeLabel.append(arcadeInput);towerCard.append(arcadeLabel);
+  arcadeInput.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)arcadeInput.blur()});
+  arcadeInput.addEventListener('change',()=>{
+    const text=resolveArcadeText(arcadeInput.value);
+    arcadeInput.value=text;
+    if(text===state.tower.arcadeEntranceText)return;
+    state={...state,tower:{...state.tower,arcadeEntranceText:text}};apply();
+  });
+  const showTowerOptions=()=>{officeFloors.value=String(state.tower.officeFloors);officeLayout.value=state.tower.officeLayout;signPicker.value=state.tower.entranceSign;arcadeInput.value=state.tower.arcadeEntranceText};
+  showTowerOptions();
+  officeFloors.addEventListener('change',()=>{
+    const n=officeFloors.valueAsNumber;
+    if(!Number.isFinite(n)){showTowerOptions();return}
+    state={...state,tower:resolveTowerOptions({...state.tower,officeFloors:n})};apply();
+  });
+  officeLayout.addEventListener('change',()=>{
+    state={...state,tower:{...state.tower,officeLayout:officeLayout.value==='meeting'?'meeting':'studio'}};apply();
+  });
+  const residentCard=document.createElement('section');residentCard.className='settings-card gallery-resident-options';
+  residentCard.dataset.sceneSettings='gallery-apartment';
+  const residentTitle=document.createElement('strong');residentTitle.textContent='住户陈设';residentCard.append(residentTitle);
+  const residentInputs: (()=>void)[]=[];
+  function residentRow(label:string,input:HTMLInputElement) {
+    const row=document.createElement('label');row.className='demo-scene-config-row';
+    input.setAttribute('aria-label',label);row.append(label,input);residentCard.append(row);return row;
+  }
+  const seed=document.createElement('input');seed.type='number';seed.min='0';seed.max='4294967295';seed.step='1';
+  residentRow('陈设种子',seed);
+  residentInputs.push(()=>{seed.value=String(state.gallery.interiorSeed)});
+  seed.addEventListener('change',()=>{
+    if(!seed.value||!seed.validity.valid){seed.value=String(state.gallery.interiorSeed);return}
+    state={...state,gallery:{...state.gallery,interiorSeed:seed.valueAsNumber}};apply();
+  });
+  const shuffle=document.createElement('button');shuffle.type='button';shuffle.className='lcd-subtab';shuffle.textContent='换一组陈设';
+  shuffle.addEventListener('click',()=>{
+    const next=crypto.getRandomValues(new Uint32Array(1))[0];
+    state={...state,gallery:{...state.gallery,interiorSeed:next===state.gallery.interiorSeed?(next+1)>>>0:next}};apply();
+  });
+  residentCard.append(shuffle);
+  for(const [key,label] of [['eastBedShare','床靠东墙的比例'],['furnitureSize','沙发与茶几尺寸'],['gamingDeskShare','电竞桌比例'],['floorTowerShare','台式主机落地比例'],['woodWarmth','木色深暖程度'],['storageDensity','收纳家具配备率'],['applianceDensity','小家电配备率'],['decorDensity','装饰疏密']] as const){
+    const input=document.createElement('input');input.type='range';input.min='0';input.max='100';input.step='1';
+    const row=residentRow(label,input),value=document.createElement('span');row.append(value);
+    input.addEventListener('input',()=>{value.textContent=input.value+'%'});
+    input.addEventListener('change',()=>{state={...state,gallery:{...state.gallery,[key]:input.valueAsNumber/100}};apply()});
+    residentInputs.push(()=>{input.value=String(Math.round(state.gallery[key]*100));value.textContent=input.value+'%'});
+  }
+  const showResidents=()=>residentInputs.forEach(sync=>sync());showResidents();
   const galleryCard=document.createElement('section');galleryCard.className='settings-card';
   galleryCard.innerHTML='<div class="settings-card-head is-stacked"><strong>公寓外廊</strong><small>栏杆与晾晒物品只影响外廊公寓，走道保持畅通</small></div><div class="settings-card-head"><span>晾衣设施</span></div><div class="settings-card-head"><span>栏杆风格</span></div><div class="inline-icon-row" data-railing-style></div><label class="settings-card-head"><span>栏杆颜色</span><input type="color" aria-label="栏杆颜色"></label><button type="button" class="lcd-subtab" data-laundry-shuffle>重新搭配衣物</button>';
   const dimensions=document.createElement('div');dimensions.className='demo-gallery-dimensions';dimensions.innerHTML='<label>公寓楼层 <input type="number" min="2" step="1" aria-label="公寓楼层"></label><label>走廊宽度 <input type="number" min="3.2" step="0.2" aria-label="走廊宽度"></label>';
@@ -122,6 +189,6 @@ export function createBuildingOptionsControl(): HTMLElement {
   window.addEventListener('demo-parking-report',event=>{const data=(event as CustomEvent<{scene:string;report:typeof parkingReport}>).detail;if(data.scene===parkingScene){parkingReport=data.report;updateParkingControls()}});
   parkingCard.dataset.sceneSettings='architecture gallery-apartment sunken-plaza tower bridged rural medieval cyberpunk modern';selectParkingScene('architecture');
   styleCard.dataset.sceneSettings='architecture sunken-plaza';martCard.dataset.sceneSettings='architecture sunken-plaza';wearCard.dataset.sceneSettings='architecture sunken-plaza';yardCard.dataset.sceneSettings='architecture';galleryCard.dataset.sceneSettings='gallery-apartment';
-  window.addEventListener('demo-building-options',event=>{state=(event as CustomEvent<DemoBuildingOptions>).detail;floorInput.value=String(state.gallery.floors);widthInput.value=String(state.gallery.corridorWidth);color.value=state.gallery.railingColor;wear.value=String(Math.round(state.posterWear*100));wearValue.textContent=`${wear.value}%`;wear.style.setProperty('--val',`${wear.value}%`);shelf.value=String(Math.round(state.martShelfScale*100));shelfValue.textContent=`${shelf.value}%`;shelf.style.setProperty('--val',`${(Number(shelf.value)-80)/80*100}%`);refresh()});
-  container.append(parkingCard,styleCard,martCard,wearCard,yardCard,galleryCard);refresh();return container;
+  window.addEventListener('demo-building-options',event=>{state=(event as CustomEvent<DemoBuildingOptions>).detail;showResidents();showTowerOptions();floorInput.value=String(state.gallery.floors);widthInput.value=String(state.gallery.corridorWidth);color.value=state.gallery.railingColor;wear.value=String(Math.round(state.posterWear*100));wearValue.textContent=`${wear.value}%`;wear.style.setProperty('--val',`${wear.value}%`);shelf.value=String(Math.round(state.martShelfScale*100));shelfValue.textContent=`${shelf.value}%`;shelf.style.setProperty('--val',`${(Number(shelf.value)-80)/80*100}%`);refresh()});
+  container.append(parkingCard,styleCard,martCard,wearCard,yardCard,residentCard,galleryCard,towerCard);refresh();return container;
 }

@@ -9,6 +9,7 @@ import * as THREE from 'three';
 export function mergeStaticMeshesInGroup3D(
   root: THREE.Group,
   skipSet?: Set<THREE.Object3D>,
+  mergeVoxelParts = false,
 ): void {
   root.updateMatrixWorld(true);
   const invRoot = root.matrixWorld.clone().invert();
@@ -21,6 +22,7 @@ export function mergeStaticMeshesInGroup3D(
     mat: THREE.Material;
     hasUv: boolean;
     hasColor: boolean;
+    hasNightEmit: boolean;
     castShadow: boolean;
     receiveShadow: boolean;
     renderOrder: number;
@@ -48,17 +50,19 @@ export function mergeStaticMeshesInGroup3D(
       const geo = obj.geometry;
       const posAttr = geo.attributes.position;
       const normAttr = geo.attributes.normal;
-      // Only merge standard geometry meshes (not custom voxel night-emit meshes which are already 1 draw call!)
-      if (posAttr && normAttr && !geo.attributes.aNightEmit && obj.children.length === 0) {
+      // Whole voxel models usually share cached geometry. Only batch their small fixed parts on request.
+      const hasNightEmit = Boolean(geo.attributes.aNightEmit);
+      if (posAttr && normAttr && (!hasNightEmit || mergeVoxelParts) && obj.children.length === 0) {
         const hasUv = Boolean(geo.attributes.uv);
         const hasColor = Boolean(geo.attributes.color);
-        const key = `${getMatId(obj.material)}_${hasUv ? 1 : 0}_${hasColor ? 1 : 0}_${obj.castShadow ? 1 : 0}_${obj.receiveShadow ? 1 : 0}_${obj.renderOrder}`;
+        const key = `${getMatId(obj.material)}_${hasNightEmit}_${hasUv ? 1 : 0}_${hasColor ? 1 : 0}_${obj.castShadow ? 1 : 0}_${obj.receiveShadow ? 1 : 0}_${obj.renderOrder}`;
         let b = buckets.get(key);
         if (!b) {
           b = {
             mat: obj.material,
             hasUv,
             hasColor,
+            hasNightEmit,
             castShadow: obj.castShadow,
             receiveShadow: obj.receiveShadow,
             renderOrder: obj.renderOrder,
@@ -98,6 +102,7 @@ export function mergeStaticMeshesInGroup3D(
     const normArr = new Float32Array(totalVerts * 3);
     const uvArr = b.hasUv ? new Float32Array(totalVerts * 2) : null;
     const colArr = b.hasColor ? new Float32Array(totalVerts * 3) : null;
+    const emitArr = b.hasNightEmit ? new Float32Array(totalVerts * 3) : null;
     const idxArr = new Uint32Array(totalIndices);
 
     let vOff = 0;
@@ -110,6 +115,7 @@ export function mergeStaticMeshesInGroup3D(
       const uAttr = b.hasUv ? g.attributes.uv : null;
       const cAttr = b.hasColor ? g.attributes.color : null;
       const vCount = pAttr.count;
+      if (emitArr) emitArr.set(g.attributes.aNightEmit.array, vOff * 3);
       tmpNormMat.getNormalMatrix(e.relMatrix);
       const detNeg = e.relMatrix.determinant() < 0;
 
@@ -176,6 +182,7 @@ export function mergeStaticMeshesInGroup3D(
     mergedGeo.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
     if (uvArr) mergedGeo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
     if (colArr) mergedGeo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+    if (emitArr) mergedGeo.setAttribute('aNightEmit', new THREE.BufferAttribute(emitArr, 3));
     mergedGeo.setIndex(new THREE.BufferAttribute(idxArr, 1));
     mergedGeo.computeBoundingSphere();
 

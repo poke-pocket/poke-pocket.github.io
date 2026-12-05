@@ -1,3 +1,4 @@
+import { FloorPicker, paintFloorMap, type LocalFloorMap } from './localFloorMap';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   GEO_UNITS_PER_KM,
@@ -162,6 +163,7 @@ export const SCENIC_MOUNTAIN_SPOTS: ScenicMountainSpot[] = [
 ];
 
 export interface WorldMapData {
+  localMap?: LocalFloorMap;
   biome: BiomeId;
   regionName: string;
   hubCityName?: string;
@@ -182,6 +184,7 @@ export interface MapPin {
 }
 
 interface WorldMapHudProps {
+  localMap?: LocalFloorMap;
   biome: BiomeId;
   regionName: string;
   snapshot: LiveMapSnapshot;
@@ -1713,8 +1716,32 @@ let sharedMiniMapBgCache: {
   dataVer: string;
 } | null = null;
 
+function paintMiniPlayer(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(Math.atan2(Math.sin(angle), -Math.cos(angle)));
+  ctx.fillStyle = '#161420';
+  ctx.beginPath();
+  ctx.moveTo(0, -8);
+  ctx.lineTo(6, 6);
+  ctx.lineTo(0, 3);
+  ctx.lineTo(-6, 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#ffe066';
+  ctx.beginPath();
+  ctx.moveTo(0, -6);
+  ctx.lineTo(4, 4);
+  ctx.lineTo(0, 2);
+  ctx.lineTo(-4, 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
   biome,
+  localMap,
   snapshot,
   onToggleExpand,
   lang = 'zh',
@@ -1722,7 +1749,8 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
   canvasLang = lang;
   const miniCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rogueVer = getRogueWildernessSeedVersion3D();
-  const pois = useMemo(() => generateRegionalPois(), [rogueVer]);
+  const hasLocalMap = Boolean(localMap);
+  const pois = useMemo(() => hasLocalMap ? [] : generateRegionalPois(), [rogueVer, hasLocalMap]);
   const [demTick, setDemTick] = useState(0);
 
   useEffect(() => {
@@ -1736,6 +1764,16 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
     if (!ctx) return;
     const W = canvas.width;
     const H = canvas.height;
+    if (localMap) {
+      const bounds = localMap.currentBounds ?? localMap.bounds;
+      const { minX, maxX, minZ, maxZ } = bounds;
+      const upp = localMap.followPlayer ? 84 / W : Math.max((maxX - minX) / W, (maxZ - minZ) / H) * 1.12;
+      const cx = localMap.followPlayer ? snapshot.px : (minX + maxX) / 2;
+      const cz = localMap.followPlayer ? snapshot.pz : (minZ + maxZ) / 2;
+      paintFloorMap(ctx, localMap, cx, cz, upp, false, localMap.currentImage, bounds);
+      paintMiniPlayer(ctx, W / 2 + (snapshot.px - cx) / upp, H / 2 + (snapshot.pz - cz) / upp, snapshot.facingAngle);
+      return;
+    }
     const geoOrigin = getActiveGeoTerrainOrigin();
     const span = geoOrigin ? 260 : isRogueWildernessMode3D() ? 240 : 84;
 
@@ -1832,27 +1870,8 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
     }
 
     // Player Center Directional Arrow
-    ctx.save();
-    ctx.translate(W / 2, H / 2);
-    ctx.rotate(Math.atan2(Math.sin(snapshot.facingAngle), -Math.cos(snapshot.facingAngle)));
-    ctx.fillStyle = '#161420';
-    ctx.beginPath();
-    ctx.moveTo(0, -8);
-    ctx.lineTo(6, 6);
-    ctx.lineTo(0, 3);
-    ctx.lineTo(-6, 6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#ffe066';
-    ctx.beginPath();
-    ctx.moveTo(0, -6);
-    ctx.lineTo(4, 4);
-    ctx.lineTo(0, 2);
-    ctx.lineTo(-4, 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }, [biome, snapshot, pois, demTick]);
+    paintMiniPlayer(ctx, W / 2, H / 2, snapshot.facingAngle);
+  }, [biome, snapshot, pois, demTick, localMap]);
 
   return (
     <button
@@ -1860,9 +1879,11 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
       className="surv-minimap-box"
       onClick={onToggleExpand}
       title={tr(lang, 'minimapBtn')}
+      aria-label={localMap ? `打开掌机地图 · ${localMap.floors[localMap.current]}` : undefined}
     >
       <span className="mm-cardinal is-n">{tr(lang, 'compassNorth')}</span>
       <canvas ref={miniCanvasRef} width={116} height={116} className="surv-minimap-canvas" />
+      {localMap && !localMap.followPlayer && <span className="mm-floor-chip">{localMap.floors[localMap.current]}</span>}
       <span className="mm-tab-chip">{tr(lang, 'minimapBtn')}</span>
     </button>
   );
@@ -1872,6 +1893,7 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
    2. FULL-BLEED HANDHELD CONSOLE TOWN MAP VIEW (Floating Collapsible Drawer!)
    ========================================================================= */
 let sessionPersistedMapPins: MapPin[] = [];
+const localPins = new WeakMap<HTMLCanvasElement, MapPin[]>();
 
 interface HandheldWorldMapViewProps {
   data: WorldMapData;
@@ -1888,23 +1910,31 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
   closeLabel,
   lang = 'zh',
 }) => {
-  const { biome, regionName, snapshot } = data;
+  const { biome, regionName, snapshot, localMap } = data;
   canvasLang = lang;
   const l = (zh: string, en: string, ja: string) => (lang === 'en' ? en : lang === 'ja' ? ja : zh);
   const resolvedCloseLabel = closeLabel ?? l('关闭', 'Close', '閉じる');
+  const bounds = localMap?.bounds;
+  const centerX = bounds ? (bounds.minX + bounds.maxX) / 2 : snapshot.px;
+  const centerZ = bounds ? (bounds.minZ + bounds.maxZ) / 2 : snapshot.pz;
   const [devMode] = useDevMode();
   const [devGrants] = useDevGrants();
   const canTeleport = devMode && devGrants.mapTeleport && Boolean(data.onTeleportTo);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [canvasSize, setCanvasSize] = useState({ w: 480, h: 430 });
+  const mapSpan = bounds
+    ? Math.max((bounds.maxX - bounds.minX) / canvasSize.w, (bounds.maxZ - bounds.minZ) / canvasSize.h) * Math.min(canvasSize.w, canvasSize.h) * 1.14
+    : 150;
+  const hasLocalMap = Boolean(localMap);
   const rogueVer = getRogueWildernessSeedVersion3D();
-  const pois = useMemo(() => generateRegionalPois(), [rogueVer]);
-  const [pins, setPinsState] = useState<MapPin[]>(() => sessionPersistedMapPins);
+  const pois = useMemo(() => hasLocalMap ? [] : generateRegionalPois(), [rogueVer, hasLocalMap]);
+  const [pins, setPinsState] = useState<MapPin[]>(() => localMap ? localPins.get(localMap.image) ?? [] : sessionPersistedMapPins);
   const setPins: React.Dispatch<React.SetStateAction<MapPin[]>> = (updater) => {
     setPinsState((prev) => {
       const next = typeof updater === 'function' ? (updater as (p: MapPin[]) => MapPin[])(prev) : updater;
-      sessionPersistedMapPins = next;
+      if (localMap) localPins.set(localMap.image, next);
+      else sessionPersistedMapPins = next;
       return next;
     });
   };
@@ -1928,12 +1958,12 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [drawerOpen]);
   const [showLiveStreetTiles, setShowLiveStreetTiles] = useState(false);
-  const geoOrigin = getActiveGeoTerrainOrigin();
-  const isRogueMap = !geoOrigin && isRogueWildernessMode3D();
+  const geoOrigin = localMap ? null : getActiveGeoTerrainOrigin();
+  const isRogueMap = !localMap && !geoOrigin && isRogueWildernessMode3D();
   const metersPerWorldUnit = geoOrigin ? 1000 / GEO_UNITS_PER_KM : 1;
-  const minZoom = geoOrigin ? 0.000072 : isRogueMap ? 0.014 : 0.00036;
+  const minZoom = localMap ? 0.25 : geoOrigin ? 0.000072 : isRogueMap ? 0.014 : 0.00036;
   const [zoom, setZoom] = useState(geoOrigin ? 0.05 : isRogueMap ? 0.14 : 1.0);
-  const [pan, setPan] = useState({ x: 0, z: 0 });
+  const [pan, setPan] = useState(() => localMap?.focusPlayer ? { x: snapshot.px-centerX, z:snapshot.pz-centerZ } : { x: 0, z: 0 });
   const [isInteracting, setIsInteracting] = useState(false);
   const [, setIconTick] = useState(0);
   const [demTick, setDemTick] = useState(0);
@@ -2049,8 +2079,8 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
 
       const rect = cv.getBoundingClientRect();
       const minDim = Math.max(1, Math.min(rect.width, rect.height));
-      const oldUpp = (150 / oldZoom) / minDim;
-      const newUpp = (150 / nextZoom) / minDim;
+      const oldUpp = (mapSpan / oldZoom) / minDim;
+      const newUpp = (mapSpan / nextZoom) / minDim;
       const offX = e.clientX - rect.left - rect.width * 0.5;
       const offY = e.clientY - rect.top - rect.height * 0.5;
       // Keep the world point directly under the mouse cursor fixed while zooming!
@@ -2063,7 +2093,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
     };
     cv.addEventListener('wheel', onWheelNative, { passive: false });
     return () => cv.removeEventListener('wheel', onWheelNative);
-  }, [minZoom]);
+  }, [minZoom, mapSpan]);
 
   // Direct canvas draw routine (invoked both by React state changes AND at 60fps inside rAF during pan/zoom!)
   const drawMapFrame = () => {
@@ -2076,11 +2106,11 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
     const curZoom = zoomRef.current;
     const curPan = panRef.current;
     const interacting = isInteractingRef.current;
-    const spanMin = 150 / curZoom;
+    const spanMin = mapSpan / curZoom;
     const minDim = Math.max(1, Math.min(W, H));
     const unitsPerPx = spanMin / minDim;
-    const cx = snapshot.px + curPan.x;
-    const cz = snapshot.pz + curPan.z;
+    const cx = centerX + curPan.x;
+    const cz = centerZ + curPan.z;
 
     const toScreen = (wx: number, wz: number) => ({
       sx: (wx - cx) / unitsPerPx + W / 2,
@@ -2122,7 +2152,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
       }
     }
 
-    if (!canReuseOverscanBlit) {
+    if (!localMap && !canReuseOverscanBlit) {
       const overscan = showLiveStreetTiles ? 1.35 : 1.8;
       const cacheW = Math.max(W, Math.round(W * overscan));
       const cacheH = Math.max(H, Math.round(H * overscan));
@@ -2220,7 +2250,9 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
     }
 
     // Blit preloaded 1.8x overscan static map layer via single GPU transform-drawImage (<0.3ms, 100% edge coverage!)
-    if (cache) {
+    if (localMap) {
+      paintFloorMap(ctx, localMap, cx, cz, unitsPerPx, true);
+    } else if (cache) {
       const scale = cache.unitsPerPx / unitsPerPx;
       const drawW = cache.cacheW * scale;
       const drawH = cache.cacheH * scale;
@@ -2336,7 +2368,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
     }
 
     // Real-World Flagship Cities + All 34 Chinese Provincial Capitals & World Hubs (Collision-Free Labels!)
-    const activeGeo = getActiveGeoTerrainOrigin();
+    const activeGeo = geoOrigin;
     if (activeGeo) {
       const geoCities = getProjectedGeoCities();
       const flagshipIds = new Set(geoCities.map((g) => g.city.id));
@@ -2421,6 +2453,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
     }
 
     // High-Visibility Hero Marker (clean directional arrow icon only, fixed screen size!)
+    if (localMap && localMap.selected !== localMap.current) return;
     const pPos = toScreen(snapshot.px, snapshot.pz);
     const heroOnScreen = pPos.sx >= 12 && pPos.sx <= W - 12 && pPos.sy >= 12 && pPos.sy <= H - 12;
     if (heroOnScreen) {
@@ -2509,7 +2542,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
 
   useEffect(() => {
     drawMapFrame();
-  }, [biome, snapshot, pois, pins, highlightType, focusedPoiId, zoom, pan, canvasSize, demTick, isInteracting, showLiveStreetTiles]);
+  }, [biome, snapshot, pois, pins, highlightType, focusedPoiId, zoom, pan, canvasSize, demTick, isInteracting, showLiveStreetTiles, localMap]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (dragRef.current.dragged) return;
@@ -2517,9 +2550,9 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const minDim = Math.max(1, Math.min(rect.width, rect.height));
-    const unitsPerPx = (150 / zoomRef.current) / minDim;
-    const wx = snapshot.px + panRef.current.x + (e.clientX - rect.left - rect.width / 2) * unitsPerPx;
-    const wz = snapshot.pz + panRef.current.z + (e.clientY - rect.top - rect.height / 2) * unitsPerPx;
+    const unitsPerPx = (mapSpan / zoomRef.current) / minDim;
+    const wx = centerX + panRef.current.x + (e.clientX - rect.left - rect.width / 2) * unitsPerPx;
+    const wz = centerZ + panRef.current.z + (e.clientY - rect.top - rect.height / 2) * unitsPerPx;
 
     const nearIdx = pins.findIndex((p) => Math.hypot(p.x - wx, p.z - wz) < unitsPerPx * 14);
     if (nearIdx >= 0) {
@@ -2529,6 +2562,13 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
     }
     sound.play('confirm');
     setPins((prev) => [...prev, { id: `pin_${Date.now()}_${Math.random()}`, x: wx, z: wz }]);
+  };
+
+  const centerOnPlace = (x: number, z: number) => {
+    const nextPan = { x: x - centerX, z: z - centerZ };
+    panRef.current = nextPan;
+    isInteractingRef.current = false;
+    setPan(nextPan);
   };
 
   const handleFocusPoiType = (type: WorldPoi['type']) => {
@@ -2542,10 +2582,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
     setFocusedPoiId(target.id);
     setPoiCycleIdx((prev) => ({ ...prev, [type]: nextIdx }));
     // Smoothly auto-pan directly onto the chosen POI!
-    const nextPan = { x: target.x - snapshot.px, z: target.z - snapshot.pz };
-    panRef.current = nextPan;
-    isInteractingRef.current = false;
-    setPan(nextPan);
+    centerOnPlace(target.x, target.z);
   };
 
   const poiTypes = (Object.keys(POI_META) as WorldPoi['type'][]).map((type) => ({
@@ -2574,14 +2611,14 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
               const pts = Array.from(pointersRef.current.values());
               const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
               const minDim = Math.max(1, Math.min(rect.width, rect.height));
-              const unitsPerPx = (150 / zoomRef.current) / minDim;
+              const unitsPerPx = (mapSpan / zoomRef.current) / minDim;
               const midSx = (pts[0].x + pts[1].x) / 2 - rect.left;
               const midSy = (pts[0].y + pts[1].y) / 2 - rect.top;
               pinchRef.current = {
                 dist: Math.max(12, dist),
                 zoom: zoomRef.current,
-                anchorWx: snapshot.px + panRef.current.x + (midSx - rect.width / 2) * unitsPerPx,
-                anchorWz: snapshot.pz + panRef.current.z + (midSy - rect.height / 2) * unitsPerPx,
+                anchorWx: centerX + panRef.current.x + (midSx - rect.width / 2) * unitsPerPx,
+                anchorWz: centerZ + panRef.current.z + (midSy - rect.height / 2) * unitsPerPx,
               };
               dragRef.current.active = false;
               dragRef.current.dragged = true;
@@ -2611,13 +2648,13 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
               const ratio = dist / Math.max(12, pinchRef.current.dist);
               const nextZoom = Math.max(minZoom, Math.min(20, Number((pinchRef.current.zoom * ratio).toFixed(6))));
               const minDim = Math.max(1, Math.min(rect.width, rect.height));
-              const unitsPerPxNew = (150 / nextZoom) / minDim;
+              const unitsPerPxNew = (mapSpan / nextZoom) / minDim;
               const midSx = (pts[0].x + pts[1].x) / 2 - rect.left;
               const midSy = (pts[0].y + pts[1].y) / 2 - rect.top;
               zoomRef.current = nextZoom;
               panRef.current = {
-                x: pinchRef.current.anchorWx - snapshot.px - (midSx - rect.width / 2) * unitsPerPxNew,
-                z: pinchRef.current.anchorWz - snapshot.pz - (midSy - rect.height / 2) * unitsPerPxNew,
+                x: pinchRef.current.anchorWx - centerX - (midSx - rect.width / 2) * unitsPerPxNew,
+                z: pinchRef.current.anchorWz - centerZ - (midSy - rect.height / 2) * unitsPerPxNew,
               };
               scheduleCameraSync(true);
               return;
@@ -2632,7 +2669,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
               dragRef.current.dragged = true;
             }
             const rect = e.currentTarget.getBoundingClientRect();
-            const unitsPerPx = (150 / zoomRef.current) / Math.max(1, Math.min(rect.width, rect.height));
+            const unitsPerPx = (mapSpan / zoomRef.current) / Math.max(1, Math.min(rect.width, rect.height));
             panRef.current = {
               x: panRef.current.x - dx * unitsPerPx,
               z: panRef.current.z - dy * unitsPerPx,
@@ -2693,6 +2730,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
           <PixelItemImg src="/sprites/items/poke-radar.png" size={14} />
           <strong>
             {(() => {
+              if (localMap) return regionName;
               const rw = getActiveRogueWorldMap3D();
               if (rw) {
                 const rg = sampleRogueGeography3D(rw, snapshot.px, snapshot.pz);
@@ -2710,7 +2748,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
             })()}
           </strong>
           {(() => {
-            const g = worldToGeo(snapshot.px, snapshot.pz);
+            const g = localMap ? null : worldToGeo(snapshot.px, snapshot.pz);
             if (g) {
               return (
                 <span>
@@ -2746,7 +2784,7 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
               {l('全球地图', 'World', '世界')}
             </button>
           )}
-          {getActiveGeoTerrainOrigin() && (
+          {geoOrigin && (
             <button
               type="button"
               className={`lcd-map-float-btn ${showLiveStreetTiles ? 'is-active' : ''}`}
@@ -2769,7 +2807,9 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
               setDrawerOpen((v) => !v);
             }}
           >
-            {drawerOpen ? l('收起寻路', 'Hide Nav', 'ナビ閉じる') : l('寻路/导航', 'Nav', 'ナビ')}
+            {localMap
+              ? (drawerOpen ? l('收起', 'Hide', '閉じる') : l('地点', 'Places', '地点'))
+              : (drawerOpen ? l('收起寻路', 'Hide Nav', 'ナビ閉じる') : l('寻路/导航', 'Nav', 'ナビ'))}
           </button>
           {onClose && (
             <button type="button" className="lcd-map-float-btn is-close" onClick={onClose}>
@@ -2855,6 +2895,8 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
           );
         })()}
 
+        {localMap && <div className="lcd-map-floor-control"><FloorPicker map={localMap} /></div>}
+
         {/* Bottom-Left Retro Pixel Compass Rose + Live Zoom Scale */}
         <div className="wm-compass-rose is-lcd" aria-label={l('指南针', 'Compass', 'コンパス')}>
           <svg viewBox="0 0 40 40" width="38" height="38" shapeRendering="crispEdges">
@@ -2908,9 +2950,10 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
             onClick={() => {
               sound.play('confirm');
               setFocusedPoiId(null);
-              panRef.current = { x: 0, z: 0 };
+              if (localMap) localMap.select(localMap.current, true);
+              panRef.current = { x: snapshot.px - centerX, z: snapshot.pz - centerZ };
               isInteractingRef.current = false;
-              setPan({ x: 0, z: 0 });
+              setPan({ ...panRef.current });
             }}
           >
             {l('定位', 'Me', '現在地')}
@@ -3185,9 +3228,16 @@ export const HandheldWorldMapView: React.FC<HandheldWorldMapViewProps> = ({
               </>
             )}
 
-            <div className="lcd-map-side-head">{l('地点导航 (点击定位)', 'Landmarks (Tap to Focus)', 'ランドマーク案内（タップで表示）')}</div>
+            {(!localMap || localMap.labels.length > 0) && <div className="lcd-map-side-head">{l('地点导航 (点击定位)', 'Landmarks (Tap to Focus)', 'ランドマーク案内（タップで表示）')}</div>}
             <div className="lcd-map-poi-list">
-              {poiTypes.map((it) => {
+              {localMap?.labels.map(place => (
+                <button key={place.text} type="button" className="lcd-map-poi-btn" onClick={() => {
+                  sound.play('confirm');
+                  centerOnPlace(place.x, place.z);
+                  setDrawerOpen(false);
+                }}>{place.text}</button>
+              ))}
+              {!localMap && poiTypes.map((it) => {
                 const active = highlightType === it.type;
                 return (
                   <button

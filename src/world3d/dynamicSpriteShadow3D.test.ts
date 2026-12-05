@@ -84,6 +84,15 @@ describe('dynamic multi-light sprite silhouette shadows', () => {
     expect(nearRight.primary.opacity).toBeGreaterThan(nearRight.secondary.opacity * 1.4);
   });
 
+  it('projects away from a lit interior fixture in daylight and respects its range',()=>{
+    syncGlobalSpriteShadowEnvironment3D({sunDirX:1,sunDirY:1,sunDirZ:0,daylightFactor:1,overcastSoftness:0,lampGlow:0});
+    syncGlobalShadowActiveLamps3D([{x:3,y:3,z:0,strength:1,range:8}]);
+    expect(solveDynamicShadowProjectionAt3D(0,0,0,0,true).primary.dirX).toBeLessThan(-.99);
+    expect(solveDynamicShadowProjectionAt3D(5,0,0,0,true).primary.dirX).toBeGreaterThan(.99);
+    const outside=solveDynamicShadowProjectionAt3D(30,0,0,0,true).primary.dirX;
+    syncGlobalShadowActiveLamps3D([]);
+    expect(solveDynamicShadowProjectionAt3D(30,0,0,0,true).primary.dirX).toBe(outside);
+  });
   it('casts both streetlight shadow and fainter moonlight shadow under a single lamp on a clear night', () => {
     syncGlobalSpriteShadowEnvironment3D({
       sunDirX: 0.0,

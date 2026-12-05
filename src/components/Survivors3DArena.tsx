@@ -10,7 +10,7 @@ import { getSeamlessBiomeAt3D } from '../data/textures3d/terrainShader3D';
 import { computeInstantKickoffWaypoints3D, createAutoWalkPathJob3D, findForwardSpliceIndex3D, type AutoNavBuildingPortalInfo, type AutoNavWaypoint, type IncrementalAutoPathJob3D } from '../utils/autoPathfinder3D';
 import { CAM_MODE_LIST, CAM_MODE_SPECS, createCameraRigSmoothState, updatePhysicalCameraRig3D } from '../utils/cameraRig3D';
 import { advanceGroundJump, cameraRelativeMovement, GAME_JUMP_VELOCITY } from '../utils/cameraRigShared3D';
-import { computeAcceleratedDayMinutes, computeSolarDayNight, type SolarDayNightState } from '../utils/solarDayNight3D';
+import { solarKeyDirection, computeAcceleratedDayMinutes, computeSolarDayNight, type SolarDayNightState } from '../utils/solarDayNight3D';
 import { ROGUE_WEATHER_CYCLE_REAL_SEC, resolveRogueDynamicWeather3D } from '../utils/rogueDynamicWeather3D';
 import { PHYSICAL_BIOME_LABELS_ZH, getActiveRogueWorldMap3D, sampleRogueGeography3D } from '../world3d/rogueWorldGen3D';
 import { extractDexIdFromSpriteUrl, getPmd8DirSheet, type Pmd8DirSheet3D } from '../data/pmdSprites3D';
@@ -4167,8 +4167,6 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       }
 
       // Position DirectionalLight along real solar azimuth & altitude (with crisp elevated moonlight angle at night!)
-      const elevClamped = Math.max(0.42, (Math.abs(solar.solarElevationDeg) * Math.PI) / 180);
-      const az = solar.solarAzimuthRad || 0.75;
       const sDist = 62;
       const sSnapX = Math.round(focusX * 0.5) * 2;
       const sSnapY = Math.round(focusY * 0.5) * 2;
@@ -4177,9 +4175,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         sun.target.position.x !== sSnapX ||
         sun.target.position.y !== sSnapY ||
         sun.target.position.z !== sSnapZ;
-      const sunDirX = Math.sin(az) * Math.cos(elevClamped);
-      const sunDirY = Math.sin(elevClamped);
-      const sunDirZ = Math.cos(az) * Math.cos(elevClamped);
+      const {x:sunDirX,y:sunDirY,z:sunDirZ}=solarKeyDirection(solar,sun.position);
       sun.position.set(
         sSnapX + sunDirX * sDist,
         sSnapY + sunDirY * sDist,

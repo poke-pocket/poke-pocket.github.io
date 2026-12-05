@@ -3,11 +3,11 @@ import type { WalkableStairAndFloorZone3D } from '../data/survivorsTactics';
 
 export interface ProximityAutoDoor3D {
   id?: string;
-  mode?: 'auto' | 'manual' | 'hotel_keycard';
+  mode?: 'auto' | 'manual' | 'hotel_keycard' | 'staff';
   mechanism?: 'swing' | 'sliding';
   /** Furniture uses the same manual animation as doors, with furniture-specific prompts. */
   interactionKind?: 'cabinet' | 'fridge' | 'washer' | 'dryer';
-  furnitureParts?: { label: string; door: ProximityAutoDoor3D }[];
+  furnitureParts?: { label: string; door: ProximityAutoDoor3D; handle?: THREE.Object3D }[];
   label?: string;
   worldX: number;
   worldY: number;
@@ -22,8 +22,13 @@ export interface ProximityAutoDoor3D {
   normalZ?: number;
   hotelId?: string;
   roomNumber?: string;
+  /** Interior fog anchored to this lock. The enclosing group handles floor cutaways. */
+  accessFog?: THREE.Object3D;
+  hasAccess?: () => boolean;
   inspectNote?: string;
   collider?: TownCollider;
+  /** Moving solid leaf, separate from the fixed passage that opens for travel. */
+  swingLeafCollider?: TownCollider;
   applyOpenT: (t: number, swingDir: 1 | -1) => void;
 }
 
@@ -31,6 +36,10 @@ const HELD_HOTEL_KEYCARDS = new Map<string, string>();
 export function getHeldHotelKeycard(hotelId?: string): string | null {
   if (!hotelId) return null;
   return HELD_HOTEL_KEYCARDS.get(hotelId) ?? null;
+}
+export function canUseBuildingDoor(door: ProximityAutoDoor3D): boolean {
+  if (door.mode === 'staff') return door.hasAccess?.() ?? false;
+  return door.mode !== 'hotel_keycard' || Boolean(door.roomNumber && getHeldHotelKeycard(door.hotelId) === door.roomNumber);
 }
 export function setHeldHotelKeycard(hotelId: string, roomNumber: string | null): void {
   if (!roomNumber) HELD_HOTEL_KEYCARDS.delete(hotelId);
@@ -47,6 +56,7 @@ export type TownInteractKind =
   | 'hotel_bed'
   | 'hotel_rest'
   | 'building_door'
+  | 'light_switch'
   | 'restaurant';
 
 export type NpcSpecialServiceId =
@@ -84,10 +94,18 @@ export interface TownInteractPoint {
   label: string;
   hint: string;
   dialogText?: string;
+  /** Actions on a physical control, executed only after an explicit player input. */
+  objectActions?: ReadonlyArray<{id:string;label:string;run:()=>string}>;
   npcProfile?: NpcSocialProfile;
   doorRef?: ProximityAutoDoor3D;
   /** Optional moving visual anchor, e.g. a door handle, for an on-object interaction marker. */
   markerObject?: THREE.Object3D;
+  /** Physical leaves or controls hit by a pointer ray. Shared actions may own several moving parts. */
+  pickObjects?: THREE.Object3D[];
+  /** Index of the moving leaf addressed by this individual handle. */
+  furniturePartIndex?: number;
+  /** The coarse walking box can enclose recessed pulls; picking uses the fitted body instead. */
+  furnitureBody?: {object: THREE.Object3D; collider: TownCollider};
   /** World-space marker height when the proximity anchor is at floor level. */
   markerY?: number;
   hotelId?: string;
@@ -106,6 +124,8 @@ export interface TownCollider {
   maxZ: number;
   /** Dynamic disable flag (e.g., unlocked/opened manual & keycard doors disable their doorway collider while open!) */
   disabled?: boolean;
+  /** Region-wide permission barrier. The map draws the restricted zone itself. */
+  accessGuard?: boolean;
   /** Optional Oriented Bounding Box (OBB) for rotated buildings & solid doorway walls */
   cx?: number;
   cz?: number;

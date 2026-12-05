@@ -46,6 +46,7 @@ export type PixelIconName =
   | 'shrink'
   | 'sword'
   | 'clock'
+  | 'calculator'
   | 'replay'
   | 'arrow_left'
   | 'weather_clear'
@@ -774,6 +775,21 @@ export const PIXEL_ICONS: Record<PixelIconName, PixelIconDef> = {
       '..KGGK....',
       '.KWWK.....',
       '.KKK......',
+    ],
+  },
+  calculator: {
+    palette: { K: '#20333b', B: '#658180', G: '#c7dba5', W: '#f2eed8', A: '#edb367' },
+    grid: [
+      '.KKKKKKKK.',
+      '.KBGGGGBK.',
+      '.KBGGGGBK.',
+      '.KBBBBBBK.',
+      '.KBWBWBAK.',
+      '.KBBBBBBK.',
+      '.KBWBWBAK.',
+      '.KBBBBBBK.',
+      '.KBWWWBBK.',
+      '.KKKKKKKK.',
     ],
   },
   clock: {

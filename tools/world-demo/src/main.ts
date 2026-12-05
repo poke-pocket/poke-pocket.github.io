@@ -1,20 +1,29 @@
+import { plantTree, updatePlantedTrees, disposePlantedTrees, readTreeSettings } from './treeSettings';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { getHeroSpriteFrames } from './characterSprites3D';
+import {createHeroAnimator} from './heroPose';
 import {buildParametricRoad,roadPoint,lanePaths,type RoadConfig,type RoadShape} from './parametricRoad';
 import {buildComplexEnvironment} from './complexEnvironment';
 import {buildComplexRoadside} from './complexRoadside';
+import {demoLighting} from './demoLighting';
 import {createDemoWorld} from './demoWorld';
 import {createVehicleMotion} from './vehicleMotion';
 import {resolveVehicleCollisions, vehicleFromObject, type DemoVehicle} from './vehicleInteractions';
 import {resolveTownWallCollisions, type TownCollider} from '../../../src/world3d/townTypes';
 import {buildArchitectureShowcase} from './architectureShowcase';
+import {buildGlassTower} from './glassTower';
+import {streetApronDepth} from './glassTower/plan';
+import {buildRailStation,railStationScene} from './railStation';
+import {buildMetroStation,metroStationScene} from './metroStation';
 import {buildGalleryApartment} from './galleryApartment';
-import {applyBuildingParking} from './buildingParking';
+import {applyBuildingParking,commercialSiteBounds} from './buildingParking';
+import {restrictedCredentialFloor,type DemoMapArea} from './demoFloorPlans';
 import {buildSunkenPlaza} from './sunkenPlaza';
-import {buildThemedArchitecture, type ArchitecturalTheme} from './themedArchitecture';
+import type { PlazaLift } from './plaza/lift';
+import {buildThemedArchitecture} from './themedArchitecture';
 import {readDemoBuildingOptions, type DemoBuildingOptions} from './buildingSettings';
 import {advanceGroundJump,GAME_JUMP_VELOCITY} from '../../../src/utils/cameraRigShared3D';
 
@@ -31,7 +40,7 @@ const camera = new THREE.PerspectiveCamera(42,1,.1,700);
 const controls = new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.08;controls.minDistance=5;controls.maxDistance=480;controls.maxPolarAngle=Math.PI*.48;controls.screenSpacePanning=false;controls.enablePan=false;
 const ambient=new THREE.HemisphereLight(0xeafaff,0x7e9982,1.45);scene.add(ambient);
 const sun=new THREE.DirectionalLight(0xfff5df,1.4);sun.position.set(-20,65,25);scene.add(sun);
-const field=new THREE.Mesh(new THREE.PlaneGeometry(700,700),new THREE.MeshLambertMaterial({color:0x91b998}));field.rotation.x=-Math.PI/2;field.position.y=-.12;field.name='ground_grass';scene.add(field);
+const field=new THREE.Mesh(new THREE.PlaneGeometry(700,700),new THREE.MeshLambertMaterial({color:0x91b998}));field.rotation.x=-Math.PI/2;field.position.y=-.12;field.receiveShadow=true;field.name='ground_grass';scene.add(field);
 const grid=new THREE.GridHelper(700,350,0x648e81,0x7da995);grid.position.y=-.11;const gm=grid.material as THREE.Material;gm.transparent=true;gm.opacity=.18;grid.visible=false;scene.add(grid);
 
 // The same bottom-anchored billboard, hero frames, texture filters and scale used by the game.
@@ -39,33 +48,43 @@ const frames=getHeroSpriteFrames('red');
 const heroGeo=new THREE.PlaneGeometry(1,1);heroGeo.translate(0,.5,0);
 const heroMat=new THREE.MeshBasicMaterial({map:frames.down_idle0??frames.down_0,transparent:true,alphaTest:.12,side:THREE.DoubleSide});
 const hero=new THREE.Mesh(heroGeo,heroMat);hero.scale.set(2.55,2.85,1);hero.rotation.order='YXZ';scene.add(hero);
-const shadow=new THREE.Mesh(new THREE.CircleGeometry(1,14),new THREE.MeshBasicMaterial({color:0x101c12,transparent:true,opacity:.35,depthWrite:false}));shadow.scale.setScalar(.66);shadow.rotation.x=-Math.PI/2;scene.add(shadow);
+const animateHero=createHeroAnimator(hero,frames);
+const lighting=demoLighting(renderer,scene,sun,ambient,hero);
 const marker=new THREE.Mesh(new THREE.RingGeometry(.78,.88,48),new THREE.MeshBasicMaterial({color:0xfff5bf,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false}));marker.rotation.x=-Math.PI/2;scene.add(marker);
 const loader=new GLTFLoader(), raycaster=new THREE.Raycaster();const down=new THREE.Vector3(0,-1,0);
-const models:Record<string,any>={
+type SceneSpec = {
+  name: string; subtitle: string; label: string; file?: string;
+  origin: readonly [number, number, number];
+  points: readonly (readonly [string, number, number, number])[];
+};
+const models:Record<string,SceneSpec>={
+ 'rail-station':railStationScene,
+ 'metro-station':metroStationScene,
  rural:{name:'乡村风车村',subtitle:'乡间坡屋顶住宅、门廊与风车。',label:'原创街区 · 可进入住宅',origin:[-17,0,22],points:[['住宅门口',-17,0,11],['风车',19,0,12]]},
  medieval:{name:'中世纪旅舍',subtitle:'木构旅舍、陡坡屋顶与圆形塔楼。',label:'原创街区 · 可进入旅舍',origin:[-17,0,22],points:[['旅舍门口',-17,0,11],['塔楼',19,0,12]]},
  cyberpunk:{name:'霓虹未来街',subtitle:'错层建筑、霓虹门面与高密度街区。',label:'原创街区 · 可进入建筑',origin:[-17,0,22],points:[['门口',-17,0,11],['霓虹塔楼',19,0,12]]},
  modern:{name:'现代庭院街',subtitle:'悬挑屋檐、庭院住宅与圆形玻璃塔楼。',label:'原创街区 · 可进入住宅',origin:[-17,0,22],points:[['住宅门口',-17,0,11],['玻璃塔楼',19,0,12]]},
  architecture:{name:'建筑街区',subtitle:'对比可进入商店、别墅和现代摩天大楼。',label:'游戏建筑生成器 · 比例对照',origin:[-9,0,32],points:[['饭店',-95,0,25],['商店',-53,0,25],['酒店',-9,0,27],['别墅',37,0,25],['摩天大楼',86,0,27]]},
- 'gallery-apartment':{name:'日式外廊公寓',subtitle:'从侧后方钢楼梯通往外廊和屋顶，住户设有玄关、厨房与浴室。',label:'两层 · 室外走廊 · 可上屋顶',origin:[0,0,25],points:[['楼梯入口',-25.4,0,-12.4],['二楼外廊',-19,5.56,6],['公寓屋顶',-19,11.31,-11],['一楼住户',3.65,0,7]]},
- 'sunken-plaza':{name:'下沉商业广场',subtitle:'经台阶下到露天庭院，进入广场内的商铺。',label:'地下庭院 · 商铺',origin:[0,0,28],points:[['地面入口',0,0,27],['下沉庭院',0,-4,10],['商铺门口',0,-4,3.6]]},
+ 'gallery-apartment':{name:'日式外廊公寓',subtitle:'从侧后方钢楼梯通往外廊和屋顶，住户设有玄关、厨房与浴室。',label:'单户 · 外廊 · 屋顶',origin:[0,0,25],points:[['楼梯入口',-25.4,0,-12.4],['二楼外廊',-19,5.56,6],['公寓屋顶',-19,11.31,-11],['一楼玄关',3.65,0,1.5]]},
+ 'sunken-plaza':{name:'下沉商业广场',subtitle:'从主街乘扶梯下到 B1，沿庭院环廊进入八家店铺。',label:'环廊 · 八店 · 公共交通核',origin:[25,-8,-25],points:[['主街入口',37,0,31],['庭院扶梯',4,-8,17],['超市入口',-36,-8,27],['书店入口',51,-8,2],['餐厅门口',42,-8,-32],['南厅客梯',7.8,-8,39],['北厅楼梯',-13.65,-8,-53.8]]},
  complex:{name:'综合城市路网',subtitle:'起伏地形、多个路口、高架、隧道和地下车库。',label:'固定示例 · 双向 4 车道主路',file:'complex.glb',origin:[0,0,-5],points:[['中心路口',0,0,-5],['西侧路口',-150,0,-5],['东侧路口',150,0,-5],['汇入口',-68,0,26.6],['西侧弯道',-93,0,63],['东侧弯道',93,0,63],['高架桥面',52,6,-65]]},
  parametric:{name:'可配置道路',subtitle:'切换车道数量、中央预留带、非机动车道、盲道与道路形状。',label:'参数化道路',origin:[0,0,0],points:[]},
  network:{name:'城市道路网',subtitle:'把角色放在道路上，看看车道、人行道和高架的尺度。',label:'可调车道宽度',file:'network.glb',origin:[0,0,-5],points:[['十字路口',0,0,-5],['主辅路',-19,0,8],['匝道入口',15,0,-30],['高架桥面',48,6,-30]]},
  city:{name:'城市主辅路',subtitle:'站在人行道和主路旁，对比道路、车道与路灯。',label:'可调车道宽度',file:'city.glb',origin:[0,0,7.4],points:[['人行道',0,0,11],['主路',0,0,2],['辅路',0,0,9]]},
- tower:{name:'现代玻璃大楼',subtitle:'从楼门前抬头，看看人物与一楼、入口的比例。',label:'大楼宽约 40.8 米 · 入口宽约 8 米',file:'tower.glb',origin:[3,0,21],points:[['楼门附近',3,0,21],['一层侧面',22,0,0]]},
+ tower:{name:'现代玻璃大楼',subtitle:'从南门进入商业裙房，经大堂客梯或楼梯前往书廊和办公室。',label:'100 × 76 米裙房 · 办公塔楼',origin:[0,0,82],points:[['南侧主入口',0,0,79],['大堂入口',0,0,39],['客梯厅',0,0,-24],['二楼书廊',-22,8.8,-2],['办公层',0,16,-12]]},
  bridged:{name:'双塔与连廊',subtitle:'人物站在楼下，对照双塔和空中连廊。',label:'单塔宽约 25 米 · 体素边长 0.5 米',file:'bridged.glb',origin:[-15,0,20],points:[['楼前',-15,0,20],['双塔之间',0,0,10]]},
  cobblestone:{name:'乡村石板路',subtitle:'看看训练师站在石板路和树木旁的大小。',label:'道路宽约 6 单位 · 细颗粒纹理',file:'cobblestone.glb',origin:[0,0,1],points:[['路中央',0,0,0],['树旁',-6,0,5.5]]},
  dirt:{name:'乡间土路',subtitle:'走在乡间小路上，对比角色和路面宽度。',label:'道路宽约 6 单位 · 细颗粒纹理',file:'dirt.glb',origin:[0,0,1],points:[['路中央',0,0,0],['树旁',-6,0,5.5]]}
 };
 let model:THREE.Group|null=null, current='network', modelScale=1, laneWidth=8.775, sidewalkWidth=7.8, loadSerial=0;
 const PREVIEW_POSITION_KEY='pixel-world-demo-position-v1';
-type SavedPreview={lastScene:string;positions:Record<string,[number,number,number]>};
+// Rebuilt interiors have different walls and entrances. Discard just their pre-redesign positions.
+const layoutVersions:Record<string,number>={'gallery-apartment':1,tower:2,'rail-station':1,'metro-station':1};
+type SavedPreview={layouts?:Record<string,number>;plazaVersion?:number;lastScene:string;positions:Record<string,[number,number,number]>};
 function readPreviewPosition():SavedPreview{
  try{const data=JSON.parse(localStorage.getItem(PREVIEW_POSITION_KEY)??'null');const positions:SavedPreview['positions']={};
   if(data&&typeof data==='object'&&data.positions&&typeof data.positions==='object')for(const [key,value] of Object.entries(data.positions)){
-   if(models[key]&&Array.isArray(value)&&value.length===3&&value.every(v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<10000))positions[key]=value as [number,number,number];
+   if((!layoutVersions[key]||data.layouts?.[key]===layoutVersions[key])&&(key!=='sunken-plaza'||data.plazaVersion===2)&&models[key]&&Array.isArray(value)&&value.length===3&&value.every(v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<10000))positions[key]=value as [number,number,number];
   }
   return {lastScene:models[data?.lastScene]?data.lastScene:'network',positions};
  }catch{return {lastScene:'network',positions:{}}}
@@ -73,14 +92,35 @@ function readPreviewPosition():SavedPreview{
 const savedPreview=readPreviewPosition();let readyScene:string|null=null,lastPositionSave=0;
 function savePreviewPosition(){
  if(!model||readyScene!==current)return;
- savedPreview.lastScene=current;savedPreview.positions[current]=[hero.position.x/modelScale,(hero.position.y-jumpOffset-.02)/modelScale,hero.position.z/modelScale];
+ const landing=demo.seated?.landing;
+ savedPreview.layouts=layoutVersions;savedPreview.plazaVersion=2;savedPreview.lastScene=current;
+ savedPreview.positions[current]=landing?[landing.x/modelScale,landing.y/modelScale,landing.z/modelScale]:[hero.position.x/modelScale,(hero.position.y-jumpOffset-.02)/modelScale,hero.position.z/modelScale];
  try{localStorage.setItem(PREVIEW_POSITION_KEY,JSON.stringify(savedPreview))}catch{}
 }
+function restoreLiftAt(x:number,y:number,z:number){
+ for(const lift of (model?.userData.demoLifts??[]) as PlazaLift[]){
+  const landing=lift.restorePassenger(x,y,z);
+  if(landing!==null)return landing;
+ }
+ return null;
+}
 function finishScenePosition(key:string){
- readyScene=key;const saved=savedPreview.positions[key];if(saved)positionHero(...saved);savePreviewPosition();
+ readyScene=key;
+ const url=new URL(location.href);
+ if(url.searchParams.get('scene')!==key){url.searchParams.set('scene',key);history.replaceState(history.state,'',url)}
+ const saved=savedPreview.positions[key];
+ const top=key==='tower'?model?.userData.demoLifts?.[0]?.stops?.at(-1)?.y:undefined;
+ const allowed=saved&&(top===undefined||saved[1]<=top+1)&&!model?.userData.checkPreviewJump?.(...saved)&&!(model&&restrictedCredentialFloor(model,...saved));
+ const spawn:[number,number,number]|undefined=allowed?saved:model?.userData.previewFallbackPoint?.();
+ if(spawn){
+  const [x,y,z]=spawn;
+  positionHero(x,restoreLiftAt(x,y,z)??y,z);
+ }
+ savePreviewPosition();
 }
 function removeCurrentModel(replacement?:THREE.Object3D){
  if(!model)return;
+ if(!model.userData.disposePreview)disposePlantedTrees(model);
  if(model.userData.disposePreview){
   model.userData.disposePreview();
   const retained=new Set<THREE.BufferGeometry|THREE.Material>();
@@ -95,6 +135,11 @@ function removeCurrentModel(replacement?:THREE.Object3D){
  scene.remove(model);
 }
 let buildingOptions=readDemoBuildingOptions();
+let treeSettings=readTreeSettings();
+window.addEventListener('demo-tree-settings',event=>{
+ treeSettings=(event as CustomEvent<typeof treeSettings>).detail;
+ if(model)updatePlantedTrees(model,treeSettings);
+});
 function refreshBuildingParking(root:THREE.Group,key:string){const report=applyBuildingParking(root,key,buildingOptions.parking,buildingOptions.gallery.corridorWidth);window.dispatchEvent(new CustomEvent('demo-parking-report',{detail:{scene:key,report}}));}
 const stripeWidth={value:.65},stripeGap={value:.8},crossDepth={value:3},crossWear={value:.14},lineWear={value:.10},pavingStyle={value:0};
 let sidewalkMaterials:THREE.Material[]=[];let overlay:THREE.Group|null=null,vehicle:THREE.Group|null=null,vehicleTicket=0;let firstSceneLoad=true;
@@ -105,32 +150,58 @@ let activeComplexConfig:any=null;
 const vehicleSpecs=[{id:'sneznyj/Voxel_Taxi',label:'出租车',height:3.85,length:12.4335},{id:'external/city-bus-voxel',label:'公交车',height:6.6105,length:24.3735},{id:'external/touring-coach-voxel',label:'大巴',height:7.3335,length:25.8195},{id:'external/box-truck-voxel',label:'卡车',height:7.23,length:17.5575}];
 let taxiWidth=6.085,vehicleWidths=[6.085,5.268,5.268,5.268];
 
-const keys=new Set<string>();let previous=performance.now(),walkClock=0,walked=false,jumpOffset=0,jumpVelocity=0,falling=false,fallVelocity=0;
-function jump(){if(!demo.isClimbing()&&!falling&&jumpOffset<=.001&&jumpVelocity===0)jumpVelocity=GAME_JUMP_VELOCITY}
-function surface(x:number,z:number,hint:number){
+const keys=new Set<string>();let previous=performance.now(),jumpOffset=0,jumpVelocity=0,falling=false,fallVelocity=0;
+function jump(){if(demo.usingComputer)return;demo.navigator.cancel();if(demo.seated){demo.standUp();return}if(!demo.isClimbing()&&!falling&&jumpOffset<=.001&&jumpVelocity===0)jumpVelocity=GAME_JUMP_VELOCITY}
+const groundNormal=new THREE.Vector3(),normalMatrix=new THREE.Matrix3();
+function surface(x:number,z:number,hint:number,fallback=-.1){
  raycaster.set(new THREE.Vector3(x,hint+1.05,z),down);raycaster.far=60;
  // Presentation overlays (including sprite labels) are never walkable ground.
  // Exclude them before raycasting, since sprites otherwise require a camera.
- const hits=model?raycaster.intersectObjects(model.children.filter(child=>!child.userData.noGround),true):[];
- for(const h of hits){let obj:THREE.Object3D|null=h.object;let ignored=false;while(obj){if(obj.userData.noGround){ignored=true;break}obj=obj.parent}if(ignored||(h.face && h.face.normal.y<.15))continue; if(h.point.y<=hint+1.0)return h.point.y;}
- return -.1;
+ const hits=model?raycaster.intersectObjects(model.userData.groundSurfaces??model.children.filter(child=>!child.userData.noGround),true):[];
+ for(const hit of hits){
+  let node:THREE.Object3D|null=hit.object;
+  while(node&&!node.userData.noGround)node=node.parent;
+  if(node||hit.point.y>hint+1.0)continue;
+  if(hit.face){
+   normalMatrix.getNormalMatrix(hit.object.matrixWorld);
+   if(groundNormal.copy(hit.face.normal).applyNormalMatrix(normalMatrix).y<.15)continue;
+  }
+  return hit.point.y;
+ }
+ return fallback;
 }
 function positionHero(x:number,y:number,z:number,reset=true){
+ demo.clearSeat();
+ demo.navigator.cancel();
  jumpOffset=0;jumpVelocity=0;falling=false;fallVelocity=0;
  const px=x*modelScale,pz=z*modelScale,py=y*modelScale;
- const actual=surface(px,pz,py);hero.position.set(px,Math.max(py,actual)+.02,pz);shadow.position.set(px,hero.position.y-.01,pz);marker.position.set(px,hero.position.y+.005,pz);
+ const actual=surface(px,pz,py);hero.position.set(px,Math.max(py,actual)+.02,pz);marker.position.set(px,hero.position.y+.005,pz);
  if(reset){controls.target.set(px,hero.position.y+1.2,pz);camera.position.set(px+12,hero.position.y+12,pz+17);controls.update();}
 }
 function getDemoVehicles(): DemoVehicle[] {
  if(!vehicle)return [];
  return vehicle.children.filter(o=>o.visible&&o.userData.vehicleIndex!==undefined).map(o=>{const i=o.userData.vehicleIndex as number;return vehicleFromObject(o,{...vehicleSpecs[i],width:vehicleWidths[i]},Boolean(o.userData.vehicleMotion?.doors.length))});
 }
-const demo=createDemoWorld({scene,camera,canvas:renderer.domElement,controls,hero,sun,ambient,surface,onJump:jump,getVehicles:getDemoVehicles});
-function setButtons(spec:any){const jump=$('#jump-list');jump.innerHTML='';for(const [name,x,y,z] of spec.points){const button=document.createElement('button');button.textContent=name;button.addEventListener('click',()=>{positionHero(x,y,z);if(name==='全网总览'){controls.target.set(0,0,0);camera.position.set(210,240,250);controls.update()}if(['道路隧道','地下通道','地下车库'].includes(name)){const p=hero.position;controls.target.set(p.x+(name==='地下车库'?2:0)*modelScale,p.y+1.2*modelScale,p.z+(name==='地下车库'?3:0)*modelScale);camera.position.set(p.x+(name==='地下车库'?-8:0)*modelScale,p.y+(name==='地下车库'?2.8:1.5)*modelScale,p.z+9*modelScale);controls.update()}if(name==='汇入口'){const center=new THREE.Vector3(0,0,(2*laneWidth+.65)*modelScale);controls.target.copy(center);camera.position.copy(center).add(new THREE.Vector3(30,32,38).multiplyScalar(modelScale));controls.update()}});jump.appendChild(button)}}
+const demo=createDemoWorld({scene,camera,canvas:renderer.domElement,controls,hero,applyLighting:(sky,weather)=>{lighting.environment(sky,weather);model?.userData.setClockTime?.(sky.localTimeStr)},surface,grounded:()=>!falling&&jumpOffset===0&&jumpVelocity===0,onJump:jump,getVehicles:getDemoVehicles});
+window.addEventListener('demo-credential-simulation',()=>{
+ if(!model)return;
+ const p=model.worldToLocal(hero.position.clone());
+ const floor=restrictedCredentialFloor(model,p.x,p.y,p.z);
+ if(!floor&&!model.userData.checkPreviewJump?.(p.x,p.y,p.z))return;
+ const lobby=floor?.labels?.find(label=>label.text==='候梯厅'||label.text==='中央庭院'||label.text==='客房走廊');
+ const fallback:[number,number,number]=lobby&&floor?[lobby.x,floor.y,lobby.z]:model.userData.previewFallbackPoint?.()??models[current].origin;
+ positionHero(...fallback,false);demo.announce('凭证已更改，已移至可通行区域。');
+});
+function setButtons(spec:Pick<SceneSpec,'points'>){const jump=$('#jump-list');jump.innerHTML='';for(const [name,x,y,z] of spec.points){const button=document.createElement('button');button.textContent=name;button.addEventListener('click',()=>{
+ const denied=model?.userData.checkPreviewJump?.(x,y,z) || (model&&restrictedCredentialFloor(model,x,y,z)?'需要该区域的员工卡。':undefined);
+ if(denied){demo.announce(denied);return}
+ positionHero(x,y,z);if(name==='全网总览'){controls.target.set(0,0,0);camera.position.set(210,240,250);controls.update()}if(['道路隧道','地下通道','地下车库'].includes(name)){const p=hero.position;controls.target.set(p.x+(name==='地下车库'?2:0)*modelScale,p.y+1.2*modelScale,p.z+(name==='地下车库'?3:0)*modelScale);camera.position.set(p.x+(name==='地下车库'?-8:0)*modelScale,p.y+(name==='地下车库'?2.8:1.5)*modelScale,p.z+9*modelScale);controls.update()}if(name==='汇入口'){const center=new THREE.Vector3(0,0,(2*laneWidth+.65)*modelScale);controls.target.copy(center);camera.position.copy(center).add(new THREE.Vector3(30,32,38).multiplyScalar(modelScale));controls.update()}});jump.appendChild(button)}}
 // Subtle quantized world-space grain and paving joints: visual layer only.
 function applyPixelSurface(root: THREE.Object3D){
  root.traverse(obj=>{
   const m=obj as THREE.Mesh;if(!m.isMesh)return;
+  const opaque=(Array.isArray(m.material)?m.material:[m.material]).every(mat=>!mat.transparent && !(mat instanceof THREE.MeshBasicMaterial));
+  if(opaque){m.receiveShadow=true;m.castShadow=m!==field}
   const name=m.name.toLowerCase();
   let kind=name.includes('lane_markings')||name.includes('center_lines')||name.includes('frontage_markings')||name.includes('merge_markings')||name.includes('junction_markings')?'line':name.includes('crosswalk')?'paint':name.includes('road_surface')||name.includes('ramp_surface')||name.includes('main_road')||name.includes('frontage_roads')||name.includes('non_motor_lane')||name==='reserved_median'||name==='path_base'||name==='surface_detail'?'road':name.includes('sidewalk')||name.includes('paving_joints')||name==='site'?'paving':name==='ground_grass'||name==='terrain'?'grass':'';
   if(!kind)return;
@@ -224,13 +295,10 @@ function exportCrosswalks(graph:any){
  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.setIndex(indices);geometry.computeVertexNormals();const mat=new THREE.MeshStandardMaterial({color:new THREE.Color().setRGB(.94,.93,.86),roughness:.95,side:THREE.DoubleSide});const mesh=new THREE.Mesh(geometry,mat);mesh.name='Exported_crosswalk_stripes';return mesh;
 }
 const propsMaterials={trunk:new THREE.MeshStandardMaterial({color:0x6a513c}),leaf:new THREE.MeshStandardMaterial({color:0x55845a}),light:new THREE.MeshStandardMaterial({color:0x79ad73}),dark:new THREE.MeshStandardMaterial({color:0x3f6c50}),curb:new THREE.MeshStandardMaterial({color:0x9caaa6}),rail:new THREE.MeshStandardMaterial({color:0x82999d}),soil:new THREE.MeshStandardMaterial({color:0x604b38}),flower:new THREE.MeshStandardMaterial({color:0xe9b3a2}),lamp:new THREE.MeshStandardMaterial({color:0x708688,roughness:.72,metalness:.32}),lampDark:new THREE.MeshStandardMaterial({color:0x445b5e,roughness:.82,metalness:.25}),lampTrim:new THREE.MeshStandardMaterial({color:0xa3b1ac,roughness:.7,metalness:.35}),lampLight:new THREE.MeshStandardMaterial({color:0xf8eac4,emissive:0xd8ba76,emissiveIntensity:.35})};
-function addBox(g:THREE.Object3D,mat:THREE.Material,x:number,y:number,z:number,w:number,h:number,d:number){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);g.add(m);return m;}
+function addBox(g:THREE.Object3D,mat:THREE.Material,x:number,y:number,z:number,w:number,h:number,d:number){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;g.add(m);return m;}
 function addTree(g:THREE.Object3D,x:number,z:number){
- addBox(g,propsMaterials.trunk,x,1.05,z,.38,2.0,.38);
- addBox(g,propsMaterials.dark,x,2.35,z,1.45,.95,1.45);
- addBox(g,propsMaterials.leaf,x-.38,2.67,z,1.1,.8,1.35);
- addBox(g,propsMaterials.leaf,x+.38,2.67,z,1.1,.8,1.35);
- addBox(g,propsMaterials.light,x,3.15,z,1.12,.55,1.12);
+ const tree=plantTree(Math.round(x*100+z*10),treeSettings);
+ tree.position.set(x,.05,z);tree.scale.set(2.15,3.5,2.15);g.add(tree);
 }
 function addBusStop(parent:THREE.Object3D,x:number,z:number,style:string){
  const stop=new THREE.Group();stop.name=`Bus_stop_${style}`;stop.position.set(x,0,z);stop.scale.setScalar(1.2);parent.add(stop);
@@ -280,14 +348,16 @@ function addStreetLight(g:THREE.Object3D,x:number,z:number,inward:number,height:
  addBox(light,propsMaterials.lampDark,0,top-.10*size,end,.61*size,.14*size,.98*size);
  addBox(light,propsMaterials.lamp,0,top,end,.54*size,.14*size,.88*size);
  addBox(light,propsMaterials.lampTrim,0,top+.065*size,end,.38*size,.045*size,.66*size);
- addBox(light,propsMaterials.lampLight,0,top-.19*size,end,.42*size,.06*size,.72*size);
+ const emitter=addBox(light,propsMaterials.lampLight,0,top-.19*size,end,.42*size,.06*size,.72*size);emitter.userData.streetLampHead=true;emitter.castShadow=false;
  return light;
 }
 function paramConfig():RoadConfig{return {shape:($('#road-shape') as HTMLSelectElement).value as RoadShape,lanesEachDirection:Number(($('#road-lanes') as HTMLSelectElement).value),laneWidth,sidewalkWidth,medianWidth:Number(($('#median-width') as HTMLInputElement).value),bikeWidth:Number(($('#bike-width') as HTMLInputElement).value),parkingWidth:Number(($('#parking-width') as HTMLInputElement).value),parkingLength:Number(($('#parking-length') as HTMLInputElement).value),tactile:($('#tactile-enabled') as HTMLInputElement).checked,tactileWidth:Number(($('#tactile-width') as HTMLInputElement).value),curbWidth:Number(($('#curb-width') as HTMLInputElement).value),edgeSetback:Number(($('#edge-setback') as HTMLInputElement).value),drainSpacing:Number(($('#drain-spacing') as HTMLInputElement).value),manholeSpacing:Number(($('#manhole-spacing') as HTMLInputElement).value),manholeStyle:($('#manhole-style') as HTMLSelectElement).value as RoadConfig['manholeStyle'],length:160,curveShift:36,rise:8}}
 function syncEdgeSetback(){const slider=$('#edge-setback') as HTMLInputElement,bike=Number(($('#bike-width') as HTMLInputElement).value),parking=Number(($('#parking-width') as HTMLInputElement).value),max=Math.max(.2,Math.floor(Math.min(2.5,(parking||bike||laneWidth)-.15)*10)/10);slider.max=String(max);if(Number(slider.value)>max)slider.value=String(max);$('#edge-setback-value').textContent=Number(slider.value).toFixed(1)}
-function roadOffset(){return current==='tower'?19.2+3*laneWidth+sidewalkWidth+1.5+(buildingOptions.parking['tower:building']?.front?16:0):0}
+function roadOffset(){
+ return current==='tower'?(model?.userData.accessRoad?.position.z ?? 0):0;
+}
 function updateRoadside(){
- if(!model)return;if(overlay){model.remove(overlay);overlay=null}
+ if(!model)return;if(overlay){disposePlantedTrees(overlay);model.remove(overlay);overlay=null}
  if(!['network','city','tower','parametric','complex'].includes(current))return;
  const g=new THREE.Group();g.name='Configurable_roadside';g.userData.noGround=true;const offset=roadOffset();
  if(current==='parametric'){
@@ -309,7 +379,7 @@ function updateRoadside(){
  }
  if(($('#road-lights') as HTMLInputElement).checked){
   const outer=current==='network'?2*laneWidth+.65:3*laneWidth+1.5+.65;
-  const xs=current==='network'?[-49,-19,19,49]:[-18,0,18];
+  const xs=current==='network'?[-49,-19,19,49]:current==='tower'?[-24,-9,9,24]:[-18,0,18];
   const height=Number(($('#light-height') as HTMLInputElement).value),size=Number(($('#light-size') as HTMLInputElement).value);
   for(const x of xs)for(const sign of [-1,1])addStreetLight(g,x,offset+sign*outer,-sign,height,size);
  }
@@ -362,6 +432,35 @@ async function updateVehicle(jump=false){
  }catch(error){$('#vehicle-info').textContent='车辆模型加载失败。';console.error(error)}
 }
 
+const buildingScenes: Record<string, () => THREE.Group> = {
+ tower:()=>buildGlassTower(buildingOptions.tower),
+ 'rail-station':()=>buildRailStation(treeSettings),
+ 'metro-station':buildMetroStation,
+ architecture: () => buildArchitectureShowcase(buildingOptions),
+ 'gallery-apartment': () => buildGalleryApartment(buildingOptions.gallery),
+ 'sunken-plaza': () => buildSunkenPlaza(buildingOptions.storefrontStyle, buildingOptions.posterWear,
+   buildingOptions.mart, buildingOptions.martShelfScale, treeSettings),
+ rural: () => buildThemedArchitecture('rural'),
+ medieval: () => buildThemedArchitecture('medieval'),
+ cyberpunk: () => buildThemedArchitecture('cyberpunk'),
+ modern: () => buildThemedArchitecture('modern'),
+};
+function showBuildingLocations(key:string, root:THREE.Group) {
+ const spec=models[key];
+ if(key==='gallery-apartment'){
+  const floors=(root.userData.mapAreas as DemoMapArea[])[0].floors;
+  const roof=floors[floors.length-1];
+  $('#model-label').textContent=`${floors.length-1} 层住宅 · 室外走廊 · 屋顶`;
+  setButtons({points:spec.points.map(point=>{
+   if(point[0]==='公寓屋顶')return [point[0],point[1],roof.y,point[3]];
+   if(point[0]==='二楼外廊')return [point[0],point[1],floors[1].y,point[3]];
+   return point;
+  })});
+ }else{
+  $('#model-label').textContent=spec.label;
+  setButtons(key==='tower'?{points:[...spec.points,['楼前道路',0,0,roadOffset()]]}:spec);
+ }
+}
 applyPixelSurface(field);
 async function selectScene(key:string){
  savePreviewPosition();readyScene=null;
@@ -369,17 +468,36 @@ async function selectScene(key:string){
  window.dispatchEvent(new CustomEvent('demo-scene-change',{detail:key}));
  (scene.fog as THREE.Fog).near=key==='complex'?400:140;(scene.fog as THREE.Fog).far=key==='complex'?900:350;
  document.querySelectorAll('.scene').forEach(el=>el.classList.toggle('active',(el as HTMLElement).dataset.scene===key));
- $('#scene-title').textContent=spec.name;$('#scene-subtitle').textContent=key==='tower'?'楼前铺装之外已加上独立道路；可调整车道宽度。':spec.subtitle;
- $('#model-label').textContent=['network','city','tower'].includes(key)?`每条车道 ${width.toFixed(3)} 单位 · 模型缩放 ${modelScale.toFixed(2)}×`:spec.label;
+ $('#scene-title').textContent=spec.name;$('#scene-subtitle').textContent=spec.subtitle;
+ $('#model-label').textContent=['network','city'].includes(key)?`每条车道 ${width.toFixed(3)} 单位 · 模型缩放 ${modelScale.toFixed(2)}×`:spec.label;
  $('#loading').classList.remove('hidden');$('#error').hidden=true;
  try{
-  if(key==='architecture'||key==='gallery-apartment'||key==='sunken-plaza'||['rural','medieval','cyberpunk','modern'].includes(key)){
-   const root=key==='architecture'?buildArchitectureShowcase(buildingOptions):key==='gallery-apartment'?buildGalleryApartment(buildingOptions.gallery):key==='sunken-plaza'?buildSunkenPlaza(buildingOptions.storefrontStyle,buildingOptions.posterWear,buildingOptions.mart,buildingOptions.martShelfScale):buildThemedArchitecture(key as ArchitecturalTheme);refreshBuildingParking(root,key);removeCurrentModel(root);field.visible=key!=='sunken-plaza';activeComplexConfig=null;activeRoadGraph=null;vehicle=null;overlay=null;cityPaths=null;sidewalkMaterials=[];model=root;root.scale.setScalar(modelScale);scene.add(root);root.updateMatrixWorld(true);setButtons(spec);positionHero(...spec.origin);finishScenePosition(key);firstSceneLoad=false;$('#loading').classList.add('hidden');return;
+  if(buildingScenes[key]){
+   const towerRoad=key==='tower'?(await loader.loadAsync(`./assets/city-${suffix}.glb`)).scene:undefined;
+   if(ticket!==loadSerial)return;
+   const root=buildingScenes[key]();
+   if(towerRoad){
+    root.userData.accessRoad=towerRoad;
+    const pavement=towerRoad.getObjectByName('Sidewalk');
+    const nearEdge=pavement?new THREE.Box3().setFromObject(pavement).min.z:-(3*width+sidewalk+1.5);
+    towerRoad.name='Tower_access_road';towerRoad.position.z=commercialSiteBounds.maxZ+2*streetApronDepth-nearEdge;
+    towerRoad.traverse(o=>{if(o.name.toLowerCase().includes('street_lights'))o.visible=false});
+    (root.userData.groundSurfaces??=[]).push(towerRoad);root.add(towerRoad);
+   }
+   if(key!=='rail-station'&&key!=='metro-station')refreshBuildingParking(root,key);
+   removeCurrentModel(root);
+   field.visible=key!=='sunken-plaza'&&key!=='metro-station';
+   activeComplexConfig=null;activeRoadGraph=null;parametricRoot=null;
+   vehicle=null;overlay=null;cityPaths=null;sidewalkMaterials=[];
+   model=root;root.scale.setScalar(modelScale);scene.add(root);root.updateMatrixWorld(true);
+   if(towerRoad){applyPixelSurface(towerRoad);setJunctionVisibility();updateRoadside();void updateVehicle(false)}
+   showBuildingLocations(key,root);positionHero(...spec.origin);finishScenePosition(key);
+   firstSceneLoad=false;$('#loading').classList.add('hidden');return;
   }
   if(key==='parametric'){
    activeRoadGraph=null;const c=paramConfig(),root=new THREE.Group();parametricRoot=buildParametricRoad(c);root.add(parametricRoot);
    removeCurrentModel(root);field.visible=true;activeComplexConfig=null;vehicle=null;overlay=null;cityPaths=null;sidewalkMaterials=[];model=root;applyPixelSurface(root);root.scale.setScalar(modelScale);scene.add(root);root.updateMatrixWorld(true);updateRoadside();firstSceneLoad=false;void updateVehicle(false);
-   const laneOffset=c.medianWidth/2+c.laneWidth*.5,points=[-55,0,55].map((x,i)=>{const p=roadPoint(c,x,laneOffset);return [['起点','道路中段','终点'][i],p.x,p.y,p.z]});setButtons({...spec,points});
+   const laneOffset=c.medianWidth/2+c.laneWidth*.5,points=[-55,0,55].map((x,i):[string,number,number,number]=>{const p=roadPoint(c,x,laneOffset);return [['起点','道路中段','终点'][i],p.x,p.y,p.z]});setButtons({...spec,points});
    const center=roadPoint(c,0,laneOffset);positionHero(center.x,center.y,center.z,false);controls.target.set(center.x*modelScale,(center.y+1)*modelScale,center.z*modelScale);camera.position.copy(controls.target).add(new THREE.Vector3(55,70,70).multiplyScalar(modelScale));controls.update();
    finishScenePosition(key);$('#model-label').textContent=`双向 ${2*c.lanesEachDirection} 车道 · 每条 ${c.laneWidth.toFixed(3)} 单位`;$('#loading').classList.add('hidden');return;
   }
@@ -396,23 +514,10 @@ async function selectScene(key:string){
   }
   let complexConfig:any=null;
   if(key==='complex'){const response=await fetch('./assets/complex-config.json?v=complex-7');if(!response.ok)throw new Error('Failed to load complex layout');complexConfig=await response.json()}
-  if(key==='tower')gltf.scene.traverse(obj=>{const m=obj as THREE.Mesh;if(m.isMesh && (m.name.startsWith('Site')||m.parent?.name==='Site')){const mats=Array.isArray(m.material)?m.material:[m.material];if(mats.some(mat=>mat.name==='Opaque light'))m.visible=false;}});
   const root=new THREE.Group();root.add(gltf.scene);
   if(complexConfig)root.add(buildComplexEnvironment(complexConfig));
-  if(key==='tower'){
-   // The original raised plaza markers replace ground faces in the source mesh.
-   // Fill their footprint after hiding them so there are no holes in the paving.
-   const paving=new THREE.Mesh(new THREE.BoxGeometry(48,.025,.4),new THREE.MeshStandardMaterial({color:new THREE.Color().setRGB(58/255,74/255,85/255),roughness:.9,metalness:0}));
-   paving.name='paving_joints_patch';paving.position.set(-.8,1.208,17.4);root.add(paving);
-  }
-  if(key==='tower'){
-   const road=await loader.loadAsync(`./assets/city-${suffix}.glb`);
-   road.scene.traverse(o=>{if(o.name.toLowerCase().includes('street_lights'))o.visible=false});
-   road.scene.name='Tower_access_road';
-   road.scene.position.z=19.2+(3*width+sidewalk+1.5);root.add(road.scene);
-  }
   if(ticket!==loadSerial)return;activeRoadGraph=graph;activeComplexConfig=complexConfig;field.visible=key!=='complex';
-  removeCurrentModel(root);vehicle=null;overlay=null;cityPaths=newCityPaths;mergeStart=performance.now();sidewalkMaterials=[];model=root;applyPixelSurface(model);if(key==='tower'||key==='bridged')refreshBuildingParking(model,key);if(graph)model.add(createCrosswalks(graph));model.scale.setScalar(modelScale);scene.add(model);model.updateMatrixWorld(true);setJunctionVisibility();updateRoadside();const showInitialVehicle=firstSceneLoad&&!savedPreview.positions[key];firstSceneLoad=false;void updateVehicle(showInitialVehicle);
+  removeCurrentModel(root);vehicle=null;overlay=null;cityPaths=newCityPaths;mergeStart=performance.now();sidewalkMaterials=[];model=root;applyPixelSurface(model);if(key==='bridged')refreshBuildingParking(model,key);if(graph)model.add(createCrosswalks(graph));model.scale.setScalar(modelScale);scene.add(model);model.updateMatrixWorld(true);setJunctionVisibility();updateRoadside();const showInitialVehicle=firstSceneLoad&&!savedPreview.positions[key];firstSceneLoad=false;void updateVehicle(showInitialVehicle);
   let p=spec.origin,points=spec.points;
   if(key==='city'){
    const side=3*width+1.5+sidewalk/2,front=2.5*width+1.3;
@@ -420,7 +525,6 @@ async function selectScene(key:string){
   }
   if(key==='network')points=[['十字路口',0,0,-5],['主辅路',-68,0,(4.5*width+2*sidewalk+2)/2],['匝道入口',20,0,-65],['高架桥面',52,6,-65]];
   if(key==='complex')points=[['全网总览',0,0,0],['中心路口',0,0,-5],['西侧路口',-150,0,-5],['东侧路口',150,0,-5],['汇入口',-68,0,26.6],['西侧弯道',-93,0,63],['东侧弯道',93,0,63],['高架桥面',52,6,-65],['玻璃站台',-200,0,-21],['金属站台',-60,0,-21],['木质站台',65,0,-21],['路边车位',-200,0,22],['道路隧道',0,-6,170],['地下通道',-115,-4,0],['地下车库',60,-4,85.025]];
-  if(key==='tower')points=[['楼门附近',3,0,21],['楼前道路',0,0,19.2+3*width+sidewalk+1.5],['一层侧面',22,0,0]];
   setButtons({...spec,points});positionHero(...p);finishScenePosition(key);$('#loading').classList.add('hidden');
  }catch(error){if(ticket!==loadSerial)return;$('#loading').classList.add('hidden');$('#error').hidden=false;$('#error').textContent='模型加载失败，请刷新页面。';console.error(error)}
 }
@@ -431,16 +535,29 @@ window.addEventListener('demo-building-options',event=>{
  const previous=buildingOptions;buildingOptions=(event as CustomEvent<DemoBuildingOptions>).detail;
  if(!model)return;
  const parkingChanged=JSON.stringify(previous.parking)!==JSON.stringify(buildingOptions.parking);
- if((current==='tower'||current==='bridged')&&parkingChanged){refreshBuildingParking(model,current);if(current==='tower')updateRoadside();return}
+ if(current==='tower'){
+  if(previous.tower.officeLayout!==buildingOptions.tower.officeLayout||previous.tower.officeFloors!==buildingOptions.tower.officeFloors){void selectScene(current);return}
+  if(previous.tower.entranceSign!==buildingOptions.tower.entranceSign)model.userData.setEntranceSign?.(buildingOptions.tower.entranceSign);
+  if(previous.tower.arcadeEntranceText!==buildingOptions.tower.arcadeEntranceText)model.userData.setArcadeEntranceText?.(buildingOptions.tower.arcadeEntranceText);
+ }
+ if((current==='tower'||current==='bridged')&&parkingChanged){refreshBuildingParking(model,current);if(current==='tower'){updateRoadside();refreshVehicleScale();showBuildingLocations(current,model)}return}
  if(!['architecture','sunken-plaza','gallery-apartment','rural','medieval','cyberpunk','modern'].includes(current))return;
  if(current==='gallery-apartment'&&!parkingChanged&&JSON.stringify(previous.gallery)===JSON.stringify(buildingOptions.gallery))return;
  if(current==='sunken-plaza'&&!parkingChanged&&previous.storefrontStyle===buildingOptions.storefrontStyle&&previous.posterWear===buildingOptions.posterWear&&previous.martShelfScale===buildingOptions.martShelfScale&&JSON.stringify(previous.mart)===JSON.stringify(buildingOptions.mart))return;
  if(['rural','medieval','cyberpunk','modern'].includes(current)&&!parkingChanged)return;
  const old=model,doorStates=new Map((old.userData.demoDoors??[]).filter((door:{id?:string})=>door.id).map((door:{id:string;isOpen?:boolean})=>[door.id,door.isOpen]));
- const root=current==='architecture'?buildArchitectureShowcase(buildingOptions):current==='gallery-apartment'?buildGalleryApartment(buildingOptions.gallery):current==='sunken-plaza'?buildSunkenPlaza(buildingOptions.storefrontStyle,buildingOptions.posterWear,buildingOptions.mart,buildingOptions.martShelfScale):buildThemedArchitecture(current as ArchitecturalTheme);
+ const root=buildingScenes[current]();
  refreshBuildingParking(root,current);
  for(const door of root.userData.demoDoors??[]){if(door.id&&doorStates.has(door.id))door.isOpen=doorStates.get(door.id)}
  removeCurrentModel(root);model=root;root.scale.setScalar(modelScale);scene.add(root);root.updateMatrixWorld(true);
+ const x=hero.position.x/modelScale,z=hero.position.z/modelScale;
+ const landing=restoreLiftAt(x,(hero.position.y-jumpOffset-.02)/modelScale,z);
+ if(landing!==null)positionHero(x,landing,z,false);
+ showBuildingLocations(current,root);
+ if(current==='gallery-apartment'){
+  const floors=(root.userData.mapAreas as DemoMapArea[])[0].floors;
+  if(hero.position.y>floors[floors.length-1].y*modelScale+.5)positionHero(...models[current].origin);
+ }
 });
 ($('#sidewalk-width') as HTMLInputElement).addEventListener('input',event=>{const v=Number((event.target as HTMLInputElement).value);$('#sidewalk-width-value').textContent=v.toFixed(2)+' 单位'});
 ($('#sidewalk-width') as HTMLInputElement).addEventListener('change',event=>{sidewalkWidth=Number((event.target as HTMLInputElement).value);if(['network','city','tower','parametric'].includes(current))selectScene(current)});
@@ -448,7 +565,7 @@ window.addEventListener('demo-building-options',event=>{
 ($('#lane-width') as HTMLInputElement).addEventListener('change',event=>{laneWidth=Number((event.target as HTMLInputElement).value);if(['network','city','tower','parametric'].includes(current))selectScene(current)});
 for(const id of ['road-shape','road-lanes','tactile-enabled','manhole-style'])$('#'+id).addEventListener('change',()=>{if(current==='parametric')void selectScene('parametric');else if(current==='complex'&&['tactile-enabled','manhole-style'].includes(id))updateRoadside()});
 for(const id of ['median-width','bike-width','parking-width','parking-length','tactile-width','curb-width','edge-setback','drain-spacing','manhole-spacing']){const el=$('#'+id) as HTMLInputElement;el.addEventListener('input',()=>{$('#'+id+'-value').textContent=Number(el.value).toFixed(1);if(id==='bike-width'||id==='parking-width')syncEdgeSetback()});el.addEventListener('change',()=>{if(current==='parametric')void selectScene('parametric');else if(current==='complex'&&['tactile-width','curb-width','edge-setback','drain-spacing','manhole-spacing'].includes(id))updateRoadside()})}
-($('#scale') as HTMLInputElement).addEventListener('input',event=>{modelScale=Number((event.target as HTMLInputElement).value);$('#scale-value').textContent=modelScale.toFixed(2)+'×';if(model){model.scale.setScalar(modelScale);refreshVehicleScale();model.updateMatrixWorld(true);if(['network','city','tower'].includes(current))$('#model-label').textContent=`每条车道 ${laneWidth.toFixed(3)} 单位 · 模型缩放 ${modelScale.toFixed(2)}×`;positionHero(...models[current].origin)}});
+($('#scale') as HTMLInputElement).addEventListener('input',event=>{modelScale=Number((event.target as HTMLInputElement).value);$('#scale-value').textContent=modelScale.toFixed(2)+'×';if(model){model.scale.setScalar(modelScale);refreshVehicleScale();model.updateMatrixWorld(true);if(['network','city'].includes(current))$('#model-label').textContent=`每条车道 ${laneWidth.toFixed(3)} 单位 · 模型缩放 ${modelScale.toFixed(2)}×`;positionHero(...models[current].origin)}});
 ($('#car-scale') as HTMLInputElement).addEventListener('input',event=>{carScale=Number((event.target as HTMLInputElement).value);$('#car-scale-value').textContent=carScale.toFixed(2)+'×';refreshVehicleScale()});
 function bindRange(id:string,uniform:{value:number},format:(v:number)=>string,scale=1){
  const el=$('#'+id) as HTMLInputElement;el.addEventListener('input',()=>{uniform.value=Number(el.value)*scale;$('#'+id+'-value').textContent=format(uniform.value)});
@@ -497,28 +614,60 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
   if(path?.length>1){const cycle=(phase%12)/12,t=cycle*(path.length-1),i=Math.min(Math.floor(t),path.length-2),f=t-i,a=path[i],b=path[i+1];const x=THREE.MathUtils.lerp(a[0],b[0],f),z=THREE.MathUtils.lerp(a[2],b[2],f);for(const o of vehicle.children){if(o.userData.vehicleIndex===0){o.visible=cycle>.025&&cycle<.975;o.position.set(x,.09,z);o.rotation.y=-Math.atan2(b[2]-a[2],b[0]-a[0])}if(o.userData.labelIndex===0){o.visible=cycle>.025&&cycle<.975;o.position.x=x;o.position.z=z}}}
  }
  const vehicles=getDemoVehicles();let vehicleHits:string[]=[];
- const fw=demo.isClimbing()?0:(keys.has('w')||keys.has('arrowup')?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0),side=demo.isClimbing()?0:(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
+ if(demo.usingComputer)keys.clear();
+ const forwardInput=(keys.has('w')||keys.has('arrowup')?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0);
+ const sideInput=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
+ if(demo.seated&&(forwardInput||sideInput))demo.standUp();
+ const travelLocked=demo.isClimbing()||!!demo.seated;
+ if(travelLocked&&(forwardInput||sideInput))demo.navigator.cancel();
+ const fw=travelLocked?0:forwardInput,side=travelLocked?0:sideInput;
  if(demo.isEnabled()){if(keys.has('z'))demo.rotate(-dt*1.9);if(keys.has('c'))demo.rotate(dt*1.9)}
  let direction={x:0,z:0};
- if((fw||side)&&model){const f=new THREE.Vector3();camera.getWorldDirection(f);f.y=0;f.normalize();const r=new THREE.Vector3(-f.z,0,f.x);const gameMove=demo.movement(side,fw);const move=(demo.isEnabled()?new THREE.Vector3(gameMove.x,0,gameMove.z):f.multiplyScalar(fw).add(r.multiplyScalar(side))).normalize().multiplyScalar(7.6*dt);direction={x:move.x/(7.6*dt||1),z:move.z/(7.6*dt||1)};const baseY=hero.position.y-jumpOffset;let x=hero.position.x+move.x,z=hero.position.z+move.z;
- if(model.userData.demoColliders){const p={x:x/modelScale,z:z/modelScale};resolveTownWallCollisions(p,.88/modelScale,model.userData.demoColliders as TownCollider[],hero.position.y/modelScale);x=p.x*modelScale;z=p.z*modelScale}
+ if(!travelLocked&&!falling&&jumpOffset===0&&jumpVelocity===0)model?.userData.carryPassenger?.(hero.position,dt);
+ const autoMove=travelLocked?undefined:demo.navigator.step(model,hero.position,dt,Boolean(fw||side));
+ if((fw||side||autoMove)&&model){
+ let move=autoMove;
+ if(!move){
+   const input=demo.movement(side,fw);
+   if(demo.isEnabled())move=new THREE.Vector3(input.x,0,input.z);
+   else {
+     const forward=camera.getWorldDirection(new THREE.Vector3());forward.y=0;forward.normalize();
+     const right=new THREE.Vector3(-forward.z,0,forward.x);
+     move=forward.multiplyScalar(fw).add(right.multiplyScalar(side));
+   }
+   move.normalize().multiplyScalar(7.6*dt);
+ }
+ direction={x:move.x/(7.6*dt||1),z:move.z/(7.6*dt||1)};
+ const baseY=hero.position.y-jumpOffset;let x=hero.position.x+move.x,z=hero.position.z+move.z;
+ if(model.userData.demoColliders){
+  const p={x:x/modelScale,z:z/modelScale};
+  let radius=.88/modelScale;
+  if(modelScale<1)for(const lift of (model.userData.demoLifts??[]) as PlazaLift[])radius=lift.passageRadius(p.x,p.z,radius);
+  resolveTownWallCollisions(p,radius,model.userData.demoColliders as TownCollider[],hero.position.y/modelScale);
+  x=p.x*modelScale;z=p.z*modelScale;
+ }
  {const p={x,z};vehicleHits=resolveVehicleCollisions(p,hero.position.y,vehicles);x=p.x;z=p.z}
  const airborne=jumpOffset>.001||jumpVelocity>0;
  let y=surface(x,z,airborne?hero.position.y-1:baseY);
  if(!airborne&&!falling&&y<baseY-1){falling=true;fallVelocity=0}
  if(falling)y=baseY-.02;
  if(jumpOffset>.001||jumpVelocity>0)jumpOffset=Math.max(0,hero.position.y-(y+.02));
- const dy=y+.02-baseY;hero.position.set(x,y+.02+jumpOffset,z);if(!demo.isEnabled()){controls.target.add(new THREE.Vector3(move.x,dy,move.z));camera.position.add(new THREE.Vector3(move.x,dy,move.z))}walkClock+=dt;walked=true;
- const d=Math.abs(fw)>Math.abs(side)?(fw>0?'up':'down'):(side>0?'right':'left');heroMat.map=frames[`${d}_${Math.floor(walkClock*6)%2}`]??frames.down_0;
- }else {if(walked){heroMat.map=frames.down_idle0??frames.down_0;walked=false}const p={x:hero.position.x,z:hero.position.z};vehicleHits=resolveVehicleCollisions(p,hero.position.y,vehicles);hero.position.x=p.x;hero.position.z=p.z}
+ const dy=y+.02-baseY;hero.position.set(x,y+.02+jumpOffset,z);if(!demo.isEnabled()){controls.target.add(new THREE.Vector3(move.x,dy,move.z));camera.position.add(new THREE.Vector3(move.x,dy,move.z))}
+ }else {const p={x:hero.position.x,z:hero.position.z};vehicleHits=resolveVehicleCollisions(p,hero.position.y,vehicles);hero.position.x=p.x;hero.position.z=p.z}
  const currentVehicleHits=new Set(vehicleHits);for(const id of currentVehicleHits)if(!previousVehicleHits.has(id))demo.emit('vehicle.collision',{id});previousVehicleHits=currentVehicleHits;
  // Check under the feet while airborne even when no movement key is held, so
  // landing on a lower platform or furniture does not fall through it.
  if(jumpOffset>.001||jumpVelocity>0){const base=hero.position.y-jumpOffset,under=surface(hero.position.x,hero.position.z,hero.position.y-1)+.02;if(under>base+.02&&under<=hero.position.y+.02)jumpOffset=Math.max(0,hero.position.y-under)}
  const jumpStep=advanceGroundJump(jumpOffset,jumpVelocity,dt);hero.position.y+=jumpStep.height-jumpOffset;jumpOffset=jumpStep.height;jumpVelocity=jumpStep.velocity;
  if(falling){const floor=surface(hero.position.x,hero.position.z,hero.position.y-1)+.02;fallVelocity-=23*dt;const next=hero.position.y+fallVelocity*dt;if(next<=floor){hero.position.y=floor;falling=false;fallVelocity=0}else hero.position.y=next}
- demo.tick(dt,model,current,direction);hero.rotation.y=Math.atan2(camera.position.x-hero.position.x,camera.position.z-hero.position.z);shadow.position.set(hero.position.x,hero.position.y-jumpOffset-.01,hero.position.z);marker.position.set(hero.position.x,hero.position.y-jumpOffset+.005,hero.position.z);if(!demo.isEnabled())controls.update();renderer.render(scene,camera);
+ demo.tick(dt,model,current,direction,jumpOffset,models[current].name);
+ if(!demo.isEnabled())controls.update();
+ const sitting=demo.seated;
+ animateHero(camera,direction,dt,sitting?.seat.facing,.82*modelScale,!!sitting?.seat.bed);
+ lighting.tick(model,overlay,sitting?hero.position.y-sitting.landing.y:jumpOffset,dt);
+ marker.visible=hero.visible&&!sitting;marker.position.set(hero.position.x,hero.position.y-jumpOffset+.005,hero.position.z);renderer.render(scene,camera);
 }
 window.addEventListener('pagehide',savePreviewPosition);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')savePreviewPosition()});
-selectScene(savedPreview.lastScene);requestAnimationFrame(animate);
+const requestedScene=new URLSearchParams(location.search).get('scene');
+selectScene(requestedScene&&Object.prototype.hasOwnProperty.call(models,requestedScene)?requestedScene:savedPreview.lastScene);requestAnimationFrame(animate);

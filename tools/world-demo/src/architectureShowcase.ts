@@ -1,22 +1,30 @@
+import { sceneCredentials } from './sceneCredentials';
+import { registerMapArea, type DemoMapArea } from './demoFloorPlans';
 import { buildApprovedVilla } from './approvedVilla';
 import * as THREE from 'three';
 import { buildUnifiedWalkInBuilding3D, type WalkInBuildingKind, type BuiltUnifiedBuildingResult } from '../../../src/utils/architecturalBuildings3D';
 import { getGroundTex } from '../../../src/world3d/townGroundTextures';
 import { buildModernCbdOfficeTower3D } from '../../../src/world3d/cbdCurtainWall3D';
-import { makeObbCollider } from '../../../src/world3d/townTypes';
+import { canUseBuildingDoor,getHeldHotelKeycard,setHeldHotelKeycard,makeObbCollider } from '../../../src/world3d/townTypes';
 import { buildParametricRoad } from './parametricRoad';
 import type { DemoBuildingOptions } from './buildingSettings';
-import { cameraFacingWall, createCutawayFader } from './cameraCutaway';
+import { cameraFacingWall, createCutawayFader, floorRevealOpacity } from './cameraCutaway';
 import { architectureBuildingZ } from './buildingParking';
 
 /** Keep each walk-in building visible from an indoor preview camera. */
 export function attachShowcaseCutaways(group:THREE.Group, interiors:BuiltUnifiedBuildingResult[]):void {
-  group.userData.disposePreview=()=>interiors.forEach(building=>building.disposePreview());
   const fade=createCutawayFader();
+  group.userData.disposePreview=()=>{fade.clear();interiors.forEach(building=>building.disposePreview())};
   const partitionRay=new THREE.Raycaster();
+  const shadeProbe=new THREE.Vector3();
+  group.userData.isCoveredAt=(position:THREE.Vector3)=>interiors.some(({previewCutaway:data,shellGroup})=>{
+    const p=shellGroup.worldToLocal(shadeProbe.copy(position));
+    const bounds=shellGroup.userData.previewBounds??{minX:-data.halfW,maxX:data.halfW,minZ:-data.halfD,maxZ:data.halfD};
+    return p.x>bounds.minX&&p.x<bounds.maxX&&p.z>bounds.minZ&&p.z<bounds.maxZ&&p.y>=-.5&&p.y<data.roofY;
+  });
   let cameraInteriorIds=new Set<string>();
   group.userData.getCameraColliders=()=>((group.userData.demoColliders??[]) as {interiorId?:string}[]).filter(c=>!c.interiorId||!cameraInteriorIds.has(c.interiorId));
-  group.userData.updateInterior=(worldPosition:THREE.Vector3,cameraPosition:THREE.Vector3,dt:number)=>{
+  group.userData.updateInterior=(worldPosition:THREE.Vector3,cameraPosition:THREE.Vector3,dt:number,heroHeight=2.85)=>{
     const targets=new Map<THREE.Object3D,number>();
     cameraInteriorIds=new Set<string>();
     const add=(objects:THREE.Object3D[],alpha:number)=>objects.forEach(o=>targets.set(o,Math.min(targets.get(o)??1,alpha)));
@@ -30,7 +38,10 @@ export function attachShowcaseCutaways(group:THREE.Group, interiors:BuiltUnified
       add(data.frontVisuals,wall==='front'?0:1);add(data.backVisuals,wall==='back'?0:1);
       add(data.leftVisuals,wall==='left'?0:1);add(data.rightVisuals,wall==='right'?0:1);
       add(data.roofVisuals,inside&&camera.y>data.roofY?0:1);
-      add(data.upperVisuals,inside&&data.stories===2&&p.y<data.upperFloorY-.7&&camera.y>data.upperFloorY?0:1);
+      if(inside&&data.stories===2){
+       const scaleY=building.shellGroup.getWorldScale(shadeProbe).y;
+       add(data.upperVisuals,floorRevealOpacity(p.y,data.upperFloorY,heroHeight/scaleY,camera.y));
+      }
       if(inside){
        // Test the visible character body at several heights: a single centre ray
        // can miss a partition or tall fitted cabinet that hides the sprite.
@@ -65,7 +76,7 @@ export function buildArchitectureShowcase(options?: DemoBuildingOptions): THREE.
   for (const s of buildings) {
     const z=architectureBuildingZ(s.depth);
     const built = s.kind==='house' ? buildApprovedVilla({interiorId:'demo-house',townName:'Demo',lotX:s.x,lotZ:z,localX:s.x,localZ:z,rotY:0,width:s.width,depth:s.depth,floorTex:tex.woodFloor,outdoor:options?.outdoor}) : buildUnifiedWalkInBuilding3D({
-      kind:s.kind, interiorId:`demo-${s.kind}`, townName:'Demo',lotX:s.x,lotZ:z,localX:s.x,localY:0,localZ:z,
+      walkOnFurniture:true, kind:s.kind, interiorId:`demo-${s.kind}`, townName:'Demo',lotX:s.x,lotZ:z,localX:s.x,localY:0,localZ:z,
       baseWorldY:0,rotY:0,width:s.width,depth:s.depth,floorTex:tex.woodFloor,woodFloorTex:tex.woodFloor,
       signTex:s.kind==='restaurant'?tex.cafeSign:s.kind==='hotel'?tex.hotelSign:s.kind==='poke_mart'?tex.martSign:undefined,
       storefrontStyle:s.kind==='poke_mart'?options?.storefrontStyle:undefined,
@@ -73,6 +84,30 @@ export function buildArchitectureShowcase(options?: DemoBuildingOptions): THREE.
       martFeatures:s.kind==='poke_mart'?options?.mart:undefined,
       martShelfScale:s.kind==='poke_mart'?options?.martShelfScale:undefined,
     });
+    const cut = built.previewCutaway;
+    const bounds = built.shellGroup.userData.previewBounds ?? { minX:-cut.halfW,maxX:cut.halfW,minZ:-cut.halfD,maxZ:cut.halfD };
+    const area:DemoMapArea={ name:s.name, bounds:{minX:s.x+bounds.minX,maxX:s.x+bounds.maxX,minZ:z+bounds.minZ,maxZ:z+bounds.maxZ},
+      ceiling:cut.roofY+.4, floors:[{label:'1F',y:0}, ...(cut.stories===2 ? [{label:'2F',y:cut.upperFloorY}] : [])] };
+    registerMapArea(group,area);
+    if(s.kind==='hotel'){
+      const rooms=built.autoDoors.filter(d=>d.mode==='hotel_keycard'&&d.hotelId&&d.roomNumber);
+      if(rooms.length){
+        const hotel=rooms[0].hotelId!,settings=sceneCredentials(group),floor=area.floors[1];
+        floor.restricted=rooms.flatMap(d=>{
+          if(!d.accessFog)return [];
+          const b=new THREE.Box3().setFromObject(d.accessFog);
+          return [{minX:b.min.x,maxX:b.max.x,minZ:b.min.z,maxZ:b.max.z,canEnter:()=>canUseBuildingDoor(d)}];
+        });
+        floor.labels=[{text:'客房走廊',x:rooms[0].worldX,z:rooms[0].worldZ+1.8}];
+        settings.controls.push({label:'酒店房卡',choices:[{value:'',label:'无房卡'},...rooms.map(d=>({value:d.roomNumber!,label:d.roomNumber+' 房卡'}))],
+          read:()=>getHeldHotelKeycard(hotel)??'',write:value=>{
+            if(value&&!rooms.some(d=>d.roomNumber===value))return;
+            setHeldHotelKeycard(hotel,value||null);
+            for(const d of rooms)if(!canUseBuildingDoor(d))d.isOpen=false;
+            settings.changed();
+          }});
+      }
+    }
     built.shellGroup.name=s.name; group.add(built.shellGroup); interiors.push(built);
     group.userData.demoDoors.push(...built.autoDoors); group.userData.demoInteractables.push(...built.interactPoints);
     group.userData.demoNpcs.push(...built.npcs); group.userData.demoColliders.push(...built.colliders);

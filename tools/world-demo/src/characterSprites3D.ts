@@ -813,6 +813,31 @@ export function getHeroSpriteFrames(heroId: HeroId): Record<string, THREE.Canvas
     }
   }
 
+  // Keep the trainer's current head, jacket and pack. Only the legs change to
+  // a seated silhouette, including bent knees in profile and the mirrored view.
+  function drawSeatedFrames(authentic:boolean){
+    const ink='#15151b',pants=HERO_PALETTES[heroId].pants,shoes=HERO_PALETTES[heroId].shoe;
+    const colors=authentic&&heroId==='red'?[ink,'#39397b','#73a4c5','#39397b']:
+      [ink,pants[1],pants[0],shoes[1]];
+    const front=[' 0111001110 ',' 0221001220 ',' 0110  0110 ','00110  01100','03330  03330',' 000    000 '];
+    const back =[' 0111001110 ',' 0111111110 ','  01100110  ','  010  010  ','  030  030  ','  000  000  '];
+    const side =['   011110   ','   02211110 ','    01112210','      001110','        0110','        0330','        0000'];
+    for(const dir of dirs){
+      const key=dir+'_sit',canvas=canvases[key]??document.createElement('canvas');
+      canvas.width=48;canvas.height=56;
+      const ctx=canvas.getContext('2d')!,pattern=dir==='down'?front:dir==='up'?back:side;
+      ctx.drawImage(canvases[dir+'_idle0'],0,0,48,43,0,0,48,43);
+      for(const [j,row] of pattern.entries())for(let i=0;i<row.length;i++){
+        if(row[i]===' ')continue;
+        ctx.fillStyle=colors[Number(row[i])];
+        ctx.fillRect(dir==='left'?34-2*i:12+2*i,41+j*2,2,2);
+      }
+      if(!out[key]){canvases[key]=canvas;out[key]=out[dir+'_idle0'].clone();out[key].source=new THREE.Source(canvas)}
+      out[key].needsUpdate=true;
+    }
+  }
+  drawSeatedFrames(false);
+
   // Upgrade live to authentic official GBA FireRed overworld walking sprite sheet (/sprites/heroes/{heroId}-ow.png)!
   if (typeof window !== 'undefined') {
     const img = new Image();
@@ -894,6 +919,7 @@ export function getHeroSpriteFrames(heroId: HeroId): Record<string, THREE.Canvas
             out[key].needsUpdate = true;
           }
         }
+        drawSeatedFrames(true);
       } catch {
         // Keep procedural fallback if sheet cannot be decoded
       }

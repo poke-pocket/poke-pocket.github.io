@@ -53,9 +53,23 @@ export function createOutdoorAirConditioner(): THREE.Mesh {
   }, false);
 }
 
-export function createFlushRoomLight(): THREE.Mesh {
-  return fixture('Apartment_room_LED', [16, 4, 8], g => {
+export function createFlushRoomLight(lit = true): THREE.Mesh {
+  return fixture(lit ? 'Apartment_room_LED' : 'Apartment_room_LED_unlit', [16, 4, 8], g => {
     g.fillBox(0, 2, 0, 15, 3, 7, 0xa9b4ad);
-    g.fillBox(1, 1, 1, 14, 1, 6, 0xffefc3, 0xffedbd);
+    g.fillBox(1, 1, 1, 14, 1, 6, lit ? 0xffefc3 : 0xd0d1c7, lit ? 0xffedbd : 0);
   });
+}
+
+/** The plate faces local +Z. The rocker is also the picking anchor. */
+export function createWallLightSwitch() {
+  const plate = fixture('Wall_switch_plate', [6, 7, 1], g => {
+    g.fillBox(0, 0, 0, 5, 6, 0, 0xd9d7cb);
+  });
+  const rocker = fixture('Wall_switch_rocker', [4, 5, 1], g => {
+    g.fillBox(0, 0, 0, 3, 4, 0, 0xf7f2df);
+    g.fillBox(1, 1, 0, 2, 1, 0, 0x788778);
+  });
+  rocker.position.set(0, .08, .065);
+  plate.add(rocker);
+  return {plate, rocker};
 }

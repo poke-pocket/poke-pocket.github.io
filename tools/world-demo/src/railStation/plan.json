@@ -1,0 +1,39 @@
+{
+  "site": [-44, -34, 44, 33],
+  "hall": [-32, -3, 32, 20],
+  "forecourt": [-38, 20, 38, 33],
+  "platform": [-38, -23, 38, -14],
+  "platformY": 1.8,
+  "southDoors": [[-31, -25], [-8, 0], [17, 23]],
+  "northDoors": [[-31, -25], [-7, -1], [17, 23]],
+  "staffWallX": -21,
+  "staffGateWidth": 2.8,
+  "staffGateLandingZ": -14.9,
+  "ticketWindow": [8, 15],
+  "exitWallX": 13,
+  "securityZ": 7.5,
+  "securityLanes": [[-10.7, -4.3], [-2.25, 3.25]],
+  "lowerApron": [-7, -8.5, 31.5, -3],
+  "staffApron": [-31, -7, -25, -3],
+  "stairs": [[-31, -14, -25, -7], [-7, -14, -1.8, -8.5]],
+  "risers": 9,
+  "ramp": [3.9, -13.65, 25.5, -8.65],
+  "topLanding": [-1.8, -14, 3.9, -7],
+  "bottomLanding": [25.5, -13.65, 31.5, -7],
+  "cars": [[-33, -29.2, -0.5, -23.25], [0.5, -29.2, 33, -23.25]],
+  "carDoors": [-8.5, 8.5],
+  "carDoorWidth": 5.4,
+  "gangwayWidth": 3.2,
+  "restroomWing": {
+    "bounds": [-25, -14, -7, -3],
+    "entry": [-16.4, -9.2],
+    "stallFront": -8.5,
+    "rooms": [
+      {"id":"men", "label":"男卫生间", "left":-25, "right":-20.65, "doorX":-23.66, "doorWidth":2.08},
+      {"id":"women", "label":"女卫生间", "left":-20.65, "right":-16.55, "doorX":-19.46, "doorWidth":2.06},
+      {"id":"accessible", "label":"无障碍卫生间", "left":-16.55, "right":-7, "doorX":-13.94, "doorWidth":2.5}
+    ]
+  },
+  "waitingBenches": [[-17.95, 0.5], [-17.95, 4.3], [7.25, 0.5], [7.25, 4.3]],
+  "platformBenches": [[-20, -16.55], [17.5, -16.55]]
+}

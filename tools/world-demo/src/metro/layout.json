@@ -1,0 +1,48 @@
+{
+  "bounds": { "minX": -32, "maxX": 32, "minZ": -22, "maxZ": 22 },
+  "streetY": 0,
+  "hallY": -6,
+  "platformY": -12,
+  "entrances": [
+    { "id": "A", "z": -12, "street": "西堤路" },
+    { "id": "B", "z": 12, "street": "鱼市街" }
+  ],
+  "directions": [
+    { "id": "01", "z": -15.5, "end": "灯塔港", "next": "海关" },
+    { "id": "02", "z": 15.5, "end": "西堤", "next": "盐仓" }
+  ],
+  "streetStair": { "startX": -26, "endX": -10, "width": 6, "steps": 24 },
+  "platformStair": { "startX": 5, "endX": 21, "width": 6, "steps": 24 },
+  "liftCarDepth": 3.2,
+  "lifts": [
+    { "id": "street", "label": "出入口客梯", "x": -28.92, "z": 0, "dir": 1 },
+    { "id": "01", "label": "01 站台客梯", "x": 28.92, "z": -18.35, "dir": 1 },
+    { "id": "02", "label": "02 站台客梯", "x": 28.92, "z": 18.35, "dir": -1 }
+  ],
+  "gateX": -4,
+  "gatePostsZ": [-8.4, -2.8, 2.8, 8.4],
+  "machineApproach": 3.5,
+  "machines": [
+    { "kind": "ticket", "x": -21, "z": 0, "label": "单程售票" },
+    { "kind": "card", "x": -14, "z": 0, "label": "交通卡充值" }
+  ],
+  "staff": { "minX": -32, "maxX": -20, "minZ": -22, "maxZ": -16.5 },
+  "restrooms": [
+    { "id":"accessible", "label":"无障碍卫生间", "minX":23.2, "maxX":31.82, "frontZ":-2.5, "backZ":-7.12, "doorX":25.75, "doorWidth":2.9 },
+    { "id":"women", "label":"女卫生间", "minX":13.4, "maxX":22.6, "frontZ":2.5, "backZ":7.12, "doorX":15.7, "doorWidth":2.3 },
+    { "id":"men", "label":"男卫生间", "minX":22.6, "maxX":31.82, "frontZ":2.5, "backZ":7.12, "doorX":25.0, "doorWidth":2.3 }
+  ],
+  "wayfinding": { "platformMapX": -11.8, "platformGuideX": -2.6, "aisleZ": 9.85 },
+  "benches": {
+    "width": 5.4, "depth": 1.4, "seatHeight": 0.82, "armOffset": 2.45, "streetX": 6.5, "streetZ": 4.75,
+    "platformX": [-28.9, -22.6, -2], "platformZ": 19.5
+  },
+  "screenZ": 6.5,
+  "trackZ": 3.3,
+  "train": {
+    "centresX": [-13.2, 13.2], "z": 3.3, "length": 25.8, "width": 5.84,
+    "doors": [-6.2, 6.2], "doorWidth": 4.64, "cabDepth": 2.65,
+    "seating": { "offsets": [-3, 2.65], "width": 4.10, "height": 1.15, "aisleOffsetZ": 0.42 }
+  }
+}
+

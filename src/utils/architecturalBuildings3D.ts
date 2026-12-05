@@ -1,3 +1,4 @@
+import {mountRaisedLetters} from '../world3d/signage/raisedLetters';
 import { createStripedStorefrontAwning } from '../world3d/storefrontAwning3D';
 import { getFacadeBrickTexture, getFacadePlasterTexture, getFacadePosterTexture } from '../world3d/facadeMaterials3D';
 import { createCommercialSign3D, createVoxelLetterSign, type StorefrontStyle } from '../world3d/storefrontSign3D';
@@ -13,7 +14,7 @@ import {
 } from '../world3d/interiors/interiorFurnishings3D';
 import { registerNightReactiveHook } from '../world3d/townAssetLoader';
 import { mergeStaticMeshesInGroup3D } from '../world3d/mergeStaticMeshes3D';
-import type { ProximityAutoDoor3D, TownCollider, TownInteractPoint } from '../world3d/townTypes';
+import { getHeldHotelKeycard, type ProximityAutoDoor3D, type TownCollider, type TownInteractPoint } from '../world3d/townTypes';
 import { VoxelGrid3D, getSharedIndoorLitVoxelMaterial, getSharedVoxelArchMaterial } from '../world3d/voxelMesher3D';
 import { addVoxelBox, createVoxelPokeball3D } from '../world3d/voxelProps3D';
 import { createBreakerPanel, createIndoorAirConditioner, createOutdoorAirConditioner } from '../world3d/buildingServices3D';
@@ -21,6 +22,8 @@ import { createCurtain, type DemoCurtain } from '../world3d/windowCurtains3D';
 
 export type { WalkInBuildingKind, ProximityAutoDoor3D };
 export type ArchBuildingCollider = TownCollider;
+
+const AUTO_DOOR_TRAVEL_SECONDS = 1;
 
 export function updateProximityAutoDoors3D(
   doors: ProximityAutoDoor3D[],
@@ -63,16 +66,25 @@ export function updateProximityAutoDoors3D(
     }
 
     const target = shouldOpen ? 1.0 : 0.0;
-    if (Math.abs(d.openT - target) > 0.004) {
+    if (mode === 'auto') {
+      // Advance a one-way stroke in seconds. Both directions use the same
+      // eased track, including when someone approaches a closing door again.
+      const step = Math.max(0, dt) / AUTO_DOOR_TRAVEL_SECONDS;
+      const phase = THREE.MathUtils.clamp(d.openT + (shouldOpen ? step : -step), 0, 1);
+      if (phase !== d.openT) {
+        d.openT = phase;
+        d.applyOpenT(THREE.MathUtils.smoothstep(phase, 0, 1), d.swingDir ?? 1);
+      }
+    } else if (Math.abs(d.openT - target) > 0.004) {
       const speed = shouldOpen ? 7.8 : 4.6;
       d.openT += (target - d.openT) * Math.min(1, dt * speed);
       if (Math.abs(d.openT - target) <= 0.006) d.openT = target;
       const eased = 1 - Math.pow(1 - d.openT, 2.2);
       d.applyOpenT(eased, d.swingDir ?? 1);
     }
-    if (d.collider) {
-      d.collider.disabled = d.openT > (d.mechanism === 'sliding' ? 0.85 : 0.42);
-    }
+    const passable = d.openT > (d.mechanism === 'sliding' ? 0.85 : 0.42);
+    if (d.collider) d.collider.disabled = passable;
+    if (d.accessFog) d.accessFog.visible = !passable && !d.isOpen && getHeldHotelKeycard(d.hotelId) !== d.roomNumber;
   }
 }
 
@@ -282,6 +294,8 @@ export function buildUnifiedWalkInBuilding3D(opts: {
   posterWear?: number;
   martFeatures?: Partial<MartFeatures>;
   martShelfScale?: number;
+  /** The movement controller lands on furnished mesh surfaces as well as floor slabs. */
+  walkOnFurniture?: boolean;
   residentialOutdoor?: Partial<ResidentialOutdoorOptions>;
   onRegisterSpinner?: (obj: THREE.Object3D) => void;
 }): BuiltUnifiedBuildingResult {
@@ -426,7 +440,7 @@ export function buildUnifiedWalkInBuilding3D(opts: {
   const addRoomCurtain=(id:string,label:string,x:number,y:number,z:number,width:number,height:number,side:'front'|'back'|'left'|'right')=>{
     const curtain=createCurtain(id,width,height);curtain.group.position.set(x,y,z);if(side==='left'||side==='right')curtain.group.rotation.y=Math.PI/2;shellGroup.add(curtain.group);
     const interact=localToWorldXZ(x+(side==='left'?1:side==='right'?-1:0),z+(side==='front'?-1:side==='back'?1:0));
-    curtains.push({id,label,x:interact.wx,y:baseWorldY+y-1.65,z:interact.wz,radius:2.8,canInteract:(px,pz)=>{const dx=px-lotX,dz=pz-lotZ,lx=dx*cosLot-dz*sinLot,lz=dx*sinLot+dz*cosLot;return Math.abs(lx)<w*.5&&Math.abs(lz)<d*.5},getOpen:curtain.getOpen,setOpen:curtain.setOpen});
+    curtains.push({id,label,x:interact.wx,y:baseWorldY+y-1.65,z:interact.wz,radius:2.8,canInteract:(px,pz)=>{const dx=px-lotX,dz=pz-lotZ,lx=dx*cosLot-dz*sinLot,lz=dx*sinLot+dz*cosLot;return Math.abs(lx)<w*.5&&Math.abs(lz)<d*.5},group:curtain.group,getOpen:curtain.getOpen,setOpen:curtain.setOpen});
   };
   const doorW = entryDoorWidth;
   const doorH = entryDoor;
@@ -616,13 +630,13 @@ export function buildUnifiedWalkInBuilding3D(opts: {
       const pivots=[-1,1].map(side=>{const pivot=new THREE.Group();pivot.name='House_front_door_leaf';pivot.userData.skipStaticMerge=true;pivot.position.set(side*doorW*.5,floor1Y,fz+.06);const leaf=buildDoorLeaf();leaf.position.x=-side*leafW*.5;pivot.add(leaf);shellGroup.add(pivot);return pivot});
       const collider=makeLocalObb(lotX,lotZ,rotY,0,fz,doorW*.5,.45,0,doorH,interiorId,baseWorldY-.5,baseWorldY+floor1Y+doorH);colliders.push(collider);
       const frontDoor:ProximityAutoDoor3D={id:`${interiorId}_front_door`,mode:'manual',label:'🚪 住宅大门',worldX:dWorld.wx,worldY:baseWorldY+floor1Y,worldZ:dWorld.wz,triggerRadius:3.2,openT:0,isOpen:false,swingDir:1,normalX:sinLot,normalZ:cosLot,collider,applyOpenT:(t,dir)=>{pivots[0].rotation.y=1.42*dir*t;pivots[1].rotation.y=-1.42*dir*t}};
-      autoDoors.push(frontDoor);interactPoints.push({id:`${interiorId}_front_door_pt`,townName,kind:'building_door',label:'🚪 住宅大门',hint:'手动开关住宅大门',doorRef:frontDoor,markerObject:pivots[0].getObjectByName('Entrance_door_handle'),x:dWorld.wx,y:baseWorldY+floor1Y,z:dWorld.wz,radius:2.9});
+      autoDoors.push(frontDoor);interactPoints.push({id:`${interiorId}_front_door_pt`,townName,kind:'building_door',label:'🚪 住宅大门',hint:'手动开关住宅大门',doorRef:frontDoor,pickObjects:pivots,markerObject:pivots[0].getObjectByName('Entrance_door_handle'),x:dWorld.wx,y:baseWorldY+floor1Y,z:dWorld.wz,radius:2.9});
       const balconyPivots=[-1,1].map(side=>{const pivot=new THREE.Group();pivot.name='House_balcony_door_leaf';pivot.userData.skipStaticMerge=true;pivot.position.set(side*doorW*.5,floor2Y,fz+.06);const leaf=buildDoorLeaf();leaf.position.x=-side*leafW*.5;pivot.add(leaf);shellGroup.add(pivot);return pivot});
       for(const side of [-1,1])addBox(.22,doorH,wallT+.12,mullionMat,side*doorW*.5,floor2Y+doorH*.5,fz,false).name='House_balcony_door_frame';
       addBox(doorW+.24,.18,wallT+.12,mullionMat,0,floor2Y+doorH,fz,false).name='House_balcony_door_frame';
       const balconyCollider=makeLocalObb(lotX,lotZ,rotY,0,fz,doorW*.5,.45,0,doorH,interiorId,baseWorldY+floor2Y-.2,baseWorldY+floor2Y+doorH);colliders.push(balconyCollider);
       const balconyDoor:ProximityAutoDoor3D={id:`${interiorId}_balcony_door`,mode:'manual',mechanism:'swing',label:'🚪 阳台门',worldX:dWorld.wx,worldY:baseWorldY+floor2Y,worldZ:dWorld.wz,triggerRadius:3,openT:0,isOpen:false,swingDir:1,normalX:sinLot,normalZ:cosLot,collider:balconyCollider,applyOpenT:(t,dir)=>{balconyPivots[0].rotation.y=1.42*dir*t;balconyPivots[1].rotation.y=-1.42*dir*t}};
-      autoDoors.push(balconyDoor);interactPoints.push({id:`${interiorId}_balcony_door_pt`,townName,kind:'building_door',label:'🚪 阳台门',hint:'手动开关阳台门',doorRef:balconyDoor,markerObject:balconyPivots[0].getObjectByName('Entrance_door_handle'),x:dWorld.wx,y:baseWorldY+floor2Y,z:dWorld.wz,radius:2.8});
+      autoDoors.push(balconyDoor);interactPoints.push({id:`${interiorId}_balcony_door_pt`,townName,kind:'building_door',label:'🚪 阳台门',hint:'手动开关阳台门',doorRef:balconyDoor,pickObjects:balconyPivots,markerObject:balconyPivots[0].getObjectByName('Entrance_door_handle'),x:dWorld.wx,y:baseWorldY+floor2Y,z:dWorld.wz,radius:2.8});
     }else{
       const leftSlide=buildDoorLeaf(),rightSlide=buildDoorLeaf();
       leftSlide.userData.skipStaticMerge=true;rightSlide.userData.skipStaticMerge=true;
@@ -778,6 +792,8 @@ export function buildUnifiedWalkInBuilding3D(opts: {
       label: '🚪 建筑后门',
       hint: '手动推开/关上后门，或检查门牌标识',
       doorRef: backDoorEntry,
+      pickObjects:rearPivots,
+      markerObject:rearPivots[0].children[1],
       x: bWorld.wx,
       y: baseWorldY + floor1Y,
       z: bWorld.wz,
@@ -964,6 +980,9 @@ export function buildUnifiedWalkInBuilding3D(opts: {
       const bands = storefrontStyle === 'seven' ? [0xe9872e, 0xc73630, 0x28784d] : storefrontStyle === 'lawson' ? [0x2785bf, 0xf7fafb, 0x145b9c] : [0x2f87a3, 0xf2f8f3, 0x236a83];
       bands.forEach((color, i) => { const bandMat=new THREE.MeshLambertMaterial({color});const y=floor1Y+H1-1.95-i*.17;const stripe=addBox(w*.99,.14,.18,bandMat,0,y,d*.5+.53,false);stripe.name=`Storefront_brand_stripe_${i}`;for(const side of [-1,1]){const wrap=addBox(.18,.14,d*.55,bandMat,side*(w*.5+.47),y,d*.225,false);wrap.name=`Storefront_brand_wrap_${i}`;} });
     }
+  } else if (signTex && kind === 'pokemon_center') {
+    const panel=addBox(10.8,2.9,.20,new THREE.MeshLambertMaterial({color:0xa73639}),0,roofY+2.55,d*.5+.52,false);
+    mountRaisedLetters(shellGroup,'宝可梦中心',panel.position.x,panel.position.y,panel.position.z+.10,10.0,1.75,0,0xffeddf);
   } else if (signTex) {
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(10.8, 2.9), new THREE.MeshBasicMaterial({ map: signTex }));
     sign.name = 'Storefront_sign'; sign.position.set(0, roofY + 2.55, d * .5 + .52); shellGroup.add(sign);
@@ -1046,7 +1065,7 @@ export function buildUnifiedWalkInBuilding3D(opts: {
       if (rw <= 0.1 || rd <= 0.1) return;
       const g = new THREE.BoxGeometry(rw, 0.26, rd);
       const m = new THREE.Mesh(g, slabMat);
-      m.name='WalkIn_upper_floor_slab';
+      m.name='WalkIn_upper_floor_slab';m.userData.blocksInteraction=true;
       m.position.set((x0 + x1) * 0.5, floor2Y - 0.13, (z0 + z1) * 0.5);
       m.receiveShadow = true;
       m.castShadow = true;
@@ -1261,6 +1280,7 @@ export function buildUnifiedWalkInBuilding3D(opts: {
         label: doorLabel,
         hint: doorMode === 'hotel_keycard' ? '需刷对应房卡开门 / 检查门牌' : '手动开关房门 / 检查房门',
         doorRef: dEntry,
+        pickObjects:[rPivot],
         markerObject: handle,
         hotelId: doorOpts?.hotelId,
         roomNumber: doorOpts?.roomNumber,
@@ -1269,6 +1289,7 @@ export function buildUnifiedWalkInBuilding3D(opts: {
         z: rWorld.wz,
         radius: 2.75,
       });
+      return dEntry;
     } else {
       if (leftLen > 0.2) {
         const czW = spanStart + leftLen * 0.5;
@@ -1323,6 +1344,7 @@ export function buildUnifiedWalkInBuilding3D(opts: {
         label: doorLabel,
         hint: doorMode === 'hotel_keycard' ? '需刷对应房卡开门 / 检查门牌' : '手动开关房门 / 检查房门',
         doorRef: dEntry,
+        pickObjects:[rPivot],
         markerObject: handle,
         hotelId: doorOpts?.hotelId,
         roomNumber: doorOpts?.roomNumber,
@@ -1331,6 +1353,7 @@ export function buildUnifiedWalkInBuilding3D(opts: {
         z: rWorld.wz,
         radius: 2.75,
       });
+      return dEntry;
     }
   };
 
@@ -1353,6 +1376,7 @@ export function buildUnifiedWalkInBuilding3D(opts: {
   // ==================== 5. FURNISH INTERIOR WITH CHIBI-ERGONOMIC VOXEL-PIXEL MODELS ====================
   furnishWalkInInterior3D({
     kind,
+    walkOnFurniture: opts.walkOnFurniture,
     martFeatures,
     martShelfScale,
     interiorId,
@@ -1421,7 +1445,8 @@ export function buildUnifiedWalkInBuilding3D(opts: {
 
   // Facade cutaways and named/interactive parts retain their identities and transforms.
   // Batch only the remaining anonymous static geometry.
-  const mergeSkip = new Set<THREE.Object3D>(facadeObjects);
+  // Upper-storey objects must still be reachable when the stair transition fades them.
+  const mergeSkip = new Set<THREE.Object3D>([...facadeObjects,...previewCutaway.upperVisuals]);
   shellGroup.traverse(object => { if (object.name) mergeSkip.add(object); });
   mergeStaticMeshesInGroup3D(shellGroup, mergeSkip);
 

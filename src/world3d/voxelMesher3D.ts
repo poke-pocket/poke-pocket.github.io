@@ -399,3 +399,12 @@ export class VoxelGrid3D {
     return geo;
   }
 }
+
+export function linearizeVoxelPalette(geo:THREE.BufferGeometry){
+  // The voxel palette is authored as display RGB. Three lights vertex colours in linear space.
+  const palette=geo.getAttribute('color'),linear=new THREE.Color();
+  for(let i=0;i<palette.count;i++){
+    linear.fromBufferAttribute(palette as THREE.BufferAttribute,i).convertSRGBToLinear();
+    palette.setXYZ(i,linear.r,linear.g,linear.b);
+  }
+}

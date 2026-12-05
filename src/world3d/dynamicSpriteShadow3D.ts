@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GLOBAL_FLORA_WEATHER_UNIFORMS } from './weatherFloraMaterial3D';
 
 export interface ActiveShadowLamp3D {
+  range?:number;
+  strength?:number;
   x: number;
   y: number;
   z: number;
@@ -219,7 +221,7 @@ export function syncGlobalSpriteShadowEnvironment3D(opts: {
  * Populates the nearest active streetlights around the camera focus for zero-allocation night shadow projection.
  */
 export function syncGlobalShadowActiveLamps3D(
-  lamps: ReadonlyArray<{ x: number; y: number; z: number }>,
+  lamps: ReadonlyArray<ActiveShadowLamp3D>,
 ): void {
   const count = Math.min(MAX_ACTIVE_SHADOW_LAMPS, lamps.length);
   GLOBAL_SHADOW_LIGHT_STATE.activeLampCount = count;
@@ -229,6 +231,7 @@ export function syncGlobalShadowActiveLamps3D(
     dst.x = src.x;
     dst.y = src.y;
     dst.z = src.z;
+    dst.range=src.range;dst.strength=src.strength;
   }
 }
 
@@ -370,7 +373,12 @@ export function solveDynamicShadowProjectionAt3D(
   const airFade = 1 / (1 + ah * 0.14);
   const contactAirFade = Math.max(0, 1 - ah * 1.45);
 
-  if (indoor) {
+  let hasLocalLamp=false;
+  if(indoor)for(let i=0;i<st.activeLampCount;i++){
+    const l=st.activeLamps[i];
+    if(l.strength && wy<l.y && Math.hypot(wx-l.x,wy-l.y,wz-l.z)<(l.range??31)){hasLocalLamp=true;break}
+  }
+  if (indoor && !hasLocalLamp) {
     out.primary.dirX = 0.22;
     out.primary.dirZ = 0.975;
     out.primary.lengthScale = 0.46;
@@ -397,7 +405,7 @@ export function solveDynamicShadowProjectionAt3D(
 
   // 1. Sky directional light (Sun during day/dusk, Moonlight during clear/partly cloudy night)
   const skyClear = 1.0 - st.overcastSoftness * 0.68;
-  const wSky = (0.38 + st.daylightFactor * 2.05) * skyClear;
+  const wSky = indoor ? 0 : (0.38 + st.daylightFactor * 2.05) * skyClear;
   if (wSky > 0.02) {
     totalIllum += wSky;
     w1 = wSky;
@@ -407,7 +415,7 @@ export function solveDynamicShadowProjectionAt3D(
   }
 
   // 2. Active nearby 3-story streetlights (smooth quadratic falloff hitting 0 at 31m -> zero pop!)
-  if (st.lampGlow > 0.04 && st.activeLampCount > 0) {
+  if (st.activeLampCount > 0) {
     const lampCount = st.activeLampCount;
     const lamps = st.activeLamps;
     for (let i = 0; i < lampCount; i++) {
@@ -415,11 +423,14 @@ export function solveDynamicShadowProjectionAt3D(
       const dx = lm.x - wx;
       const dz = lm.z - wz;
       const hDistSq = dx * dx + dz * dz;
-      if (hDistSq > 961) continue; // > 31m away
+      const range=lm.range??31,local=lm.strength!==undefined;
+      if(indoor&&!local)continue;
+      if(local&&(wy>=lm.y||hDistSq+(lm.y-wy)**2>range*range))continue;
+      if(hDistSq>range*range)continue;
       const dy = Math.max(2.2, lm.y - wy);
       const hDist = Math.sqrt(hDistSq);
-      const t = 1 - hDist / 31;
-      const w = st.lampGlow * 2.55 * t * t;
+      const t = 1 - (local?Math.hypot(hDist,lm.y-wy):hDist) / range;
+      const w = (lm.strength??st.lampGlow) * 2.55 * t * t;
       if (w <= 0.02) continue;
 
       const invD = 1 / Math.sqrt(hDistSq + dy * dy);
