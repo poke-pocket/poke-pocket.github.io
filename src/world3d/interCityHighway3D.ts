@@ -9,6 +9,7 @@ import { makePixelTex } from './townGroundTextures';
 import { applyRoadKitAsphalt, createRoadKitStreetlight, getRoadKitTexture, STREETLIGHT_HEIGHT, type RoadLaneCount } from './roadModelStyle3D';
 import { createRoadDeckWalkways, type RoadDeckStation } from './roadKitElevated3D';
 import { roadSidewalkOuterHalfWidth } from './roadKitDimensions';
+import { tagSceneCategory3D } from './pixelStylePipeline3D';
 
 const SIGN_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
 
@@ -89,6 +90,7 @@ export function createInterCityHighwayStreamer3D(opts: {
 }) {
   const { scene, getGroundHeight } = opts;
   const rootGroup = new THREE.Group();
+  tagSceneCategory3D(rootGroup, 'terrain');
   scene.add(rootGroup);
 
   const roadMaterials = new Map<RoadLaneCount,THREE.MeshLambertMaterial>();

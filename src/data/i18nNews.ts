@@ -10,6 +10,21 @@ const EDITION_I18N: Record<
   string,
   { date: BiText; title: BiText; subtitle: BiText; weatherBrief: BiText }
 > = {
+  ed_v2_6: {
+    date: { en: 'Dec 5', ja: '12月5日' },
+    title: {
+      en: 'Ink-Style 3D Pixel & Point-Cloud Engine Launches! 6 Per-Model Switches, Anti-Thrash Auto & 3-Tier Benchmark',
+      ja: 'Ink-Style 3Dピクセル＆点群描画エンジン実装！6カテゴリ別スイッチ・自動制御・3段階ベンチマーク',
+    },
+    subtitle: {
+      en: 'Independent Buildings/Terrain/Flora/VFX/Sprites/Sky toggles · Exact depth occlusion · 4,000-splat bursts · 2.5s GPU stress test',
+      ja: '建物・地形・草木・技・キャラ・空を個別制御・高精度深度合成・4000点群バースト・2.5秒端末計測',
+    },
+    weatherBrief: {
+      en: 'Silph Optics Lab 19°C Clear · 2x Pixel Granularity Crisp · Ink Depth Outlines Nominal',
+      ja: 'シルフ光学研究所 19°C 快晴・2xピクセル粒度鮮明・深度輪郭線安定',
+    },
+  },
   ed_v2_5: {
     date: { en: 'Dec 4', ja: '12月4日' },
     title: {
@@ -230,10 +245,53 @@ const TAG_I18N: Record<string, BiText> = {
   道馆重开: { en: 'Gym Reopen', ja: 'ジム再開' },
   铁路复通: { en: 'Railways', ja: '鉄道復旧' },
   科研突破: { en: 'Lab News', ja: '研究突破' },
+  功能更新: { en: 'Feature Update', ja: '機能アップデート' },
   人物志: { en: 'Heroes', ja: '人物特集' },
 };
 
 const ARTICLE_I18N: Record<string, { title: BiText; body: BiText; details?: { en: string[]; ja: string[] } }> = {
+  ann_v2_6_ink_pixel_engine: {
+    title: {
+      en: 'Dual-Pass Ink-Style 3D Pixel & Splat Engine Live! Toggle Buildings, Terrain, Flora & Skill VFX Independently',
+      ja: '2パスInk-Style 3Dピクセル＆点群エンジン解禁！建物・地形・草木・技エフェクトを独立切替',
+    },
+    body: {
+      en: 'Open Settings -> Graphics to customize the new WebGL2 depth-synced 3D Pixel & Point-Cloud pipeline! Toggle Buildings, Terrain, Flora, Skill VFX, Pokémon & NPCs, and Sky independently with 6 palette/dither styles (Natural, GBA, GBC, Sumi Ink, Neon) and depth-based ink outlines. Pokémon sprites stay razor-sharp by default with exact 3D occlusion behind stylized buildings.',
+      ja: '設定のパフォーマンス画面から新搭載のWebGL2深度同期3Dピクセル＆点群パイプラインを自由に調整可能！建物・地形・草木・技エフェクト・ポケモン・空の6カテゴリを独立オン／オフでき、6種パレット（ナチュラル・GBA・GBC・水墨・ネオン）や深度輪郭線に対応。ポケモンは既定で鮮明なドット絵のまま、建物との前後遮蔽も正確に再現します。',
+    },
+    details: {
+      en: [
+        'Mix and match all 6 categories freely: stylize only Buildings, or combine Buildings + Terrain + Flora + Skill VFX while keeping crisp sprites.',
+        'Single-draw-call GPU Instanced 3D Point-Cloud Splat engine (up to 4,000 cubes) powers Awakening helices, Capture vortices, and Boss KO shatters.',
+        'Setting Preset to Off bypasses all extra render targets for strictly 0.00ms overhead.',
+      ],
+      ja: [
+        '6カテゴリを自在に組み合わせ可能。建物だけ墨線ピクセル化したり、背景一式のみスタイル変更できます。',
+        '1ドローコールのGPUインスタンシング3D点群（最大4000個）で覚醒・捕獲・ボス撃破の演出を刷新。',
+        'OFF設定時は追加レンダーターゲットを完全バイパスし、負荷ゼロで動作します。',
+      ],
+    },
+  },
+  ann_v2_6_auto_benchmark: {
+    title: {
+      en: 'Anti-Thrashing Auto Governor + 2.5s Device Benchmark! Pick from Relaxed, Balanced & Extreme Profiles',
+      ja: 'ちらつき防止「自動」制御＆2.5秒端末ベンチマーク登場！「軽快・標準・極限」の3段階から選択可能',
+    },
+    body: {
+      en: 'Auto mode continuously monitors smoothed frame time with asymmetric hysteresis (6s sustained drop below 38 FPS to step down, 18s sustained 55+ FPS to step up, plus 25–60s cooldown locks) so visuals never flicker. Run the 2.5-second offscreen WebGL2 stress benchmark anytime to measure your device and choose among 3 tailored one-click profiles: Relaxed, Balanced, or Extreme.',
+      ja: '「自動」モードは38FPS未満が6秒続いた場合のみ降格、55FPS以上が18秒続いてから昇格し、25〜60秒の冷却ロックで頻繁な切替を防止。さらに2.5秒のオフスクリーン実測ベンチマークで端末性能を診断し、「一、軽快」「二、標準」「三、極限」の3段階おすすめ設定からワンクリック適用できます。',
+    },
+    details: {
+      en: [
+        'Benchmark score, avg FPS, P95 frame time, and all 3 tailored profiles save locally and can seed Auto mode immediately.',
+        'Battery Saver and Low Quality automatically trim outlines and splat counts for cool, smooth mobile sessions.',
+      ],
+      ja: [
+        '計測スコア・平均FPS・P95・3段階設定は自動保存され、そのまま「自動」モードの基準にも利用可能。',
+        '省電力モードや低画質設定時は輪郭線と点群密度を自動抑制し、モバイル端末でも快適に遊べます。',
+      ],
+    },
+  },
   ann_v2_5_true_awakening: {
     title: {
       en: 'Three Awakening Systems Unite! 110 Official Mega, Gigantamax, Primal & 18-Type Terastal Forms Go Live in 3D',

@@ -22,7 +22,10 @@ import { createWeatherVisuals3D } from '../world3d/weatherVisuals3D';
 import { InteractionDismissals } from '../world3d/interactionDismissals';
 import { DEFAULT_WORLD_TOUR_STATE, WORLD_CITIES, getDefaultHomeByLanguage, type WorldCityDef } from '../data/worldTour';
 import { type WorldLaunchPayload } from './WorldMapOverlay';
-import { DEFAULT_GAME_PREFS, DEFAULT_TRAINER_PROFILE, type CameraFollowMode, type GamePrefs, type PetRecord, type PetSkinId, type RoomThemeId, type SpeciesId, type TrainerProfile } from '../types/pet';
+import { DEFAULT_GAME_PREFS, DEFAULT_TRAINER_PROFILE, resolveEffectivePixelStylePrefs, type CameraFollowMode, type GamePrefs, type PetRecord, type PetSkinId, type RoomThemeId, type SpeciesId, type TrainerProfile } from '../types/pet';
+import { createPixelStylePipeline3D, tagSceneCategory3D } from '../world3d/pixelStylePipeline3D';
+import { createPixelSplatVfx3D } from '../world3d/pixelSplatVfx3D';
+import { PixelStyleAutoGovernor, estimateInitialAutoTier, publishPixelStyleAutoStatus } from '../world3d/pixelStyleAutoGovernor';
 import { canAccessOpenWorldAdventure, getDevGrants, isDevCheatActive, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
 import { HERO_ROSTER, LAB_UPGRADES, computeMetaCombatBonuses, countClaimableBounties, ensureFreshMetaProgress, getHeroDef, getLabUpgradeCost, getSkinDef, rerollBountySlot, type HeroId, type LabUpgradeId, type MetaProgressState } from '../data/metaProgression';
 import { type AppLang } from '../data/i18n';
@@ -1732,6 +1735,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     sprite.rotation.order = 'YXZ';
     sprite.scale.set(scale, scale, 1);
     const shadow = createDynamicSpriteShadowMesh(mat);
+    tagSceneCategory3D(sprite, 'characters');
+    tagSceneCategory3D(shadow, 'characters');
     return { sprite, shadow, animSheet, backAnimSheet, pmdSheet };
   };
 
@@ -1825,6 +1830,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       );
       tankRing.rotation.x = -Math.PI / 2;
       tankRing.position.set(f.x, f.y + 0.08, f.z);
+      tagSceneCategory3D(tankRing, 'vfx');
       scene.add(tankRing);
       f.tauntRing = tankRing;
     } else {
@@ -1839,6 +1845,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     if (f.isAlpha) {
       const aCrown = createAwakeningCrown3D({ kind: 'alpha', auraHex: 0xff2a4b });
       aCrown.group.position.set(f.x, f.y, f.z);
+      tagSceneCategory3D(aCrown.group, 'vfx');
       scene.add(aCrown.group);
       f.alphaCrown = aCrown;
     }
@@ -2487,6 +2494,20 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     scene.background = new THREE.Color(pal.skyHex);
     scene.fog = new THREE.Fog(pal.fogHex, 64, 720);
 
+    // Ink-Studio Per-Category 3D Pixel Pipeline + Single-Draw-Call 3D Point-Cloud Splat VFX + Anti-Thrashing Auto Governor
+    const pixelStylePipeline = createPixelStylePipeline3D();
+    const pixelSplatVfx = createPixelSplatVfx3D(scene);
+    const pixelStyleAutoGovernor = new PixelStyleAutoGovernor({
+      initialTier: estimateInitialAutoTier(
+        prefsRef.current.pixelStyle?.lastBenchmark,
+        prefsRef.current.powerSaver,
+        prefsRef.current.graphicsQuality,
+      ),
+    });
+    let lastSeededBenchmarkTs = prefsRef.current.pixelStyle?.lastBenchmark?.testedAt ?? 0;
+    let autoStatusPubAcc = 0;
+    publishPixelStyleAutoStatus(pixelStyleAutoGovernor.getStatus());
+
     const camera = new THREE.PerspectiveCamera(64, initW / initH, 0.5, 22000);
     camera.position.set(0, 4.8, 10.5);
 
@@ -2546,6 +2567,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
     // 0. 360° Sunny Sky + Pixel Clouds + Layered Distant Mountain Skyline Ring!
     const horizonBackdrop = createHorizonBackdropMesh(selectedBiome);
+    tagSceneCategory3D(horizonBackdrop, 'sky');
     scene.add(horizonBackdrop);
 
     // Ensure Hub / non-playing scenes ALWAYS restore Real-Earth origin BEFORE terrain material & heightfield initialize!
@@ -2584,18 +2606,21 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     );
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
     terrainMesh.receiveShadow = true;
+    tagSceneCategory3D(terrainMesh, 'terrain');
     scene.add(terrainMesh);
 
     const midSegs = prefsRef.current.graphicsQuality === 'low' ? 64 : 88;
     const midTerrainGeo = new THREE.PlaneGeometry(4400, 4400, midSegs, midSegs);
     midTerrainGeo.rotateX(-Math.PI / 2);
     const midTerrainMesh = new THREE.Mesh(midTerrainGeo, terrainMat);
+    tagSceneCategory3D(midTerrainMesh, 'terrain');
     scene.add(midTerrainMesh);
 
     const farSegs = prefsRef.current.graphicsQuality === 'low' ? 72 : 96;
     const farTerrainGeo = new THREE.PlaneGeometry(18000, 18000, farSegs, farSegs);
     farTerrainGeo.rotateX(-Math.PI / 2);
     const farTerrainMesh = new THREE.Mesh(farTerrainGeo, terrainMat);
+    tagSceneCategory3D(farTerrainMesh, 'terrain');
     scene.add(farTerrainMesh);
 
     // 1B. Terrain-Clipped Organic Water Sheet (Subdivided near sheet with per-vertex river flowmap + Far 18,000u Horizon Ocean!)
@@ -2616,6 +2641,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     }
     const waterPlaneMesh = new THREE.Mesh(waterPlaneGeo, waterMat);
     waterPlaneMesh.position.set(0, WATER_LEVEL_3D, 0);
+    tagSceneCategory3D(waterPlaneMesh, 'terrain');
     scene.add(waterPlaneMesh);
 
     const farWaterGeo = new THREE.PlaneGeometry(18000, 18000);
@@ -2633,6 +2659,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     }
     const farWaterPlaneMesh = new THREE.Mesh(farWaterGeo, waterMat);
     farWaterPlaneMesh.position.set(0, WATER_LEVEL_3D - 0.12, 0);
+    tagSceneCategory3D(farWaterPlaneMesh, 'terrain');
     scene.add(farWaterPlaneMesh);
 
     const floatingLilyPads = new Set<{ mesh: THREE.Mesh; baseY: number; phase: number }>();
@@ -2655,6 +2682,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     );
     surfRingMesh.rotation.x = -Math.PI / 2;
     surfRingMesh.visible = false;
+    tagSceneCategory3D(surfRingMesh, 'vfx');
     scene.add(surfRingMesh);
 
     const chunkState = { x: 99999, z: 99999 };
@@ -2662,10 +2690,12 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     // 2. Rich Organic Pixel-Art Flora, Toadstool Mushrooms, Flowers, Bushes & Tapered Pixel Trees!
     // Uses Shared Upright Y-Billboard MeshBasicMaterials (authentic 3D top-down foreshortening!) + 2-Tier LOD Streaming + Far Culling!
     const floraGroup = new THREE.Group();
+    tagSceneCategory3D(floraGroup, 'flora');
     scene.add(floraGroup);
 
     // 2B. Real-Earth Metropolis at Active GPS City Origin (0, 0) — OR Pure Random Wilderness in Roguelike Adventure Mode!
     const townsGroup = new THREE.Group();
+    tagSceneCategory3D(townsGroup, 'buildings');
     scene.add(townsGroup);
     const activeGeoNow = getActiveGeoTerrainOrigin();
     const isPureRogueWilderness =
@@ -2678,6 +2708,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         (x, z) => getTerrainHeight3D(x, z),
         (x, z) => getRawNaturalTerrainHeight3D(x, z),
       );
+      tagSceneCategory3D(roadNetGroup, 'terrain');
       townsGroup.add(roadNetGroup);
     } else if (activeGeoNow) {
       geoHighwayStreamer = createInterCityHighwayStreamer3D({
@@ -2754,6 +2785,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     // 2B-Nav. 3D Golden Breadcrumb Trail & Destination Beacon for 1-Click A* Auto-Pathfinding!
     const autoNavTrailGroup = new THREE.Group();
     autoNavTrailGroup.visible = false;
+    tagSceneCategory3D(autoNavTrailGroup, 'vfx');
     scene.add(autoNavTrailGroup);
     const autoNavLineMat = new THREE.LineBasicMaterial({
       color: 0xffd43b,
@@ -2997,8 +3029,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     playerSprite.rotation.order = 'YXZ';
     playerSprite.scale.set(2.55, 2.85, 1);
     playerSprite.position.set(0, -0.04, 0);
+    tagSceneCategory3D(playerSprite, 'characters');
     scene.add(playerSprite);
     const playerShadow = createDynamicSpriteShadowMesh(playerSpriteMat);
+    tagSceneCategory3D(playerShadow, 'characters');
     scene.add(playerShadow);
 
     // 5B. Real 3D Pokémon Mount Sprite + Shadow (rendered directly underneath Protagonist with saddle offset & PMD 8-dir animation!)
@@ -3011,9 +3045,11 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const mountSprite = new THREE.Mesh(UPRIGHT_QUAD_GEO, mountSpriteMat);
     mountSprite.rotation.order = 'YXZ';
     mountSprite.visible = false;
+    tagSceneCategory3D(mountSprite, 'characters');
     scene.add(mountSprite);
     const mountShadow = createDynamicSpriteShadowMesh(mountSpriteMat);
     mountShadow.visible = false;
+    tagSceneCategory3D(mountShadow, 'characters');
     scene.add(mountShadow);
     const mountRuntime: {
       spec: ActiveMountSpec3D | null;
@@ -3181,6 +3217,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       scene,
       selectedBiome,
     });
+    tagSceneCategory3D(heroEmoteSprite, 'characters');
+    tagSceneCategory3D(petEmoteSprite, 'characters');
     playerSprite.position.set(startPx, startPy - 0.04, startPz);
     playerShadow.position.set(startPx, startPy + 0.06, startPz);
     camPivotRef.current.set(startPx, startPy + 1.52, startPz);
@@ -3486,7 +3524,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     }, { localOnly: true });
     syncSafeZones3D(0, 0);
 
-    const { vfxAtlas, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnStatusRing3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnGroundPillar3D, spawnSkyMeteor3D, spawnTrainerSummonBall3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, detonateTacticalHazard3D } = createArenaCombatActions3D({ activateFollowerAwakeningRef, activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef });
+    const { vfxAtlas, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnStatusRing3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnGroundPillar3D, spawnSkyMeteor3D, spawnTrainerSummonBall3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, detonateTacticalHazard3D } = createArenaCombatActions3D({ activateFollowerAwakeningRef, activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, pixelSplatVfx, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef });
 
     startStreetDuelRef.current = ({ npcName, species, x, z }) => {
       const curSim = simRef.current;
@@ -4290,6 +4328,33 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         lastRenderTs = now;
         fpsSmooth = fpsSmooth * 0.88 + (1000 / renderGap) * 0.12;
 
+        const renderStyledSceneFrame = () => {
+          const frameSec = renderGap / 1000;
+          const psPrefs = prefsRef.current.pixelStyle;
+          if (psPrefs?.preset === 'auto') {
+            const benchTs = psPrefs.lastBenchmark?.testedAt ?? 0;
+            if (benchTs > lastSeededBenchmarkTs && psPrefs.lastBenchmark) {
+              lastSeededBenchmarkTs = benchTs;
+              pixelStyleAutoGovernor.seedFromTier(psPrefs.lastBenchmark.recommendedTier);
+            }
+            const changed = pixelStyleAutoGovernor.sample(frameSec, activeFpsCap);
+            autoStatusPubAcc += Math.min(0.25, frameSec);
+            if (changed || autoStatusPubAcc >= 0.5) {
+              autoStatusPubAcc = 0;
+              publishPixelStyleAutoStatus(pixelStyleAutoGovernor.getStatus());
+            }
+          }
+          const effectivePixelStyle = resolveEffectivePixelStylePrefs(
+            prefsRef.current,
+            pixelStyleAutoGovernor.getTier(),
+          );
+          pixelSplatVfx.tick(
+            frameSec,
+            effectivePixelStyle.preset === 'off' ? 'off' : effectivePixelStyle.splatVfxDensity,
+          );
+          pixelStylePipeline.render(renderer, scene, camera, effectivePixelStyle);
+        };
+
         // Scenic Elevated Panoramic 3D Diorama Overlook during Hub & Map Select (Living Hero, Camera-Facing Squad, Meadow & Flying Wild Pokémon!)
         if (phase !== 'playing') {
           maybeRefreshShadowMap(now, sim.px, sim.pz, 66);
@@ -4309,7 +4374,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             scene,
             onLightningStrike: (isNear) => sound.triggerStormThunder(isNear),
           });
-          renderHubDioramaFrame3D({ applyLiveSolarAtmosphere, camera, dt, emoteKinds, externalPausedRef, geoHighwayStreamer, heroEmoteSprite, heroFrames, horizonBackdrop, metaRef, now, petEmoteSprite, phase, playerShadow, playerSprite, playerSpriteMat, previewSprites, proceduralTowns, renderer, scene, sim, syncFloraBillboards, syncUrbanAt, updateWorldAround, waterMat, worldMapOpenRef });
+          renderHubDioramaFrame3D({ applyLiveSolarAtmosphere, camera, dt, emoteKinds, externalPausedRef, geoHighwayStreamer, heroEmoteSprite, heroFrames, horizonBackdrop, metaRef, now, petEmoteSprite, phase, playerShadow, playerSprite, playerSpriteMat, previewSprites, proceduralTowns, renderSceneFrame: renderStyledSceneFrame, renderer, scene, sim, syncFloraBillboards, syncUrbanAt, updateWorldAround, waterMat, worldMapOpenRef });
           mark3DFramePainted();
           rafId = window.requestAnimationFrame(animate);
           return;
@@ -5156,7 +5221,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           onLightningStrike: (isNear) => sound.triggerStormThunder(isNear),
         });
         maybeRefreshShadowMap(now, sim.px, sim.pz, 33);
-        renderer.render(scene, camera);
+        renderStyledSceneFrame();
         mark3DFramePainted();
       }
       rafId = window.requestAnimationFrame(animate);
@@ -5168,6 +5233,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       window.cancelAnimationFrame(rafId);
       unsubGeoDem();
       clearNightReactiveHooks();
+      pixelStylePipeline.dispose();
+      pixelSplatVfx.dispose();
       weatherVisuals3D.dispose();
       geoHighwayStreamer?.dispose();
       setWalkableBuildingFloorZones3D([]);

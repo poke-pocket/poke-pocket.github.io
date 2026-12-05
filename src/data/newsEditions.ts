@@ -50,6 +50,53 @@ export interface NewsEdition {
  */
 export const NEWS_EDITIONS: NewsEdition[] = [
   {
+    id: 'ed_v2_6',
+    version: 'v2.6',
+    issueNo: 158,
+    date: '12月5日',
+    shortDate: '2026-12-05',
+    title: 'Ink-Style 3D 像素点云渲染引擎上线！六大场景模型独立开关，一键压测与三档推荐配置',
+    subtitle: '建筑/地形/花草/特效/角色/天空分项控制 · 硬件深度精准遮挡 · 4000 点云爆发 · 防抖自动调度',
+    coverPhoto: '/sprites/news/news-night-streetlights-bus.png',
+    weatherBrief: '全境光学观测站 19°C 晴朗 · 像素颗粒度 2x 清晰 · 深度轮廓描边稳定',
+    isLatest: true,
+    articles: [
+      {
+        id: 'ann_v2_6_ink_pixel_engine',
+        editionId: 'ed_v2_6',
+        version: 'v2.6',
+        layout: 'lead_banner',
+        tag: '科研突破',
+        date: '12-05',
+        title: 'Ink-Style 双通道 3D 像素与点云引擎实装！建筑、地形、花草、技能特效全部分类独立开关',
+        body: '宝可梦技术研究所今日发布全新「3D 像素点云渲染 · Ink Style」图形引擎！依托 WebGL2 硬件深度回写技术，玩家可在「设置 → 性能/画质」中为建筑、地形、花草树木、技能特效、精灵角色、天空云雾六大类 3D 模型分别独立开关像素化、深度轮廓墨线与 6 套色板抖动（自然 / GBA / GBC / 水墨 / 霓虹）。精灵与 NPC 默认关闭二次像素化，既保留原版锐利像素立绘，又与风格化 3D 建筑保持毫秒级精准前后遮挡！',
+        photo: '/sprites/news/news-night-streetlights-bus.png',
+        photoCaption: '实景光学对比：建筑与地形开启 Ink-Style 墨线像素化，精灵与角色保持原版锐利立绘且完美遮挡',
+        reporter: '西尔佛光学实验室 · 联合报道',
+        details: [
+          '六大 3D 模型分类支持自由组合：可单独仅对「建筑」开启墨线像素，或开启「建筑 + 地形 + 花草 + 技能特效」沉浸风格。',
+          '新增单 Draw Call GPU 实例化 3D 点云爆发引擎（最高 4000 像素立方体）：觉醒变身旋涡、精灵球收服引力点云与首领击破炸裂全面升级！',
+          '「关闭」档位采用零额外 RenderTarget 直通架构，关闭后性能消耗严格为 0。',
+        ],
+      },
+      {
+        id: 'ann_v2_6_auto_benchmark',
+        editionId: 'ed_v2_6',
+        version: 'v2.6',
+        layout: 'feature_tall',
+        tag: '功能更新',
+        date: '12-05',
+        title: '防抖「自动」性能调度 + 2.5 秒设备实测压测！生成「轻松 / 标准 / 极限」三档专属推荐',
+        body: '担心手机发烫或不同设备难以调参？新版画质设置现已内置「自动」自适应调度器与「2.5 秒一键设备压测」。自动模式采用非对称防抖机制（持续低于 38 FPS 达 6 秒才降档、高于 55 FPS 达 18 秒才升档，并附带 25–60 秒防抖冷却锁），告别画面忽清忽糊；点击压测则会在独立离屏画布实测 3D 场景、双通道着色器与 4000 粒子点云承载力，立即给出适配当前设备的「一、轻松 / 二、标准 / 三、极限」三套一键配置！',
+        reporter: '宝可梦中心工程部',
+        details: [
+          '压测评分与三档推荐会自动保存在本地存档中，支持随时切换「一、轻松」「二、标准」「三、极限」或以压测结果启动「自动」模式。',
+          '开启省电模式或低画质时会自动收敛描边与点云密度，确保移动设备续航与 60 帧顺滑手感。',
+        ],
+      },
+    ],
+  },
+  {
     id: 'ed_v2_5',
     version: 'v2.5',
     issueNo: 157,
@@ -59,7 +106,7 @@ export const NEWS_EDITIONS: NewsEdition[] = [
     subtitle: '110 种官方像素真形态实装 · 局内升级抽卡常驻觉醒 · 三位一体时空共鸣 · 野外巨型头目永久继承',
     coverPhoto: '/sprites/news/news-pixel-vfx-combat.png',
     weatherBrief: '密阿雷原野 18°C 晴 · 旷野地带 15°C 极巨云 · 帕底亚大坑 20°C 晶辉 · 洗翠高地 9°C 爽朗',
-    isLatest: true,
+    isLatest: false,
     articles: [
       {
         id: 'ann_v2_5_true_awakening',

@@ -1,0 +1,241 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_GAME_PREFS,
+  PIXEL_STYLE_TIER_PRESETS,
+  normalizePixelStylePrefs,
+  resolveEffectivePixelStylePrefs,
+} from '../types/pet';
+import {
+  LAYER_NATIVE,
+  LAYER_STYLIZED_VFX,
+  LAYER_STYLIZED_WORLD,
+  syncPixelStyleLayers3D,
+  tagSceneCategory3D,
+} from './pixelStylePipeline3D';
+import { PixelStyleAutoGovernor } from './pixelStyleAutoGovernor';
+import { buildBenchmarkRecommendations } from './pixelStyleBenchmark';
+import { SPLAT_DENSITY_BUDGET, createPixelSplatVfx3D } from './pixelSplatVfx3D';
+
+describe('Ink-Studio 3D Pixel Style Pipeline, Auto Governor & Benchmark', () => {
+  it('resolves presets, custom targets, powerSaver guardrails & auto tier cleanly', () => {
+    const offCfg = resolveEffectivePixelStylePrefs({
+      ...DEFAULT_GAME_PREFS,
+      pixelStyle: { ...PIXEL_STYLE_TIER_PRESETS.off },
+    });
+    expect(offCfg.preset).toBe('off');
+    expect(offCfg.targets.buildings).toBe(false);
+    expect(offCfg.splatVfxDensity).toBe('off');
+
+    const stdCfg = resolveEffectivePixelStylePrefs({
+      ...DEFAULT_GAME_PREFS,
+      pixelStyle: { ...PIXEL_STYLE_TIER_PRESETS.standard },
+    });
+    expect(stdCfg.targets.buildings).toBe(true);
+    expect(stdCfg.targets.terrain).toBe(true);
+    expect(stdCfg.targets.flora).toBe(true);
+    expect(stdCfg.targets.vfx).toBe(true);
+    expect(stdCfg.targets.characters).toBe(false);
+    expect(stdCfg.targets.sky).toBe(false);
+
+    // Power saver automatically lowers outline & splat cost
+    const saverCfg = resolveEffectivePixelStylePrefs({
+      ...DEFAULT_GAME_PREFS,
+      powerSaver: true,
+      pixelStyle: { ...PIXEL_STYLE_TIER_PRESETS.ultra },
+    });
+    expect(saverCfg.outlineMode).toBe('off');
+    expect(saverCfg.pixelScale).toBeGreaterThanOrEqual(3);
+    expect(saverCfg.splatVfxDensity).toBe('low');
+
+    // Auto mode follows governor tier while keeping customized palette style
+    const autoCfg = resolveEffectivePixelStylePrefs(
+      {
+        ...DEFAULT_GAME_PREFS,
+        pixelStyle: {
+          ...normalizePixelStylePrefs({ preset: 'auto', ditherMode: 'ink' }),
+        },
+      },
+      'light',
+    );
+    expect(autoCfg.preset).toBe('auto');
+    expect(autoCfg.ditherMode).toBe('ink');
+    expect(autoCfg.targets.buildings).toBe(true);
+    expect(autoCfg.targets.flora).toBe(false);
+  });
+
+  it('assigns THREE.Layers per model category with child overrides & universal light layers', () => {
+    const scene = new THREE.Scene();
+
+    const sun = new THREE.DirectionalLight(0xffffff, 1);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x333333, 1);
+    scene.add(sun, hemi);
+
+    const townsGroup = new THREE.Group();
+    tagSceneCategory3D(townsGroup, 'buildings');
+    const pokeCenter = new THREE.Mesh();
+    const townRoad = new THREE.Mesh();
+    tagSceneCategory3D(townRoad, 'terrain');
+    const townNpc = new THREE.Mesh();
+    tagSceneCategory3D(townNpc, 'characters');
+    const parkTree = new THREE.Mesh();
+    tagSceneCategory3D(parkTree, 'flora');
+    townsGroup.add(pokeCenter, townRoad, townNpc, parkTree);
+    scene.add(townsGroup);
+
+    // Untagged dynamic projectile directly under scene should default to 'vfx'
+    const fireball = new THREE.Mesh();
+    scene.add(fireball);
+
+    const skyDome = new THREE.Mesh();
+    tagSceneCategory3D(skyDome, 'sky');
+    scene.add(skyDome);
+
+    // Only buildings + vfx ON; terrain, flora, characters, sky OFF
+    const res = syncPixelStyleLayers3D(scene, {
+      preset: 'custom',
+      pixelScale: 2,
+      ditherMode: 'natural',
+      outlineMode: 'thin',
+      splatVfxDensity: 'medium',
+      targets: {
+        buildings: true,
+        terrain: false,
+        flora: false,
+        vfx: true,
+        characters: false,
+        sky: false,
+      },
+    });
+
+    expect(res.bypass).toBe(false);
+    expect(res.hasStylizedWorld).toBe(true);
+    expect(res.hasStylizedVfx).toBe(true);
+
+    // Lights & shadow camera must illuminate every layer
+    expect(sun.layers.test(new THREE.Layers())).toBe(true);
+    const l1 = new THREE.Layers();
+    l1.set(LAYER_STYLIZED_WORLD);
+    const l2 = new THREE.Layers();
+    l2.set(LAYER_STYLIZED_VFX);
+    expect(sun.layers.test(l1)).toBe(true);
+    expect(sun.layers.test(l2)).toBe(true);
+    expect(sun.shadow.camera.layers.test(l1)).toBe(true);
+    expect(hemi.layers.test(l1)).toBe(true);
+
+    // Child category overrides take precedence over parent 'buildings'
+    expect(pokeCenter.layers.mask).toBe(1 << LAYER_STYLIZED_WORLD);
+    expect(townRoad.layers.mask).toBe(1 << LAYER_NATIVE);
+    expect(townNpc.layers.mask).toBe(1 << LAYER_NATIVE);
+    expect(parkTree.layers.mask).toBe(1 << LAYER_NATIVE);
+    expect(fireball.layers.mask).toBe(1 << LAYER_STYLIZED_VFX);
+    expect(skyDome.layers.mask).toBe(1 << LAYER_NATIVE);
+
+    // Turning OFF resets everything back to LAYER_NATIVE with bypass = true
+    const offRes = syncPixelStyleLayers3D(scene, PIXEL_STYLE_TIER_PRESETS.off);
+    expect(offRes.bypass).toBe(true);
+    expect(pokeCenter.layers.mask).toBe(1 << LAYER_NATIVE);
+    expect(fireball.layers.mask).toBe(1 << LAYER_NATIVE);
+  });
+
+  it('prevents thrashing in Auto Governor with hysteresis, cooldown & ceiling lock', () => {
+    const gov = new PixelStyleAutoGovernor({
+      initialTier: 'standard',
+      downgradeHoldSec: 6,
+      upgradeHoldSec: 18,
+      downgradeCooldownSec: 25,
+      upgradeCooldownSec: 35,
+      ceilingLockSec: 60,
+    });
+
+    // Clear initial 8s warmup grace with smooth 60fps frames
+    for (let i = 0; i < 60 * 9; i++) {
+      expect(gov.sample(1 / 60)).toBe(false);
+    }
+    expect(gov.getTier()).toBe('standard');
+
+    // Tab-switch spike (> 0.25s) must NEVER trigger a downgrade!
+    expect(gov.sample(1.5)).toBe(false);
+    expect(gov.getTier()).toBe('standard');
+
+    // Clear short 4s post-spike grace
+    for (let i = 0; i < 60 * 5; i++) gov.sample(1 / 60);
+
+    // Brief 2s dip to 30fps should NOT downgrade (needs sustained 6s)
+    for (let i = 0; i < 30 * 2; i++) {
+      expect(gov.sample(1 / 30)).toBe(false);
+    }
+    expect(gov.getTier()).toBe('standard');
+
+    // Sustained 8s at 28fps -> downgrades exactly one rung from 'standard' -> 'light'
+    let changed = false;
+    for (let i = 0; i < 28 * 8; i++) {
+      if (gov.sample(1 / 28)) changed = true;
+    }
+    expect(changed).toBe(true);
+    expect(gov.getTier()).toBe('light');
+
+    // Immediately returning to 60fps for 30s must NOT re-upgrade because of 60s ceiling lock!
+    for (let i = 0; i < 60 * 30; i++) {
+      expect(gov.sample(1 / 60)).toBe(false);
+    }
+    expect(gov.getTier()).toBe('light');
+
+    // After ceiling lock expires (~35s more) + 18s sustained 60fps -> smoothly upgrades back to 'standard'
+    let upgraded = false;
+    for (let i = 0; i < 60 * 55; i++) {
+      if (gov.sample(1 / 60)) upgraded = true;
+    }
+    expect(upgraded).toBe(true);
+    expect(gov.getTier()).toBe('standard');
+  });
+
+  it('builds 3 calibrated benchmark recommendation profiles (relaxed / balanced / extreme)', () => {
+    const flagship = buildBenchmarkRecommendations({
+      avgFps: 60,
+      p95FrameMs: 17.0,
+      gpuLabel: 'Apple M3 GPU',
+      isMobile: false,
+    });
+    expect(flagship.recommendedTier).toBe('ultra');
+    expect(flagship.score).toBeGreaterThanOrEqual(90);
+    expect(flagship.profiles?.relaxed.estimatedFps).toBeGreaterThanOrEqual(
+      flagship.profiles!.balanced.estimatedFps,
+    );
+    expect(flagship.profiles?.balanced.estimatedFps).toBeGreaterThanOrEqual(
+      flagship.profiles!.extreme.estimatedFps,
+    );
+    expect(flagship.profiles?.extreme.config.preset).toBe('ultra');
+
+    const entryPhone = buildBenchmarkRecommendations({
+      avgFps: 31,
+      p95FrameMs: 39.5,
+      gpuLabel: 'Adreno 610',
+      isMobile: true,
+    });
+    expect(entryPhone.recommendedTier).toBe('light');
+    expect(entryPhone.profiles?.relaxed.config.preset).toBe('off');
+    expect(entryPhone.profiles?.balanced.config.targets.buildings).toBe(true);
+    expect(entryPhone.profiles?.extreme.config.targets.vfx).toBe(true);
+  });
+
+  it('spawns, ticks, budgets & cleans up 3D pixel point-cloud splats cleanly', () => {
+    const scene = new THREE.Scene();
+    const vfx = createPixelSplatVfx3D(scene);
+    expect(vfx.mesh.userData.pixelStyleCat).toBe('vfx');
+
+    vfx.tick(0.016, 'low');
+    vfx.spawnAwakeningSwirl(0, 1, 0, null, 0xffe066);
+    vfx.spawnKoShatter(2, 1, 2, null, 0xff6b6b, 1.2);
+    vfx.tick(0.016, 'low');
+    expect(vfx.getActiveCount()).toBeGreaterThan(0);
+    expect(vfx.getActiveCount()).toBeLessThanOrEqual(SPLAT_DENSITY_BUDGET.low);
+
+    // Turning density 'off' clears active splats immediately
+    vfx.tick(0.016, 'off');
+    expect(vfx.getActiveCount()).toBe(0);
+    expect(vfx.mesh.visible).toBe(false);
+
+    vfx.dispose();
+  });
+});

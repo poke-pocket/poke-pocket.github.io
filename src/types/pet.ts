@@ -474,6 +474,294 @@ export type EnemyDisplayMode = 'all' | 'near' | 'very_near' | 'shadow_only';
 export type CameraFollowMode = 'hd2d' | 'chase' | 'free' | 'overhead';
 export type VehicleInteriorLightMode = 'auto' | 'on' | 'off';
 
+export type PixelStyleCategory =
+  | 'buildings'
+  | 'terrain'
+  | 'flora'
+  | 'vfx'
+  | 'characters'
+  | 'sky';
+
+export const PIXEL_STYLE_CATEGORIES: readonly PixelStyleCategory[] = [
+  'buildings',
+  'terrain',
+  'flora',
+  'vfx',
+  'characters',
+  'sky',
+] as const;
+
+export type PixelStyleTierId = 'off' | 'light' | 'standard' | 'ultra';
+export type PixelStylePresetId = PixelStyleTierId | 'auto' | 'custom';
+export type PixelDitherStyleId = 'off' | 'natural' | 'gba' | 'gbc' | 'ink' | 'neon';
+export type PixelOutlineMode = 'off' | 'thin' | 'bold';
+export type SplatVfxDensityId = 'off' | 'low' | 'medium' | 'high';
+
+export interface PixelStyleTargets {
+  buildings: boolean;
+  terrain: boolean;
+  flora: boolean;
+  vfx: boolean;
+  characters: boolean;
+  sky: boolean;
+}
+
+export type PixelStyleBenchmarkProfileId = 'relaxed' | 'balanced' | 'extreme';
+
+export interface PixelStyleBenchmarkProfile {
+  id: PixelStyleBenchmarkProfileId;
+  estimatedFps: number;
+  config: Omit<PixelStylePrefs, 'lastBenchmark'>;
+}
+
+export interface PixelStyleBenchmarkResult {
+  testedAt: number;
+  score: number; // 0..100
+  avgFps: number;
+  p95FrameMs: number;
+  recommendedTier: PixelStyleTierId;
+  gpuLabel: string;
+  isMobile: boolean;
+  /** Three device-calibrated profiles (轻松 / 标准 / 极限) the user can apply in one click */
+  profiles?: Record<PixelStyleBenchmarkProfileId, PixelStyleBenchmarkProfile>;
+}
+
+export interface PixelStylePrefs {
+  preset: PixelStylePresetId;
+  pixelScale: 1 | 2 | 3 | 4;
+  ditherMode: PixelDitherStyleId;
+  outlineMode: PixelOutlineMode;
+  splatVfxDensity: SplatVfxDensityId;
+  targets: PixelStyleTargets;
+  /** Most recent device stress benchmark result (persisted so Auto mode can seed from it) */
+  lastBenchmark?: PixelStyleBenchmarkResult;
+}
+
+export const PIXEL_STYLE_TIER_PRESETS: Record<PixelStyleTierId, Omit<PixelStylePrefs, 'lastBenchmark'>> = {
+  off: {
+    preset: 'off',
+    pixelScale: 2,
+    ditherMode: 'off',
+    outlineMode: 'off',
+    splatVfxDensity: 'off',
+    targets: {
+      buildings: false,
+      terrain: false,
+      flora: false,
+      vfx: false,
+      characters: false,
+      sky: false,
+    },
+  },
+  light: {
+    preset: 'light',
+    pixelScale: 3,
+    ditherMode: 'natural',
+    outlineMode: 'off',
+    splatVfxDensity: 'low',
+    targets: {
+      buildings: true,
+      terrain: true,
+      flora: false,
+      vfx: false,
+      characters: false,
+      sky: false,
+    },
+  },
+  standard: {
+    preset: 'standard',
+    pixelScale: 2,
+    ditherMode: 'natural',
+    outlineMode: 'thin',
+    splatVfxDensity: 'medium',
+    targets: {
+      buildings: true,
+      terrain: true,
+      flora: true,
+      vfx: true,
+      characters: false,
+      sky: false,
+    },
+  },
+  ultra: {
+    preset: 'ultra',
+    pixelScale: 2,
+    ditherMode: 'gba',
+    outlineMode: 'thin',
+    splatVfxDensity: 'high',
+    targets: {
+      buildings: true,
+      terrain: true,
+      flora: true,
+      vfx: true,
+      characters: false,
+      sky: true,
+    },
+  },
+};
+
+export const DEFAULT_PIXEL_STYLE_PREFS: PixelStylePrefs = {
+  preset: 'off',
+  pixelScale: 2,
+  ditherMode: 'natural',
+  outlineMode: 'thin',
+  splatVfxDensity: 'medium',
+  targets: {
+    buildings: true,
+    terrain: true,
+    flora: true,
+    vfx: true,
+    characters: false,
+    sky: false,
+  },
+};
+
+/** Merge saved partial pixelStyle preferences safely against defaults & preset templates. */
+export function normalizePixelStylePrefs(raw?: Partial<PixelStylePrefs> | null): PixelStylePrefs {
+  if (!raw) {
+    return {
+      ...DEFAULT_PIXEL_STYLE_PREFS,
+      targets: { ...DEFAULT_PIXEL_STYLE_PREFS.targets },
+    };
+  }
+  const preset: PixelStylePresetId =
+    raw.preset === 'off' ||
+    raw.preset === 'auto' ||
+    raw.preset === 'light' ||
+    raw.preset === 'standard' ||
+    raw.preset === 'ultra' ||
+    raw.preset === 'custom'
+      ? raw.preset
+      : DEFAULT_PIXEL_STYLE_PREFS.preset;
+
+  const base =
+    preset === 'off' || preset === 'light' || preset === 'standard' || preset === 'ultra'
+      ? PIXEL_STYLE_TIER_PRESETS[preset]
+      : DEFAULT_PIXEL_STYLE_PREFS;
+
+  const scaleVal = raw.pixelScale;
+  const pixelScale: 1 | 2 | 3 | 4 =
+    scaleVal === 1 || scaleVal === 2 || scaleVal === 3 || scaleVal === 4 ? scaleVal : base.pixelScale;
+
+  const ditherMode: PixelDitherStyleId =
+    raw.ditherMode === 'off' ||
+    raw.ditherMode === 'natural' ||
+    raw.ditherMode === 'gba' ||
+    raw.ditherMode === 'gbc' ||
+    raw.ditherMode === 'ink' ||
+    raw.ditherMode === 'neon'
+      ? raw.ditherMode
+      : base.ditherMode;
+
+  const outlineMode: PixelOutlineMode =
+    raw.outlineMode === 'off' || raw.outlineMode === 'thin' || raw.outlineMode === 'bold'
+      ? raw.outlineMode
+      : base.outlineMode;
+
+  const splatVfxDensity: SplatVfxDensityId =
+    raw.splatVfxDensity === 'off' ||
+    raw.splatVfxDensity === 'low' ||
+    raw.splatVfxDensity === 'medium' ||
+    raw.splatVfxDensity === 'high'
+      ? raw.splatVfxDensity
+      : base.splatVfxDensity;
+
+  const rawTargets: Partial<PixelStyleTargets> = raw.targets || {};
+  const targets: PixelStyleTargets = {
+    buildings: typeof rawTargets.buildings === 'boolean' ? rawTargets.buildings : base.targets.buildings,
+    terrain: typeof rawTargets.terrain === 'boolean' ? rawTargets.terrain : base.targets.terrain,
+    flora: typeof rawTargets.flora === 'boolean' ? rawTargets.flora : base.targets.flora,
+    vfx: typeof rawTargets.vfx === 'boolean' ? rawTargets.vfx : base.targets.vfx,
+    characters: typeof rawTargets.characters === 'boolean' ? rawTargets.characters : base.targets.characters,
+    sky: typeof rawTargets.sky === 'boolean' ? rawTargets.sky : base.targets.sky,
+  };
+
+  return {
+    preset,
+    pixelScale,
+    ditherMode,
+    outlineMode,
+    splatVfxDensity,
+    targets,
+    lastBenchmark: raw.lastBenchmark,
+  };
+}
+
+/** Resolve effective runtime config for a frame, applying powerSaver/low-quality guardrails and optional Auto-Governor tier. */
+export function resolveEffectivePixelStylePrefs(
+  prefs: Pick<GamePrefs, 'pixelStyle' | 'powerSaver' | 'graphicsQuality'>,
+  autoTier?: PixelStyleTierId,
+): PixelStylePrefs {
+  const norm = normalizePixelStylePrefs(prefs.pixelStyle);
+  let resolved: PixelStylePrefs = norm;
+
+  if (norm.preset === 'off') {
+    return {
+      ...PIXEL_STYLE_TIER_PRESETS.off,
+      lastBenchmark: norm.lastBenchmark,
+    };
+  }
+
+  if (norm.preset === 'auto') {
+    const tier: PixelStyleTierId = autoTier ?? norm.lastBenchmark?.recommendedTier ?? 'standard';
+    const tierTemplate = PIXEL_STYLE_TIER_PRESETS[tier];
+    resolved = {
+      ...tierTemplate,
+      preset: 'auto',
+      // Preserve user's chosen palette style when in auto mode if they customized it from off!
+      ditherMode: tier === 'off' ? 'off' : norm.ditherMode !== 'off' ? norm.ditherMode : tierTemplate.ditherMode,
+      lastBenchmark: norm.lastBenchmark,
+    };
+  } else if (norm.preset === 'light' || norm.preset === 'standard' || norm.preset === 'ultra') {
+    resolved = {
+      ...PIXEL_STYLE_TIER_PRESETS[norm.preset],
+      lastBenchmark: norm.lastBenchmark,
+    };
+  }
+
+  // Graceful safeguard when powerSaver or low graphicsQuality is enabled
+  if (prefs.powerSaver) {
+    if (resolved.preset === 'auto') {
+      resolved = {
+        ...PIXEL_STYLE_TIER_PRESETS.light,
+        preset: 'auto',
+        splatVfxDensity: 'off',
+        outlineMode: 'off',
+        lastBenchmark: norm.lastBenchmark,
+      };
+    } else {
+      resolved = {
+        ...resolved,
+        pixelScale: Math.max(resolved.pixelScale, 3) as 1 | 2 | 3 | 4,
+        outlineMode: 'off',
+        splatVfxDensity: resolved.splatVfxDensity === 'high' ? 'low' : resolved.splatVfxDensity === 'medium' ? 'low' : resolved.splatVfxDensity,
+        targets: { ...resolved.targets },
+      };
+    }
+  } else if (prefs.graphicsQuality === 'low') {
+    resolved = {
+      ...resolved,
+      pixelScale: Math.max(resolved.pixelScale, 3) as 1 | 2 | 3 | 4,
+      outlineMode: resolved.outlineMode === 'bold' ? 'thin' : resolved.outlineMode,
+      splatVfxDensity: resolved.splatVfxDensity === 'high' ? 'medium' : resolved.splatVfxDensity,
+      targets: { ...resolved.targets },
+    };
+  }
+
+  return resolved;
+}
+
+export function hasAnyPixelStyleTarget(targets: PixelStyleTargets): boolean {
+  return (
+    targets.buildings ||
+    targets.terrain ||
+    targets.flora ||
+    targets.vfx ||
+    targets.characters ||
+    targets.sky
+  );
+}
+
 export type AppLanguage = 'zh' | 'en' | 'ja';
 
 export interface GamePrefs {
@@ -508,6 +796,8 @@ export interface GamePrefs {
   enemyDisplayMode: EnemyDisplayMode;
   reduceFlashes: boolean;
   showFps: boolean;
+  /** Ink-Studio inspired per-category 3D pixel-art & point-cloud VFX pipeline settings */
+  pixelStyle?: PixelStylePrefs;
   // Minecraft-style World Settings (Difficulty, Mode, Weather Override, Temperature, Peaceful Towns)
   worldDifficulty?: 'easy' | 'normal' | 'hard' | 'nightmare';
   worldGameMode?: 'story' | 'endless';
@@ -551,6 +841,10 @@ export const DEFAULT_GAME_PREFS: GamePrefs = {
   enemyDisplayMode: 'all',
   reduceFlashes: false,
   showFps: false,
+  pixelStyle: {
+    ...DEFAULT_PIXEL_STYLE_PREFS,
+    targets: { ...DEFAULT_PIXEL_STYLE_PREFS.targets },
+  },
   worldDifficulty: 'normal',
   worldGameMode: 'story',
   worldWeatherMode: 'auto',

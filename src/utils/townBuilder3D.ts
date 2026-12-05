@@ -33,6 +33,7 @@ import {
   STREET_LAMP_POOL_MAT,
 } from '../world3d/townAssetLoader';
 import { getGroundTex } from '../world3d/townGroundTextures';
+import { tagSceneCategory3D } from '../world3d/pixelStylePipeline3D';
 import {
   createRoadKitJunctionStreamer,
   getRoadKitStreetlightParts,
@@ -219,10 +220,12 @@ export function buildProceduralTown3D(
   const coverStyle=roadCity.includes('shanghai')?'shanghai':roadCity.includes('shenzhen')?'shenzhen':'plain';
   const riverMask=getActiveGeoTerrainOrigin()?createRoadRiverMask(layout.rivers):undefined;
   const networkStreamer=createRoadKitNetworkStreamer({streets:layout.streets,centerX,centerZ,baseY,water:WATER_LEVEL_3D,ground:getGroundHeight,plans:roadJunctions,joins:roadJoins,radius:180,manholeStyle:coverStyle,isWater:riverMask});
+  tagSceneCategory3D(networkStreamer.group, 'terrain');
   networkStreamer.update(centerX,centerZ);group.add(networkStreamer.group);
   const junctionStreamer=createRoadKitJunctionStreamer({streets:layout.streets,junctions:layout.junctions,centerX,centerZ,baseY,water:WATER_LEVEL_3D,ground:getGroundHeight,plans:roadJunctions,paintOnly:true});
+  tagSceneCategory3D(junctionStreamer.group, 'terrain');
   junctionStreamer.update(centerX,centerZ);group.add(junctionStreamer.group);
-  const makeDrains=(localBaseY:number)=>buildRoadKitDrains({streets:layout.streets,joins:roadJoins,cuts:junctionCuts,centerX,centerZ,baseY:localBaseY,water:WATER_LEVEL_3D,ground:getGroundHeight});
+  const makeDrains=(localBaseY:number)=>{const dg=buildRoadKitDrains({streets:layout.streets,joins:roadJoins,cuts:junctionCuts,centerX,centerZ,baseY:localBaseY,water:WATER_LEVEL_3D,ground:getGroundHeight});tagSceneCategory3D(dg,'terrain');return dg;};
   let drainGroup=makeDrains(baseY);group.add(drainGroup);
   const releaseDrains=()=>{group.remove(drainGroup);drainGroup.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose()}})};
 
@@ -265,6 +268,10 @@ export function buildProceduralTown3D(
     pathNS.position.set(px, py + 0.13, pz);
     pathNS.receiveShadow = true;
     pathNS.renderOrder = 4;
+    tagSceneCategory3D(border, 'terrain');
+    tagSceneCategory3D(lawn, 'terrain');
+    tagSceneCategory3D(pathEW, 'terrain');
+    tagSceneCategory3D(pathNS, 'terrain');
     group.add(border, lawn, pathEW, pathNS);
 
     if (pk.hasFountain) {
@@ -273,6 +280,7 @@ export function buildProceduralTown3D(
       plazaPad.position.set(px, py + 0.14, pz);
       plazaPad.receiveShadow = true;
       plazaPad.renderOrder = 5;
+      tagSceneCategory3D(plazaPad, 'terrain');
       group.add(plazaPad);
       const fountain = createPlazaFountain(fountains);
       fountain.position.set(px, py + 0.145, pz);
@@ -612,6 +620,7 @@ export function buildProceduralTown3D(
       const mat = createWeatherFloraMaterial3D(gTex, 0.2);
       const im = new THREE.InstancedMesh(unitBillboardGeo, mat, list.length);
       im.name = 'Instanced_town_greenery';
+      tagSceneCategory3D(im, 'flora');
       const shadowItems = list.filter((it) => it.h >= 1.2);
       const shadowIm =
         shadowItems.length > 0
@@ -623,6 +632,7 @@ export function buildProceduralTown3D(
           : null;
       if (shadowIm) {
         shadowIm.name = 'Instanced_town_greenery_shadows';
+        tagSceneCategory3D(shadowIm, 'flora');
         shadowIm.renderOrder = 4;
         shadowIm.frustumCulled = false;
       }
@@ -693,6 +703,7 @@ export function buildProceduralTown3D(
         forecourtRoad.rotation.z = -bs.rotY;
         forecourtRoad.position.set(bs.busX - centerX, busGroundY - 0.05, bs.busZ - centerZ);
         forecourtRoad.receiveShadow = true;
+        tagSceneCategory3D(forecourtRoad, 'terrain');
         group.add(forecourtRoad);
       }
       void mountPreviewCityBus(group,bs.busX-centerX,busGroundY,bs.busZ-centerZ,bs.rotY);
@@ -967,6 +978,8 @@ export function buildProceduralTown3D(
     const citizenMesh = createNpcBillboard(spriteUrl, px, py, pz, 2.45);
     const cShadow = createDynamicSpriteShadowMesh(citizenMesh.material as THREE.MeshBasicMaterial);
     cShadow.position.set(px, py + 0.055, pz);
+    tagSceneCategory3D(citizenMesh, 'characters');
+    tagSceneCategory3D(cShadow, 'characters');
     group.add(citizenMesh, cShadow);
     // Keep 3/4-column FireRed sprites naturally standing in place (never ice-skating without native walk frames!)
     const effectiveSpeed = isStandingOnlyArchetype(prof.archetypeId) ? 0 : speed;
@@ -1082,6 +1095,8 @@ export function buildProceduralTown3D(
       const citizenMesh = createNpcBillboard(spriteUrl, px, py, pz, 2.45);
       const cShadow = createDynamicSpriteShadowMesh(citizenMesh.material as THREE.MeshBasicMaterial);
       cShadow.position.set(px, py + 0.055, pz);
+      tagSceneCategory3D(citizenMesh, 'characters');
+      tagSceneCategory3D(cShadow, 'characters');
       group.add(citizenMesh, cShadow);
       const segSpan = Math.max(16, Math.hypot(lx2 - lx1, lz2 - lz1));
       walkers.push({

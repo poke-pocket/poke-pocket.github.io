@@ -8,6 +8,7 @@ import { sound } from '../../utils/sound';
 import { getTemperatureBand, getWeatherIntensityOptions, hasWeatherIntensity, resolveGeoSeason, type WeatherKind } from '../../utils/weatherSystem';
 import { PixelIcon, PixelItemImg } from '../PixelSprite';
 import { SaveManagerPanel } from './LcdSaveManagerView';
+import { PixelStyleSettingsCard } from './PixelStyleSettingsCard';
 import { type AppLang, tr } from '../../data/i18n';
 import { trSettings } from '../../data/i18nSettings';
 
@@ -477,6 +478,8 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
 
                 {settingsTab === 'perf' && (
                   <div className="settings-grid-2">
+                    <PixelStyleSettingsCard prefs={prefs} setPref={setPref} t={t} />
+
                     <div className="settings-card is-span-2">
                       <div className="settings-card-head is-stacked">
                         <div>

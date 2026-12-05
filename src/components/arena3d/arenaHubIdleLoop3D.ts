@@ -521,5 +521,9 @@ export function renderHubDioramaFrame3D(rawCtx: Record<string, any>) {
   if (horizonBackdrop.userData?.skyUniforms?.uTime) {
     horizonBackdrop.userData.skyUniforms.uTime.value = t;
   }
-  renderer.render(scene, camera);
+  if (typeof rawCtx.renderSceneFrame === 'function') {
+    rawCtx.renderSceneFrame();
+  } else {
+    renderer.render(scene, camera);
+  }
 }

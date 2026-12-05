@@ -56,7 +56,7 @@ import { evaluateAwakeningSynergies } from '../../data/awakeningSynergies';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
-  const { activateFollowerAwakeningRef, activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx & { activateFollowerAwakeningRef?: { current: any }; selectedQuickItemIdRef?: { current: QuickBattleItemId }; setTactics?: (updater: (t: any) => any) => void };
+  const { activateFollowerAwakeningRef, activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, pixelSplatVfx, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx & { activateFollowerAwakeningRef?: { current: any }; pixelSplatVfx?: import('../../world3d/pixelSplatVfx3D').PixelSplatVfx3D; selectedQuickItemIdRef?: { current: QuickBattleItemId }; setTactics?: (updater: (t: any) => any) => void };
     const triggerFovPunch = (deltaDeg: number) => {
       if (!fovPunchRef || !prefsRef.current.screenShake) return;
       if (Math.abs(deltaDeg) > Math.abs(fovPunchRef.current)) {
@@ -2151,6 +2151,15 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         );
         spawnGroundDecalWave(en.x, en.y, en.z, decalTex, 2.5 * koScale, 0.44);
         spawnGlowFlash(en.x, en.y, en.z, ko.primaryHex, 2.4 * koScale, 0.36);
+        // 3D Pixel Point-Cloud Shatter Burst on KO (richer on Boss/Alpha/Shiny/Epic, crisp splash on regular wilds!)
+        if (pixelSplatVfx) {
+          const enSpriteUrl = SPECIES_CATALOG[en.species]?.stageSprites?.[en.stage]?.static;
+          if (isSpecialTarget || en.isAlpha) {
+            pixelSplatVfx.spawnKoShatter(en.x, en.y, en.z, enSpriteUrl, ko.primaryHex, koScale);
+          } else {
+            pixelSplatVfx.spawnImpactSplat(en.x, en.y, en.z, ko.primaryHex, 28);
+          }
+        }
         if (isSpecialTarget || sim.vfxs.length < 130) {
           spawnVfxLight3D(en.x, en.y + 0.6, en.z, ko.primaryHex, isSpecialTarget ? 3.2 : 1.9, 13 * koScale, 0.34);
         }
@@ -5316,6 +5325,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
       target.beingCaptured = true;
       if (target.alphaCrown) target.alphaCrown.group.visible = false;
+      if (pixelSplatVfx) {
+        const capSpriteUrl = SPECIES_CATALOG[target.species]?.stageSprites?.[target.stage]?.static;
+        pixelSplatVfx.spawnCaptureVortex(target.x, target.y, target.z, sim.px, sim.py + 1.2, sim.pz, capSpriteUrl, 0xff5a6e);
+      }
       const activeBallId = selectedBallIdRef?.current ?? 'pokeball_room';
       const selectedBallMeta =
         ROOM_CATALOG.find((r) => r.id === activeBallId) ?? ROOM_CATALOG[0];
@@ -5524,6 +5537,12 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnOrbitBlades3D(f.x, f.y, f.z, form.auraHex, 5, 1.9, 0.72);
         spawnShockwaveTorus3D(f.x, f.y + 0.15, f.z, form.auraHex, 5.4, 0.48);
         spawnPixelParticles(f.x, f.y + 0.9, f.z, vfxAtlas.starGlint, 8, 4.8, 0.8, 4.8, 4.5);
+      }
+      if (pixelSplatVfx) {
+        const awkSpriteUrl =
+          getAwakeningFormSpriteUrl(form, f.skin === 'shiny') ??
+          SPECIES_CATALOG[f.species]?.stageSprites?.[f.stage]?.static;
+        pixelSplatVfx.spawnAwakeningSwirl(f.x, f.y, f.z, awkSpriteUrl, form.auraHex);
       }
 
       // Apply form-specific team sustain/shield synergy perks!
