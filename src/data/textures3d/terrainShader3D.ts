@@ -335,6 +335,36 @@ export function createSculptedTerrainMaterial(
         return fract(sin(p) * 43758.5453123);
       }
 
+      float groundHash12(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
+
+      float groundNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(groundHash12(i), groundHash12(i + vec2(1.0, 0.0)), u.x),
+          mix(groundHash12(i + vec2(0.0, 1.0)), groundHash12(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      // 4-octave rotated organic FBM (ZERO periodic sin/cos blobs or grid stripes!)
+      float groundFbm(vec2 p) {
+        const mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+        float v = 0.0;
+        float amp = 0.52;
+        for (int i = 0; i < 4; i++) {
+          v += amp * groundNoise(p);
+          p = rot * p * 2.07 + vec2(17.3, -11.9);
+          amp *= 0.48;
+        }
+        return clamp(v, 0.0, 1.0);
+      }
+
       float geoBoxMask(float lat, float lng, float lat0, float lat1, float lng0, float lng1, float feather) {
         float wLat = smoothstep(lat0 - feather, lat0 + feather, lat) * (1.0 - smoothstep(lat1 - feather, lat1 + feather, lat));
         float wLng = smoothstep(lng0 - feather, lng0 + feather, lng) * (1.0 - smoothstep(lng1 - feather, lng1 + feather, lng));
@@ -497,11 +527,33 @@ export function createSculptedTerrainMaterial(
           wForest /= wSum; wDesert /= wSum; wSnow /= wSum; wVolcano /= wSum; wCoast /= wSum;
         }
 
-        // Natural elevation- & latitude-layered forest & meadow palette (Tropical rainforest -> Lush lowland -> Boreal/Montane pine -> Alpine tundra!)
-        vec3 lowlandMeadow = vec3(0.40, 0.77, 0.34) * texLuma * mix(0.92, 1.12, meadowPatch);
-        vec3 montanePine   = vec3(0.24, 0.56, 0.28) * texLuma * mix(0.93, 1.08, meadowPatch);
-        vec3 alpineTundra  = vec3(0.56, 0.62, 0.46) * texLuma;
-        vec3 steppeGrass   = vec3(0.70, 0.74, 0.40) * texLuma * mix(0.94, 1.08, meadowPatch);
+        // Calm Painterly Inkwell-Rebirth Meadow Turf:
+        // Broad, restful mossy green masses shaped by real 3D slope lighting & gentle organic FBM — ZERO noisy pixel static or camo blobs!
+        vec2 warp = vec2(
+          groundNoise(vWorldPos.xz * 0.06 + vec2(4.2, -7.1)),
+          groundNoise(vWorldPos.xz * 0.06 + vec2(-9.5, 3.8))
+        ) - 0.5;
+        vec2 turfP = vWorldPos.xz + warp * 3.2;
+        float meadowMacro = groundFbm(turfP * 0.048);           // Calm 20-35m meadow sunlight variation
+        float softBrush   = groundNoise(turfP * 0.42 + 11.3);   // Subtle painterly 2-3m moss brush softness
+        float turfNdl = clamp(dot(n, uSunDir), 0.0, 1.0);
+
+        // Tight, harmonious botanical meadow green family (NO teal puddles — deeper forest green sits naturally on real shaded slopes!)
+        float sunZone = clamp(0.36 + (meadowMacro - 0.5) * 0.34 + (softBrush - 0.5) * 0.10 + (turfNdl - 0.64) * 0.62, 0.0, 1.0);
+        vec3 mossShade   = vec3(0.21, 0.44, 0.28); // rich deep forest moss green (cohesive green family, zero cyan tint!)
+        vec3 mossBody    = vec3(0.29, 0.56, 0.31); // calm velvety emerald meadow base
+        vec3 mossSun     = vec3(0.42, 0.67, 0.32); // warm sunlit meadow green
+        vec3 mossWarm    = vec3(0.56, 0.74, 0.35); // gentle sunlit olive crest
+
+        vec3 lowlandMeadow = mix(mossShade, mossBody, smoothstep(0.10, 0.45, sunZone));
+        lowlandMeadow = mix(lowlandMeadow, mossSun, smoothstep(0.45, 0.80, sunZone));
+        lowlandMeadow = mix(lowlandMeadow, mossWarm, smoothstep(0.76, 0.98, sunZone) * 0.65);
+        // Keep subtle organic ground grain (~4% max contrast) so stepped pixel bands stay velvety & calm!
+        lowlandMeadow *= mix(0.97, 1.03, texLuma);
+
+        vec3 montanePine   = mix(vec3(0.16, 0.34, 0.30), vec3(0.27, 0.50, 0.33), smoothstep(0.20, 0.80, sunZone)) * mix(0.96, 1.04, texLuma);
+        vec3 alpineTundra  = mix(vec3(0.34, 0.43, 0.37), vec3(0.52, 0.57, 0.41), smoothstep(0.25, 0.75, sunZone)) * mix(0.96, 1.04, texLuma);
+        vec3 steppeGrass   = mix(vec3(0.48, 0.54, 0.32), vec3(0.68, 0.67, 0.38), smoothstep(0.22, 0.80, sunZone)) * mix(0.96, 1.04, texLuma);
         float montaneBlend = uRogueClimateActive > 0.5
           ? max(smoothstep(14.0, 32.0, vWorldPos.y), 1.0 - smoothstep(0.30, 0.48, texture2D(uRogueClimateTex, clamp((vWorldPos.xz - uRogueClimateBounds.xy) * uRogueClimateBounds.zw, 0.002, 0.998)).r))
           : smoothstep(160.0, 950.0, realElevM);
@@ -512,9 +564,20 @@ export function createSculptedTerrainMaterial(
         naturalGreen       = mix(naturalGreen, alpineTundra, alpineBlend);
         vec3 forestGround  = mix(naturalGreen, steppeGrass, wSteppe * 0.78);
 
-        vec3 desertGround = vec3(0.90, 0.77, 0.46) * texLuma * mix(0.94, 1.08, meadowPatch);
-        vec3 snowGround   = vec3(0.93, 0.97, 1.00) * mix(0.92, 1.06, texLuma);
-        vec3 coastGround  = vec3(0.89, 0.83, 0.57) * texLuma;
+        vec3 desertGround = vec3(0.86, 0.73, 0.46) * mix(0.95, 1.05, texLuma) * mix(0.94, 1.06, meadowMacro);
+        // Calm Inkwell-Rebirth Frozen-Angel Snowdrifts: smooth sweeping wind-sculpted bands, ZERO clutter or blinding whiteout!
+        vec2 snowWindCoord = vec2(
+          vWorldPos.x * 0.042 + vWorldPos.z * 0.064,
+          -vWorldPos.x * 0.024 + vWorldPos.z * 0.018
+        ) + warp * 1.1;
+        float snowDriftFbm = groundFbm(snowWindCoord * 1.05);
+        float snowRelief = clamp(0.18 + snowDriftFbm * 0.58 + (turfNdl - 0.65) * 0.46, 0.0, 1.0);
+        vec3 snowTroughCol = vec3(0.42, 0.58, 0.77);
+        vec3 snowMidCol    = vec3(0.64, 0.78, 0.90);
+        vec3 snowCrestCol  = vec3(0.84, 0.91, 0.97);
+        vec3 snowGround = mix(snowTroughCol, snowMidCol, smoothstep(0.22, 0.56, snowRelief));
+        snowGround = mix(snowGround, snowCrestCol, smoothstep(0.58, 0.88, snowRelief));
+        vec3 coastGround  = vec3(0.84, 0.78, 0.56) * mix(0.96, 1.04, texLuma);
         // Glowing molten magma veins ONLY inside real active volcanic craters (or tectonic rogue volcanoes)!
         float lavaNoise = sin(vWorldPos.x * 0.45 + sin(vWorldPos.z * 0.38) * 1.4) * cos(vWorldPos.z * 0.42);
         float lavaCrack = smoothstep(0.76, 0.94, abs(lavaNoise));
@@ -625,7 +688,8 @@ export function createSculptedTerrainMaterial(
           albedo = mix(albedo, canopyTex, farCanopyFade * 0.58);
         }
 
-        albedo *= (1.0 + bayer2 * detailFade);
+        // Suppress world-space checkerboard noise so Ink-Style screen-space Bayer dithering stays razor-clean & calm!
+        albedo *= (1.0 + bayer2 * 0.25 * detailFade);
 
         // === LIVE WEATHER GROUND EFFECTS (Snow Drifts + Snowflake Sparkles, Rain Wetness & Puddles, Hail Pellets, Heat Dryness!) ===
         float wWeatherSnow = uWeatherGround.x;
@@ -672,12 +736,9 @@ export function createSculptedTerrainMaterial(
           albedo = mix(albedo, vec3(0.90, 0.97, 1.0), hailDot * 0.92);
         }
 
-        // D. Snow & Sub-Zero Frost: organic pixel-dithered snow drifts across meadows, paths & cliff tops + snow crystal sparkles!
+        // D. Snow & Sub-Zero Frost: organic FBM wind-sculpted snow drifts (Frozen-Angel palette — ZERO periodic stripes or whiteout!)
         if (wWeatherSnow > 0.01) {
-          float driftMacro =
-            0.5 +
-            0.28 * sin(vWorldPos.x * 0.09 + sin(vWorldPos.z * 0.07) * 1.3) +
-            0.22 * cos(vWorldPos.z * 0.11 - cos(vWorldPos.x * 0.08) * 1.1);
+          float driftMacro = groundFbm(vWorldPos.xz * 0.075 + vec2(3.1, -5.4));
           float pxDither = mod(pxWorld.x + pxWorld.y, 2.0) * 0.10 - 0.05;
           // At light snow (~0.45): patchy drifts with grass peeking through; at heavy snow (~1.0): full lush snow blanket!
           float flatSnowMask = smoothstep(
@@ -689,14 +750,17 @@ export function createSculptedTerrainMaterial(
           float ledgeSnowMask = smoothstep(0.42, 0.82, n.y) * wWeatherSnow;
           float totalWeatherSnow = clamp(mix(flatSnowMask, ledgeSnowMask, cliffMask) * dryLandMask, 0.0, 1.0);
 
-          // Crisp anime/GBA snow shading: pure snow white crests + cool icy-blue snow hollows + pixel snowflake glints
-          vec3 driftHi = vec3(0.96, 0.99, 1.00);
-          vec3 driftLo = vec3(0.80, 0.90, 0.98);
-          vec3 weatherSnowCol = mix(driftLo, driftHi, smoothstep(0.28, 0.78, driftMacro + bayer2 * 2.2));
-          // Twinkling 1px snowflake crystals on snowy ground
-          vec2 spkRnd = groundHash22(floor(vWorldPos.xz * 3.8));
-          float spkTwinkle = step(0.985 - wWeatherSnow * 0.012, spkRnd.x) * (0.55 + 0.45 * sin(uTime * 3.2 + spkRnd.y * 19.0)) * detailFade;
-          weatherSnowCol += vec3(0.12, 0.14, 0.16) * spkTwinkle;
+          // Calm Inkwell-Rebirth Frozen-Angel Snow Shading: smooth sweeping periwinkle-blue hollows -> powder-blue -> ice-white crests!
+          float wRelief = clamp(snowRelief * 0.72 + driftMacro * 0.28, 0.0, 1.0);
+          vec3 driftDeep = vec3(0.40, 0.56, 0.76);
+          vec3 driftMid  = vec3(0.64, 0.78, 0.90);
+          vec3 driftHi   = vec3(0.85, 0.92, 0.98);
+          vec3 weatherSnowCol = mix(driftDeep, driftMid, smoothstep(0.22, 0.58, wRelief));
+          weatherSnowCol = mix(weatherSnowCol, driftHi, smoothstep(0.58, 0.90, wRelief));
+          // Sparse delicate 1px snow crystal sparkles
+          vec2 spkRnd = groundHash22(floor(vWorldPos.xz * 3.2));
+          float spkTwinkle = step(0.993 - wWeatherSnow * 0.005, spkRnd.x) * (0.55 + 0.45 * sin(uTime * 2.8 + spkRnd.y * 19.0)) * detailFade;
+          weatherSnowCol += vec3(0.07, 0.09, 0.12) * spkTwinkle;
 
           albedo = mix(albedo, weatherSnowCol, totalWeatherSnow);
         }
@@ -740,7 +804,10 @@ export function createSculptedTerrainMaterial(
         mistFactor = clamp(mistFactor + lowMistWisp * mistSwirl * 0.18, 0.0, 1.0);
 
         vec3 finalCol = mix(lit, uFogColor, mistFactor);
-        gl_FragColor = vec4(finalCol, 1.0);
+        // Convert authored sRGB -> linear and let Three.js #include <colorspace_fragment> encode to sRGB on screen
+        // while keeping exact linear color inside offscreen WebGLRenderTargets (zero double-gamma on snow & grass!)
+        gl_FragColor = vec4(pow(max(finalCol, vec3(0.0)), vec3(2.2)), 1.0);
+        #include <colorspace_fragment>
       }
     `,
   });

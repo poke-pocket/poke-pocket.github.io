@@ -60,6 +60,7 @@ export function createWeatherVisuals3D(scene: THREE.Scene): WeatherVisuals3DCont
   rainLines.visible = false;
   rainLines.frustumCulled = false;
   rainLines.renderOrder = 6;
+  rainLines.userData.pixelStyleAlwaysNative = true;
   scene.add(rainLines);
 
   // 2. Point Particles (Snowflakes, Bouncing Hailstones, Rain Ground Splashes, or Wind Motes!)
@@ -87,6 +88,7 @@ export function createWeatherVisuals3D(scene: THREE.Scene): WeatherVisuals3DCont
   weatherPoints.visible = false;
   weatherPoints.frustumCulled = false;
   weatherPoints.renderOrder = 6;
+  weatherPoints.userData.pixelStyleAlwaysNative = true;
   scene.add(weatherPoints);
 
   // 3. Forked 3D Storm Lightning Bolt (Core White Bolt + Electric Cyan Outer Halo + Flash Light!)
@@ -106,6 +108,7 @@ export function createWeatherVisuals3D(scene: THREE.Scene): WeatherVisuals3DCont
   boltCoreLine.visible = false;
   boltCoreLine.frustumCulled = false;
   boltCoreLine.renderOrder = 14;
+  boltCoreLine.userData.pixelStyleAlwaysNative = true;
   scene.add(boltCoreLine);
 
   const boltGlowVerts = new Float32Array(BOLT_MAX_SEGMENTS * 6);
@@ -123,6 +126,7 @@ export function createWeatherVisuals3D(scene: THREE.Scene): WeatherVisuals3DCont
   boltGlowLine.visible = false;
   boltGlowLine.frustumCulled = false;
   boltGlowLine.renderOrder = 13;
+  boltGlowLine.userData.pixelStyleAlwaysNative = true;
   scene.add(boltGlowLine);
 
   const flashLight = new THREE.DirectionalLight(0xcce8ff, 0);
@@ -318,16 +322,17 @@ export function createWeatherVisuals3D(scene: THREE.Scene): WeatherVisuals3DCont
       weatherPoints.visible = isSnowOrHail || isRainy || isWindy;
       if (isSnowOrHail) {
         const isHail = kind === 'hail';
-        const activePts = isHail ? [160, 440, 780][lvl] : [180, 480, POINT_PARTICLE_COUNT][lvl];
+        // Inkwell-Rebirth Frozen-Angel inspired snow: delicate, crisp, sparse 1-2px drifting snow specks — NEVER giant face-blocking squares!
+        const activePts = isHail ? [150, 380, 680][lvl] : [115, 220, 380][lvl];
         ptGeo.setDrawRange(0, activePts);
-        ptMat.color.setHex(isHail ? 0xebf8ff : 0xffffff);
-        ptMat.size = isHail ? [0.42, 0.54, 0.66][lvl] : [0.38, 0.48, 0.56][lvl];
-        ptMat.opacity = isHail ? [0.84, 0.92, 0.98][lvl] : [0.72, 0.88, 0.96][lvl];
+        ptMat.color.setHex(isHail ? 0xd8f1ff : 0xdceeff);
+        ptMat.size = isHail ? [0.24, 0.30, 0.36][lvl] : [0.11, 0.14, 0.18][lvl];
+        ptMat.opacity = isHail ? [0.80, 0.88, 0.94][lvl] : [0.74, 0.84, 0.92][lvl];
 
         const hailFallBase = [20, 26, 33][lvl];
         const hailBounceChance = [0.48, 0.64, 0.78][lvl];
-        const snowWindX = [0.4, 1.0, 4.8][lvl];
-        const snowFallBase = [1.9, 2.8, 4.1][lvl];
+        const snowWindX = [0.35, 0.85, 2.8][lvl];
+        const snowFallBase = [1.25, 1.85, 2.75][lvl];
 
         for (let i = 0; i < activePts; i++) {
           const i3 = i * 3;
@@ -365,13 +370,13 @@ export function createWeatherVisuals3D(scene: THREE.Scene): WeatherVisuals3DCont
             }
           } else {
             const ph = ptPhase[i];
-            x += (Math.sin(windClock * 1.5 + ph) * (1.3 + lvl * 0.55) + snowWindX) * dt;
-            z += Math.cos(windClock * 1.2 + ph * 1.3) * (0.9 + lvl * 0.4) * dt;
-            y -= (snowFallBase + (ph % 1.4)) * dt;
-            if (y < 0.1 || Math.abs(x) > 19) {
-              y = 15 + Math.random() * 5;
-              x = (Math.random() - 0.5) * 32;
-              z = (Math.random() - 0.5) * 32;
+            x += (Math.sin(windClock * 1.15 + ph) * (0.85 + lvl * 0.35) + snowWindX) * dt;
+            z += Math.cos(windClock * 0.95 + ph * 1.3) * (0.65 + lvl * 0.28) * dt;
+            y -= (snowFallBase + (ph % 0.95)) * dt;
+            if (y < 0.12 || Math.abs(x) > 22 || Math.abs(z) > 22) {
+              y = 14 + Math.random() * 7;
+              x = (Math.random() - 0.5) * 40;
+              z = (Math.random() - 0.5) * 40;
             }
           }
 

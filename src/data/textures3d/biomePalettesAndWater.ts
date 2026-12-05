@@ -144,12 +144,20 @@ export interface BiomeTextureSet {
  */
 export function createPixelWaterMaterial(biome: BiomeId): THREE.ShaderMaterial {
   const isIce = biome === 'sky_glacier';
-  const deepCol = new THREE.Color(isIce ? '#124a84' : '#0d3b66');
-  const midCol = new THREE.Color(isIce ? '#1d72b8' : '#136f9c');
-  const shallowCol = new THREE.Color(isIce ? '#56b4e9' : '#2ec4b6');
-  const foamCol = new THREE.Color('#eef9ff');
-  const initFogSrgb = new THREE.Color();
-  new THREE.Color(BIOME_PALETTES[biome].fogHex).getRGB(initFogSrgb, THREE.SRGBColorSpace);
+  // Author all water colors in unified sRGB space (matching uFogColor/uSkyColor/uSunColor updated by Survivors3DArena)
+  // Inspired by Inkwell Rebirth's deep glassy indigo-sapphire water with crisp sunlit ripple glints & luminous shore rings!
+  const toSrgbColor = (hex: THREE.ColorRepresentation) => {
+    const out = new THREE.Color();
+    new THREE.Color(hex).getRGB(out, THREE.SRGBColorSpace);
+    return out;
+  };
+  const deepCol = toSrgbColor(isIce ? '#152b54' : '#13264a');
+  const midCol = toSrgbColor(isIce ? '#234c82' : '#1e4a76');
+  const shallowCol = toSrgbColor(isIce ? '#4584b8' : '#2d7a96');
+  const foamCol = toSrgbColor('#e6f4ff');
+  const initFogSrgb = toSrgbColor(BIOME_PALETTES[biome].fogHex);
+  const initSkySrgb = toSrgbColor('#7cc0ff');
+  const initSunSrgb = toSrgbColor('#fff3c4');
 
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -160,14 +168,14 @@ export function createPixelWaterMaterial(biome: BiomeId): THREE.ShaderMaterial {
       uMid: { value: midCol },
       uShallow: { value: shallowCol },
       uFoam: { value: foamCol },
-      uFogColor: { value: new THREE.Color().setRGB(initFogSrgb.r, initFogSrgb.g, initFogSrgb.b) },
-      uSkyColor: { value: new THREE.Color('#7cc0ff') },
-      uSunColor: { value: new THREE.Color('#fff5d6') },
+      uFogColor: { value: initFogSrgb },
+      uSkyColor: { value: initSkySrgb },
+      uSunColor: { value: initSunSrgb },
       uSunDir: { value: new THREE.Vector3(0.48, 0.72, 0.44).normalize() },
       uDaylight: { value: 1.0 },
       uWindChop: { value: 0.25 },
       uRainRipples: { value: 0.0 },
-      uOpacity: { value: 0.84 },
+      uOpacity: { value: 0.91 },
     },
     vertexShader: `
       attribute vec4 aWaterFlow;
@@ -390,54 +398,70 @@ export function createPixelWaterMaterial(biome: BiomeId): THREE.ShaderMaterial {
         float ndv = max(dot(N, V), 0.0);
         float fresnel = clamp(0.04 + 0.94 * pow(1.0 - ndv, 3.6), 0.0, 0.94);
 
-        // Depth-aware water tint: deep sapphire offshore -> clear emerald-turquoise in shallow riverbanks & shoals!
-        float macroDepth = wNoise(p * 0.065 + vec2(3.2, -4.1));
+        // Inkwell-Rebirth Glassy Water Body: deep indigo-sapphire currents -> stepped teal-azure pockets -> luminous shallow banks!
+        float macroDepth = wNoise(p * 0.14 + vec2(3.2, -4.1));
+        float flowDepth = flowRibbonField(p, flowDir, flowSpd * 0.55, uTime * 0.65, 0.22);
         float ridgeLift = clamp((hC - 0.26) * 1.15 + vWaveH * 1.8, 0.0, 1.0);
-        vec3 bodyCol = mix(uDeep, uMid, 0.30 + macroDepth * 0.30 + ridgeLift * 0.26);
-        bodyCol = mix(bodyCol, uShallow, shoreMask * 0.56);
-        float dayLum = mix(0.24, 1.0, clamp(uDaylight, 0.0, 1.0));
+        float depthBand = clamp(macroDepth * 0.48 + flowDepth * 0.34 + ridgeLift * 0.28, 0.0, 1.0);
+        vec3 bodyCol = mix(uDeep, uMid, smoothstep(0.24, 0.76, depthBand));
+        bodyCol = mix(bodyCol, uShallow, shoreMask * 0.58);
+        float dayLum = mix(0.32, 1.0, clamp(uDaylight, 0.0, 1.0));
         bodyCol *= dayLum;
 
         // Delicate downstream-flowing underwater Voronoi caustics (bounded dual-phase!)
-        if (detailKeep > 0.05 && fresnel < 0.72) {
-          float caust = waterCausticsFlow(p + N.xz * 2.0, flowDir, flowSpd, uTime) * detailKeep * (1.0 - fresnel) * dayLum;
-          bodyCol += mix(uMid, uShallow, 0.72) * caust * (0.16 + shoreMask * 0.14);
+        if (detailKeep > 0.05 && fresnel < 0.76) {
+          float caust = waterCausticsFlow(p + N.xz * 2.0, flowDir, flowSpd, uTime) * detailKeep * (1.0 - fresnel * 0.7) * dayLum;
+          bodyCol += mix(uMid, uShallow, 0.78) * caust * (0.22 + shoreMask * 0.20);
         }
 
         // Sunlit turquoise subsurface scattering on backlit wave ridges
-        float sss = pow(clamp(dot(V, -L + N * 0.45), 0.0, 1.0), 4.0) * ridgeLift * dayLum;
-        bodyCol += vec3(0.05, 0.34, 0.36) * sss * 0.52;
+        float sss = pow(clamp(dot(V, -L + N * 0.45), 0.0, 1.0), 3.6) * ridgeLift * dayLum;
+        bodyCol += vec3(0.08, 0.36, 0.44) * sss * 0.46;
 
-        // Sky & horizon Fresnel reflection
-        float skyGrad = clamp(R.y * 1.55 + 0.08, 0.0, 1.0);
-        vec3 envRefl = mix(uFogColor, uSkyColor, smoothstep(0.04, 0.68, skyGrad));
-        vec3 col = mix(bodyCol, envRefl, fresnel * 0.78);
+        // Restrained glassy sky Fresnel reflection (keeps rivers deep, glassy indigo-sapphire — NEVER washed-out flat grey!)
+        float skyGrad = clamp(R.y * 1.45 + 0.06, 0.0, 1.0);
+        vec3 envRefl = mix(uMid * 1.25, uSkyColor, smoothstep(0.08, 0.72, skyGrad));
+        vec3 col = mix(bodyCol, envRefl, fresnel * 0.36);
+
+        // Inkwell-Rebirth Signature Crisp Pixel-Art Water Ripple Glints (animated fine sunlit cream/periwinkle shimmer streaks!)
+        if (detailKeep > 0.04) {
+          vec2 wpSnap = floor(p * 3.2) / 3.2;
+          float rippleWave = sin(wpSnap.y * 2.8 + 1.9 * sin(wpSnap.x * 0.75 + uTime * 0.8) - uTime * (1.5 + flowSpd * 0.9));
+          float rippleBreak = wNoise(wpSnap * 0.75 - flowDir * uTime * 0.45);
+          float pixelGlint = smoothstep(0.88, 0.96, rippleWave) * smoothstep(0.46, 0.72, rippleBreak) * detailKeep;
+          vec3 glintCol = mix(vec3(0.62, 0.80, 0.98), vec3(1.0, 0.95, 0.76), smoothstep(0.35, 0.75, uDaylight) * 0.65);
+          col = mix(col, glintCol, pixelGlint * (0.58 + 0.24 * dayLum));
+        }
 
         // Crisp micro-faceted sun/moon glitter
         float ndh = max(dot(N, H), 0.0);
-        float specPin = pow(ndh, 340.0) * 1.85;
-        float specMid = pow(ndh, 62.0) * 0.30;
-        float specSheen = pow(ndh, 14.0) * 0.07;
-        float specStrength = mix(0.28, 1.0, clamp(uDaylight, 0.0, 1.0));
+        float specPin = pow(ndh, 280.0) * 1.45;
+        float specMid = pow(ndh, 52.0) * 0.28;
+        float specSheen = pow(ndh, 14.0) * 0.06;
+        float specStrength = mix(0.32, 1.0, clamp(uDaylight, 0.0, 1.0));
         col += uSunColor * (specPin + specMid + specSheen) * specStrength;
 
-        // Bounded dual-phase downstream river current ribbons & shoreline bank foam (ZERO triangle stretch!)
+        // Bounded dual-phase downstream river current ribbons & crisp Inkwell shoreline foam contour rings!
         if (detailKeep > 0.05) {
           float rib1 = flowRibbonField(p + N.xz * 0.9, flowDir, flowSpd, uTime, 0.58);
           float rib2 = flowRibbonField(p - N.xz * 0.7 + vec2(4.2, 7.8), flowDir, flowSpd * 1.15, uTime + 1.3, 1.05);
-          float streamRibbon = smoothstep(0.64, 0.84, rib1 * 0.58 + rib2 * 0.48) * (riverAmt * 0.52 + shoreMask * 0.24) * detailKeep;
-          col = mix(col, uFoam * mix(0.45, 1.0, dayLum), streamRibbon * 0.34);
+          float streamRibbon = smoothstep(0.62, 0.80, rib1 * 0.58 + rib2 * 0.48) * (riverAmt * 0.62 + shoreMask * 0.30) * detailKeep;
+          col = mix(col, uFoam * mix(0.55, 1.0, dayLum), streamRibbon * 0.44);
 
+          // Crisp animated double shoreline lap ring hugging riverbanks & stones
           float bankWave = flowRibbonField(p, flowDir, flowSpd * 0.8, uTime, 0.68);
-          float bankFoam = smoothstep(0.58, 0.90, shoreMask + bankWave * 0.24 - 0.14) * detailKeep;
-          col = mix(col, uFoam * mix(0.48, 1.0, dayLum), bankFoam * 0.42);
+          float shoreLine = smoothstep(0.62, 0.86, shoreMask + bankWave * 0.20 - 0.10);
+          float innerLap = smoothstep(0.42, 0.49, shoreMask + sin(uTime * 2.2 + bankWave * 6.0) * 0.05) *
+                           (1.0 - smoothstep(0.52, 0.60, shoreMask + sin(uTime * 2.2 + bankWave * 6.0) * 0.05));
+          float bankFoam = clamp(shoreLine * 0.62 + innerLap * 0.42, 0.0, 1.0) * detailKeep;
+          col = mix(col, uFoam * mix(0.58, 1.0, dayLum), bankFoam);
         }
 
         // Slope-driven wind-streak foam on steep curled crests (bounded dual-phase!)
         float waveSlope = length(N.xz);
         float streakNoise = flowRibbonField(p, flowDir, flowSpd * 0.7, uTime, 0.75);
-        float crestFoam = smoothstep(0.32 - uWindChop * 0.09, 0.54 - uWindChop * 0.08, waveSlope * 0.9 + streakNoise * 0.24) * ridgeLift * detailKeep;
-        col = mix(col, uFoam * mix(0.42, 1.0, dayLum), crestFoam * (0.24 + uWindChop * 0.32));
+        float crestFoam = smoothstep(0.30 - uWindChop * 0.09, 0.52 - uWindChop * 0.08, waveSlope * 0.9 + streakNoise * 0.24) * ridgeLift * detailKeep;
+        col = mix(col, uFoam * mix(0.50, 1.0, dayLum), crestFoam * (0.28 + uWindChop * 0.32));
 
         // Live raindrop ripples when raining / storming (pure world space = crisp circular rings!)
         if (uRainRipples > 0.02 && detailKeep > 0.08) {
@@ -453,9 +477,12 @@ export function createPixelWaterMaterial(biome: BiomeId): THREE.ShaderMaterial {
           1.0
         );
         col = mix(col, uFogColor, waterMist);
-        float baseAlpha = mix(uOpacity * (0.86 - shoreMask * 0.24), 0.97, fresnel);
+        float baseAlpha = mix(uOpacity * (0.94 - shoreMask * 0.14), 0.98, fresnel);
         float outAlpha = mix(baseAlpha, 1.0, waterMist);
-        gl_FragColor = vec4(col, outAlpha);
+        // Convert unified sRGB -> linear and let Three.js #include <colorspace_fragment> encode to sRGB on screen
+        // while writing true linear into offscreen Ink-Style RT (crystal-clear sapphire rivers in BOTH native & Ink-Style modes!)
+        gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(2.2)), outAlpha);
+        #include <colorspace_fragment>
       }
     `,
   });

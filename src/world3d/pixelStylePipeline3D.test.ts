@@ -93,6 +93,11 @@ describe('Ink-Studio 3D Pixel Style Pipeline, Auto Governor & Benchmark', () => 
     tagSceneCategory3D(skyDome, 'sky');
     scene.add(skyDome);
 
+    // Weather particles tagged pixelStyleAlwaysNative must stay on LAYER_NATIVE even when vfx + sky are ON!
+    const snowParticles = new THREE.Points();
+    snowParticles.userData.pixelStyleAlwaysNative = true;
+    scene.add(snowParticles);
+
     // Only buildings + vfx ON; terrain, flora, characters, sky OFF
     const res = syncPixelStyleLayers3D(scene, {
       preset: 'custom',
@@ -132,6 +137,7 @@ describe('Ink-Studio 3D Pixel Style Pipeline, Auto Governor & Benchmark', () => 
     expect(parkTree.layers.mask).toBe(1 << LAYER_NATIVE);
     expect(fireball.layers.mask).toBe(1 << LAYER_STYLIZED_VFX);
     expect(skyDome.layers.mask).toBe(1 << LAYER_NATIVE);
+    expect(snowParticles.layers.mask).toBe(1 << LAYER_NATIVE);
 
     // Turning OFF resets everything back to LAYER_NATIVE with bypass = true
     const offRes = syncPixelStyleLayers3D(scene, PIXEL_STYLE_TIER_PRESETS.off);

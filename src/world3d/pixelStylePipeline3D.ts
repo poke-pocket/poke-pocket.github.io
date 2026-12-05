@@ -59,77 +59,6 @@ export function computeArtPixelResolution(
 }
 
 /**
- * Curated hand-harmonized pixel-art palettes (inspired by Ink Studio's perceptual palette matching
- * `dot(df*df, vec3(0.30, 0.55, 0.15))` & Lospec Endesga-32 / GBA Emerald / Sumi-e / Cyber Neon).
- */
-const PALETTE_HEX_BY_MODE: Record<PixelDitherStyleId, readonly number[]> = {
-  off: [],
-  // Natural Ink-Studio 36-color painterly daylight & twilight ramp (cool indigo shadows -> sunlit warm creams!)
-  natural: [
-    0x141224, 0x222038, 0x35344f, 0x525570, 0x767c96, 0xa2a9be, 0xd4d8e4, 0xf7f5eb,
-    0x2b1d24, 0x59342c, 0x8f563b, 0xc78252, 0xe8b57d, 0xf7dfa8,
-    0x6e2330, 0xb53642, 0xe35b5b, 0xff9d85,
-    0x153630, 0x1f5946, 0x308250, 0x54ab52, 0x8ad158, 0xc9ed79,
-    0x1b365c, 0x2a5a8a, 0x4589bd, 0x76bce3, 0xb5e2fa,
-    0x4a2f59, 0x7d4c85, 0xb876ab, 0xedb4d2,
-    0xd68829, 0xf5bd42, 0xffe885,
-  ],
-  // GBA Emerald / Endesga-32 vivid hand-pixeled palette
-  gba: [
-    0x181425, 0x262b44, 0x3a4466, 0x5a6988, 0x8b9bb4, 0xc0cbdc, 0xffffff,
-    0x3e2731, 0x733e39, 0xb86f50, 0xe4a672, 0xead4aa,
-    0x9e2835, 0xe43b44, 0xf77622, 0xfeae34, 0xfee761,
-    0x193c3e, 0x265c42, 0x3e8948, 0x63c74d, 0xa8e05f,
-    0x124e89, 0x0095e9, 0x2ce8f5, 0x99e5ff,
-    0x68386c, 0xb55088, 0xf6757a, 0xe8b796,
-    0x493c2b, 0x8a6f30,
-  ],
-  // GBC authentic 8-tone emerald/olive pocket handheld palette
-  gbc: [
-    0x0e1a14, 0x1e3829, 0x325e3e, 0x568c50, 0x84b861, 0xb8db7f, 0xe3f2b1, 0xf7fbe0,
-  ],
-  // Sumi-e Ink & Vermilion Seal 12-color palette (rice paper + charcoal ink + jade & vermilion accents)
-  ink: [
-    0x13121c, 0x282936, 0x494b59, 0x787985, 0xb3b0a4, 0xded9c8, 0xf6f2e4,
-    0x8f2929, 0xd4483b, 0x2e6657, 0x5b967c, 0xd9a84e,
-  ],
-  // Synthwave Neon 24-color palette
-  neon: [
-    0x0c081c, 0x181033, 0x2a1b54, 0x442a7a, 0x6a43a8, 0x9e74d4, 0xd7c4f7, 0xfff8ff,
-    0x591247, 0xa61c6b, 0xe83b8a, 0xff7eb6,
-    0x0d3659, 0x15658f, 0x1fa3c9, 0x4ef2f2,
-    0x164a4a, 0x25856c, 0x49d49d, 0x9effbe,
-    0x8f3a1c, 0xe06d24, 0xffae33, 0xfff078,
-  ],
-};
-
-const MAX_PALETTE_SLOTS = 40;
-
-function makePaletteUniformArray(hexes: readonly number[]): { vecs: THREE.Vector3[]; count: number } {
-  const vecs: THREE.Vector3[] = [];
-  const tmp = new THREE.Color();
-  const count = Math.min(MAX_PALETTE_SLOTS, hexes.length);
-  for (let i = 0; i < MAX_PALETTE_SLOTS; i++) {
-    if (i < count) {
-      tmp.setHex(hexes[i]);
-      vecs.push(new THREE.Vector3(tmp.r, tmp.g, tmp.b));
-    } else {
-      vecs.push(new THREE.Vector3(0, 0, 0));
-    }
-  }
-  return { vecs, count };
-}
-
-const PALETTE_CACHE: Record<PixelDitherStyleId, { vecs: THREE.Vector3[]; count: number }> = {
-  off: makePaletteUniformArray(PALETTE_HEX_BY_MODE.off),
-  natural: makePaletteUniformArray(PALETTE_HEX_BY_MODE.natural),
-  gba: makePaletteUniformArray(PALETTE_HEX_BY_MODE.gba),
-  gbc: makePaletteUniformArray(PALETTE_HEX_BY_MODE.gbc),
-  ink: makePaletteUniformArray(PALETTE_HEX_BY_MODE.ink),
-  neon: makePaletteUniformArray(PALETTE_HEX_BY_MODE.neon),
-};
-
-/**
  * Tag a 3D scene root or subtree with a PixelStyleCategory.
  * Child nodes tagged explicitly override their ancestor's category
  * (e.g., roads tagged 'terrain', trees tagged 'flora', and NPCs tagged 'characters' inside 'buildings' townsGroup).
@@ -162,6 +91,13 @@ export function syncPixelStyleLayers3D(
       const shadowCam = (node as THREE.DirectionalLight).shadow?.camera;
       if (shadowCam) shadowCam.layers.enableAll();
     } else if (depth > 0) {
+      if (node.userData.pixelStyleAlwaysNative === true) {
+        node.layers.set(LAYER_NATIVE);
+        for (let i = 0; i < node.children.length; i++) {
+          walk(node.children[i], inheritedCat, depth + 1);
+        }
+        return;
+      }
       const explicitCat = node.userData[PIXEL_STYLE_CAT_KEY] as PixelStyleCategory | undefined;
       const effectiveCat: PixelStyleCategory = explicitCat ?? inheritedCat ?? 'vfx';
 
@@ -204,12 +140,13 @@ void main() {
 `;
 
 /**
- * STAGE A — Authentic Ink-Studio Pixel Look Resolve (runs at low Art-Pixel resolution `lowW x lowH`):
+ * STAGE A — Inkwell-Rebirth Velvety Pixel Look Resolve (runs at low Art-Pixel resolution `lowW x lowH`):
  * 1. Exact linear -> sRGB conversion
- * 2. 8-Tap Contact Ambient Occlusion (Ink Studio `u_ao`)
- * 3. Second-Difference Directional Part Lines (lit top/left bright rim + shaded bottom/right ink, zero slope banding!)
- * 4. Depth-Reconstructed 90-deg Convex Highlight & Concave Ink Crease
- * 5. Bayer 4x4 Ordered Dithering + Perceptual Weighted Nearest-Palette Matching (`dot(df*df, vec3(0.30, 0.55, 0.15))`)
+ * 2. 8-Tap Ink-Studio Contact Ambient Occlusion (`u_ao` cool indigo shade in corners & foliage interiors!)
+ * 3. Self-Colored Second-Difference Silhouettes (NO harsh black scribble inside trees! Soft colored ramp step!)
+ * 4. Depth-Reconstructed 90-deg Convex Highlight & Concave Crease (buildings, roofs, fountains, curbs!)
+ * 5. Hue-Preserving Inkwell-Rebirth Ramp Quantization (ELIMINATES neon-cyan patches on snow/grey terrain
+ *    and harsh checkerboard slabs on sky while keeping velvety cool-indigo shadow -> sunlit-cream ramps!)
  */
 const PIXEL_LOOK_FRAG_GLSL3 = /* glsl */ `
 precision highp float;
@@ -224,8 +161,6 @@ uniform mat4 uInvProj;
 uniform int uDitherMode;
 uniform int uOutlineMode;
 uniform int uIsVfxPass;
-uniform vec3 uPal[${MAX_PALETTE_SLOTS}];
-uniform int uPalCount;
 
 in vec2 vUv;
 out vec4 fragColor;
@@ -271,30 +206,110 @@ vec3 linearToSRGB(vec3 c) {
   return mix(lo, hi, step(vec3(0.0031308), c));
 }
 
-float bayer4x4(ivec2 p) {
-  const float m[16] = float[16](
-     0.0,  8.0,  2.0, 10.0,
-    12.0,  4.0, 14.0,  6.0,
-     3.0, 11.0,  1.0,  9.0,
-    15.0,  7.0, 13.0,  5.0
-  );
-  return (m[(p.x & 3) + ((p.y & 3) << 2)] + 0.5) / 16.0 - 0.5;
+float bayer2x2(ivec2 p) {
+  int idx = (p.x & 1) + ((p.y & 1) << 1);
+  // 0, 2, 3, 1 -> tight classic diagonal pixel-art seam (NEVER sparse 4x4 grid bricks!)
+  float v = idx == 0 ? 0.0 : idx == 1 ? 2.0 : idx == 2 ? 3.0 : 1.0;
+  return (v + 0.5) / 4.0 - 0.5;
 }
 
-// Ink Studio perceptual palette matcher (dot(df*df, vec3(0.30, 0.55, 0.15)))
-vec3 matchNearestPalette(vec3 col, int palCount) {
-  vec3 best = uPal[0];
-  float bestD = 1e9;
-  for (int i = 0; i < ${MAX_PALETTE_SLOTS}; i++) {
-    if (i >= palCount) break;
-    vec3 df = col - uPal[i];
-    float d = dot(df * df, vec3(0.30, 0.55, 0.15));
-    if (d < bestD) {
-      bestD = d;
-      best = uPal[i];
-    }
+vec3 rgbToHsv(vec3 c) {
+  vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+  vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+  vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+  float d = q.x - min(q.w, q.y);
+  float e = 1.0e-5;
+  return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+vec3 hsvToRgb(vec3 c) {
+  vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+  return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+
+/**
+ * Inkwell-Rebirth Velvety Painterly Ramp Quantizer:
+ * - Preserves 100% smooth Hue & Saturation (ZERO hard-snapped teal kidney-bean puddles or cyan stains on terrain!)
+ * - Clean stepped luminance bands (ditherWidth=0 in Natural mode -> ZERO giant sparse 4x4 brick dots, matching Frozen Angel!)
+ * - Shadows cool smoothly toward Inkwell indigo (#181a38), highlights warm toward sunlit cream (#fff1b6)
+ */
+vec3 inkwellRampQuantize(
+  vec3 srgb,
+  ivec2 p,
+  float lumaSteps,
+  float ditherWidth,
+  float coolShadowStr,
+  float warmHiStr,
+  float satBoost
+) {
+  vec3 hsv = rgbToHsv(srgb);
+
+  // Gentle saturation boost ONLY on chromatic materials (keeps snow, stone & fog clean and neutral!)
+  float chromaMask = smoothstep(0.08, 0.24, hsv.y);
+  float sat = clamp(hsv.y * mix(1.0, satBoost, chromaMask), 0.0, 1.0);
+
+  // Quantize Value cleanly (ditherWidth <= 0 -> pure crisp Inkwell cel-pixel bands; > 0 -> tight 2x2 classic seam only!)
+  float vScaled = hsv.z * lumaSteps;
+  float vBase = floor(vScaled);
+  float vFrac = vScaled - vBase;
+  float th = ditherWidth > 0.001 ? bayer2x2(p) * ditherWidth : 0.0;
+  float stepUp = step(0.5 + th, vFrac);
+  float qVal = clamp((vBase + stepUp) / lumaSteps, 0.0, 1.0);
+
+  vec3 col = hsvToRgb(vec3(hsv.x, sat, qVal));
+
+  // Inkwell Rebirth signature warm-sun / cool-indigo shadow grade
+  float shMask = 1.0 - smoothstep(0.12, 0.48, qVal);
+  vec3 indigoSh = vec3(0.095, 0.09, 0.21);
+  col = mix(col, mix(col * vec3(0.78, 0.85, 1.16), indigoSh, 0.30), shMask * coolShadowStr);
+
+  float hiMask = smoothstep(0.64, 0.96, qVal);
+  vec3 creamHi = vec3(1.0, 0.96, 0.78);
+  col = mix(col, mix(col, creamHi, 0.20), hiMask * warmHiStr * (0.35 + 0.65 * chromaMask));
+
+  return clamp(col, 0.0, 1.0);
+}
+
+vec3 applyStylePalette(vec3 srgb, ivec2 p, int mode) {
+  if (mode == 0) return srgb; // off
+
+  if (mode == 1) {
+    // Natural · Inkwell Rebirth Painterly: clean velvety 10-band tone ramp, ZERO Bayer brick grids or hue-jump puddles!
+    return inkwellRampQuantize(srgb, p, 10.0, 0.0, 0.48, 0.38, 1.14);
   }
-  return best;
+
+  if (mode == 2) {
+    // GBA · Crisp 7-band Indie Pixel Art: subtle tight 2x2 seam dither, punchier contrast, zero sparse bricks!
+    return inkwellRampQuantize(srgb, p, 7.0, 0.20, 0.58, 0.46, 1.22);
+  }
+
+  if (mode == 3) {
+    // GBC · Classic 4-level Pocket Olive/Emerald Cartridge
+    float th = bayer2x2(p);
+    float luma = clamp(dot(srgb, vec3(0.299, 0.587, 0.114)) + th * 0.14, 0.0, 1.0);
+    vec3 c0 = vec3(0.06, 0.11, 0.09);
+    vec3 c1 = vec3(0.19, 0.36, 0.24);
+    vec3 c2 = vec3(0.54, 0.72, 0.40);
+    vec3 c3 = vec3(0.91, 0.96, 0.78);
+    vec3 pal = luma < 0.26 ? c0 : luma < 0.52 ? c1 : luma < 0.78 ? c2 : c3;
+    return mix(pal, floor(srgb * 5.0 + 0.5) / 5.0, 0.16);
+  }
+
+  if (mode == 4) {
+    // Ink Wash (水墨丹青): clean 5-tone rice-paper & sumi ink + muted chromatic accents
+    float luma = dot(srgb, vec3(0.299, 0.587, 0.114));
+    float chroma = max(max(srgb.r, srgb.g), srgb.b) - min(min(srgb.r, srgb.g), srgb.b);
+    float qLuma = clamp(floor(luma * 5.0 + 0.5) / 5.0, 0.0, 1.0);
+    vec3 inkCol = mix(vec3(0.085, 0.085, 0.125), vec3(0.96, 0.94, 0.88), qLuma);
+    float accentMask = smoothstep(0.22, 0.54, chroma);
+    vec3 qTint = inkwellRampQuantize(srgb, p, 6.0, 0.0, 0.30, 0.28, 1.12);
+    return mix(inkCol, mix(inkCol, qTint, 0.65), accentMask);
+  }
+
+  // mode == 5: Neon Synthwave Pixel
+  vec3 neonBase = inkwellRampQuantize(srgb, p, 7.0, 0.16, 0.82, 0.32, 1.38);
+  float luma = dot(neonBase, vec3(0.299, 0.587, 0.114));
+  return clamp(mix(vec3(0.08, 0.04, 0.19), neonBase * vec3(1.06, 0.95, 1.16), smoothstep(0.05, 0.88, luma)), 0.0, 1.0);
 }
 
 float fetchLinDepth(ivec2 p, ivec2 mx) {
@@ -320,23 +335,23 @@ void main() {
 
   if (uIsVfxPass == 0 && rawDepth < 0.9998) {
     float cDist = linearizeDepth(rawDepth);
-    float distFade = 1.0 - smoothstep(75.0, 200.0, cDist);
+    float distFade = 1.0 - smoothstep(78.0, 210.0, cDist);
 
-    // 1. Ink-Studio 8-Tap Pixel Contact AO (deepens crevices under buildings, benches, curbs & leaf clusters!)
+    // 1. Ink-Studio 8-Tap Contact AO (soft velvety depth-pocket shading in corners & foliage interiors!)
     if (distFade > 0.01) {
       float occ = 0.0;
-      float aoRange = max(0.75, cDist * 0.045);
+      float aoRange = max(0.85, cDist * 0.048);
       for (int i = 0; i < 8; i++) {
         float nbD = fetchLinDepth(p + AOT[i], mx);
         float dd = (cDist - nbD) / aoRange;
-        if (dd > 0.12 && dd < 2.8) occ += min(1.0, dd);
+        if (dd > 0.14 && dd < 2.6) occ += min(1.0, dd);
       }
-      float aoAmt = clamp(occ / 4.5, 0.0, 1.0) * 0.24 * distFade;
-      // Cool indigo contact shade (never flat muddy black!)
-      srgb = mix(srgb, srgb * vec3(0.45, 0.50, 0.72), aoAmt);
+      float aoAmt = clamp(occ / 4.8, 0.0, 1.0) * 0.28 * distFade;
+      srgb = mix(srgb, srgb * vec3(0.46, 0.52, 0.74), aoAmt);
     }
 
-    // 2. Ink-Studio Second-Difference Directional Part Lines + Depth-Reconstructed 90-deg Creases
+    // 2. Inkwell-Rebirth Self-Colored Outlines & 90-deg Structural Creases
+    // (Threshold tuned so individual leaves inside a tree stay velvety & cohesive — ZERO harsh black scribble!)
     if (uOutlineMode > 0 && distFade > 0.01) {
       float dL  = fetchLinDepth(p + ivec2(-1,  0), mx);
       float dR  = fetchLinDepth(p + ivec2( 1,  0), mx);
@@ -347,30 +362,33 @@ void main() {
       float dU2 = fetchLinDepth(p + ivec2( 0,  2), mx);
       float dD2 = fetchLinDepth(p + ivec2( 0, -2), mx);
 
-      // Ink-Studio Second-Difference depth break (ZERO false lines on receding floors or hills!)
-      float sx = (min(dL + dR, dL2 + dR2) - 2.0 * cDist) / max(cDist, 2.0);
-      float sy = (min(dU + dD, dU2 + dD2) - 2.0 * cDist) / max(cDist, 2.0);
+      // Second-difference silhouette jump (zero false lines on receding floors or gentle hills!)
+      float sx = (min(dL + dR, dL2 + dR2) - 2.0 * cDist) / max(cDist, 2.2);
+      float sy = (min(dU + dD, dU2 + dD2) - 2.0 * cDist) / max(cDist, 2.2);
       float sMax = max(sx, sy);
 
-      float lineGap = uOutlineMode == 2 ? 0.085 : 0.14;
+      // Higher threshold ignores tiny 0.25m leaf-to-leaf overlaps inside a tree while catching true object silhouettes!
+      float lineGap = uOutlineMode == 2 ? 0.16 : 0.24;
       bool drewOutline = false;
 
       if (sMax > lineGap) {
-        // Light-aware directional pixel outline: break toward upper-left light = soft bright rim; shadow side = rich dark ink!
         bool litSide = sx >= sy ? (dL > dR) : (dU > dD);
         if (litSide && uOutlineMode == 1) {
-          srgb = clamp(srgb * 1.18 + vec3(0.05, 0.04, 0.01), 0.0, 1.0);
+          // Soft sunlit rim on upper/left silhouette (Ink Studio anti-pillow-shading rule!)
+          srgb = clamp(srgb * 1.15 + vec3(0.04, 0.035, 0.01), 0.0, 1.0);
         } else {
-          float inkStr = uOutlineMode == 2 ? 0.86 : 0.72;
-          vec3 inkCol = mix(vec3(0.075, 0.06, 0.145), srgb * 0.25, 0.32);
-          srgb = mix(srgb, inkCol, inkStr * distFade);
+          // Self-colored darker ramp outline (deep umber on gold, deep pine-teal on green, indigo on stone — NEVER dead black!)
+          float inkStr = uOutlineMode == 2 ? 0.72 : 0.56;
+          vec3 selfDark = srgb * vec3(0.36, 0.40, 0.52);
+          vec3 inkTint = mix(selfDark, vec3(0.09, 0.08, 0.17), 0.38);
+          srgb = mix(srgb, inkTint, inkStr * distFade);
           drewOutline = true;
         }
       }
 
-      // Depth-reconstructed 90-deg structural creases (roof ledges, wall corners, fountain tiers)
-      if (!drewOutline && cDist < 105.0) {
-        float nearFade = 1.0 - smoothstep(45.0, 105.0, cDist);
+      // 90-deg Architectural Creases (warm sunlit convex roof/wall ridges + subtle colored concave creases)
+      if (!drewOutline && cDist < 95.0) {
+        float nearFade = 1.0 - smoothstep(42.0, 95.0, cDist);
         vec3 vC = viewPosFromDepth(snappedUv, rawDepth);
         vec3 nC = reconstructNormal(snappedUv, texel, vC);
         float convexE = 0.0;
@@ -378,66 +396,50 @@ void main() {
 
         vec2 uvR = snappedUv + vec2(texel.x, 0.0);
         float rawDR = texelFetch(tDepth, clamp(p + ivec2(1, 0), ivec2(0), mx), 0).r;
-        if (abs(dR - cDist) / max(cDist, 1.8) < 0.11 && rawDR < 0.9998) {
+        if (abs(dR - cDist) / max(cDist, 1.8) < 0.09 && rawDR < 0.9998) {
           vec3 vR = viewPosFromDepth(uvR, rawDR);
           vec3 nR = reconstructNormal(uvR, texel, vR);
           float bend = 1.0 - max(0.0, dot(nC, nR));
-          if (bend > 0.28) {
+          if (bend > 0.34) {
             float signDir = dot(nC, normalize(vR - vC + vec3(1e-5)));
-            float e = clamp((bend - 0.28) * 2.5, 0.0, 1.0) * nearFade;
-            if (signDir < -0.15) convexE = max(convexE, e);
-            else if (signDir > 0.15) concaveE = max(concaveE, e);
+            float e = clamp((bend - 0.34) * 2.4, 0.0, 1.0) * nearFade;
+            if (signDir < -0.18) convexE = max(convexE, e);
+            else if (signDir > 0.18) concaveE = max(concaveE, e);
           }
         }
         vec2 uvU = snappedUv + vec2(0.0, texel.y);
         float rawDU = texelFetch(tDepth, clamp(p + ivec2(0, 1), ivec2(0), mx), 0).r;
-        if (abs(dU - cDist) / max(cDist, 1.8) < 0.11 && rawDU < 0.9998) {
+        if (abs(dU - cDist) / max(cDist, 1.8) < 0.09 && rawDU < 0.9998) {
           vec3 vU = viewPosFromDepth(uvU, rawDU);
           vec3 nU = reconstructNormal(uvU, texel, vU);
           float bend = 1.0 - max(0.0, dot(nC, nU));
-          if (bend > 0.28) {
+          if (bend > 0.34) {
             float signDir = dot(nC, normalize(vU - vC + vec3(1e-5)));
-            float e = clamp((bend - 0.28) * 2.5, 0.0, 1.0) * nearFade;
-            if (signDir < -0.15) convexE = max(convexE, e);
-            else if (signDir > 0.15) concaveE = max(concaveE, e);
+            float e = clamp((bend - 0.34) * 2.4, 0.0, 1.0) * nearFade;
+            if (signDir < -0.18) convexE = max(convexE, e);
+            else if (signDir > 0.18) concaveE = max(concaveE, e);
           }
         }
 
         if (concaveE > 0.01) {
-          vec3 inkCol = mix(vec3(0.075, 0.06, 0.145), srgb * 0.28, 0.35);
-          srgb = mix(srgb, inkCol, concaveE * (uOutlineMode == 2 ? 0.68 : 0.50));
+          vec3 selfCrease = mix(srgb * vec3(0.42, 0.45, 0.58), vec3(0.10, 0.09, 0.18), 0.32);
+          srgb = mix(srgb, selfCrease, concaveE * (uOutlineMode == 2 ? 0.58 : 0.42));
         } else if (convexE > 0.01) {
-          float hiStr = uOutlineMode == 2 ? 0.42 : 0.30;
+          float hiStr = uOutlineMode == 2 ? 0.38 : 0.28;
           vec3 rimTint = uDitherMode == 5 ? vec3(0.45, 0.92, 1.0) : vec3(1.0, 0.96, 0.80);
-          srgb = mix(srgb, clamp(srgb * 1.32 + rimTint * 0.20, 0.0, 1.0), convexE * hiStr);
+          srgb = mix(srgb, clamp(srgb * 1.28 + rimTint * 0.18, 0.0, 1.0), convexE * hiStr);
         }
       }
     }
   }
 
-  // 3. Ink-Studio Ordered Bayer Dither + Perceptual Curated Palette Matching!
-  if (uDitherMode > 0 && uPalCount > 0) {
-    float th = bayer4x4(p);
-    // Gentle vividness lift so sunlit scenes snap crisply onto the curated pixel-art palette
-    float luma = dot(srgb, vec3(0.299, 0.587, 0.114));
-    float satBoost = uDitherMode == 5 ? 1.35 : uDitherMode == 2 ? 1.18 : uDitherMode == 4 ? 1.0 : 1.12;
-    vec3 boosted = clamp(mix(vec3(luma), srgb, satBoost), 0.0, 1.0);
-    // Controlled dither spread (clean pixel clusters, zero noisy confetti!)
-    float ditherSpread = uDitherMode == 3 ? 0.16 : uDitherMode == 4 ? 0.13 : 0.095;
-    vec3 dithered = clamp(boosted + th * ditherSpread, 0.0, 1.0);
-    srgb = matchNearestPalette(dithered, uPalCount);
-  }
-
+  srgb = applyStylePalette(srgb, p, uDitherMode);
   fragColor = vec4(srgb, rawCol.a);
 }
 `;
 
 /**
  * STAGE B — Ink-Studio `CLEAN_FS` Morphological Pixel-Art Cleaner + Hardware `gl_FragDepth` Blit to Screen!
- * Directly inspired by `siliconjungle/shapeshift-labs-ink-studio` `CLEAN_FS` (lines 1658-1724):
- * - Removes isolated 1-pixel stray specks (keeping intentional Bayer dither intact!)
- * - Thins L-corner "double pixels" on 1px dark outlines so diagonal pixel lines meet cleanly corner-to-corner!
- * - Smooths single-pixel edge kinks and writes exact `gl_FragDepth` for pixel-perfect occlusion vs crisp 2D sprites!
  */
 const CLEAN_AND_BLIT_FRAG_GLSL3 = /* glsl */ `
 precision highp float;
@@ -459,7 +461,7 @@ const ivec2 N8[8] = ivec2[8](
 
 bool likeCol(vec3 a, vec3 b) {
   vec3 d = abs(a - b);
-  return max(d.r, max(d.g, d.b)) < 0.012;
+  return max(d.r, max(d.g, d.b)) < 0.015;
 }
 
 vec4 fetchCol(ivec2 p, ivec2 mx) {
@@ -492,11 +494,10 @@ void main() {
 
   vec3 c0 = center.rgb;
 
-  // Ink-Studio CLEAN_FS morphological cleanup (world pass only)
   if (uIsVfxPass == 0 && uEnableClean > 0 && rawDepth < 0.9998) {
     bool cleaned = false;
 
-    // 1. Straight-edge 1px kink removal (bump/dent on clean straight boundary)
+    // 1. Straight-edge 1px kink removal
     for (int k = 0; k < 4; k++) {
       ivec2 d = N8[k];
       ivec2 e = ivec2(d.y, d.x);
@@ -511,7 +512,7 @@ void main() {
       }
     }
 
-    // 2. Dark outline L-corner "double pixel" thinning (pixel-artist corner-to-corner lines!)
+    // 2. Dark outline L-corner "double pixel" thinning
     if (!cleaned) {
       float l0 = dot(c0, vec3(0.30, 0.55, 0.15));
       for (int k = 4; k < 8; k++) {
@@ -535,7 +536,7 @@ void main() {
       }
     }
 
-    // 3. Isolated single-pixel speck cleaner (removes stray 1px aliasing dots without erasing Bayer dither!)
+    // 3. Isolated single-pixel speck cleaner
     if (!cleaned) {
       ivec2 q;
       int n = countLikes(p, mx, c0, q);
@@ -564,7 +565,8 @@ void main() {
     fragColor = vec4(c0, center.a);
   } else {
     gl_FragDepth = rawDepth < 0.9999 ? rawDepth : 0.99985;
-    fragColor = vec4(c0, center.a);
+    // Opaque geometry behind semi-transparent water/glass in worldRT must composite solidly at alpha 1.0!
+    fragColor = vec4(c0, rawDepth < 0.9998 ? 1.0 : center.a);
   }
 }
 `;
@@ -611,8 +613,6 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
       uDitherMode: { value: 1 },
       uOutlineMode: { value: 1 },
       uIsVfxPass: { value: 0 },
-      uPal: { value: PALETTE_CACHE.natural.vecs },
-      uPalCount: { value: PALETTE_CACHE.natural.count },
     },
   });
 
@@ -777,10 +777,8 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
 
     const ditherIdx = DITHER_MODE_INDEX[config.ditherMode] ?? 1;
     const outlineIdx = OUTLINE_MODE_INDEX[config.outlineMode] ?? 1;
-    const palPack = PALETTE_CACHE[config.ditherMode] ?? PALETTE_CACHE.natural;
 
     try {
-      // Clear final screen backbuffer once with scene sky background
       renderer.setRenderTarget(null);
       if (savedBg && (savedBg as THREE.Color).isColor) {
         renderer.setClearColor(savedBg as THREE.Color, 1);
@@ -790,7 +788,6 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
       renderer.autoClear = false;
       renderer.clear(true, true, true);
 
-      // PASS 1 + 2A (PixelLook) + 2B (Ink-Studio CLEAN_FS + hardware gl_FragDepth blit)
       if (hasStylizedWorld && worldRT && styledRT) {
         scene.background = config.targets.sky ? savedBg : null;
         renderer.setRenderTarget(worldRT);
@@ -803,7 +800,6 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
         camera.layers.set(LAYER_STYLIZED_WORLD);
         renderer.render(scene, camera);
 
-        // Stage 2A: Resolve PixelLook (Contact AO + Directional Part Lines + Curated Palette Matching) into low-res styledRT
         renderer.setRenderTarget(styledRT);
         renderer.setClearColor(0x000000, 0);
         renderer.clear(true, false, false);
@@ -816,12 +812,9 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
         lookMat.uniforms.uDitherMode.value = ditherIdx;
         lookMat.uniforms.uOutlineMode.value = outlineIdx;
         lookMat.uniforms.uIsVfxPass.value = 0;
-        lookMat.uniforms.uPal.value = palPack.vecs;
-        lookMat.uniforms.uPalCount.value = palPack.count;
         fsQuad.material = lookMat;
         renderer.render(fsScene, fsCamera);
 
-        // Stage 2B: Ink-Studio CLEAN_FS (morphological speck & L-corner line cleanup) + hardware gl_FragDepth writeback to screen!
         renderer.setRenderTarget(null);
         cleanBlitMat.uniforms.tStyled.value = styledRT.texture;
         cleanBlitMat.uniforms.tDepth.value = worldRT.depthTexture;
@@ -831,13 +824,11 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
         renderer.render(fsScene, fsCamera);
       }
 
-      // PASS 3: Crisp Native Layer 0 (untoggled categories + crisp 2D Pokémon sprites & NPCs!)
       scene.background = null;
       renderer.setRenderTarget(null);
       camera.layers.set(LAYER_NATIVE);
       renderer.render(scene, camera);
 
-      // PASS 4: Stylized Pixel VFX Layer 2 (depth-tested against merged screen depth buffer!)
       if (hasStylizedVfx && vfxRT && styledRT) {
         scene.background = null;
         renderer.setRenderTarget(vfxRT);
@@ -858,8 +849,6 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
         lookMat.uniforms.uDitherMode.value = ditherIdx;
         lookMat.uniforms.uOutlineMode.value = 0;
         lookMat.uniforms.uIsVfxPass.value = 1;
-        lookMat.uniforms.uPal.value = palPack.vecs;
-        lookMat.uniforms.uPalCount.value = palPack.count;
         fsQuad.material = lookMat;
         renderer.render(fsScene, fsCamera);
 

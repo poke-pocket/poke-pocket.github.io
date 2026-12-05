@@ -3,20 +3,20 @@ import type { PixelStylePrefs, SplatVfxDensityId } from '../types/pet';
 import { tagSceneCategory3D } from './pixelStylePipeline3D';
 
 /**
- * True Ink-Studio Gaussian-Splat Circular Disc 3D Point-Cloud Foliage & Ambient World Motes!
- *
- * Replaces giant flat low-poly boxes with thousands of tiny, camera-facing spherical Gaussian splats
- * (`exp(-1.9 * r^2) > 0.42` crisp pixel-art cutoff, per-disc spherical dome shading, GPU wind sway,
- * and organic round silhouettes) rendered in ONE single GPU draw call!
+ * Inkwell-Rebirth Inspired 3D Gaussian-Splat Foliage & Ambient World Motes Engine:
+ * - Solid continuous tapered trunks + forked boughs (guaranteed 70%+ disc overlap -> zero dotted trunk gaps!)
+ * - 3-Layer Zero-Hole Sculpted Canopies (Solid Shaded Inner Core + Forked Bough Domes + Fine Sunlit Leaf Tufts)
+ *   scaled proportionally to EVERY tree size (3m park saplings up to 12m wild pines -> dense & lush even 2m close!)
+ * - Single GPU draw call via InstancedBufferGeometry + custom GLSL3 Gaussian disc shader with spherical dome shading.
  */
-export const MAX_VOLUMETRIC_FOLIAGE_SPLATS = 16000;
+export const MAX_VOLUMETRIC_FOLIAGE_SPLATS = 22000;
 export const MAX_AMBIENT_WORLD_MOTES = 140;
 
 const FOLIAGE_BUDGET_BY_DENSITY: Record<SplatVfxDensityId, number> = {
   off: 0,
-  low: 4800,
-  medium: 9800,
-  high: 16000,
+  low: 6800,
+  medium: 14000,
+  high: 22000,
 };
 
 const MOTE_BUDGET_BY_DENSITY: Record<SplatVfxDensityId, number> = {
@@ -69,41 +69,50 @@ interface HiddenTownSlot {
   h: number;
 }
 
+/**
+ * Rich Inkwell-Rebirth inspired painterly foliage ramps:
+ * Deep cool-teal/indigo undersides -> saturated botanical midtones -> luminous sunlit olive/gold/cream highlights!
+ */
 const TREE_PALETTES: Record<
   ResolvedTreeCandidate['paletteKind'],
-  { dark: number; mid: number; light: number; rim: number; trunkDark: number; trunkLight: number }
+  { deep: number; dark: number; mid: number; light: number; rim: number; trunkDark: number; trunkLight: number }
 > = {
   emerald: {
-    dark: 0x1c5742,
-    mid: 0x339e50,
-    light: 0x6ecc52,
-    rim: 0xc5f073,
-    trunkDark: 0x4f3023,
-    trunkLight: 0x7d5136,
+    deep: 0x205240,
+    dark: 0x2d7849,
+    mid: 0x49a64c,
+    light: 0x82cf55,
+    rim: 0xd4f279,
+    trunkDark: 0x5c3928,
+    trunkLight: 0x8f5d3e,
   },
   pine: {
-    dark: 0x164240,
-    mid: 0x26755e,
-    light: 0x4aa37b,
-    rim: 0x8ad69f,
-    trunkDark: 0x452b22,
-    trunkLight: 0x6e4733,
+    deep: 0x1d4746,
+    dark: 0x296b59,
+    mid: 0x3e9168,
+    light: 0x6bbd7a,
+    rim: 0xb2e38f,
+    trunkDark: 0x543426,
+    trunkLight: 0x85553a,
   },
+  // Directly inspired by Inkwell Rebirth's sunlit golden-umber -> amber -> pale cream garden tree!
   autumn: {
-    dark: 0x873222,
-    mid: 0xdb682a,
-    light: 0xf7a93b,
-    rim: 0xffe478,
-    trunkDark: 0x4d2e22,
-    trunkLight: 0x784d35,
+    deep: 0x6b321d,
+    dark: 0xa64e21,
+    mid: 0xde842a,
+    light: 0xf7be45,
+    rim: 0xfff3b8,
+    trunkDark: 0x593424,
+    trunkLight: 0x8c5938,
   },
   sakura: {
-    dark: 0x8f436e,
-    mid: 0xe37aad,
+    deep: 0x70385e,
+    dark: 0xb05486,
+    mid: 0xe37fb0,
     light: 0xffb3d4,
-    rim: 0xffebf4,
-    trunkDark: 0x4f3430,
-    trunkLight: 0x7a544a,
+    rim: 0xfff0f6,
+    trunkDark: 0x5e3d3a,
+    trunkLight: 0x8f6258,
   },
 };
 
@@ -122,7 +131,7 @@ function pickPaletteKind(guild: string | undefined, seed: number): ResolvedTreeC
   if (g.includes('pine') || g.includes('conifer') || g.includes('boreal') || g.includes('alpine')) return 'pine';
   if (g.includes('autumn') || g.includes('maple') || g.includes('birch') || g.includes('savanna')) return 'autumn';
   if (g.includes('sakura') || g.includes('blossom') || g.includes('cherry')) return 'sakura';
-  const r = Math.abs(Math.floor(seed)) % 17;
+  const r = Math.abs(Math.floor(seed)) % 14;
   if (r === 0) return 'sakura';
   if (r === 1 || r === 2) return 'autumn';
   if (r === 3 || r === 4) return 'pine';
@@ -134,25 +143,23 @@ precision highp float;
 
 in vec3 aCenter;
 in vec3 aColor;
-in vec2 aMeta; // x = worldDiameter, y = windSwayWeight (0 = trunk, 1 = upper leaves)
+in vec2 aMeta; // x = worldDiameter, y = windSwayWeight (0 = trunk, 1 = outer leaves)
 
 uniform float uWindTime;
 
 out vec2 vQuad;
 out vec3 vColor;
-out float vSway;
 
 void main() {
   vec3 worldPos = aCenter;
   float swayW = aMeta.y;
   if (swayW > 0.01) {
-    float ph = worldPos.x * 0.65 + worldPos.z * 0.52;
-    worldPos.x += sin(uWindTime * 2.2 + ph) * 0.09 * swayW;
-    worldPos.z += cos(uWindTime * 1.8 + ph * 0.85) * 0.07 * swayW;
-    worldPos.y += sin(uWindTime * 2.7 + ph * 1.3) * 0.03 * swayW;
+    float ph = worldPos.x * 0.55 + worldPos.z * 0.45;
+    worldPos.x += sin(uWindTime * 1.9 + ph) * 0.075 * swayW;
+    worldPos.z += cos(uWindTime * 1.6 + ph * 0.85) * 0.055 * swayW;
+    worldPos.y += sin(uWindTime * 2.3 + ph * 1.2) * 0.025 * swayW;
   }
 
-  // Camera-facing billboard expansion in view space (true 3D Gaussian Splat disc!)
   vec4 mvCenter = modelViewMatrix * vec4(worldPos, 1.0);
   float diameter = aMeta.x;
   mvCenter.xy += position.xy * diameter;
@@ -160,7 +167,6 @@ void main() {
 
   vQuad = position.xy * 2.0; // -1..+1
   vColor = aColor;
-  vSway = swayW;
 }
 `;
 
@@ -169,26 +175,24 @@ precision highp float;
 
 in vec2 vQuad;
 in vec3 vColor;
-in float vSway;
 
 uniform vec3 uLightGain;
 
 out vec4 fragColor;
 
 void main() {
-  // Exact Ink-Studio Gaussian splat kernel: crisp solid round pixel-disc cutoff (exp(-1.9 * r^2) > 0.42)!
+  // Crisp round Gaussian splat footprint (slightly fuller cutoff 0.34 so overlapping canopy blobs seal seamlessly!)
   float r2 = dot(vQuad, vQuad);
   if (r2 > 1.0) discard;
-  float g = exp(-1.9 * r2);
-  if (g < 0.42) discard;
+  float g = exp(-1.55 * r2);
+  if (g < 0.34) discard;
 
-  // Per-splat spherical dome shading so every single tiny leaf cluster catches top-left sunlight & shades underneath!
+  // Soft sunlit dome lighting (NOTE: vColor is ALREADY linear from THREE.Color.setHex() — NEVER double-pow!)
   vec3 domeN = vec3(vQuad.x, vQuad.y, sqrt(max(0.0, 1.0 - r2)));
-  float ndl = dot(domeN, normalize(vec3(-0.36, 0.72, 0.59)));
-  float shade = mix(0.76, 1.18, smoothstep(-0.35, 0.85, ndl));
+  float ndl = dot(domeN, normalize(vec3(-0.36, 0.74, 0.56)));
+  float shade = mix(0.74, 1.32, smoothstep(-0.35, 0.85, ndl));
 
-  // Convert sRGB authored color -> linear working space for Three.js RT pipeline!
-  vec3 linCol = pow(max(vColor, vec3(0.0)), vec3(2.2)) * shade * uLightGain;
+  vec3 linCol = max(vColor, vec3(0.0)) * shade * uLightGain;
   fragColor = vec4(linCol, 1.0);
 }
 `;
@@ -212,7 +216,6 @@ export interface PixelSplatWorld3D {
 }
 
 export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
-  // 1. True Single-Draw-Call Gaussian-Splat Circular Disc Foliage InstancedMesh!
   const baseQuad = new THREE.PlaneGeometry(1, 1);
   const splatGeo = new THREE.InstancedBufferGeometry();
   splatGeo.index = baseQuad.index;
@@ -257,7 +260,6 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
   scene.add(foliageMesh);
   baseQuad.dispose();
 
-  // 2. Subtle Ambient World 3D Point-Cloud Motes (golden pollen / sunset embers / night fireflies)
   const moteGeo = new THREE.BoxGeometry(0.085, 0.085, 0.085);
   const moteMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
@@ -363,7 +365,7 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
       return;
     }
 
-    const MAX_RADIUS = 56;
+    const MAX_RADIUS = 104;
     const MAX_RADIUS_SQ = MAX_RADIUS * MAX_RADIUS;
     const candidates: ResolvedTreeCandidate[] = [];
 
@@ -436,11 +438,16 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
 
     for (let ci = 0; ci < candidates.length; ci++) {
       const tree = candidates[ci];
-      // Dense fine-grained Gaussian-Splat dot clouds (220 tiny round discs on near trees, 120 on mid trees!)
-      const isNear = tree.distSq < 30 * 30;
-      const leafSplats = isNear ? 220 : 115;
-      const trunkSplats = isNear ? 26 : 14;
-      if (writeIdx + leafSplats + trunkSplats > budget) break;
+      const isNear = tree.distSq < 34 * 34;
+      const isMid = !isNear && tree.distSq < 68 * 68;
+
+      // 3-Tier Distance LOD across full 104m horizon so near & far trees share ONE unified sunlit pixel-art style!
+      const coreCount = isNear ? 30 : isMid ? 14 : 8;
+      const lobeCount = isNear ? 96 : isMid ? 44 : 18;
+      const tuftCount = isNear ? 72 : isMid ? 28 : 10;
+      const trunkCount = isNear ? 24 : isMid ? 12 : 6;
+      const totalNeeded = coreCount + lobeCount + tuftCount + trunkCount;
+      if (writeIdx + totalNeeded > budget) break;
 
       const pal = TREE_PALETTES[tree.paletteKind];
       const rnd = seededRand(tree.seed + 777);
@@ -462,73 +469,123 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
         });
       }
 
-      // (A) Organic Gaussian-Splat Trunk (overlapping small circular bark splats with flared root base!)
-      const trunkH = tree.h * 0.44;
-      const trunkR = Math.max(0.22, Math.min(0.42, tree.w * 0.095));
-      for (let ti = 0; ti < trunkSplats; ti++) {
-        const frac = ti / Math.max(1, trunkSplats - 1);
-        const ang = ti * 2.39996;
-        const flare = frac < 0.2 ? 1.35 - frac * 1.5 : 1.0 - frac * 0.25;
-        const jitterR = trunkR * 0.42 * flare;
-        const tx = tree.wx + Math.cos(ang) * jitterR;
-        const ty = tree.wy + 0.14 + frac * trunkH;
-        const tz = tree.wz + Math.sin(ang) * jitterR;
-        const diam = (0.36 + rnd() * 0.14) * flare * Math.min(1.3, tree.w * 0.28);
-        const litBark = Math.cos(ang + 0.7) > 0.1 ? pal.trunkLight : pal.trunkDark;
-        writeSplat(writeIdx++, tx, ty, tz, diam, 0.0, litBark, 0.9 + rnd() * 0.18);
-      }
-
-      // (B) Sculpted Multi-Lobe 3D Gaussian-Splat Foliage Cloud (hundreds of tiny round leaf discs!)
-      const crownBaseY = tree.wy + tree.h * 0.34;
-      const crownH = tree.h * 0.68;
+      // Proportional tree geometry (scales cleanly for BOTH 3.5m park trees AND 11m tall wild pines!)
+      const crownBaseY = tree.wy + tree.h * 0.30;
+      const crownH = tree.h * 0.72;
       const crownR = Math.max(1.15, tree.w * 0.44);
       const isPine = tree.paletteKind === 'pine';
 
-      // 5 tightly nested SDF-like spherical foliage lobes for lush organic tree silhouette
+      // (A) SOLID CONTINUOUS TAPERED TRUNK + 2 UPPER FORKED BOUGHS (zero dotted corkscrew gaps!)
+      const trunkH = tree.h * 0.46;
+      const trunkDiamBase = Math.max(0.46, Math.min(1.25, tree.w * 0.22));
+      const mainTrunkSteps = Math.max(10, Math.floor(trunkCount * 0.72));
+      const leanX = (rnd() - 0.5) * 0.14 * crownR;
+      const leanZ = (rnd() - 0.5) * 0.14 * crownR;
+
+      for (let ti = 0; ti < mainTrunkSteps; ti++) {
+        const frac = ti / Math.max(1, mainTrunkSteps - 1);
+        const flare = frac < 0.18 ? 1.38 - frac * 1.9 : 1.0 - frac * 0.34;
+        // Guarantee overlap >= 70% even on tall 11m trunks!
+        const minOverlapDiam = (trunkH / mainTrunkSteps) * 2.15;
+        const diam = Math.max(minOverlapDiam, trunkDiamBase * flare);
+        const tx = tree.wx + leanX * frac * frac;
+        const ty = tree.wy + 0.15 + frac * trunkH;
+        const tz = tree.wz + leanZ * frac * frac;
+        const barkHex = ti % 3 === 0 ? pal.trunkLight : pal.trunkDark;
+        writeSplat(writeIdx++, tx, ty, tz, diam, 0.0, barkHex, 0.92 + rnd() * 0.14);
+      }
+
+      // Two short forked upper limbs entering the canopy (like Inkwell Rebirth's G.branch!)
+      const boughSplats = trunkCount - mainTrunkSteps;
+      const forkBaseX = tree.wx + leanX;
+      const forkBaseY = tree.wy + trunkH * 0.85;
+      const forkBaseZ = tree.wz + leanZ;
+      for (let bi = 0; bi < boughSplats; bi++) {
+        const side = bi % 2 === 0 ? 1 : -1;
+        const step = Math.floor(bi / 2) / Math.max(1, Math.ceil(boughSplats / 2));
+        const bx = forkBaseX + side * (0.22 + step * 0.36) * crownR;
+        const by = forkBaseY + (0.1 + step * 0.24) * crownH;
+        const bz = forkBaseZ + side * 0.15 * crownR * (step - 0.2);
+        const bDiam = trunkDiamBase * (0.68 - step * 0.18);
+        writeSplat(writeIdx++, bx, by, bz, bDiam, 0.05, pal.trunkDark, 0.95);
+      }
+
+      // 5 nested organic canopy lobes (tightly overlapping so there are ZERO sky holes even 2m away!)
       const lobes = isPine
         ? [
-            { ox: 0, oy: 0.22, oz: 0, r: 0.95 },
-            { ox: 0, oy: 0.46, oz: 0, r: 0.76 },
-            { ox: 0, oy: 0.68, oz: 0, r: 0.56 },
-            { ox: 0, oy: 0.88, oz: 0, r: 0.35 },
-            { ox: 0.12, oy: 0.34, oz: -0.1, r: 0.65 },
+            { ox: 0, oy: 0.20, oz: 0, r: 0.94 },
+            { ox: 0, oy: 0.42, oz: 0, r: 0.78 },
+            { ox: 0, oy: 0.64, oz: 0, r: 0.60 },
+            { ox: 0, oy: 0.84, oz: 0, r: 0.38 },
+            { ox: 0.08, oy: 0.32, oz: -0.08, r: 0.74 },
           ]
         : [
-            { ox: 0, oy: 0.48, oz: 0, r: 0.88 },
-            { ox: -0.34, oy: 0.32, oz: 0.24, r: 0.66 },
-            { ox: 0.34, oy: 0.36, oz: -0.22, r: 0.65 },
-            { ox: -0.14, oy: 0.72, oz: -0.22, r: 0.62 },
-            { ox: 0.20, oy: 0.68, oz: 0.26, r: 0.60 },
+            { ox: 0, oy: 0.48, oz: 0, r: 0.92 },
+            { ox: -0.32, oy: 0.32, oz: 0.20, r: 0.72 },
+            { ox: 0.32, oy: 0.35, oz: -0.18, r: 0.70 },
+            { ox: -0.12, oy: 0.70, oz: -0.18, r: 0.68 },
+            { ox: 0.18, oy: 0.66, oz: 0.22, r: 0.66 },
           ];
 
-      for (let li = 0; li < leafSplats; li++) {
-        const lobe = lobes[li % lobes.length];
-        // Fibonacci-jittered sphere sampling for ultra-even organic coverage (zero holes, zero clunky boxes!)
-        const u = rnd();
-        const v = rnd();
-        const theta = u * Math.PI * 2;
-        const phi = Math.acos(2 * v - 1);
-        const radial = (0.28 + 0.72 * Math.pow(rnd(), 0.55)) * crownR * lobe.r;
-        const hNorm = Math.max(0.02, Math.min(0.99, lobe.oy + Math.cos(phi) * 0.34));
-
-        const sx = tree.wx + lobe.ox * crownR + Math.sin(phi) * Math.cos(theta) * radial;
+      // (B) LAYER 1: SOLID OPAQUE INNER CORE (seals interior gaps tightly without giant balloon spheres!)
+      for (let i = 0; i < coreCount; i++) {
+        const lobe = lobes[i % lobes.length];
+        const theta = rnd() * Math.PI * 2;
+        const phi = Math.acos(2 * rnd() - 1);
+        const rad = rnd() * 0.44 * crownR * lobe.r;
+        const hNorm = Math.max(0.08, Math.min(0.90, lobe.oy + Math.cos(phi) * 0.24));
+        const sx = tree.wx + leanX + lobe.ox * crownR * 0.80 + Math.sin(phi) * Math.cos(theta) * rad;
         const sy = crownBaseY + hNorm * crownH;
-        const sz = tree.wz + lobe.oz * crownR + Math.sin(phi) * Math.sin(theta) * radial;
+        const sz = tree.wz + leanZ + lobe.oz * crownR * 0.80 + Math.sin(phi) * Math.sin(theta) * rad;
+        const diam = (0.48 + rnd() * 0.20) * crownR * lobe.r;
+        const hex = hNorm < 0.30 ? pal.deep : hNorm < 0.62 ? pal.dark : pal.mid;
+        writeSplat(writeIdx++, sx, sy, sz, diam, 0.22, hex, 1.0);
+      }
 
-        // Fine Gaussian splat diameters (0.32m - 0.62m round soft-edged discs -> looks like real leaf dots even 1m close!)
-        const baseScale = Math.min(1.25, Math.max(0.75, crownR * 0.52));
-        const diam = (isNear ? 0.36 + rnd() * 0.26 : 0.48 + rnd() * 0.30) * baseScale;
-        const swayW = Math.min(1.0, 0.25 + hNorm * 0.75);
+      // (C) LAYER 2: LUSH SCULPTED MID-BODY FOLIAGE DOMES (volumetric Inkwell Rebirth mass!)
+      for (let i = 0; i < lobeCount; i++) {
+        const lobe = lobes[i % lobes.length];
+        const theta = rnd() * Math.PI * 2;
+        const phi = Math.acos(2 * rnd() - 1);
+        const rad = (0.32 + 0.48 * Math.pow(rnd(), 0.65)) * crownR * lobe.r;
+        const hNorm = Math.max(0.05, Math.min(0.96, lobe.oy + Math.cos(phi) * 0.30));
+        const sx = tree.wx + leanX + lobe.ox * crownR + Math.sin(phi) * Math.cos(theta) * rad;
+        const sy = crownBaseY + hNorm * crownH;
+        const sz = tree.wz + leanZ + lobe.oz * crownR + Math.sin(phi) * Math.sin(theta) * rad;
+        const diam = (0.30 + rnd() * 0.16) * crownR * Math.max(0.65, lobe.r);
+        const swayW = Math.min(1.0, 0.28 + hNorm * 0.65);
 
-        // Directional Ink-Studio 4-band foliage ramp (deep cool underside -> sunlit golden-lime crown highlights)
-        const sunBias = hNorm * 0.64 + (Math.cos(theta + 0.8) * 0.5 + 0.5) * 0.36;
+        const sunBias = hNorm * 0.60 + (Math.cos(theta + 0.85) * 0.5 + 0.5) * 0.40;
         let hex: number;
-        if (sunBias < 0.30) hex = pal.dark;
-        else if (sunBias < 0.58) hex = pal.mid;
-        else if (sunBias < 0.82) hex = pal.light;
+        if (sunBias < 0.20) hex = pal.deep;
+        else if (sunBias < 0.44) hex = pal.dark;
+        else if (sunBias < 0.72) hex = pal.mid;
+        else hex = pal.light;
+
+        writeSplat(writeIdx++, sx, sy, sz, diam, swayW, hex, 0.96 + rnd() * 0.12);
+      }
+
+      // (D) LAYER 3: FINE CRISP SUNLIT OUTER LEAF TUFTS (painterly Inkwell Rebirth pixel detail!)
+      for (let i = 0; i < tuftCount; i++) {
+        const lobe = lobes[i % lobes.length];
+        const theta = rnd() * Math.PI * 2;
+        const phi = Math.acos(2 * rnd() - 1);
+        const rad = (0.60 + 0.34 * rnd()) * crownR * lobe.r;
+        const hNorm = Math.max(0.05, Math.min(0.99, lobe.oy + Math.cos(phi) * 0.33));
+        const sx = tree.wx + leanX + lobe.ox * crownR + Math.sin(phi) * Math.cos(theta) * rad;
+        const sy = crownBaseY + hNorm * crownH;
+        const sz = tree.wz + leanZ + lobe.oz * crownR + Math.sin(phi) * Math.sin(theta) * rad;
+        const diam = (0.19 + rnd() * 0.13) * crownR * Math.max(0.7, lobe.r);
+        const swayW = Math.min(1.0, 0.42 + hNorm * 0.55);
+
+        const sunBias = hNorm * 0.62 + (Math.cos(theta + 0.85) * 0.5 + 0.5) * 0.38;
+        let hex: number;
+        if (sunBias < 0.25) hex = pal.dark;
+        else if (sunBias < 0.52) hex = pal.mid;
+        else if (sunBias < 0.78) hex = pal.light;
         else hex = pal.rim;
 
-        writeSplat(writeIdx++, sx, sy, sz, diam, swayW, hex, 0.93 + rnd() * 0.14);
+        writeSplat(writeIdx++, sx, sy, sz, diam, swayW, hex, 0.98 + rnd() * 0.12);
       }
     }
 
@@ -552,7 +609,7 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
         ? [0xffe066, 0x74f0ed, 0xffa94d]
         : phase === 'dusk' || phase === 'dawn'
           ? [0xffc078, 0xff9ec7, 0xffe899]
-          : [0xffe066, 0xa9e34b, 0xffd43b];
+          : [0xfff0ab, 0xdea032, 0xc2db67];
     for (let i = 0; i < count; i++) {
       tmpColor.setHex(palette[moteSeeds[i].hueSlot]);
       motesMesh.setColorAt(i, tmpColor);
@@ -574,12 +631,11 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
     const { timeSec, playerX, playerY, playerZ, floraGroup, townsGroup, config, solarPhase } = params;
     foliageMat.uniforms.uWindTime.value = timeSec;
 
-    // Adapt Gaussian-Splat foliage illumination smoothly to live day/dusk/night atmosphere!
     const gain = foliageMat.uniforms.uLightGain.value as THREE.Vector3;
     if (solarPhase === 'night') {
-      gain.set(0.38, 0.44, 0.64);
+      gain.set(0.42, 0.46, 0.68);
     } else if (solarPhase === 'dusk' || solarPhase === 'dawn') {
-      gain.set(1.02, 0.78, 0.66);
+      gain.set(1.04, 0.80, 0.66);
     } else {
       gain.set(1.0, 1.0, 0.96);
     }
@@ -587,7 +643,6 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
     const enableWorldSplats =
       config.preset !== 'off' && config.volumetricSplatWorld !== false;
 
-    // 1. True Gaussian-Splat Circular Disc 3D Tree Canopies
     const targetFoliageBudget =
       enableWorldSplats && config.targets.flora
         ? FOLIAGE_BUDGET_BY_DENSITY[config.splatVfxDensity] ?? 0
@@ -613,7 +668,6 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
       bakeNearbyVolumetricTrees(playerX, playerZ, floraGroup, townsGroup, targetFoliageBudget);
     }
 
-    // 2. Subtle Ambient World Splat Motes
     const targetMotes =
       enableWorldSplats && config.targets.vfx
         ? MOTE_BUDGET_BY_DENSITY[config.splatVfxDensity] ?? 0
