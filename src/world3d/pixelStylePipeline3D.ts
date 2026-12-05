@@ -29,9 +29,40 @@ const OUTLINE_MODE_INDEX: Record<PixelOutlineMode, number> = {
 };
 
 /**
+ * DPR-normalized Art-Pixel divisors so 1x..4x deliver authentic, tactile
+ * Ink-Studio / GBA pixel grids regardless of Retina 2x or standard 1x displays:
+ * - 1x: subtle crisp retro (~1.45 CSS px per art-pixel)
+ * - 2x: sweet-spot Ink-Studio Art-Pixel (~2.35 CSS px per art-pixel -> ~612x350 on 1440x820)
+ * - 3x: chunky A Short Hike / diorama pixels (~3.35 CSS px per art-pixel -> ~430x245)
+ * - 4x: bold cartridge pixel grid (~4.5 CSS px per art-pixel -> ~320x182)
+ */
+const ART_PIXEL_CSS_DIVISOR: Record<1 | 2 | 3 | 4, number> = {
+  1: 1.45,
+  2: 2.35,
+  3: 3.35,
+  4: 4.5,
+};
+
+export function computeArtPixelResolution(
+  drawW: number,
+  drawH: number,
+  dpr: number,
+  pixelScale: 1 | 2 | 3 | 4,
+): { width: number; height: number } {
+  const safeDpr = Math.max(1, dpr || 1);
+  const cssW = drawW / safeDpr;
+  const cssH = drawH / safeDpr;
+  const div = ART_PIXEL_CSS_DIVISOR[pixelScale] ?? 2.35;
+  return {
+    width: Math.max(96, Math.min(drawW, Math.round(cssW / div))),
+    height: Math.max(64, Math.min(drawH, Math.round(cssH / div))),
+  };
+}
+
+/**
  * Tag a 3D scene root or subtree with a PixelStyleCategory.
  * Child nodes tagged explicitly override their ancestor's category
- * (e.g., roads tagged 'terrain' and NPCs tagged 'characters' inside 'buildings' townsGroup).
+ * (e.g., roads tagged 'terrain', trees tagged 'flora', and NPCs tagged 'characters' inside 'buildings' townsGroup).
  */
 export function tagSceneCategory3D(obj: THREE.Object3D | null | undefined, category: PixelStyleCategory): void {
   if (!obj) return;
@@ -112,9 +143,12 @@ uniform sampler2D tDepth;
 uniform vec2 uResolution;
 uniform float uNear;
 uniform float uFar;
+uniform mat4 uInvProj;
+uniform mat4 uInvView;
 uniform int uDitherMode;
 uniform int uOutlineMode;
 uniform int uIsVfxPass;
+uniform float uSplatGrain;
 
 in vec2 vUv;
 out vec4 fragColor;
@@ -124,11 +158,43 @@ float linearizeDepth(float d) {
   return (2.0 * uNear * uFar) / max(0.0001, (uFar + uNear - z * (uFar - uNear)));
 }
 
+vec3 viewPosFromDepth(vec2 uv, float d) {
+  vec4 clip = vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+  vec4 v = uInvProj * clip;
+  return v.xyz / max(abs(v.w), 0.00001);
+}
+
+// Reconstruct clean triangle normal from depth buffer using closest-depth neighbor pair
+// (prevents silhouette bleeding while detecting every 90-deg roof ridge, wall corner & window recess!)
+vec3 reconstructNormal(vec2 uv, vec2 texel, vec3 vC) {
+  vec2 uvL = uv + vec2(-texel.x, 0.0);
+  vec2 uvR = uv + vec2( texel.x, 0.0);
+  vec2 uvU = uv + vec2(0.0,  texel.y);
+  vec2 uvD = uv + vec2(0.0, -texel.y);
+
+  vec3 vL = viewPosFromDepth(uvL, texture(tDepth, uvL).r);
+  vec3 vR = viewPosFromDepth(uvR, texture(tDepth, uvR).r);
+  vec3 vU = viewPosFromDepth(uvU, texture(tDepth, uvU).r);
+  vec3 vD = viewPosFromDepth(uvD, texture(tDepth, uvD).r);
+
+  vec3 dX = abs(vR.z - vC.z) < abs(vC.z - vL.z) ? (vR - vC) : (vC - vL);
+  vec3 dY = abs(vU.z - vC.z) < abs(vC.z - vD.z) ? (vU - vC) : (vC - vD);
+  vec3 n = cross(dX, dY);
+  float len = length(n);
+  return len > 0.000001 ? (n / len) : vec3(0.0, 0.0, 1.0);
+}
+
 vec3 linearToSRGB(vec3 c) {
   c = max(c, vec3(0.0));
   vec3 lo = c * 12.92;
   vec3 hi = pow(c, vec3(1.0 / 2.4)) * 1.055 - 0.055;
   return mix(lo, hi, step(vec3(0.0031308), c));
+}
+
+float hash31(vec3 p) {
+  p = fract(p * vec3(443.8975, 397.2973, 491.1871));
+  p += dot(p, p.yzx + 19.19);
+  return fract((p.x + p.y) * p.z);
 }
 
 float bayer4x4(vec2 pixelCoord) {
@@ -143,58 +209,78 @@ float bayer4x4(vec2 pixelCoord) {
   return (m[idx] + 0.5) / 16.0 - 0.5;
 }
 
-vec3 applyPaletteAndDither(vec3 srgb, vec2 pxCoord, int mode) {
+// Painterly pixel-art Hue-Shifting: shadows cool toward deep indigo/teal, highlights warm toward sunlit cream!
+vec3 hueShiftRamp(vec3 col, float luma, float shadowStr, float hiStr, float satBoost) {
+  vec3 sat = mix(vec3(luma), col, satBoost);
+  float shMask = 1.0 - smoothstep(0.06, 0.46, luma);
+  vec3 coolSh = mix(sat, sat * vec3(0.74, 0.84, 1.22) + vec3(0.015, 0.02, 0.065), shMask * shadowStr);
+  float hiMask = smoothstep(0.55, 0.96, luma);
+  vec3 warmHi = mix(coolSh, coolSh * vec3(1.07, 1.02, 0.87) + vec3(0.035, 0.022, 0.0), hiMask * hiStr);
+  return clamp(warmHi, 0.0, 1.0);
+}
+
+// Cel-stepped luminance quantization with Bayer ordered dither ONLY in lighting transitions (Ink Studio signature!)
+vec3 celStepPalette(vec3 srgb, float ditherVal, float bands, float chromaSteps) {
+  float luma = dot(srgb, vec3(0.299, 0.587, 0.114));
+  float safeLuma = max(luma, 0.004);
+  // Crisp stepped brightness with ordered dither across band boundaries
+  float qLuma = clamp(floor((luma + ditherVal * (0.78 / bands)) * bands + 0.5) / bands, 0.0, 1.0);
+  // Preserve vivid chromatic ratio while snapping hue cleanly to pixel-art steps
+  vec3 chromaRatio = srgb / safeLuma;
+  vec3 stepped = clamp(chromaRatio * qLuma, 0.0, 1.0);
+  return floor(stepped * chromaSteps + 0.5) / chromaSteps;
+}
+
+vec3 applyPaletteAndDither(vec3 srgb, vec2 pxCoord, float worldJitter, int mode) {
   if (mode == 0) return srgb; // off
 
-  float d = bayer4x4(pxCoord);
+  float d = bayer4x4(pxCoord) * 0.78 + worldJitter * 0.22;
 
   if (mode == 1) {
-    // Natural Ink-Studio: subtle ordered Bayer dither + crisp 16-level per channel
-    vec3 q = clamp(srgb + d * (1.0 / 22.0), 0.0, 1.0);
-    return floor(q * 16.0 + 0.5) / 16.0;
+    // Natural Ink-Studio Painterly: Hue-shifted cool shadows + warm cream highlights + 7-band stepped cel ramps
+    float luma = dot(srgb, vec3(0.299, 0.587, 0.114));
+    vec3 shifted = hueShiftRamp(srgb, luma, 0.52, 0.42, 1.20);
+    return celStepPalette(shifted, d, 7.0, 14.0);
   }
 
   if (mode == 2) {
-    // GBA 15-bit handheld: punchy warm saturation + 10-step quantization
+    // GBA 绘本暖彩 (Mother 3 / Eastward / Emerald): rich punchy 5-band stepped shading + strong warm/cool split
     float luma = dot(srgb, vec3(0.299, 0.587, 0.114));
-    vec3 sat = mix(vec3(luma), srgb, 1.14);
-    vec3 q = clamp(sat + d * (1.0 / 13.0), 0.0, 1.0);
-    return floor(q * 10.0 + 0.5) / 10.0;
+    vec3 shifted = hueShiftRamp(srgb, luma, 0.68, 0.55, 1.28);
+    return celStepPalette(shifted, d, 5.0, 10.0);
   }
 
   if (mode == 3) {
     // GBC 4-tone pocket olive/amber retro tint + bold Bayer dither
-    float luma = clamp(dot(srgb, vec3(0.299, 0.587, 0.114)) + d * 0.22, 0.0, 1.0);
-    vec3 c0 = vec3(0.075, 0.125, 0.095);
-    vec3 c1 = vec3(0.220, 0.380, 0.255);
-    vec3 c2 = vec3(0.555, 0.720, 0.420);
-    vec3 c3 = vec3(0.895, 0.945, 0.765);
+    float luma = clamp(dot(srgb, vec3(0.299, 0.587, 0.114)) + d * 0.24, 0.0, 1.0);
+    vec3 c0 = vec3(0.065, 0.115, 0.090);
+    vec3 c1 = vec3(0.205, 0.370, 0.245);
+    vec3 c2 = vec3(0.550, 0.725, 0.410);
+    vec3 c3 = vec3(0.910, 0.955, 0.775);
     vec3 pal;
     if (luma < 0.25) pal = c0;
     else if (luma < 0.52) pal = c1;
     else if (luma < 0.78) pal = c2;
     else pal = c3;
-    // Keep 18% original hue hint so Poké Centers & type colors remain readable!
-    return mix(pal, floor(srgb * 5.0 + 0.5) / 5.0, 0.18);
+    return mix(pal, floor(srgb * 5.0 + 0.5) / 5.0, 0.20);
   }
 
   if (mode == 4) {
-    // Ink Wash (水墨丹青): high-contrast rice-paper & sumi ink + muted vermilion/jade accents
+    // Ink Wash (水墨丹青): high-contrast rice-paper & sumi ink + preserved vermilion/jade/gold accents
     float luma = dot(srgb, vec3(0.299, 0.587, 0.114));
     float chroma = max(max(srgb.r, srgb.g), srgb.b) - min(min(srgb.r, srgb.g), srgb.b);
-    float qLuma = clamp(floor((luma + d * 0.14) * 5.0 + 0.5) / 5.0, 0.0, 1.0);
-    vec3 inkCol = mix(vec3(0.09, 0.09, 0.12), vec3(0.95, 0.93, 0.87), qLuma);
-    float accentMask = smoothstep(0.24, 0.58, chroma);
+    float qLuma = clamp(floor((luma + d * 0.17) * 4.0 + 0.5) / 4.0, 0.0, 1.0);
+    vec3 inkCol = mix(vec3(0.08, 0.08, 0.115), vec3(0.96, 0.94, 0.87), qLuma);
+    float accentMask = smoothstep(0.20, 0.52, chroma);
     vec3 qTint = floor(srgb * 6.0 + 0.5) / 6.0;
-    return mix(inkCol, mix(inkCol, qTint, 0.55), accentMask);
+    return mix(inkCol, mix(inkCol, qTint, 0.68), accentMask);
   }
 
-  // mode == 5: Neon Cyber-Pixel (电玩霓虹)
+  // mode == 5: Neon Cyber-Pixel (赛博霓虹)
   float luma = dot(srgb, vec3(0.299, 0.587, 0.114));
-  vec3 boosted = mix(vec3(luma), srgb, 1.38);
-  vec3 tint = mix(vec3(0.11, 0.08, 0.22), boosted * vec3(1.06, 0.96, 1.14), smoothstep(0.05, 0.85, luma));
-  vec3 q = clamp(tint + d * (1.0 / 10.0), 0.0, 1.0);
-  return floor(q * 8.0 + 0.5) / 8.0;
+  vec3 boosted = mix(vec3(luma), srgb, 1.48);
+  vec3 tint = mix(vec3(0.09, 0.05, 0.20), boosted * vec3(1.08, 0.94, 1.18), smoothstep(0.04, 0.86, luma));
+  return celStepPalette(tint, d, 5.0, 8.0);
 }
 
 void main() {
@@ -211,39 +297,104 @@ void main() {
   }
 
   vec3 srgb = linearToSRGB(rawCol.rgb);
+  float worldJitter = 0.0;
 
-  // Depth-based Ink-Studio pixel silhouette outline (world pass only)
-  if (uIsVfxPass == 0 && uOutlineMode > 0 && rawDepth < 0.9998) {
+  // World-pass 3D Ink-Studio Magic:
+  // 1) 3D World-Space Voxel/Splat Surface Grain (rotates locked to 3D buildings, roofs & terrain!)
+  // 2) Dual Depth-Silhouette + Depth-Reconstructed Normal Crease Ink & Convex Warm Sunlit Rim Highlights!
+  if (uIsVfxPass == 0 && rawDepth < 0.9998) {
     float cDist = linearizeDepth(rawDepth);
-    float distFade = 1.0 - smoothstep(85.0, 210.0, cDist);
-    if (distFade > 0.01) {
-      float dL = linearizeDepth(texture(tDepth, snappedUv + vec2(-texel.x, 0.0)).r);
-      float dR = linearizeDepth(texture(tDepth, snappedUv + vec2( texel.x, 0.0)).r);
-      float dU = linearizeDepth(texture(tDepth, snappedUv + vec2(0.0,  texel.y)).r);
-      float dD = linearizeDepth(texture(tDepth, snappedUv + vec2(0.0, -texel.y)).r);
+    vec3 vC = viewPosFromDepth(snappedUv, rawDepth);
 
-      // Foreground edge detection: outline sits cleanly on the closer object's outer edge
-      float maxJump = max(
-        max(dL - cDist, dR - cDist),
-        max(dU - cDist, dD - cDist)
-      );
-      float relJump = maxJump / max(cDist, 2.2);
-      float threshold = uOutlineMode == 2 ? 0.11 : 0.18;
-      float strength = uOutlineMode == 2 ? 0.78 : 0.56;
+    // 1. Clean 3D World-Space Voxel Surface Grain (tactile structured surface relief, zero salt-and-pepper noise!)
+    if (uSplatGrain > 0.01) {
+      float grainFade = 1.0 - smoothstep(38.0, 110.0, cDist);
+      if (grainFade > 0.01) {
+        vec3 worldPos = (uInvView * vec4(vC, 1.0)).xyz;
+        float g1 = hash31(floor(worldPos * 2.4)) - 0.5;
+        worldJitter = g1 * grainFade * uSplatGrain;
+        srgb = clamp(srgb + (srgb * 0.065 + 0.01) * worldJitter, 0.0, 1.0);
+      }
+    }
 
-      if (relJump > threshold) {
-        float edge = clamp((relJump - threshold) * 5.0, 0.0, 1.0) * distFade * strength;
-        vec3 inkTone = uDitherMode == 5 ? vec3(0.06, 0.04, 0.14) : vec3(0.08, 0.07, 0.12);
-        srgb = mix(srgb, inkTone, edge);
+    // 2. Dual Depth-Silhouette + Reconstructed-Normal Convex Highlight & Concave Ink Crease
+    if (uOutlineMode > 0) {
+      float distFade = 1.0 - smoothstep(82.0, 210.0, cDist);
+      if (distFade > 0.01) {
+        vec2 uvL = snappedUv + vec2(-texel.x, 0.0);
+        vec2 uvR = snappedUv + vec2( texel.x, 0.0);
+        vec2 uvU = snappedUv + vec2(0.0,  texel.y);
+        vec2 uvD = snappedUv + vec2(0.0, -texel.y);
+
+        float rawDL = texture(tDepth, uvL).r;
+        float rawDR = texture(tDepth, uvR).r;
+        float rawDU = texture(tDepth, uvU).r;
+        float rawDD = texture(tDepth, uvD).r;
+
+        float dL = linearizeDepth(rawDL);
+        float dR = linearizeDepth(rawDR);
+        float dU = linearizeDepth(rawDU);
+        float dD = linearizeDepth(rawDD);
+
+        // (a) Outer foreground silhouette edge (object in front of farther background)
+        float maxJump = max(max(dL - cDist, dR - cDist), max(dU - cDist, dD - cDist));
+        float relJump = maxJump / max(cDist, 2.0);
+        float silThresh = uOutlineMode == 2 ? 0.095 : 0.155;
+        float silStr = uOutlineMode == 2 ? 0.88 : 0.68;
+        float silEdge = relJump > silThresh ? clamp((relJump - silThresh) * 6.5, 0.0, 1.0) * distFade * silStr : 0.0;
+
+        // (b) Normal-reconstructed 3D structural edges (roof ridges, 90-deg wall corners, curbs, window frames!)
+        float convexEdge = 0.0;
+        float concaveEdge = 0.0;
+        if (cDist < 115.0) {
+          float nearFade = 1.0 - smoothstep(48.0, 115.0, cDist);
+          vec3 nC = reconstructNormal(snappedUv, texel, vC);
+
+          // Compare against Right & Up neighbors for clean 1px single-sided bevels (zero double-thick lines!)
+          if (abs(dR - cDist) / max(cDist, 1.8) < 0.12 && rawDR < 0.9998) {
+            vec3 vR = viewPosFromDepth(uvR, rawDR);
+            vec3 nR = reconstructNormal(uvR, texel, vR);
+            float bend = 1.0 - max(0.0, dot(nC, nR));
+            if (bend > 0.26) {
+              float dirSign = dot(nC, normalize(vR - vC + vec3(1e-5)));
+              float e = clamp((bend - 0.26) * 2.4, 0.0, 1.0) * nearFade;
+              if (dirSign < -0.14) convexEdge = max(convexEdge, e);
+              else if (dirSign > 0.14) concaveEdge = max(concaveEdge, e);
+            }
+          }
+          if (abs(dU - cDist) / max(cDist, 1.8) < 0.12 && rawDU < 0.9998) {
+            vec3 vU = viewPosFromDepth(uvU, rawDU);
+            vec3 nU = reconstructNormal(uvU, texel, vU);
+            float bend = 1.0 - max(0.0, dot(nC, nU));
+            if (bend > 0.26) {
+              float dirSign = dot(nC, normalize(vU - vC + vec3(1e-5)));
+              float e = clamp((bend - 0.26) * 2.4, 0.0, 1.0) * nearFade;
+              if (dirSign < -0.14) convexEdge = max(convexEdge, e);
+              else if (dirSign > 0.14) concaveEdge = max(concaveEdge, e);
+            }
+          }
+        }
+
+        // Apply Painterly Colored Ink Outline + Crisp Warm Convex Highlight Edge!
+        float darkInk = max(silEdge, concaveEdge * (uOutlineMode == 2 ? 0.68 : 0.48));
+        if (darkInk > 0.01) {
+          vec3 inkBase = uDitherMode == 5 ? vec3(0.05, 0.03, 0.15) : vec3(0.075, 0.06, 0.145);
+          // Colored outline technique: tint deep indigo ink with 30% darkened surface hue!
+          vec3 coloredInk = mix(inkBase, srgb * 0.24, 0.30);
+          srgb = mix(srgb, coloredInk, clamp(darkInk, 0.0, 0.92));
+        } else if (convexEdge > 0.01) {
+          // Crisp 1-art-pixel warm sunlit highlight rim along 3D roofs, wall corners & curbs!
+          float hiStr = uOutlineMode == 2 ? 0.44 : 0.32;
+          vec3 rimTint = uDitherMode == 5 ? vec3(0.45, 0.92, 1.0) : vec3(1.0, 0.96, 0.82);
+          srgb = mix(srgb, clamp(srgb * 1.36 + rimTint * 0.24, 0.0, 1.0), convexEdge * hiStr);
+        }
       }
     }
   }
 
-  srgb = applyPaletteAndDither(srgb, pxCoord, uDitherMode);
+  srgb = applyPaletteAndDither(srgb, pxCoord, worldJitter, uDitherMode);
 
   if (uIsVfxPass == 1) {
-    // Solid / 3D splat VFX write real depth so hardware depth test occludes behind buildings & actors;
-    // Additive glow VFX with depthWrite:false (rawDepth >= 0.9999) render softly above.
     gl_FragDepth = rawDepth < 0.9999 ? rawDepth : 0.0001;
     fragColor = vec4(srgb, rawCol.a);
   } else {
@@ -290,9 +441,12 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
       uResolution: { value: new THREE.Vector2(320, 180) },
       uNear: { value: 0.5 },
       uFar: { value: 22000 },
+      uInvProj: { value: new THREE.Matrix4() },
+      uInvView: { value: new THREE.Matrix4() },
       uDitherMode: { value: 1 },
       uOutlineMode: { value: 1 },
       uIsVfxPass: { value: 0 },
+      uSplatGrain: { value: 1.0 },
     },
   });
 
@@ -309,9 +463,12 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
       uResolution: { value: new THREE.Vector2(320, 180) },
       uNear: { value: 0.5 },
       uFar: { value: 22000 },
+      uInvProj: { value: new THREE.Matrix4() },
+      uInvView: { value: new THREE.Matrix4() },
       uDitherMode: { value: 1 },
       uOutlineMode: { value: 0 },
       uIsVfxPass: { value: 1 },
+      uSplatGrain: { value: 0.0 },
     },
   });
 
@@ -411,11 +568,17 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
     }
 
     renderer.getDrawingBufferSize(drawSize);
-    const scale = Math.max(1, Math.min(4, config.pixelScale));
-    const lowW = Math.max(64, Math.floor(drawSize.x / scale));
-    const lowH = Math.max(48, Math.floor(drawSize.y / scale));
+    const dpr = renderer.getPixelRatio();
+    const { width: lowW, height: lowH } = computeArtPixelResolution(
+      drawSize.x,
+      drawSize.y,
+      dpr,
+      config.pixelScale,
+    );
     ensureTargets(renderer, lowW, lowH, hasStylizedWorld, hasStylizedVfx);
 
+    // Ensure camera world & inverse projection matrices are fresh for exact normal/worldPos reconstruction!
+    camera.updateMatrixWorld();
     const prevAutoClear = renderer.autoClear;
     const savedBg = scene.background;
     renderer.getClearColor(savedClearColor);
@@ -423,6 +586,12 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
 
     const ditherIdx = DITHER_MODE_INDEX[config.ditherMode] ?? 1;
     const outlineIdx = OUTLINE_MODE_INDEX[config.outlineMode] ?? 1;
+    const splatGrain =
+      config.ditherMode === 'off'
+        ? 0.0
+        : config.volumetricSplatWorld === false
+          ? 0.45
+          : 1.0;
 
     try {
       // Clear final screen backbuffer once with scene sky background
@@ -455,14 +624,16 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
         worldMat.uniforms.uResolution.value.set(lowW, lowH);
         worldMat.uniforms.uNear.value = camera.near;
         worldMat.uniforms.uFar.value = camera.far;
+        worldMat.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse);
+        worldMat.uniforms.uInvView.value.copy(camera.matrixWorld);
         worldMat.uniforms.uDitherMode.value = ditherIdx;
         worldMat.uniforms.uOutlineMode.value = outlineIdx;
+        worldMat.uniforms.uSplatGrain.value = splatGrain;
         fsQuad.material = worldMat;
         renderer.render(fsScene, fsCamera);
       }
 
       // PASS 3: Crisp Native Layer 0 (untoggled categories + crisp 2D Pokémon sprites & NPCs!)
-      // Hardware depth test automatically occludes native actors behind Pass 2's stylized buildings!
       scene.background = null;
       renderer.setRenderTarget(null);
       camera.layers.set(LAYER_NATIVE);

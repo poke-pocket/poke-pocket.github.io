@@ -10,12 +10,14 @@ import {
   LAYER_NATIVE,
   LAYER_STYLIZED_VFX,
   LAYER_STYLIZED_WORLD,
+  computeArtPixelResolution,
   syncPixelStyleLayers3D,
   tagSceneCategory3D,
 } from './pixelStylePipeline3D';
 import { PixelStyleAutoGovernor } from './pixelStyleAutoGovernor';
 import { buildBenchmarkRecommendations } from './pixelStyleBenchmark';
 import { SPLAT_DENSITY_BUDGET, createPixelSplatVfx3D } from './pixelSplatVfx3D';
+import { createPixelSplatWorld3D } from './pixelSplatWorld3D';
 
 describe('Ink-Studio 3D Pixel Style Pipeline, Auto Governor & Benchmark', () => {
   it('resolves presets, custom targets, powerSaver guardrails & auto tier cleanly', () => {
@@ -237,5 +239,76 @@ describe('Ink-Studio 3D Pixel Style Pipeline, Auto Governor & Benchmark', () => 
     expect(vfx.mesh.visible).toBe(false);
 
     vfx.dispose();
+  });
+
+  it('computes DPR-normalized art-pixel resolutions consistently across Retina & standard screens', () => {
+    const retina2x = computeArtPixelResolution(2160, 1230, 1.5, 2);
+    const std1x = computeArtPixelResolution(1440, 820, 1.0, 2);
+    expect(retina2x.width).toBe(std1x.width);
+    expect(retina2x.height).toBe(std1x.height);
+    expect(retina2x.width).toBeGreaterThanOrEqual(560);
+    expect(retina2x.width).toBeLessThanOrEqual(660);
+
+    const chunky3x = computeArtPixelResolution(2160, 1230, 1.5, 3);
+    expect(chunky3x.width).toBeLessThan(retina2x.width);
+  });
+
+  it('bakes 3D volumetric point-cloud tree crowns and reversibly restores 2D billboards when turned off', () => {
+    const scene = new THREE.Scene();
+    const floraGroup = new THREE.Group();
+    const townsGroup = new THREE.Group();
+    const wildTree = new THREE.Group();
+    const wildBillboard = new THREE.Mesh();
+    wildTree.position.set(5, 0, 5);
+    wildTree.userData.splatTreeAnchor = {
+      w: 3.4,
+      h: 5.2,
+      guild: 'temperate_broadleaf',
+      billboard: wildBillboard,
+    };
+    wildTree.add(wildBillboard);
+    floraGroup.add(wildTree);
+    scene.add(floraGroup, townsGroup);
+
+    const worldSplats = createPixelSplatWorld3D(scene);
+    expect(worldSplats.foliageMesh.userData.pixelStyleCat).toBe('flora');
+    expect(worldSplats.motesMesh.userData.pixelStyleCat).toBe('vfx');
+
+    worldSplats.update({
+      dt: 0.016,
+      timeSec: 1.0,
+      playerX: 0,
+      playerY: 0,
+      playerZ: 0,
+      floraGroup,
+      townsGroup,
+      config: PIXEL_STYLE_TIER_PRESETS.standard,
+      solarPhase: 'day',
+    });
+
+    // Nearby 2D paper billboard is hidden while 3D volumetric crown splats render!
+    expect(worldSplats.getFoliageSplatCount()).toBeGreaterThan(20);
+    expect(worldSplats.foliageMesh.visible).toBe(true);
+    expect(wildBillboard.visible).toBe(false);
+    expect(worldSplats.motesMesh.visible).toBe(true);
+
+    // Turning OFF restores 2D paper billboard cleanly!
+    worldSplats.update({
+      dt: 0.016,
+      timeSec: 1.5,
+      playerX: 0,
+      playerY: 0,
+      playerZ: 0,
+      floraGroup,
+      townsGroup,
+      config: PIXEL_STYLE_TIER_PRESETS.off,
+      solarPhase: 'day',
+    });
+    expect(worldSplats.getFoliageSplatCount()).toBe(0);
+    expect(worldSplats.foliageMesh.visible).toBe(false);
+    expect(wildBillboard.visible).toBe(true);
+    expect(worldSplats.motesMesh.visible).toBe(false);
+
+    worldSplats.dispose();
   });
 });

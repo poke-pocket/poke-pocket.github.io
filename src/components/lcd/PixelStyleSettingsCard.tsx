@@ -67,6 +67,7 @@ function configsMatch(a: PixelStylePrefs, b: Omit<PixelStylePrefs, 'lastBenchmar
     a.ditherMode === b.ditherMode &&
     a.outlineMode === b.outlineMode &&
     a.splatVfxDensity === b.splatVfxDensity &&
+    Boolean(a.volumetricSplatWorld) === Boolean(b.volumetricSplatWorld) &&
     PIXEL_STYLE_CATEGORIES.every((cat) => a.targets[cat] === b.targets[cat])
   );
 }
@@ -421,6 +422,26 @@ export const PixelStyleSettingsCard: React.FC<PixelStyleSettingsCardProps> = ({
                   {lbl}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div className="px-style-fine-row is-full">
+            <div className="px-style-row-between">
+              <div>
+                <span className="px-style-sublabel">{t('3D 体积点云树冠与光尘')}</span>
+                <small className="audio-track-hint">
+                  {t('将近景树冠升级为 3D 蓬松点云团，并增加随风飘浮光尘与 3D 表面体素颗粒')}
+                </small>
+              </div>
+              <button
+                type="button"
+                className={`px-switch ${effective.volumetricSplatWorld !== false ? 'is-on' : ''}`}
+                onClick={() =>
+                  patchFineKnob({ volumetricSplatWorld: !(effective.volumetricSplatWorld !== false) })
+                }
+              >
+                {effective.volumetricSplatWorld !== false ? t('开') : t('关')}
+              </button>
             </div>
           </div>
 

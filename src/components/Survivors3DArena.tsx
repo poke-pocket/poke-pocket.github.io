@@ -25,6 +25,7 @@ import { type WorldLaunchPayload } from './WorldMapOverlay';
 import { DEFAULT_GAME_PREFS, DEFAULT_TRAINER_PROFILE, resolveEffectivePixelStylePrefs, type CameraFollowMode, type GamePrefs, type PetRecord, type PetSkinId, type RoomThemeId, type SpeciesId, type TrainerProfile } from '../types/pet';
 import { createPixelStylePipeline3D, tagSceneCategory3D } from '../world3d/pixelStylePipeline3D';
 import { createPixelSplatVfx3D } from '../world3d/pixelSplatVfx3D';
+import { createPixelSplatWorld3D } from '../world3d/pixelSplatWorld3D';
 import { PixelStyleAutoGovernor, estimateInitialAutoTier, publishPixelStyleAutoStatus } from '../world3d/pixelStyleAutoGovernor';
 import { canAccessOpenWorldAdventure, getDevGrants, isDevCheatActive, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
 import { HERO_ROSTER, LAB_UPGRADES, computeMetaCombatBonuses, countClaimableBounties, ensureFreshMetaProgress, getHeroDef, getLabUpgradeCost, getSkinDef, rerollBountySlot, type HeroId, type LabUpgradeId, type MetaProgressState } from '../data/metaProgression';
@@ -2494,9 +2495,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     scene.background = new THREE.Color(pal.skyHex);
     scene.fog = new THREE.Fog(pal.fogHex, 64, 720);
 
-    // Ink-Studio Per-Category 3D Pixel Pipeline + Single-Draw-Call 3D Point-Cloud Splat VFX + Anti-Thrashing Auto Governor
+    // Ink-Studio Per-Category 3D Pixel Pipeline + Single-Draw-Call 3D Point-Cloud Splat VFX + Volumetric Foliage + Auto Governor
     const pixelStylePipeline = createPixelStylePipeline3D();
     const pixelSplatVfx = createPixelSplatVfx3D(scene);
+    const pixelSplatWorld = createPixelSplatWorld3D(scene);
     const pixelStyleAutoGovernor = new PixelStyleAutoGovernor({
       initialTier: estimateInitialAutoTier(
         prefsRef.current.pixelStyle?.lastBenchmark,
@@ -4352,6 +4354,17 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             frameSec,
             effectivePixelStyle.preset === 'off' ? 'off' : effectivePixelStyle.splatVfxDensity,
           );
+          pixelSplatWorld.update({
+            dt: frameSec,
+            timeSec: now * 0.001,
+            playerX: sim.px,
+            playerY: sim.py,
+            playerZ: sim.pz,
+            floraGroup,
+            townsGroup,
+            config: effectivePixelStyle,
+            solarPhase: solarInfoRef.current.phase,
+          });
           pixelStylePipeline.render(renderer, scene, camera, effectivePixelStyle);
         };
 
@@ -5235,6 +5248,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       clearNightReactiveHooks();
       pixelStylePipeline.dispose();
       pixelSplatVfx.dispose();
+      pixelSplatWorld.dispose();
       weatherVisuals3D.dispose();
       geoHighwayStreamer?.dispose();
       setWalkableBuildingFloorZones3D([]);

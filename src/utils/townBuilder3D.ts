@@ -638,15 +638,22 @@ export function buildProceduralTown3D(
       }
       tmpObj.rotation.set(0, 0, 0);
       let sIdx = 0;
+      const townTreeAnchors: { x: number; y: number; z: number; w: number; h: number; instanceIndex: number }[] = [];
       for (let i = 0; i < list.length; i++) {
         const it = list[i];
         tmpObj.position.set(it.x, it.y, it.z);
         tmpObj.scale.set(it.w, it.h, 1);
         tmpObj.updateMatrix();
         im.setMatrixAt(i, tmpObj.matrix);
+        if (it.h >= 2.2) {
+          townTreeAnchors.push({ x: it.x, y: it.y, z: it.z, w: it.w, h: it.h, instanceIndex: i });
+        }
         if (shadowIm && it.h >= 1.2) {
           shadowIm.setMatrixAt(sIdx++, tmpObj.matrix);
         }
+      }
+      if (townTreeAnchors.length > 0) {
+        im.userData.splatTreeAnchors = townTreeAnchors;
       }
       im.instanceMatrix.needsUpdate = true;
       im.frustumCulled = false;

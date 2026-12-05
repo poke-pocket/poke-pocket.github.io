@@ -532,6 +532,8 @@ export interface PixelStylePrefs {
   ditherMode: PixelDitherStyleId;
   outlineMode: PixelOutlineMode;
   splatVfxDensity: SplatVfxDensityId;
+  /** Enable 3D volumetric point-cloud tree crowns, 3D surface voxel grain & ambient floating sun-motes */
+  volumetricSplatWorld?: boolean;
   targets: PixelStyleTargets;
   /** Most recent device stress benchmark result (persisted so Auto mode can seed from it) */
   lastBenchmark?: PixelStyleBenchmarkResult;
@@ -544,6 +546,7 @@ export const PIXEL_STYLE_TIER_PRESETS: Record<PixelStyleTierId, Omit<PixelStyleP
     ditherMode: 'off',
     outlineMode: 'off',
     splatVfxDensity: 'off',
+    volumetricSplatWorld: false,
     targets: {
       buildings: false,
       terrain: false,
@@ -557,8 +560,9 @@ export const PIXEL_STYLE_TIER_PRESETS: Record<PixelStyleTierId, Omit<PixelStyleP
     preset: 'light',
     pixelScale: 3,
     ditherMode: 'natural',
-    outlineMode: 'off',
+    outlineMode: 'thin',
     splatVfxDensity: 'low',
+    volumetricSplatWorld: false,
     targets: {
       buildings: true,
       terrain: true,
@@ -574,6 +578,7 @@ export const PIXEL_STYLE_TIER_PRESETS: Record<PixelStyleTierId, Omit<PixelStyleP
     ditherMode: 'natural',
     outlineMode: 'thin',
     splatVfxDensity: 'medium',
+    volumetricSplatWorld: true,
     targets: {
       buildings: true,
       terrain: true,
@@ -587,8 +592,9 @@ export const PIXEL_STYLE_TIER_PRESETS: Record<PixelStyleTierId, Omit<PixelStyleP
     preset: 'ultra',
     pixelScale: 2,
     ditherMode: 'gba',
-    outlineMode: 'thin',
+    outlineMode: 'bold',
     splatVfxDensity: 'high',
+    volumetricSplatWorld: true,
     targets: {
       buildings: true,
       terrain: true,
@@ -606,6 +612,7 @@ export const DEFAULT_PIXEL_STYLE_PREFS: PixelStylePrefs = {
   ditherMode: 'natural',
   outlineMode: 'thin',
   splatVfxDensity: 'medium',
+  volumetricSplatWorld: true,
   targets: {
     buildings: true,
     terrain: true,
@@ -676,12 +683,18 @@ export function normalizePixelStylePrefs(raw?: Partial<PixelStylePrefs> | null):
     sky: typeof rawTargets.sky === 'boolean' ? rawTargets.sky : base.targets.sky,
   };
 
+  const volumetricSplatWorld =
+    typeof raw.volumetricSplatWorld === 'boolean'
+      ? raw.volumetricSplatWorld
+      : Boolean(base.volumetricSplatWorld);
+
   return {
     preset,
     pixelScale,
     ditherMode,
     outlineMode,
     splatVfxDensity,
+    volumetricSplatWorld,
     targets,
     lastBenchmark: raw.lastBenchmark,
   };
@@ -734,6 +747,7 @@ export function resolveEffectivePixelStylePrefs(
         ...resolved,
         pixelScale: Math.max(resolved.pixelScale, 3) as 1 | 2 | 3 | 4,
         outlineMode: 'off',
+        volumetricSplatWorld: false,
         splatVfxDensity: resolved.splatVfxDensity === 'high' ? 'low' : resolved.splatVfxDensity === 'medium' ? 'low' : resolved.splatVfxDensity,
         targets: { ...resolved.targets },
       };

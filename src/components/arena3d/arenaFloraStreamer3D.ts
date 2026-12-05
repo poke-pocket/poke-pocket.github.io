@@ -770,6 +770,12 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
               tree.position.set(tx, gy - 0.04, tz);
               tree.userData.isWildGroveTree = true;
               tree.userData.treeSizeTier = treeSizing.tier;
+              tree.userData.splatTreeAnchor = {
+                w: baseH * 0.85 * treeSizing.scaleX,
+                h: baseH * treeSizing.scaleY,
+                guild: eco.treeGuild,
+                billboard: treeBb,
+              };
               tree.scale.set(treeSizing.scaleX, treeSizing.scaleY, treeSizing.scaleX);
               alignFloraShadowToSlope3D(treeShadow, gradX, gradZ, treeSizing.scaleX, treeSizing.scaleY);
               floraGroup.add(tree);

@@ -262,12 +262,14 @@ const ARTICLE_I18N: Record<string, { title: BiText; body: BiText; details?: { en
     details: {
       en: [
         'Mix and match all 6 categories freely: stylize only Buildings, or combine Buildings + Terrain + Flora + Skill VFX while keeping crisp sprites.',
-        'Single-draw-call GPU Instanced 3D Point-Cloud Splat engine (up to 4,000 cubes) powers Awakening helices, Capture vortices, and Boss KO shatters.',
+        'Depth-reconstructed 3D normals draw crisp 1px sunlit convex highlights on roof ridges/corners, colored deep-indigo ink creases, hue-shifted cel ramps, and world-locked 3D voxel grain.',
+        'Nearby 2D trees automatically transform into swaying 3D volumetric point-cloud crowns with floating ambient motes, plus 4,000-cube Awakening, Capture, and Boss KO bursts.',
         'Setting Preset to Off bypasses all extra render targets for strictly 0.00ms overhead.',
       ],
       ja: [
         '6カテゴリを自在に組み合わせ可能。建物だけ墨線ピクセル化したり、背景一式のみスタイル変更できます。',
-        '1ドローコールのGPUインスタンシング3D点群（最大4000個）で覚醒・捕獲・ボス撃破の演出を刷新。',
+        '深度から3D法線を復元し、屋根や角に1pxの暖色ハイライト線、凹部に深藍の墨線、色相シフト段階調と3D空間ボクセル粒子を描画。',
+        '近景の木々が風で揺れる3D点群の樹冠へ変化し、浮遊光粒と最大4000個バトル点群演出も追加。',
         'OFF設定時は追加レンダーターゲットを完全バイパスし、負荷ゼロで動作します。',
       ],
     },
