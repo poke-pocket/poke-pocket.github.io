@@ -53,6 +53,7 @@ import { saveWorldCheckpoint } from '../../utils/worldCheckpoint';
 import { sound } from '../../utils/sound';
 import { resolveTownWallCollisions } from '../../utils/townBuilder3D';
 import { getWeatherCombatBonus } from '../../utils/weatherSystem';
+import { computeDynamicDifficultyCurve3D } from '../../data/dynamicDifficulty3D';
 import { findLockedAnomalyZoneAtLatLng, getAnomalyHazardProfile } from '../../utils/worldMapAnomalies';
 import { disposeDynamicSpriteShadowMesh, updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
 import { isDevCheatActive } from '../../utils/devMode';
@@ -174,40 +175,43 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
           //    - 'care_world' (默认开始冒险 · 养成实景模式): Peaceful cities + calm, sparse natural wild encounters outside town!
           const isRogueMode = adventureStyleRef.current === 'vampire_rogue';
           const regionIdx = Math.max(0, MAP_REGIONS.findIndex((r) => r.id === selectedBiome));
-          const regionMult = 1 + regionIdx * 0.22;
-          // Dynamic squad-aware + smooth quadratic-time scaling: punchy early waves without early bullet-sponge spikes!
-          const squadPowerFactor = Math.max(
-            1.0,
-            0.62 +
-              (sim.baseAtk / 26) * 0.34 +
-              Math.max(0, sim.followers.length - 1) * 0.16 +
-              Math.max(0, sim.runLevel - 1) * 0.10,
-          );
-          const timeCurve = isRogueMode
-            ? 1 + sim.elapsed / 52 + Math.pow(sim.elapsed / 145, 2)
-            : 1 + sim.elapsed / 60 + Math.pow(sim.elapsed / 180, 2);
+          const regionMult = 1 + regionIdx * 0.18;
+          // Squad-Adaptive Dynamic Difficulty Curve:
+          // Anchors the starting point of spawn cap, spawn pace, HP/ATK & trainer/boss cadence to the player's actual squad size & strength!
+          const dynDiff = computeDynamicDifficultyCurve3D({
+            followers: sim.followers.map((f) => ({
+              level: f.level,
+              stage: f.stage,
+              skillsCount: f.skills.length,
+              skillUpgradeTotal: Object.values(f.skillUpgrades ?? {}).reduce(
+                (acc, st) => acc + Math.max(0, (st?.level ?? 1) - 1),
+                0,
+              ),
+              isAlpha: Boolean(f.isAlpha),
+              isAwakened: Boolean(f.permanentAwakeningForm || f.awakeningForm),
+              fainted: f.fainted,
+            })),
+            baseAtk: sim.baseAtk,
+            runLevel: sim.runLevel,
+            atkMult: sim.atkMult,
+            elapsedSec: sim.elapsed,
+            regionIdx,
+            diffMeta,
+            difficultyId,
+            isRogueMode,
+          });
+          const timeCurve = dynDiff.timeCurve;
           sim.timers.spawn -= dt;
-          const spawnRate = isRogueMode
-            ? Math.max(
-                0.52,
-                (1.08 - Math.min(0.45, sim.elapsed * 0.0028)) / Math.max(0.5, diffMeta.spawnRateMult),
-              )
-            : 4.0 / Math.max(0.65, diffMeta.spawnRateMult);
-          const maxWildCap = isRogueMode ? diffMeta.maxWildCap : 8;
+          const spawnRate = dynDiff.spawnIntervalSec;
+          const maxWildCap = dynDiff.maxWildCap;
           const activeWildCount = sim.enemies.filter((e) => !e.knockedOut && !e.isBoss).length;
           if (sim.timers.spawn <= 0 && activeWildCount < maxWildCap) {
             sim.timers.spawn = spawnRate;
-            const isRogueSurge = isRogueMode && sim.elapsed > 28 && Math.floor(sim.elapsed) % 30 === 0;
-            const surgeCount = difficultyId === 'easy' ? 3 : difficultyId === 'normal' ? 4 : 6;
-            const normalBatch =
-              difficultyId === 'easy'
-                ? sim.elapsed > 90
-                  ? 2
-                  : 1
-                : sim.elapsed > 50
-                  ? 3
-                  : 2;
-            const batch = isRogueSurge ? surgeCount : isRogueMode ? normalBatch : 2;
+            const isRogueSurge =
+              isRogueMode && sim.elapsed >= dynDiff.surgeUnlockSec && Math.floor(sim.elapsed) % 30 === 0;
+            const surgeCount = dynDiff.surgeBatchSize;
+            const normalBatch = dynDiff.normalBatchSize;
+            const batch = Math.max(1, Math.min(maxWildCap - activeWildCount, isRogueSurge ? surgeCount : normalBatch));
             const anchorAng = Math.random() * Math.PI * 2;
             const anchorDist = isRogueMode ? 15 + Math.random() * 6 : 19 + Math.random() * 8;
             const anchorX = sim.px + Math.cos(anchorAng) * anchorDist;
@@ -247,12 +251,14 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               showBanner(ecoPlan.stageMeta.announcement, 3800);
             }
 
-            const hpScale = timeCurve * squadPowerFactor * regionMult * diffMeta.enemyHpMult;
+            const hpScale = dynDiff.enemyHpScale;
             const dmgBase = isRogueMode
-              ? 10 + sim.elapsed / 22 + (sim.runLevel - 1) * 0.75
-              : 9 + (sim.runLevel - 1) * 0.6;
+              ? 10 + sim.elapsed / 24 + (sim.runLevel - 1) * 0.7
+              : 9 + (sim.runLevel - 1) * 0.55;
 
-            for (let b = 0; b < ecoPlan.spawns.length; b++) {
+            const remainingWildRoom = Math.max(1, maxWildCap - activeWildCount);
+            const spawnLimit = Math.min(ecoPlan.spawns.length, remainingWildRoom);
+            for (let b = 0; b < spawnLimit; b++) {
               const planItem = ecoPlan.spawns[b];
               let ex = anchorX + planItem.offsetX;
               let ez = anchorZ + planItem.offsetZ;
@@ -284,9 +290,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 ex,
                 ez,
                 planItem.species,
-                Math.round((isRogueMode ? 108 : 138) * hpScale),
-                (isRogueMode ? 3.55 + Math.min(1.65, sim.elapsed * 0.012) : 3.0) * diffMeta.enemySpeedMult,
-                Math.round(dmgBase * regionMult * diffMeta.enemyDmgMult),
+                Math.round((isRogueMode ? 104 : 132) * hpScale),
+                (isRogueMode ? 3.55 + Math.min(1.65, sim.elapsed * 0.012) : 3.0) * dynDiff.enemySpeedScale,
+                Math.round(dmgBase * dynDiff.enemyDmgScale),
                 {
                   isAquatic: !planItem.isAerial && anchorInWater && itemInWater,
                   isAerial: planItem.isAerial,
@@ -322,7 +328,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             sim.timers.trainer -= dt * (isRogueMode ? 1.0 : 0.72);
           }
           if (sim.timers.trainer <= 0 && activeTrainerCount < 2 && (isRogueMode || !inTownPeaceZone)) {
-            sim.timers.trainer = isRogueMode
+            const baseTrainerCd = isRogueMode
               ? difficultyId === 'nightmare'
                 ? 54
                 : difficultyId === 'hard'
@@ -331,6 +337,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     ? 92
                     : 78
               : 105;
+            sim.timers.trainer = Math.round(baseTrainerCd * dynDiff.trainerIntervalMult);
             const preferFaction =
               activeFriendlyTrainerCount === 0 && activeRocketCount > 0
                 ? 'friendly'
@@ -369,9 +376,10 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               }
             }
             if (foundDrySpot) {
-              const trScale = timeCurve * squadPowerFactor * regionMult * diffMeta.enemyHpMult;
-              const unitHp = Math.round((tr.isGymLeader ? 360 : 285) * trScale);
-              const trDmg = Math.round((15 + sim.elapsed / 20 + (sim.runLevel - 1) * 0.95) * regionMult * diffMeta.enemyDmgMult);
+              const trScale = dynDiff.enemyHpScale;
+              const unitHp = Math.round((tr.isGymLeader ? 350 : 275) * trScale);
+              const trDmg = Math.round((15 + sim.elapsed / 22 + (sim.runLevel - 1) * 0.9) * dynDiff.enemyDmgScale);
+              const maxActiveForSquad = Math.max(1, Math.min(tr.maxActive, dynDiff.trainerMaxActiveCap));
               const villainMood =
                 tr.faction === 'rocket' ? rollVillainMood3D(Boolean(tr.isGymLeader)) : undefined;
               spawnEnemy3D(
@@ -390,7 +398,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   trainerSprite: tr.sprite,
                   trainerName: tr.name,
                   trainerSquad: tr.squad,
-                  trainerMaxActive: tr.maxActive,
+                  trainerMaxActive: maxActiveForSquad,
                   trainerUnitHp: unitHp,
                   trainerUnitDmg: Math.round(trDmg * 0.92),
                   trainerSendOutQuote: tr.sendOutQuote,
@@ -446,9 +454,9 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               }
             }
             if (foundSpot) {
-              const sancScale = timeCurve * squadPowerFactor * regionMult * diffMeta.enemyHpMult;
+              const sancScale = dynDiff.enemyHpScale;
               const sancHp = Math.round(135 * sancScale);
-              const sancDmg = Math.round((10 + sim.elapsed / 26 + (sim.runLevel - 1) * 0.65) * regionMult * diffMeta.enemyDmgMult);
+              const sancDmg = Math.round((10 + sim.elapsed / 26 + (sim.runLevel - 1) * 0.65) * dynDiff.enemyDmgScale);
               spawnEnemy3D(sx, sz, sPick.species, sancHp, 3.8, sancDmg, {
                 isSanctuaryFriendly: true,
                 sanctuaryRadius: SANCTUARY_AURA_RADIUS_3D,
@@ -543,7 +551,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
           if (!inTownPeaceZone && !hasActiveRescue) {
             sim.timers.rescue = (sim.timers.rescue ?? 54) - dt;
             if (sim.timers.rescue <= 0) {
-              sim.timers.rescue = isRogueMode ? 76 : 92;
+              sim.timers.rescue = Math.round((isRogueMode ? 78 : 94) * dynDiff.rescueDelayMult);
               const rAng = Math.random() * Math.PI * 2;
               const rx = sim.px + Math.cos(rAng) * 23;
               const rz = sim.pz + Math.sin(rAng) * 23;
@@ -551,7 +559,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               if (ry >= WATER_LEVEL_3D + 0.4 && !nearbyZones.some((z) => Math.hypot(rx - z.x, rz - z.z) < z.radius + 5)) {
                 const rescueId = sim.nextId++;
                 const rescueSp = pickRescueTargetSpecies3D();
-                const rScale = timeCurve * squadPowerFactor * regionMult * diffMeta.enemyHpMult;
+                const rScale = dynDiff.enemyHpScale;
                 spawnEnemy3D(rx, rz, rescueSp, Math.round(140 * rScale), 3.2, 8, {
                   isRescueTarget: true,
                   rescueEventId: rescueId,
@@ -559,16 +567,16 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   forcedQuality: 'elite',
                 });
                 const poachers: SpeciesId[] = ['ekans', 'zubat', 'koffing', 'houndour'];
-                for (let pi = 0; pi < 2; pi++) {
+                for (let pi = 0; pi < dynDiff.rescuePoacherCount; pi++) {
                   const pa = pi * Math.PI + 0.5;
                   const pSp = poachers[(rescueId + pi) % poachers.length];
                   spawnEnemy3D(
                     rx + Math.cos(pa) * 3.4,
                     rz + Math.sin(pa) * 3.4,
                     pSp,
-                    Math.round(165 * rScale),
-                    4.1,
-                    Math.round((13 + sim.elapsed / 24) * regionMult * diffMeta.enemyDmgMult),
+                    Math.round(158 * rScale),
+                    4.0 * dynDiff.enemySpeedScale,
+                    Math.round((13 + sim.elapsed / 24) * dynDiff.enemyDmgScale),
                     {
                       isTrainerPet: true,
                       ownerTrainerName: '火箭队偷猎小队',
@@ -607,7 +615,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
             const nextWaitSec =
               GUARDIAN_WAIT_SCHEDULE_SEC[Math.min(sim.guardianWaveCount, GUARDIAN_WAIT_SCHEDULE_SEC.length - 1)] *
-              diffMeta.guardianDelayMult;
+              dynDiff.guardianDelayMult;
             if (sim.wildStaySec >= nextWaitSec) {
               sim.wildStaySec = 0;
               sim.guardianWaveCount += 1;
@@ -623,21 +631,20 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               const bx = sim.px + Math.cos(spawnAng) * 18;
               const bz = sim.pz + Math.sin(spawnAng) * 18;
               const guardianHp = Math.round(
-                (3200 + sim.baseAtk * 24 + sim.followers.length * 640) *
+                (2900 + sim.baseAtk * 20 + sim.followers.length * 560) *
                   tierScale *
                   Math.max(1, timeCurve * 0.45) *
-                  regionMult *
-                  diffMeta.enemyHpMult,
+                  dynDiff.guardianHpScale,
               );
               const guardianDmg = Math.round(
-                (23 + (sim.runLevel - 1) * 1.4) * (1 + (tier - 1) * 0.32) * regionMult * diffMeta.enemyDmgMult,
+                (22 + (sim.runLevel - 1) * 1.35) * (1 + (tier - 1) * 0.30) * dynDiff.enemyDmgScale,
               );
               spawnEnemy3D(
                 bx,
                 bz,
                 bossSp,
                 guardianHp,
-                Math.min(5.6, (4.25 + tier * 0.2) * diffMeta.enemySpeedMult),
+                Math.min(5.6, (4.2 + tier * 0.2) * dynDiff.enemySpeedScale),
                 guardianDmg,
                 { isBoss: true },
               );

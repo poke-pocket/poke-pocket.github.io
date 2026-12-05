@@ -11,6 +11,8 @@ import { SaveManagerPanel } from './LcdSaveManagerView';
 import { PixelStyleSettingsCard } from './PixelStyleSettingsCard';
 import { type AppLang, tr } from '../../data/i18n';
 import { trSettings } from '../../data/i18nSettings';
+import { DIFFICULTIES } from '../../data/survivorsTactics';
+import { trDifficultyMeta } from '../../data/i18nAchievements';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest?: { seq: number; category: 'time' | 'weather' }; demoDebug?: boolean }> = ({ ctx, debugSettingsRequest, demoDebug = false }) => {
@@ -894,6 +896,15 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                           </button>
                         ))}
                       </div>
+                      {(() => {
+                        const activeDiffRaw = DIFFICULTIES.find((d) => d.id === (prefs.worldDifficulty ?? 'normal')) ?? DIFFICULTIES[1];
+                        const activeDiff = trDifficultyMeta(lang, activeDiffRaw);
+                        return (
+                          <small className="settings-diff-desc">
+                            {activeDiff.badgeText} · {activeDiff.desc}
+                          </small>
+                        );
+                      })()}
                     </div>
                   </div>
 

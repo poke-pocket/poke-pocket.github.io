@@ -584,12 +584,12 @@ const DIFFICULTY_I18N: Record<
   normal: {
     en: {
       label: 'Normal',
-      desc: 'Balanced tactical action · Smooth curve blending horde clearing and dodging',
+      desc: 'Dynamic balance · Scales wave density & difficulty curve to your squad size & strength',
       badgeText: 'Coins & XP ×1',
     },
     ja: {
       label: 'ノーマル',
-      desc: '標準バランス · 爽快な掃討と回避ビルドを両立',
+      desc: '動的バランス · 仲間の数と実力に合わせて敵の数と難度曲線を自動調整',
       badgeText: 'コイン・経験値 ×1',
     },
   },

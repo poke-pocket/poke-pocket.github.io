@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { computeBattleStats } from '../data/battleMoves';
 import { ROOM_CATALOG, SPECIES_CATALOG, getGrowthStage, getPokemonCryId, getPokemonWorldScale3D } from '../data/catalog';
 import { DEFAULT_TACTICAL_CONFIG, DIFFICULTIES, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, WORLD_SECTOR_SIZE, WORLD_TOWNS_3D, clearTerrainHeightCache3D, getLearnableSkillsForPokemon, getPokemonCombatRole, getRawNaturalTerrainHeight3D, getTerrainHeight3D, getUrbanRegions3D, getWalkableSurfaceHeight3D, isNearAnyRoadOrRailForFlora3D, isRogueWildernessMode3D, registerActiveTownRoadLayouts3D, setRogueWildernessSeed3D, setWalkableBuildingFloorZones3D, type DifficultyId, type PokemonCombatRole, type SafeZone3D, type SurvivorSkillId, type SurvivorsGameMode, type TacticalConfig } from '../data/survivorsTactics';
+import { computeSquadStrength3D } from '../data/dynamicDifficulty3D';
 import { MAX_FOLLOWER_SKILLS, applySkillUpgradeAspect, buildDynamicLevelChoices, createInitialSkillUpgradeState, describeSkillUpgradeChoice, formatSkillUpgradeSummary, getSkillUpgradeState, getStarterSkillForFollower } from '../data/runSkillUpgrades3D';
 import { BIOME_PALETTES, createHorizonBackdropMesh, createPixelWaterMaterial, createSculptedTerrainMaterial, getAnimatedGifTextures, getBiomeTextures, getHeroSpriteFrames, syncTerrainGeoUniforms3D, syncUrbanTerrainUniforms3D, type AnimatedSpriteSheet3D, type BiomeId } from '../data/worldTextures3D';
 import { getSeamlessBiomeAt3D } from '../data/textures3d/terrainShader3D';
@@ -3262,6 +3263,18 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       });
     }
 
+    const initSquadStr = computeSquadStrength3D({
+      followers: initialFollowers.map((f) => ({
+        level: f.level,
+        stage: f.stage,
+        skillsCount: f.skills.length,
+        isAlpha: Boolean(f.isAlpha),
+      })),
+      baseAtk: stats.atk,
+      runLevel: 1,
+      atkMult: mb.dmgMult * petEnhMult,
+    });
+    const initPaceDelay = Math.max(0.85, Math.min(2.1, 2.25 - initSquadStr.curveStartFactor * 1.1));
     simRef.current = {
       px: startPx,
       py: startPy,
@@ -3327,7 +3340,15 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       regenTimer: 0,
       regenTick: 0.9,
       helpingHandTimer: 0,
-      timers: { spawn: 0.55, trainer: 28, sanctuary: 16, hazard: 14, rescue: 54, safeHealCd: 0, hudSync: 0 },
+      timers: {
+        spawn: Math.max(0.65, 1.35 * (initSquadStr.curveStartFactor < 0.6 ? 1.15 : 0.7)),
+        trainer: Math.round(32 * initPaceDelay),
+        sanctuary: 16,
+        hazard: 14,
+        rescue: Math.round(54 * initPaceDelay),
+        safeHealCd: 0,
+        hudSync: 0,
+      },
       trainerWaveIdx: 0,
       trainersDefeated: 0,
       capturedBoss: null,
