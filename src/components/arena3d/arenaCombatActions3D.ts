@@ -15,6 +15,7 @@ import { isDevCheatActive } from '../../utils/devMode';
 import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
 import { resolveKoChoreography3D, type KoHitContext } from '../../data/koEffects3D';
 import { getSharedPixelVfxGeometries } from '../../world3d/pixelVfxGeometries3D';
+import { resolveSkillCastTrajectory3D } from '../../world3d/worldSkillInteraction3D';
 import { isAerialSpecies3D } from '../../data/ecologicalWildSpawns3D';
 import { resolveSpecialPokemonVfx3D } from '../../data/specialPokemonVfx3D';
 import { SANCTUARY_AURA_RADIUS_3D } from '../../data/sanctuaryPokemon3D';
@@ -3021,6 +3022,18 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           0.9,
           Math.min(1.5, 0.9 + Math.min(0.42, Math.sqrt(Math.max(0.2, phys.heightM)) * 0.2) + (phys.weightKg >= 200 ? 0.14 : 0)),
         );
+        const worldTraj = resolveSkillCastTrajectory3D({
+          skillId: meta.id,
+          skillType: castType18,
+          fromX: f.x,
+          fromY: f.y + 0.65,
+          fromZ: f.z,
+          aimX: primaryT.x,
+          aimY: primaryT.y + 0.55,
+          aimZ: primaryT.z,
+          scaleBoost: skAreaMult * levelScale,
+          getTerrainHeight: getTerrainHeight3D,
+        });
         onSkillWorldImpact({
           skill: meta,
           skillId: meta.id,
@@ -3028,9 +3041,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           fromX: f.x,
           fromY: f.y,
           fromZ: f.z,
-          targetX: primaryT.x,
-          targetY: primaryT.y,
-          targetZ: primaryT.z,
+          targetX: worldTraj.endX,
+          targetY: worldTraj.endY,
+          targetZ: worldTraj.endZ,
           rawPower: Math.max(18, dmg * 0.65),
           areaMult: skAreaMult,
           levelScale,
@@ -4851,7 +4864,19 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             const liveDz = t.hp > 0 ? t.z - f.z : dz;
             const liveD3 = Math.hypot(liveDx, liveDy, liveDz) || 1;
             if (isVolumetricBeamSkill) {
-              const beamLen = Math.max(9, Math.min(22, liveD3 + 5.0));
+              const beamTraj = resolveSkillCastTrajectory3D({
+                skillId,
+                skillType: castType18,
+                fromX: f.x,
+                fromY: f.y + 1.05,
+                fromZ: f.z,
+                aimX: f.x + liveDx,
+                aimY: f.y + 1.05 + liveDy,
+                aimZ: f.z + liveDz,
+                scaleBoost: skAreaMult,
+                getTerrainHeight: getTerrainHeight3D,
+              });
+              const beamLen = beamTraj.rangeM;
               spawnCastHalo3D(
                 f.x,
                 f.y,
@@ -4866,13 +4891,27 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
                 f.x,
                 f.y + 1.05,
                 f.z,
-                f.x + (liveDx / liveD3) * beamLen,
-                f.y + 1.05 + (liveDy / liveD3) * beamLen,
-                f.z + (liveDz / liveD3) * beamLen,
+                beamTraj.endX,
+                beamTraj.endY,
+                beamTraj.endZ,
                 meta.hex,
                 isChargedUltimateBeam ? 0.5 : 0.34,
                 skillId === 'hyper_beam' ? 0.42 : 0.36,
               );
+              // Fixed-range full-line 3D collision: EVERY enemy collided along the entire beam length takes a direct hit!
+              for (const foe of sim.enemies) {
+                if (!isCombatTargetableEnemy3D(foe)) continue;
+                const ex = foe.x - f.x;
+                const ez = foe.z - f.z;
+                const proj = ex * beamTraj.dirX + ez * beamTraj.dirZ;
+                if (proj < 0.25 || proj > beamLen + foe.worldScale * 0.6) continue;
+                const perp = Math.hypot(ex - beamTraj.dirX * proj, ez - beamTraj.dirZ * proj);
+                const rayT = Math.max(0, Math.min(1, proj / Math.max(0.25, beamLen)));
+                const rayY = f.y + 1.05 + (beamTraj.endY - (f.y + 1.05)) * rayT;
+                if (perp <= beamTraj.hitWidthM + foe.worldScale * 0.55 && Math.abs(rayY - (foe.y + 0.8)) <= 2.4) {
+                  damageEnemy3D(foe, Math.round(dmg * 0.72), meta.color, f.id);
+                }
+              }
               if (isChargedUltimateBeam) {
                 if (prefsRef.current.screenShake) shakeRef.current = Math.max(shakeRef.current, 0.2);
                 triggerFovPunch(skillId === 'hyper_beam' ? -2.6 : -2.0);

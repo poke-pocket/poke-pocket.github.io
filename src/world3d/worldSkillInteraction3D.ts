@@ -37,6 +37,23 @@ export type SkillTrailMode3D =
   | 'rock_line'
   | 'electric_trail';
 
+export type SkillTargetingMode3D = 'fixed_line' | 'fixed_melee' | 'clamped_aoe';
+
+export interface SkillCastTrajectory3D {
+  mode: SkillTargetingMode3D;
+  /** Authoritative attack range in meters (fixed for linear beams/streams/melee; max cast radius for ground AoE) */
+  rangeM: number;
+  /** Horizontal half-width (meters) of the swept collision corridor or impact zone */
+  hitWidthM: number;
+  /** Resolved 3D endpoint of the skill cast */
+  endX: number;
+  endY: number;
+  endZ: number;
+  /** Unit horizontal aim direction */
+  dirX: number;
+  dirZ: number;
+}
+
 export interface SkillScaleTierProfile3D {
   /** Authentic move range tier multiplier (Cataclysmic AoE ~1.5-1.85x vs Focused/Linear ~0.95-1.15x) */
   rangeMult: number;
@@ -187,7 +204,7 @@ export function resolveSkillScaleTier3D(
     return { rangeMult: 0.95, trailMode: 'none', directionalSlopeCarve: true };
   }
   if (id === 'thunderbolt' || id === 'volt_tackle' || id === 'zap_cannon') {
-    return { rangeMult: 1.0, trailMode: 'electric_trail', directionalSlopeCarve: false };
+    return { rangeMult: 0.92, trailMode: 'none', directionalSlopeCarve: false };
   }
   if (id === 'psychic_nova' || id === 'psychic' || id === 'psyshock') {
     return { rangeMult: 1.22, trailMode: 'none', directionalSlopeCarve: true };
@@ -215,6 +232,149 @@ export function resolveSkillScaleTier3D(
     default:
       return { rangeMult: 1.0, trailMode: 'none', directionalSlopeCarve: false };
   }
+}
+
+/**
+ * Resolves a skill's authoritative attack range & 3D endpoint from a caster origin and user aim/click point:
+ * - Linear beams, streams, waves & gales (`flash_cannon`, `solar_beam`, `hyper_beam`, `hydro_pump`, `ice_beam`,
+ *   `flamethrower`, `thunderbolt`, `stone_edge`, `surf`, `hurricane`): **FIXED attack distance** — clicking ONLY
+ *   defines the firing direction, and EVERY target/prop/mountain collided along the entire range is hit!
+ * - Melee close-quarters moves (`close_combat`, `brick_break`, etc.): **FIXED short melee reach (~4.5m)** in the
+ *   aimed direction (never teleports 25m across the map!).
+ * - Ground-targeted AoE / domain / sky-drop moves (`earthquake`, `blizzard`, `twister`, `rock_slide`, etc.):
+ *   targets the clicked ground point clamped within max cast range.
+ */
+export function resolveSkillCastTrajectory3D(params: {
+  skillId?: string;
+  skillType: PokemonType18;
+  fromX: number;
+  fromY: number;
+  fromZ: number;
+  aimX: number;
+  aimY?: number;
+  aimZ: number;
+  scaleBoost?: number;
+  getTerrainHeight?: (wx: number, wz: number) => number;
+}): SkillCastTrajectory3D {
+  const { skillId, skillType, fromX, fromY, fromZ, aimX, aimZ, getTerrainHeight } = params;
+  const id = (skillId ?? '').toLowerCase();
+  const boost = Math.max(0.55, Math.min(2.5, params.scaleBoost ?? 1.0));
+  const rangeBoost = Math.max(0.72, Math.min(1.85, 0.45 + 0.55 * boost));
+
+  const rawDx = aimX - fromX;
+  const rawDz = aimZ - fromZ;
+  const rawDist = Math.hypot(rawDx, rawDz);
+  const dirX = rawDist > 0.08 ? rawDx / rawDist : 0;
+  const dirZ = rawDist > 0.08 ? rawDz / rawDist : -1;
+
+  let mode: SkillTargetingMode3D = 'clamped_aoe';
+  let baseRangeM = 34.0;
+  let hitWidthM = 3.2;
+
+  if (
+    id === 'flash_cannon' ||
+    id === 'solar_beam' ||
+    id === 'hyper_beam' ||
+    id === 'steel_beam'
+  ) {
+    mode = 'fixed_line';
+    baseRangeM = 20.0;
+    hitWidthM = 1.85;
+  } else if (
+    id === 'hydro_pump' ||
+    id === 'ice_beam' ||
+    id === 'aurora_beam' ||
+    id === 'dragon_pulse' ||
+    id === 'water_pulse' ||
+    id === 'scald' ||
+    id === 'aura_sphere' ||
+    id === 'focus_blast'
+  ) {
+    mode = 'fixed_line';
+    baseRangeM = 17.5;
+    hitWidthM = 1.65;
+  } else if (
+    id === 'flamethrower' ||
+    id === 'fire_blast' ||
+    id === 'incinerate' ||
+    id === 'stone_edge' ||
+    id === 'rock_wrecker'
+  ) {
+    mode = 'fixed_line';
+    baseRangeM = 14.5;
+    hitWidthM = 1.75;
+  } else if (
+    id === 'surf' ||
+    id === 'muddy_water' ||
+    id === 'hurricane' ||
+    id === 'gust' ||
+    id === 'air_cutter'
+  ) {
+    mode = 'fixed_line';
+    baseRangeM = 19.0;
+    hitWidthM = 3.1;
+  } else if (
+    id === 'thunderbolt' ||
+    id === 'discharge' ||
+    id === 'zap_cannon'
+  ) {
+    // Free target selection: player can click any visible target/point on the battlefield!
+    mode = 'clamped_aoe';
+    baseRangeM = 60.0;
+    hitWidthM = 2.6;
+  } else if (
+    skillType === 'fighting' ||
+    id === 'close_combat' ||
+    id === 'brick_break' ||
+    id === 'dynamic_punch' ||
+    id === 'mach_punch' ||
+    id === 'cross_chop' ||
+    id === 'rock_smash'
+  ) {
+    mode = 'fixed_melee';
+    baseRangeM = 4.6;
+    hitWidthM = 2.45;
+  }
+
+  const rangeM = Math.round(baseRangeM * rangeBoost * 10) / 10;
+  const hitWidthScaled = hitWidthM * Math.max(0.8, Math.min(1.8, Math.sqrt(boost)));
+
+  if (mode === 'fixed_line') {
+    const endX = fromX + dirX * rangeM;
+    const endZ = fromZ + dirZ * rangeM;
+    const aimGroundY =
+      typeof params.aimY === 'number' && Number.isFinite(params.aimY)
+        ? params.aimY
+        : getTerrainHeight
+          ? getTerrainHeight(aimX, aimZ) + 0.55
+          : fromY;
+    const slope =
+      rawDist >= 2.2
+        ? Math.max(-0.28, Math.min(0.28, (aimGroundY - fromY) / rawDist))
+        : 0;
+    const endY = fromY + slope * rangeM;
+    return { mode, rangeM, hitWidthM: hitWidthScaled, endX, endY, endZ, dirX, dirZ };
+  }
+
+  if (mode === 'fixed_melee') {
+    const clampedDist = Math.max(2.0, Math.min(rangeM, rawDist > 0.1 ? rawDist : rangeM));
+    const endX = fromX + dirX * clampedDist;
+    const endZ = fromZ + dirZ * clampedDist;
+    const endY = getTerrainHeight ? getTerrainHeight(endX, endZ) + 0.45 : fromY;
+    return { mode, rangeM: clampedDist, hitWidthM: hitWidthScaled, endX, endY, endZ, dirX, dirZ };
+  }
+
+  // Ground-targeted AoE / domain / sky-drop: land at clicked point clamped within `rangeM`
+  const clampedDist = Math.min(rangeM, rawDist);
+  const endX = fromX + dirX * clampedDist;
+  const endZ = fromZ + dirZ * clampedDist;
+  const endY =
+    typeof params.aimY === 'number' && Number.isFinite(params.aimY) && rawDist <= rangeM + 0.05
+      ? params.aimY
+      : getTerrainHeight
+        ? getTerrainHeight(endX, endZ) + 0.4
+        : fromY;
+  return { mode, rangeM: clampedDist, hitWidthM: hitWidthScaled, endX, endY, endZ, dirX, dirZ };
 }
 
 /**
@@ -456,10 +616,17 @@ export function applySkillToWorldDestruction3D(
 
   const baseTargetY = sampleBaseHeight(targetX, targetZ);
   const impactY = Number.isFinite(targetY) ? targetY : sampleHeight(targetX, targetZ);
-  const surfAtTarget = worldDestruction.sampleSurfaceState(targetX, targetZ, baseTargetY);
+  // Detect whether the impact occurs INSIDE a carved underground cave/tunnel beneath a solid mountain roof!
+  // When underground, NEVER paint 2D heightfield scorch/ice/wet/snow/craters onto the untouched green mountain roof overhead!
+  const targetUnderMountainRoof =
+    Boolean(terrainTunnels?.isActorInsideTunnel(targetX, targetZ, impactY - 0.35)) ||
+    baseTargetY - impactY > 2.35;
+  const stampAnchorY = targetUnderMountainRoof ? impactY : baseTargetY;
+  const surfAtTarget = worldDestruction.sampleSurfaceState(targetX, targetZ, stampAnchorY);
   const accumAtTarget = surfaceAccumulation?.sampleDepthAt(targetX, targetZ);
   const isWetAtTarget =
-    surfAtTarget.wet > 0.2 || weather.wetness > 0.35 || (accumAtTarget?.water ?? 0) > 0.03;
+    !targetUnderMountainRoof &&
+    (surfAtTarget.wet > 0.2 || weather.wetness > 0.35 || (accumAtTarget?.water ?? 0) > 0.03);
 
   // 1. Cast Real Physical Particle Operator (Persistent 4.5s Twister Vortex, Fixed-Direction Hurricane Gale, Psychic/Rock lift, etc.)
   const opRes = physicalParticles.castSkillParticleOperator({
@@ -494,55 +661,67 @@ export function applySkillToWorldDestruction3D(
   const ndx = castDist > 0.05 ? castDx / castDist : 0;
   const ndz = castDist > 0.05 ? castDz / castDist : -1;
 
-  // 3. Paint Persistent Elemental Surface Stamp (Organic irregular Scorch / Ice / Wet patches!)
-  const stampR = Math.min(15.5, (2.0 + Math.min(1.8, scaledPower * 0.013)) * effectiveScale);
+  // 3. Paint Persistent Elemental Surface Stamp (ONLY on exposed exterior ground — NEVER onto a mountain roof overhead when attacking inside a cave!)
+  // Scale surface scar strength realistically by move power/category (weak single-target pokes leave minimal or zero ground scars!)
+  const lowPowerSkill = scaledPower < 46 && !heavyImpact;
+  const stampR = Math.min(15.5, (2.0 + Math.min(1.8, scaledPower * 0.013)) * effectiveScale * (lowPowerSkill ? 0.45 : 1.0));
   const stampVReach = resolveSkillVerticalReach3D(skillId, skillType, stampR);
-  if (skillType === 'fire') {
-    worldDestruction.addSurfaceStamp({
+  if (!targetUnderMountainRoof && !lowPowerSkill) {
+    if (skillType === 'fire') {
+      worldDestruction.addSurfaceStamp({
+        x: targetX,
+        y: baseTargetY,
+        z: targetZ,
+        radius: stampR * (heavyImpact ? 1.15 : 0.88),
+        verticalReach: stampVReach,
+        kind: 'scorch',
+        intensity: Math.min(0.95, 0.48 + scaledPower * 0.005),
+      });
+    } else if (skillType === 'ice') {
+      worldDestruction.addSurfaceStamp({
+        x: targetX,
+        y: baseTargetY,
+        z: targetZ,
+        radius: stampR * (skillId === 'blizzard' || skillId === 'sheer_cold' ? 1.12 : 0.78),
+        verticalReach: stampVReach,
+        kind: 'ice',
+        intensity: Math.min(0.95, 0.52 + scaledPower * 0.005),
+      });
+    } else if (skillType === 'water') {
+      worldDestruction.addSurfaceStamp({
+        x: targetX,
+        y: baseTargetY,
+        z: targetZ,
+        radius: stampR * (skillId === 'surf' || skillId === 'muddy_water' ? 1.14 : 0.82),
+        verticalReach: stampVReach,
+        kind: 'wet',
+        intensity: Math.min(0.95, 0.52 + scaledPower * 0.005),
+      });
+    } else if (skillType === 'electric') {
+      // Lightning leaves only a compact target scorch (expands naturally if ground is wet & conducts)!
+      worldDestruction.addSurfaceStamp({
+        x: targetX,
+        y: baseTargetY,
+        z: targetZ,
+        radius: stampR * (isWetAtTarget ? 0.88 : 0.52),
+        verticalReach: stampVReach,
+        kind: 'scorch',
+        intensity: isWetAtTarget ? 0.52 : 0.34,
+      });
+    }
+  } else if (targetUnderMountainRoof && !lowPowerSkill) {
+    // Inside a cave: blast a subtle 3D rock pocket & emit elemental sparks RIGHT inside the cavern instead of on the roof!
+    terrainTunnels?.tryCarveVoxelPocket({
       x: targetX,
-      y: baseTargetY,
+      y: impactY + 0.55,
       z: targetZ,
-      radius: stampR * (heavyImpact ? 1.15 : 1.0),
-      verticalReach: stampVReach,
-      kind: 'scorch',
-      intensity: Math.min(0.95, 0.58 + scaledPower * 0.005),
-    });
-  } else if (skillType === 'ice') {
-    worldDestruction.addSurfaceStamp({
-      x: targetX,
-      y: baseTargetY,
-      z: targetZ,
-      radius: stampR * 1.1,
-      verticalReach: stampVReach,
-      kind: 'ice',
-      intensity: Math.min(0.95, 0.62 + scaledPower * 0.005),
-    });
-  } else if (skillType === 'water') {
-    worldDestruction.addSurfaceStamp({
-      x: targetX,
-      y: baseTargetY,
-      z: targetZ,
-      radius: stampR * 1.14,
-      verticalReach: stampVReach,
-      kind: 'wet',
-      intensity: Math.min(0.95, 0.6 + scaledPower * 0.005),
-    });
-  } else if (skillType === 'electric') {
-    // Lightning scorches ground lightly (and conducts strongly when wet) WITHOUT digging a fake pit!
-    worldDestruction.addSurfaceStamp({
-      x: targetX,
-      y: baseTargetY,
-      z: targetZ,
-      radius: stampR * (isWetAtTarget ? 0.95 : 0.72),
-      verticalReach: stampVReach,
-      kind: 'scorch',
-      intensity: isWetAtTarget ? 0.56 : 0.42,
+      radius: Math.max(1.3, Math.min(3.4, 1.5 * Math.min(1.8, effectiveScale))),
     });
   }
 
   // 3A. True 3D Ray-to-Ground Contact Swept Path Trails along `(fromX, fromY, fromZ) -> (targetX, targetY, targetZ)`!
-  // Only affects the ground where the 3D beam/stream/jet physically contacts or skims close to the terrain!
-  // If the beam passes high over a deep valley, crater, or cliff drop-off, the empty air below is left untouched!
+  // Only affects exposed exterior ground where the 3D beam physically contacts it — NEVER flies high over valleys
+  // AND NEVER stamps onto a mountaintop roof 10m overhead when firing inside an underground cave!
   let trailLengthM = 0;
   let meltedSnow = false;
   let frozenWater = false;
@@ -551,19 +730,30 @@ export function applySkillToWorldDestruction3D(
     tier.trailMode === 'water_wave' || tier.trailMode === 'gale_corridor'
       ? 2.4 * Math.min(1.6, trailWidthScale)
       : 1.65 * Math.min(1.6, trailWidthScale);
-  const evalRayGroundContact = (t: number, wx: number, wz: number): { contact: number; gy: number; rayY: number } => {
+  const evalRayGroundContact = (
+    t: number,
+    wx: number,
+    wz: number,
+  ): { contact: number; gy: number; rayY: number; underground: boolean } => {
     const rayY = fromY + (targetY - fromY) * t;
     const gy = sampleHeight(wx, wz);
     const clearance = rayY - gy;
+    // If ray is deep below the outer mountain roof (inside a cave!), do NOT paint roof stamps!
+    const underCave =
+      clearance < -2.1 ||
+      Boolean(terrainTunnels?.isActorInsideTunnel(wx, wz, rayY - 0.45));
+    if (underCave) {
+      return { contact: 0, gy, rayY, underground: true };
+    }
     if (clearance >= rayContactCeiling) {
-      return { contact: 0, gy, rayY };
+      return { contact: 0, gy, rayY, underground: false };
     }
     // Full 1.0 when grazing/intersecting terrain (<= 0.35m); smoothly fades to 0 at `rayContactCeiling`!
     const contact =
       clearance <= 0.35
         ? 1.0
         : Math.max(0, Math.min(1, 1 - (clearance - 0.35) / Math.max(0.35, rayContactCeiling - 0.35)));
-    return { contact, gy, rayY };
+    return { contact, gy, rayY, underground: false };
   };
 
   if (tier.trailMode !== 'none' && castDist >= 2.2) {
@@ -738,10 +928,11 @@ export function applySkillToWorldDestruction3D(
     }
   }
 
-  // 3B. Real Non-Bedrock 3D Surface Accumulation Layers (Piled Snowdrifts & Pooled Water Sheets + Elemental Reactions!)
+  // 3B. Real Non-Bedrock 3D Surface Accumulation Layers (ONLY on exposed surface — scaled authentically by move tier!)
   let accumulatedKind: SurfaceAccumulationKind | null = null;
-  if (surfaceAccumulation) {
+  if (surfaceAccumulation && !targetUnderMountainRoof && !lowPowerSkill) {
     const heavyScale = heavyImpact ? 1.24 : 1.0;
+    const idLowAccum = (skillId ?? '').toLowerCase();
     if (skillType === 'ice') {
       const rx = surfaceAccumulation.applyElementalReaction({
         kind: 'ice',
@@ -752,23 +943,29 @@ export function applySkillToWorldDestruction3D(
       });
       if (rx.frozenWater > 0.02) frozenWater = true;
       const coldBoost = weather.tempC <= 4 ? 1.22 : 1.0;
+      const isSnowstormMove = idLowAccum === 'blizzard' || idLowAccum === 'sheer_cold' || idLowAccum === 'hail';
+      const iceScaleR = isSnowstormMove ? 1.0 : 0.56;
+      const iceScaleH = isSnowstormMove ? 1.0 : 0.46;
       surfaceAccumulation.addDeposit({
         kind: 'snow',
         x: targetX,
         z: targetZ,
-        radius: Math.max(2.2, Math.min(16.0, (2.4 + Math.sqrt(scaledPower) * 0.19) * effectiveScale)),
-        thickness: Math.max(0.2, Math.min(1.1, (0.2 + scaledPower * 0.0044) * heavyScale * coldBoost)),
+        radius: Math.max(1.6, Math.min(16.0, (2.4 + Math.sqrt(scaledPower) * 0.19) * effectiveScale * iceScaleR)),
+        thickness: Math.max(0.11, Math.min(1.1, (0.2 + scaledPower * 0.0044) * heavyScale * coldBoost * iceScaleH)),
         dirAngle: castDirAngle,
       });
       accumulatedKind = 'snow';
     } else if (skillType === 'water') {
       const wetBoost = 1 + weather.wetness * 0.28;
+      const isFloodMove = idLowAccum === 'surf' || idLowAccum === 'muddy_water' || idLowAccum === 'origin_pulse';
+      const waterScaleR = isFloodMove ? 1.0 : 0.62;
+      const waterScaleH = isFloodMove ? 1.0 : 0.55;
       surfaceAccumulation.addDeposit({
         kind: 'water',
         x: targetX,
         z: targetZ,
-        radius: Math.max(2.5, Math.min(17.0, (2.7 + Math.sqrt(scaledPower) * 0.21) * effectiveScale)),
-        thickness: Math.max(0.16, Math.min(0.85, (0.16 + scaledPower * 0.0036) * heavyScale * wetBoost)),
+        radius: Math.max(1.8, Math.min(17.0, (2.7 + Math.sqrt(scaledPower) * 0.21) * effectiveScale * waterScaleR)),
+        thickness: Math.max(0.1, Math.min(0.85, (0.16 + scaledPower * 0.0036) * heavyScale * wetBoost * waterScaleH)),
         dirAngle: castDirAngle,
       });
       accumulatedKind = 'water';
@@ -844,7 +1041,7 @@ export function applySkillToWorldDestruction3D(
       skillId === 'dragon_pulse' ||
       skillType === 'steel');
 
-  const useDirectionalSlopeCut = canSlopeCarve && slopeRise >= 1.8 && !isFullLineBeamCarve;
+  const useDirectionalSlopeCut = canSlopeCarve && slopeRise >= 1.8 && !isFullLineBeamCarve && !targetUnderMountainRoof;
 
   if ((landformProfile || useDirectionalSlopeCut || isFullLineBeamCarve) && urbanProt >= 0.85) {
     protectedBlocked = true;
@@ -875,12 +1072,14 @@ export function applySkillToWorldDestruction3D(
         skillType,
         biome,
         skillId,
+        maxRangeM: Math.max(10.0, castDist),
         getUrbanProtection: sampleUrbanProt,
       });
       if (tunRes?.carved && tunRes.tunnel) {
         tunnelCarved = true;
         tunnelThroughHill = tunRes.tunnel.throughHill;
         tunnelLengthM = Math.round(tunRes.tunnel.length * 10) / 10;
+        invalidateSplatTerrain?.();
         // Paint subtle scorched approach ground stamps outside entry (and exit if through-hill)
         worldDestruction.addSurfaceStamp({
           x: tunRes.tunnel.entryX - ndx * 1.1,
@@ -1001,6 +1200,13 @@ export function applySkillToWorldDestruction3D(
         deformationDepth = slopeRes.crater.depth;
         appliedBounds = slopeRes.bounds;
       }
+      // If punching/blasting near an existing 3D volumetric carved cliff chunk, chip real 3D rock out of it too!
+      terrainTunnels?.tryCarveVoxelPocket({
+        x: targetX,
+        y: impactY,
+        z: targetZ,
+        radius: Math.max(1.6, Math.min(3.4, cutRadius * 0.65)),
+      });
 
       // Burst directional landslide rock chunks tumbling back down the slope toward the player!
       const gy = sampleHeight(targetX, targetZ);
@@ -1026,7 +1232,7 @@ export function applySkillToWorldDestruction3D(
         damageVal: Math.max(5, Math.round(scaledPower * 0.16)),
         ownerFollowerId,
       });
-    } else if (landformProfile) {
+    } else if (landformProfile && !targetUnderMountainRoof) {
       const res = worldDestruction.addCrater({
         x: targetX,
         y: baseTargetY,
@@ -1045,6 +1251,18 @@ export function applySkillToWorldDestruction3D(
         deformationKind = res.crater.kind;
         deformationDepth = res.crater.depth;
         appliedBounds = res.bounds;
+        if (
+          landformProfile.kind === 'shock_crack' ||
+          landformProfile.kind === 'meteor_gouge' ||
+          landformProfile.kind === 'tectonic_quake'
+        ) {
+          terrainTunnels?.tryCarveVoxelPocket({
+            x: targetX,
+            y: impactY,
+            z: targetZ,
+            radius: Math.max(1.5, Math.min(3.6, landformProfile.radius * 0.55)),
+          });
+        }
         if (landformProfile.spawnEjecta) {
           const gy = sampleHeight(targetX, targetZ);
           physicalParticles.spawnCraterEjecta({
@@ -1123,7 +1341,7 @@ export function applySkillToWorldDestruction3D(
       const px = prop.x - fromX;
       const pz = prop.z - fromZ;
       const proj = px * ndx + pz * ndz;
-      if (proj >= 1.2 && proj <= corridorReach) {
+      if (proj >= 0.35 && proj <= corridorReach + 0.9) {
         const perpX = px - ndx * proj;
         const perpZ = pz - ndz * proj;
         const pSq = perpX * perpX + perpZ * perpZ;
@@ -1133,7 +1351,7 @@ export function applySkillToWorldDestruction3D(
           const rayY = fromY + (targetY - fromY) * rayT;
           const propTop = prop.y + Math.max(1.2, prop.height) + corridorHalfW * 0.55;
           if (rayY >= prop.y - 0.8 && rayY <= propTop) {
-            falloff = 0.78 * (1 - (Math.sqrt(pSq) / Math.max(0.4, corridorHalfW)) * 0.45);
+            falloff = 0.88 * (1 - (Math.sqrt(pSq) / Math.max(0.4, corridorHalfW)) * 0.42);
           }
         }
       }
@@ -1169,7 +1387,44 @@ export function applySkillToWorldDestruction3D(
               : prop.kind === 'rock'
                 ? '巨石'
                 : '灌木';
-      sampleResistNote = `${matName}（属性×${dmgRes.evalResult.typeMult.toFixed(1)} 天气×${dmgRes.evalResult.weatherMult.toFixed(1)}${dmgRes.evalResult.shatterBonus ? ' 脆化×1.55!' : ''} → 扣${Math.round(dmgRes.evalResult.effectiveDamage)}）`;
+      sampleResistNote = `${matName}（属性×${dmgRes.evalResult.typeMult.toFixed(1)} 天气×${dmgRes.evalResult.weatherMult.toFixed(1)}${dmgRes.evalResult.shatterBonus ? ' 脆化×1.55!' : ''}${dmgRes.justDefoliated ? ' 枝叶吹落!' : ''} → 扣${Math.round(dmgRes.evalResult.effectiveDamage)}）`;
+
+      if (prop.kind === 'tree') {
+        treeMeshChanged = true;
+      }
+
+      if (dmgRes.justDefoliated) {
+        // First strong blow strips the tree's lush foliage into swirling leaves while leaving the bare trunk standing!
+        const leafPal =
+          skillType === 'fire'
+            ? [0xff6b24, 0xffaa33, 0x3b2c26, 0x6b4b32]
+            : prop.paletteKind === 'sakura'
+              ? [0xffb7d5, 0xf28db8, 0xffe4ef]
+              : prop.paletteKind === 'autumn'
+                ? [0xe67700, 0xf59f00, 0xc94a18]
+                : prop.paletteKind === 'pine'
+                  ? [0x2b5c42, 0x3f7a58, 0x56966a]
+                  : [0x4c9e44, 0x6dc254, 0x8cd866, 0x3a7a36];
+        physicalParticles.spawnBurst({
+          x: prop.x,
+          y: prop.y + prop.height * 0.68,
+          z: prop.z,
+          kind: PARTICLE_KIND.LEAF,
+          count: 24,
+          speedMin: 2.2,
+          speedMax: 7.4,
+          dirX: ndx * 0.7,
+          dirY: 0.25,
+          dirZ: ndz * 0.7,
+          upBias: 2.6,
+          spread: 1.45,
+          radiusMin: 0.1,
+          radiusMax: 0.2,
+          lifeMin: 1.4,
+          lifeMax: 2.9,
+          palette: leafPal,
+        });
+      }
 
       if (dmgRes.justIgnited) {
         treesIgnited++;

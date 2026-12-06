@@ -63,10 +63,17 @@ const grid=new THREE.GridHelper(700,350,0x648e81,0x7da995);grid.position.y=-.11;
 // The same bottom-anchored billboard, hero frames, texture filters and scale used by the game.
 const frames=getHeroSpriteFrames('red');
 const heroGeo=new THREE.PlaneGeometry(1,1);heroGeo.translate(0,.5,0);
-const heroMat=new THREE.MeshBasicMaterial({map:frames.down_idle0??frames.down_0,transparent:true,alphaTest:.12,side:THREE.DoubleSide});
+const heroMat=new THREE.MeshBasicMaterial({map:frames.down_idle0??frames.down_0,transparent:false,alphaTest:.35,depthWrite:true,side:THREE.DoubleSide});
 const hero=new THREE.Mesh(heroGeo,heroMat);hero.scale.set(2.55,2.85,1);hero.rotation.order='YXZ';tagSceneCategory3D(hero,'characters');scene.add(hero);
 const animateHero=createHeroAnimator(hero,frames);
 const lighting=demoLighting(renderer,scene,sun,ambient,hero);
+const baseEnvSkyColor=new THREE.Color('#b9d8d2');
+const baseEnvFogColor=new THREE.Color('#b9d8d2');
+const baseSunColor=new THREE.Color(0xfff5df);
+const tmpSkillCol=new THREE.Color();
+let baseSunIntensity=1.4;
+let baseAmbientIntensity=1.45;
+let hadSkillAtmosphere=false;
 const marker=new THREE.Mesh(new THREE.RingGeometry(.78,.88,48),new THREE.MeshBasicMaterial({color:0xfff5bf,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false}));marker.rotation.x=-Math.PI/2;tagSceneCategory3D(marker,'vfx');scene.add(marker);
 const emptySplatGroup=new THREE.Group();
 let demoRenderPrefs:Pick<GamePrefs,'pixelStyle'|'powerSaver'|'graphicsQuality'>={
@@ -250,7 +257,7 @@ function getDemoVehicles(): DemoVehicle[] {
  if(!vehicle)return [];
  return vehicle.children.filter(o=>o.visible&&o.userData.vehicleIndex!==undefined).map(o=>{const i=o.userData.vehicleIndex as number;return vehicleFromObject(o,{...vehicleSpecs[i],width:vehicleWidths[i]},Boolean(o.userData.vehicleMotion?.doors.length))});
 }
-const demo=createDemoWorld({scene,camera,canvas:renderer.domElement,controls,hero,applyLighting:(sky,weather)=>{lighting.environment(sky,weather);model?.userData.setClockTime?.(sky.localTimeStr)},surface,grounded:()=>!falling&&jumpOffset===0&&jumpVelocity===0,onJump:jump,getVehicles:getDemoVehicles});
+const demo=createDemoWorld({scene,camera,canvas:renderer.domElement,controls,hero,applyLighting:(sky,weather)=>{lighting.environment(sky,weather);baseEnvSkyColor.setHex(sky.skyHex);baseEnvFogColor.setHex(sky.fogHex);baseSunColor.copy(sun.color);baseSunIntensity=sun.intensity;baseAmbientIntensity=ambient.intensity;model?.userData.setClockTime?.(sky.localTimeStr)},surface,grounded:()=>!falling&&jumpOffset===0&&jumpVelocity===0,onJump:jump,getVehicles:getDemoVehicles});
 demoRenderPrefs=demo.getRenderPrefs();
 window.addEventListener('demo-render-prefs',event=>{
  const detail=(event as CustomEvent<{prefs:Pick<GamePrefs,'pixelStyle'|'powerSaver'|'graphicsQuality'>}>).detail;
@@ -886,6 +893,28 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
  marker.visible=hero.visible&&!sitting;marker.position.set(hero.position.x,hero.position.y-jumpOffset+.005,hero.position.z);
  const envNow=demo.getEnvironmentState();
  const labVisual=activeCombatLab?.getTerrainVisualState();
+ if(activeCombatLab){
+  const skAtm=activeCombatLab.getAtmosphereSnapshot();
+  if(skAtm.active||hadSkillAtmosphere){
+   hadSkillAtmosphere=skAtm.active;
+   if(scene.background instanceof THREE.Color){
+    scene.background.copy(baseEnvSkyColor);
+    if(skAtm.skyTintStrength>0.01)scene.background.lerp(tmpSkillCol.setHex(skAtm.skyTintHex),skAtm.skyTintStrength);
+    if(skAtm.skyFlashBoost>0.02)scene.background.lerp(tmpSkillCol.setHex(skAtm.skyFlashHex),Math.min(0.72,skAtm.skyFlashBoost*0.6));
+   }
+   if(scene.fog instanceof THREE.Fog){
+    scene.fog.color.copy(baseEnvFogColor);
+    if(skAtm.fogTintStrength>0.01)scene.fog.color.lerp(tmpSkillCol.setHex(skAtm.fogTintHex),skAtm.fogTintStrength);
+    if(skAtm.skyFlashBoost>0.02)scene.fog.color.lerp(tmpSkillCol.setHex(skAtm.skyFlashHex),Math.min(0.65,skAtm.skyFlashBoost*0.52));
+    scene.fog.near=Math.max(12,140*skAtm.fogRangeMult);
+    scene.fog.far=Math.max(46,350*skAtm.fogRangeMult);
+   }
+   sun.intensity=Math.max(0.25,baseSunIntensity*skAtm.sunIntensityMult+skAtm.skyFlashBoost*1.35);
+   sun.color.copy(baseSunColor);
+   if(skAtm.lightTintStrength>0.01)sun.color.lerp(tmpSkillCol.setHex(skAtm.lightTintHex),skAtm.lightTintStrength);
+   ambient.intensity=Math.max(0.45,baseAmbientIntensity*skAtm.hemiIntensityMult+skAtm.skyFlashBoost*0.55);
+  }
+ }
  if(labVisual){
   if(labVisual.foliageVersion!==lastLabFoliageVer){lastLabFoliageVer=labVisual.foliageVersion;pixelStyleRuntime.invalidateFoliageCache()}
   if(labVisual.terrainVersion!==lastLabTerrainVer){lastLabTerrainVer=labVisual.terrainVersion;pixelStyleRuntime.invalidateTerrainCache()}

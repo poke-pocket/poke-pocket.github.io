@@ -130,6 +130,8 @@ export interface ActiveFollower {
   wanderZ: number;
   wanderTimer: number;
   castAnim: number;
+  /** Remaining duration (s) where heavy/channeled move roots the Pokémon firmly in place */
+  castRootTimer?: number;
   castHex?: number;
   lastCalloutAt?: number;
   castLungeX?: number;

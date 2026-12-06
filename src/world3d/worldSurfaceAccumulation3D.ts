@@ -329,6 +329,8 @@ export function createWorldSurfaceAccumulation3D(params: {
     rimSamples.sort((a, b) => a - b);
     d.basinFloorY = floorY;
     d.basinRimY = rimSamples[2] ?? rimSamples[0] ?? floorY;
+    // If a crater deepens underneath an existing puddle, water settles downward with the pit floor (never upward onto cliffs!)
+    if (floorY < d.originY) d.originY = floorY;
   };
 
   /**

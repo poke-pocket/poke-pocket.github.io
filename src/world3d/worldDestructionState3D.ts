@@ -109,6 +109,8 @@ export interface DestructiblePropRecord {
   hp: number;
   maxHp: number;
   status: PropDestructionStatus;
+  /** Progressive foliage canopy integrity for trees (`1` = full lush crown, `0` = stripped bare woody trunk & branches!) */
+  leafIntegrity?: number;
   burnTimer: number;
   regrowProgress: number; // 0 = destroyed stump/rubble, 1 = fully regrown
   createdAtMs: number;
@@ -163,7 +165,7 @@ const MATERIAL_BASE_TIER: Record<DestructibleMaterialKind, number> = {
 const MATERIAL_BASE_HP: Record<DestructibleMaterialKind, number> = {
   turf: 12,
   shrub: 26,
-  tree_wood: 62,
+  tree_wood: 108,
   rock_weathered: 112,
   rock_glacier: 138,
   rock_basalt: 175,
@@ -910,6 +912,7 @@ export interface WorldDestructionManager3D {
     record: DestructiblePropRecord;
     evalResult: MaterialResistanceEval;
     justDestroyed: boolean;
+    justDefoliated: boolean;
     justIgnited: boolean;
     justExtinguished: boolean;
     justShattered: boolean;
@@ -1309,6 +1312,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
         hp: maxHp,
         maxHp,
         status: 'intact',
+        ...(kind === 'tree' ? { leafIntegrity: 1 } : {}),
         burnTimer: 0,
         regrowProgress: 1,
         createdAtMs: nowMs,
@@ -1334,6 +1338,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
         record: rec,
         evalResult,
         justDestroyed: false,
+        justDefoliated: false,
         justIgnited: false,
         justExtinguished: false,
         justShattered: false,
@@ -1343,6 +1348,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     let justIgnited = false;
     let justExtinguished = false;
     let justDestroyed = false;
+    let justDefoliated = false;
 
     if (evalResult.extinguishes && rec.status === 'burning') {
       rec.status = 'soaked';
@@ -1358,11 +1364,32 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       rec.status = 'soaked';
     }
 
-    rec.hp = Math.max(0, rec.hp - evalResult.effectiveDamage);
+    const prevLeaf = rec.kind === 'tree' ? (rec.leafIntegrity ?? 1) : 0;
+    let nextHp = Math.max(0, rec.hp - evalResult.effectiveDamage);
+
+    // Progressive 2-stage tree destruction: first strong hit strips/blasts the LEAVES OFF leaving a bare woody trunk
+    // instead of instantly vanishing the whole tree in 1 frame; subsequent blows or sustained fire shatter the trunk!
+    if (rec.kind === 'tree') {
+      const trunkReserveHp = Math.max(12, Math.round(rec.maxHp * 0.38));
+      if (prevLeaf > 0.12 && nextHp <= trunkReserveHp) {
+        nextHp = trunkReserveHp;
+      }
+      const nextLeaf =
+        nextHp <= trunkReserveHp + 2
+          ? 0
+          : Math.max(0, Math.min(1, (nextHp - trunkReserveHp) / Math.max(1, rec.maxHp - trunkReserveHp)));
+      rec.leafIntegrity = Math.round(nextLeaf * 100) / 100;
+      if (prevLeaf > 0.12 && rec.leafIntegrity <= 0.12) {
+        justDefoliated = true;
+      }
+    }
+
+    rec.hp = nextHp;
     rec.updatedAtMs = nowMs;
 
     if (rec.hp <= 0) {
       rec.status = 'destroyed';
+      if (rec.kind === 'tree') rec.leafIntegrity = 0;
       rec.burnTimer = 0;
       rec.regrowProgress = 0;
       justDestroyed = true;
@@ -1377,6 +1404,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       record: rec,
       evalResult,
       justDestroyed,
+      justDefoliated,
       justIgnited,
       justExtinguished,
       justShattered: justDestroyed && evalResult.shatterBonus,
@@ -1555,8 +1583,17 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
           mgr.dirtyForSave = true;
         }
       } else if (p.status === 'damaged' || p.status === 'soaked' || p.status === 'frozen' || p.status === 'brittle') {
-        // Slowly heal minor surface status & cracks over ~90s
+        // Slowly heal minor surface status, cracks & stripped tree foliage over ~100s
+        const prevLeafBucket = p.kind === 'tree' ? Math.floor((p.leafIntegrity ?? 1) * 5) : 0;
         p.hp = Math.min(p.maxHp, p.hp + (p.maxHp / 120) * speedMult * dtSec);
+        if (p.kind === 'tree') {
+          const trunkReserve = p.maxHp * 0.38;
+          p.leafIntegrity = Math.max(0, Math.min(1, (p.hp - trunkReserve) / Math.max(1, p.maxHp - trunkReserve)));
+          if (Math.floor(p.leafIntegrity * 5) !== prevLeafBucket) {
+            propsChanged.push(id);
+            mgr.dirtyForSave = true;
+          }
+        }
         if (p.hp >= p.maxHp) {
           props.delete(id);
           propsChanged.push(id);

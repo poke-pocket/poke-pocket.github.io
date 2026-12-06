@@ -102,9 +102,9 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
         skillId === 'magma_storm'
           ? 116
           : skillId === 'blizzard'
-            ? 78
+            ? 82
             : skillId === 'hurricane' || skillId === 'draco_meteor'
-              ? 56
+              ? 60
               : 44;
       for (let step = 0; step < totalSteps; step++) {
         vfx.tick(0.05);

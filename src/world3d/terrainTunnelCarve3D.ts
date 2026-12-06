@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { WATER_LEVEL_3D, type PokemonType18 } from '../data/survivorsTactics';
+import { createVoxelChunkMaterialFromTerrain3D } from '../data/textures3d/terrainShader3D';
 import type { BiomeId } from '../data/worldTextures3D';
 import { PARTICLE_KIND, type PhysicalParticleField3D } from './physicalParticleField3D';
 import { tagSceneCategory3D } from './pixelStylePipeline3D';
 
-export const MAX_TERRAIN_TUNNELS = 8;
-export const MAX_TUNNEL_PORTALS = MAX_TERRAIN_TUNNELS * 2; // 16 portals (entry + exit per tunnel)
+export const MAX_VOXEL_TERRAIN_CHUNKS = 4;
+export const VOXEL_CELL_SIZE = 0.72;
 
 export interface TerrainTunnelRecord {
   id: string;
@@ -20,18 +21,19 @@ export interface TerrainTunnelRecord {
   length: number;
   radiusX: number;
   radiusY: number;
-  entryMouthDepth: number;
-  exitMouthDepth: number;
   throughHill: boolean;
   biome: BiomeId;
   skillType: PokemonType18;
+  carvedVoxels: number;
 }
 
 export interface TunnelPortalUniformPayload {
-  portals: THREE.Vector4[]; // (x, floorY, z, radiusX)
-  axes: THREE.Vector4[]; // (intoDirX, intoDirZ, radiusY, mouthDepth)
+  /** Active volumetric chunk cutout boxes on the outer heightfield: (minX, minZ, maxX, maxZ) */
+  boxes: THREE.Vector4[];
+  /** Number of active volumetric voxel terrain chunks (0..4) */
   count: number;
-  cutaway: THREE.Vector4; // (actorX, actorY + 2.0, actorZ, active 0|1)
+  /** Walk-inside overhead mountain roof cutaway: (actorX, actorHeadY, actorZ, active 0|1) */
+  cutaway: THREE.Vector4;
 }
 
 export interface TryCarveMountainTunnelRequest {
@@ -46,6 +48,8 @@ export interface TryCarveMountainTunnelRequest {
   skillType: PokemonType18;
   biome: BiomeId;
   skillId?: string;
+  /** Fixed attack range (meters) bounding the volumetric carve ray */
+  maxRangeM?: number;
   getUrbanProtection?: (wx: number, wz: number) => number;
 }
 
@@ -56,275 +60,498 @@ export interface TryCarveMountainTunnelResult {
 
 export interface TerrainTunnelManager3D {
   group: THREE.Group;
+  /** Bind or update the host heightfield ShaderMaterial so volumetric 3D chunks share 1:1 textures, weather, biome & lighting! */
+  setTerrainMaterial: (mat: THREE.Material | null | undefined) => void;
+  /** Carves a real 3D irregular volumetric tunnel/gorge directly out of the mountain density field (NO preset tube model!). */
   tryCarveMountainTunnel: (req: TryCarveMountainTunnelRequest) => TryCarveMountainTunnelResult;
-  /** Returns walkable tunnel floor Y if actor at `(wx, wz, currentActorY)` is entering/inside a tunnel, else `null`. */
+  /** Carves a localized 3D blast pocket (e.g. cliff-face punch/explosion) into any overlapping active 3D voxel chunk. */
+  tryCarveVoxelPocket: (params: { x: number; y: number; z: number; radius: number }) => boolean;
+  /** Samples exact walkable rock surface height directly from the 3D voxel density field (naturally uneven rock floor, NEVER floating over air/ocean!). */
   sampleWalkableFloor: (wx: number, wz: number, currentActorY?: number) => number | null;
-  /** Returns true when the actor is physically underneath the roof of a carved tunnel. */
+  /** Returns true when solid mountain rock sits genuinely overhead above the actor's head. */
   isActorInsideTunnel: (wx: number, wz: number, currentActorY: number) => boolean;
-  /** Keeps an actor walking inside a tunnel smoothly bounded inside the tunnel walls & back cap. */
+  /** Smooth 3D density-gradient wall collision supporting arbitrary caves, branches, overhangs & cliff walls. */
   resolveTunnelWallCollisions: (pos: { x: number; z: number }, actorRadius: number, actorY: number) => boolean;
-  /** Returns packed GPU shader uniforms for cutting arched portal openings & smart roof cutaway in `terrainShader3D`. */
-  getPortalUniformPayload: (actorPos?: { x: number; y: number; z: number } | null) => TunnelPortalUniformPayload;
+  /** Returns GPU shader uniforms for seamless heightfield-to-voxel handoff & camera-angle occlusion cutaway. */
+  getPortalUniformPayload: (
+    actorPos?: { x: number; y: number; z: number } | null,
+    cameraPos?: { x: number; y: number; z: number } | null,
+  ) => TunnelPortalUniformPayload;
+  /** Excludes floating heightfield grass blades where topsoil was blasted away (preserves lush grass on thick intact mountain roofs!). */
+  isInsideAnyTunnelOpenCut: (wx: number, wz: number, pad?: number) => boolean;
+  /** Re-syncs any overlapping volumetric voxel chunks when heightfield craters/recovery deform terrain nearby (zero border seam!). */
+  refreshChunksInBounds: (bounds?: { minX: number; maxX: number; minZ: number; maxZ: number }) => void;
   getTunnels: () => readonly TerrainTunnelRecord[];
   getTunnelCount: () => number;
-  tick: (dt: number, nowSec: number, actorPos?: { x: number; y: number; z: number } | null) => void;
+  tick: (
+    dt: number,
+    nowSec: number,
+    actorPos?: { x: number; y: number; z: number } | null,
+    lightScale?: number,
+    cameraPos?: { x: number; y: number; z: number } | null,
+  ) => void;
   clearAll: () => void;
   dispose: () => void;
 }
 
-interface BuiltTunnelEntry {
-  record: TerrainTunnelRecord;
+type VoxelCarveOp =
+  | {
+      kind: 'capsule';
+      ax: number;
+      ay: number;
+      az: number;
+      bx: number;
+      by: number;
+      bz: number;
+      radiusX: number;
+      radiusY: number;
+      seed: number;
+    }
+  | {
+      kind: 'sphere';
+      x: number;
+      y: number;
+      z: number;
+      radius: number;
+      seed: number;
+    };
+
+interface VoxelTerrainChunk3D {
+  id: string;
+  originX: number;
+  originY: number;
+  originZ: number;
+  nx: number;
+  ny: number;
+  nz: number;
+  voxelSizeXZ: number;
+  voxelSizeY: number;
+  /** Inset cutout box on outer heightfield: outer untouched skirt overlaps beneath heightfield for zero seam! */
+  holeMinX: number;
+  holeMinZ: number;
+  holeMaxX: number;
+  holeMaxZ: number;
+  /** Live base terrain height cached per (ix, iz) column */
+  baseH: Float32Array;
+  /** Real 3D volumetric signed density: > 0 solid rock/earth, <= 0 open air */
+  density: Float32Array;
+  /** 1 for any voxel touched by a 3D volumetric carve */
+  carvedMask: Uint8Array;
+  /** History of 3D carve operations (replayed cleanly on merge or heightfield crater refresh!) */
+  ops: VoxelCarveOp[];
   mesh: THREE.Mesh;
   geo: THREE.BufferGeometry;
-  mat: THREE.Material;
-  age: number;
 }
 
-const TUNNEL_LINER_VERT = /* glsl */ `
-attribute vec3 aTunnelMeta; // x = alongDist (m), y = archFrac (0=floor, 0.35=wall, 1=crown), z = mouthDist (m)
-varying vec3 vWorldPos;
-varying vec3 vNormalW;
-varying vec3 vTunnelMeta;
+// 12 edges of a unit voxel cube (corner indices 0..7 where bit0=x, bit1=y, bit2=z)
+const CUBE_EDGES: readonly [number, number][] = [
+  [0, 1],
+  [2, 3],
+  [4, 5],
+  [6, 7],
+  [0, 2],
+  [1, 3],
+  [4, 6],
+  [5, 7],
+  [0, 4],
+  [1, 5],
+  [2, 6],
+  [3, 7],
+];
 
-void main() {
-  vTunnelMeta = aTunnelMeta;
-  vec4 wp = modelMatrix * vec4(position, 1.0);
-  vWorldPos = wp.xyz;
-  vNormalW = normalize(mat3(modelMatrix) * normal);
-  gl_Position = projectionMatrix * viewMatrix * wp;
-}
-`;
-
-const TUNNEL_LINER_FRAG = /* glsl */ `
-uniform vec3 uRockDark;
-uniform vec3 uRockMid;
-uniform vec3 uRockLight;
-uniform vec3 uFloorCol;
-uniform vec3 uSearGlow;
-uniform float uTime;
-uniform float uLightScale;
-uniform vec4 uTunnelCutaway; // (actorX, actorHeadY, actorZ, active)
-
-varying vec3 vWorldPos;
-varying vec3 vNormalW;
-varying vec3 vTunnelMeta;
-
-float tHash12(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
+function evalRockFractureNoise3D(wx: number, wy: number, wz: number, seed: number): number {
+  const macro =
+    Math.sin(wx * 0.72 + wz * 0.58 + wy * 0.48 + seed) *
+    Math.cos(wz * 0.68 - wy * 0.82 - seed * 0.6);
+  const mid = Math.sin(wx * 1.55 - wy * 1.28 + wz * 1.38 + seed * 1.35);
+  const strataStep = Math.cos(Math.floor(wy * 1.9) * 1.65 + wx * 1.05 - wz * 0.92 + seed * 0.4);
+  return macro * 0.36 + mid * 0.22 + strataStep * 0.14;
 }
 
-float bayer4(vec2 p) {
-  vec2 q = mod(floor(p), 4.0);
-  float idx = q.y * 4.0 + q.x;
-  if (idx < 0.5) return 0.0 / 16.0;
-  if (idx < 1.5) return 8.0 / 16.0;
-  if (idx < 2.5) return 2.0 / 16.0;
-  if (idx < 3.5) return 10.0 / 16.0;
-  if (idx < 4.5) return 12.0 / 16.0;
-  if (idx < 5.5) return 4.0 / 16.0;
-  if (idx < 6.5) return 14.0 / 16.0;
-  if (idx < 7.5) return 6.0 / 16.0;
-  if (idx < 8.5) return 3.0 / 16.0;
-  if (idx < 9.5) return 11.0 / 16.0;
-  if (idx < 10.5) return 1.0 / 16.0;
-  if (idx < 11.5) return 9.0 / 16.0;
-  if (idx < 12.5) return 15.0 / 16.0;
-  if (idx < 13.5) return 7.0 / 16.0;
-  if (idx < 14.5) return 13.0 / 16.0;
-  return 5.0 / 16.0;
+function sampleChunkBaseH(chunk: VoxelTerrainChunk3D, wx: number, wz: number): number {
+  const fx = (wx - chunk.originX) / chunk.voxelSizeXZ;
+  const fz = (wz - chunk.originZ) / chunk.voxelSizeXZ;
+  const ix = Math.max(0, Math.min(chunk.nx - 2, Math.floor(fx)));
+  const iz = Math.max(0, Math.min(chunk.nz - 2, Math.floor(fz)));
+  const tx = Math.max(0, Math.min(1, fx - ix));
+  const tz = Math.max(0, Math.min(1, fz - iz));
+  const r0 = iz * chunk.nx + ix;
+  const r1 = r0 + chunk.nx;
+  const h00 = chunk.baseH[r0];
+  const h10 = chunk.baseH[r0 + 1];
+  const h01 = chunk.baseH[r1];
+  const h11 = chunk.baseH[r1 + 1];
+  return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
 }
 
-void main() {
-  // Crisp pixel-dither roof cutaway on the upper tunnel ceiling when player walks inside so 3rd-person camera never gets blocked!
-  if (uTunnelCutaway.w > 0.5 && vTunnelMeta.y > 0.44 && vWorldPos.y > uTunnelCutaway.y) {
-    float cd = length(vWorldPos.xz - uTunnelCutaway.xz);
-    float cutMask = 1.0 - smoothstep(2.4, 4.8, cd);
-    if (cutMask > 0.05 && bayer4(gl_FragCoord.xy * 0.5) < cutMask * 0.90) {
-      discard;
-    }
+function sampleChunkDensityTrilinear(chunk: VoxelTerrainChunk3D, wx: number, wy: number, wz: number): number {
+  const fx = (wx - chunk.originX) / chunk.voxelSizeXZ;
+  const fy = (wy - chunk.originY) / chunk.voxelSizeY;
+  const fz = (wz - chunk.originZ) / chunk.voxelSizeXZ;
+  if (fx < 0 || fz < 0 || fx > chunk.nx - 1 || fz > chunk.nz - 1) {
+    return sampleChunkBaseH(chunk, wx, wz) - wy;
   }
+  if (fy <= 0) return Math.max(1.0, sampleChunkBaseH(chunk, wx, wz) - wy);
+  if (fy >= chunk.ny - 1) return Math.min(-1.0, sampleChunkBaseH(chunk, wx, wz) - wy);
 
-  float along = vTunnelMeta.x;
-  float archF = vTunnelMeta.y;
-  float mouthD = vTunnelMeta.z;
+  const ix = Math.min(chunk.nx - 2, Math.floor(fx));
+  const iy = Math.min(chunk.ny - 2, Math.floor(fy));
+  const iz = Math.min(chunk.nz - 2, Math.floor(fz));
+  const tx = fx - ix;
+  const ty = fy - iy;
+  const tz = fz - iz;
 
-  // Pixel-quantized stratified rock blocks matching terrainShader3D aesthetic
-  vec2 stoneCell = floor(vec2(along * 2.4 + vWorldPos.x * 0.35 + vWorldPos.z * 0.35, vWorldPos.y * 3.1));
-  float brickRow = mod(stoneCell.y, 2.0);
-  vec2 brickUv = vec2(along * 1.45 + brickRow * 0.45, vWorldPos.y * 2.4);
-  float mortar = step(0.90, fract(brickUv.y)) + step(0.93, fract(brickUv.x)) * 0.65;
-  float grain = tHash12(stoneCell);
+  const strideZ = chunk.nx;
+  const strideY = chunk.nx * chunk.nz;
+  const base = iy * strideY + iz * strideZ + ix;
 
-  vec3 wallCol = mix(uRockDark, uRockMid, smoothstep(0.18, 0.72, grain));
-  wallCol = mix(wallCol, uRockLight, step(0.76, grain) * 0.45);
-  wallCol *= (1.0 - clamp(mortar, 0.0, 1.0) * 0.32);
+  const c000 = chunk.density[base];
+  const c100 = chunk.density[base + 1];
+  const c001 = chunk.density[base + strideZ];
+  const c101 = chunk.density[base + strideZ + 1];
+  const c010 = chunk.density[base + strideY];
+  const c110 = chunk.density[base + strideY + 1];
+  const c011 = chunk.density[base + strideY + strideZ];
+  const c111 = chunk.density[base + strideY + strideZ + 1];
 
-  // Scorched/packed stone walkable floor along the bottom of the blasted tunnel
-  vec2 flCell = floor(vWorldPos.xz * 3.4);
-  float flNoise = tHash12(flCell);
-  vec3 floorBase = uFloorCol * (0.84 + flNoise * 0.28);
-  float floorMix = 1.0 - smoothstep(0.02, 0.16, archF);
-  vec3 albedo = mix(wallCol, floorBase, floorMix);
-
-  // Daylight spilling in from open entry/exit mouths -> readable warm/cool rock cavern depth inside!
-  float mouthLight = exp(-mouthD * 0.18);
-  float depthShade = mix(0.62, 1.12, mouthLight);
-  vec3 n = normalize(vNormalW);
-  float rimBounce = clamp(dot(n, normalize(vec3(0.35, 0.85, 0.35))) * 0.5 + 0.5, 0.0, 1.0);
-  vec3 lit = albedo * depthShade * (0.82 + rimBounce * 0.30) * clamp(uLightScale, 0.55, 1.18);
-
-  // Subtle glowing laser-seared rock striations from Flash Cannon / Solar Beam heat!
-  float searLine = step(0.86, sin(along * 2.1 + vWorldPos.y * 4.5 + grain * 4.0) * 0.5 + 0.5);
-  float searPulse = 0.65 + 0.35 * sin(uTime * 3.4 + along * 0.9);
-  float wallBand = smoothstep(0.05, 0.25, archF) * (1.0 - smoothstep(0.68, 0.95, archF));
-  lit += uSearGlow * searLine * wallBand * 0.34 * searPulse;
-
-  gl_FragColor = vec4(pow(max(lit, vec3(0.0)), vec3(2.2)), 1.0);
-  #include <colorspace_fragment>
-}
-`;
-
-function resolveBiomeTunnelColors(biome: BiomeId, skillType: PokemonType18): {
-  rockDark: number;
-  rockMid: number;
-  rockLight: number;
-  floor: number;
-  searGlow: number;
-} {
-  const searGlow =
-    skillType === 'grass'
-      ? 0x72f058
-      : skillType === 'fire' || skillType === 'dragon'
-        ? 0xff7828
-        : 0x78dcff; // Flash Cannon steel-plasma cyan sear!
-
-  switch (biome) {
-    case 'cinnabar_isle':
-      return { rockDark: 0x3c343d, rockMid: 0x5c4f58, rockLight: 0x826d70, floor: 0x483f44, searGlow: 0xff7828 };
-    case 'sky_glacier':
-      return { rockDark: 0x4b6d8e, rockMid: 0x729bc0, rockLight: 0xaad4ec, floor: 0x5c82a2, searGlow };
-    case 'rocky_desert':
-      return { rockDark: 0x785232, rockMid: 0xab784a, rockLight: 0xd8a46a, floor: 0x88613d, searGlow };
-    case 'storm_coast':
-      return { rockDark: 0x455464, rockMid: 0x6a7c8c, rockLight: 0x92a4b0, floor: 0x54626e, searGlow };
-    default:
-      return { rockDark: 0x5c4836, rockMid: 0x8c6c4d, rockLight: 0xb8926a, floor: 0x685746, searGlow };
-  }
+  const x00 = c000 + (c100 - c000) * tx;
+  const x01 = c001 + (c101 - c001) * tx;
+  const x10 = c010 + (c110 - c010) * tx;
+  const x11 = c011 + (c111 - c011) * tx;
+  const y0 = x00 + (x01 - x00) * tz;
+  const y1 = x10 + (x11 - x10) * tz;
+  return y0 + (y1 - y0) * ty;
 }
 
-function buildTunnelLinerGeometry(
-  rec: TerrainTunnelRecord,
-  getTerrainHeight: (wx: number, wz: number) => number,
-): THREE.BufferGeometry {
-  const { entryX, entryY, entryZ, exitY, dirX, dirZ, length, radiusX, radiusY, throughHill } = rec;
-  const rightX = -dirZ;
-  const rightZ = dirX;
+function applyVoxelCarveOp(chunk: VoxelTerrainChunk3D, op: VoxelCarveOp): number {
+  const { nx, ny, nz, voxelSizeXZ, voxelSizeY, originX, originY, originZ, density, carvedMask } = chunk;
+  const strideY = nx * nz;
+  // Lock outer 3 horizontal voxel rings & bottom 2 solid bedrock layers so border stitches 100% seamlessly to heightfield
+  // AND every (ix, iz) column mathematically guarantees a watertight surface crossing!
+  const minIx = 3;
+  const maxIx = nx - 4;
+  const minIz = 3;
+  const maxIz = nz - 4;
+  const minIy = 2;
+  const maxIy = ny - 2;
 
-  // Cross-section profile (15 points counter-clockwise looking into +F):
-  // Flat walkable floor (-1..+1), straight rock walls up to 0.36*rY, semicircular stone vault arch up to 1.0*rY!
-  const profile: { rx: number; ry: number; archFrac: number }[] = [
-    { rx: -1.0, ry: 0.0, archFrac: 0.0 },
-    { rx: -0.5, ry: 0.0, archFrac: 0.0 },
-    { rx: 0.0, ry: 0.0, archFrac: 0.0 },
-    { rx: 0.5, ry: 0.0, archFrac: 0.0 },
-    { rx: 1.0, ry: 0.0, archFrac: 0.0 },
-    { rx: 1.03, ry: 0.34, archFrac: 0.34 },
-  ];
-  const archSegs = 8;
-  for (let i = 1; i < archSegs; i++) {
-    const a = (i / archSegs) * Math.PI; // 0 (right) -> PI (left)
-    const rx = Math.cos(a) * 1.02;
-    const ry = 0.34 + Math.sin(a) * 0.66;
-    profile.push({ rx, ry, archFrac: 0.34 + Math.sin(a) * 0.66 });
-  }
-  profile.push({ rx: -1.03, ry: 0.34, archFrac: 0.34 });
-  profile.push({ rx: -1.0, ry: 0.0, archFrac: 0.0 }); // Close loop back to bottom-left
+  let carvedCount = 0;
 
-  const ringCount = Math.max(8, Math.ceil(length / 1.35) + 1);
-  // Extend liner slightly outside entry/exit & widen 1.05x to guarantee ZERO corner sky-sliver gaps!
-  const startU = -0.55;
-  const endU = throughHill ? length + 0.55 : length;
-  const pLen = profile.length;
+  if (op.kind === 'capsule') {
+    const segX = op.bx - op.ax;
+    const segY = op.by - op.ay;
+    const segZ = op.bz - op.az;
+    const segLenSq = Math.max(0.0001, segX * segX + segY * segY + segZ * segZ);
+    const maxR = Math.max(op.radiusX, op.radiusY) + 1.1;
 
-  const positions: number[] = [];
-  const metas: number[] = [];
-  const indices: number[] = [];
+    const ix0 = Math.max(minIx, Math.floor((Math.min(op.ax, op.bx) - maxR - originX) / voxelSizeXZ));
+    const ix1 = Math.min(maxIx, Math.ceil((Math.max(op.ax, op.bx) + maxR - originX) / voxelSizeXZ));
+    const iy0 = Math.max(minIy, Math.floor((Math.min(op.ay, op.by) - maxR - originY) / voxelSizeY));
+    const iy1 = Math.min(maxIy, Math.ceil((Math.max(op.ay, op.by) + maxR - originY) / voxelSizeY));
+    const iz0 = Math.max(minIz, Math.floor((Math.min(op.az, op.bz) - maxR - originZ) / voxelSizeXZ));
+    const iz1 = Math.min(maxIz, Math.ceil((Math.max(op.az, op.bz) + maxR - originZ) / voxelSizeXZ));
 
-  for (let ri = 0; ri < ringCount; ri++) {
-    const frac = ri / (ringCount - 1);
-    const u = startU + (endU - startU) * frac;
-    const floorY = entryY + (exitY - entryY) * Math.max(0, Math.min(1, u / Math.max(0.1, length)));
-    const cx = entryX + dirX * u;
-    const cz = entryZ + dirZ * u;
-    const distFromEntry = Math.max(0, u);
-    const distFromExit = throughHill ? Math.max(0, length - u) : 999;
-    const mouthDist = Math.min(distFromEntry, distFromExit);
-    const isNearMouth = mouthDist < 0.75;
+    const invRx = 1 / Math.max(0.5, op.radiusX);
+    const invRy = 1 / Math.max(0.5, op.radiusY);
+    const avgR = (op.radiusX + op.radiusY) * 0.5;
 
-    for (let pi = 0; pi < pLen; pi++) {
-      const pt = profile[pi];
-      // Subtle organic rock-blast roughness on walls & ceiling (keep floor crisp & level for walking!)
-      const isFloor = pt.archFrac < 0.05;
-      const jag = isFloor
-        ? 0
-        : Math.sin(u * 1.9 + pi * 2.3 + entryX * 0.4) * 0.09 + Math.cos(u * 3.1 - pi * 1.7) * 0.05;
-      const wx = cx + rightX * (pt.rx * radiusX * 1.05 * (1 + jag));
-      const wz = cz + rightZ * (pt.rx * radiusX * 1.05 * (1 + jag));
-      let wy = floorY + pt.ry * radiusY * (1 + (isFloor ? 0 : jag * 0.65));
+    for (let iy = iy0; iy <= iy1; iy++) {
+      const wy = originY + iy * voxelSizeY;
+      const yOff = iy * strideY;
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const wz = originZ + iz * voxelSizeXZ;
+        const zOff = yOff + iz * nx;
+        const edgeDistZ = Math.min(iz - minIz, maxIz - iz);
+        for (let ix = ix0; ix <= ix1; ix++) {
+          const edgeDist = Math.min(edgeDistZ, ix - minIx, maxIx - ix);
+          const borderFade = edgeDist <= 0 ? 0 : edgeDist >= 2 ? 1 : edgeDist * 0.5;
+          if (borderFade <= 0) continue;
 
-      // CRITICAL ZERO-POKE-THROUGH CLAMP:
-      // Ensure the arched ceiling NEVER sticks above the hillside surface!
-      if (!isFloor && !isNearMouth) {
-        const terrY = getTerrainHeight(wx, wz);
-        if (wy > terrY - 0.14) {
-          wy = Math.max(floorY + 1.6, terrY - 0.14);
+          const wx = originX + ix * voxelSizeXZ;
+          const t = Math.max(
+            0,
+            Math.min(1, ((wx - op.ax) * segX + (wy - op.ay) * segY + (wz - op.az) * segZ) / segLenSq),
+          );
+          const dx = wx - (op.ax + segX * t);
+          const dy = wy - (op.ay + segY * t);
+          const dz = wz - (op.az + segZ * t);
+
+          const eDist = Math.hypot(dx * invRx, dy * invRy, dz * invRx) * avgR;
+          if (eDist > avgR + 0.95) continue;
+
+          // Multi-octave 3D organic rock fracture noise on walls, ceiling, AND uneven natural rock floor!
+          const rockWarp = evalRockFractureNoise3D(wx, wy, wz, op.seed) * (dy < 0 ? 0.68 : 1.0);
+          const effR = (avgR + rockWarp) * borderFade;
+          const carveSdf = eDist - effR;
+          const idx = zOff + ix;
+          const prev = density[idx];
+          if (carveSdf < prev) {
+            if (prev > 0 && carveSdf <= 0) carvedCount++;
+            density[idx] = carveSdf;
+            carvedMask[idx] = 1;
+          }
         }
       }
+    }
+  } else {
+    const maxR = op.radius + 1.0;
+    const ix0 = Math.max(minIx, Math.floor((op.x - maxR - originX) / voxelSizeXZ));
+    const ix1 = Math.min(maxIx, Math.ceil((op.x + maxR - originX) / voxelSizeXZ));
+    const iy0 = Math.max(minIy, Math.floor((op.y - maxR - originY) / voxelSizeY));
+    const iy1 = Math.min(maxIy, Math.ceil((op.y + maxR - originY) / voxelSizeY));
+    const iz0 = Math.max(minIz, Math.floor((op.z - maxR - originZ) / voxelSizeXZ));
+    const iz1 = Math.min(maxIz, Math.ceil((op.z + maxR - originZ) / voxelSizeXZ));
 
-      positions.push(wx, wy, wz);
-      metas.push(Math.max(0, u), pt.archFrac, mouthDist);
+    for (let iy = iy0; iy <= iy1; iy++) {
+      const wy = originY + iy * voxelSizeY;
+      const yOff = iy * strideY;
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const wz = originZ + iz * voxelSizeXZ;
+        const zOff = yOff + iz * nx;
+        const edgeDistZ = Math.min(iz - minIz, maxIz - iz);
+        for (let ix = ix0; ix <= ix1; ix++) {
+          const edgeDist = Math.min(edgeDistZ, ix - minIx, maxIx - ix);
+          const borderFade = edgeDist <= 0 ? 0 : edgeDist >= 2 ? 1 : edgeDist * 0.5;
+          if (borderFade <= 0) continue;
+
+          const wx = originX + ix * voxelSizeXZ;
+          const d = Math.hypot(wx - op.x, (wy - op.y) * 0.92, wz - op.z);
+          if (d > op.radius + 0.85) continue;
+          const rockWarp = evalRockFractureNoise3D(wx, wy, wz, op.seed) * 0.72;
+          const carveSdf = d - (op.radius + rockWarp) * borderFade;
+          const idx = zOff + ix;
+          const prev = density[idx];
+          if (carveSdf < prev) {
+            if (prev > 0 && carveSdf <= 0) carvedCount++;
+            density[idx] = carveSdf;
+            carvedMask[idx] = 1;
+          }
+        }
+      }
     }
   }
 
-  // Inward-facing winding (a, c, b) & (a, d, c) verified mathematically so interior faces inward & outer backfaces cull!
-  for (let ri = 0; ri < ringCount - 1; ri++) {
-    const rowA = ri * pLen;
-    const rowB = (ri + 1) * pLen;
-    for (let pi = 0; pi < pLen - 1; pi++) {
-      const a = rowA + pi;
-      const b = rowB + pi;
-      const c = rowB + pi + 1;
-      const d = rowA + pi + 1;
-      indices.push(a, c, b);
-      indices.push(a, d, c);
-    }
-  }
-
-  // Seal dead-end cave tunnel back wall cleanly with inward-facing seared rock face!
-  if (!throughHill) {
-    const lastRow = (ringCount - 1) * pLen;
-    const centerIdx = positions.length / 3;
-    const bx = entryX + dirX * (length + 0.35);
-    const bz = entryZ + dirZ * (length + 0.35);
-    const by = exitY + radiusY * 0.44;
-    positions.push(bx, by, bz);
-    metas.push(length, 0.5, length);
-    for (let pi = 0; pi < pLen - 1; pi++) {
-      indices.push(centerIdx, lastRow + pi, lastRow + pi + 1);
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('aTunnelMeta', new THREE.Float32BufferAttribute(metas, 3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
+  return carvedCount;
 }
 
-/** Global active tunnel bridge so `getWalkableSurfaceHeight3D` in `survivorsTactics.ts` automatically walks through tunnels! */
+/**
+ * Watertight 3D Surface Nets Mesher (`density > 0` = solid rock/earth, `density <= 0` = air):
+ * - Emits ONE smooth organic vertex per sign-changing voxel cell -> crisp natural rock cavities with zero staircase jaggies.
+ * - Strictly outward-facing right-handed quads (`(v1-v0)×(v2-v0)` points from solid -> air) across all 3 axes.
+ * - Computes `aVoxelCarved` per vertex (`0` = untouched natural hillside grass/biome, `1` = blasted interior rock wall/ceiling/uneven floor).
+ */
+function rebuildChunkSurfaceNetsGeometry(chunk: VoxelTerrainChunk3D): void {
+  const { nx, ny, nz, voxelSizeXZ, voxelSizeY, originX, originY, originZ, density, carvedMask } = chunk;
+  const strideY = nx * nz;
+  const cnx = nx - 1;
+  const cny = ny - 1;
+  const cnz = nz - 1;
+  const cStrideY = cnx * cnz;
+
+  const cellToVert = new Int32Array(cnx * cny * cnz);
+  cellToVert.fill(-1);
+
+  const positions: number[] = [];
+  const carvedVals: number[] = [];
+  const indices: number[] = [];
+
+  const cornerD = new Float32Array(8);
+  const cornerX = [0, 1, 0, 1, 0, 1, 0, 1];
+  const cornerY = [0, 0, 1, 1, 0, 0, 1, 1];
+  const cornerZ = [0, 0, 0, 0, 1, 1, 1, 1];
+
+  // Pass 1: Locate every sign-changing voxel cell & place its Surface Nets vertex at the mean zero-crossing
+  for (let cy = 0; cy < cny; cy++) {
+    const wy0 = originY + cy * voxelSizeY;
+    const yBase0 = cy * strideY;
+    const yBase1 = yBase0 + strideY;
+    const cyOff = cy * cStrideY;
+
+    for (let cz = 0; cz < cnz; cz++) {
+      const wz0 = originZ + cz * voxelSizeXZ;
+      const z0 = cz * nx;
+      const z1 = z0 + nx;
+      const czOff = cyOff + cz * cnx;
+
+      for (let cx = 0; cx < cnx; cx++) {
+        const i000 = yBase0 + z0 + cx;
+        const i100 = i000 + 1;
+        const i010 = yBase1 + z0 + cx;
+        const i110 = i010 + 1;
+        const i001 = yBase0 + z1 + cx;
+        const i101 = i001 + 1;
+        const i011 = yBase1 + z1 + cx;
+        const i111 = i011 + 1;
+
+        const d0 = density[i000];
+        const d1 = density[i100];
+        const d2 = density[i010];
+        const d3 = density[i110];
+        const d4 = density[i001];
+        const d5 = density[i101];
+        const d6 = density[i011];
+        const d7 = density[i111];
+
+        let solidBits = 0;
+        if (d0 > 0) solidBits |= 1;
+        if (d1 > 0) solidBits |= 2;
+        if (d2 > 0) solidBits |= 4;
+        if (d3 > 0) solidBits |= 8;
+        if (d4 > 0) solidBits |= 16;
+        if (d5 > 0) solidBits |= 32;
+        if (d6 > 0) solidBits |= 64;
+        if (d7 > 0) solidBits |= 128;
+
+        if (solidBits === 0 || solidBits === 255) continue;
+
+        cornerD[0] = d0;
+        cornerD[1] = d1;
+        cornerD[2] = d2;
+        cornerD[3] = d3;
+        cornerD[4] = d4;
+        cornerD[5] = d5;
+        cornerD[6] = d6;
+        cornerD[7] = d7;
+
+        let sx = 0;
+        let sy = 0;
+        let sz = 0;
+        let edgeCrossings = 0;
+        for (let ei = 0; ei < 12; ei++) {
+          const a = CUBE_EDGES[ei][0];
+          const b = CUBE_EDGES[ei][1];
+          const da = cornerD[a];
+          const db = cornerD[b];
+          if ((da > 0) === (db > 0)) continue;
+          const denom = da - db;
+          const t = Math.abs(denom) > 1e-6 ? Math.max(0, Math.min(1, da / denom)) : 0.5;
+          sx += cornerX[a] + (cornerX[b] - cornerX[a]) * t;
+          sy += cornerY[a] + (cornerY[b] - cornerY[a]) * t;
+          sz += cornerZ[a] + (cornerZ[b] - cornerZ[a]) * t;
+          edgeCrossings++;
+        }
+
+        const invC = edgeCrossings > 0 ? 1 / edgeCrossings : 1;
+        const wx = originX + (cx + sx * invC) * voxelSizeXZ;
+        let wy = wy0 + sy * invC * voxelSizeY;
+        const wz = wz0 + sz * invC * voxelSizeXZ;
+
+        // Gently tuck untouched outer skirt (strictly beyond holeBox) 3cm below heightfield so zero Z-fighting occurs at chunk boundary!
+        const outsideHole =
+          wx < chunk.holeMinX || wx > chunk.holeMaxX || wz < chunk.holeMinZ || wz > chunk.holeMaxZ;
+        if (outsideHole) {
+          const outDist = Math.max(
+            chunk.holeMinX - wx,
+            wx - chunk.holeMaxX,
+            chunk.holeMinZ - wz,
+            wz - chunk.holeMaxZ,
+          );
+          if (outDist > 0.15) {
+            wy -= Math.min(0.035, (outDist - 0.15) * 0.05);
+          }
+        }
+
+        const anyCarved =
+          carvedMask[i000] |
+          carvedMask[i100] |
+          carvedMask[i010] |
+          carvedMask[i110] |
+          carvedMask[i001] |
+          carvedMask[i101] |
+          carvedMask[i011] |
+          carvedMask[i111];
+        let carvedVal = 0;
+        if (anyCarved) {
+          const origH = sampleChunkBaseH(chunk, wx, wz);
+          const depthBelowOrig = origH - wy;
+          // Freshly excavated walls, cave ceilings, and rough uneven cave floors expose real mountain rock strata!
+          carvedVal = depthBelowOrig > 0.06 ? Math.min(1.0, 0.55 + depthBelowOrig * 0.65) : 0.42;
+        }
+
+        const vertIdx = positions.length / 3;
+        positions.push(wx, wy, wz);
+        carvedVals.push(carvedVal);
+        cellToVert[czOff + cx] = vertIdx;
+      }
+    }
+  }
+
+  // Pass 2: Emit watertight outward-oriented quads around EVERY sign-changing grid edge (including iy=0 bottom layer!).
+  for (let iy = 0; iy < ny - 1; iy++) {
+    const yOff = iy * strideY;
+    for (let iz = 0; iz < nz - 1; iz++) {
+      const zOff = yOff + iz * nx;
+      for (let ix = 0; ix < nx - 1; ix++) {
+        const idx0 = zOff + ix;
+        const d0 = density[idx0];
+        const s0 = d0 > 0;
+
+        // 1. +X edge: (ix, iy, iz) -> (ix+1, iy, iz) (requires iy >= 1 && iz >= 1)
+        if (iy >= 1 && iz >= 1 && ix < cnx) {
+          const s1 = density[idx0 + 1] > 0;
+          if (s0 !== s1) {
+            const v00 = cellToVert[(iy - 1) * cStrideY + (iz - 1) * cnx + ix];
+            const v10 = cellToVert[iy * cStrideY + (iz - 1) * cnx + ix];
+            const v11 = cellToVert[iy * cStrideY + iz * cnx + ix];
+            const v01 = cellToVert[(iy - 1) * cStrideY + iz * cnx + ix];
+            if (v00 >= 0 && v10 >= 0 && v11 >= 0 && v01 >= 0) {
+              if (s0) {
+                indices.push(v00, v10, v11, v00, v11, v01);
+              } else {
+                indices.push(v00, v11, v10, v00, v01, v11);
+              }
+            }
+          }
+        }
+
+        // 2. +Y edge: (ix, iy, iz) -> (ix, iy+1, iz) (valid for ALL iy >= 0, requires ix >= 1 && iz >= 1)
+        if (ix >= 1 && iz >= 1 && iy < cny) {
+          const s1 = density[idx0 + strideY] > 0;
+          if (s0 !== s1) {
+            const v00 = cellToVert[iy * cStrideY + (iz - 1) * cnx + (ix - 1)];
+            const v01 = cellToVert[iy * cStrideY + iz * cnx + (ix - 1)];
+            const v11 = cellToVert[iy * cStrideY + iz * cnx + ix];
+            const v10 = cellToVert[iy * cStrideY + (iz - 1) * cnx + ix];
+            if (v00 >= 0 && v01 >= 0 && v11 >= 0 && v10 >= 0) {
+              if (s0) {
+                indices.push(v00, v01, v11, v00, v11, v10);
+              } else {
+                indices.push(v00, v11, v01, v00, v10, v11);
+              }
+            }
+          }
+        }
+
+        // 3. +Z edge: (ix, iy, iz) -> (ix, iy, iz+1) (requires ix >= 1 && iy >= 1)
+        if (ix >= 1 && iy >= 1 && iz < cnz) {
+          const s1 = density[idx0 + nx] > 0;
+          if (s0 !== s1) {
+            const v00 = cellToVert[(iy - 1) * cStrideY + iz * cnx + (ix - 1)];
+            const v10 = cellToVert[(iy - 1) * cStrideY + iz * cnx + ix];
+            const v11 = cellToVert[iy * cStrideY + iz * cnx + ix];
+            const v01 = cellToVert[iy * cStrideY + iz * cnx + (ix - 1)];
+            if (v00 >= 0 && v10 >= 0 && v11 >= 0 && v01 >= 0) {
+              if (s0) {
+                indices.push(v00, v10, v11, v00, v11, v01);
+              } else {
+                indices.push(v00, v11, v10, v00, v01, v11);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  chunk.geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  chunk.geo.setAttribute('aVoxelCarved', new THREE.Float32BufferAttribute(carvedVals, 1));
+  chunk.geo.setIndex(indices);
+  chunk.geo.computeVertexNormals();
+  chunk.geo.computeBoundingBox();
+  chunk.geo.computeBoundingSphere();
+}
+
+/** Global active volumetric terrain bridge so `getWalkableSurfaceHeight3D` automatically walks through carved 3D caves! */
 let activeGlobalTunnelManager: TerrainTunnelManager3D | null = null;
 
 export function setActiveTerrainTunnelManager3D(mgr: TerrainTunnelManager3D | null): void {
@@ -338,60 +565,256 @@ export function sampleActiveTunnelWalkableHeight3D(wx: number, wz: number, curre
 }
 
 /**
- * Real Walkable 3D Mountain Tunnel Carving Engine (`地形穿山隧道引擎`):
- * - Traces a high-energy beam (`加农光炮` / `日光束` / `破坏光线`) straight through a rising hill or mountain.
- * - Cuts pixel-crisp arched entry & exit portal mouths in `terrainShader3D.ts` while preserving the grassy hill & trees overhead.
- * - Generates an inward-facing stratified pixel-rock tunnel liner clamped strictly beneath the terrain surface (ZERO grey boxes sticking out!).
- * - Provides true walkable tunnel floor physics, tunnel side-wall collision, and automatic roof dither cutaway when walking inside!
+ * True 3D Volumetric SDF + Surface Nets Destructible Mountain & Tunnel Engine:
+ * - Zero preset tunnel models, zero rigid flat artificial floors!
+ * - Promotes any mountain/cliff hit by high-energy beams into a real 3D volumetric density field (`density = H(x,z) - y`),
+ *   subtracts an organically fractured 3D rock blast volume, and meshes a watertight continuous Surface Nets terrain chunk.
+ * - Shares live `terrainShader3D` uniforms by reference so untouched grassy hills AND carved rock strata match 1:1.
+ * - Walkable floor & wall collision sample the live 3D density field directly — uneven rocky floors, intersecting tunnels,
+ *   cliff overhangs, and ZERO floating floor over open air or ocean!
  */
 export function createTerrainTunnelManager3D(params: {
   root: THREE.Object3D;
   getTerrainHeight: (wx: number, wz: number) => number;
   particles?: PhysicalParticleField3D;
+  terrainMaterial?: THREE.Material | null;
 }): TerrainTunnelManager3D {
   const { root, getTerrainHeight, particles } = params;
   const hasDom = typeof document !== 'undefined';
 
   const group = new THREE.Group();
-  group.name = 'Terrain_Carved_Tunnels_3D';
+  group.name = 'Voxel_Destructible_Terrain_3D';
   group.userData.noGround = true;
   root.add(group);
 
-  const built: BuiltTunnelEntry[] = [];
-  const portalVecs: THREE.Vector4[] = Array.from({ length: MAX_TUNNEL_PORTALS }, () => new THREE.Vector4(0, -999, 0, 0));
-  const axisVecs: THREE.Vector4[] = Array.from({ length: MAX_TUNNEL_PORTALS }, () => new THREE.Vector4(0, 0, 0, 0));
+  const chunks: VoxelTerrainChunk3D[] = [];
+  const tunnelRecords: TerrainTunnelRecord[] = [];
+  const holeBoxVecs: THREE.Vector4[] = Array.from(
+    { length: MAX_VOXEL_TERRAIN_CHUNKS },
+    () => new THREE.Vector4(0, 0, 0, 0),
+  );
   const cutawayVec = new THREE.Vector4(0, -999, 0, 0);
-  let portalCount = 0;
+  let cutawayAlpha = 0;
+  let hasTickedCutaway = false;
+  let lastCamPos: { x: number; y: number; z: number } | null = null;
+  let activeBoxCount = 0;
   let seq = 1;
 
-  const removeTunnelAt = (idx: number) => {
-    const item = built[idx];
-    if (!item) return;
-    group.remove(item.mesh);
-    item.geo.dispose();
-    item.mat.dispose();
-    built.splice(idx, 1);
+  let sharedVoxelMat: THREE.Material =
+    hasDom && params.terrainMaterial instanceof THREE.ShaderMaterial
+      ? createVoxelChunkMaterialFromTerrain3D(params.terrainMaterial)
+      : new THREE.MeshLambertMaterial({ color: 0x6f8b52, side: THREE.FrontSide });
+
+  const setTerrainMaterial: TerrainTunnelManager3D['setTerrainMaterial'] = (mat) => {
+    const nextMat: THREE.Material =
+      hasDom && mat instanceof THREE.ShaderMaterial
+        ? createVoxelChunkMaterialFromTerrain3D(mat)
+        : new THREE.MeshLambertMaterial({ color: 0x6f8b52, side: THREE.FrontSide });
+    const prevMat = sharedVoxelMat;
+    sharedVoxelMat = nextMat;
+    for (let i = 0; i < chunks.length; i++) {
+      chunks[i].mesh.material = sharedVoxelMat;
+    }
+    prevMat.dispose();
   };
 
-  const rebuildPortalUniforms = () => {
+  const rebuildBoxUniforms = () => {
     let idx = 0;
-    for (let i = 0; i < built.length && idx < MAX_TUNNEL_PORTALS; i++) {
-      const r = built[i].record;
-      portalVecs[idx].set(r.entryX, r.entryY, r.entryZ, r.radiusX);
-      axisVecs[idx].set(r.dirX, r.dirZ, r.radiusY, r.entryMouthDepth);
+    for (let i = 0; i < chunks.length && idx < MAX_VOXEL_TERRAIN_CHUNKS; i++) {
+      const c = chunks[i];
+      // HARD SAFETY INVARIANT: NEVER discard the outer heightfield unless this chunk actually owns rendered triangles!
+      const idxAttr = c.geo.getIndex();
+      if (!idxAttr || idxAttr.count <= 0) continue;
+      holeBoxVecs[idx].set(c.holeMinX, c.holeMinZ, c.holeMaxX, c.holeMaxZ);
       idx++;
-      if (r.throughHill && idx < MAX_TUNNEL_PORTALS) {
-        portalVecs[idx].set(r.exitX, r.exitY, r.exitZ, r.radiusX);
-        // Exit axis points INTO the tunnel (opposite of dirX/dirZ)
-        axisVecs[idx].set(-r.dirX, -r.dirZ, r.radiusY, r.exitMouthDepth);
-        idx++;
+    }
+    activeBoxCount = idx;
+    for (let j = idx; j < MAX_VOXEL_TERRAIN_CHUNKS; j++) {
+      holeBoxVecs[j].set(0, 0, 0, 0);
+    }
+  };
+
+  const disposeChunkAt = (idx: number) => {
+    const c = chunks[idx];
+    if (!c) return;
+    group.remove(c.mesh);
+    c.geo.dispose();
+    chunks.splice(idx, 1);
+  };
+
+  const createInitializedChunk = (
+    reqMinX: number,
+    reqMaxX: number,
+    reqMinZ: number,
+    reqMaxZ: number,
+    reqMinY: number,
+    reqMaxY: number,
+  ): VoxelTerrainChunk3D => {
+    // Generous untouched border skirt around the carved region so heightfield handoff is 100% seamless
+    const padXZ = 4.6;
+    const rawMinX = reqMinX - padXZ;
+    const rawMaxX = reqMaxX + padXZ;
+    const rawMinZ = reqMinZ - padXZ;
+    const rawMaxZ = reqMaxZ + padXZ;
+
+    const maxSpanCells = 54; // Fast < 6ms Surface Nets remeshing, dynamically scales cell size so wide merges NEVER crop!
+    const spanX = Math.max(14.0, rawMaxX - rawMinX);
+    const spanZ = Math.max(14.0, rawMaxZ - rawMinZ);
+    const voxelSizeXZ = Math.max(VOXEL_CELL_SIZE, Math.max(spanX, spanZ) / (maxSpanCells - 1));
+    const nx = Math.max(20, Math.min(maxSpanCells, Math.ceil(spanX / voxelSizeXZ) + 1));
+    const nz = Math.max(20, Math.min(maxSpanCells, Math.ceil(spanZ / voxelSizeXZ) + 1));
+    const cx = (rawMinX + rawMaxX) * 0.5;
+    const cz = (rawMinZ + rawMaxZ) * 0.5;
+    const originX = cx - (nx - 1) * 0.5 * voxelSizeXZ;
+    const originZ = cz - (nz - 1) * 0.5 * voxelSizeXZ;
+
+    const baseH = new Float32Array(nx * nz);
+    let minH = Infinity;
+    let maxH = -Infinity;
+    for (let iz = 0; iz < nz; iz++) {
+      const wz = originZ + iz * voxelSizeXZ;
+      const row = iz * nx;
+      for (let ix = 0; ix < nx; ix++) {
+        const wx = originX + ix * voxelSizeXZ;
+        const h = getTerrainHeight(wx, wz);
+        baseH[row + ix] = h;
+        if (h < minH) minH = h;
+        if (h > maxH) maxH = h;
       }
     }
-    portalCount = idx;
-    for (let j = idx; j < MAX_TUNNEL_PORTALS; j++) {
-      portalVecs[j].set(0, -999, 0, 0);
-      axisVecs[j].set(0, 0, 0, 0);
+
+    // Dynamic vertical cell sizing guarantees 100% of [minH - 2.6, maxH + 2.8] ALWAYS fits — even on 60m alpine cliffs!
+    const maxCellsY = 48;
+    const originY = Math.floor(Math.min(reqMinY - 3.2, minH - 2.6));
+    const topY = Math.ceil(Math.max(reqMaxY + 2.8, maxH + 2.8));
+    const spanY = Math.max(12.0, topY - originY);
+    const voxelSizeY = Math.max(VOXEL_CELL_SIZE, spanY / (maxCellsY - 1));
+    const ny = Math.max(18, Math.min(maxCellsY, Math.ceil(spanY / voxelSizeY) + 1));
+
+    const density = new Float32Array(nx * ny * nz);
+    const carvedMask = new Uint8Array(nx * ny * nz);
+    const strideY = nx * nz;
+    for (let iy = 0; iy < ny; iy++) {
+      const wy = originY + iy * voxelSizeY;
+      const yOff = iy * strideY;
+      for (let iz = 0; iz < nz; iz++) {
+        const zOff = iz * nx;
+        for (let ix = 0; ix < nx; ix++) {
+          density[yOff + zOff + ix] = baseH[zOff + ix] - wy;
+        }
+      }
     }
+
+    const inset = voxelSizeXZ * 2.1;
+    const geo = new THREE.BufferGeometry();
+    const mesh = new THREE.Mesh(geo, sharedVoxelMat);
+    mesh.name = `Voxel_Carved_Mountain_${seq}`;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.userData.noGround = true;
+    tagSceneCategory3D(mesh, 'terrain');
+    group.add(mesh);
+
+    return {
+      id: `vchk_${seq++}`,
+      originX,
+      originY,
+      originZ,
+      nx,
+      ny,
+      nz,
+      voxelSizeXZ,
+      voxelSizeY,
+      holeMinX: originX + inset,
+      holeMinZ: originZ + inset,
+      holeMaxX: originX + (nx - 1) * voxelSizeXZ - inset,
+      holeMaxZ: originZ + (nz - 1) * voxelSizeXZ - inset,
+      baseH,
+      density,
+      carvedMask,
+      ops: [],
+      mesh,
+      geo,
+    };
+  };
+
+  /** Finds an existing chunk covering the carved region, merges overlapping chunks cleanly, or creates a fresh chunk. */
+  const acquireChunkForBounds = (
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    minY: number,
+    maxY: number,
+  ): VoxelTerrainChunk3D => {
+    // 1. Reuse existing chunk directly if it already contains the entire new carve with safe untouched border!
+    for (let i = 0; i < chunks.length; i++) {
+      const c = chunks[i];
+      const safeMarginXZ = c.voxelSizeXZ * 3.5;
+      const safeMarginY = c.voxelSizeY * 2.2;
+      const cMaxX = c.originX + (c.nx - 1) * c.voxelSizeXZ;
+      const cMaxZ = c.originZ + (c.nz - 1) * c.voxelSizeXZ;
+      const cMaxY = c.originY + (c.ny - 1) * c.voxelSizeY;
+      if (
+        minX >= c.originX + safeMarginXZ &&
+        maxX <= cMaxX - safeMarginXZ &&
+        minZ >= c.originZ + safeMarginXZ &&
+        maxZ <= cMaxZ - safeMarginXZ &&
+        minY >= c.originY + safeMarginY &&
+        maxY <= cMaxY - safeMarginY
+      ) {
+        return c;
+      }
+    }
+
+    // 2. If new carve overlaps any existing chunk's holeBox, merge them into a unified chunk & replay past ops!
+    let unionMinX = minX;
+    let unionMaxX = maxX;
+    let unionMinZ = minZ;
+    let unionMaxZ = maxZ;
+    let unionMinY = minY;
+    let unionMaxY = maxY;
+    const replayOps: VoxelCarveOp[] = [];
+    const overlapIndices: number[] = [];
+
+    for (let i = 0; i < chunks.length; i++) {
+      const c = chunks[i];
+      const overlaps =
+        maxX + 3.5 >= c.holeMinX &&
+        minX - 3.5 <= c.holeMaxX &&
+        maxZ + 3.5 >= c.holeMinZ &&
+        minZ - 3.5 <= c.holeMaxZ;
+      if (overlaps) {
+        overlapIndices.push(i);
+        unionMinX = Math.min(unionMinX, c.holeMinX);
+        unionMaxX = Math.max(unionMaxX, c.holeMaxX);
+        unionMinZ = Math.min(unionMinZ, c.holeMinZ);
+        unionMaxZ = Math.max(unionMaxZ, c.holeMaxZ);
+        unionMinY = Math.min(unionMinY, c.originY + 2.4);
+        unionMaxY = Math.max(unionMaxY, c.originY + (c.ny - 1) * c.voxelSizeY - 2.4);
+        for (const op of c.ops) replayOps.push(op);
+      }
+    }
+
+    for (let k = overlapIndices.length - 1; k >= 0; k--) {
+      disposeChunkAt(overlapIndices[k]);
+    }
+
+    const chunk = createInitializedChunk(unionMinX, unionMaxX, unionMinZ, unionMaxZ, unionMinY, unionMaxY);
+    if (replayOps.length > 0) {
+      for (const op of replayOps) {
+        applyVoxelCarveOp(chunk, op);
+        chunk.ops.push(op);
+      }
+      // CRITICAL: Immediately mesh replayed ops so even if a subsequent carve exits early, the merged chunk NEVER has 0 triangles!
+      rebuildChunkSurfaceNetsGeometry(chunk);
+    }
+    chunks.push(chunk);
+    if (chunks.length > MAX_VOXEL_TERRAIN_CHUNKS) {
+      disposeChunkAt(0);
+    }
+    rebuildBoxUniforms();
+    return chunk;
   };
 
   const tryCarveMountainTunnel: TerrainTunnelManager3D['tryCarveMountainTunnel'] = (req) => {
@@ -402,48 +825,52 @@ export function createTerrainTunnelManager3D(params: {
 
     const ndx = dx / aimDist;
     const ndz = dz / aimDist;
-    // Start floor flush with caster ground elevation so Red & Pikachu walk straight into the tunnel!
-    const casterGroundY = getTerrainHeight(req.fromX, req.fromZ);
-    const floorY = Math.max(WATER_LEVEL_3D + 0.16, Math.min(casterGroundY, req.fromY - 0.55));
+    // If caster is ALREADY inside a carved cave/tunnel, fire at real cave-floor height instead of snapping up to the mountaintop roof!
+    const casterFloorY = sampleWalkableFloor(req.fromX, req.fromZ, req.fromY - 0.5) ?? getTerrainHeight(req.fromX, req.fromZ);
+    const radiusX = Math.max(1.85, Math.min(2.75, 1.85 + Math.max(0, req.radius - 2.0) * 0.18));
+    const radiusY = Math.max(2.1, Math.min(3.1, 2.2 + Math.max(0, req.radius - 2.0) * 0.2));
 
-    const radiusX = Math.max(1.85, Math.min(2.9, 1.85 + Math.max(0, req.radius - 2.0) * 0.2));
-    let radiusY = Math.max(2.7, Math.min(3.9, 2.75 + Math.max(0, req.radius - 2.0) * 0.22));
+    // Beam vertical axis shoots cleanly along the true 3D ray (or slightly above caster feet!)
+    const startBeamY = Math.max(WATER_LEVEL_3D + 0.9, casterFloorY + radiusY * 0.56);
+    const rawSlope = (req.targetY - req.fromY) / Math.max(2.0, aimDist);
+    const beamSlope = Math.max(-0.22, Math.min(0.22, rawSlope));
 
-    // Ray-march forward from caster up to 34m looking for a genuine rising mountain mass to bore through!
-    const stepM = 0.65;
-    const maxTraceDist = Math.max(28, Math.min(40, aimDist + 18));
+    // Trace strictly within the beam's fixed attack distance (`maxRangeM`) to see if it truly pierces a hill/mountain!
+    const stepM = 0.55;
+    const maxTraceDist =
+      typeof req.maxRangeM === 'number' && Number.isFinite(req.maxRangeM)
+        ? Math.max(6.0, Math.min(36.0, req.maxRangeM))
+        : Math.max(18.0, Math.min(34.0, aimDist + 10.0));
+
     let entryD = -1;
     let exitD = -1;
     let maxOverburden = 0;
+    let coveredRunM = 0;
     let throughHill = false;
 
-    for (let d = 1.4; d <= maxTraceDist; d += stepM) {
+    for (let d = 1.2; d <= maxTraceDist; d += stepM) {
       const wx = req.fromX + ndx * d;
       const wz = req.fromZ + ndz * d;
       if (req.getUrbanProtection && req.getUrbanProtection(wx, wz) >= 0.85) {
         if (entryD < 0) continue;
         break;
       }
+      const rayCenterY = startBeamY + beamSlope * d;
+      const boreFloorY = rayCenterY - radiusY * 0.62;
       const h = getTerrainHeight(wx, wz);
-      const above = h - floorY;
+      const aboveFloor = h - boreFloorY;
 
       if (entryD < 0) {
-        if (above >= 0.85) {
-          entryD = Math.max(1.2, d - stepM);
-          maxOverburden = above;
+        if (aboveFloor >= 0.45) {
+          entryD = Math.max(0.8, d - stepM);
+          maxOverburden = aboveFloor;
         }
       } else {
-        if (above > maxOverburden) maxOverburden = above;
-        if (above < 0.85) {
-          // Punched clean through the far side of the mountain!
+        if (aboveFloor > maxOverburden) maxOverburden = aboveFloor;
+        if (h >= rayCenterY + radiusY * 0.65) coveredRunM += stepM;
+        if (aboveFloor < 0.35) {
           exitD = d;
           throughHill = true;
-          break;
-        }
-        if (d - entryD >= 18.0) {
-          // Deep solid mountain: bore a dramatic 18m deep cave tunnel!
-          exitD = d;
-          throughHill = false;
           break;
         }
       }
@@ -456,109 +883,109 @@ export function createTerrainTunnelManager3D(params: {
     }
 
     const length = exitD - entryD;
-    // Must be a genuine hill/mountain thick enough to hold a roof overhead (NEVER flat ground!)
-    if (length < 3.4 || maxOverburden < 2.25) {
+    // Only promote to a real 3D volumetric mountain tunnel when hitting a genuine rising hill/cliff (>= 2.5m tall)!
+    // Flat/low ground falls back cleanly to our open `beam_trench` furrow!
+    if (length < 3.6 || maxOverburden < 2.55 || coveredRunM < 0.9) {
       return { carved: false, tunnel: null };
     }
-
-    // Clamp arch height cleanly beneath mountain peak so tunnel liner NEVER pokes through the hill!
-    radiusY = Math.max(2.1, Math.min(radiusY, maxOverburden * 0.82));
 
     const entryX = req.fromX + ndx * entryD;
     const entryZ = req.fromZ + ndz * entryD;
     const exitX = req.fromX + ndx * exitD;
     const exitZ = req.fromZ + ndz * exitD;
+    const entryCenterY = startBeamY + beamSlope * entryD;
+    const exitCenterY = startBeamY + beamSlope * exitD;
+    const entryFloorY = Math.max(WATER_LEVEL_3D + 0.15, entryCenterY - radiusY * 0.62);
+    const exitFloorY = Math.max(WATER_LEVEL_3D + 0.15, exitCenterY - radiusY * 0.62);
 
-    const rawExitFloorY = throughHill ? Math.max(WATER_LEVEL_3D + 0.16, getTerrainHeight(exitX, exitZ)) : floorY;
-    const maxGradeDelta = length * 0.24;
-    const exitY = Math.max(floorY - maxGradeDelta, Math.min(floorY + maxGradeDelta, rawExitFloorY));
+    // Extend capsule slightly past entry/exit faces so the mountain entrance & exit break cleanly into open air!
+    const ax = entryX - ndx * 0.85;
+    const az = entryZ - ndz * 0.85;
+    const ay = entryCenterY - beamSlope * 0.85;
+    const bx = throughHill ? exitX + ndx * 0.85 : exitX;
+    const bz = throughHill ? exitZ + ndz * 0.85 : exitZ;
+    const by = throughHill ? exitCenterY + beamSlope * 0.85 : exitCenterY;
 
-    // Measure exact horizontal depth where entry & exit hillsides rise from floorY up to radiusY
-    let entryMouthDepth = 2.6;
-    for (let u = 0.4; u <= Math.min(length * 0.46, 5.8); u += 0.45) {
-      const h = getTerrainHeight(entryX + ndx * u, entryZ + ndz * u);
-      entryMouthDepth = u + 0.65;
-      if (h >= floorY + radiusY + 0.25) break;
-    }
-    let exitMouthDepth = 2.6;
-    if (throughHill) {
-      for (let u = 0.4; u <= Math.min(length * 0.46, 5.8); u += 0.45) {
-        const h = getTerrainHeight(exitX - ndx * u, exitZ - ndz * u);
-        exitMouthDepth = u + 0.65;
-        if (h >= exitY + radiusY + 0.25) break;
+    const minX = Math.min(ax, bx) - radiusX - 1.0;
+    const maxX = Math.max(ax, bx) + radiusX + 1.0;
+    const minZ = Math.min(az, bz) - radiusX - 1.0;
+    const maxZ = Math.max(az, bz) + radiusX + 1.0;
+    const minY = Math.min(ay, by) - radiusY - 1.0;
+    const maxY = Math.max(ay, by) + radiusY + 1.0;
+
+    const chunk = acquireChunkForBounds(minX, maxX, minZ, maxZ, minY, maxY);
+    const seed =
+      ((Math.sin(entryX * 12.9898 + entryZ * 78.233 + seq * 7.13) * 43758.5453) % 97 + 97) % 97;
+    const op: VoxelCarveOp = {
+      kind: 'capsule',
+      ax,
+      ay,
+      az,
+      bx,
+      by,
+      bz,
+      radiusX,
+      radiusY,
+      seed,
+    };
+
+    const carvedVoxels = applyVoxelCarveOp(chunk, op);
+    if (carvedVoxels < 12) {
+      if (chunk.ops.length === 0) {
+        const idx = chunks.indexOf(chunk);
+        if (idx >= 0) disposeChunkAt(idx);
+      } else {
+        // Re-mesh if the chunk had replayed ops so the geometry stays 100% synced and valid
+        rebuildChunkSurfaceNetsGeometry(chunk);
       }
+      rebuildBoxUniforms();
+      return { carved: false, tunnel: null };
     }
 
-    // Replace closely overlapping existing tunnel at the exact same entry spot
-    for (let i = built.length - 1; i >= 0; i--) {
-      if (Math.hypot(built[i].record.entryX - entryX, built[i].record.entryZ - entryZ) < 2.5) {
-        removeTunnelAt(i);
-      }
-    }
+    chunk.ops.push(op);
+    rebuildChunkSurfaceNetsGeometry(chunk);
+    rebuildBoxUniforms();
 
     const record: TerrainTunnelRecord = {
-      id: `tun_${seq++}`,
+      id: `vtun_${seq++}`,
       entryX,
-      entryY: floorY,
+      entryY: entryFloorY,
       entryZ,
       exitX,
-      exitY,
+      exitY: exitFloorY,
       exitZ,
       dirX: ndx,
       dirZ: ndz,
       length,
       radiusX,
-      radiusY,
-      entryMouthDepth,
-      exitMouthDepth,
+      radiusY: radiusY * 1.45,
       throughHill,
       biome: req.biome,
       skillType: req.skillType,
+      carvedVoxels,
     };
+    tunnelRecords.push(record);
+    if (tunnelRecords.length > 16) tunnelRecords.shift();
 
-    const geo = buildTunnelLinerGeometry(record, getTerrainHeight);
-    const pal = resolveBiomeTunnelColors(req.biome, req.skillType);
-    const mat: THREE.Material = hasDom
-      ? new THREE.ShaderMaterial({
-          vertexShader: TUNNEL_LINER_VERT,
-          fragmentShader: TUNNEL_LINER_FRAG,
-          side: THREE.FrontSide,
-          uniforms: {
-            uRockDark: { value: new THREE.Color(pal.rockDark) },
-            uRockMid: { value: new THREE.Color(pal.rockMid) },
-            uRockLight: { value: new THREE.Color(pal.rockLight) },
-            uFloorCol: { value: new THREE.Color(pal.floor) },
-            uSearGlow: { value: new THREE.Color(pal.searGlow) },
-            uTime: { value: 0 },
-            uLightScale: { value: 1.0 },
-            uTunnelCutaway: { value: cutawayVec },
-          },
-        })
-      : new THREE.MeshLambertMaterial({ color: pal.rockMid, side: THREE.FrontSide });
-
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.name = `Carved_Tunnel_${record.id}`;
-    mesh.userData.noGround = true;
-    tagSceneCategory3D(mesh, 'terrain');
-    group.add(mesh);
-
-    built.push({ record, mesh, geo, mat, age: 0 });
-    if (built.length > MAX_TERRAIN_TUNNELS) {
-      removeTunnelAt(0);
-    }
-    rebuildPortalUniforms();
-
-    // Blast dramatic rock & plasma chunks out of entry mouth (and out the far exit mouth if throughHill!)
+    // Blast authentic mountain rock rubble out of entry & far exit openings!
     if (particles) {
+      const rockPal =
+        req.biome === 'cinnabar_isle'
+          ? [0x3d333c, 0x5c4f58, 0xff7828]
+          : req.biome === 'sky_glacier'
+            ? [0x6e98be, 0xa8d6f0, 0x78dcff]
+            : req.biome === 'rocky_desert'
+              ? [0xab784a, 0xd49c64, 0x785232]
+              : [0x7e5f44, 0x9b7958, 0x5a4635, 0x78dcff];
       particles.spawnBurst({
-        x: entryX,
-        y: floorY + radiusY * 0.5,
-        z: entryZ,
+        x: entryX + ndx * 1.2,
+        y: entryCenterY,
+        z: entryZ + ndz * 1.2,
         kind: PARTICLE_KIND.ROCK,
-        count: 30,
+        count: 32,
         speedMin: 4.5,
-        speedMax: 11.0,
-        upBias: 3.5,
+        speedMax: 11.5,
+        upBias: 3.4,
         dirX: -ndx,
         dirY: 0.25,
         dirZ: -ndz,
@@ -567,17 +994,17 @@ export function createTerrainTunnelManager3D(params: {
         radiusMax: 0.24,
         lifeMin: 2.2,
         lifeMax: 4.4,
-        palette: [pal.rockMid, pal.rockDark, pal.rockLight, pal.searGlow],
+        palette: rockPal,
       });
       if (throughHill) {
         particles.spawnBurst({
           x: exitX,
-          y: exitY + radiusY * 0.5,
+          y: exitCenterY,
           z: exitZ,
           kind: PARTICLE_KIND.ROCK,
           count: 34,
           speedMin: 6.5,
-          speedMax: 14.5,
+          speedMax: 14.0,
           upBias: 3.8,
           dirX: ndx,
           dirY: 0.28,
@@ -587,7 +1014,7 @@ export function createTerrainTunnelManager3D(params: {
           radiusMax: 0.26,
           lifeMin: 2.4,
           lifeMax: 4.6,
-          palette: [pal.rockMid, pal.rockLight, pal.searGlow, 0xffffff],
+          palette: rockPal,
         });
       }
     }
@@ -595,47 +1022,105 @@ export function createTerrainTunnelManager3D(params: {
     return { carved: true, tunnel: record };
   };
 
-  const projectOntoTunnel = (rec: TerrainTunnelRecord, wx: number, wz: number) => {
-    const dx = wx - rec.entryX;
-    const dz = wz - rec.entryZ;
-    const u = dx * rec.dirX + dz * rec.dirZ;
-    const rightX = -rec.dirZ;
-    const rightZ = rec.dirX;
-    const lat = dx * rightX + dz * rightZ;
-    const t = Math.max(0, Math.min(1, u / Math.max(0.1, rec.length)));
-    const floorY = rec.entryY + (rec.exitY - rec.entryY) * t;
-    return { u, lat, floorY };
+  const tryCarveVoxelPocket: TerrainTunnelManager3D['tryCarveVoxelPocket'] = ({ x, y, z, radius }) => {
+    if (chunks.length === 0) return false;
+    let modified = false;
+    for (let i = 0; i < chunks.length; i++) {
+      const c = chunks[i];
+      if (
+        x < c.holeMinX - radius ||
+        x > c.holeMaxX + radius ||
+        z < c.holeMinZ - radius ||
+        z > c.holeMaxZ + radius
+      ) {
+        continue;
+      }
+      const op: VoxelCarveOp = {
+        kind: 'sphere',
+        x,
+        y,
+        z,
+        radius: Math.max(1.1, Math.min(4.5, radius)),
+        seed: ((x * 13.7 + z * 29.1 + y * 7.3) % 97 + 97) % 97,
+      };
+      const nCarved = applyVoxelCarveOp(c, op);
+      if (nCarved > 0) {
+        c.ops.push(op);
+        rebuildChunkSurfaceNetsGeometry(c);
+        modified = true;
+      }
+    }
+    return modified;
+  };
+
+  const findChunkAtXZ = (wx: number, wz: number, pad = 0.2): VoxelTerrainChunk3D | null => {
+    for (let i = chunks.length - 1; i >= 0; i--) {
+      const c = chunks[i];
+      if (
+        wx >= c.holeMinX - pad &&
+        wx <= c.holeMaxX + pad &&
+        wz >= c.holeMinZ - pad &&
+        wz <= c.holeMaxZ + pad
+      ) {
+        return c;
+      }
+    }
+    return null;
   };
 
   const sampleWalkableFloor: TerrainTunnelManager3D['sampleWalkableFloor'] = (wx, wz, currentActorY) => {
-    if (built.length === 0) return null;
-    for (let i = built.length - 1; i >= 0; i--) {
-      const r = built[i].record;
-      const { u, lat, floorY } = projectOntoTunnel(r, wx, wz);
-      const minU = -1.1;
-      const maxU = r.throughHill ? r.length + 1.1 : r.length - 0.15;
-      if (u < minU || u > maxU || Math.abs(lat) > r.radiusX + 0.15) continue;
-      // If actor's current altitude is known, only snap to tunnel floor when actor is INSIDE the vertical tunnel band
-      // (so walking over the grassy mountain roof above the tunnel still walks on top of the mountain!)
-      if (currentActorY !== undefined) {
-        if (currentActorY > floorY + r.radiusY - 0.22 || currentActorY < floorY - 1.8) {
-          continue;
+    if (chunks.length === 0) return null;
+    const chunk = findChunkAtXZ(wx, wz, 0.25);
+    if (!chunk) return null;
+
+    const maxY = chunk.originY + (chunk.ny - 1) * chunk.voxelSizeY;
+    const minY = chunk.originY;
+    let scanY = currentActorY !== undefined ? Math.min(maxY - 0.1, currentActorY + 1.45) : maxY - 0.1;
+
+    // 1. If scan start sits inside solid rock (e.g., walking under a low cave ceiling!), descend into the cave air pocket first
+    let dStart = sampleChunkDensityTrilinear(chunk, wx, scanY, wz);
+    if (dStart > 0) {
+      const minAirSearchY = currentActorY !== undefined ? Math.max(minY, currentActorY - 0.5) : minY;
+      let foundAir = false;
+      while (scanY > minAirSearchY) {
+        scanY -= 0.24;
+        dStart = sampleChunkDensityTrilinear(chunk, wx, scanY, wz);
+        if (dStart <= 0) {
+          foundAir = true;
+          break;
         }
       }
-      return floorY;
+      if (!foundAir) return null;
+    }
+
+    // 2. Descend through air until crossing `density = 0` onto the real bumpy 3D carved rock floor!
+    const stepY = 0.22;
+    let prevY = scanY;
+    let prevD = dStart;
+    for (let y = scanY - stepY; y >= minY; y -= stepY) {
+      const d = sampleChunkDensityTrilinear(chunk, wx, y, wz);
+      if (d > 0) {
+        const denom = d - prevD;
+        const frac = Math.abs(denom) > 1e-6 ? Math.max(0, Math.min(1, -prevD / denom)) : 0.5;
+        return prevY + (y - prevY) * frac;
+      }
+      prevY = y;
+      prevD = d;
     }
     return null;
   };
 
   const isActorInsideTunnel: TerrainTunnelManager3D['isActorInsideTunnel'] = (wx, wz, currentActorY) => {
-    if (built.length === 0) return false;
-    for (let i = built.length - 1; i >= 0; i--) {
-      const r = built[i].record;
-      const { u, lat, floorY } = projectOntoTunnel(r, wx, wz);
-      if (u >= -0.4 && u <= r.length + 0.4 && Math.abs(lat) <= r.radiusX + 0.4) {
-        if (currentActorY <= floorY + r.radiusY - 0.15 && currentActorY >= floorY - 1.5) {
-          return true;
-        }
+    if (chunks.length === 0) return false;
+    const chunk = findChunkAtXZ(wx, wz, 0.2);
+    if (!chunk) return false;
+    // True ONLY when the actor is standing in open cave air with genuine solid mountain rock overhead!
+    const inAir = sampleChunkDensityTrilinear(chunk, wx, currentActorY + 0.9, wz) <= 0.05;
+    if (!inAir) return false;
+    const topY = chunk.originY + (chunk.ny - 1) * chunk.voxelSizeY;
+    for (let probeY = currentActorY + 2.1; probeY <= Math.min(topY - 0.2, currentActorY + 14.0); probeY += 0.65) {
+      if (sampleChunkDensityTrilinear(chunk, wx, probeY, wz) > 0.2) {
+        return true;
       }
     }
     return false;
@@ -646,72 +1131,232 @@ export function createTerrainTunnelManager3D(params: {
     actorRadius,
     actorY,
   ) => {
-    if (built.length === 0) return false;
-    let collided = false;
-    for (let i = built.length - 1; i >= 0; i--) {
-      const r = built[i].record;
-      const { u, lat, floorY } = projectOntoTunnel(r, pos.x, pos.z);
-      if (actorY > floorY + r.radiusY - 0.2 || actorY < floorY - 1.5) continue;
-      if (u < 0.25 || u > r.length + 0.25) continue;
+    if (chunks.length === 0) return false;
+    const chunk = findChunkAtXZ(pos.x, pos.z, 0.4);
+    if (!chunk) return false;
 
-      const maxLat = Math.max(0.45, r.radiusX - actorRadius - 0.12);
-      if (Math.abs(lat) > maxLat && Math.abs(lat) < r.radiusX + 1.4) {
-        const clampedLat = Math.sign(lat) * maxLat;
-        const rightX = -r.dirZ;
-        const rightZ = r.dirX;
-        const clampedU = !r.throughHill ? Math.min(u, r.length - actorRadius - 0.35) : u;
-        pos.x = r.entryX + r.dirX * clampedU + rightX * clampedLat;
-        pos.z = r.entryZ + r.dirZ * clampedU + rightZ * clampedLat;
+    let collided = false;
+    const probeY = actorY + 1.05; // Chest height so walkable bumpy rock steps don't block movement, while solid rock walls do!
+    const margin = Math.max(0.28, actorRadius * 0.65);
+
+    for (let iter = 0; iter < 2; iter++) {
+      const d = sampleChunkDensityTrilinear(chunk, pos.x, probeY, pos.z);
+      if (d <= -margin) break;
+
+      // Central-difference horizontal gradient of 3D rock density (points INTO solid rock -> push OUT along -grad!)
+      const eps = 0.42;
+      const gx =
+        sampleChunkDensityTrilinear(chunk, pos.x + eps, probeY, pos.z) -
+        sampleChunkDensityTrilinear(chunk, pos.x - eps, probeY, pos.z);
+      const gz =
+        sampleChunkDensityTrilinear(chunk, pos.x, probeY, pos.z + eps) -
+        sampleChunkDensityTrilinear(chunk, pos.x, probeY, pos.z - eps);
+      const gLen = Math.hypot(gx, gz);
+      if (gLen > 1e-4) {
+        const push = Math.min(0.65, d + margin + 0.04);
+        pos.x -= (gx / gLen) * push;
+        pos.z -= (gz / gLen) * push;
         collided = true;
-      } else if (!r.throughHill && u > r.length - actorRadius - 0.35 && Math.abs(lat) <= r.radiusX) {
-        const clampedU = r.length - actorRadius - 0.35;
-        const rightX = -r.dirZ;
-        const rightZ = r.dirX;
-        pos.x = r.entryX + r.dirX * clampedU + rightX * lat;
-        pos.z = r.entryZ + r.dirZ * clampedU + rightZ * lat;
-        collided = true;
+      } else {
+        break;
       }
     }
     return collided;
   };
 
-  const updateCutawayForActor = (actorPos?: { x: number; y: number; z: number } | null) => {
-    if (actorPos && isActorInsideTunnel(actorPos.x, actorPos.z, actorPos.y)) {
-      cutawayVec.set(actorPos.x, actorPos.y + 1.8, actorPos.z, 1.0);
+  const isInsideAnyTunnelOpenCut: TerrainTunnelManager3D['isInsideAnyTunnelOpenCut'] = (wx, wz, pad = 0.45) => {
+    if (chunks.length === 0) return false;
+    const chunk = findChunkAtXZ(wx, wz, pad);
+    if (!chunk) return false;
+
+    const fx = Math.round((wx - chunk.originX) / chunk.voxelSizeXZ);
+    const fz = Math.round((wz - chunk.originZ) / chunk.voxelSizeXZ);
+    if (fx < 0 || fx >= chunk.nx || fz < 0 || fz >= chunk.nz) return false;
+
+    const origH = chunk.baseH[fz * chunk.nx + fx];
+    // Exclude grass ONLY if the topmost solid surface of this column was blasted lower (open-top cut);
+    // keep lush grass intact on top of thick solid mountain roofs over a deep cave!
+    const topSolidY = sampleWalkableFloor(wx, wz, origH + 1.2);
+    return topSolidY !== null && origH - topSolidY > 0.25;
+  };
+
+  const refreshChunksInBounds: TerrainTunnelManager3D['refreshChunksInBounds'] = (bounds) => {
+    if (chunks.length === 0) return;
+    let changed = false;
+    for (let i = 0; i < chunks.length; i++) {
+      const c = chunks[i];
+      const cMaxX = c.originX + (c.nx - 1) * c.voxelSizeXZ;
+      const cMaxZ = c.originZ + (c.nz - 1) * c.voxelSizeXZ;
+      if (
+        bounds &&
+        (bounds.maxX + 2.5 < c.originX ||
+          bounds.minX - 2.5 > cMaxX ||
+          bounds.maxZ + 2.5 < c.originZ ||
+          bounds.minZ - 2.5 > cMaxZ)
+      ) {
+        continue;
+      }
+
+      let minH = Infinity;
+      let maxH = -Infinity;
+      for (let iz = 0; iz < c.nz; iz++) {
+        const wz = c.originZ + iz * c.voxelSizeXZ;
+        const row = iz * c.nx;
+        for (let ix = 0; ix < c.nx; ix++) {
+          const wx = c.originX + ix * c.voxelSizeXZ;
+          const h = getTerrainHeight(wx, wz);
+          c.baseH[row + ix] = h;
+          if (h < minH) minH = h;
+          if (h > maxH) maxH = h;
+        }
+      }
+
+      // Ensure vertical span still encloses the updated heightfield with full bedrock/air margin
+      const curTopY = c.originY + (c.ny - 1) * c.voxelSizeY;
+      if (minH - 2.2 < c.originY || maxH + 2.4 > curTopY) {
+        const nextOriginY = Math.floor(Math.min(c.originY, minH - 2.6));
+        const nextTopY = Math.ceil(Math.max(curTopY, maxH + 2.8));
+        const maxCellsY = 48;
+        const spanY = Math.max(12.0, nextTopY - nextOriginY);
+        const nextVoxelSizeY = Math.max(VOXEL_CELL_SIZE, spanY / (maxCellsY - 1));
+        const nextNy = Math.max(18, Math.min(maxCellsY, Math.ceil(spanY / nextVoxelSizeY) + 1));
+        c.originY = nextOriginY;
+        c.voxelSizeY = nextVoxelSizeY;
+        if (nextNy !== c.ny) {
+          c.ny = nextNy;
+          c.density = new Float32Array(c.nx * c.ny * c.nz);
+          c.carvedMask = new Uint8Array(c.nx * c.ny * c.nz);
+        }
+      }
+
+      const strideY = c.nx * c.nz;
+      c.carvedMask.fill(0);
+      for (let iy = 0; iy < c.ny; iy++) {
+        const wy = c.originY + iy * c.voxelSizeY;
+        const yOff = iy * strideY;
+        for (let iz = 0; iz < c.nz; iz++) {
+          const zOff = iz * c.nx;
+          for (let ix = 0; ix < c.nx; ix++) {
+            c.density[yOff + zOff + ix] = c.baseH[zOff + ix] - wy;
+          }
+        }
+      }
+      for (let oi = 0; oi < c.ops.length; oi++) {
+        applyVoxelCarveOp(c, c.ops[oi]);
+      }
+      rebuildChunkSurfaceNetsGeometry(c);
+      changed = true;
+    }
+    if (changed) {
+      rebuildBoxUniforms();
+    }
+  };
+
+  /**
+   * True 3D camera-angle raymarch occlusion test:
+   * Returns true ONLY when solid mountain rock or terrain actually blocks the line of sight
+   * from `cameraPos` to the actor's chest (`actorPos.y + 0.90`).
+   * If the camera orbits around to look directly into the tunnel mouth, returns false -> 100% solid mountain roof!
+   */
+  const isCameraSightlineOccluded = (
+    actorPos: { x: number; y: number; z: number },
+    cameraPos: { x: number; y: number; z: number },
+  ): boolean => {
+    const ax = actorPos.x;
+    const ay = actorPos.y + 0.9;
+    const az = actorPos.z;
+    const dx = cameraPos.x - ax;
+    const dy = cameraPos.y - ay;
+    const dz = cameraPos.z - az;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist < 1.2) return false;
+    const invD = 1 / dist;
+    const rx = dx * invD;
+    const ry = dy * invD;
+    const rz = dz * invD;
+
+    const maxCheckDist = Math.min(dist - 0.55, 34.0);
+    const step = 0.65;
+    for (let d = 0.75; d <= maxCheckDist; d += step) {
+      const px = ax + rx * d;
+      const py = ay + ry * d;
+      const pz = az + rz * d;
+      const chunk = findChunkAtXZ(px, pz, 0.25);
+      if (chunk) {
+        if (sampleChunkDensityTrilinear(chunk, px, py, pz) > 0.14) {
+          return true;
+        }
+      } else {
+        const h = getTerrainHeight(px, pz);
+        if (h - py > 0.24) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  const updateCutawayForActor = (
+    actorPos?: { x: number; y: number; z: number } | null,
+    cameraPos?: { x: number; y: number; z: number } | null,
+    dt = 0,
+  ) => {
+    if (cameraPos) {
+      lastCamPos = cameraPos;
+    }
+    const cam = cameraPos ?? lastCamPos;
+    let shouldCutaway = false;
+    if (actorPos && chunks.length > 0) {
+      // HARD INVARIANT: Cutaway ONLY ever triggers when actor is ACTUALLY underground inside a carved tunnel
+      // (with solid mountain rock overhead) AND the current camera angle puts solid rock in front of the actor!
+      // Prevents any false cutaway hole under Red's feet when standing outside on an open hillside!
+      const actorUnderRoof = isActorInsideTunnel(actorPos.x, actorPos.z, actorPos.y);
+      if (actorUnderRoof) {
+        shouldCutaway = cam ? isCameraSightlineOccluded(actorPos, cam) : true;
+      }
+    }
+
+    const targetAlpha = shouldCutaway ? 1.0 : 0.0;
+    if (dt > 0) {
+      hasTickedCutaway = true;
+      const rate = shouldCutaway ? 10.5 : 8.5;
+      cutawayAlpha += (targetAlpha - cutawayAlpha) * Math.min(1, dt * rate);
+      if (Math.abs(cutawayAlpha - targetAlpha) < 0.015) cutawayAlpha = targetAlpha;
+    } else if (!hasTickedCutaway) {
+      cutawayAlpha = targetAlpha;
+    }
+
+    if (actorPos && cutawayAlpha > 0.01) {
+      cutawayVec.set(actorPos.x, actorPos.y + 0.9, actorPos.z, cutawayAlpha);
     } else {
       cutawayVec.set(0, -999, 0, 0.0);
     }
   };
 
-  const getPortalUniformPayload: TerrainTunnelManager3D['getPortalUniformPayload'] = (actorPos) => {
-    updateCutawayForActor(actorPos);
+  const getPortalUniformPayload: TerrainTunnelManager3D['getPortalUniformPayload'] = (actorPos, cameraPos) => {
+    updateCutawayForActor(actorPos, cameraPos, 0);
     return {
-      portals: portalVecs,
-      axes: axisVecs,
-      count: portalCount,
+      boxes: holeBoxVecs,
+      count: activeBoxCount,
       cutaway: cutawayVec,
     };
   };
 
-  const tick: TerrainTunnelManager3D['tick'] = (dt, nowSec, actorPos) => {
-    updateCutawayForActor(actorPos);
-    for (let i = 0; i < built.length; i++) {
-      const b = built[i];
-      b.age += dt;
-      if (b.mat instanceof THREE.ShaderMaterial) {
-        b.mat.uniforms.uTime.value = nowSec;
-      }
-    }
+  const tick: TerrainTunnelManager3D['tick'] = (dt, _nowSec, actorPos, _lightScale, cameraPos) => {
+    updateCutawayForActor(actorPos, cameraPos, dt);
   };
 
   const clearAll = () => {
-    while (built.length > 0) removeTunnelAt(built.length - 1);
-    rebuildPortalUniforms();
+    while (chunks.length > 0) disposeChunkAt(chunks.length - 1);
+    tunnelRecords.length = 0;
+    rebuildBoxUniforms();
+    cutawayAlpha = 0;
     cutawayVec.set(0, -999, 0, 0);
   };
 
   const dispose = () => {
     clearAll();
+    sharedVoxelMat.dispose();
     if (activeGlobalTunnelManager === mgr) {
       activeGlobalTunnelManager = null;
     }
@@ -720,13 +1365,17 @@ export function createTerrainTunnelManager3D(params: {
 
   const mgr: TerrainTunnelManager3D = {
     group,
+    setTerrainMaterial,
     tryCarveMountainTunnel,
+    tryCarveVoxelPocket,
     sampleWalkableFloor,
     isActorInsideTunnel,
     resolveTunnelWallCollisions,
     getPortalUniformPayload,
-    getTunnels: () => built.map((b) => b.record),
-    getTunnelCount: () => built.length,
+    isInsideAnyTunnelOpenCut,
+    refreshChunksInBounds,
+    getTunnels: () => tunnelRecords,
+    getTunnelCount: () => tunnelRecords.length,
     tick,
     clearAll,
     dispose,

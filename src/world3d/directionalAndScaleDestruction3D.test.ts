@@ -3,11 +3,20 @@ import { describe, expect, it } from 'vitest';
 import { createPhysicalParticleField3D } from './physicalParticleField3D';
 import { createTerrainTunnelManager3D } from './terrainTunnelCarve3D';
 import {
+  createSkillAtmosphereController3D,
+  resolveSkillAtmosphereProfile3D,
+} from './skillAtmosphereWeather3D';
+import {
+  createPhysicalSkillVfx3D,
+  getSkillCastRootDurationSec3D,
+} from './physicalSkillVfx3D';
+import {
   createWorldDestructionManager3D,
   type DestructionWeatherContext,
 } from './worldDestructionState3D';
 import {
   applySkillToWorldDestruction3D,
+  resolveSkillCastTrajectory3D,
   resolveSkillLandformProfile3D,
   resolveSkillScaleTier3D,
 } from './worldSkillInteraction3D';
@@ -375,21 +384,26 @@ describe('Directional Skill Destruction, Hurricane vs Twister Physics, Tiered Sc
     destruction.dispose();
   });
 
-  it('bores a real walkable through-hill 3D mountain tunnel with Flash Cannon without poking above the hilltop', () => {
+  it('carves a real 3D volumetric Surface Nets tunnel with uneven natural rock floor and ZERO floating floor over the ocean', () => {
     const scene = new THREE.Scene();
     const destruction = createWorldDestructionManager3D('test_tunnel');
     const particles = createPhysicalParticleField3D(scene);
 
-    // Smooth hill ridge peaking at y = 7.0m across x in [5..17], flat y = 1.0m outside!
-    const getHillRidgeHeight = (wx: number) => {
-      if (wx <= 5 || wx >= 17) return 1.0;
-      const t = (wx - 5) / 12;
-      return 1.0 + Math.sin(t * Math.PI) * 6.0;
+    // Coastal mountain ridge: flat y = 1.0m on approach (x <= 4), mountain peaking at y = 7.2m across x in [4..16],
+    // dropping straight into DEEP OCEAN (y = -2.5m) for x >= 17!
+    const getCoastalMountainHeight = (wx: number) => {
+      if (wx <= 4) return 1.0;
+      if (wx < 16) {
+        const t = (wx - 4) / 12;
+        return 1.0 + Math.sin(t * Math.PI) * 6.2;
+      }
+      if (wx < 17) return 1.0 - (wx - 16) * 3.5;
+      return -2.5;
     };
 
     const tunnels = createTerrainTunnelManager3D({
       root: scene,
-      getTerrainHeight: getHillRidgeHeight,
+      getTerrainHeight: getCoastalMountainHeight,
       particles,
     });
 
@@ -402,7 +416,8 @@ describe('Directional Skill Destruction, Hurricane vs Twister Physics, Tiered Sc
         syncDestructiblePropVisual: () => {},
         refreshTerrainVerticesLocal: () => {},
         isInsideAnyTownPlaza: () => false,
-        getTerrainHeight: getHillRidgeHeight,
+        getTerrainHeight: getCoastalMountainHeight,
+        getBaseTerrainHeight: getCoastalMountainHeight,
         getUrbanProtection: () => 0,
         clearHeightCache: () => {},
         weather: CLEAR_WEATHER,
@@ -413,10 +428,10 @@ describe('Directional Skill Destruction, Hurricane vs Twister Physics, Tiered Sc
         skillId: 'flash_cannon',
         skillType: 'steel',
         fromX: 0,
-        fromY: 1.65,
+        fromY: 1.8,
         fromZ: 0,
-        targetX: 11,
-        targetY: getHillRidgeHeight(11),
+        targetX: 20,
+        targetY: 1.8,
         targetZ: 0,
         rawPower: 90,
         heavyImpact: true,
@@ -425,41 +440,183 @@ describe('Directional Skill Destruction, Hurricane vs Twister Physics, Tiered Sc
 
     expect(res.tunnelCarved).toBe(true);
     expect(res.tunnelThroughHill).toBe(true);
-    expect(res.tunnelLengthM).toBeGreaterThan(7.5);
+    expect(res.tunnelLengthM).toBeGreaterThan(8.0);
     expect(tunnels.getTunnelCount()).toBe(1);
 
-    // 1. Walkable tunnel floor vs hilltop roof separation
-    const insideFloor = tunnels.sampleWalkableFloor(11, 0, 1.05);
-    expect(insideFloor).not.toBeNull();
-    expect(insideFloor!).toBeCloseTo(1.0, 1);
-    // Walking on top of the mountain roof (y=7.0) stays on the hilltop!
-    expect(tunnels.sampleWalkableFloor(11, 0, 6.8)).toBeNull();
+    // 1. Real 3D uneven natural rock tunnel floor (NOT a flat rigid plank!) + intact mountain roof overhead!
+    const floorSamples: number[] = [];
+    for (let sx = 7.0; sx <= 13.0; sx += 0.6) {
+      const fy = tunnels.sampleWalkableFloor(sx, 0, 1.5);
+      expect(fy).not.toBeNull();
+      expect(fy!).toBeGreaterThan(-0.6);
+      expect(fy!).toBeLessThan(2.6);
+      floorSamples.push(fy!);
+    }
+    const minFloor = Math.min(...floorSamples);
+    const maxFloor = Math.max(...floorSamples);
+    // Floor MUST be naturally bumpy/uneven rock rather than a perfectly flat 0.000m artificial tube plank!
+    expect(maxFloor - minFloor).toBeGreaterThan(0.05);
 
-    // 2. Side-wall collision keeps walking player inside tunnel bore
-    const p = { x: 11, z: 2.3 };
-    expect(tunnels.resolveTunnelWallCollisions(p, 0.54, 1.05)).toBe(true);
-    expect(Math.abs(p.z)).toBeLessThan(2.0);
+    // Walking on top of the mountain roof (y=7.0) stays cleanly on the grassy hilltop!
+    const roofY = tunnels.sampleWalkableFloor(10, 0, 7.0);
+    expect(roofY).not.toBeNull();
+    expect(roofY!).toBeGreaterThan(6.4);
 
-    // 3. Portal uniforms pack BOTH entry & exit mouths and toggle roof cutaway when inside tunnel
+    // 2. ZERO floating floor protruding over the ocean (x = 18.5..20, where real terrain is underwater -2.5m)!
+    const oceanFloor = tunnels.sampleWalkableFloor(19.0, 0, 1.5);
+    expect(oceanFloor === null || oceanFloor < -0.5).toBe(true);
+
+    // 3. Real 3D density-gradient side-wall collision keeps actor inside carved rock cavity
+    const p = { x: 10, z: 2.6 };
+    expect(tunnels.resolveTunnelWallCollisions(p, 0.54, 1.2)).toBe(true);
+    expect(Math.abs(p.z)).toBeLessThan(2.6);
+
+    // 4. Volumetric chunk uniforms pack hole box & toggle overhead cutaway ONLY when solid mountain rock sits above head!
     const payloadOut = tunnels.getPortalUniformPayload({ x: 0, y: 1.0, z: 0 });
-    expect(payloadOut.count).toBe(2);
+    expect(payloadOut.count).toBe(1);
+    expect(payloadOut.boxes[0].z).toBeGreaterThan(payloadOut.boxes[0].x + 8);
     expect(payloadOut.cutaway.w).toBe(0);
-    const payloadIn = tunnels.getPortalUniformPayload({ x: 11, y: 1.05, z: 0 });
+    const payloadIn = tunnels.getPortalUniformPayload({ x: 10, y: 1.3, z: 0 });
     expect(payloadIn.cutaway.w).toBe(1);
 
-    // 4. Zero poke-through: interior tunnel liner vertices in the mountain stay strictly below the hill surface!
-    const linerMesh = tunnels.group.children[0] as THREE.Mesh;
-    const pos = linerMesh.geometry.attributes.position as THREE.BufferAttribute;
+    // 5. Real watertight Surface Nets mesh with `aVoxelCarved` attribute & ZERO floating triangles over the ocean!
+    const chunkMesh = tunnels.group.children[0] as THREE.Mesh;
+    const pos = chunkMesh.geometry.attributes.position as THREE.BufferAttribute;
+    const carvedAttr = chunkMesh.geometry.attributes.aVoxelCarved as THREE.BufferAttribute;
+    expect(pos.count).toBeGreaterThan(150);
+    expect(carvedAttr).toBeDefined();
+    expect(carvedAttr.count).toBe(pos.count);
+    let carvedVerts = 0;
     for (let i = 0; i < pos.count; i++) {
       const vx = pos.getX(i);
       const vy = pos.getY(i);
-      if (vx > 7 && vx < 15) {
-        expect(vy).toBeLessThanOrEqual(getHillRidgeHeight(vx));
+      if (carvedAttr.getX(i) > 0.4) carvedVerts++;
+      // Over the deep ocean (x >= 18.2), NO mesh vertex may float above water level!
+      if (vx >= 18.2) {
+        expect(vy).toBeLessThan(0.1);
       }
     }
+    expect(carvedVerts).toBeGreaterThan(30);
 
     tunnels.dispose();
     expect(tunnels.getTunnelCount()).toBe(0);
+    particles.dispose();
+    destruction.dispose();
+  });
+
+  it('uses fixed attack distance for Flash Cannon (click sets direction only) and hits ALL props collided along the full fixed range', () => {
+    const scene = new THREE.Scene();
+    const destruction = createWorldDestructionManager3D('test_fixed_range');
+    const particles = createPhysicalParticleField3D(scene);
+
+    // 1. Clicking 3m away OR 48m away in +X BOTH fire the exact same 20.0m fixed-range Flash Cannon!
+    const nearClick = resolveSkillCastTrajectory3D({
+      skillId: 'flash_cannon',
+      skillType: 'steel',
+      fromX: 0,
+      fromY: 1.2,
+      fromZ: 0,
+      aimX: 3.0,
+      aimZ: 0,
+      scaleBoost: 1.0,
+      getTerrainHeight: () => 0.5,
+    });
+    const farClick = resolveSkillCastTrajectory3D({
+      skillId: 'flash_cannon',
+      skillType: 'steel',
+      fromX: 0,
+      fromY: 1.2,
+      fromZ: 0,
+      aimX: 48.0,
+      aimZ: 0,
+      scaleBoost: 1.0,
+      getTerrainHeight: () => 0.5,
+    });
+    expect(nearClick.mode).toBe('fixed_line');
+    expect(nearClick.rangeM).toBeCloseTo(20.0, 1);
+    expect(farClick.rangeM).toBeCloseTo(20.0, 1);
+    expect(nearClick.endX).toBeCloseTo(20.0, 1);
+    expect(farClick.endX).toBeCloseTo(20.0, 1);
+
+    // Close Combat clamps to short melee reach even when clicking 30m away!
+    const meleeClick = resolveSkillCastTrajectory3D({
+      skillId: 'close_combat',
+      skillType: 'fighting',
+      fromX: 0,
+      fromY: 1.2,
+      fromZ: 0,
+      aimX: 30.0,
+      aimZ: 0,
+      scaleBoost: 1.0,
+      getTerrainHeight: () => 0.5,
+    });
+    expect(meleeClick.mode).toBe('fixed_melee');
+    expect(meleeClick.rangeM).toBeLessThanOrEqual(4.65);
+
+    // 2. Place 3 boulders along the 20m beam (at 3.5m, 11.0m, 18.5m), 1 past range (26m), and 1 high on a clifftop (y=8.5m)
+    const makeRock = (id: string, x: number, y: number, z: number) => ({
+      id,
+      kind: 'rock' as const,
+      material: 'rock_weathered' as const,
+      biome: 'rocky_desert' as const,
+      x,
+      y,
+      z,
+      scale: 1,
+      width: 1.4,
+      height: 1.8,
+      colliderRadius: 0.9,
+      rootObj: new THREE.Group(),
+      baseScaleX: 1,
+      baseScaleY: 1,
+      baseScaleZ: 1,
+    });
+    const props = new Map([
+      ['rock_near', makeRock('rock_near', 3.5, 0.5, 0.2)],
+      ['rock_mid', makeRock('rock_mid', 11.0, 0.5, -0.3)],
+      ['rock_far', makeRock('rock_far', 18.5, 0.5, 0.1)],
+      ['rock_out_of_range', makeRock('rock_out_of_range', 26.5, 0.5, 0)],
+      ['rock_high_cliff', makeRock('rock_high_cliff', 11.0, 8.5, 0)],
+    ]);
+
+    applySkillToWorldDestruction3D(
+      {
+        worldDestruction: destruction,
+        physicalParticles: particles,
+        destructibleProps: props,
+        syncDestructiblePropVisual: () => {},
+        refreshTerrainVerticesLocal: () => {},
+        isInsideAnyTownPlaza: () => false,
+        getTerrainHeight: () => 0.5,
+        getBaseTerrainHeight: () => 0.5,
+        getUrbanProtection: () => 0,
+        clearHeightCache: () => {},
+        weather: CLEAR_WEATHER,
+        biome: 'rocky_desert',
+        snowCover: 0,
+      },
+      {
+        skillId: 'flash_cannon',
+        skillType: 'steel',
+        fromX: 0,
+        fromY: 1.2,
+        fromZ: 0,
+        targetX: nearClick.endX,
+        targetY: nearClick.endY,
+        targetZ: nearClick.endZ,
+        rawPower: 85,
+        heavyImpact: true,
+      },
+    );
+
+    // ALL 3 boulders inside the 20m fixed range MUST be damaged!
+    expect(destruction.getPropRecord('rock_near')).toBeDefined();
+    expect(destruction.getPropRecord('rock_mid')).toBeDefined();
+    expect(destruction.getPropRecord('rock_far')).toBeDefined();
+    // Out-of-range (26.5m) & high-cliff (y=8.5m) boulders MUST remain completely untouched!
+    expect(destruction.getPropRecord('rock_out_of_range')).toBeUndefined();
+    expect(destruction.getPropRecord('rock_high_cliff')).toBeUndefined();
+
     particles.dispose();
     destruction.dispose();
   });
@@ -688,5 +845,433 @@ describe('Directional Skill Destruction, Hurricane vs Twister Physics, Tiered Sc
     accum.dispose();
     particles.dispose();
     destruction.dispose();
+  });
+
+  it('guarantees zero missing ground on merged chunks, 45m tall cliffs, crater refreshes, and camera-angle occlusion cutaway', () => {
+    const root = new THREE.Group();
+    let craterDropAtBorder = 0;
+
+    // 45m tall steep alpine ridge along x in [4..28] with flat tundra apron for x < 4 and x > 28
+    const getAlpineCliffHeight = (wx: number, wz: number) => {
+      const ridge =
+        wx >= 3 && wx <= 28
+          ? Math.min(45, Math.max(0, Math.sin(((wx - 3) / 25) * Math.PI) * 45))
+          : 0.5;
+      const borderCrater = Math.hypot(wx - 2.0, wz - 0.0) < 4.5 ? craterDropAtBorder : 0;
+      return 0.5 + ridge + borderCrater;
+    };
+
+    const tunnels = createTerrainTunnelManager3D({
+      root,
+      getTerrainHeight: getAlpineCliffHeight,
+    });
+
+    // 1. First Flash Cannon carves into the 45m tall cliff
+    const first = tunnels.tryCarveMountainTunnel({
+      fromX: -2,
+      fromY: 1.5,
+      fromZ: 0,
+      targetX: 18,
+      targetY: 1.5,
+      targetZ: 0,
+      radius: 2.3,
+      power: 80,
+      skillType: 'steel',
+      biome: 'sky_glacier',
+      skillId: 'flash_cannon',
+      maxRangeM: 20,
+    });
+    expect(first.carved).toBe(true);
+
+    // 2. Second overlapping Flash Cannon triggers chunk merge + low newly-carved voxel count -> MUST NEVER produce an empty 0-triangle chunk!
+    tunnels.tryCarveMountainTunnel({
+      fromX: -1.6,
+      fromY: 1.5,
+      fromZ: 0.25,
+      targetX: 18.4,
+      targetY: 1.5,
+      targetZ: 0.25,
+      radius: 2.3,
+      power: 80,
+      skillType: 'steel',
+      biome: 'sky_glacier',
+      skillId: 'flash_cannon',
+      maxRangeM: 20,
+    });
+
+    const payload = tunnels.getPortalUniformPayload(null);
+    expect(payload.count).toBeGreaterThanOrEqual(1);
+
+    let totalTriangles = 0;
+    let maxVertY = -Infinity;
+    let minVertY = Infinity;
+    tunnels.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        expect(obj.frustumCulled).toBe(false);
+        const idx = obj.geometry.getIndex();
+        const pos = obj.geometry.getAttribute('position');
+        expect(idx?.count ?? 0).toBeGreaterThan(200);
+        totalTriangles += (idx?.count ?? 0) / 3;
+        if (pos) {
+          for (let i = 0; i < pos.count; i++) {
+            const y = pos.getY(i);
+            if (y > maxVertY) maxVertY = y;
+            if (y < minVertY) minVertY = y;
+          }
+        }
+      }
+    });
+    expect(totalTriangles).toBeGreaterThan(150);
+    // 45m tall summit MUST be fully meshed (never cut off at 31m!)
+    expect(maxVertY).toBeGreaterThan(42.0);
+    expect(minVertY).toBeLessThan(2.0);
+
+    // 3. Deforming the heightfield nearby and calling refreshChunksInBounds keeps chunk heights synced cleanly
+    craterDropAtBorder = -1.6;
+    tunnels.refreshChunksInBounds({ minX: -4, maxX: 8, minZ: -6, maxZ: 6 });
+    const afterRefreshPayload = tunnels.getPortalUniformPayload(null);
+    expect(afterRefreshPayload.count).toBe(payload.count);
+
+    // 4. Camera-angle occlusion cutaway:
+    //    Put Red inside the carved tunnel (x=8, z=0) on the walkable rock floor
+    const floorY = tunnels.sampleWalkableFloor(8.0, 0.0, 1.5);
+    expect(floorY).not.toBeNull();
+    const actorPos = { x: 8.0, y: floorY!, z: 0.0 };
+    expect(tunnels.isActorInsideTunnel(actorPos.x, actorPos.z, actorPos.y)).toBe(true);
+
+    // 4a. Camera looking straight INTO the open tunnel mouth from outside (-3, floorY + 1.0, 0):
+    //     Unobstructed line of sight -> cutaway MUST stay OFF (w === 0, 100% solid mountain roof!)
+    const clearCamPayload = tunnels.getPortalUniformPayload(actorPos, {
+      x: -3.0,
+      y: actorPos.y + 1.0,
+      z: 0.0,
+    });
+    expect(clearCamPayload.cutaway.w).toBe(0);
+
+    // 4b. Camera orbiting ABOVE/BEHIND the solid mountain ridge (8, 30, 12):
+    //     Solid mountain rock blocks the camera's view of Red -> cutaway activates at Red's chest height!
+    const occludedCamPayload = tunnels.getPortalUniformPayload(actorPos, {
+      x: 8.0,
+      y: 30.0,
+      z: 12.0,
+    });
+    expect(occludedCamPayload.cutaway.w).toBeGreaterThan(0.5);
+    expect(occludedCamPayload.cutaway.x).toBeCloseTo(actorPos.x, 3);
+    expect(occludedCamPayload.cutaway.y).toBeCloseTo(actorPos.y + 0.9, 2);
+    expect(occludedCamPayload.cutaway.z).toBeCloseTo(actorPos.z, 3);
+
+    // 4c. Standing OUTSIDE on top of the 45m ridge right near the chunk -> cutaway MUST stay OFF (zero false hilltop sky hole!)
+    const ridgeTopY = getAlpineCliffHeight(15.0, 0.0);
+    const outsideHillPayload = tunnels.getPortalUniformPayload(
+      { x: 15.0, y: ridgeTopY, z: 0.0 },
+      { x: 15.0, y: ridgeTopY - 2.0, z: 12.0 },
+    );
+    expect(outsideHillPayload.cutaway.w).toBe(0);
+
+    tunnels.dispose();
+  });
+
+  it('drives authentic temporary weather shifts (Blizzard/Thunder/Surf/Fire), fires Thunderbolt from Pokémon, strips tree leaves first, and isolates cave-interior attacks from the mountain roof', () => {
+    const root = new THREE.Group();
+
+    // 1. Skill-driven weather & atmosphere controller
+    const atm = createSkillAtmosphereController3D(root);
+    const kind = atm.triggerFromSkill({
+      skillId: 'blizzard',
+      skillType: 'ice',
+      x: 0,
+      y: 0,
+      z: 0,
+      dirX: 1,
+      dirZ: 0,
+      scaleBoost: 1.2,
+    });
+    expect(kind).toBe('blizzard');
+    // Step into full Blizzard sustain
+    for (let i = 0; i < 16; i++) atm.tick(0.05, i * 0.05, { x: 0, y: 1, z: 0 });
+    const bliz = atm.getSnapshot();
+    expect(bliz.active).toBe(true);
+    expect(bliz.dominantKind).toBe('blizzard');
+    expect(bliz.snowCoverBoost).toBeGreaterThan(0.75);
+    expect(bliz.windSwayBoost).toBeGreaterThan(2.0);
+    expect(bliz.fogRangeMult).toBeLessThan(0.45);
+    expect(bliz.tempDeltaC).toBeLessThanOrEqual(-12);
+
+    // Naturally clears back to normal weather after storm finishes
+    for (let i = 0; i < 140; i++) atm.tick(0.08, 1 + i * 0.08, { x: 0, y: 1, z: 0 });
+    expect(atm.getSnapshot().active).toBe(false);
+    atm.dispose();
+
+    // 2. Thunderbolt fires directly FROM Pokémon (`from -> to`), while Thunder drops from sky cloud
+    const particles = createPhysicalParticleField3D(root as unknown as THREE.Scene);
+    const vfx = createPhysicalSkillVfx3D(root, particles, () => 0);
+    vfx.castMoveVfx({
+      skillId: 'thunderbolt',
+      skillType: 'electric',
+      from: new THREE.Vector3(0, 1.2, 0),
+      to: new THREE.Vector3(14, 1.2, 0),
+    });
+    let tbMaxY = -Infinity;
+    let tbMinX = Infinity;
+    let tbMaxX = -Infinity;
+    root.traverse((o) => {
+      if (o.name === 'PhysicalSkillVfx_lightning_strike') {
+        o.traverse((child) => {
+          if (child instanceof THREE.Mesh && child.visible) {
+            if (child.position.y > tbMaxY) tbMaxY = child.position.y;
+            if (child.position.x < tbMinX) tbMinX = child.position.x;
+            if (child.position.x > tbMaxX) tbMaxX = child.position.x;
+          }
+        });
+      }
+    });
+    expect(tbMinX).toBeLessThan(2.5); // Starts right at Pokémon (`from.x = 0`)!
+    expect(tbMaxX).toBeGreaterThan(11.0); // Reaches target (`to.x = 14`)!
+    expect(tbMaxY).toBeLessThan(5.0); // NOT dropping from a 15m sky pillar!
+    vfx.clearAll();
+
+    vfx.castMoveVfx({
+      skillId: 'thunder',
+      skillType: 'electric',
+      from: new THREE.Vector3(0, 1.2, 0),
+      to: new THREE.Vector3(10, 1.2, 0),
+    });
+    let skyMaxY = -Infinity;
+    root.traverse((o) => {
+      if (o.name === 'PhysicalSkillVfx_lightning_strike') {
+        o.traverse((child) => {
+          if (child instanceof THREE.Mesh && child.visible && child.position.y > skyMaxY) {
+            skyMaxY = child.position.y;
+          }
+        });
+      }
+    });
+    expect(skyMaxY).toBeGreaterThan(12.0); // True sky bolt from overhead storm cloud!
+    vfx.dispose();
+
+    // 3. Progressive 2-stage tree destruction: first strong hit strips LEAVES ONLY (bare trunk remains!), second hit shatters trunk
+    const destruction = createWorldDestructionManager3D('progressive_tree_test');
+    const hit1 = destruction.damageProp({
+      id: 'tree_oak_1',
+      kind: 'tree',
+      material: 'tree_wood',
+      x: 5,
+      z: 5,
+      scale: 1,
+      rawPower: 120,
+      skillType: 'fire',
+      weather: CLEAR_WEATHER,
+    });
+    expect(hit1.justDefoliated).toBe(true);
+    expect(hit1.justDestroyed).toBe(false);
+    expect(hit1.record.leafIntegrity).toBe(0);
+    expect(hit1.record.status).not.toBe('destroyed');
+    expect(hit1.record.hp).toBeGreaterThan(0);
+
+    const hit2 = destruction.damageProp({
+      id: 'tree_oak_1',
+      kind: 'tree',
+      material: 'tree_wood',
+      x: 5,
+      z: 5,
+      scale: 1,
+      rawPower: 120,
+      skillType: 'fire',
+      weather: CLEAR_WEATHER,
+    });
+    expect(hit2.justDestroyed).toBe(true);
+    expect(hit2.record.status).toBe('destroyed');
+
+    // 4. Cave-interior attack isolation: casting Flamethrower inside a carved mountain cave MUST NOT scorch the mountaintop roof overhead!
+    const getHillH = (wx: number) =>
+      wx >= 3 && wx <= 24 ? 0.5 + Math.sin(((wx - 3) / 21) * Math.PI) * 14 : 0.5;
+    const tunnels = createTerrainTunnelManager3D({ root, getTerrainHeight: getHillH });
+    const carved = tunnels.tryCarveMountainTunnel({
+      fromX: 0,
+      fromY: 1.5,
+      fromZ: 0,
+      targetX: 20,
+      targetY: 1.5,
+      targetZ: 0,
+      radius: 2.3,
+      power: 80,
+      skillType: 'steel',
+      biome: 'verdant_forest',
+      skillId: 'flash_cannon',
+      maxRangeM: 20,
+    });
+    expect(carved.carved).toBe(true);
+    const caveFloor = tunnels.sampleWalkableFloor(10, 0, 1.5)!;
+    expect(tunnels.isActorInsideTunnel(10, 0, caveFloor)).toBe(true);
+
+    const accum = createWorldSurfaceAccumulation3D({
+      root,
+      particles,
+      getTerrainHeight: getHillH,
+      span: 60,
+      segs: 32,
+    });
+    applySkillToWorldDestruction3D(
+      {
+        worldDestruction: destruction,
+        physicalParticles: particles,
+        surfaceAccumulation: accum,
+        terrainTunnels: tunnels,
+        destructibleProps: new Map(),
+        syncDestructiblePropVisual: () => {},
+        refreshTerrainVerticesLocal: () => {},
+        isInsideAnyTownPlaza: () => false,
+        getTerrainHeight: getHillH,
+        getBaseTerrainHeight: getHillH,
+        getUrbanProtection: () => 0,
+        clearHeightCache: () => {},
+        weather: CLEAR_WEATHER,
+        biome: 'verdant_forest',
+        snowCover: 0,
+      },
+      {
+        skillId: 'flamethrower',
+        skillType: 'fire',
+        fromX: 8,
+        fromY: caveFloor + 0.8,
+        fromZ: 0,
+        targetX: 14,
+        targetY: caveFloor + 0.8,
+        targetZ: 0,
+        rawPower: 90,
+      },
+    );
+    const roofAt12 = getHillH(12);
+    const roofSurf = destruction.sampleSurfaceState(12, 0, roofAt12);
+    expect(roofSurf.scorch).toBe(0);
+    expect(destruction.sampleCraterOffset(12, 0, roofAt12)).toBe(0);
+
+    accum.dispose();
+    tunnels.dispose();
+    particles.dispose();
+    destruction.dispose();
+  });
+
+  it('tracks moving Pokémon emitters in real time, differentiates environmental weather tiers (including zero-impact moves), and lets Thunderbolt freely target any point', () => {
+    // 1. Thunderbolt free target selection (NO forced fixed range lock!)
+    const tbClose = resolveSkillCastTrajectory3D({
+      skillId: 'thunderbolt',
+      skillType: 'electric',
+      fromX: 0,
+      fromY: 1,
+      fromZ: 0,
+      aimX: 6,
+      aimZ: 0,
+      getTerrainHeight: () => 0,
+    });
+    expect(tbClose.mode).toBe('clamped_aoe');
+    expect(tbClose.endX).toBeCloseTo(6, 2);
+
+    const tbFar = resolveSkillCastTrajectory3D({
+      skillId: 'thunderbolt',
+      skillType: 'electric',
+      fromX: 0,
+      fromY: 1,
+      fromZ: 0,
+      aimX: 38,
+      aimZ: 0,
+      getTerrainHeight: () => 0,
+    });
+    expect(tbFar.mode).toBe('clamped_aoe');
+    expect(tbFar.endX).toBeCloseTo(38, 2);
+
+    // 2. Differentiated 4-tier atmospheric impact: pure physical/focused moves have ZERO weather impact
+    expect(resolveSkillAtmosphereProfile3D('close_combat', 'fighting', 120)).toBeNull();
+    expect(resolveSkillAtmosphereProfile3D('stone_edge', 'rock', 100)).toBeNull();
+    expect(resolveSkillAtmosphereProfile3D('flash_cannon', 'steel', 80)).toBeNull();
+    expect(resolveSkillAtmosphereProfile3D('tackle', 'normal', 40)).toBeNull();
+    expect(resolveSkillAtmosphereProfile3D('ember', 'fire', 40)).toBeNull();
+
+    const flameProf = resolveSkillAtmosphereProfile3D('flamethrower', 'fire', 90);
+    expect(flameProf?.tier).toBe('micro');
+    expect(flameProf?.allowWeatherBanner).toBe(false);
+    expect(flameProf?.allowCloudCanopy).toBe(false);
+
+    const tbProf = resolveSkillAtmosphereProfile3D('thunderbolt', 'electric', 90);
+    expect(tbProf?.tier).toBe('micro');
+    expect(tbProf?.allowWeatherBanner).toBe(false);
+    expect(tbProf?.particleDensity).toBe(0); // Thunderbolt never spawns fake rain!
+
+    const surfProf = resolveSkillAtmosphereProfile3D('surf', 'water', 90);
+    expect(surfProf?.tier).toBe('regional');
+    expect(surfProf?.allowCloudCanopy).toBe(false);
+
+    const blizProf = resolveSkillAtmosphereProfile3D('blizzard', 'ice', 110);
+    expect(blizProf?.tier).toBe('cataclysm');
+    expect(blizProf?.allowWeatherBanner).toBe(true);
+    expect(blizProf?.allowCloudCanopy).toBe(true);
+    expect(blizProf!.climateScale).toBeGreaterThan(flameProf!.climateScale * 4);
+
+    // 3. Live caster tracking: moving Pokémon carries Flamethrower's nozzle AND Thunderbolt's origin!
+    const root = new THREE.Group();
+    const particles = createPhysicalParticleField3D(root as unknown as THREE.Scene);
+    const vfx = createPhysicalSkillVfx3D(root, particles, () => 0);
+
+    const casterPos = new THREE.Vector3(0, 1.2, 0);
+    vfx.castMoveVfx({
+      skillId: 'flamethrower',
+      skillType: 'fire',
+      from: casterPos.clone(),
+      to: new THREE.Vector3(0, 1.2, -14),
+      getCasterPos: (out) => {
+        out.copy(casterPos);
+        return true;
+      },
+    });
+    // Move Pokémon 8m sideways while Flamethrower is active -> mouth nozzle moves to X=8, Z=2 - 0.58 (cleanly in front of face!)
+    casterPos.set(8.0, 1.2, 2.0);
+    vfx.tick(0.05);
+    const flameGroup = root.children.find((c) => c.name === 'PhysicalSkillVfx_fire_jet');
+    expect(flameGroup).toBeTruthy();
+    const flameTube = flameGroup!.children[0] as THREE.Mesh;
+    expect(flameTube.position.x).toBeGreaterThan(7.4);
+    expect(flameTube.position.x).toBeLessThan(8.2);
+    expect(flameTube.position.z).toBeLessThan(1.6); // Offset cleanly in front of mouth (-Z) so it never covers Pokémon's back!
+    expect(flameTube.position.z).toBeGreaterThan(1.2);
+    vfx.clearAll();
+
+    // 4. Heavy channeled/seismic skills root the Pokémon firmly in place while agile moves allow moving!
+    expect(getSkillCastRootDurationSec3D('flash_cannon', 'steel')).toBeGreaterThan(1.2);
+    expect(getSkillCastRootDurationSec3D('solar_beam', 'grass')).toBeGreaterThan(1.2);
+    expect(getSkillCastRootDurationSec3D('blizzard', 'ice')).toBeGreaterThan(1.0);
+    expect(getSkillCastRootDurationSec3D('earthquake', 'ground')).toBeGreaterThan(1.0);
+    expect(getSkillCastRootDurationSec3D('flamethrower', 'fire')).toBe(0);
+    expect(getSkillCastRootDurationSec3D('thunderbolt', 'electric')).toBe(0);
+    expect(getSkillCastRootDurationSec3D('ice_beam', 'ice')).toBe(0);
+
+    // Thunderbolt source follows moving Pokémon while target flash stays pinned on chosen target (15, 1.2, 0)!
+    casterPos.set(0, 1.2, 0);
+    vfx.castMoveVfx({
+      skillId: 'thunderbolt',
+      skillType: 'electric',
+      from: casterPos.clone(),
+      to: new THREE.Vector3(15, 1.2, 0),
+      getCasterPos: (out) => {
+        out.copy(casterPos);
+        return true;
+      },
+    });
+    casterPos.set(0, 1.2, 7.5);
+    vfx.tick(0.05);
+    const boltGroup = root.children.find((c) => c.name === 'PhysicalSkillVfx_lightning_strike');
+    expect(boltGroup).toBeTruthy();
+    let maxZ = -Infinity;
+    let maxX = -Infinity;
+    boltGroup!.traverse((child) => {
+      if (child instanceof THREE.Mesh && child.visible) {
+        if (child.position.z > maxZ) maxZ = child.position.z;
+        if (child.position.x > maxX) maxX = child.position.x;
+      }
+    });
+    expect(maxZ).toBeGreaterThan(6.5); // Source moved to Z=7.5 with Pokémon!
+    expect(maxX).toBeGreaterThan(13.5); // Target stayed locked on X=15!
+
+    vfx.dispose();
+    particles.dispose();
   });
 });

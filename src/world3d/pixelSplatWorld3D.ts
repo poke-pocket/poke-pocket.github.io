@@ -53,6 +53,10 @@ interface ResolvedTreeCandidate {
   distSq: number;
   paletteKind: 'emerald' | 'pine' | 'autumn' | 'sakura';
   seed: number;
+  /** 1 = full lush crown, 0 = bare stripped woody trunk & branches (progressive destruction!) */
+  leafRatio: number;
+  /** True when the trunk itself was broken and sits as a short low stump before sapling regrowth */
+  stump?: boolean;
   wildBillboard?: THREE.Object3D;
   townInstancedMesh?: THREE.InstancedMesh;
   townInstanceIndex?: number;
@@ -373,10 +377,16 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
     const floraChildren = floraGroup.children;
     for (let i = 0; i < floraChildren.length; i++) {
       const ch = floraChildren[i];
-      if (!ch.visible || ch.userData?.destroyed) continue;
+      const isStump = Boolean(ch.userData?.stump);
+      if ((!ch.visible || ch.userData?.destroyed) && !isStump) continue;
       const anchor = ch.userData?.splatTreeAnchor as WildSplatTreeAnchor | undefined;
       if (!anchor || anchor.h < 2.2) continue;
       const regrowScale = typeof ch.userData?.regrowScale === 'number' ? Math.max(0.25, Math.min(1, ch.userData.regrowScale)) : 1;
+      const leafRatio = isStump
+        ? 0
+        : typeof ch.userData?.leafRatio === 'number'
+          ? Math.max(0, Math.min(1, ch.userData.leafRatio))
+          : 1;
       const wx = ch.position.x;
       const wz = ch.position.z;
       const dx = wx - px;
@@ -393,6 +403,8 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
         distSq,
         paletteKind: ch.userData?.burning ? 'autumn' : pickPaletteKind(anchor.guild, seed),
         seed,
+        leafRatio,
+        stump: isStump,
         wildBillboard: anchor.billboard,
       });
     }
@@ -427,6 +439,7 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
               ? 'pine'
               : pickPaletteKind(undefined, seed),
           seed,
+          leafRatio: 1,
           townInstancedMesh: obj,
           townInstanceIndex: a.instanceIndex,
           townOrigPos: { x: a.x, y: a.y, z: a.z, w: a.w, h: a.h },
@@ -500,6 +513,27 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
         radiusCompensation = 1.68;
       }
 
+      // Progressive tree destruction: strip leaves FIRST leaving bare branching trunk, then short stump!
+      if (tree.stump) {
+        trunkCount = Math.min(trunkCount, 6);
+        coreCount = 0;
+        lobeCount = 0;
+        tuftCount = 0;
+        microRimCount = 0;
+      } else if (tree.leafRatio <= 0.04) {
+        trunkCount = Math.min(34, Math.round(trunkCount * 1.15));
+        coreCount = 0;
+        lobeCount = 0;
+        tuftCount = 0;
+        microRimCount = 0;
+      } else if (tree.leafRatio < 0.96) {
+        const lf = Math.max(0.18, tree.leafRatio);
+        coreCount = Math.round(coreCount * lf);
+        lobeCount = Math.round(lobeCount * lf);
+        tuftCount = Math.round(tuftCount * lf);
+        microRimCount = Math.round(microRimCount * lf);
+      }
+
       const totalNeeded = trunkCount + coreCount + lobeCount + tuftCount + microRimCount;
       if (writeIdx + totalNeeded > budget) break;
 
@@ -529,11 +563,37 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
       const crownR = Math.max(1.15, tree.w * 0.44);
       const isPine = tree.paletteKind === 'pine';
 
+      if (tree.stump) {
+        const stumpDiam = Math.max(0.42, Math.min(1.15, tree.w * 0.22));
+        for (let si = 0; si < trunkCount; si++) {
+          const f = si / Math.max(1, trunkCount - 1);
+          writeSplat(
+            writeIdx++,
+            tree.wx + (rnd() - 0.5) * 0.08,
+            tree.wy + 0.14 + f * 0.58,
+            tree.wz + (rnd() - 0.5) * 0.08,
+            stumpDiam * (1.15 - f * 0.24),
+            0.0,
+            si % 2 === 0 ? pal.trunkDark : pal.trunkLight,
+            0.88,
+          );
+        }
+        continue;
+      }
+
       // (A) SOLID CONTINUOUS TAPERED TRUNK + ROOT FLARES (Tier 0) + FORKED UPPER BOUGHS
-      const trunkH = tree.h * 0.46;
+      const isBareTree = tree.leafRatio <= 0.04;
+      const trunkH = tree.h * (isBareTree ? 0.58 : 0.46);
       const trunkDiamBase = Math.max(0.46, Math.min(1.25, tree.w * 0.22));
       const rootFlareCount = lodTier === 0 ? 4 : 0;
-      const boughSplats = lodTier <= 1 ? Math.max(4, Math.floor((trunkCount - rootFlareCount) * 0.32)) : lodTier === 2 ? 2 : 0;
+      const boughSplats =
+        lodTier <= 1
+          ? Math.max(isBareTree ? 8 : 4, Math.floor((trunkCount - rootFlareCount) * (isBareTree ? 0.46 : 0.32)))
+          : lodTier === 2
+            ? isBareTree
+              ? 4
+              : 2
+            : 0;
       const mainTrunkSteps = Math.max(3, trunkCount - rootFlareCount - boughSplats);
       const leanX = (rnd() - 0.5) * 0.14 * crownR;
       const leanZ = (rnd() - 0.5) * 0.14 * crownR;

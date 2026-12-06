@@ -277,7 +277,9 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
     if (!rec) {
       prop.rootObj.visible = true;
       prop.rootObj.userData.destroyed = false;
+      prop.rootObj.userData.stump = false;
       prop.rootObj.userData.burning = false;
+      prop.rootObj.userData.leafRatio = 1;
       prop.rootObj.userData.regrowScale = 1;
       prop.rootObj.scale.set(prop.baseScaleX, prop.baseScaleY, prop.baseScaleZ);
       if (prop.shadowObj) prop.shadowObj.visible = true;
@@ -287,7 +289,9 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
       if (rec.regrowProgress < 0.24) {
         prop.rootObj.visible = false;
         prop.rootObj.userData.destroyed = true;
+        prop.rootObj.userData.stump = prop.kind === 'tree';
         prop.rootObj.userData.burning = false;
+        prop.rootObj.userData.leafRatio = 0;
         prop.rootObj.userData.regrowScale = 0;
         if (prop.shadowObj) prop.shadowObj.visible = false;
       } else {
@@ -295,7 +299,9 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
         const s = 0.28 + rec.regrowProgress * 0.72;
         prop.rootObj.visible = true;
         prop.rootObj.userData.destroyed = false;
+        prop.rootObj.userData.stump = false;
         prop.rootObj.userData.burning = false;
+        prop.rootObj.userData.leafRatio = Math.min(1, rec.regrowProgress * 1.15);
         prop.rootObj.userData.regrowScale = s;
         prop.rootObj.scale.set(prop.baseScaleX * s, prop.baseScaleY * s, prop.baseScaleZ * s);
         if (prop.shadowObj) prop.shadowObj.visible = true;
@@ -304,9 +310,11 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
     }
     prop.rootObj.visible = true;
     prop.rootObj.userData.destroyed = false;
+    prop.rootObj.userData.stump = false;
     prop.rootObj.userData.burning = rec.status === 'burning';
+    prop.rootObj.userData.leafRatio = prop.kind === 'tree' ? (rec.leafIntegrity ?? 1) : 1;
     prop.rootObj.userData.regrowScale = 1;
-    const dmgShrink = rec.hp < rec.maxHp ? 0.88 + 0.12 * (rec.hp / Math.max(1, rec.maxHp)) : 1;
+    const dmgShrink = rec.hp < rec.maxHp ? 0.93 + 0.07 * (rec.hp / Math.max(1, rec.maxHp)) : 1;
     prop.rootObj.scale.set(prop.baseScaleX * dmgShrink, prop.baseScaleY * dmgShrink, prop.baseScaleZ * dmgShrink);
     if (prop.shadowObj) prop.shadowObj.visible = true;
   };
@@ -1148,7 +1156,7 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
               width: 1.6 * rockSize.scaleX,
               height: 1.4 * rockSize.scaleY,
               scale: rockAvgScale,
-              colliderRadius: Math.max(0.65, Math.min(1.65, 1.6 * rockSize.scaleX * 0.42)),
+              colliderRadius: Math.max(0.85, Math.min(2.4, Math.max(rockSize.scaleX, rockSize.scaleZ) * 1.04)),
               rootObj: rk,
               baseScaleX: rockSize.scaleX,
               baseScaleY: rockSize.scaleY,

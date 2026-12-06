@@ -285,36 +285,50 @@ export function syncTerrainDestructionUniforms3D(
 export function syncTerrainTunnelUniforms3D(
   mat: THREE.ShaderMaterial | null | undefined,
   payload: {
-    portals: THREE.Vector4[];
-    axes: THREE.Vector4[];
+    boxes: THREE.Vector4[];
     count: number;
     cutaway: THREE.Vector4;
   } | null | undefined,
 ): void {
   if (!mat?.uniforms) return;
   if (!payload) {
-    if (mat.uniforms.uTunnelPortalCount) mat.uniforms.uTunnelPortalCount.value = 0;
+    if (mat.uniforms.uVoxelBoxCount) mat.uniforms.uVoxelBoxCount.value = 0;
     if (mat.uniforms.uTunnelCutaway) mat.uniforms.uTunnelCutaway.value.set(0, -999, 0, 0);
     return;
   }
-  if (mat.uniforms.uTunnelPortalCount) {
-    mat.uniforms.uTunnelPortalCount.value = payload.count;
+  if (mat.uniforms.uVoxelBoxCount) {
+    mat.uniforms.uVoxelBoxCount.value = payload.count;
   }
-  if (mat.uniforms.uTunnelPortals) {
-    const arr = mat.uniforms.uTunnelPortals.value as THREE.Vector4[];
-    for (let i = 0; i < Math.min(arr.length, payload.portals.length); i++) {
-      arr[i].copy(payload.portals[i]);
-    }
-  }
-  if (mat.uniforms.uTunnelPortalAxes) {
-    const arr = mat.uniforms.uTunnelPortalAxes.value as THREE.Vector4[];
-    for (let i = 0; i < Math.min(arr.length, payload.axes.length); i++) {
-      arr[i].copy(payload.axes[i]);
+  if (mat.uniforms.uVoxelBoxes) {
+    const arr = mat.uniforms.uVoxelBoxes.value as THREE.Vector4[];
+    for (let i = 0; i < Math.min(arr.length, payload.boxes.length); i++) {
+      arr[i].copy(payload.boxes[i]);
     }
   }
   if (mat.uniforms.uTunnelCutaway) {
     mat.uniforms.uTunnelCutaway.value.copy(payload.cutaway);
   }
+}
+
+/**
+ * Creates a live-linked volumetric 3D voxel-chunk terrain material sharing ALL weather, biome,
+ * texture, lighting & fog uniform references with the host heightfield `terrainMat` (zero color/lighting seam!).
+ */
+export function createVoxelChunkMaterialFromTerrain3D(
+  baseTerrainMat: THREE.ShaderMaterial,
+): THREE.ShaderMaterial {
+  const sharedUniforms: Record<string, THREE.IUniform> = {};
+  for (const key of Object.keys(baseTerrainMat.uniforms)) {
+    sharedUniforms[key] = baseTerrainMat.uniforms[key];
+  }
+  sharedUniforms.uIsVoxelChunk = { value: 1.0 };
+  return new THREE.ShaderMaterial({
+    uniforms: sharedUniforms,
+    defines: { VOXEL_TERRAIN_CHUNK: '' },
+    vertexShader: baseTerrainMat.vertexShader,
+    fragmentShader: baseTerrainMat.fragmentShader,
+    side: THREE.DoubleSide,
+  });
 }
 
 export function createSculptedTerrainMaterial(
@@ -353,16 +367,23 @@ export function createSculptedTerrainMaterial(
       uUrbanParks: { value: Array.from({length:16},()=>new THREE.Vector4()) },
       uDestructMap: { value: getFallbackDestructTex() },
       uDestructBounds: { value: new THREE.Vector4(0, 0, 1 / 96, 0) },
-      uTunnelPortals: { value: Array.from({ length: 16 }, () => new THREE.Vector4(0, -999, 0, 0)) },
-      uTunnelPortalAxes: { value: Array.from({ length: 16 }, () => new THREE.Vector4(0, 0, 0, 0)) },
-      uTunnelPortalCount: { value: 0.0 },
+      uVoxelBoxes: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0)) },
+      uVoxelBoxCount: { value: 0.0 },
+      uIsVoxelChunk: { value: 0.0 },
       uTunnelCutaway: { value: new THREE.Vector4(0, -999, 0, 0) },
     },
     vertexShader: /* glsl */ `
+      #ifdef VOXEL_TERRAIN_CHUNK
+        attribute float aVoxelCarved;
+        varying float vVoxelCarved;
+      #endif
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
       varying float vFogDepth;
       void main() {
+        #ifdef VOXEL_TERRAIN_CHUNK
+          vVoxelCarved = aVoxelCarved;
+        #endif
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
         vWorldNormal = normalize(mat3(modelMatrix) * normal);
@@ -372,6 +393,9 @@ export function createSculptedTerrainMaterial(
       }
     `,
     fragmentShader: /* glsl */ `
+      #ifdef VOXEL_TERRAIN_CHUNK
+        varying float vVoxelCarved;
+      #endif
       uniform sampler2D uGroundTex;
       uniform sampler2D uCliffTex;
       uniform sampler2D uRoadTex;
@@ -394,9 +418,9 @@ export function createSculptedTerrainMaterial(
       uniform vec4 uUrbanParks[16];
       uniform sampler2D uDestructMap;
       uniform vec4 uDestructBounds;
-      uniform vec4 uTunnelPortals[16];
-      uniform vec4 uTunnelPortalAxes[16];
-      uniform float uTunnelPortalCount;
+      uniform vec4 uVoxelBoxes[4];
+      uniform float uVoxelBoxCount;
+      uniform float uIsVoxelChunk;
       uniform vec4 uTunnelCutaway;
 
       varying vec3 vWorldPos;
@@ -466,49 +490,53 @@ export function createSculptedTerrainMaterial(
       }
 
       void main() {
-        // === REAL 3D CARVED MOUNTAIN TUNNEL PORTAL CUTOUTS & WALK-INSIDE ROOF CUTAWAY ===
-        float tunnelRimChar = 0.0;
-        if (uTunnelPortalCount > 0.5) {
-          // 1. Cut crisp blasted rock arch openings at each tunnel entry/exit portal (hilltop above stays 100% intact!)
-          for (int ti = 0; ti < 16; ti++) {
-            if (float(ti) >= uTunnelPortalCount) break;
-            vec4 tp = uTunnelPortals[ti];
-            vec4 ta = uTunnelPortalAxes[ti];
-            vec2 d = vWorldPos.xz - tp.xz;
-            float along = dot(d, ta.xy);
-            float lat = abs(d.x * (-ta.y) + d.y * ta.x);
-            float relY = vWorldPos.y - tp.y;
-            if (along >= 0.05 && along <= ta.w && relY >= -0.05 && relY <= ta.z + 0.45 && lat <= tp.w + 0.65) {
-              float rockJag = (groundHash12(floor(vWorldPos.xz * 3.0 + vWorldPos.y * 2.5)) - 0.5) * 0.10;
-              float rx = max(0.4, tp.w * 0.92);
-              float ry = max(0.8, ta.z * 0.94);
-              float wallH = ry * 0.34;
-              float archNorm;
-              if (relY <= wallH) {
-                archNorm = lat / rx;
-              } else {
-                float ny = (relY - wallH) / max(0.4, ry - wallH);
-                archNorm = length(vec2(lat / rx, ny));
-              }
-              if (archNorm + rockJag < 1.0 && relY >= 0.0) {
-                discard;
-              }
-              if (archNorm < 1.32) {
-                tunnelRimChar = max(tunnelRimChar, 1.0 - smoothstep(0.95, 1.32, archNorm));
-              }
-            }
-          }
-          // 2. Smart pixel-dithered hillside roof cutaway when player walks inside a tunnel!
-          if (uTunnelCutaway.w > 0.5 && vWorldPos.y > uTunnelCutaway.y) {
-            float cd = length(vWorldPos.xz - uTunnelCutaway.xz);
-            float cutMask = 1.0 - smoothstep(2.8, 5.4, cd);
-            if (cutMask > 0.05 && tunnelBayer4(gl_FragCoord.xy * 0.5) < cutMask * 0.94) {
+        // === SEAMLESS HANDOFF TO REAL 3D VOLUMETRIC VOXEL TERRAIN CHUNKS ===
+        // When a local mountain/cliff patch is promoted to a real 3D Surface-Nets density chunk,
+        // the heightfield discards inside the inset box while the 3D volumetric chunk seamlessly takes over!
+        if (uIsVoxelChunk < 0.5 && uVoxelBoxCount > 0.5) {
+          for (int vi = 0; vi < 4; vi++) {
+            if (float(vi) >= uVoxelBoxCount) break;
+            vec4 b = uVoxelBoxes[vi]; // (minX, minZ, maxX, maxZ)
+            if (vWorldPos.x > b.x && vWorldPos.x < b.z && vWorldPos.z > b.y && vWorldPos.z < b.w) {
               discard;
             }
           }
         }
+        // True camera-angle perspective-cone sightline cutaway:
+        // Activated ONLY when 3D rock actually occludes cameraPosition -> actorChest from the current camera angle!
+        // Uses perspective-scaled cone radius (projected to actor's depth plane) so the peephole ALWAYS frames
+        // the actor cleanly from any camera orbit/pitch angle — NEVER stuck overhead, NEVER bloating on near cliffs,
+        // NEVER discarding rock behind the actor or below the walkable tunnel floor!
+        if (uTunnelCutaway.w > 0.02) {
+          vec3 actorChest = uTunnelCutaway.xyz;
+          vec3 camToActor = actorChest - cameraPosition;
+          float camDist = length(camToActor);
+          vec3 rayDir = camToActor / max(camDist, 0.001);
+          vec3 camToFrag = vWorldPos - cameraPosition;
+          float proj = dot(camToFrag, rayDir);
+          // Strictly between camera and actor (NEVER behind actor; NEVER below walkable floor at actorChest.y - 0.75)
+          if (proj > 0.35 && proj < camDist - 0.45 && vWorldPos.y > actorChest.y - 0.75) {
+            vec3 closest = cameraPosition + rayDir * proj;
+            float radial = length(vWorldPos - closest);
+            float coneScale = clamp(proj / max(camDist, 0.001), 0.14, 1.0);
+            float projectedR = radial / coneScale;
+            float cutMask = (1.0 - smoothstep(2.05, 3.65, projectedR)) * clamp(uTunnelCutaway.w, 0.0, 1.0);
+            if (cutMask > 0.04 && tunnelBayer4(gl_FragCoord.xy * 0.5) < cutMask * 1.02) {
+              discard;
+            }
+          }
+        }
+        float voxelCarved = 0.0;
+        #ifdef VOXEL_TERRAIN_CHUNK
+          voxelCarved = clamp(vVoxelCarved, 0.0, 1.0);
+        #endif
 
         vec3 n = normalize(vWorldNormal);
+        #ifdef VOXEL_TERRAIN_CHUNK
+          if (!gl_FrontFacing) {
+            n = -n;
+          }
+        #endif
 
         // Non-repeating stochastic per-tile pixel UV rotation (0/90/180/270 deg) + organic flower clumping mask
         // so grass blades & wildflowers NEVER show periodic grid repetition!
@@ -783,10 +811,20 @@ export function createSculptedTerrainMaterial(
           flatCol=mix(flatCol,concrete,urban);
         }
 
-        // Crisp cliff reveal on stepped risers + biome-tinted top overhang rim!
-        float cliffMask = 1.0 - smoothstep(0.68, 0.88, n.y);
-        float rimLip = smoothstep(0.68, 0.82, n.y) * (1.0 - smoothstep(0.84, 0.94, n.y));
-        vec3 albedo = mix(flatCol, cliffCol, cliffMask);
+        // Crisp cliff reveal on stepped risers + real 3D carved voxel rock interior + biome-tinted top overhang rim!
+        float carvedRock = smoothstep(0.08, 0.48, voxelCarved);
+        float cliffMask = max(1.0 - smoothstep(0.68, 0.88, n.y), carvedRock * 0.97);
+        float rimLip = smoothstep(0.68, 0.82, n.y) * (1.0 - smoothstep(0.84, 0.94, n.y)) * (1.0 - carvedRock);
+        // Subtle crushed-rock & subsoil grain on rough carved 3D cave floors/walls so carved interiors feel truly blasted!
+        float carveGrain = groundHash12(floor(vec2(vWorldPos.x * 3.0 + vWorldPos.z * 3.0, vWorldPos.y * 3.2)));
+        vec3 carvedCliffCol = cliffCol * mix(1.0, 0.84 + carveGrain * 0.24, carvedRock);
+        vec3 albedo = mix(flatCol, carvedCliffCol, cliffMask);
+        #ifdef VOXEL_TERRAIN_CHUNK
+          // If the tight sightline peephole clips a mountain rock edge, backfaces render as dark solid bedrock — NEVER empty sky!
+          if (!gl_FrontFacing) {
+            albedo = cliffCol * 0.26;
+          }
+        #endif
         vec3 lipCol = mix(uGrassLipColor, grassCol, smoothstep(18.0, 44.0, distSpawn));
         albedo = mix(albedo, lipCol * 1.05, rimLip * 0.62);
 
@@ -942,17 +980,14 @@ export function createSculptedTerrainMaterial(
             }
           }
         }
-        if (tunnelRimChar > 0.02) {
-          albedo = mix(albedo, mix(cliffCol * 0.62, vec3(0.14, 0.13, 0.15), 0.5), tunnelRimChar * 0.85);
-        }
-
         // Smooth HD-2D sunlit shading modulated by live weather/overcast light scale
-        // (Continuous S-curve avoids hard floor()-step square/triangle banding across gentle terrain quads!)
+        // Inside carved 3D mountain caverns (carvedRock > 0.5), blend gentle cavern bounce shading so overhangs & ceilings stay crisp & readable!
         float ndl = max(dot(n, uSunDir), 0.0);
         float qNdl = mix(ndl, ndl * ndl * (3.0 - 2.0 * ndl), 0.28);
         float elevLift = mix(0.88, 1.12, clamp((vWorldPos.y + 4.0) / 16.0, 0.0, 1.0));
         vec3 sunTint = mix(vec3(0.89, 0.95, 1.06), vec3(1.05, 1.02, 0.94), qNdl * clamp(wLight, 0.4, 1.0));
-        vec3 lit = albedo * (0.74 + 0.38 * qNdl * wLight) * mix(0.62, 1.0, wLight) * elevLift * sunTint;
+        float caveShading = mix(1.0, 0.78 + 0.18 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0) + 0.14 * qNdl, carvedRock);
+        vec3 lit = albedo * (0.74 + 0.38 * qNdl * wLight) * mix(0.62, 1.0, wLight) * elevLift * sunTint * caveShading;
         lit += vec3(0.32, 0.09, 0.01) * lavaCrack * wVolcano;
 
         // Dreamy Height-Layered Atmospheric Mist Veil:

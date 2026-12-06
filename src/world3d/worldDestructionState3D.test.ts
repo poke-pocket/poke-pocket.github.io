@@ -183,7 +183,7 @@ describe('WorldDestructionState3D — Dynamic Resistance, Craters & Natural Weat
     mgr.addSurfaceStamp({ x: 0, z: 0, radius: 3, kind: 'scorch', intensity: 0.9, nowMs: t0 });
     mgr.addSurfaceStamp({ x: 8, z: 0, radius: 3, kind: 'ice', intensity: 0.9, nowMs: t0 });
     mgr.addCrater({ x: 16, z: 0, radius: 3, depth: 1.5, biome: 'verdant_forest', nowMs: t0 });
-    mgr.damageProp({
+    const treeHit1 = mgr.damageProp({
       id: 'tree_1_2',
       kind: 'tree',
       material: 'tree_wood',
@@ -194,6 +194,22 @@ describe('WorldDestructionState3D — Dynamic Resistance, Craters & Natural Weat
       skillType: 'fire',
       weather: HOT_SUN_WEATHER,
       nowMs: t0,
+    });
+    // Progressive 2-stage destruction: Hit 1 strips leaves off leaving a bare burning trunk; Hit 2 fells the trunk!
+    expect(treeHit1.justDefoliated).toBe(true);
+    expect(mgr.getPropRecord('tree_1_2')?.leafIntegrity).toBe(0);
+    expect(mgr.getPropRecord('tree_1_2')?.status).not.toBe('destroyed');
+    mgr.damageProp({
+      id: 'tree_1_2',
+      kind: 'tree',
+      material: 'tree_wood',
+      x: 4,
+      z: 4,
+      scale: 1,
+      rawPower: 200,
+      skillType: 'fire',
+      weather: HOT_SUN_WEATHER,
+      nowMs: t0 + 100,
     });
     expect(mgr.getPropRecord('tree_1_2')?.status).toBe('destroyed');
 

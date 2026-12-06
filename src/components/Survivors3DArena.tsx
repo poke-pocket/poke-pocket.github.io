@@ -32,6 +32,7 @@ import { createWorldDestructionManager3D, setActiveWorldDestructionManager3D, ty
 import { createPhysicalParticleField3D, PARTICLE_KIND, type ParticleEnemyTarget } from '../world3d/physicalParticleField3D';
 import {
   createPhysicalSkillVfx3D,
+  getSkillCastRootDurationSec3D,
   resolveSkillWorldImpactDelaySec3D,
 } from '../world3d/physicalSkillVfx3D';
 import { createWorldSurfaceAccumulation3D, setActiveWorldSurfaceAccumulation3D } from '../world3d/worldSurfaceAccumulation3D';
@@ -56,6 +57,7 @@ import { buildFallbackWeather, buildWeatherInfo, fetchLiveWeatherAt, getWeatherA
 import { BILLBOARD_PITCH_TILT, MAX_CAM_PITCH, MAX_FOLLOWERS, UPRIGHT_QUAD_GEO, createSafeZone3DMesh, isCombatTargetableEnemy3D, removeEnemyClearZoneRing3D, type ActiveCapture3D, type ActiveFollower, type ArenaScreenPhase, type Enemy3D, type FloatingTag2D, type FollowerReportRow, type LevelChoice, type Loot3D, type MonsterQuality, type Projectile3D, type RunResultSummary, type Survivors3DArenaProps, type Vfx3D } from './arena3d/arenaTypesAndProps';
 import { canPokemonFlyMount3D, canPokemonJetCruise3D, canPokemonLandMount3D, canPokemonSurfMount3D, computeMaxMountStamina3D, evaluateMountRamImpact3D, evaluateMountTerrainAffinity3D, getMountFatigueSpeedMult3D, resolveBestMountForDomain3D, resolveMountTerrainKind3D, stepMountStamina3D, type ActiveMountSpec3D, type MountDomain3D } from '../data/pokemonMounts3D';
 import { createDynamicSpriteShadowMesh, disposeDynamicSpriteShadowMesh, syncGlobalShadowActiveLamps3D, syncGlobalSpriteShadowEnvironment3D } from '../world3d/dynamicSpriteShadow3D';
+import { createSkillAtmosphereController3D } from '../world3d/skillAtmosphereWeather3D';
 import { setGlobalVehicleInteriorLight3D, setVehicleInteriorLightMode3D } from '../world3d/vehicleInteriorLights3D';
 import { setupHubWildlifeDiorama3D } from './arena3d/arenaWildlifeDiorama3D';
 import { createAwakeningCrown3D, disposeAwakeningCrown3D } from '../data/awakeningVfx3D';
@@ -1739,8 +1741,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const backAnimSheet = backGifUrl ? getAnimatedGifTextures(backGifUrl, url, isShiny, dexId ?? undefined) : undefined;
     const mat = new THREE.MeshBasicMaterial({
       map: pmdSheet ? pmdSheet.rows[0][0] : animSheet ? animSheet.frames[0] : getPixelTexture(url),
-      transparent: true,
-      alphaTest: 0.15,
+      transparent: false,
+      alphaTest: 0.35,
+      depthWrite: true,
       side: THREE.DoubleSide,
     });
     const sprite = new THREE.Mesh(UPRIGHT_QUAD_GEO, mat);
@@ -2525,6 +2528,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     setActiveWorldDestructionManager3D(worldDestruction);
     const physicalParticles = createPhysicalParticleField3D(scene);
     const physicalSkillVfx = createPhysicalSkillVfx3D(scene, physicalParticles, getTerrainHeight3D);
+    const skillAtmosphere = createSkillAtmosphereController3D(scene);
     const terrainTunnels = createTerrainTunnelManager3D({
       root: scene,
       getTerrainHeight: getTerrainHeight3D,
@@ -2656,6 +2660,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const terrainPosAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
     const unregisterRoadTerrainGrid=setRoadTerrainGrid({originX:terrainPosAttr.getX(0),originZ:terrainPosAttr.getZ(0),stepX:terrainPosAttr.getX(1)-terrainPosAttr.getX(0),stepZ:terrainPosAttr.getZ(TERRAIN_SEGS+1)-terrainPosAttr.getZ(0)});
     const terrainMat = createSculptedTerrainMaterial(selectedBiome, tex, WORLD_SECTOR_SIZE);
+    terrainTunnels.setTerrainMaterial(terrainMat);
     const initAtm = getWeatherAtmosphereProfile(
       liveWeatherRef.current.kind,
       liveWeatherRef.current.intensity,
@@ -3112,6 +3117,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       worldDestruction.resetAll();
       physicalParticles.clearAll();
       physicalSkillVfx.clearAll();
+      skillAtmosphere.clearAll();
       pendingSkillWorldImpacts.length = 0;
       terrainTunnels.clearAll();
       surfaceAccumulation.clearAll();
@@ -3136,8 +3142,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const heroFrames = getHeroSpriteFrames(metaRef.current.activeHero);
     const playerSpriteMat = new THREE.MeshBasicMaterial({
       map: heroFrames.down_idle0 ?? heroFrames.down_0,
-      transparent: true,
-      alphaTest: 0.12,
+      transparent: false,
+      alphaTest: 0.35,
+      depthWrite: true,
       side: THREE.DoubleSide,
     });
     const playerSprite = new THREE.Mesh(UPRIGHT_QUAD_GEO, playerSpriteMat);
@@ -3153,8 +3160,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     // 5B. Real 3D Pokémon Mount Sprite + Shadow (rendered directly underneath Protagonist with saddle offset & PMD 8-dir animation!)
     const mountSpriteMat = new THREE.MeshBasicMaterial({
       map: heroFrames.down_idle0 ?? heroFrames.down_0,
-      transparent: true,
-      alphaTest: 0.12,
+      transparent: false,
+      alphaTest: 0.35,
+      depthWrite: true,
       side: THREE.DoubleSide,
     });
     const mountSprite = new THREE.Mesh(UPRIGHT_QUAD_GEO, mountSpriteMat);
@@ -3687,6 +3695,32 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       );
       if (impact.heavyImpact || nowMs - lastPhysicalSkillVfxMs >= 210) {
         lastPhysicalSkillVfxMs = nowMs;
+        const ownerId = impact.ownerFollowerId;
+        if (ownerId) {
+          const rootDur = getSkillCastRootDurationSec3D(resolvedSkillId, impact.skillType);
+          if (rootDur > 0) {
+            const casterFl = simRef.current?.followers.find((f) => f.id === ownerId && !f.fainted);
+            if (casterFl) {
+              casterFl.castRootTimer = Math.max(casterFl.castRootTimer ?? 0, rootDur);
+              const fDx = impact.targetX - casterFl.x;
+              const fDz = impact.targetZ - casterFl.z;
+              const fDist = Math.hypot(fDx, fDz);
+              if (fDist > 0.1) {
+                casterFl.faceX = fDx / fDist;
+                casterFl.faceZ = fDz / fDist;
+              }
+            }
+          }
+        }
+        const getLiveFollowerPos = ownerId
+          ? (out: THREE.Vector3): boolean => {
+              const curSim = simRef.current;
+              const fl = curSim?.followers.find((f) => f.id === ownerId && !f.fainted);
+              if (!fl) return false;
+              out.set(fl.x, fl.y + 0.6, fl.z);
+              return true;
+            }
+          : undefined;
         physicalSkillVfx.castMoveVfx({
           skill: impact.skill,
           skillType: impact.skillType,
@@ -3695,6 +3729,18 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           heavy: impact.heavyImpact,
           areaMult: vfxAreaMult,
           biome: selectedBiome,
+          getCasterPos: getLiveFollowerPos,
+        });
+        skillAtmosphere.triggerFromSkill({
+          skillId: resolvedSkillId,
+          skillType: impact.skillType,
+          rawPower: impact.rawPower,
+          x: impact.targetX,
+          y: impact.targetY,
+          z: impact.targetZ,
+          dirX: impact.targetX - impact.fromX,
+          dirZ: impact.targetZ - impact.fromZ,
+          scaleBoost: vfxAreaMult,
         });
       }
       const wCtx = getLiveDestructionWeather();
@@ -3708,7 +3754,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             terrainTunnels,
             destructibleProps,
             syncDestructiblePropVisual,
-            refreshTerrainVerticesLocal,
+            refreshTerrainVerticesLocal: (bounds) => {
+              refreshTerrainVerticesLocal(bounds);
+              terrainTunnels.refreshChunksInBounds(bounds);
+            },
             invalidateSplatWorld: () => pixelStyleRuntime.invalidateFoliageCache(),
             invalidateSplatTerrain: () => pixelStyleRuntime.invalidateTerrainCache(),
             isInsideAnyTownPlaza,
@@ -4236,15 +4285,21 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
       const wNow = liveWeatherRef.current;
       const atm = getWeatherAtmosphereProfile(wNow.kind, wNow.intensity, wNow.tempC);
-      const wantSunInt = solar.sunIntensity * atm.sunDim;
-      const wantHemiInt = solar.hemiIntensity * atm.hemiMult;
-      const kLerp = Math.min(1, dtSec * 3.2);
+      const skAtm = skillAtmosphere.getSnapshot();
+      const wantSunInt =
+        Math.max(0.25, solar.sunIntensity * atm.sunDim * skAtm.sunIntensityMult + skAtm.skyFlashBoost * 1.15);
+      const wantHemiInt =
+        Math.max(0.42, solar.hemiIntensity * atm.hemiMult * skAtm.hemiIntensityMult + skAtm.skyFlashBoost * 0.48);
+      const kLerp = Math.min(1, dtSec * 3.8);
 
       sun.intensity += (wantSunInt - sun.intensity) * kLerp;
       hemi.intensity += (wantHemiInt - hemi.intensity) * kLerp;
       tmpSkyCol.setHex(solar.sunHex);
       if (atm.tempTintStrength > 0.005) {
         tmpSkyCol.lerp(tmpTempTintCol.setHex(atm.tempTintHex), atm.tempTintStrength * 0.7);
+      }
+      if (skAtm.lightTintStrength > 0.01) {
+        tmpSkyCol.lerp(tmpTempTintCol.setHex(skAtm.lightTintHex), skAtm.lightTintStrength);
       }
       sun.color.lerp(tmpSkyCol, kLerp);
       hemi.color.lerp(tmpSkyCol.setHex(solar.hemiSkyHex), kLerp);
@@ -4266,6 +4321,21 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         tmpHorCol.lerp(tmpTempTintCol, atm.tempTintStrength * (0.45 + solar.daylightFactor * 0.55));
         tmpFogCol.lerp(tmpTempTintCol, atm.tempTintStrength * 0.55);
       }
+      if (skAtm.active) {
+        if (skAtm.skyTintStrength > 0.01) {
+          tmpTempTintCol.setHex(skAtm.skyTintHex);
+          tmpSkyCol.lerp(tmpTempTintCol, skAtm.skyTintStrength);
+          tmpHorCol.lerp(tmpTempTintCol, skAtm.skyTintStrength * 0.9);
+        }
+        if (skAtm.fogTintStrength > 0.01) {
+          tmpFogCol.lerp(tmpTempTintCol.setHex(skAtm.fogTintHex), skAtm.fogTintStrength);
+        }
+        if (skAtm.skyFlashBoost > 0.02) {
+          tmpTempTintCol.setHex(skAtm.skyFlashHex);
+          tmpSkyCol.lerp(tmpTempTintCol, Math.min(0.68, skAtm.skyFlashBoost * 0.58));
+          tmpFogCol.lerp(tmpTempTintCol, Math.min(0.58, skAtm.skyFlashBoost * 0.48));
+        }
+      }
       tmpMidCol.copy(tmpHorCol).lerp(tmpSkyCol, 0.52);
 
       if (scene.background instanceof THREE.Color) {
@@ -4273,6 +4343,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       }
       if (scene.fog instanceof THREE.Fog) {
         scene.fog.color.lerp(tmpFogCol, kLerp);
+        const wantNear = 56 * skAtm.fogRangeMult;
+        const wantFar = 3800 * skAtm.fogRangeMult;
+        scene.fog.near += (wantNear - scene.fog.near) * kLerp;
+        scene.fog.far += (wantFar - scene.fog.far) * kLerp;
         // Sync exact sRGB-encoded mist color to custom Terrain & Water ShaderMaterials so Sky, Ground, Water & Buildings dissolve with ZERO seam!
         scene.fog.color.getRGB(tmpFogSrgb, THREE.SRGBColorSpace);
         if (terrainMat.uniforms?.uFogColor?.value instanceof THREE.Color) {
@@ -4296,24 +4370,34 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           waterMat.uniforms.uDaylight.value = solar.daylightFactor;
         }
         if (waterMat.uniforms?.uWindChop) {
-          const wantChop = 0.22 + (atm.windStretch ?? 0) * 0.55 + (atm.wetness ?? 0) * 0.28;
+          const wantChop = Math.min(1.0, 0.22 + (atm.windStretch ?? 0) * 0.55 + (atm.wetness ?? 0) * 0.28 + skAtm.waterChopBoost * 0.7);
           waterMat.uniforms.uWindChop.value += (wantChop - waterMat.uniforms.uWindChop.value) * kLerp;
         }
         if (waterMat.uniforms?.uRainRipples) {
           const wK = liveWeatherRef.current.kind;
-          const wantRainRip = wK === 'rain' ? 0.85 : wK === 'storm' ? 1.0 : wK === 'hail' ? 0.65 : 0.0;
+          const wantRainRip = Math.min(
+            1.0,
+            Math.max(wK === 'rain' ? 0.85 : wK === 'storm' ? 1.0 : wK === 'hail' ? 0.65 : 0.0, skAtm.wetnessBoost * 0.85),
+          );
           waterMat.uniforms.uRainRipples.value += (wantRainRip - waterMat.uniforms.uRainRipples.value) * kLerp;
         }
       }
 
-      const surfLerp = Math.min(1, dtSec * 2.6);
-      smoothSnowCover += (atm.snowCover - smoothSnowCover) * surfLerp;
-      smoothWetness += (atm.wetness - smoothWetness) * surfLerp;
-      smoothHailSpecks += (atm.hailSpecks - smoothHailSpecks) * surfLerp;
-      smoothHeatDry += (atm.heatDry - smoothHeatDry) * surfLerp;
-      const targetGroundLight = atm.groundLightScale * (0.48 + solar.daylightFactor * 0.52);
+      const surfLerp = Math.min(1, dtSec * 2.8);
+      const targetSnow = Math.min(1, Math.max(atm.snowCover, skAtm.snowCoverBoost));
+      const targetWet = Math.min(1, Math.max(atm.wetness, skAtm.wetnessBoost));
+      const targetHail = Math.min(1, Math.max(atm.hailSpecks, skAtm.hailSpecksBoost));
+      const targetHeat = Math.min(1, Math.max(atm.heatDry, skAtm.heatDryBoost));
+      smoothSnowCover += (targetSnow - smoothSnowCover) * surfLerp;
+      smoothWetness += (targetWet - smoothWetness) * surfLerp;
+      smoothHailSpecks += (targetHail - smoothHailSpecks) * surfLerp;
+      smoothHeatDry += (targetHeat - smoothHeatDry) * surfLerp;
+      const targetGroundLight =
+        Math.max(0.36, Math.min(1.2, atm.groundLightScale * skAtm.sunIntensityMult + skAtm.skyFlashBoost * 0.35)) *
+        (0.48 + solar.daylightFactor * 0.52);
       smoothGroundLight += (targetGroundLight - smoothGroundLight) * surfLerp;
-      smoothWindSway += (atm.windSwayMult - smoothWindSway) * surfLerp;
+      const targetWindSway = Math.min(4.2, atm.windSwayMult + skAtm.windSwayBoost);
+      smoothWindSway += (targetWindSway - smoothWindSway) * surfLerp;
 
       const timeSec = nowMs * 0.001;
       syncTerrainGeoUniforms3D(
@@ -4361,10 +4445,12 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         skyU.uHorizon?.value?.lerp?.(tmpHorCol, kLerp);
         skyU.uFogColor?.value?.lerp?.(tmpFogCol, kLerp);
         if (skyU.uCloudCover) {
-          skyU.uCloudCover.value += (atm.cloudCover - skyU.uCloudCover.value) * kLerp;
+          const wantCloud = Math.max(0, Math.min(1, atm.cloudCover + skAtm.cloudCoverBoost));
+          skyU.uCloudCover.value += (wantCloud - skyU.uCloudCover.value) * kLerp;
         }
         if (skyU.uCloudDarkness) {
-          skyU.uCloudDarkness.value += (atm.cloudDarkness - skyU.uCloudDarkness.value) * kLerp;
+          const wantDark = Math.max(0, Math.min(1, atm.cloudDarkness + skAtm.cloudDarknessBoost));
+          skyU.uCloudDarkness.value += (wantDark - skyU.uCloudDarkness.value) * kLerp;
         }
         if (skyU.uWindStretch) {
           skyU.uWindStretch.value += (atm.windStretch - skyU.uWindStretch.value) * kLerp;
@@ -4560,7 +4646,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           );
           syncTerrainTunnelUniforms3D(
             terrainMat,
-            terrainTunnels.getPortalUniformPayload({ x: sim.px, y: sim.py, z: sim.pz }),
+            terrainTunnels.getPortalUniformPayload({ x: sim.px, y: sim.py, z: sim.pz }, camera.position),
           );
           pixelStyleRuntime.renderFrame({
             renderer,
@@ -4585,7 +4671,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               isIndoor: phase === 'playing' && activeInteriorAudioRef.current,
               getHeight: getTerrainHeight3D,
               isExcluded: (wx, wz) =>
-                isInsideAnyTownPlaza(wx, wz, 1.8) || isNearAnyRoadOrRailForFlora3D(wx, wz, 0.9),
+                isInsideAnyTownPlaza(wx, wz, 1.8) ||
+                isNearAnyRoadOrRailForFlora3D(wx, wz, 0.9) ||
+                terrainTunnels.isInsideAnyTunnelOpenCut(wx, wz, 0.45),
               destructionMap: worldDestruction.surfaceMapTex,
               destructionBounds: worldDestruction.surfaceMapBounds,
             },
@@ -5422,7 +5510,12 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               if (fl.fainted || isFlyingNow) continue;
               tmpCol.x = fl.x;
               tmpCol.z = fl.z;
-              if (resolveWorldFloraCollisions(tmpCol, 0.48, fl.y)) {
+              let hitCol = false;
+              for (let pass = 0; pass < 2; pass++) {
+                if (resolveWorldFloraCollisions(tmpCol, 0.58, fl.y)) hitCol = true;
+                if (terrainTunnels.resolveTunnelWallCollisions(tmpCol, 0.52, fl.y)) hitCol = true;
+              }
+              if (hitCol) {
                 fl.x = tmpCol.x;
                 fl.z = tmpCol.z;
                 if (fl.sprite) {
@@ -5436,7 +5529,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               if (en.hp <= 0 || en.isBoss) continue;
               tmpCol.x = en.x;
               tmpCol.z = en.z;
-              if (resolveWorldFloraCollisions(tmpCol, Math.min(0.95, Math.max(0.45, en.radius * 0.72)), en.y)) {
+              const enColR = Math.min(1.05, Math.max(0.56, en.radius * 0.78));
+              if (resolveWorldFloraCollisions(tmpCol, enColR, en.y)) {
                 en.x = tmpCol.x;
                 en.z = tmpCol.z;
                 if (en.sprite) {
@@ -5538,7 +5632,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             lightGain: Math.max(0.55, Math.min(1.15, 0.62 + 0.42 * smoothGroundLight)),
           });
           physicalSkillVfx.tick(dt, camera);
-          terrainTunnels.tick(dt, now * 0.001, { x: sim.px, y: sim.py, z: sim.pz });
+          skillAtmosphere.tick(dt, now * 0.001, { x: sim.px, y: sim.py, z: sim.pz });
+          terrainTunnels.tick(dt, now * 0.001, { x: sim.px, y: sim.py, z: sim.pz }, smoothGroundLight, camera.position);
           const pPos = { x: sim.px, z: sim.pz };
           if (terrainTunnels.resolveTunnelWallCollisions(pPos, 0.56, sim.py)) {
             sim.px = pPos.x;
@@ -5634,6 +5729,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           if (recRes.terrainChanged) {
             clearTerrainHeightCache3D();
             refreshTerrainVerticesLocal(recRes.changedBounds);
+            terrainTunnels.refreshChunksInBounds(recRes.changedBounds);
             surfaceAccumulation.syncToTerrain(recRes.changedBounds);
             if (!recRes.changedBounds || recRes.animationSettled) {
               pixelStyleRuntime.invalidateTerrainCache();
@@ -5695,6 +5791,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       pixelSplatVfx.dispose();
       pendingSkillWorldImpacts.length = 0;
       physicalSkillVfx.dispose();
+      skillAtmosphere.dispose();
       terrainTunnels.dispose();
       surfaceAccumulation.dispose();
       physicalParticles.dispose();

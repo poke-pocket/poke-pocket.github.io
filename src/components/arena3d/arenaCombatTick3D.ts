@@ -1695,14 +1695,19 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 }
               }
 
+              if ((f.castRootTimer ?? 0) > 0) {
+                f.castRootTimer = Math.max(0, (f.castRootTimer ?? 0) - dt);
+              }
+              const isRootedCast = (f.castRootTimer ?? 0) > 0 && (f.evadeTimer ?? 0) <= 0;
+
               const toGX = goalX - f.x + sepX;
               const toGZ = goalZ - f.z + sepZ;
               const toGDist = Math.hypot(toGX, toGZ);
-              const desiredVx = toGDist > 0.55 && maxSpd > 0 ? (toGX / toGDist) * Math.min(maxSpd, toGDist * 3.2) : 0;
-              const desiredVz = toGDist > 0.55 && maxSpd > 0 ? (toGZ / toGDist) * Math.min(maxSpd, toGDist * 3.2) : 0;
-              f.vx += (desiredVx - f.vx) * Math.min(1, dt * 8.0);
-              f.vz += (desiredVz - f.vz) * Math.min(1, dt * 8.0);
-              if (desiredVx === 0 && desiredVz === 0 && Math.hypot(f.vx, f.vz) < 0.45) {
+              const desiredVx = !isRootedCast && toGDist > 0.55 && maxSpd > 0 ? (toGX / toGDist) * Math.min(maxSpd, toGDist * 3.2) : 0;
+              const desiredVz = !isRootedCast && toGDist > 0.55 && maxSpd > 0 ? (toGZ / toGDist) * Math.min(maxSpd, toGDist * 3.2) : 0;
+              f.vx += (desiredVx - f.vx) * Math.min(1, dt * (isRootedCast ? 24.0 : 8.0));
+              f.vz += (desiredVz - f.vz) * Math.min(1, dt * (isRootedCast ? 24.0 : 8.0));
+              if (isRootedCast || (desiredVx === 0 && desiredVz === 0 && Math.hypot(f.vx, f.vz) < 0.45)) {
                 f.vx = 0;
                 f.vz = 0;
               }

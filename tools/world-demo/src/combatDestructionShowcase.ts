@@ -25,7 +25,13 @@ import {
   type RogueWorldMap,
 } from '../../../src/world3d/rogueWorldGen3D';
 import { createVoxelBoulder3D } from '../../../src/world3d/voxelNatureAndCivic3D';
-import { createVoxelTree3D, defaultVoxelTree, type TreeLeafShape } from '../../../src/world3d/voxelTree3D';
+import {
+  createVoxelTree3D,
+  createVoxelTreeGeometry,
+  defaultVoxelTree,
+  type TreeLeafShape,
+  type VoxelTreeOptions,
+} from '../../../src/world3d/voxelTree3D';
 import {
   createWorldDestructionManager3D,
   type DestructionWeatherContext,
@@ -35,7 +41,9 @@ import {
 import {
   applySkillToWorldDestruction3D,
   LANDFORM_KIND_LABEL_ZH,
+  resolveSkillCastTrajectory3D,
   resolveSkillScaleTier3D,
+  resolveSkillVerticalReach3D,
 } from '../../../src/world3d/worldSkillInteraction3D';
 import {
   createPhysicalParticleField3D,
@@ -44,10 +52,20 @@ import {
 } from '../../../src/world3d/physicalParticleField3D';
 import {
   createPhysicalSkillVfx3D,
+  getSkillCastRootDurationSec3D,
   resolveSkillWorldImpactDelaySec3D,
 } from '../../../src/world3d/physicalSkillVfx3D';
 import { createWorldSurfaceAccumulation3D } from '../../../src/world3d/worldSurfaceAccumulation3D';
 import { createTerrainTunnelManager3D } from '../../../src/world3d/terrainTunnelCarve3D';
+import {
+  createSkillAtmosphereController3D,
+  type SkillAtmosphereSnapshot3D,
+} from '../../../src/world3d/skillAtmosphereWeather3D';
+import {
+  createDynamicSpriteShadowMesh,
+  disposeDynamicSpriteShadowMesh,
+  updateDynamicSpriteShadow3D,
+} from '../../../src/world3d/dynamicSpriteShadow3D';
 import {
   GLOBAL_ORGANIC_AREA_TIME,
   createOrganicAreaField3D,
@@ -58,7 +76,12 @@ import {
   type DestructibleWorldPropRef,
 } from '../../../src/components/arena3d/arenaFloraStreamer3D';
 import { getWeatherAtmosphereProfile, type WeatherKind } from '../../../src/utils/weatherSystem';
-import { getPmd8DirSheet, samplePmd8DirFrame, type Pmd8DirSheet3D } from '../../../src/data/pmdSprites3D';
+import {
+  getPmd8DirSheet,
+  pickPmdDirIndex,
+  samplePmd8DirFrame,
+  type Pmd8DirSheet3D,
+} from '../../../src/data/pmdSprites3D';
 import { tagSceneCategory3D } from '../../../src/world3d/pixelStylePipeline3D';
 import type { SplatVfxDensityId } from '../../../src/types/pet';
 
@@ -188,6 +211,7 @@ export interface CombatLabController {
     isExcluded: (wx: number, wz: number) => boolean;
   };
   getTelemetry: () => CombatLabTelemetry;
+  getAtmosphereSnapshot: () => SkillAtmosphereSnapshot3D;
   getTerrainHeightAt: (wx: number, wz: number) => number;
   getWalkableHeightAt: (wx: number, wz: number, actorY?: number) => number;
   sampleTunnelFloorAt: (wx: number, wz: number, actorY?: number) => number | null;
@@ -202,6 +226,11 @@ interface PracticeTarget {
   dexId: string;
   x: number;
   z: number;
+  prevX: number;
+  prevZ: number;
+  faceX: number;
+  faceZ: number;
+  animTime: number;
   homeX: number;
   homeZ: number;
   hp: number;
@@ -210,6 +239,7 @@ interface PracticeTarget {
   hitFlash: number;
   respawnTimer: number;
   sprite: THREE.Mesh;
+  shadow: THREE.Mesh;
   aura: THREE.Group;
   pmdSheet?: Pmd8DirSheet3D;
 }
@@ -498,8 +528,9 @@ export function buildCombatDestructionShowcase(opts?: {
     return base + destruction.sampleCraterOffset(wx, wz, base);
   };
 
-  // Shared 1:1 cinematic physical 3D move VFX engine + separate 3D Snow/Water accumulation + real 3D mountain tunnels!
+  // Shared 1:1 cinematic physical 3D move VFX + skill-driven weather atmosphere + 3D snow/water + real 3D mountain tunnels!
   const skillVfx = createPhysicalSkillVfx3D(root, particles, getTerrainHeightAt);
+  const skillAtmosphere = createSkillAtmosphereController3D(root);
   const terrainTunnels = createTerrainTunnelManager3D({
     root,
     getTerrainHeight: getTerrainHeightAt,
@@ -528,6 +559,7 @@ export function buildCombatDestructionShowcase(opts?: {
   let terrainMat: THREE.Material = hasDom
     ? createSculptedTerrainMaterial(activeBiome, getBiomeTextures(activeBiome), 128)
     : new THREE.MeshLambertMaterial({ color: 0x568d52 });
+  terrainTunnels.setTerrainMaterial(terrainMat);
 
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.name = 'CombatLab_Terrain';
@@ -600,14 +632,15 @@ export function buildCombatDestructionShowcase(opts?: {
   const targetGeo = new THREE.PlaneGeometry(1, 1);
   targetGeo.translate(0, 0.5, 0);
 
-  // Companion Pikachu standing beside Red
+  // Companion Pikachu standing beside Red (1:1 main-game 8-dir PMD animation + dynamic silhouette shadow!)
   const pikaSheet = hasDom ? getPmd8DirSheet('25', '/sprites/pokemon/25.png', false) : undefined;
   const pikaMat = new THREE.MeshBasicMaterial({
     map: hasDom
       ? (pikaSheet ? pikaSheet.rows[0][0] : new THREE.TextureLoader().load('/sprites/pokemon/25.png'))
       : null,
-    transparent: true,
-    alphaTest: 0.14,
+    transparent: false,
+    alphaTest: 0.35,
+    depthWrite: true,
     side: THREE.DoubleSide,
   });
   const companionSprite = new THREE.Mesh(targetGeo, pikaMat);
@@ -616,6 +649,27 @@ export function buildCombatDestructionShowcase(opts?: {
   companionSprite.userData.noGround = true;
   tagSceneCategory3D(companionSprite, 'characters');
   root.add(companionSprite);
+
+  const companionShadow = createDynamicSpriteShadowMesh(pikaMat);
+  companionShadow.userData.noGround = true;
+  root.add(companionShadow);
+
+  const compAnim = {
+    prevX: 2.0,
+    prevZ: 13.4,
+    faceX: 0,
+    faceZ: -1,
+    animTime: 0,
+    castTimer: 0,
+    rootTimer: 0,
+    castDirX: 0,
+    castDirZ: -1,
+  };
+  const tmpCamFwd = new THREE.Vector3();
+  const tmpCamRight = new THREE.Vector3();
+  const tmpFogMix = new THREE.Color();
+  const tmpFogTint = new THREE.Color();
+  const tmpFogSrgb = new THREE.Color();
 
   const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
   const normAttr = terrainGeo.attributes.normal as THREE.BufferAttribute;
@@ -682,6 +736,7 @@ export function buildCombatDestructionShowcase(opts?: {
     }
     if (movedTree) foliageVersion++;
     surfaceAccum.syncToTerrain(bounds);
+    terrainTunnels.refreshChunksInBounds(bounds);
     terrainVersion++;
   };
 
@@ -707,6 +762,40 @@ export function buildCombatDestructionShowcase(opts?: {
     horizonGeo.computeBoundingSphere();
   };
 
+  const setVoxelTreeVisualStage = (
+    treeAnchor: THREE.Object3D,
+    nextStage: 'full' | 'sparse' | 'bare' | 'stump',
+  ) => {
+    const mesh = treeAnchor.userData.voxelTreeMesh as THREE.Mesh | undefined;
+    const treeOpts = treeAnchor.userData.voxelTreeOpts as Partial<VoxelTreeOptions> | undefined;
+    const baseTreeScale = (treeAnchor.userData.voxelTreeScale as number | undefined) ?? 5.0;
+    if (!mesh || !treeOpts) return;
+    if (treeAnchor.userData.voxelTreeStage === nextStage) return;
+    treeAnchor.userData.voxelTreeStage = nextStage;
+    const prevGeo = mesh.geometry;
+    if (nextStage === 'stump') {
+      // Short splintered bark-brown tree stump left behind when trunk is finally shattered!
+      const stumpGeo = new THREE.CylinderGeometry(0.042, 0.062, 0.14, 6);
+      stumpGeo.translate(0, 0.07, 0);
+      const count = stumpGeo.attributes.position.count;
+      const colors = new Float32Array(count * 3);
+      const barkC = new THREE.Color(0x6b4e38);
+      for (let i = 0; i < count; i++) {
+        colors[i * 3] = barkC.r;
+        colors[i * 3 + 1] = barkC.g;
+        colors[i * 3 + 2] = barkC.b;
+      }
+      stumpGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      mesh.geometry = stumpGeo;
+      mesh.scale.setScalar(baseTreeScale);
+    } else {
+      const leafDensity = nextStage === 'bare' ? 0 : nextStage === 'sparse' ? 0.34 : 1.0;
+      mesh.geometry = createVoxelTreeGeometry({ ...treeOpts, leafDensity });
+      mesh.scale.setScalar(baseTreeScale);
+    }
+    prevGeo.dispose();
+  };
+
   const syncPropVisual = (id: string) => {
     const p = props.get(id);
     if (!p) return;
@@ -715,31 +804,55 @@ export function buildCombatDestructionShowcase(opts?: {
     if (!rec) {
       p.rootObj.visible = true;
       p.rootObj.userData.destroyed = false;
+      p.rootObj.userData.stump = false;
       p.rootObj.userData.burning = false;
+      p.rootObj.userData.leafRatio = 1;
       p.rootObj.userData.regrowScale = 1;
+      if (p.kind === 'tree') setVoxelTreeVisualStage(p.rootObj, 'full');
       p.rootObj.scale.set(p.baseScaleX, p.baseScaleY, p.baseScaleZ);
       p.rootObj.position.y = getTerrainHeightAt(p.x, p.z) - 0.06;
       return;
     }
     if (rec.status === 'destroyed') {
       if (rec.regrowProgress < 0.24) {
-        p.rootObj.visible = false;
-        p.rootObj.userData.destroyed = true;
-        p.rootObj.userData.regrowScale = 0;
+        if (p.kind === 'tree') {
+          p.rootObj.visible = true;
+          p.rootObj.userData.destroyed = true;
+          p.rootObj.userData.stump = true;
+          p.rootObj.userData.leafRatio = 0;
+          p.rootObj.userData.regrowScale = 0;
+          setVoxelTreeVisualStage(p.rootObj, 'stump');
+          p.rootObj.scale.set(p.baseScaleX, p.baseScaleY, p.baseScaleZ);
+        } else {
+          p.rootObj.visible = false;
+          p.rootObj.userData.destroyed = true;
+          p.rootObj.userData.stump = false;
+          p.rootObj.userData.regrowScale = 0;
+        }
       } else {
         const s = 0.28 + rec.regrowProgress * 0.72;
         p.rootObj.visible = true;
         p.rootObj.userData.destroyed = false;
+        p.rootObj.userData.stump = false;
+        p.rootObj.userData.leafRatio = Math.min(1, rec.regrowProgress * 1.15);
         p.rootObj.userData.regrowScale = s;
+        if (p.kind === 'tree') setVoxelTreeVisualStage(p.rootObj, rec.regrowProgress < 0.6 ? 'sparse' : 'full');
         p.rootObj.scale.set(p.baseScaleX * s, p.baseScaleY * s, p.baseScaleZ * s);
       }
       return;
     }
+    const leafRatio = p.kind === 'tree' ? (rec.leafIntegrity ?? 1) : 1;
     p.rootObj.visible = true;
     p.rootObj.userData.destroyed = false;
+    p.rootObj.userData.stump = false;
     p.rootObj.userData.burning = rec.status === 'burning';
+    p.rootObj.userData.leafRatio = leafRatio;
     p.rootObj.userData.regrowScale = 1;
-    const dmgScale = 0.88 + 0.12 * (rec.hp / Math.max(1, rec.maxHp));
+    if (p.kind === 'tree') {
+      const stage = leafRatio <= 0.12 ? 'bare' : leafRatio < 0.72 ? 'sparse' : 'full';
+      setVoxelTreeVisualStage(p.rootObj, stage);
+    }
+    const dmgScale = 0.94 + 0.06 * (rec.hp / Math.max(1, rec.maxHp));
     p.rootObj.scale.set(p.baseScaleX * dmgScale, p.baseScaleY * dmgScale, p.baseScaleZ * dmgScale);
   };
 
@@ -800,14 +913,15 @@ export function buildCombatDestructionShowcase(opts?: {
 
       const sc = 0.88 + rng() * 0.42;
       const style = TREE_LEAF_STYLE[palKind];
-      const treeMesh = createVoxelTree3D({
+      const voxelTreeOpts: Partial<VoxelTreeOptions> = {
         ...defaultVoxelTree,
         seed: (hashChunkCoords(seedInt, cx, cz) + tMade * 97) & 0x7fff,
         leafColor: style.color,
         leafShape: style.shape,
         trunkThickness: palKind === 'pine' ? 0.92 : 1.05,
         branchCount: palKind === 'pine' ? 10 : 8,
-      });
+      };
+      const treeMesh = createVoxelTree3D(voxelTreeOpts);
       treeMesh.scale.setScalar(5.0 * sc);
       treeMesh.userData.noGround = true;
 
@@ -815,6 +929,10 @@ export function buildCombatDestructionShowcase(opts?: {
       const treeAnchor = new THREE.Group();
       treeAnchor.position.set(tx, curY - 0.06, tz);
       treeAnchor.userData.noGround = true;
+      treeAnchor.userData.voxelTreeMesh = treeMesh;
+      treeAnchor.userData.voxelTreeOpts = voxelTreeOpts;
+      treeAnchor.userData.voxelTreeScale = 5.0 * sc;
+      treeAnchor.userData.voxelTreeStage = 'full';
       treeAnchor.userData.splatTreeAnchor = {
         w: 3.2 * sc,
         h: 5.0 * sc,
@@ -844,7 +962,7 @@ export function buildCombatDestructionShowcase(opts?: {
         width: 3.2 * sc,
         height: 5.0 * sc,
         scale: sc,
-        colliderRadius: Math.max(0.48, 0.62 * sc),
+        colliderRadius: Math.max(0.56, 0.72 * sc),
         paletteKind: palKind,
         rootObj: treeAnchor,
         baseScaleX: treeAnchor.scale.x,
@@ -908,7 +1026,7 @@ export function buildCombatDestructionShowcase(opts?: {
         width: 1.8 * sc,
         height: 1.45 * sc,
         scale: sc,
-        colliderRadius: Math.max(0.75, 0.85 * sc),
+        colliderRadius: Math.max(1.05, 1.24 * sc),
         rootObj: boulder,
         baseScaleX: boulder.scale.x,
         baseScaleY: boulder.scale.y,
@@ -988,29 +1106,57 @@ export function buildCombatDestructionShowcase(opts?: {
       env.weather === 'rain' || env.weather === 'storm' || env.weather === 'snow' ? 'heavy' : 'moderate',
       env.tempC,
     );
+    const skillAtm = skillAtmosphere.getSnapshot();
+    const effSnow = Math.min(1, Math.max(w.snowCover, skillAtm.snowCoverBoost));
+    const effWet = Math.min(1, Math.max(w.wetness, skillAtm.wetnessBoost));
+    const effHeat = Math.min(1, Math.max(w.heatDry, skillAtm.heatDryBoost));
+    const effHail = Math.min(1, Math.max(atm.hailSpecks, skillAtm.hailSpecksBoost));
+    const baseLight = env.timeMode === 'night' ? 0.56 : env.timeMode === 'dusk' ? 0.84 : atm.groundLightScale;
+    const effLight = Math.max(0.36, Math.min(1.22, baseLight * skillAtm.sunIntensityMult + skillAtm.skyFlashBoost * 0.42));
+
     const fx = lastHeroPos.x;
     const fz = lastHeroPos.z;
     if (terrainMat instanceof THREE.ShaderMaterial) {
       syncTerrainGeoUniforms3D(
         terrainMat,
         false,
-        w.snowCover,
+        effSnow,
         {
-          wetness: w.wetness,
-          lightScale: env.timeMode === 'night' ? 0.56 : env.timeMode === 'dusk' ? 0.84 : atm.groundLightScale,
-          hailSpecks: atm.hailSpecks,
-          heatDry: w.heatDry,
+          wetness: effWet,
+          lightScale: effLight,
+          hailSpecks: effHail,
+          heatDry: effHeat,
           timeSec,
         },
         fx,
         fz,
       );
+      if (terrainMat.uniforms.uFogColor?.value instanceof THREE.Color) {
+        tmpFogMix.setHex(env.timeMode === 'night' ? 0x1d2b44 : env.timeMode === 'dusk' ? 0xd89c78 : 0xb9d8d2);
+        if (skillAtm.fogTintStrength > 0.01) {
+          tmpFogMix.lerp(tmpFogTint.setHex(skillAtm.fogTintHex), skillAtm.fogTintStrength);
+        }
+        if (skillAtm.skyFlashBoost > 0.02) {
+          tmpFogMix.lerp(tmpFogTint.setHex(skillAtm.skyFlashHex), Math.min(0.65, skillAtm.skyFlashBoost * 0.55));
+        }
+        tmpFogMix.getRGB(tmpFogSrgb, THREE.SRGBColorSpace);
+        terrainMat.uniforms.uFogColor.value.setRGB(tmpFogSrgb.r, tmpFogSrgb.g, tmpFogSrgb.b);
+      }
       destruction.syncSurfaceMapAround(fx, fz, false, getBaseTerrainHeightAt);
       syncTerrainDestructionUniforms3D(terrainMat, destruction.surfaceMapTex, destruction.surfaceMapBounds);
     } else {
       destruction.syncSurfaceMapAround(fx, fz, false, getBaseTerrainHeightAt);
     }
-    if ('uniforms' in waterMat && waterMat.uniforms?.uTime) waterMat.uniforms.uTime.value = timeSec;
+    if ('uniforms' in waterMat && waterMat.uniforms) {
+      if (waterMat.uniforms.uTime) waterMat.uniforms.uTime.value = timeSec;
+      if (waterMat.uniforms.uWindChop) {
+        waterMat.uniforms.uWindChop.value = Math.min(1.0, 0.25 + (atm.windStretch ?? 0) * 0.5 + skillAtm.waterChopBoost * 0.75);
+      }
+      if (waterMat.uniforms.uRainRipples) {
+        const baseRip = env.weather === 'rain' ? 0.85 : env.weather === 'storm' ? 1.0 : env.weather === 'hail' ? 0.65 : 0;
+        waterMat.uniforms.uRainRipples.value = Math.min(1.0, Math.max(baseRip, skillAtm.wetnessBoost * 0.9));
+      }
+    }
   };
 
   const clearDynamicWorldProps = () => {
@@ -1031,8 +1177,10 @@ export function buildCombatDestructionShowcase(opts?: {
     zoneAuras.length = 0;
     for (const t of targets) {
       root.remove(t.sprite);
+      root.remove(t.shadow);
       root.remove(t.aura);
       (t.sprite.material as THREE.Material).dispose();
+      disposeDynamicSpriteShadowMesh(t.shadow);
       disposeOrganicAreaField3D(t.aura);
     }
     targets.length = 0;
@@ -1049,6 +1197,7 @@ export function buildCombatDestructionShowcase(opts?: {
     destruction.resetAll();
     particles.clearAll();
     skillVfx.clearAll();
+    skillAtmosphere.clearAll();
     terrainTunnels.clearAll();
     surfaceAccum.clearAll();
     cameraShakeAmp = 0;
@@ -1081,6 +1230,7 @@ export function buildCombatDestructionShowcase(opts?: {
       terrainMat = nextTerrainMat;
       terrainMesh.material = terrainMat;
       horizonMesh.material = terrainMat;
+      terrainTunnels.setTerrainMaterial(terrainMat);
 
       const nextWaterMat = createPixelWaterMaterial(activeBiome);
       waterMat.dispose();
@@ -1215,8 +1365,9 @@ export function buildCombatDestructionShowcase(opts?: {
         : null;
       const mat = new THREE.MeshBasicMaterial({
         map: tex,
-        transparent: true,
-        alphaTest: 0.14,
+        transparent: false,
+        alphaTest: 0.35,
+        depthWrite: true,
         side: THREE.DoubleSide,
       });
       const sp = new THREE.Mesh(targetGeo, mat);
@@ -1226,6 +1377,10 @@ export function buildCombatDestructionShowcase(opts?: {
       sp.userData.noGround = true;
       tagSceneCategory3D(sp, 'characters');
       root.add(sp);
+
+      const tShadow = createDynamicSpriteShadowMesh(mat);
+      tShadow.userData.noGround = true;
+      root.add(tShadow);
 
       const aura = createOrganicAreaField3D({
         x: pt.x,
@@ -1247,6 +1402,11 @@ export function buildCombatDestructionShowcase(opts?: {
         dexId,
         x: pt.x,
         z: pt.z,
+        prevX: pt.x,
+        prevZ: pt.z,
+        faceX: 0,
+        faceZ: 1,
+        animTime: 0,
         homeX: pt.x,
         homeZ: pt.z,
         hp: maxHp,
@@ -1255,6 +1415,7 @@ export function buildCombatDestructionShowcase(opts?: {
         hitFlash: 0,
         respawnTimer: 0,
         sprite: sp,
+        shadow: tShadow,
         aura,
         pmdSheet,
       });
@@ -1264,6 +1425,10 @@ export function buildCombatDestructionShowcase(opts?: {
     const spawnOrigin = getSpawnOrigin();
     lastHeroPos.set(spawnOrigin[0], spawnOrigin[1], spawnOrigin[2]);
     companionSprite.position.set(deckX + 2.0, getTerrainHeightAt(deckX + 2.0, deckZ - 0.6), deckZ - 0.6);
+    compAnim.prevX = deckX + 2.0;
+    compAnim.prevZ = deckZ - 0.6;
+    compAnim.castTimer = 0;
+    compAnim.rootTimer = 0;
 
     foliageVersion++;
     terrainVersion++;
@@ -1310,8 +1475,9 @@ export function buildCombatDestructionShowcase(opts?: {
         if (intact) intactRocks++;
       }
     }
+    const skillAtm = skillAtmosphere.getSnapshot();
     return {
-      craters: destruction.getCraterCount(),
+      craters: destruction.getCraterCount() + terrainTunnels.getTunnelCount(),
       stamps: destruction.getStampCount(),
       intactTrees,
       totalTrees,
@@ -1319,8 +1485,8 @@ export function buildCombatDestructionShowcase(opts?: {
       totalRocks,
       activeParticles: particles.getActiveCount(),
       settledDebris: particles.getSettledDebrisCount(),
-      weatherLabel: WEATHER_LABEL_ZH[env.weather] ?? env.weather,
-      tempC: env.tempC,
+      weatherLabel: skillAtm.labelZh ?? WEATHER_LABEL_ZH[env.weather] ?? env.weather,
+      tempC: env.tempC + skillAtm.tempDeltaC,
       recoverySpeed: env.recoverySpeed,
       scaleMultiplier,
       worldSeedLabel,
@@ -1354,12 +1520,10 @@ export function buildCombatDestructionShowcase(opts?: {
   const castRealSkill: CombatLabController['castRealSkill'] = (skillId, explicitAim, chargeMult = 1.0) => {
     const skill: SurvivorSkillMeta = SURVIVOR_SKILLS[skillId] ?? SURVIVOR_SKILLS.earthquake;
     const skillType: PokemonType18 = skill.pokemonType;
-    const aim = pickBestAimPoint(explicitAim);
-    activeFocusPos = { x: aim.x, z: aim.z };
+    const rawAim = pickBestAimPoint(explicitAim);
     const fromX = companionSprite.position.x;
     const fromY = companionSprite.position.y + 0.65;
     const fromZ = companionSprite.position.z;
-    const targetY = getTerrainHeightAt(aim.x, aim.z);
     const wCtx = getWeatherCtx();
 
     const movePower = skill.rawPower > 0 ? skill.rawPower : Math.round(skill.powerMult * 62);
@@ -1376,6 +1540,49 @@ export function buildCombatDestructionShowcase(opts?: {
     const baseAreaMult = heavy ? 1.16 : 1.0;
     const vfxAreaMult = Math.max(0.6, Math.min(2.8, baseAreaMult * tier.rangeMult * combinedBoost));
 
+    // Cave-aware height sampling: when Pikachu is INSIDE a carved tunnel, aim & land AT CAVE LEVEL — NEVER snap to the mountaintop roof overhead!
+    const casterInCave = terrainTunnels.isActorInsideTunnel(fromX, fromZ, companionSprite.position.y);
+    const trajHeightSampler = casterInCave
+      ? (wx: number, wz: number) => terrainTunnels.sampleWalkableFloor(wx, wz, companionSprite.position.y) ?? companionSprite.position.y
+      : getTerrainHeightAt;
+
+    // Authoritative fixed attack range for directional beams/streams/waves/melee (click defines direction only!)
+    const traj = resolveSkillCastTrajectory3D({
+      skillId: skill.id,
+      skillType,
+      fromX,
+      fromY,
+      fromZ,
+      aimX: rawAim.x,
+      aimZ: rawAim.z,
+      scaleBoost: combinedBoost,
+      getTerrainHeight: trajHeightSampler,
+    });
+    activeFocusPos = { x: traj.endX, z: traj.endZ };
+
+    // Turn companion Pikachu to face the cast direction with crisp main-game cast anticipation lunge & squash-stretch!
+    // Heavy channeled/seismic/beam skills root Pikachu firmly in place until cast finishes (even if Red moves away!).
+    compAnim.faceX = traj.dirX;
+    compAnim.faceZ = traj.dirZ;
+    compAnim.castDirX = traj.dirX;
+    compAnim.castDirZ = traj.dirZ;
+    compAnim.castTimer = 0.44;
+    const rootSec = getSkillCastRootDurationSec3D(skill.id, skillType);
+    compAnim.rootTimer = Math.max(compAnim.rootTimer, rootSec);
+
+    // Trigger authentic skill-driven atmospheric weather transformation (tiered: cataclysm/regional/micro/none!)
+    skillAtmosphere.triggerFromSkill({
+      skillId: skill.id,
+      skillType,
+      rawPower,
+      x: traj.endX,
+      y: traj.endY,
+      z: traj.endZ,
+      dirX: traj.dirX,
+      dirZ: traj.dirZ,
+      scaleBoost: combinedBoost,
+    });
+
     if (hasDom) {
       sound.playSkillSfx({
         skillType,
@@ -1384,16 +1591,21 @@ export function buildCombatDestructionShowcase(opts?: {
         heavy,
       });
     }
+    const sampleLiveCasterPos = (out: THREE.Vector3): boolean => {
+      out.set(companionSprite.position.x, companionSprite.position.y + 0.65, companionSprite.position.z);
+      return true;
+    };
     skillVfx.castMoveVfx({
       skill,
       from: new THREE.Vector3(fromX, fromY, fromZ),
-      to: new THREE.Vector3(aim.x, targetY + 0.35, aim.z),
+      to: new THREE.Vector3(traj.endX, traj.endY, traj.endZ),
       heavy,
       areaMult: vfxAreaMult,
       biome: activeBiome,
+      getCasterPos: sampleLiveCasterPos,
     });
 
-    const castDistM = Math.hypot(aim.x - fromX, aim.z - fromZ);
+    const castDistM = Math.hypot(traj.endX - fromX, traj.endZ - fromZ);
     const impactDelaySec = resolveSkillWorldImpactDelaySec3D({
       skillId: skill.id,
       skillType,
@@ -1406,7 +1618,21 @@ export function buildCombatDestructionShowcase(opts?: {
     emitTelemetry();
 
     const executeTerrainImpact = () => {
-      const liveTargetY = getTerrainHeightAt(aim.x, aim.z);
+      // Sync live caster position if Pikachu moved during cast wind-up/charge-up!
+      const liveFromX = companionSprite.position.x;
+      const liveFromY = companionSprite.position.y + 0.65;
+      const liveFromZ = companionSprite.position.z;
+      const translateTargetWithCaster = traj.mode === 'fixed_line' || traj.mode === 'fixed_melee';
+      const impactFromX = translateTargetWithCaster ? liveFromX : fromX;
+      const impactFromY = translateTargetWithCaster ? liveFromY : fromY;
+      const impactFromZ = translateTargetWithCaster ? liveFromZ : fromZ;
+      const impactEndX = translateTargetWithCaster ? traj.endX + (liveFromX - fromX) : traj.endX;
+      const impactEndZ = translateTargetWithCaster ? traj.endZ + (liveFromZ - fromZ) : traj.endZ;
+      const liveInCave = terrainTunnels.isActorInsideTunnel(liveFromX, liveFromZ, companionSprite.position.y);
+      const liveTargetY =
+        traj.mode === 'fixed_line' || casterInCave || liveInCave
+          ? traj.endY + (translateTargetWithCaster ? liveFromY - fromY : 0)
+          : getTerrainHeightAt(impactEndX, impactEndZ) + 0.4;
       const impactRes = applySkillToWorldDestruction3D(
         {
           worldDestruction: destruction,
@@ -1416,6 +1642,9 @@ export function buildCombatDestructionShowcase(opts?: {
           destructibleProps: props,
           syncDestructiblePropVisual: syncPropVisual,
           refreshTerrainVerticesLocal: rebuildTerrainVertices,
+          invalidateSplatTerrain: () => {
+            terrainVersion++;
+          },
           isInsideAnyTownPlaza: isOnProtectedDeck,
           getTerrainHeight: getTerrainHeightAt,
           getBaseTerrainHeight: getBaseTerrainHeightAt,
@@ -1428,12 +1657,12 @@ export function buildCombatDestructionShowcase(opts?: {
         {
           skillId: skill.id,
           skillType,
-          fromX,
-          fromY,
-          fromZ,
-          targetX: aim.x,
-          targetY: liveTargetY + 0.4,
-          targetZ: aim.z,
+          fromX: impactFromX,
+          fromY: impactFromY,
+          fromZ: impactFromZ,
+          targetX: impactEndX,
+          targetY: liveTargetY,
+          targetZ: impactEndZ,
           rawPower,
           areaMult: baseAreaMult,
           chargeMult: combinedBoost,
@@ -1441,7 +1670,73 @@ export function buildCombatDestructionShowcase(opts?: {
         },
       );
 
+      // Direct 3D full-path / full-envelope collision hit sweep against EVERY live PracticeTarget!
+      let directTargetsHit = 0;
+      const directDmg = Math.max(14, Math.round(rawPower * 0.42 * Math.min(1.65, 0.75 + combinedBoost * 0.25)));
+      const vertReach = resolveSkillVerticalReach3D(skill.id, skillType, traj.hitWidthM);
+      for (const t of targets) {
+        if (t.hp <= 0) continue;
+        const ty = getWalkableHeightAt(t.x, t.z);
+        let hit = false;
+        if (traj.mode === 'fixed_line') {
+          const px = t.x - impactFromX;
+          const pz = t.z - impactFromZ;
+          const proj = px * traj.dirX + pz * traj.dirZ;
+          if (proj >= 0.15 && proj <= traj.rangeM + t.radius) {
+            const perp = Math.hypot(px - traj.dirX * proj, pz - traj.dirZ * proj);
+            const rayT = Math.max(0, Math.min(1, proj / Math.max(0.25, traj.rangeM)));
+            const rayY = impactFromY + (liveTargetY - impactFromY) * rayT;
+            if (perp <= traj.hitWidthM + t.radius && Math.abs(rayY - (ty + 0.75)) <= 2.5) {
+              hit = true;
+            }
+          }
+        } else {
+          const hDist = Math.hypot(t.x - impactEndX, t.z - impactEndZ);
+          const aoeR = Math.max(traj.hitWidthM, (heavy ? 4.2 : 3.0) * tier.rangeMult * combinedBoost);
+          if (hDist <= aoeR + t.radius && Math.abs(ty - liveTargetY) <= vertReach) {
+            hit = true;
+          }
+        }
+        if (hit) {
+          directTargetsHit++;
+          t.hp = Math.max(0, t.hp - directDmg);
+          t.hitFlash = 1.0;
+          // Push hit target back cleanly along the strike direction
+          const kb = traj.mode === 'fixed_line' ? 1.45 : 0.85;
+          const kx = traj.mode === 'fixed_line' ? traj.dirX : (t.x - impactEndX) / Math.max(0.2, Math.hypot(t.x - impactEndX, t.z - impactEndZ));
+          const kz = traj.mode === 'fixed_line' ? traj.dirZ : (t.z - impactEndZ) / Math.max(0.2, Math.hypot(t.x - impactEndX, t.z - impactEndZ));
+          t.x += kx * kb;
+          t.z += kz * kb;
+          particles.spawnBurst({
+            x: t.x,
+            y: ty + 0.85,
+            z: t.z,
+            kind: PARTICLE_KIND.ENERGY,
+            count: 8,
+            speedMin: 2.5,
+            speedMax: 6.2,
+            upBias: 2.0,
+            radiusMin: 0.09,
+            radiusMax: 0.15,
+            lifeMin: 0.35,
+            lifeMax: 0.75,
+            palette: [0xffffff, 0xffe466, 0x74d8ff],
+          });
+          if (t.hp <= 0) {
+            t.sprite.visible = false;
+            t.aura.visible = false;
+            t.respawnTimer = 4.0;
+          }
+        }
+      }
+
       const notes: string[] = [];
+      if (traj.mode === 'fixed_line') {
+        notes.push(`固定射程 ${traj.rangeM.toFixed(0)}m 穿透扫掠`);
+      }
+      if (directTargetsHit > 0) {
+        notes.push(`命中 ${directTargetsHit} 个目标`);
+      }
       if (skill.id === 'twister') {
         notes.push('召唤持续 5.5s 强吸力【龙卷风】（游走并吸引周围粒子与目标）');
       } else if (skill.id === 'fire_spin') {
@@ -1522,14 +1817,14 @@ export function buildCombatDestructionShowcase(opts?: {
 
   const runCombo: CombatLabController['runCombo'] = (comboId) => {
     if (comboId === 'tunnel_bore') {
-      // Automatically aim Flash Cannon at the steepest rising hillside around the player to bore a real walkable 3D mountain tunnel!
+      // Automatically aim Flash Cannon at the tallest genuine rising hillside around the player to carve a true mountain tunnel!
       const baseH = getTerrainHeightAt(companionSprite.position.x, companionSprite.position.z);
       let bestAngle = -Math.PI * 0.5;
       let bestRise = -Infinity;
-      for (let i = 0; i < 24; i++) {
-        const ang = (i / 24) * Math.PI * 2;
+      for (let i = 0; i < 36; i++) {
+        const ang = (i / 36) * Math.PI * 2;
         let maxR = -Infinity;
-        for (let d = 5; d <= 18; d += 2.5) {
+        for (let d = 4; d <= 26; d += 2.2) {
           const h = getTerrainHeightAt(
             companionSprite.position.x + Math.cos(ang) * d,
             companionSprite.position.z + Math.sin(ang) * d,
@@ -1542,11 +1837,11 @@ export function buildCombatDestructionShowcase(opts?: {
         }
       }
       const aimPt = {
-        x: companionSprite.position.x + Math.cos(bestAngle) * 14,
-        z: companionSprite.position.z + Math.sin(bestAngle) * 14,
+        x: companionSprite.position.x + Math.cos(bestAngle) * 16,
+        z: companionSprite.position.z + Math.sin(bestAngle) * 16,
       };
       castRealSkill('flash_cannon', aimPt, Math.max(1.2, scaleMultiplier));
-      lastLog = '🔦⛰️ 穿山隧道演示：向迎面山体发射【加农光炮】，蓄能后打穿可通行 3D 隧道！';
+      lastLog = '🔦⛰️ 穿山隧道演示：向迎面山体发射【加农光炮】，轰开与山体岩层一体的可通行 3D 隧道！';
     } else if (comboId === 'fire_tornado') {
       castRealSkill('flamethrower', zoneForest);
       scheduleDemoStep(320, () => castRealSkill('twister', zoneForest));
@@ -1605,6 +1900,7 @@ export function buildCombatDestructionShowcase(opts?: {
     destruction.resetAll();
     particles.clearAll();
     skillVfx.clearAll();
+    skillAtmosphere.clearAll();
     terrainTunnels.clearAll();
     surfaceAccum.clearAll();
     cameraShakeAmp = 0;
@@ -1663,17 +1959,21 @@ export function buildCombatDestructionShowcase(opts?: {
       env.weather === 'rain' || env.weather === 'storm' || env.weather === 'snow' ? 'heavy' : 'moderate',
       env.tempC,
     );
+    const skillAtm = skillAtmosphere.getSnapshot();
+    const baseWind = env.weather === 'storm' ? 2.4 : env.weather === 'windy' ? 2.8 : 0.85;
+    const baseLight = env.timeMode === 'night' ? 0.56 : env.timeMode === 'dusk' ? 0.84 : atm.groundLightScale;
     return {
       biome: activeBiome,
       destructionMap: destruction.surfaceMapTex,
       destructionBounds: destruction.surfaceMapBounds,
       terrainVersion,
       foliageVersion,
-      snowCover: w.snowCover,
-      windSway: env.weather === 'storm' ? 2.4 : env.weather === 'windy' ? 2.8 : 0.85,
-      groundLightScale: env.timeMode === 'night' ? 0.56 : env.timeMode === 'dusk' ? 0.84 : atm.groundLightScale,
+      snowCover: Math.min(1, Math.max(w.snowCover, skillAtm.snowCoverBoost)),
+      windSway: Math.min(4.2, baseWind + skillAtm.windSwayBoost),
+      groundLightScale: Math.max(0.38, Math.min(1.22, baseLight * skillAtm.sunIntensityMult + skillAtm.skyFlashBoost * 0.4)),
       // NO artificial box cutoff! Infinite Ink-Style grass & ground splats follow Red everywhere except the camp deck!
-      isExcluded: (wx: number, wz: number) => isOnProtectedDeck(wx, wz),
+      isExcluded: (wx: number, wz: number) =>
+        isOnProtectedDeck(wx, wz) || terrainTunnels.isInsideAnyTunnelOpenCut(wx, wz, 0.45),
     };
   };
 
@@ -1700,41 +2000,222 @@ export function buildCombatDestructionShowcase(opts?: {
       worldBiomeLabel = PHYSICAL_BIOME_ZH[g.physicalBiome] ?? worldBiomeLabel;
     }
 
-    // Follow Red smoothly with companion Pikachu on real hills, valleys, tunnels & piled snowdrifts
-    const desiredX = heroPos.x + 2.1;
-    const desiredZ = heroPos.z - 0.8;
-    companionSprite.position.x += (desiredX - companionSprite.position.x) * Math.min(1, dt * 5.2);
-    companionSprite.position.z += (desiredZ - companionSprite.position.z) * Math.min(1, dt * 5.2);
-    companionSprite.position.y = getWalkableHeightAt(companionSprite.position.x, companionSprite.position.z, companionSprite.position.y);
-    companionSprite.lookAt(camera.position.x, companionSprite.position.y + 0.8, camera.position.z);
-    if (pikaSheet?.ready) {
-      pikaMat.map = samplePmd8DirFrame(pikaSheet, 0, nowSec);
+    // Camera-relative horizontal basis & billboard alignment (exact 1:1 parity with Main Game `arenaCombatTick3D.ts`!)
+    camera.getWorldDirection(tmpCamFwd);
+    const camHorizLen = Math.hypot(tmpCamFwd.x, tmpCamFwd.z);
+    const camFwdX = camHorizLen > 1e-4 ? tmpCamFwd.x / camHorizLen : 0;
+    const camFwdZ = camHorizLen > 1e-4 ? tmpCamFwd.z / camHorizLen : -1;
+    tmpCamRight.set(-camFwdZ, 0, camFwdX);
+    const camYaw = Math.atan2(-camFwdX, -camFwdZ);
+    const camPitch = Math.asin(Math.max(-0.98, Math.min(0.98, tmpCamFwd.y)));
+    const bbTiltX = camPitch * 0.45;
+
+    // Follow Red smoothly with companion Pikachu using true 8-dir PMD animation, obstacle avoidance, cast lunge & dynamic silhouette shadow!
+    // When channeling a rooted heavy move (`compAnim.rootTimer > 0`), Pikachu plants its feet in place even if Red walks away!
+    if (compAnim.rootTimer > 0) {
+      compAnim.rootTimer = Math.max(0, compAnim.rootTimer - dt);
+    }
+    const isRootedCasting = compAnim.rootTimer > 0;
+    const heroInTunnel = terrainTunnels.isActorInsideTunnel(heroPos.x, heroPos.z, heroPos.y);
+    const compHintY = heroInTunnel ? heroPos.y : companionSprite.position.y;
+    const compPrevX = compAnim.prevX;
+    const compPrevZ = compAnim.prevZ;
+    const compPos = { x: compPrevX, z: compPrevZ };
+
+    if (!isRootedCasting) {
+      // Smart obstacle-aware companion slot selection so Pikachu walks AROUND boulders/trees onto Red's clear side instead of clipping!
+      const candidateOffsets: readonly [number, number][] = heroInTunnel
+        ? [
+            [0.82, 0.55],
+            [-0.82, 0.55],
+            [0.0, 0.95],
+            [0.0, -0.95],
+          ]
+        : [
+            [2.1, -0.8],
+            [-2.1, -0.8],
+            [1.6, 1.45],
+            [-1.6, 1.45],
+            [0.0, 2.05],
+            [0.0, -2.05],
+          ];
+      let desiredX = heroPos.x + candidateOffsets[0][0];
+      let desiredZ = heroPos.z + candidateOffsets[0][1];
+      for (let oi = 0; oi < candidateOffsets.length; oi++) {
+        const testSlot = { x: heroPos.x + candidateOffsets[oi][0], z: heroPos.z + candidateOffsets[oi][1] };
+        const slotY = getWalkableHeightAt(testSlot.x, testSlot.z, compHintY);
+        if (!resolveActorCollisions(testSlot, 0.64, slotY)) {
+          desiredX = testSlot.x;
+          desiredZ = testSlot.z;
+          break;
+        }
+      }
+      compPos.x = compPrevX + (desiredX - compPrevX) * Math.min(1, dt * (heroInTunnel ? 7.5 : 5.2));
+      compPos.z = compPrevZ + (desiredZ - compPrevZ) * Math.min(1, dt * (heroInTunnel ? 7.5 : 5.2));
+      // Multi-pass solid collision against ALL boulders, tree trunks & tunnel walls (ZERO clipping into props!)
+      for (let pass = 0; pass < 2; pass++) {
+        resolveActorCollisions(compPos, 0.62, compHintY);
+      }
+      // Keep clean separation from Red so Pikachu never clips inside Red either
+      const minHeroSep = heroInTunnel ? 0.68 : 1.05;
+      const sepDx = compPos.x - heroPos.x;
+      const sepDz = compPos.z - heroPos.z;
+      const sepD = Math.hypot(sepDx, sepDz);
+      if (sepD > 1e-4 && sepD < minHeroSep) {
+        compPos.x = heroPos.x + (sepDx / sepD) * minHeroSep;
+        compPos.z = heroPos.z + (sepDz / sepD) * minHeroSep;
+        resolveActorCollisions(compPos, 0.62, compHintY);
+      }
+    } else {
+      // Planted stance while channeling heavy move: stay locked in position facing the cast target!
+      compAnim.faceX = compAnim.castDirX;
+      compAnim.faceZ = compAnim.castDirZ;
+      resolveActorCollisions(compPos, 0.6, compHintY);
     }
 
+    const compMoveDx = compPos.x - compPrevX;
+    const compMoveDz = compPos.z - compPrevZ;
+    const compSpd = dt > 1e-4 ? Math.hypot(compMoveDx, compMoveDz) / dt : 0;
+    const compWalking = !isRootedCasting && compSpd > 0.35;
+    compAnim.prevX = compPos.x;
+    compAnim.prevZ = compPos.z;
+    if (compAnim.castTimer > 0) {
+      compAnim.castTimer = Math.max(0, compAnim.castTimer - dt);
+    }
+    if (compWalking && compAnim.castTimer <= 0) {
+      const inv = 1 / Math.max(1e-4, Math.hypot(compMoveDx, compMoveDz));
+      compAnim.faceX = compMoveDx * inv;
+      compAnim.faceZ = compMoveDz * inv;
+    }
+    if (compWalking || compAnim.castTimer > 0) {
+      compAnim.animTime += dt * (compSpd > 1.2 || compAnim.castTimer > 0 ? 1.35 : 0.95);
+    }
+
+    let nextCompY = getWalkableHeightAt(compPos.x, compPos.z, compHintY);
+    if (!isRootedCasting && heroInTunnel && Math.abs(nextCompY - heroPos.y) > 2.2) {
+      const heroFloor = terrainTunnels.sampleWalkableFloor(heroPos.x, heroPos.z, heroPos.y);
+      nextCompY = heroFloor ?? heroPos.y;
+      compPos.x += (heroPos.x - compPos.x) * Math.min(1, dt * 8.0);
+      compPos.z += (heroPos.z - compPos.z) * Math.min(1, dt * 8.0);
+      resolveActorCollisions(compPos, 0.56, nextCompY);
+      compAnim.prevX = compPos.x;
+      compAnim.prevZ = compPos.z;
+    }
+
+    const castPhase = compAnim.castTimer > 0 ? 1 - compAnim.castTimer / 0.44 : 0;
+    const castLungeEnv = compAnim.castTimer > 0 ? Math.sin(castPhase * Math.PI) : 0;
+    const lungeOffX = compAnim.castDirX * castLungeEnv * (isRootedCasting ? 0.22 : 0.42);
+    const lungeOffZ = compAnim.castDirZ * castLungeEnv * (isRootedCasting ? 0.22 : 0.42);
+    // Resolve cast-lunge visual position against solid props too so casting beside a rock NEVER clips Pikachu into it!
+    const compVisPos = { x: compPos.x + lungeOffX, z: compPos.z + lungeOffZ };
+    resolveActorCollisions(compVisPos, 0.58, nextCompY);
+    const compStepBob = compWalking ? Math.abs(Math.sin(compAnim.animTime * 9.0)) * 0.14 : 0;
+    const compCastJump = isRootedCasting ? castLungeEnv * 0.12 : castLungeEnv * 0.24;
+    const rootBracePulse = isRootedCasting ? Math.sin(nowSec * 28) * 0.035 : 0;
+    const compStretchX =
+      compAnim.castTimer > 0
+        ? 1 + Math.sin(castPhase * Math.PI * 2) * 0.12 + castLungeEnv * 0.06
+        : 1.0 + rootBracePulse;
+    const compStretchY =
+      compAnim.castTimer > 0
+        ? 1 - Math.sin(castPhase * Math.PI * 2) * 0.09 + castLungeEnv * 0.14
+        : isRootedCasting
+          ? 0.96 - rootBracePulse * 0.8
+          : 1.0 + Math.sin(nowSec * 3.1) * 0.018;
+
+    companionSprite.position.set(compVisPos.x, nextCompY + compStepBob + compCastJump + 0.02, compVisPos.z);
+    companionSprite.rotation.set(bbTiltX, camYaw, 0, 'YXZ');
+    companionSprite.scale.set(1.75 * compStretchX, 1.75 * compStretchY, 1);
+    if (pikaSheet?.ready) {
+      const relFwd = compAnim.faceX * camFwdX + compAnim.faceZ * camFwdZ;
+      const relRight = compAnim.faceX * tmpCamRight.x + compAnim.faceZ * tmpCamRight.z;
+      const dirIdx = pickPmdDirIndex(relFwd, relRight);
+      const walkT = compWalking || compAnim.castTimer > 0 ? compAnim.animTime : 0;
+      pikaMat.map = samplePmd8DirFrame(pikaSheet, dirIdx, walkT);
+    }
+    updateDynamicSpriteShadow3D(companionShadow, companionSprite, {
+      worldX: compVisPos.x,
+      worldY: nextCompY,
+      worldZ: compVisPos.z,
+      airHeight: compStepBob + compCastJump,
+      indoor: heroInTunnel,
+    });
+
     const enemyList: ParticleEnemyTarget[] = [];
-    for (const t of targets) {
+    for (let ti = 0; ti < targets.length; ti++) {
+      const t = targets[ti];
       if (t.hp <= 0) {
+        t.shadow.visible = false;
         t.respawnTimer -= dt;
         if (t.respawnTimer <= 0) {
           t.x = t.homeX;
           t.z = t.homeZ;
+          t.prevX = t.homeX;
+          t.prevZ = t.homeZ;
           t.hp = t.maxHp;
           t.sprite.visible = true;
+          t.shadow.visible = true;
           t.aura.visible = true;
         }
         continue;
       }
+      // Prevent practice Pokémon targets from ever clipping into boulders, tree trunks, or tunnel walls (including after knockback)!
+      const tPos = { x: t.x, z: t.z };
+      const preGy = getWalkableHeightAt(tPos.x, tPos.z);
+      const tColR = Math.max(0.62, t.radius * 0.72);
+      resolveActorCollisions(tPos, tColR, preGy);
+      t.x = tPos.x;
+      t.z = tPos.z;
       const gy = getWalkableHeightAt(t.x, t.z);
-      t.sprite.position.set(t.x, gy, t.z);
+      const tMoveDx = t.x - t.prevX;
+      const tMoveDz = t.z - t.prevZ;
+      const tSpd = dt > 1e-4 ? Math.hypot(tMoveDx, tMoveDz) / dt : 0;
+      const tMoving = tSpd > 0.35;
+      t.prevX = t.x;
+      t.prevZ = t.z;
+
+      // Turn organically toward Red when idle, or face travel direction when displaced!
+      const toHeroX = heroPos.x - t.x;
+      const toHeroZ = heroPos.z - t.z;
+      const toHeroD = Math.hypot(toHeroX, toHeroZ);
+      if (toHeroD > 0.4) {
+        t.faceX += (toHeroX / toHeroD - t.faceX) * Math.min(1, dt * 4.5);
+        t.faceZ += (toHeroZ / toHeroD - t.faceZ) * Math.min(1, dt * 4.5);
+      }
+      if (tMoving || t.hitFlash > 0.15) {
+        t.animTime += dt * 1.15;
+      }
+      const tBob = tMoving ? Math.abs(Math.sin(t.animTime * 8.5)) * 0.14 : 0;
+      const tRecoilY = t.hitFlash > 0 ? Math.sin(t.hitFlash * Math.PI) * 0.28 : 0;
+      const tStretchX = t.hitFlash > 0 ? 1 + Math.sin(t.hitFlash * Math.PI) * 0.16 : 1.0;
+      const tStretchY =
+        t.hitFlash > 0
+          ? 1 - Math.sin(t.hitFlash * Math.PI) * 0.12
+          : 1.0 + Math.sin(nowSec * 2.4 + ti * 1.3) * 0.022;
+
+      t.sprite.position.set(t.x, gy + tBob + tRecoilY + 0.02, t.z);
+      t.sprite.rotation.set(bbTiltX, camYaw, 0, 'YXZ');
+      t.sprite.scale.set(2.35 * tStretchX, 2.35 * tStretchY, 1);
       t.aura.position.set(t.x, gy + 0.08, t.z);
-      t.sprite.lookAt(camera.position.x, gy + 0.8, camera.position.z);
       if (t.pmdSheet?.ready) {
-        (t.sprite.material as THREE.MeshBasicMaterial).map = samplePmd8DirFrame(t.pmdSheet, 0, nowSec);
+        const relFwd = t.faceX * camFwdX + t.faceZ * camFwdZ;
+        const relRight = t.faceX * tmpCamRight.x + t.faceZ * tmpCamRight.z;
+        const dirIdx = pickPmdDirIndex(relFwd, relRight);
+        const walkT = tMoving || t.hitFlash > 0.15 ? t.animTime : 0;
+        (t.sprite.material as THREE.MeshBasicMaterial).map = samplePmd8DirFrame(t.pmdSheet, dirIdx, walkT);
       }
       if (t.hitFlash > 0) {
         t.hitFlash = Math.max(0, t.hitFlash - dt * 4.5);
         (t.sprite.material as THREE.MeshBasicMaterial).color.setHex(t.hitFlash > 0.2 ? 0xff7b7b : 0xffffff);
       }
+      t.shadow.visible = t.sprite.visible;
+      updateDynamicSpriteShadow3D(t.shadow, t.sprite, {
+        worldX: t.x,
+        worldY: gy,
+        worldZ: t.z,
+        airHeight: tBob + tRecoilY,
+        indoor: false,
+      });
       enemyList.push({ id: t.id, x: t.x, y: gy, z: t.z, radius: t.radius });
     }
 
@@ -1812,6 +2293,7 @@ export function buildCombatDestructionShowcase(opts?: {
     }
 
     skillVfx.tick(dt, camera);
+    skillAtmosphere.tick(dt, nowSec, lastHeroPos);
     const impulse = skillVfx.consumeCameraShake();
     if (impulse > 0) {
       cameraShakeAmp = Math.min(1, Math.max(cameraShakeAmp, impulse));
@@ -1855,10 +2337,16 @@ export function buildCombatDestructionShowcase(opts?: {
       }
     }
 
-    terrainTunnels.tick(dt, nowSec, lastHeroPos);
+    const atmLive = getWeatherAtmosphereProfile(
+      env.weather,
+      env.weather === 'rain' || env.weather === 'storm' || env.weather === 'snow' ? 'heavy' : 'moderate',
+      env.tempC,
+    );
+    const liveTunnelLight = env.timeMode === 'night' ? 0.56 : env.timeMode === 'dusk' ? 0.84 : atmLive.groundLightScale;
+    terrainTunnels.tick(dt, nowSec, lastHeroPos, liveTunnelLight, camera.position);
     syncTerrainUniforms(nowSec);
     if (terrainMat instanceof THREE.ShaderMaterial) {
-      syncTerrainTunnelUniforms3D(terrainMat, terrainTunnels.getPortalUniformPayload(lastHeroPos));
+      syncTerrainTunnelUniforms3D(terrainMat, terrainTunnels.getPortalUniformPayload(lastHeroPos, camera.position));
     }
 
     telemetryAcc += dt;
@@ -1874,6 +2362,7 @@ export function buildCombatDestructionShowcase(opts?: {
     pendingWorldImpacts.length = 0;
     clearDynamicWorldProps();
     skillVfx.dispose();
+    skillAtmosphere.dispose();
     terrainTunnels.dispose();
     surfaceAccum.dispose();
     particles.dispose();
@@ -1889,6 +2378,8 @@ export function buildCombatDestructionShowcase(opts?: {
     postMat.dispose();
     targetGeo.dispose();
     pikaMat.dispose();
+    root.remove(companionShadow);
+    disposeDynamicSpriteShadowMesh(companionShadow);
     setRogueWildernessSeed3D(null);
   };
 
@@ -1914,6 +2405,7 @@ export function buildCombatDestructionShowcase(opts?: {
     getWaypoints,
     getTerrainVisualState,
     getTelemetry,
+    getAtmosphereSnapshot: () => skillAtmosphere.getSnapshot(),
     getTerrainHeightAt,
     getWalkableHeightAt,
     sampleTunnelFloorAt,
