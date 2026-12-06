@@ -105,6 +105,12 @@ export interface WorldSkillImpactResult {
   tunnelThroughHill: boolean;
   /** Length in meters of the carved 3D mountain tunnel (0 if none) */
   tunnelLengthM: number;
+  /** True when Earthquake/Fissure tore a real 3D volumetric zigzag rift chasm with offset plate shear */
+  riftCarved?: boolean;
+  /** Length in meters of the torn 3D tectonic chasm (0 if none) */
+  riftLengthM?: number;
+  /** Vertical plate-step offset (hanging wall heave + footwall drop) across the fault in meters */
+  riftPlateStepM?: number;
   /** Length in meters of swept directional ground trail left along caster -> target (0 if radial-only) */
   trailLengthM: number;
   /** Effective final scale multiplier applied to destruction & surface accumulation */
@@ -1015,6 +1021,9 @@ export function applySkillToWorldDestruction3D(
   let tunnelCarved = false;
   let tunnelThroughHill = false;
   let tunnelLengthM = 0;
+  let riftCarved = false;
+  let riftLengthM = 0;
+  let riftPlateStepM = 0;
 
   const soilMat = urbanProt >= 0.85 ? 'protected_urban' : resolveSoilMaterialForBiome(biome, snowCover);
   const soilEval = evaluateObjectDestruction3D({
@@ -1258,50 +1267,91 @@ export function applySkillToWorldDestruction3D(
         ownerFollowerId,
       });
     } else if (landformProfile && !targetUnderMountainRoof) {
-      const res = worldDestruction.addCrater({
-        x: targetX,
-        y: baseTargetY,
-        z: targetZ,
-        radius: landformProfile.radius,
-        verticalReach: resolveSkillVerticalReach3D(skillId, skillType, landformProfile.radius),
-        depth: landformProfile.depth,
-        kind: landformProfile.kind,
-        biome,
-        urbanProtection: urbanProt,
-        dirAngle: landformDirAngle,
-        seed: Math.random() * 97,
-      });
-      if (res.applied && res.bounds && res.crater) {
+      // Earthquake / Fissure / Heavy Ground: tear a REAL 3D volumetric zigzag chasm + asymmetric plate shear (uplifted hanging wall + dropped footwall + tilted crust slabs!)
+      // instead of a soft 2.5D rubber depression!
+      const riftRes =
+        landformProfile.kind === 'tectonic_quake' && terrainTunnels
+          ? terrainTunnels.tryCarveTectonicRift({
+              x: targetX,
+              y: baseTargetY,
+              z: targetZ,
+              dirX: ndx,
+              dirZ: ndz,
+              radius: landformProfile.radius,
+              power: scaledPower,
+              biome,
+              skillId,
+              getUrbanProtection: sampleUrbanProt,
+            })
+          : null;
+
+      if (riftRes?.carved) {
         craterCarved = true;
-        deformationKind = res.crater.kind;
-        deformationDepth = res.crater.depth;
-        appliedBounds = res.bounds;
-        if (
-          landformProfile.kind === 'shock_crack' ||
-          landformProfile.kind === 'meteor_gouge' ||
-          landformProfile.kind === 'tectonic_quake'
-        ) {
-          terrainTunnels?.tryCarveVoxelPocket({
-            x: targetX,
-            y: impactY,
-            z: targetZ,
-            radius: Math.max(1.5, Math.min(3.6, landformProfile.radius * 0.55)),
-          });
-        }
-        if (landformProfile.spawnEjecta) {
-          const gy = sampleHeight(targetX, targetZ);
-          physicalParticles.spawnCraterEjecta({
-            x: targetX,
-            y: gy + 0.15,
-            z: targetZ,
-            radius: res.crater.radius,
-            depth: res.crater.depth,
-            biome,
-            snowCover,
-            canDamageEnemy: true,
-            damageVal: Math.max(4, Math.round(scaledPower * 0.16)),
-            ownerFollowerId,
-          });
+        riftCarved = true;
+        riftLengthM = riftRes.lengthM;
+        riftPlateStepM = riftRes.plateStepM;
+        deformationKind = 'tectonic_quake';
+        deformationDepth = riftRes.depthM;
+        invalidateSplatTerrain?.();
+        const gy = sampleHeight(targetX, targetZ);
+        physicalParticles.spawnCraterEjecta({
+          x: targetX,
+          y: gy + 0.18,
+          z: targetZ,
+          radius: Math.min(8.0, landformProfile.radius * 0.85),
+          depth: riftRes.depthM,
+          biome,
+          snowCover,
+          canDamageEnemy: true,
+          damageVal: Math.max(4, Math.round(scaledPower * 0.16)),
+          ownerFollowerId,
+        });
+      } else {
+        const res = worldDestruction.addCrater({
+          x: targetX,
+          y: baseTargetY,
+          z: targetZ,
+          radius: landformProfile.radius,
+          verticalReach: resolveSkillVerticalReach3D(skillId, skillType, landformProfile.radius),
+          depth: landformProfile.depth,
+          kind: landformProfile.kind,
+          biome,
+          urbanProtection: urbanProt,
+          dirAngle: landformDirAngle,
+          seed: Math.random() * 97,
+        });
+        if (res.applied && res.bounds && res.crater) {
+          craterCarved = true;
+          deformationKind = res.crater.kind;
+          deformationDepth = res.crater.depth;
+          appliedBounds = res.bounds;
+          if (
+            landformProfile.kind === 'shock_crack' ||
+            landformProfile.kind === 'meteor_gouge' ||
+            landformProfile.kind === 'tectonic_quake'
+          ) {
+            terrainTunnels?.tryCarveVoxelPocket({
+              x: targetX,
+              y: impactY,
+              z: targetZ,
+              radius: Math.max(1.5, Math.min(3.6, landformProfile.radius * 0.55)),
+            });
+          }
+          if (landformProfile.spawnEjecta) {
+            const gy = sampleHeight(targetX, targetZ);
+            physicalParticles.spawnCraterEjecta({
+              x: targetX,
+              y: gy + 0.15,
+              z: targetZ,
+              radius: res.crater.radius,
+              depth: res.crater.depth,
+              biome,
+              snowCover,
+              canDamageEnemy: true,
+              damageVal: Math.max(4, Math.round(scaledPower * 0.16)),
+              ownerFollowerId,
+            });
+          }
         }
       }
     }
@@ -1574,6 +1624,9 @@ export function applySkillToWorldDestruction3D(
     tunnelCarved,
     tunnelThroughHill,
     tunnelLengthM,
+    riftCarved,
+    riftLengthM,
+    riftPlateStepM,
     trailLengthM,
     effectiveScale,
     spawnedParticles: opRes.spawned,

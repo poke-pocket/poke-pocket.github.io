@@ -1761,6 +1761,10 @@ export function buildCombatDestructionShowcase(opts?: {
             ? `打穿 ${impactRes.tunnelLengthM.toFixed(1)}m 可通行【3D 穿山隧道】（可走进洞口穿山！）`
             : `轰出 ${impactRes.tunnelLengthM.toFixed(1)}m 深【3D 山体隧道】（可直接步入洞穴！）`,
         );
+      } else if (impactRes.riftCarved) {
+        notes.push(
+          `撕裂 ${(impactRes.riftLengthM ?? 12).toFixed(1)}m 【3D 锯齿地裂峡谷】（板块错动落差 ${(impactRes.riftPlateStepM ?? 1.5).toFixed(1)}m + 翻翘地壳岩板）`,
+        );
       } else if (impactRes.hillsideCarved) {
         notes.push('沿技能方向切开【山坡断口与滑坡碎石】');
       } else if (impactRes.craterCarved && impactRes.deformationKind) {

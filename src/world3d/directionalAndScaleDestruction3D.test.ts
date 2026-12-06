@@ -1274,4 +1274,59 @@ describe('Directional Skill Destruction, Hurricane vs Twister Physics, Tiered Sc
     vfx.dispose();
     particles.dispose();
   });
+
+  it('tears a real 3D volumetric tectonic rift chasm with asymmetric plate shear (uplifted hanging wall + dropped footwall + deep chasm + tilted crust slabs)', () => {
+    const root = new THREE.Group();
+    const particles = createPhysicalParticleField3D(root as unknown as THREE.Scene);
+    const tunnels = createTerrainTunnelManager3D({
+      root,
+      particles,
+      getTerrainHeight: () => 2.0,
+    });
+
+    const rift = tunnels.tryCarveTectonicRift({
+      x: 0,
+      y: 2.0,
+      z: 0,
+      dirX: 1,
+      dirZ: 0,
+      radius: 5.2,
+      power: 100,
+      biome: 'verdant_forest',
+      skillId: 'earthquake',
+    });
+
+    expect(rift.carved).toBe(true);
+    expect(rift.carvedVoxels).toBeGreaterThan(80);
+    expect(rift.lengthM).toBeGreaterThan(9.0);
+    expect(rift.depthM).toBeGreaterThan(2.2);
+    expect(rift.plateStepM).toBeGreaterThan(1.1);
+
+    // Sample across the torn fault zone: verify REAL 3D tearing (uplifted hanging wall > 2.35m, dropped footwall < 1.8m, deep chasm < 0.6m)!
+    let maxY = -Infinity;
+    let minY = Infinity;
+    for (let sx = -5; sx <= 5; sx += 0.6) {
+      for (let sz = -5; sz <= 5; sz += 0.6) {
+        const y = tunnels.sampleWalkableFloor(sx, sz, 6.0);
+        if (y !== null) {
+          if (y > maxY) maxY = y;
+          if (y < minY) minY = y;
+        }
+      }
+    }
+    expect(maxY).toBeGreaterThan(2.45); // Hanging wall genuinely heaved UP above flat 2.0m ground!
+    expect(minY).toBeLessThan(0.5); // Torn chasm genuinely ripped DEEP down below 2.0m ground!
+
+    // Verify tilted turf-topped crust slabs were added to scene root and clean up cleanly on clearAll()
+    const slabGroup = root.getObjectByName('Tectonic_Rift_Crust_Slabs');
+    expect(slabGroup).toBeTruthy();
+    expect(slabGroup!.children.length).toBeGreaterThan(0);
+
+    tunnels.clearAll();
+    expect(slabGroup!.children.length).toBe(0);
+    expect(tunnels.getTunnelCount()).toBe(0);
+
+    tunnels.dispose();
+    particles.dispose();
+  });
 });

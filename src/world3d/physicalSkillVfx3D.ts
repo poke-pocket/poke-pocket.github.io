@@ -162,7 +162,7 @@ export function resolveSkillWorldImpactDelaySec3D(params: {
     case 'kinetic_strike':
       return 0.34;
     case 'tectonic_quake':
-      return 0.18;
+      return 0.1;
     case 'stone_edge':
       return 0.16;
     case 'gale_stream':
@@ -2010,8 +2010,8 @@ export function createPhysicalSkillVfx3D(
     // -------------------------------------------------------------------------
     else if (archetype === 'tectonic_quake') {
       const duration = 1.85;
-      const slabCount = 14;
-      const earthColors = [0x8b6743, 0x6f553b, 0xa88456, 0x5d4c3e];
+      const slabCount = 12;
+      const earthColors = [0x63574d, 0x4f463f, 0x76685b, 0x3f3936];
       const slabs: {
         mesh: THREE.Mesh;
         mat: THREE.MeshLambertMaterial;
@@ -2033,34 +2033,7 @@ export function createPhysicalSkillVfx3D(
       const qPerpX = -qDirZ;
       const qPerpZ = qDirX;
 
-      // 6 radiating dark tapered seismic fault fissures hugging the ground (crisp dark earth rifts, never bright floating sticks!) + 2 subtle dust shock-rings
-      const fissureMat = makeBasicMat(0x1f1711, 0.82, false);
-      const fissureSegs: { mesh: THREE.Mesh; x0: number; z0: number; x1: number; z1: number; width: number; delay: number }[] = [];
-      for (let fi = 0; fi < 6; fi++) {
-        const baseAng = faultAngle + (fi / 6) * Math.PI * 2 + rnd(-0.28, 0.28);
-        let px = to.x;
-        let pz = to.z;
-        for (let seg = 0; seg < 3; seg++) {
-          const segAng = baseAng + (seg > 0 ? rnd(-0.52, 0.52) : 0);
-          const segLen = (seg === 0 ? rnd(1.3, 2.0) : seg === 1 ? rnd(1.2, 2.1) : rnd(0.9, 1.7)) * scaleBoost;
-          const nx = px + Math.cos(segAng) * segLen;
-          const nz = pz + Math.sin(segAng) * segLen;
-          const fm = new THREE.Mesh(seg === 2 ? spikeGeo : unitCylGeo, fissureMat);
-          fm.visible = false;
-          group.add(fm);
-          fissureSegs.push({
-            mesh: fm,
-            x0: px,
-            z0: pz,
-            x1: nx,
-            z1: nz,
-            width: (seg === 0 ? 0.14 : seg === 1 ? 0.095 : 0.08) * scaleBoost,
-            delay: seg * 0.11 + fi * 0.02,
-          });
-          px = nx;
-          pz = nz;
-        }
-      }
+      // Subtle expanding ground dust shockwave rings (the real 3D torn zigzag chasm & plate shear are carved directly into the voxel terrain!)
       const quakeRings: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; delay: number }[] = [];
       for (let ri = 0; ri < 2; ri++) {
         const rm = makeBasicMat(ri === 0 ? 0xb59b78 : 0x8f7758, 0.34, false);
@@ -2084,22 +2057,23 @@ export function createPhysicalSkillVfx3D(
         group.add(mesh);
 
         const distFrac = Math.min(1, Math.hypot(sx - to.x, sz - to.z) / (4.8 * scaleBoost));
+        const chunkScale = Math.min(1.25, scaleBoost);
         slabs.push({
           mesh,
           mat,
           sx,
           sz,
           sy,
-          vx: (sx - to.x) * rnd(0.4, 0.85) + rnd(-1.6, 1.6),
-          vy: (rnd(4.2, 6.2) + (1 - distFrac) * rnd(3.5, 5.4)) * scaleBoost,
-          vz: (sz - to.z) * rnd(0.4, 0.85) + rnd(-1.6, 1.6),
+          vx: (sx - to.x) * rnd(0.32, 0.72) + rnd(-1.3, 1.3),
+          vy: (rnd(2.8, 4.4) + (1 - distFrac) * rnd(1.4, 2.5)) * chunkScale,
+          vz: (sz - to.z) * rnd(0.32, 0.72) + rnd(-1.3, 1.3),
           rotV: new THREE.Vector3(rnd(-7, 7), rnd(-6, 6), rnd(-7, 7)),
-          delay: distFrac * 0.42 + rnd(0, 0.14),
+          delay: distFrac * 0.36 + rnd(0, 0.12),
           bounced: false,
           baseScale: new THREE.Vector3(
-            rnd(0.55, 1.35) * scaleBoost,
-            rnd(0.28, 0.72) * scaleBoost,
-            rnd(0.52, 1.25) * scaleBoost,
+            rnd(0.28, 0.58) * chunkScale,
+            rnd(0.18, 0.42) * chunkScale,
+            rnd(0.26, 0.54) * chunkScale,
           ),
         });
       }
@@ -2115,26 +2089,6 @@ export function createPhysicalSkillVfx3D(
         lightIndex: -1,
         update: (dt, age, p) => {
           if (age < 1.05) addShake(0.38 * (1 - age / 1.05));
-          const crackFade = Math.max(0, 1 - Math.max(0, (p - 0.68) / 0.32));
-          fissureMat.opacity = crackFade * 0.82;
-          for (const fs of fissureSegs) {
-            const ft = (age - fs.delay) / 0.14;
-            if (ft <= 0 || crackFade <= 0.02) {
-              fs.mesh.visible = false;
-              continue;
-            }
-            const grow = Math.min(1, ft);
-            const ex = THREE.MathUtils.lerp(fs.x0, fs.x1, grow);
-            const ez = THREE.MathUtils.lerp(fs.z0, fs.z1, grow);
-            TMP_A.set(fs.x0, sampleGroundY(fs.x0, fs.z0) + 0.04, fs.z0);
-            TMP_B.set(ex, sampleGroundY(ex, ez) + 0.04, ez);
-            fs.mesh.visible = true;
-            orientSegmentBetween(fs.mesh, TMP_A, TMP_B, fs.width);
-            if (fs.mesh.geometry === spikeGeo) {
-              fs.mesh.position.copy(TMP_A);
-              fs.mesh.scale.set(fs.width * 1.4, Math.max(0.05, TMP_A.distanceTo(TMP_B)), fs.width * 0.35);
-            }
-          }
           const qCenterY = sampleGroundY(to.x, to.z);
           for (const qr of quakeRings) {
             const qt = (age - qr.delay) / 0.68;

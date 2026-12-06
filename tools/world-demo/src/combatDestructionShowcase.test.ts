@@ -48,8 +48,9 @@ describe('combatDestructionShowcase', () => {
     let maxDelta = -Infinity;
     for (let dx = -4.5; dx <= 4.5; dx += 0.6) {
       for (let dz = -4.5; dz <= 4.5; dz += 0.6) {
-        const y = lab.getTerrainHeightAt(spot.x + dx, spot.z + dz);
-        const d = y - sampleCombatLabBaseHeight(spot.x + dx, spot.z + dz);
+        const baseY = sampleCombatLabBaseHeight(spot.x + dx, spot.z + dz);
+        const y = lab.getWalkableHeightAt(spot.x + dx, spot.z + dz, baseY + 4.0);
+        const d = y - baseY;
         if (d < minDelta) minDelta = d;
         if (d > maxDelta) maxDelta = d;
       }

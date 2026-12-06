@@ -367,7 +367,7 @@ export function createSculptedTerrainMaterial(
       uUrbanParks: { value: Array.from({length:16},()=>new THREE.Vector4()) },
       uDestructMap: { value: getFallbackDestructTex() },
       uDestructBounds: { value: new THREE.Vector4(0, 0, 1 / 96, 0) },
-      uVoxelBoxes: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0)) },
+      uVoxelBoxes: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) },
       uVoxelBoxCount: { value: 0.0 },
       uIsVoxelChunk: { value: 0.0 },
       uTunnelCutaway: { value: new THREE.Vector4(0, -999, 0, 0) },
@@ -418,7 +418,7 @@ export function createSculptedTerrainMaterial(
       uniform vec4 uUrbanParks[16];
       uniform sampler2D uDestructMap;
       uniform vec4 uDestructBounds;
-      uniform vec4 uVoxelBoxes[4];
+      uniform vec4 uVoxelBoxes[6];
       uniform float uVoxelBoxCount;
       uniform float uIsVoxelChunk;
       uniform vec4 uTunnelCutaway;
@@ -494,7 +494,7 @@ export function createSculptedTerrainMaterial(
         // When a local mountain/cliff patch is promoted to a real 3D Surface-Nets density chunk,
         // the heightfield discards inside the inset box while the 3D volumetric chunk seamlessly takes over!
         if (uIsVoxelChunk < 0.5 && uVoxelBoxCount > 0.5) {
-          for (int vi = 0; vi < 4; vi++) {
+          for (int vi = 0; vi < 6; vi++) {
             if (float(vi) >= uVoxelBoxCount) break;
             vec4 b = uVoxelBoxes[vi]; // (minX, minZ, maxX, maxZ)
             if (vWorldPos.x > b.x && vWorldPos.x < b.z && vWorldPos.z > b.y && vWorldPos.z < b.w) {
@@ -527,8 +527,10 @@ export function createSculptedTerrainMaterial(
           }
         }
         float voxelCarved = 0.0;
+        float chasmAbyss = 0.0;
         #ifdef VOXEL_TERRAIN_CHUNK
           voxelCarved = clamp(vVoxelCarved, 0.0, 1.0);
+          chasmAbyss = clamp(vVoxelCarved - 1.0, 0.0, 1.0);
         #endif
 
         vec3 n = normalize(vWorldNormal);
@@ -811,13 +813,18 @@ export function createSculptedTerrainMaterial(
           flatCol=mix(flatCol,concrete,urban);
         }
 
-        // Crisp cliff reveal on stepped risers + real 3D carved voxel rock interior + biome-tinted top overhang rim!
+        // Crisp cliff reveal on stepped risers + real 3D carved voxel rock interior + deep torn tectonic chasm abyss!
         float carvedRock = smoothstep(0.08, 0.48, voxelCarved);
         float cliffMask = max(1.0 - smoothstep(0.68, 0.88, n.y), carvedRock * 0.97);
         float rimLip = smoothstep(0.68, 0.82, n.y) * (1.0 - smoothstep(0.84, 0.94, n.y)) * (1.0 - carvedRock);
         // Subtle crushed-rock & subsoil grain on rough carved 3D cave floors/walls so carved interiors feel truly blasted!
         float carveGrain = groundHash12(floor(vec2(vWorldPos.x * 3.0 + vWorldPos.z * 3.0, vWorldPos.y * 3.2)));
         vec3 carvedCliffCol = cliffCol * mix(1.0, 0.84 + carveGrain * 0.24, carvedRock);
+        if (chasmAbyss > 0.005) {
+          float chasmBand = groundHash12(floor(vec2(vWorldPos.x * 2.2 - vWorldPos.z * 2.2, vWorldPos.y * 4.5)));
+          vec3 darkBedrock = mix(cliffCol * 0.42, vec3(0.07, 0.07, 0.10), smoothstep(0.08, 0.88, chasmAbyss));
+          carvedCliffCol = mix(carvedCliffCol, darkBedrock * (0.82 + chasmBand * 0.30), smoothstep(0.02, 0.42, chasmAbyss));
+        }
         vec3 albedo = mix(flatCol, carvedCliffCol, cliffMask);
         #ifdef VOXEL_TERRAIN_CHUNK
           // If the tight sightline peephole clips a mountain rock edge, backfaces render as dark solid bedrock — NEVER empty sky!
@@ -920,9 +927,9 @@ export function createSculptedTerrainMaterial(
             1.14 - wWeatherSnow * 1.02,
             driftMacro + pxDither * detailFade + (1.0 - roadMask * 0.22) * 0.14
           );
-          // Cliffs get light snow frosting on ledges/strata tops rather than turning completely flat white
+          // Cliffs get light snow frosting on ledges/strata tops rather than turning completely flat white; torn chasms expose raw bedrock!
           float ledgeSnowMask = smoothstep(0.42, 0.82, n.y) * wWeatherSnow;
-          float totalWeatherSnow = clamp(mix(flatSnowMask, ledgeSnowMask, cliffMask) * dryLandMask, 0.0, 1.0);
+          float totalWeatherSnow = clamp(mix(flatSnowMask, ledgeSnowMask, cliffMask) * dryLandMask * (1.0 - smoothstep(0.02, 0.38, chasmAbyss) * 0.94), 0.0, 1.0);
 
           // Calm Inkwell-Rebirth Frozen-Angel Snow Shading: smooth sweeping periwinkle-blue hollows -> powder-blue -> ice-white crests!
           float wRelief = clamp(snowRelief * 0.72 + driftMacro * 0.28, 0.0, 1.0);
@@ -986,7 +993,8 @@ export function createSculptedTerrainMaterial(
         float qNdl = mix(ndl, ndl * ndl * (3.0 - 2.0 * ndl), 0.28);
         float elevLift = mix(0.88, 1.12, clamp((vWorldPos.y + 4.0) / 16.0, 0.0, 1.0));
         vec3 sunTint = mix(vec3(0.89, 0.95, 1.06), vec3(1.05, 1.02, 0.94), qNdl * clamp(wLight, 0.4, 1.0));
-        float caveShading = mix(1.0, 0.78 + 0.18 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0) + 0.14 * qNdl, carvedRock);
+        float riftAO = mix(1.0, 0.20, smoothstep(0.04, 0.88, chasmAbyss));
+        float caveShading = mix(1.0, 0.78 + 0.18 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0) + 0.14 * qNdl, carvedRock) * riftAO;
         vec3 lit = albedo * (0.74 + 0.38 * qNdl * wLight) * mix(0.62, 1.0, wLight) * elevLift * sunTint * caveShading;
         lit += vec3(0.32, 0.09, 0.01) * lavaCrack * wVolcano;
 
