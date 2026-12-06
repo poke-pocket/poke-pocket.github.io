@@ -283,12 +283,7 @@ export function resolveSkillCastTrajectory3D(params: {
   } else if (
     id === 'hydro_pump' ||
     id === 'ice_beam' ||
-    id === 'aurora_beam' ||
-    id === 'dragon_pulse' ||
-    id === 'water_pulse' ||
-    id === 'scald' ||
-    id === 'aura_sphere' ||
-    id === 'focus_blast'
+    id === 'aurora_beam'
   ) {
     mode = 'fixed_line';
     baseRangeM = 17.5;
@@ -296,9 +291,7 @@ export function resolveSkillCastTrajectory3D(params: {
   } else if (
     id === 'flamethrower' ||
     id === 'fire_blast' ||
-    id === 'incinerate' ||
-    id === 'stone_edge' ||
-    id === 'rock_wrecker'
+    id === 'incinerate'
   ) {
     mode = 'fixed_line';
     baseRangeM = 14.5;
@@ -323,13 +316,45 @@ export function resolveSkillCastTrajectory3D(params: {
     baseRangeM = 60.0;
     hitWidthM = 2.6;
   } else if (
+    id === 'stone_edge' ||
+    id === 'rock_wrecker'
+  ) {
+    // Free target selection: crystal stone spires erupt cleanly from caster up to the exact clicked target!
+    mode = 'clamped_aoe';
+    baseRangeM = 28.0;
+    hitWidthM = 2.2;
+  } else if (
+    id === 'fireball' ||
+    id === 'aura_sphere' ||
+    id === 'focus_blast' ||
+    id === 'water_pulse' ||
+    id === 'scald' ||
+    id === 'dragon_pulse' ||
+    id === 'moonblast' ||
+    id === 'shadow_star' ||
+    id === 'shadow_ball' ||
+    id === 'sludge_bomb' ||
+    id === 'energy_ball' ||
+    id === 'dark_ruin' ||
+    id === 'giga_drain' ||
+    id === 'razor_leaf' ||
+    id === 'swift_volley' ||
+    id === 'bug_buzz' ||
+    id === 'dazzling_gleam'
+  ) {
+    mode = 'clamped_aoe';
+    baseRangeM = 48.0;
+    hitWidthM = 2.3;
+  } else if (
     skillType === 'fighting' ||
     id === 'close_combat' ||
     id === 'brick_break' ||
     id === 'dynamic_punch' ||
     id === 'mach_punch' ||
     id === 'cross_chop' ||
-    id === 'rock_smash'
+    id === 'rock_smash' ||
+    id === 'brave_bird' ||
+    id === 'volt_tackle'
   ) {
     mode = 'fixed_melee';
     baseRangeM = 4.6;

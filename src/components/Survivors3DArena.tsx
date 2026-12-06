@@ -3730,6 +3730,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           areaMult: vfxAreaMult,
           biome: selectedBiome,
           getCasterPos: getLiveFollowerPos,
+          getSurfaceHeight: (wx, wz) => getWalkableSurfaceHeight3D(wx, wz, impact.fromY),
         });
         skillAtmosphere.triggerFromSkill({
           skillId: resolvedSkillId,

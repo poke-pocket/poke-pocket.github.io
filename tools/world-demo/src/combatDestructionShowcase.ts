@@ -1603,6 +1603,7 @@ export function buildCombatDestructionShowcase(opts?: {
       areaMult: vfxAreaMult,
       biome: activeBiome,
       getCasterPos: sampleLiveCasterPos,
+      getSurfaceHeight: trajHeightSampler,
     });
 
     const castDistM = Math.hypot(traj.endX - fromX, traj.endZ - fromZ);

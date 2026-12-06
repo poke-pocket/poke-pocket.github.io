@@ -914,6 +914,14 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
    if(skAtm.lightTintStrength>0.01)sun.color.lerp(tmpSkillCol.setHex(skAtm.lightTintHex),skAtm.lightTintStrength);
    ambient.intensity=Math.max(0.45,baseAmbientIntensity*skAtm.hemiIntensityMult+skAtm.skyFlashBoost*0.55);
   }
+  if(skAtm.active&&skAtm.labelZh&&skAtm.dominantKind){
+   const hudKind:WeatherKind=skAtm.dominantKind==='blizzard'?'snow':skAtm.dominantKind==='thunderstorm'?'storm':skAtm.dominantKind==='monsoon'?'rain':skAtm.dominantKind==='tempest'||skAtm.dominantKind==='dust_quake'?'windy':skAtm.dominantKind==='heatwave'||skAtm.dominantKind==='solar_flare'?'clear':'cloudy';
+   demo.setWeatherHudOverride({kind:hudKind,labelZh:skAtm.labelZh,tempDeltaC:skAtm.tempDeltaC});
+  }else{
+   demo.setWeatherHudOverride(null);
+  }
+ }else{
+  demo.setWeatherHudOverride(null);
  }
  if(labVisual){
   if(labVisual.foliageVersion!==lastLabFoliageVer){lastLabFoliageVer=labVisual.foliageVersion;pixelStyleRuntime.invalidateFoliageCache()}

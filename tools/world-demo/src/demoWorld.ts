@@ -610,5 +610,17 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
   solarPhase:lastSolarPhase,
  });
  const getRenderPrefs=()=>renderPrefs;
- return {tick,movement,reset,navigator,standUp,setEnvironmentPreset,getEnvironmentState,getRenderPrefs,get seated(){return computer.pose??seated},get usingComputer(){return computer.active},clearSeat:()=>{computer.reset();seated=undefined},announce:(text:string)=>interaction.speak(text,opts.hero.position),emit:dispatch,rotate:(delta:number)=>{yaw+=delta},isEnabled:()=>enabled.checked,isClimbing:()=>Boolean(climb||ride)};
+ let lastWeatherHudOverrideKey='';
+ const setWeatherHudOverride=(ov:{kind:WeatherKind;labelZh:string;tempDeltaC:number}|null)=>{
+  const nextKey=ov?`${ov.kind}|${ov.labelZh}|${ov.tempDeltaC}`:'';
+  if(nextKey===lastWeatherHudOverrideKey)return;
+  lastWeatherHudOverrideKey=nextKey;
+  const solar=computeSolarDayNight(31.23,121.47,Date.now(),timeMode,timeMode==='cycle'?computeAcceleratedDayMinutes(performance.now()/1000):customMinutes);
+  const baseTemp=tempMode==='manual'?manualTemp:22;
+  const wInfo=ov
+   ? {...buildWeatherInfo(ov.kind,baseTemp+ov.tempDeltaC,0,'fallback','Demo 世界'),label:ov.labelZh}
+   : buildWeatherInfo(weather,baseTemp,0,'fallback','Demo 世界');
+  hud.update({weather:wInfo,solar,musicOn:audioEnabled,track:BGM_TRACK_LABELS[trackSelect.value as BgmTrackId]});
+ };
+ return {tick,movement,reset,navigator,standUp,setEnvironmentPreset,getEnvironmentState,getRenderPrefs,setWeatherHudOverride,get seated(){return computer.pose??seated},get usingComputer(){return computer.active},clearSeat:()=>{computer.reset();seated=undefined},announce:(text:string)=>interaction.speak(text,opts.hero.position),emit:dispatch,rotate:(delta:number)=>{yaw+=delta},isEnabled:()=>enabled.checked,isClimbing:()=>Boolean(climb||ride)};
 }
