@@ -133,7 +133,7 @@ describe('WorldDestructionState3D — Dynamic Resistance, Craters & Natural Weat
     expect(mgr.sampleCraterOffset(10, 10)).toBe(0);
     expect(mgr.getStampCount()).toBe(1);
 
-    // Wilderness crater carves genuine depression at center & subtle raised rim at 1.05R!
+    // Wilderness crater animates smoothly over time (never snaps abruptly on frame 0!)
     const carved = mgr.addCrater({
       x: 40,
       z: -20,
@@ -143,12 +143,25 @@ describe('WorldDestructionState3D — Dynamic Resistance, Craters & Natural Weat
       urbanProtection: 0,
     });
     expect(carved.applied).toBe(true);
+    // At t=0 before stepping animation, terrain starts flat (smooth transition from 0 -> 1)
+    expect(Math.abs(mgr.sampleCraterOffset(40, -20))).toBeLessThan(0.05);
+    // Mid-animation (0.18s): partially deformed with localized changedBounds
+    const midTick = mgr.tickRecovery(0.18, CLEAR_WEATHER, 'permanent');
+    expect(midTick.terrainChanged).toBe(true);
+    expect(midTick.changedBounds).toBeDefined();
+    const midDepth = mgr.sampleCraterOffset(40, -20);
+    expect(midDepth).toBeLessThan(-0.2);
+    expect(midDepth).toBeGreaterThan(-1.55);
+    // Settled (after +0.6s): reaches full depression at center & subtle raised rim at 1.03R!
+    const endTick = mgr.tickRecovery(0.6, CLEAR_WEATHER, 'permanent');
+    expect(endTick.animationSettled).toBe(true);
     expect(mgr.sampleCraterOffset(40, -20)).toBeLessThan(-1.2);
     expect(mgr.sampleCraterOffset(40 + 3.3, -20)).toBeGreaterThan(0.05);
     expect(mgr.sampleCraterOffset(100, 100)).toBe(0);
 
-    // Paint ice & scorch stamps and bake 128x128 GPU surface map
+    // Paint ice & scorch stamps and bake 128x128 GPU surface map (after stamp spread animation settles)
     mgr.addSurfaceStamp({ x: 40, z: -20, radius: 3.0, kind: 'ice', intensity: 0.9 });
+    mgr.tickRecovery(0.5, CLEAR_WEATHER, 'permanent');
     const baked = mgr.syncSurfaceMapAround(40, -20, true);
     expect(baked).toBe(true);
     expect(mgr.surfaceMapBounds.w).toBe(1);

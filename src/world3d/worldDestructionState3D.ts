@@ -67,6 +67,10 @@ export interface TerrainCraterRecord {
   dirAngle?: number;
   /** Deterministic seed for organic fault angles, rock peaks & non-circular domain warping */
   seed?: number;
+  /** Runtime kinetic deformation animation state (0 -> 1 over animDuration sec; omitted from snapshots) */
+  animProgress?: number;
+  animDuration?: number;
+  animFromRatio?: number;
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -78,6 +82,9 @@ export interface SurfaceStampRecord {
   radius: number;
   kind: SurfaceStampKind;
   intensity: number; // 0..1
+  /** Runtime spread animation progress (0 -> 1 over ~0.38s; omitted from snapshots) */
+  animProgress?: number;
+  animDuration?: number;
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -427,6 +434,107 @@ function organicDomainEnvelope(dx: number, dz: number, radius: number, seed: num
  * - `meteor_gouge` (流星群/钢系重砸): elongated oblique skid trench + asymmetric forward plow mound!
  * - `telekinetic_rip` (精神强念): broken-chord telekinetic lifted crust ripples!
  */
+function defaultCraterAnimDuration(kind: CraterKind): number {
+  switch (kind) {
+    case 'tectonic_quake':
+    case 'fissure':
+      return 0.72;
+    case 'rock_mound':
+      return 0.58;
+    case 'water_trench':
+      return 0.6;
+    case 'ice_glacier':
+      return 0.64;
+    case 'shock_crack':
+      return 0.36;
+    case 'meteor_gouge':
+      return 0.46;
+    case 'telekinetic_rip':
+      return 0.68;
+    default:
+      return 0.44;
+  }
+}
+
+function defaultStampAnimDuration(kind: SurfaceStampKind): number {
+  if (kind === 'ice') return 0.44;
+  if (kind === 'wet') return 0.38;
+  return 0.34;
+}
+
+/**
+ * Evaluates each skill landform's spatially-propagating kinetic animation factor (`0 -> 1` with organic easing /
+ * seismic rumble / directional sweep / damped overshoot settle) so terrain NEVER snaps abruptly in 1 frame!
+ */
+export function evalCraterKineticFactor(
+  kind: CraterKind,
+  progress: number,
+  fromRatio: number,
+  dx: number,
+  dz: number,
+  lx: number,
+  r: number,
+): number {
+  if (progress >= 1) return 1;
+  const t = Math.max(0, Math.min(1, progress));
+  const d = Math.hypot(dx, dz);
+
+  // Spatial wave propagation delay (radial outward for quakes/cracks, directional forward along lx for water/ice/meteor!)
+  let delay = 0;
+  if (kind === 'water_trench' || kind === 'ice_glacier' || kind === 'meteor_gouge') {
+    const along01 = Math.max(0, Math.min(1, (lx / Math.max(0.5, r * 1.4) + 1) * 0.5));
+    delay = along01 * 0.44;
+  } else if (kind === 'tectonic_quake' || kind === 'fissure') {
+    delay = Math.min(0.36, (d / Math.max(0.5, r * 1.45)) * 0.36);
+  } else if (kind === 'shock_crack') {
+    delay = Math.min(0.45, (d / Math.max(0.5, r * 1.25)) * 0.45);
+  } else if (kind === 'rock_mound') {
+    delay = Math.min(0.32, (d / Math.max(0.5, r * 1.35)) * 0.32);
+  } else {
+    delay = Math.min(0.28, (d / Math.max(0.5, r * 1.3)) * 0.28);
+  }
+
+  const lt = Math.max(0, Math.min(1, (t - delay) / Math.max(0.15, 1 - delay)));
+  let curve: number;
+
+  if (kind === 'tectonic_quake' || kind === 'fissure') {
+    // Seismic rumble -> accelerating tectonic heave with slight overshoot -> heavy damped rocky settle!
+    if (lt < 0.16) {
+      const p = lt / 0.16;
+      curve = 0.08 * p + Math.sin(p * Math.PI * 3) * 0.05 * (1 - p * 0.4);
+    } else if (lt < 0.72) {
+      const p = (lt - 0.16) / 0.56;
+      const eased = 1 - Math.pow(1 - p, 2.6);
+      curve = 0.08 + eased * 1.01; // surges smoothly up to 1.09 peak!
+    } else {
+      const p = (lt - 0.72) / 0.28;
+      curve = 1.0 + 0.09 * Math.exp(-p * 3.8) * Math.cos(p * Math.PI * 2.5);
+    }
+  } else if (kind === 'rock_mound' || kind === 'meteor_gouge') {
+    // Heavy kinetic thrust with crisp overshoot settle (easeOutBack)
+    const inv = 1 - lt;
+    const c1 = 1.45;
+    const c3 = c1 + 1;
+    curve = 1 + c3 * Math.pow(lt - 1, 3) + c1 * Math.pow(lt - 1, 2) - 0.02 * inv * inv;
+  } else if (kind === 'shock_crack') {
+    // Explosive punchy crack zip outward (easeOutExpo)
+    curve = lt >= 1 ? 1 : 1 - Math.pow(2, -9 * lt);
+  } else if (kind === 'ice_glacier') {
+    // Crisp crystalline freeze thrust with tiny frosty snap
+    const base = 1 - Math.pow(1 - lt, 3.4);
+    const snap = Math.sin(lt * Math.PI) * 0.06 * lt;
+    curve = base + snap;
+  } else if (kind === 'telekinetic_rip') {
+    // Smooth eerie levitation S-curve
+    curve = 0.5 - 0.5 * Math.cos(lt * Math.PI);
+  } else {
+    // Water erosion / generic: smooth easeOutCubic
+    curve = 1 - Math.pow(1 - lt, 3);
+  }
+
+  return fromRatio + (1 - fromRatio) * curve;
+}
+
 export function evalSingleCraterOffset(c: TerrainCraterRecord, wx: number, wz: number): number {
   const dx = wx - c.x;
   const dz = wz - c.z;
@@ -444,12 +552,18 @@ export function evalSingleCraterOffset(c: TerrainCraterRecord, wx: number, wz: n
   const depth = c.depth;
   const kind = c.kind;
 
-  // 1. EARTHQUAKE: Random multi-plate tectonic heave/subsidence + jagged fault-line rift (ZERO round pit!)
+  const animScale =
+    c.animProgress !== undefined && c.animProgress < 1
+      ? evalCraterKineticFactor(kind, c.animProgress, c.animFromRatio ?? 0, dx, dz, lx, r)
+      : 1;
+  if (Math.abs(animScale) < 0.0005) return 0;
+
+  let rawOffset = 0;
+
   if (kind === 'tectonic_quake' || kind === 'fissure') {
     const env = organicDomainEnvelope(dx, dz, r * 1.15, seed);
     if (env <= 0.001) return 0;
 
-    // 3 intersecting fault lines with jagged zig-zag shear lines
     const a0 = dir + (seed % 3.14);
     const a1 = a0 + 1.12 + ((seed * 0.37) % 0.32);
     const a2 = a0 + 2.24 + ((seed * 0.53) % 0.28);
@@ -470,20 +584,15 @@ export function evalSingleCraterOffset(c: TerrainCraterRecord, wx: number, wz: n
     const w1 = Math.tanh(p1 * 1.65);
     const w2 = Math.tanh(p2 * 1.55);
 
-    // Distinct tilted slab elevations per tectonic block (some plates heave UP, neighboring plates drop DOWN!)
     const slabLift =
       (w0 * 0.48 + w1 * -0.36 + w2 * 0.3 + w0 * w1 * -0.44 + w1 * w2 * 0.32) * depth * 0.96;
     const slabTilt = ((lx * w0 - lz * w1) / Math.max(1.2, r)) * depth * 0.24;
 
-    // Jagged central fault-line canyon crack (narrow sharp fissure along p0 = 0!)
     const mainRift = -depth * 1.08 * Math.exp(-(p0 * p0) / Math.max(0.32, r * r * 0.048));
     const subRift = -depth * 0.48 * Math.exp(-(p1 * p1) / Math.max(0.24, r * r * 0.032)) * (p0 > 0 ? 1 : 0.25);
 
-    return (slabLift + slabTilt + mainRift + subRift) * env;
-  }
-
-  // 2. ROCK SLIDE / STONE EDGE: Raised jagged multi-peak rock pile (+POSITIVE mounding, NOT a hole!)
-  if (kind === 'rock_mound') {
+    rawOffset = (slabLift + slabTilt + mainRift + subRift) * env;
+  } else if (kind === 'rock_mound') {
     const env = organicDomainEnvelope(dx, dz, r, seed);
     if (env <= 0.001) return 0;
 
@@ -507,11 +616,8 @@ export function evalSingleCraterOffset(c: TerrainCraterRecord, wx: number, wz: n
     }
     const d = Math.hypot(dx, dz);
     const scuff = -depth * 0.14 * Math.exp(-Math.pow((d - r * 0.86) / (r * 0.22), 2));
-    return (mound + scuff) * env;
-  }
-
-  // 3. WATER HYDRO PUMP / SURF: Winding directional hydro-erosion wash channel + silted banks!
-  if (kind === 'water_trench') {
+    rawOffset = (mound + scuff) * env;
+  } else if (kind === 'water_trench') {
     const halfLen = r * 1.42;
     if (Math.abs(lx) >= halfLen) return 0;
     const lenT = 1.0 - smoothstep01(Math.abs(lx) / halfLen);
@@ -522,26 +628,21 @@ export function evalSingleCraterOffset(c: TerrainCraterRecord, wx: number, wz: n
 
     if (lat < chanW) {
       const cT = Math.cos((lat / chanW) * Math.PI * 0.5);
-      return -depth * 0.68 * cT * cT * lenT;
+      rawOffset = -depth * 0.68 * cT * cT * lenT;
+    } else {
+      const bankT = 1.0 - smoothstep01((lat - chanW) / (chanW * 1.35));
+      const crest = Math.sin(bankT * Math.PI);
+      rawOffset = depth * 0.22 * crest * lenT;
     }
-    const bankT = 1.0 - smoothstep01((lat - chanW) / (chanW * 1.35));
-    const crest = Math.sin(bankT * Math.PI);
-    return depth * 0.22 * crest * lenT;
-  }
-
-  // 4. ICE BEAM / BLIZZARD: Frost-heaved crystalline chevron ridges RISING UP!
-  if (kind === 'ice_glacier') {
+  } else if (kind === 'ice_glacier') {
     const halfLen = r * 1.32;
     if (Math.abs(lx) >= halfLen || Math.abs(lz) >= r * 0.92) return 0;
     const lenT = 1.0 - smoothstep01(Math.abs(lx) / halfLen);
     const latT = 1.0 - smoothstep01(Math.abs(lz) / (r * 0.88));
     const chevron = Math.abs(Math.sin(lx * 1.15 - Math.abs(lz) * 1.35 + seed));
     const spine = Math.pow(chevron, 0.75) * 0.65 + 0.35;
-    return depth * 0.62 * spine * lenT * latT;
-  }
-
-  // 5. FIGHTING ROCK SMASH / CLOSE COMBAT: Star-shaped radial fracture cracks + buckled turf lips!
-  if (kind === 'shock_crack') {
+    rawOffset = depth * 0.62 * spine * lenT * latT;
+  } else if (kind === 'shock_crack') {
     const env = organicDomainEnvelope(dx, dz, r * 1.08, seed);
     if (env <= 0.001) return 0;
     const d = Math.hypot(dx, dz);
@@ -564,11 +665,8 @@ export function evalSingleCraterOffset(c: TerrainCraterRecord, wx: number, wz: n
       }
     }
     const centerDent = d < r * 0.38 ? Math.pow(1 - d / (r * 0.38), 1.6) * 0.55 : 0;
-    return (-depth * Math.max(centerDent, crack * 0.78) + depth * buckle * 0.3) * env;
-  }
-
-  // 6. DRAGON DRACO METEOR / HEAVY STEEL SLAM: Elongated oblique skid gouge + asymmetric forward plow mound!
-  if (kind === 'meteor_gouge') {
+    rawOffset = (-depth * Math.max(centerDent, crack * 0.78) + depth * buckle * 0.3) * env;
+  } else if (kind === 'meteor_gouge') {
     const u = lx / (r * 1.48);
     const v = lz / (r * 0.74);
     const eSq = u * u + v * v;
@@ -586,32 +684,31 @@ export function evalSingleCraterOffset(c: TerrainCraterRecord, wx: number, wz: n
     const pD = Math.hypot(plowU, plowV);
     const plow = pD < 1 ? depth * 0.54 * Math.pow(Math.cos(pD * Math.PI * 0.5), 1.4) : 0;
     const sideBank = ne > 0.75 && ne < 1.25 ? depth * 0.18 * Math.sin(((ne - 0.75) / 0.5) * Math.PI) : 0;
-    return trench + plow + sideBank;
-  }
-
-  // 7. PSYCHIC TELEKINETIC RIPPLE: Broken-chord lifted soil fragments & wave heave!
-  if (kind === 'telekinetic_rip') {
+    rawOffset = trench + plow + sideBank;
+  } else if (kind === 'telekinetic_rip') {
     const env = organicDomainEnvelope(dx, dz, r * 1.05, seed);
     if (env <= 0.001) return 0;
     const d = Math.hypot(dx, dz);
     const ang = Math.atan2(dz, dx);
     const ripple = Math.sin(d * 1.55 - seed + Math.sin(ang * 3 + seed) * 1.1);
     const clod = Math.cos(dx * 0.9 + seed) * Math.sin(dz * 0.95 - seed);
-    return depth * (ripple * 0.34 + clod * 0.22) * env;
+    rawOffset = depth * (ripple * 0.34 + clod * 0.22) * env;
+  } else {
+    const d = Math.hypot(dx, dz);
+    const ang = Math.atan2(dz, dx);
+    const warp = 1 + 0.16 * Math.sin(ang * 3 + seed) + 0.1 * Math.cos(ang * 5 - seed * 1.5);
+    const nr = d / Math.max(0.3, r * warp);
+    if (nr >= 1.38) return 0;
+    if (nr < 0.92) {
+      const bowl = Math.cos((nr / 0.92) * Math.PI * 0.5);
+      rawOffset = -depth * bowl * bowl + smoothstep01((nr - 0.62) / 0.3) * c.rimHeight * 0.65;
+    } else {
+      const rimT = 1.0 - smoothstep01((nr - 0.92) / 0.46);
+      rawOffset = c.rimHeight * rimT;
+    }
   }
 
-  // Fallback for legacy saves (`impact`, `erupt`, `melt`): organically jagged non-circular depression
-  const d = Math.hypot(dx, dz);
-  const ang = Math.atan2(dz, dx);
-  const warp = 1 + 0.16 * Math.sin(ang * 3 + seed) + 0.1 * Math.cos(ang * 5 - seed * 1.5);
-  const nr = d / Math.max(0.3, r * warp);
-  if (nr >= 1.38) return 0;
-  if (nr < 0.92) {
-    const bowl = Math.cos((nr / 0.92) * Math.PI * 0.5);
-    return -depth * bowl * bowl + smoothstep01((nr - 0.62) / 0.3) * c.rimHeight * 0.65;
-  }
-  const rimT = 1.0 - smoothstep01((nr - 0.92) / 0.46);
-  return c.rimHeight * rimT;
+  return rawOffset * animScale;
 }
 
 export interface TerrainDeformationRegion {
@@ -650,6 +747,8 @@ export interface WorldDestructionManager3D {
     urbanProtection?: number; // 0 = pure wilderness, 1 = protected city road/foundation
     dirAngle?: number;
     seed?: number;
+    /** Set true to skip kinetic rise/carve animation (defaults to false for smooth kinetic curve) */
+    instant?: boolean;
     nowMs?: number;
   }) => { applied: boolean; crater: TerrainCraterRecord | null; bounds: TerrainDeformationRegion | null };
   /** Paint a persistent surface stamp (scorch / ice / wet / crater_rim) */
@@ -689,6 +788,8 @@ export interface WorldDestructionManager3D {
     nowMs?: number,
   ) => {
     terrainChanged: boolean;
+    changedBounds?: TerrainDeformationRegion;
+    animationSettled: boolean;
     propsChanged: string[];
     burningProps: DestructiblePropRecord[];
   };
@@ -890,6 +991,8 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       radius: Math.round(r * 10) / 10,
       kind,
       intensity: clampedI,
+      animProgress: 0,
+      animDuration: defaultStampAnimDuration(kind),
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
     };
@@ -915,11 +1018,11 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     urbanProtection = 0,
     dirAngle,
     seed,
+    instant = false,
     nowMs = Date.now(),
   }) => {
     const prot = Math.max(0, Math.min(1, urbanProtection));
     if (prot >= 0.85) {
-      // Urban roads / town plazas / building foundations: NEVER collapse geometry!
       addSurfaceStamp({ x, z, radius: Math.min(radius, 3.2), kind: 'scorch', intensity: 0.45, nowMs });
       return { applied: false, crater: null, bounds: null };
     }
@@ -928,16 +1031,23 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     const effRadius = Math.max(1.35, Math.min(6.4, radius * (1 - prot * 0.4)));
     const rimHeight = Math.min(0.45, effDepth * 0.24);
 
-    // Merge / intensify ONLY when hitting nearly the same spot with the SAME landform kind!
     const nearby = craterBuckets.get(chunkKeyFor(x, z));
     if (nearby) {
       for (let i = 0; i < nearby.length; i++) {
         const c = nearby[i];
         if (c.kind === kind && Math.hypot(c.x - x, c.z - z) < Math.min(c.radius, effRadius) * 0.45) {
+          const prevLiveScale =
+            c.animProgress !== undefined && c.animProgress < 1
+              ? (c.animFromRatio ?? 0) + (1 - (c.animFromRatio ?? 0)) * c.animProgress
+              : 1;
+          const prevDepth = c.depth * prevLiveScale;
           c.depth = Math.min(2.85, Math.max(c.depth, effDepth) + effDepth * 0.28);
           c.originalDepth = Math.max(c.originalDepth, c.depth);
           c.radius = Math.min(6.8, Math.max(c.radius, effRadius * 1.08));
           c.rimHeight = Math.min(0.52, c.depth * 0.24);
+          c.animFromRatio = instant ? 1 : Math.max(0, Math.min(0.95, prevDepth / Math.max(0.1, c.depth)));
+          c.animProgress = instant ? 1 : 0;
+          c.animDuration = defaultCraterAnimDuration(kind) * 0.85;
           c.updatedAtMs = nowMs;
           mgr.revision += 1;
           mgr.dirtyForSave = true;
@@ -968,6 +1078,9 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       biome,
       dirAngle: typeof dirAngle === 'number' && Number.isFinite(dirAngle) ? Math.round(dirAngle * 1000) / 1000 : 0,
       seed: chosenSeed,
+      animProgress: instant ? 1 : 0,
+      animDuration: defaultCraterAnimDuration(kind),
+      animFromRatio: 0,
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
     };
@@ -1097,8 +1210,44 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
   ) => {
     const speedMult = RECOVERY_SPEED_MULT[recoverySpeed] ?? 1.0;
     let terrainChanged = false;
+    let fullTerrainRebuild = false;
+    let animationSettled = false;
+    let animMinX = Infinity;
+    let animMaxX = -Infinity;
+    let animMinZ = Infinity;
+    let animMaxZ = -Infinity;
     const propsChanged: string[] = [];
     const burningProps: DestructiblePropRecord[] = [];
+
+    // 0. Step smooth kinetic landform & surface stamp animations (runs even in 'permanent' recovery mode!)
+    if (dtSec > 0) {
+      for (let i = 0; i < craters.length; i++) {
+        const c = craters[i];
+        if (c.animProgress !== undefined && c.animProgress < 1) {
+          const dur = Math.max(0.12, c.animDuration ?? defaultCraterAnimDuration(c.kind));
+          c.animProgress = Math.min(1, c.animProgress + dtSec / dur);
+          terrainChanged = true;
+          mgr.revision += 1;
+          const pad = c.radius * 1.7;
+          if (c.x - pad < animMinX) animMinX = c.x - pad;
+          if (c.x + pad > animMaxX) animMaxX = c.x + pad;
+          if (c.z - pad < animMinZ) animMinZ = c.z - pad;
+          if (c.z + pad > animMaxZ) animMaxZ = c.z + pad;
+          if (c.animProgress >= 1) {
+            c.animFromRatio = 1;
+            animationSettled = true;
+          }
+        }
+      }
+      for (let i = 0; i < stamps.length; i++) {
+        const s = stamps[i];
+        if (s.animProgress !== undefined && s.animProgress < 1) {
+          const dur = Math.max(0.12, s.animDuration ?? defaultStampAnimDuration(s.kind));
+          s.animProgress = Math.min(1, s.animProgress + dtSec / dur);
+          mgr.revision += 1;
+        }
+      }
+    }
 
     // 1. Live burning trees always tick down even in 'permanent' mode (active fire burns until felled or rain puts it out!)
     for (const [id, p] of props) {
@@ -1132,7 +1281,11 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     }
 
     if (speedMult <= 0 || dtSec <= 0) {
-      return { terrainChanged, propsChanged, burningProps };
+      const changedBounds =
+        terrainChanged && !fullTerrainRebuild && Number.isFinite(animMinX)
+          ? { minX: animMinX, maxX: animMaxX, minZ: animMinZ, maxZ: animMaxZ }
+          : undefined;
+      return { terrainChanged, changedBounds, animationSettled, propsChanged, burningProps };
     }
 
     // 2. Surface Stamps Natural Weather & Time Recovery
@@ -1189,10 +1342,12 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
         craters.splice(i, 1);
         cratersPruned = true;
         terrainChanged = true;
+        fullTerrainRebuild = true;
         mgr.revision += 1;
         mgr.dirtyForSave = true;
       } else if (Math.floor(prevDepth * 14) !== Math.floor(c.depth * 14)) {
         terrainChanged = true;
+        fullTerrainRebuild = true;
         mgr.revision += 1;
       }
     }
@@ -1229,7 +1384,11 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       }
     }
 
-    return { terrainChanged, propsChanged, burningProps };
+    const changedBounds =
+      terrainChanged && !fullTerrainRebuild && Number.isFinite(animMinX)
+        ? { minX: animMinX, maxX: animMaxX, minZ: animMinZ, maxZ: animMaxZ }
+        : undefined;
+    return { terrainChanged, changedBounds, animationSettled, propsChanged, burningProps };
   };
 
   /**
@@ -1291,6 +1450,12 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       const minTz = Math.max(0, Math.floor((s.z - s.radius - originZ) * texelPerM));
       const maxTz = Math.min(DESTRUCT_MAP_RES - 1, Math.ceil((s.z + s.radius - originZ) * texelPerM));
 
+      const stampAnim =
+        s.animProgress !== undefined && s.animProgress < 1
+          ? 1 - Math.pow(1 - Math.max(0, Math.min(1, s.animProgress)), 3)
+          : 1;
+      const liveRadius = s.radius * (0.22 + 0.78 * stampAnim);
+      const liveIntensity = s.intensity * (0.3 + 0.7 * stampAnim);
       const stampSeed = (s.x * 13.7 + s.z * 29.3 + si * 7.1) % 62.8;
       for (let tz = minTz; tz <= maxTz; tz++) {
         const wz = originZ + (tz + 0.5) * mPerTexel;
@@ -1302,13 +1467,13 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
           const dist = Math.hypot(dx, dz);
           const ang = Math.atan2(dz, dx);
           const organicR =
-            s.radius *
+            liveRadius *
             (0.92 +
               0.17 * Math.sin(ang * 3 + stampSeed) +
               0.11 * Math.cos(ang * 5 - stampSeed * 1.4) +
               0.06 * Math.sin(ang * 7 + stampSeed * 2.2));
           if (dist >= organicR) continue;
-          const w = (1 - smoothstep01(dist / Math.max(0.25, organicR))) * s.intensity;
+          const w = (1 - smoothstep01(dist / Math.max(0.25, organicR))) * liveIntensity;
           const v = Math.min(255, Math.round(w * 255));
           const idx = rowOff + tx * 4 + ch;
           if (v > texData[idx]) texData[idx] = v;
@@ -1352,8 +1517,8 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     version: 1,
     worldScope: mgr.worldScope,
     savedAtMs: nowMs,
-    craters: craters.map((c) => ({ ...c })),
-    stamps: stamps.map((s) => ({ ...s })),
+    craters: craters.map(({ animProgress: _ap, animDuration: _ad, animFromRatio: _af, ...rest }) => ({ ...rest })),
+    stamps: stamps.map(({ animProgress: _ap, animDuration: _ad, ...rest }) => ({ ...rest })),
     props: Array.from(props.values()).map((p) => ({ ...p })),
   });
 
@@ -1371,14 +1536,14 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       if (Array.isArray(snap.craters)) {
         for (const c of snap.craters.slice(-MAX_WORLD_CRATERS)) {
           if (Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.radius) && Number.isFinite(c.depth)) {
-            craters.push({ ...c });
+            craters.push({ ...c, animProgress: 1, animFromRatio: 1 });
           }
         }
       }
       if (Array.isArray(snap.stamps)) {
         for (const s of snap.stamps.slice(-MAX_WORLD_STAMPS)) {
           if (Number.isFinite(s.x) && Number.isFinite(s.z) && Number.isFinite(s.radius) && Number.isFinite(s.intensity)) {
-            stamps.push({ ...s });
+            stamps.push({ ...s, animProgress: 1 });
           }
         }
       }

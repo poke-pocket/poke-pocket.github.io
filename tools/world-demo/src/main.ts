@@ -214,20 +214,23 @@ const keys=new Set<string>();let previous=performance.now(),jumpOffset=0,jumpVel
 function jump(){if(demo.usingComputer)return;demo.navigator.cancel();if(demo.seated){demo.standUp();return}if(!demo.isClimbing()&&!falling&&jumpOffset<=.001&&jumpVelocity===0)jumpVelocity=GAME_JUMP_VELOCITY}
 const groundNormal=new THREE.Vector3(),normalMatrix=new THREE.Matrix3();
 function surface(x:number,z:number,hint:number,fallback=-.1){
- raycaster.set(new THREE.Vector3(x,hint+1.05,z),down);raycaster.far=60;
+ const stepClearance=activeCombatLab?2.4:1.05;
+ const maxStepUp=activeCombatLab?2.25:1.0;
+ raycaster.set(new THREE.Vector3(x,hint+stepClearance,z),down);raycaster.far=60;
  // Presentation overlays (including sprite labels) are never walkable ground.
  // Exclude them before raycasting, since sprites otherwise require a camera.
  const hits=model?raycaster.intersectObjects(model.userData.groundSurfaces??model.children.filter(child=>!child.userData.noGround),true):[];
  for(const hit of hits){
   let node:THREE.Object3D|null=hit.object;
   while(node&&!node.userData.noGround)node=node.parent;
-  if(node||hit.point.y>hint+1.0)continue;
+  if(node||hit.point.y>hint+maxStepUp)continue;
   if(hit.face){
    normalMatrix.getNormalMatrix(hit.object.matrixWorld);
    if(groundNormal.copy(hit.face.normal).applyNormalMatrix(normalMatrix).y<.15)continue;
   }
   return hit.point.y;
  }
+ if(activeCombatLab)return activeCombatLab.getTerrainHeightAt(x/modelScale,z/modelScale)*modelScale;
  return fallback;
 }
 function positionHero(x:number,y:number,z:number,reset=true){
@@ -251,18 +254,14 @@ window.addEventListener('demo-render-prefs',event=>{
  pixelStyleRuntime.resolveCurrentEffective(demoRenderPrefs);
  pixelStyleRuntime.invalidateCaches();
 });
-const combatLabPanel=createCombatLabPanel(document.querySelector('.viewport') as HTMLElement,{
- onApplyWeather:(weather,tempC)=>demo.setEnvironmentPreset({weather,tempC}),
- onApplyTimeMode:(timeMode)=>demo.setEnvironmentPreset({timeMode}),
-});
+const combatLabPanel=createCombatLabPanel(document.querySelector('.viewport') as HTMLElement);
 window.addEventListener('demo-env-sync',event=>{
  const detail=(event as CustomEvent<{weather:WeatherKind;tempC:number;timeMode:'day'|'dusk'|'night'}>).detail;
  if(!detail)return;
  activeCombatLab?.setEnvWeather(detail.weather,detail.tempC);
  activeCombatLab?.setTimeMode(detail.timeMode);
- combatLabPanel.syncEnvironment(detail.weather,detail.tempC,detail.timeMode);
 });
-// Shift+Click directly onto the 3D terrain in Combat Lab to precision-cast the selected elemental skill!
+// Shift+Click directly onto the 3D terrain in Combat Lab to precision-cast the selected real Pokémon skill!
 const labPickNdc=new THREE.Vector2();
 renderer.domElement.addEventListener('pointerdown',event=>{
  if(current!=='combat-lab'||!activeCombatLab||!model||!event.shiftKey||event.button!==0)return;
@@ -273,8 +272,7 @@ renderer.domElement.addEventListener('pointerdown',event=>{
  const hits=raycaster.intersectObjects((model.userData.groundSurfaces??[]) as THREE.Object3D[],true);
  if(hits.length>0){
   const pt=hits[0].point;
-  const sk=combatLabPanel.getSelectedSkill();
-  activeCombatLab.castSkill(sk.type,{x:pt.x/modelScale,z:pt.z/modelScale},sk.heavy);
+  activeCombatLab.castRealSkill(combatLabPanel.getSelectedSkillId(),{x:pt.x/modelScale,z:pt.z/modelScale});
  }
 });
 window.addEventListener('demo-credential-simulation',()=>{
@@ -598,7 +596,6 @@ async function selectScene(key:string){
     activeCombatLab?.setEnvWeather(envNow.weather,envNow.tempC);
     activeCombatLab?.setTimeMode(envNow.timeMode);
     combatLabPanel.attachController(activeCombatLab);
-    combatLabPanel.syncEnvironment(envNow.weather,envNow.tempC,envNow.timeMode);
     combatLabPanel.setVisible(true);
    }else{
     combatLabPanel.setVisible(false);

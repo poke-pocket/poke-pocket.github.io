@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import type { PokemonType18 } from '../../../src/data/survivorsTactics';
+import {
+  SURVIVOR_SKILLS,
+  type PokemonType18,
+  type SurvivorSkillId,
+  type SurvivorSkillMeta,
+} from '../../../src/data/survivorsTactics';
+import { sound } from '../../../src/utils/sound';
 import {
   createPixelWaterMaterial,
   createSculptedTerrainMaterial,
@@ -82,8 +88,41 @@ export type CombatLabComboId =
   | 'wet_shock'
   | 'quake_water';
 
+export const COMBAT_LAB_FEATURED_SKILL_IDS: readonly SurvivorSkillId[] = [
+  'earthquake',
+  'rock_slide',
+  'stone_edge',
+  'flamethrower',
+  'hydro_pump',
+  'surf',
+  'ice_beam',
+  'blizzard',
+  'thunderbolt',
+  'hurricane',
+  'psychic_nova',
+  'close_combat',
+  'draco_meteor',
+  'flash_cannon',
+];
+
+const DEFAULT_SKILL_BY_TYPE: Partial<Record<PokemonType18, SurvivorSkillId>> = {
+  ground: 'earthquake',
+  rock: 'rock_slide',
+  fire: 'flamethrower',
+  water: 'hydro_pump',
+  ice: 'ice_beam',
+  electric: 'thunderbolt',
+  flying: 'hurricane',
+  psychic: 'psychic_nova',
+  fighting: 'close_combat',
+  dragon: 'draco_meteor',
+  steel: 'flash_cannon',
+  grass: 'solar_beam',
+};
+
 export interface CombatLabController {
   root: THREE.Group;
+  castRealSkill: (skillId: SurvivorSkillId, aimTarget?: { x: number; z: number }) => void;
   castSkill: (skillType: PokemonType18, aimTarget?: { x: number; z: number }, heavy?: boolean) => void;
   runCombo: (comboId: CombatLabComboId) => void;
   fastForwardRecovery: (seconds?: number) => void;
@@ -686,17 +725,156 @@ export function buildCombatDestructionShowcase(opts?: {
     return { x: lastHeroPos.x, z: Math.max(-24, lastHeroPos.z - 8) };
   };
 
-  const castSkill: CombatLabController['castSkill'] = (skillType, explicitAim, heavy = false) => {
+  const activeMoveVfx: {
+    obj: THREE.Object3D;
+    age: number;
+    duration: number;
+    kind: 'beam' | 'bolt' | 'meteor' | 'wave' | 'orb';
+    from: THREE.Vector3;
+    to: THREE.Vector3;
+    baseScale: number;
+  }[] = [];
+
+  const spawnRealMoveCastVfx = (
+    skill: SurvivorSkillMeta,
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+  ) => {
+    const col = skill.hex || 0xffe066;
+    const beh = skill.behavior;
+    const id = skill.id;
+    let obj: THREE.Object3D;
+    let kind: 'beam' | 'bolt' | 'meteor' | 'wave' | 'orb' = 'orb';
+    let duration = 0.42;
+    let baseScale = 1.0;
+
+    if (id === 'thunderbolt' || beh === 'sky_bolt' || skill.pokemonType === 'electric') {
+      kind = 'bolt';
+      duration = 0.34;
+      const pts: THREE.Vector3[] = [];
+      const segs = 7;
+      for (let i = 0; i <= segs; i++) {
+        const f = i / segs;
+        const jx = i === 0 || i === segs ? 0 : (Math.sin(i * 4.7 + to.x) * 0.65);
+        const jz = i === 0 || i === segs ? 0 : (Math.cos(i * 5.3 + to.z) * 0.65);
+        pts.push(new THREE.Vector3(to.x + jx, to.y + (1 - f) * 14, to.z + jz));
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      const mat = new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.98 });
+      obj = new THREE.Line(geo, mat);
+    } else if (
+      beh === 'beam_pierce' ||
+      id === 'flamethrower' ||
+      id === 'hydro_pump' ||
+      id === 'ice_beam' ||
+      id === 'solar_beam' ||
+      id === 'flash_cannon'
+    ) {
+      kind = 'beam';
+      duration = 0.42;
+      const dist = Math.max(1.2, from.distanceTo(to));
+      const geo = new THREE.CylinderGeometry(0.24, 0.42, dist, 8, 1, true);
+      geo.rotateX(Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(from).lerp(to, 0.5);
+      mesh.lookAt(to);
+      obj = mesh;
+    } else if (beh === 'meteor_drop' || id === 'draco_meteor' || id === 'rock_slide' || id === 'stone_edge') {
+      kind = 'meteor';
+      duration = 0.44;
+      const geo = new THREE.IcosahedronGeometry(0.68, 0);
+      const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(to.x - 2.4, to.y + 11.5, to.z - 2.4);
+      obj = mesh;
+    } else if (
+      beh === 'quake_ring' ||
+      beh === 'nova_ring' ||
+      id === 'earthquake' ||
+      id === 'surf' ||
+      id === 'blizzard' ||
+      id === 'hurricane'
+    ) {
+      kind = 'wave';
+      duration = 0.56;
+      baseScale = 4.6;
+      const geo = new THREE.RingGeometry(0.55, 0.96, 16);
+      geo.rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: 0.84,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(to.x, to.y + 0.25, to.z);
+      mesh.scale.setScalar(0.3);
+      obj = mesh;
+    } else {
+      kind = 'orb';
+      duration = 0.36;
+      const geo = new THREE.OctahedronGeometry(0.45, 0);
+      const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.94 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(from);
+      obj = mesh;
+    }
+
+    obj.userData.noGround = true;
+    tagSceneCategory3D(obj, 'vfx');
+    root.add(obj);
+    activeMoveVfx.push({
+      obj,
+      age: 0,
+      duration,
+      kind,
+      from: from.clone(),
+      to: to.clone(),
+      baseScale,
+    });
+  };
+
+  const castRealSkill: CombatLabController['castRealSkill'] = (skillId, explicitAim) => {
+    const skill: SurvivorSkillMeta = SURVIVOR_SKILLS[skillId] ?? SURVIVOR_SKILLS.earthquake;
+    const skillType: PokemonType18 = skill.pokemonType;
     const aim = pickBestAimPoint(explicitAim);
     activeFocusPos = { x: aim.x, z: aim.z };
     const fromX = companionSprite.position.x;
-    const fromY = companionSprite.position.y + 0.5;
+    const fromY = companionSprite.position.y + 0.65;
     const fromZ = companionSprite.position.z;
     const targetY = getTerrainHeightAt(aim.x, aim.z);
     const wCtx = getWeatherCtx();
-    const rawPower = heavy ? 82 : 56;
 
-    // 100% shared skill-to-world destruction, landform & particle engine (identical to main game!)
+    // Derive authentic impact power directly from real move stats (rawPower / powerMult)!
+    const movePower = skill.rawPower > 0 ? skill.rawPower : Math.round(skill.powerMult * 62);
+    const rawPower = Math.max(38, Math.min(110, Math.round(movePower * 0.82)));
+    const heavy =
+      movePower >= 85 ||
+      skill.behavior === 'quake_ring' ||
+      skill.behavior === 'meteor_drop' ||
+      skill.behavior === 'beam_pierce' ||
+      skill.behavior === 'nova_ring';
+    const areaMult = heavy ? 1.28 : 1.06;
+
+    // Play real combat sound + spawn real 3D skill cast visual!
+    if (hasDom) {
+      sound.play(heavy ? 'skill_burst' : 'confirm');
+    }
+    spawnRealMoveCastVfx(
+      skill,
+      new THREE.Vector3(fromX, fromY, fromZ),
+      new THREE.Vector3(aim.x, targetY + 0.35, aim.z),
+    );
+
+    // 100% shared skill-to-world destruction, kinetic landform & particle engine (identical to main game!)
     const impactRes = applySkillToWorldDestruction3D(
       {
         worldDestruction: destruction,
@@ -721,7 +899,7 @@ export function buildCombatDestructionShowcase(opts?: {
         targetY: targetY + 0.4,
         targetZ: aim.z,
         rawPower,
-        areaMult: heavy ? 1.32 : 1.1,
+        areaMult,
         heavyImpact: heavy,
       },
     );
@@ -731,12 +909,7 @@ export function buildCombatDestructionShowcase(opts?: {
       notes.push('观景石台受安全区保护未塌陷');
     } else if (impactRes.craterCarved && impactRes.deformationKind) {
       const formLabel = LANDFORM_KIND_LABEL_ZH[impactRes.deformationKind] ?? '地貌形变';
-      const newY = getTerrainHeightAt(aim.x, aim.z);
-      notes.push(
-        newY < GROUNDWATER_Y
-          ? `触发【${formLabel}】并切穿地下水位渗水！`
-          : `触发【${formLabel}】`,
-      );
+      notes.push(`触发【${formLabel}】`);
     }
     if (impactRes.treesIgnited > 0) notes.push(`引燃 ${impactRes.treesIgnited} 棵树木`);
     if (impactRes.treesExtinguished > 0) notes.push('浇灭火焰冒出蒸汽');
@@ -748,13 +921,19 @@ export function buildCombatDestructionShowcase(opts?: {
       notes.push(`释放 ${impactRes.spawnedParticles} 颗真实粒子`);
     }
 
-    lastLog = `[${TYPE_LABEL_ZH[skillType]}系] ${notes.join(' · ')}`;
+    const pwrLabel = skill.rawPower > 0 ? `威力${skill.rawPower}` : skill.tag;
+    lastLog = `[${skill.name} · ${skill.typeLabel} · ${pwrLabel}] ${notes.join(' · ')}`;
     destruction.syncSurfaceMapAround(0, 0, true);
     if (terrainMat instanceof THREE.ShaderMaterial) {
       syncTerrainDestructionUniforms3D(terrainMat, destruction.surfaceMapTex, destruction.surfaceMapBounds);
     }
     opts?.onBanner?.(lastLog);
     emitTelemetry();
+  };
+
+  const castSkill: CombatLabController['castSkill'] = (skillType, explicitAim) => {
+    const mappedId = DEFAULT_SKILL_BY_TYPE[skillType] ?? 'earthquake';
+    castRealSkill(mappedId, explicitAim);
   };
 
   const scheduleDemoStep = (delayMs: number, fn: () => void) => {
@@ -765,29 +944,29 @@ export function buildCombatDestructionShowcase(opts?: {
   const runCombo: CombatLabController['runCombo'] = (comboId) => {
     if (comboId === 'fire_tornado') {
       const spot = { x: -1.5, z: -13.0 };
-      castSkill('fire', spot, true);
-      scheduleDemoStep(320, () => castSkill('flying', spot, true));
-      lastLog = '🌪️🔥 连招演示：喷射火焰点燃树林 → 暴风龙卷吸卷火焰涌现【火龙卷】！';
+      castRealSkill('flamethrower', spot);
+      scheduleDemoStep(320, () => castRealSkill('hurricane', spot));
+      lastLog = '🌪️🔥 连招演示：喷射火焰点燃树林 → 暴风吸卷火焰涌现【火龙卷】！';
     } else if (comboId === 'steam_burst') {
       const spot = { x: 0, z: -2.2 };
-      castSkill('water', spot, true);
-      scheduleDemoStep(260, () => castSkill('fire', spot, true));
-      lastLog = '💨 连招演示：水炮浸湿目标 → 烈焰碰撞水粒子触发【蒸汽爆裂】！';
+      castRealSkill('hydro_pump', spot);
+      scheduleDemoStep(260, () => castRealSkill('flamethrower', spot));
+      lastLog = '💨 连招演示：水炮冲刷浸湿目标 → 喷射火焰对撞水粒子触发【蒸汽爆裂】！';
     } else if (comboId === 'frost_shatter') {
       const spot = { x: -14.2, z: -2.6 };
-      castSkill('ice', spot, false);
-      scheduleDemoStep(480, () => castSkill('fighting', spot, true));
-      lastLog = '❄️🥊 动态抗性演示：急冻光线先将巨石冻脆 → 格斗碎岩触发 ×1.55 脆化粉碎！';
+      castRealSkill('ice_beam', spot);
+      scheduleDemoStep(480, () => castRealSkill('close_combat', spot));
+      lastLog = '❄️🥊 动态抗性演示：急冻光线冻脆巨石 → 近身战触发 ×1.55 脆化粉碎！';
     } else if (comboId === 'wet_shock') {
       const spot = { x: 14.0, z: -2.0 };
-      castSkill('water', spot, true);
-      scheduleDemoStep(320, () => castSkill('electric', spot, true));
+      castRealSkill('hydro_pump', spot);
+      scheduleDemoStep(320, () => castRealSkill('thunderbolt', spot));
       lastLog = '💧⚡ 连招演示：水炮制造湿地与水滴群 → 十万伏特沿水粒子触发【感电连锁】！';
     } else if (comboId === 'quake_water') {
       const spot = { x: 14.5, z: -2.8 };
-      castSkill('ground', spot, true);
-      scheduleDemoStep(380, () => castSkill('ground', spot, true));
-      lastLog = '⛰️🌊 地形形变演示：东侧低洼连环地震，触发随机板块错动起伏与锯齿断层裂缝渗水！';
+      castRealSkill('earthquake', spot);
+      scheduleDemoStep(440, () => castRealSkill('earthquake', spot));
+      lastLog = '⛰️🌊 地貌演示：东侧低洼连环【地震】，随机板块起伏 + 锯齿断层裂缝渗水！';
     }
     opts?.onBanner?.(lastLog);
     emitTelemetry();
@@ -960,9 +1139,50 @@ export function buildCombatDestructionShowcase(opts?: {
       opts?.onBanner?.(msg);
     }
 
-    // Step Natural Weather & Time Recovery + Live Burning Trees
+    // Step active 3D move cast visuals (beams, sky lightning bolts, falling meteors, expanding shockwaves!)
+    for (let vi = activeMoveVfx.length - 1; vi >= 0; vi--) {
+      const v = activeMoveVfx[vi];
+      v.age += dt;
+      const p = Math.min(1, v.age / v.duration);
+      if (v.kind === 'meteor') {
+        const eased = p * p;
+        v.obj.position.lerpVectors(
+          new THREE.Vector3(v.to.x - 2.6, v.to.y + 11.5, v.to.z - 2.6),
+          v.to,
+          eased,
+        );
+        v.obj.rotation.x += dt * 9;
+        v.obj.rotation.y += dt * 7;
+      } else if (v.kind === 'orb') {
+        v.obj.position.lerpVectors(v.from, v.to, 1 - Math.pow(1 - p, 2));
+        v.obj.rotation.y += dt * 11;
+      } else if (v.kind === 'wave') {
+        const s = 0.35 + (1 - Math.pow(1 - p, 2.5)) * v.baseScale;
+        v.obj.scale.setScalar(s);
+      } else if (v.kind === 'beam') {
+        const pulse = 1 + Math.sin(p * Math.PI) * 0.45;
+        v.obj.scale.set(pulse, pulse, 1);
+      }
+      const mat = (v.obj as THREE.Mesh).material as THREE.Material | undefined;
+      if (mat && 'opacity' in mat) {
+        (mat as THREE.MeshBasicMaterial).opacity = Math.max(0, (1 - p * p) * 0.92);
+      }
+      if (p >= 1) {
+        root.remove(v.obj);
+        if ((v.obj as THREE.Mesh).geometry) (v.obj as THREE.Mesh).geometry.dispose();
+        mat?.dispose();
+        activeMoveVfx.splice(vi, 1);
+      }
+    }
+
+    // Step Smooth Kinetic Terrain Curves + Natural Weather & Time Recovery + Live Burning Trees
     const recRes = destruction.tickRecovery(dt, getWeatherCtx(), env.recoverySpeed);
-    if (recRes.terrainChanged) rebuildTerrainVertices();
+    if (recRes.terrainChanged) {
+      rebuildTerrainVertices(recRes.changedBounds);
+      if (recRes.animationSettled || !recRes.changedBounds) {
+        terrainVersion++;
+      }
+    }
     for (const id of recRes.propsChanged) syncPropVisual(id);
     if (recRes.burningProps.length > 0) {
       burningEmitAcc += dt;
@@ -1016,6 +1236,12 @@ export function buildCombatDestructionShowcase(opts?: {
         else obj.material?.dispose();
       }
     });
+    for (const v of activeMoveVfx) {
+      root.remove(v.obj);
+      if ((v.obj as THREE.Mesh).geometry) (v.obj as THREE.Mesh).geometry.dispose();
+      ((v.obj as THREE.Mesh).material as THREE.Material | undefined)?.dispose();
+    }
+    activeMoveVfx.length = 0;
     for (const a of zoneAuras) disposeOrganicAreaField3D(a);
     for (const t of targets) {
       (t.sprite.material as THREE.Material).dispose();
@@ -1025,6 +1251,7 @@ export function buildCombatDestructionShowcase(opts?: {
 
   const controller: CombatLabController = {
     root,
+    castRealSkill,
     castSkill,
     runCombo,
     fastForwardRecovery,

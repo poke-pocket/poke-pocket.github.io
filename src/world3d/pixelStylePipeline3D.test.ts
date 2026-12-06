@@ -11,6 +11,7 @@ import {
   LAYER_STYLIZED_VFX,
   LAYER_STYLIZED_WORLD,
   computeArtPixelResolution,
+  restorePixelStyleLayers3D,
   syncPixelStyleLayers3D,
   tagSceneCategory3D,
 } from './pixelStylePipeline3D';
@@ -145,6 +146,28 @@ describe('Ink-Studio 3D Pixel Style Pipeline, Auto Governor & Benchmark', () => 
     expect(offRes.bypass).toBe(true);
     expect(pokeCenter.layers.mask).toBe(1 << LAYER_NATIVE);
     expect(fireball.layers.mask).toBe(1 << LAYER_NATIVE);
+
+    // Restoring moved nodes after a stylized pass guarantees default THREE.Raycaster hits terrain & buildings!
+    const groundGeo = new THREE.PlaneGeometry(10, 10);
+    groundGeo.rotateX(-Math.PI / 2);
+    const groundMesh = new THREE.Mesh(groundGeo);
+    groundMesh.position.y = 1.5;
+    groundMesh.updateMatrixWorld(true);
+    tagSceneCategory3D(groundMesh, 'terrain');
+    scene.add(groundMesh);
+
+    const moved: THREE.Object3D[] = [];
+    syncPixelStyleLayers3D(scene, PIXEL_STYLE_TIER_PRESETS.ultra, moved);
+    expect(groundMesh.layers.mask).toBe(1 << LAYER_STYLIZED_WORLD);
+    const ray = new THREE.Raycaster(new THREE.Vector3(0, 5, 0), new THREE.Vector3(0, -1, 0));
+    expect(ray.intersectObject(groundMesh).length).toBe(0);
+
+    restorePixelStyleLayers3D(moved);
+    expect(groundMesh.layers.mask).toBe(1 << LAYER_NATIVE);
+    const hits = ray.intersectObject(groundMesh);
+    expect(hits.length).toBeGreaterThanOrEqual(1);
+    expect(hits[0].point.y).toBeCloseTo(1.5, 4);
+    groundGeo.dispose();
   });
 
   it('prevents thrashing in Auto Governor with hysteresis, cooldown & ceiling lock', () => {

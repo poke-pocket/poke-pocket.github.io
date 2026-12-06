@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { SURVIVOR_SKILLS } from '../../../src/data/survivorsTactics';
 import { PIXEL_STYLE_CAT_KEY } from '../../../src/world3d/pixelStylePipeline3D';
 import {
   buildCombatDestructionShowcase,
@@ -26,12 +27,19 @@ describe('combatDestructionShowcase', () => {
     const beforeY = lab.getTerrainHeightAt(spot.x, spot.z);
     expect(beforeY).toBeCloseTo(sampleCombatLabBaseHeight(spot.x, spot.z), 4);
 
-    // Earthquake creates random tectonic plate uplift AND jagged fault rift (seeping below -0.34m groundwater!)
-    lab.castSkill('ground', spot, true);
-    lab.castSkill('ground', spot, true);
-    lab.tick(0.05, 1.0, new THREE.Vector3(0, 0.4, 14), new THREE.PerspectiveCamera());
+    // Real move 'earthquake' animates smoothly over ~0.72s (NOT instant pop!), producing plate uplift + fault rift seepage!
+    const heroPos = new THREE.Vector3(0, 0.4, 14);
+    const cam = new THREE.PerspectiveCamera();
+    lab.castRealSkill('earthquake', spot);
+    expect(Math.abs(lab.getTerrainHeightAt(spot.x, spot.z) - beforeY)).toBeLessThan(0.05);
+    lab.tick(0.25, 0.25, heroPos, cam);
     expect(lab.getTelemetry().craters).toBe(1);
     expect(lab.getTelemetry().activeParticles).toBeGreaterThan(0);
+    expect(lab.getTelemetry().lastLog).toContain(SURVIVOR_SKILLS.earthquake.name);
+
+    lab.castRealSkill('earthquake', spot);
+    // Step animation smoothly to full settlement (0.85s)
+    for (let s = 0; s < 17; s++) lab.tick(0.05, 0.3 + s * 0.05, heroPos, cam);
 
     let minDelta = Infinity;
     let maxDelta = -Infinity;
@@ -49,9 +57,10 @@ describe('combatDestructionShowcase', () => {
     expect(minDelta).toBeLessThan(-0.7); // deep jagged fault rift!
     expect(minAbsY).toBeLessThan(-0.34); // seeps groundwater along fault line!
 
-    // Rock skill piles UP jagged rock mounds rather than digging a hole!
+    // Real move 'rock_slide' piles UP jagged rock mounds smoothly rather than digging a hole!
     const rockSpot = { x: -4, z: -2 };
-    lab.castSkill('rock', rockSpot, true);
+    lab.castRealSkill('rock_slide', rockSpot);
+    for (let s = 0; s < 14; s++) lab.tick(0.05, 1.5 + s * 0.05, heroPos, cam);
     let maxRockLift = -Infinity;
     for (let dx = -3; dx <= 3; dx += 0.5) {
       for (let dz = -3; dz <= 3; dz += 0.5) {
@@ -63,10 +72,10 @@ describe('combatDestructionShowcase', () => {
     }
     expect(maxRockLift).toBeGreaterThan(0.45);
 
-    // Fire & Electric scorch/ignite without carving fake terrain holes!
+    // Real moves 'flamethrower' & 'thunderbolt' scorch/ignite without carving fake terrain holes!
     const beforeFireCount = lab.getTelemetry().craters;
-    lab.castSkill('fire', { x: 4, z: 2 }, true);
-    lab.castSkill('electric', { x: 6, z: 2 }, true);
+    lab.castRealSkill('flamethrower', { x: 4, z: 2 });
+    lab.castRealSkill('thunderbolt', { x: 6, z: 2 });
     expect(lab.getTelemetry().craters).toBe(beforeFireCount);
     expect(lab.getTelemetry().stamps).toBeGreaterThanOrEqual(2);
     lab.dispose();

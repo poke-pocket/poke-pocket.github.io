@@ -80,10 +80,12 @@ export function tagSceneCategory3D(obj: THREE.Object3D | null | undefined, categ
 export function syncPixelStyleLayers3D(
   scene: THREE.Scene,
   config: PixelStylePrefs,
+  movedOut?: THREE.Object3D[],
 ): { hasStylizedWorld: boolean; hasStylizedVfx: boolean; bypass: boolean } {
   const isOff = config.preset === 'off' || !hasAnyPixelStyleTarget(config.targets);
   let hasStylizedWorld = false;
   let hasStylizedVfx = false;
+  if (movedOut) movedOut.length = 0;
 
   const walk = (node: THREE.Object3D, inheritedCat: PixelStyleCategory | null, depth: number): void => {
     if ((node as THREE.Light).isLight) {
@@ -105,9 +107,11 @@ export function syncPixelStyleLayers3D(
         node.layers.set(LAYER_NATIVE);
       } else if (effectiveCat === 'vfx') {
         node.layers.set(LAYER_STYLIZED_VFX);
+        if (movedOut) movedOut.push(node);
         hasStylizedVfx = true;
       } else {
         node.layers.set(LAYER_STYLIZED_WORLD);
+        if (movedOut) movedOut.push(node);
         hasStylizedWorld = true;
       }
 
@@ -129,6 +133,17 @@ export function syncPixelStyleLayers3D(
     hasStylizedVfx,
     bypass: isOff || (!hasStylizedWorld && !hasStylizedVfx),
   };
+}
+
+/**
+ * Restores all temporarily routed stylized meshes back onto `LAYER_NATIVE (0)` immediately
+ * after rendering so default `THREE.Raycaster` ground/wall/furniture probes always hit 100% of geometry.
+ */
+export function restorePixelStyleLayers3D(movedNodes: THREE.Object3D[]): void {
+  for (let i = 0; i < movedNodes.length; i++) {
+    movedNodes[i].layers.set(LAYER_NATIVE);
+  }
+  movedNodes.length = 0;
 }
 
 const FULLSCREEN_VERT_GLSL3 = /* glsl */ `
@@ -592,6 +607,7 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
 
   const drawSize = new THREE.Vector2();
   const savedClearColor = new THREE.Color();
+  const movedNodes: THREE.Object3D[] = [];
 
   const fsScene = new THREE.Scene();
   const fsCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -752,9 +768,10 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
     }
 
     lastLayersBypass = false;
-    const { hasStylizedWorld, hasStylizedVfx, bypass } = syncPixelStyleLayers3D(scene, config);
+    const { hasStylizedWorld, hasStylizedVfx, bypass } = syncPixelStyleLayers3D(scene, config, movedNodes);
 
     if (bypass) {
+      restorePixelStyleLayers3D(movedNodes);
       camera.layers.set(LAYER_NATIVE);
       renderer.render(scene, camera);
       return;
@@ -861,6 +878,7 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
         renderer.render(fsScene, fsCamera);
       }
     } finally {
+      restorePixelStyleLayers3D(movedNodes);
       scene.background = savedBg;
       camera.layers.set(LAYER_NATIVE);
       renderer.setRenderTarget(null);
