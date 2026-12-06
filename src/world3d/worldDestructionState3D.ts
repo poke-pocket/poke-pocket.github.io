@@ -41,6 +41,7 @@ export type CraterKind =
   | 'meteor_gouge' // Dragon/Steel: elongated oblique skid gouge + forward plow ridge
   | 'telekinetic_rip' // Psychic: lifted fractured soil ripples
   | 'slope_cut' // Directional hillside shear cut + downslope landslide talus
+  | 'beam_trench' // Flash Cannon / Solar Beam: full-line seared linear canyon furrow from caster -> target!
   | 'impact' // Legacy save fallback (organic fractured depression)
   | 'fissure' // Legacy save alias -> tectonic_quake
   | 'melt'
@@ -454,6 +455,8 @@ function defaultCraterAnimDuration(kind: CraterKind): number {
       return 0.68;
     case 'slope_cut':
       return 0.56;
+    case 'beam_trench':
+      return 0.62;
     default:
       return 0.44;
   }
@@ -482,11 +485,17 @@ export function evalCraterKineticFactor(
   const t = Math.max(0, Math.min(1, progress));
   const d = Math.hypot(dx, dz);
 
-  // Spatial wave propagation delay (radial outward for quakes/cracks, directional forward along lx for water/ice/meteor/slope!)
+  // Spatial wave propagation delay (radial outward for quakes/cracks, directional forward along lx for water/ice/meteor/slope/beam!)
   let delay = 0;
-  if (kind === 'water_trench' || kind === 'ice_glacier' || kind === 'meteor_gouge' || kind === 'slope_cut') {
-    const along01 = Math.max(0, Math.min(1, (lx / Math.max(0.5, r * 1.4) + 1) * 0.5));
-    delay = along01 * 0.44;
+  if (
+    kind === 'water_trench' ||
+    kind === 'ice_glacier' ||
+    kind === 'meteor_gouge' ||
+    kind === 'slope_cut' ||
+    kind === 'beam_trench'
+  ) {
+    const along01 = Math.max(0, Math.min(1, (lx / Math.max(0.5, r * (kind === 'beam_trench' ? 1.05 : 1.4)) + 1) * 0.5));
+    delay = along01 * (kind === 'beam_trench' ? 0.52 : 0.44);
   } else if (kind === 'tectonic_quake' || kind === 'fissure') {
     delay = Math.min(0.36, (d / Math.max(0.5, r * 1.45)) * 0.36);
   } else if (kind === 'shock_crack') {
@@ -519,8 +528,8 @@ export function evalCraterKineticFactor(
     const c1 = 1.45;
     const c3 = c1 + 1;
     curve = 1 + c3 * Math.pow(lt - 1, 3) + c1 * Math.pow(lt - 1, 2) - 0.02 * inv * inv;
-  } else if (kind === 'shock_crack') {
-    // Explosive punchy crack zip outward (easeOutExpo)
+  } else if (kind === 'shock_crack' || kind === 'beam_trench') {
+    // Explosive punchy zip outward / along the laser path (easeOutExpo)
     curve = lt >= 1 ? 1 : 1 - Math.pow(2, -9 * lt);
   } else if (kind === 'ice_glacier') {
     // Crisp crystalline freeze thrust with tiny frosty snap
@@ -718,6 +727,35 @@ export function evalSingleCraterOffset(c: TerrainCraterRecord, wx: number, wz: n
         ? depth * 0.18 * Math.sin(((lat - r * 0.62) / (r * 0.53)) * Math.PI) * (1 - Math.abs(lx - r * 0.35) / (r * 0.9))
         : 0;
     rawOffset = wedgeCut + talusPile + sideBank;
+  } else if (kind === 'beam_trench') {
+    // Full-line laser/cannon furrow carved cleanly along the ENTIRE caster -> target beam segment!
+    // `r` stores half the beam path length; trench width scales organically with depth.
+    const halfLen = Math.max(1.8, r);
+    const endFadeSpan = Math.min(2.0, halfLen * 0.28);
+    const distPastEnd = Math.abs(lx) - (halfLen - endFadeSpan);
+    if (Math.abs(lx) >= halfLen + 0.8) return 0;
+    const lenEnv =
+      distPastEnd <= 0
+        ? 1.0
+        : 1.0 - smoothstep01(distPastEnd / Math.max(0.35, endFadeSpan + 0.8));
+
+    // Organic slight thermal wander & rocky edge jaggedness so every beam scar feels unique!
+    const wander = Math.sin(lx * 0.62 + seed) * 0.18 + Math.cos(lx * 1.35 - seed * 1.4) * 0.08;
+    const lat = Math.abs(lz - wander);
+    const trenchW = Math.max(0.85, Math.min(2.3, 0.78 + depth * 0.58 + Math.sin(lx * 0.95 + seed) * 0.14));
+    if (lat >= trenchW * 2.35) return 0;
+
+    if (lat < trenchW) {
+      const u = lat / trenchW;
+      // Crisp deep laser-cut U-groove with slightly deeper terminal blast pocket near +halfLen!
+      const tipBoost = lx > halfLen * 0.45 ? 1.18 : 1.0;
+      rawOffset = -depth * tipBoost * Math.pow(Math.cos(u * Math.PI * 0.5), 1.35) * lenEnv;
+    } else {
+      // Buckled seared ridge shoulders along both sides of the sliced trench
+      const bankT = (lat - trenchW) / (trenchW * 1.35);
+      const ridge = Math.sin(Math.min(1, bankT) * Math.PI);
+      rawOffset = depth * 0.28 * ridge * lenEnv;
+    }
   } else {
     const d = Math.hypot(dx, dz);
     const ang = Math.atan2(dz, dx);
@@ -1066,8 +1104,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     }
     const rimHeight = Math.min(0.6, effDepth * 0.24);
 
-    // Every skill cast creates a fresh additive deformation layer with a distinct organic seed &
-    // smooth kinetic rise/carve curve so repeated casts on the same spot stack infinitely!
+    // Deterministic fallback seed when caller omits `seed` (live skill casts pass a random seed for organic variety!)
     const chosenSeed =
       typeof seed === 'number' && Number.isFinite(seed)
         ? Math.round(seed * 100) / 100

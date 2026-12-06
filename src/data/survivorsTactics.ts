@@ -27,6 +27,7 @@ import type { BiomeId } from './worldTextures3D';
 import { roadSurfaceY, ROAD_WALK_CLEARANCE } from '../world3d/roadKitSurface';
 import { renderedTerrainHeight } from '../world3d/renderedTerrain3D';
 import { roadSidewalkOuterHalfWidth } from '../world3d/roadKitDimensions';
+import { sampleActiveTunnelWalkableHeight3D } from '../world3d/terrainTunnelCarve3D';
 import { gradeFoundationHeight, planBuildingFoundation, type FoundationPlan } from '../world3d/buildingFoundation3D';
 import { buildUrbanRegion, isUrbanWildTreeExcluded, urbanGroundWeight, type UrbanRegion } from '../world3d/urbanGround3D';
 import {
@@ -2333,6 +2334,11 @@ export function setWalkableBuildingFloorZones3D(zones: WalkableStairAndFloorZone
  * - Matches paved urban road/plaza thickness so characters ALWAYS stand ON TOP of asphalt & floors!
  */
 export function getWalkableSurfaceHeight3D(wx: number, wz: number, currentPy?: number): number {
+  // Check real 3D player-carved mountain tunnels first so Red, followers & enemies walk cleanly UNDER mountain roofs!
+  const tunnelFloorY = sampleActiveTunnelWalkableHeight3D(wx, wz, currentPy);
+  if (tunnelFloorY !== null) {
+    return tunnelFloorY;
+  }
   // Check 2-Story Building Staircases & 2F Floor Slabs first when entity height `currentPy` is known!
   if (currentPy !== undefined && activeBuildingFloorZones3D.length > 0) {
     for (let i = 0; i < activeBuildingFloorZones3D.length; i++) {

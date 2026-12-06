@@ -6,7 +6,7 @@ import { ROOM_CATALOG, SPECIES_CATALOG, getGrowthStage, getPokemonCryId, getPoke
 import { DEFAULT_TACTICAL_CONFIG, DIFFICULTIES, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, WORLD_SECTOR_SIZE, WORLD_TOWNS_3D, clearTerrainHeightCache3D, getLearnableSkillsForPokemon, getPokemonCombatRole, getRawNaturalTerrainHeight3D, getTerrainHeight3D, getUrbanRegions3D, getWalkableSurfaceHeight3D, isNearAnyRoadOrRailForFlora3D, isRogueWildernessMode3D, registerActiveTownRoadLayouts3D, setRogueWildernessSeed3D, setWalkableBuildingFloorZones3D, type DifficultyId, type PokemonCombatRole, type SafeZone3D, type SurvivorSkillId, type SurvivorsGameMode, type TacticalConfig } from '../data/survivorsTactics';
 import { computeSquadStrength3D } from '../data/dynamicDifficulty3D';
 import { MAX_FOLLOWER_SKILLS, applySkillUpgradeAspect, buildDynamicLevelChoices, createInitialSkillUpgradeState, describeSkillUpgradeChoice, formatSkillUpgradeSummary, getSkillUpgradeState, getStarterSkillForFollower } from '../data/runSkillUpgrades3D';
-import { BIOME_PALETTES, createHorizonBackdropMesh, createPixelWaterMaterial, createSculptedTerrainMaterial, getAnimatedGifTextures, getBiomeTextures, getHeroSpriteFrames, markAllCharacterTexturesNeedsUpdate, syncTerrainDestructionUniforms3D, syncTerrainGeoUniforms3D, syncUrbanTerrainUniforms3D, type AnimatedSpriteSheet3D, type BiomeId } from '../data/worldTextures3D';
+import { BIOME_PALETTES, createHorizonBackdropMesh, createPixelWaterMaterial, createSculptedTerrainMaterial, getAnimatedGifTextures, getBiomeTextures, getHeroSpriteFrames, markAllCharacterTexturesNeedsUpdate, syncTerrainDestructionUniforms3D, syncTerrainGeoUniforms3D, syncTerrainTunnelUniforms3D, syncUrbanTerrainUniforms3D, type AnimatedSpriteSheet3D, type BiomeId } from '../data/worldTextures3D';
 import { getSeamlessBiomeAt3D } from '../data/textures3d/terrainShader3D';
 import { computeInstantKickoffWaypoints3D, createAutoWalkPathJob3D, findForwardSpliceIndex3D, type AutoNavBuildingPortalInfo, type AutoNavWaypoint, type IncrementalAutoPathJob3D } from '../utils/autoPathfinder3D';
 import { CAM_MODE_LIST, CAM_MODE_SPECS, createCameraRigSmoothState, updatePhysicalCameraRig3D } from '../utils/cameraRig3D';
@@ -30,10 +30,13 @@ import { createPixelStyleRuntime3D } from '../world3d/pixelStyleRuntime3D';
 import { createPixelSplatVfx3D } from '../world3d/pixelSplatVfx3D';
 import { createWorldDestructionManager3D, setActiveWorldDestructionManager3D, type DestructionWeatherContext } from '../world3d/worldDestructionState3D';
 import { createPhysicalParticleField3D, PARTICLE_KIND, type ParticleEnemyTarget } from '../world3d/physicalParticleField3D';
-import { createPhysicalSkillVfx3D } from '../world3d/physicalSkillVfx3D';
+import {
+  createPhysicalSkillVfx3D,
+  resolveSkillWorldImpactDelaySec3D,
+} from '../world3d/physicalSkillVfx3D';
 import { createWorldSurfaceAccumulation3D, setActiveWorldSurfaceAccumulation3D } from '../world3d/worldSurfaceAccumulation3D';
+import { createTerrainTunnelManager3D, setActiveTerrainTunnelManager3D } from '../world3d/terrainTunnelCarve3D';
 import { applySkillToWorldDestruction3D, resolveSkillScaleTier3D } from '../world3d/worldSkillInteraction3D';
-import { createVoxelHillCarveManager3D } from '../world3d/voxelHillCarve3D';
 import { createOrganicAreaField3D, disposeOrganicAreaField3D } from '../world3d/organicAreaField3D';
 import { canAccessOpenWorldAdventure, getDevGrants, isDevCheatActive, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
 import { HERO_ROSTER, LAB_UPGRADES, computeMetaCombatBonuses, countClaimableBounties, ensureFreshMetaProgress, getHeroDef, getLabUpgradeCost, getSkinDef, getUnlockedTrainerTags, rerollBountySlot, type HeroId, type LabUpgradeId, type MetaProgressState } from '../data/metaProgression';
@@ -2522,7 +2525,12 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     setActiveWorldDestructionManager3D(worldDestruction);
     const physicalParticles = createPhysicalParticleField3D(scene);
     const physicalSkillVfx = createPhysicalSkillVfx3D(scene, physicalParticles, getTerrainHeight3D);
-    const voxelHillCarve = createVoxelHillCarveManager3D(scene, getTerrainHeight3D);
+    const terrainTunnels = createTerrainTunnelManager3D({
+      root: scene,
+      getTerrainHeight: getTerrainHeight3D,
+      particles: physicalParticles,
+    });
+    setActiveTerrainTunnelManager3D(terrainTunnels);
     const surfaceAccumulation = createWorldSurfaceAccumulation3D({
       root: scene,
       particles: physicalParticles,
@@ -2534,6 +2542,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     let accumCenterX = 0;
     let accumCenterZ = 0;
     let lastPhysicalSkillVfxMs = 0;
+    const pendingSkillWorldImpacts: { remainSec: number; run: () => void }[] = [];
     let destructionSaveAcc = 0;
     let burningEmitAcc = 0;
     let reactionBannerCd = 0;
@@ -3103,7 +3112,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       worldDestruction.resetAll();
       physicalParticles.clearAll();
       physicalSkillVfx.clearAll();
-      voxelHillCarve.clearAll();
+      pendingSkillWorldImpacts.length = 0;
+      terrainTunnels.clearAll();
       surfaceAccumulation.clearAll();
       void clearWorldDestructionForSlot(destructionSlotId, destructionWorldScope);
       clearTerrainHeightCache3D();
@@ -3111,6 +3121,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       syncAllDestructibleProps();
       pixelStyleRuntime.invalidateCaches();
       syncTerrainDestructionUniforms3D(terrainMat, worldDestruction.surfaceMapTex, worldDestruction.surfaceMapBounds);
+      syncTerrainTunnelUniforms3D(terrainMat, terrainTunnels.getPortalUniformPayload(null));
       showBanner('🌿 已恢复当前世界原始地貌与植被！', 2400);
     };
     window.addEventListener('poke-pocket:reset-world-destruction', onResetWorldDestruction);
@@ -3687,27 +3698,44 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         });
       }
       const wCtx = getLiveDestructionWeather();
-      applySkillToWorldDestruction3D(
-        {
-          worldDestruction,
-          physicalParticles,
-          surfaceAccumulation,
-          voxelHillCarve,
-          destructibleProps,
-          syncDestructiblePropVisual,
-          refreshTerrainVerticesLocal,
-          invalidateSplatWorld: () => pixelStyleRuntime.invalidateFoliageCache(),
-          invalidateSplatTerrain: () => pixelStyleRuntime.invalidateTerrainCache(),
-          isInsideAnyTownPlaza,
-          weather: wCtx,
-          biome: selectedBiome,
-          snowCover: wCtx.snowCover,
-        },
-        {
-          ...impact,
-          skillId: resolvedSkillId,
-        },
-      );
+      const applyImpactNow = () => {
+        if (disposed) return;
+        applySkillToWorldDestruction3D(
+          {
+            worldDestruction,
+            physicalParticles,
+            surfaceAccumulation,
+            terrainTunnels,
+            destructibleProps,
+            syncDestructiblePropVisual,
+            refreshTerrainVerticesLocal,
+            invalidateSplatWorld: () => pixelStyleRuntime.invalidateFoliageCache(),
+            invalidateSplatTerrain: () => pixelStyleRuntime.invalidateTerrainCache(),
+            isInsideAnyTownPlaza,
+            weather: wCtx,
+            biome: selectedBiome,
+            snowCover: wCtx.snowCover,
+          },
+          {
+            ...impact,
+            skillId: resolvedSkillId,
+          },
+        );
+      };
+      const delaySec = resolveSkillWorldImpactDelaySec3D({
+        skillId: resolvedSkillId,
+        skillType: impact.skillType,
+        behavior: impact.skill?.behavior,
+        distM: Math.hypot(impact.targetX - impact.fromX, impact.targetZ - impact.fromZ),
+      });
+      if (delaySec <= 0.01) {
+        applyImpactNow();
+      } else {
+        pendingSkillWorldImpacts.push({ remainSec: delaySec, run: applyImpactNow });
+        if (pendingSkillWorldImpacts.length > 32) {
+          pendingSkillWorldImpacts.shift();
+        }
+      }
     };
 
     const { vfxAtlas, spawnPixelParticles, spawnGroundDecalWave, spawnGlowFlash, spawnSpriteBurst, spawnLightningBolt3D, spawnShockwaveTorus3D, spawnVortex3D, spawnDrainOrbs3D, spawnHazardPool3D, spawnTelegraphRing3D, spawnCritStar3D, spawnSlashArc3D, spawnIceCage3D, spawnStatusRing3D, spawnSupportLink3D, spawnAuraColumn3D, spawnShieldDome3D, spawnGroundPillar3D, spawnSkyMeteor3D, spawnTrainerSummonBall3D, spawnVfxLight3D, tickVfxLights3D, spawnSkillProjectile3D, damageEnemy3D, damageFollower3D, pickTargetForFollower, fireSkill, spawnEnemy3D, detonateTacticalHazard3D } = createArenaCombatActions3D({ activateFollowerAwakeningRef, activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onSkillWorldImpact, onUpdateMeta, pausedRef, pet, pixelSplatVfx, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef });
@@ -4528,6 +4556,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             terrainMat,
             worldDestruction.surfaceMapTex,
             worldDestruction.surfaceMapBounds,
+          );
+          syncTerrainTunnelUniforms3D(
+            terrainMat,
+            terrainTunnels.getPortalUniformPayload({ x: sim.px, y: sim.py, z: sim.pz }),
           );
           pixelStyleRuntime.renderFrame({
             renderer,
@@ -5486,6 +5518,15 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           const psDens =
             prefsRef.current.pixelStyle?.splatVfxDensity ??
             (prefsRef.current.graphicsQuality === 'low' ? 'low' : 'medium');
+          // Flush pending skill world impacts BEFORE particles.tick() so ejecta & force fields render immediately on impact frame!
+          for (let wi = pendingSkillWorldImpacts.length - 1; wi >= 0; wi--) {
+            const item = pendingSkillWorldImpacts[wi];
+            item.remainSec -= dt;
+            if (item.remainSec <= 0) {
+              pendingSkillWorldImpacts.splice(wi, 1);
+              item.run();
+            }
+          }
           const pRes = physicalParticles.tick({
             dt,
             density: psDens,
@@ -5496,7 +5537,12 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             lightGain: Math.max(0.55, Math.min(1.15, 0.62 + 0.42 * smoothGroundLight)),
           });
           physicalSkillVfx.tick(dt, camera);
-          voxelHillCarve.tick(dt);
+          terrainTunnels.tick(dt, now * 0.001, { x: sim.px, y: sim.py, z: sim.pz });
+          const pPos = { x: sim.px, z: sim.pz };
+          if (terrainTunnels.resolveTunnelWallCollisions(pPos, 0.56, sim.py)) {
+            sim.px = pPos.x;
+            sim.pz = pPos.z;
+          }
           const skillVfxShake = physicalSkillVfx.consumeCameraShake();
           if (skillVfxShake > 0) {
             shakeRef.current = Math.max(shakeRef.current, skillVfxShake * 0.36);
@@ -5646,8 +5692,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       clearNightReactiveHooks();
       pixelStyleRuntime.dispose();
       pixelSplatVfx.dispose();
+      pendingSkillWorldImpacts.length = 0;
       physicalSkillVfx.dispose();
-      voxelHillCarve.dispose();
+      terrainTunnels.dispose();
       surfaceAccumulation.dispose();
       physicalParticles.dispose();
       if (worldDestruction.dirtyForSave && destructionWorldScope === 'overland') {

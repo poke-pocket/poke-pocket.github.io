@@ -22,6 +22,10 @@ const SIGNATURE_CASES: [SurvivorSkillId, PhysicalSkillVfxArchetype][] = [
   ['stone_edge', 'stone_edge'],
   ['hurricane', 'gale_stream'],
   ['twister', 'wind_vortex'],
+  ['fire_spin', 'elemental_trap_vortex'],
+  ['whirlpool', 'elemental_trap_vortex'],
+  ['sand_tomb', 'elemental_trap_vortex'],
+  ['magma_storm', 'elemental_trap_vortex'],
   ['draco_meteor', 'draco_meteor'],
   ['close_combat', 'kinetic_strike'],
   ['psychic_nova', 'psychic_telekinesis'],
@@ -89,13 +93,35 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
       expect(addedGroup.userData.noGround).toBe(true);
       expect(addedGroup.userData[PIXEL_STYLE_CAT_KEY]).toBe('vfx');
 
-      // Step through full animation duration (5.0s > persistent 4.5s Twister duration!)
-      const totalSteps = skillId === 'twister' ? 100 : 32;
+      // Step through full extended animation duration (up to 6.0s for 5.5s persistent domain skills!)
+      const totalSteps =
+        skillId === 'twister' ||
+        skillId === 'fire_spin' ||
+        skillId === 'whirlpool' ||
+        skillId === 'sand_tomb' ||
+        skillId === 'magma_storm'
+          ? 116
+          : skillId === 'blizzard'
+            ? 78
+            : skillId === 'hurricane' || skillId === 'draco_meteor'
+              ? 56
+              : 44;
       for (let step = 0; step < totalSteps; step++) {
         vfx.tick(0.05);
         maxShakeObserved = Math.max(maxShakeObserved, vfx.consumeCameraShake());
-        if (skillId === 'twister' && step === 60) {
-          // Twister must still be actively spinning at t = 3.0s!
+        if (
+          (skillId === 'twister' ||
+            skillId === 'fire_spin' ||
+            skillId === 'whirlpool' ||
+            skillId === 'sand_tomb' ||
+            skillId === 'magma_storm') &&
+          step === 80
+        ) {
+          // Persistent domain skills must still be active at t = 4.0s!
+          expect(vfx.getActiveCount()).toBe(1);
+        }
+        if (skillId === 'blizzard' && step === 50) {
+          // Blizzard storm must still be active at t = 2.5s!
           expect(vfx.getActiveCount()).toBe(1);
         }
       }

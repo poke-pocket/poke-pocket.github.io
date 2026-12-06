@@ -14,6 +14,7 @@ import {
   getBiomeTextures,
   syncTerrainDestructionUniforms3D,
   syncTerrainGeoUniforms3D,
+  syncTerrainTunnelUniforms3D,
   type BiomeId,
 } from '../../../src/data/worldTextures3D';
 import {
@@ -36,14 +37,17 @@ import {
   LANDFORM_KIND_LABEL_ZH,
   resolveSkillScaleTier3D,
 } from '../../../src/world3d/worldSkillInteraction3D';
-import { createVoxelHillCarveManager3D } from '../../../src/world3d/voxelHillCarve3D';
 import {
   createPhysicalParticleField3D,
   PARTICLE_KIND,
   type ParticleEnemyTarget,
 } from '../../../src/world3d/physicalParticleField3D';
-import { createPhysicalSkillVfx3D } from '../../../src/world3d/physicalSkillVfx3D';
+import {
+  createPhysicalSkillVfx3D,
+  resolveSkillWorldImpactDelaySec3D,
+} from '../../../src/world3d/physicalSkillVfx3D';
 import { createWorldSurfaceAccumulation3D } from '../../../src/world3d/worldSurfaceAccumulation3D';
+import { createTerrainTunnelManager3D } from '../../../src/world3d/terrainTunnelCarve3D';
 import {
   GLOBAL_ORGANIC_AREA_TIME,
   createOrganicAreaField3D,
@@ -109,6 +113,7 @@ export interface CombatLabEnvState {
 }
 
 export type CombatLabComboId =
+  | 'tunnel_bore'
   | 'fire_tornado'
   | 'steam_burst'
   | 'frost_shatter'
@@ -127,6 +132,10 @@ export const COMBAT_LAB_FEATURED_SKILL_IDS: readonly SurvivorSkillId[] = [
   'thunderbolt',
   'hurricane',
   'twister',
+  'fire_spin',
+  'whirlpool',
+  'sand_tomb',
+  'magma_storm',
   'psychic_nova',
   'close_combat',
   'draco_meteor',
@@ -180,7 +189,8 @@ export interface CombatLabController {
   };
   getTelemetry: () => CombatLabTelemetry;
   getTerrainHeightAt: (wx: number, wz: number) => number;
-  getWalkableHeightAt: (wx: number, wz: number) => number;
+  getWalkableHeightAt: (wx: number, wz: number, actorY?: number) => number;
+  sampleTunnelFloorAt: (wx: number, wz: number, actorY?: number) => number | null;
   resolveActorCollisions: (pos: { x: number; z: number }, radius: number, y: number) => boolean;
   tick: (dt: number, nowSec: number, heroPos: THREE.Vector3, camera: THREE.PerspectiveCamera) => void;
   dispose: () => void;
@@ -457,6 +467,7 @@ export function buildCombatDestructionShowcase(opts?: {
   let foliageVersion = 1;
   let cameraShakeAmp = 0;
   const scheduledTimeouts: number[] = [];
+  const pendingWorldImpacts: { remainSec: number; run: () => void }[] = [];
 
   const isOnProtectedDeck = (x: number, z: number): boolean =>
     Math.abs(x - deckX) <= DECK_HALF_W && Math.abs(z - deckZ) <= DECK_HALF_D;
@@ -484,9 +495,13 @@ export function buildCombatDestructionShowcase(opts?: {
     return base + destruction.sampleCraterOffset(wx, wz);
   };
 
-  // Shared 1:1 cinematic physical 3D move VFX engine + separate 3D Snow/Water accumulation + 3D Voxel Hillside Carver!
+  // Shared 1:1 cinematic physical 3D move VFX engine + separate 3D Snow/Water accumulation + real 3D mountain tunnels!
   const skillVfx = createPhysicalSkillVfx3D(root, particles, getTerrainHeightAt);
-  const voxelHillCarve = createVoxelHillCarveManager3D(root, getTerrainHeightAt);
+  const terrainTunnels = createTerrainTunnelManager3D({
+    root,
+    getTerrainHeight: getTerrainHeightAt,
+    particles,
+  });
   const surfaceAccum = createWorldSurfaceAccumulation3D({
     root,
     particles,
@@ -494,8 +509,13 @@ export function buildCombatDestructionShowcase(opts?: {
     span: ARENA_SPAN,
     segs: 108,
   });
-  const getWalkableHeightAt = (wx: number, wz: number): number =>
-    getTerrainHeightAt(wx, wz) + surfaceAccum.sampleWalkableSnowOffset(wx, wz);
+  const sampleTunnelFloorAt = (wx: number, wz: number, actorY?: number): number | null =>
+    terrainTunnels.sampleWalkableFloor(wx, wz, actorY);
+  const getWalkableHeightAt = (wx: number, wz: number, actorY?: number): number => {
+    const tunnelY = terrainTunnels.sampleWalkableFloor(wx, wz, actorY);
+    if (tunnelY !== null) return tunnelY;
+    return getTerrainHeightAt(wx, wz) + surfaceAccum.sampleWalkableSnowOffset(wx, wz);
+  };
 
   const hasDom = typeof document !== 'undefined';
 
@@ -1022,10 +1042,11 @@ export function buildCombatDestructionShowcase(opts?: {
   ) => {
     currentSeed = seed;
     preferredBiomeChoice = biomeChoice;
+    pendingWorldImpacts.length = 0;
     destruction.resetAll();
     particles.clearAll();
     skillVfx.clearAll();
-    voxelHillCarve.clearAll();
+    terrainTunnels.clearAll();
     surfaceAccum.clearAll();
     cameraShakeAmp = 0;
     clearDynamicWorldProps();
@@ -1369,83 +1390,120 @@ export function buildCombatDestructionShowcase(opts?: {
       biome: activeBiome,
     });
 
-    const impactRes = applySkillToWorldDestruction3D(
-      {
-        worldDestruction: destruction,
-        physicalParticles: particles,
-        surfaceAccumulation: surfaceAccum,
-        voxelHillCarve,
-        destructibleProps: props,
-        syncDestructiblePropVisual: syncPropVisual,
-        refreshTerrainVerticesLocal: rebuildTerrainVertices,
-        isInsideAnyTownPlaza: isOnProtectedDeck,
-        getTerrainHeight: getTerrainHeightAt,
-        getUrbanProtection: (wx, wz) => (isOnProtectedDeck(wx, wz) ? 1.0 : 0.0),
-        clearHeightCache: () => {},
-        weather: wCtx,
-        biome: activeBiome,
-        snowCover: wCtx.snowCover,
-      },
-      {
-        skillId: skill.id,
-        skillType,
-        fromX,
-        fromY,
-        fromZ,
-        targetX: aim.x,
-        targetY: targetY + 0.4,
-        targetZ: aim.z,
-        rawPower,
-        areaMult: baseAreaMult,
-        chargeMult: combinedBoost,
-        heavyImpact: heavy,
-      },
-    );
-
-    const notes: string[] = [];
-    if (skill.id === 'twister') {
-      notes.push('召唤持续 4.5s 强吸力【龙卷风】（吸引周围粒子与目标）');
-    } else if (skill.id === 'hurricane') {
-      notes.push('释放固定方向【暴风】走廊（顺风吹飞粒子与目标）');
-    }
-    if (impactRes.protectedBlocked) {
-      notes.push('营地高台受安全区保护未塌陷');
-    } else if (impactRes.hillsideCarved) {
-      notes.push('沿技能方向切开【3D体素山坡断口】');
-    } else if (impactRes.craterCarved && impactRes.deformationKind) {
-      const formLabel = LANDFORM_KIND_LABEL_ZH[impactRes.deformationKind] ?? '地貌形变';
-      notes.push(`触发【${formLabel}】`);
-    }
-    if (impactRes.trailLengthM >= 2.2) {
-      notes.push(`留下 ${impactRes.trailLengthM.toFixed(1)}m 定向地表轨迹`);
-    }
-    if (impactRes.accumulatedKind === 'snow') {
-      notes.push(impactRes.frozenWater ? '冻结积水并堆积【可走3D积雪坡】' : '堆积【可走3D积雪坡】（自动平摊）');
-    } else if (impactRes.accumulatedKind === 'water') {
-      notes.push('汇聚【实体3D积水面】（平地浅水/坑内平面积水）');
-    }
-    if (impactRes.meltedSnow) notes.push('融化积雪化为水流与蒸汽');
-    if (impactRes.treesIgnited > 0) notes.push(`引燃 ${impactRes.treesIgnited} 棵树木`);
-    if (impactRes.treesExtinguished > 0) notes.push('浇灭火焰冒出蒸汽');
-    if (impactRes.grabbedDebris > 0) notes.push(`抓取 ${impactRes.grabbedDebris} 颗地面碎屑发射`);
-    if (impactRes.propsDestroyed > 0) notes.push(`摧毁 ${impactRes.propsDestroyed} 处障碍（碰撞已解除）`);
-    if (Math.abs(combinedBoost - 1.0) > 0.08) {
-      notes.push(`范围倍率 ${combinedBoost.toFixed(1)}×`);
-    }
-    if (impactRes.sampleResistNote) {
-      notes.push(impactRes.sampleResistNote);
-    } else if (impactRes.propsDamaged === 0 && notes.length === 0) {
-      notes.push(`释放 ${impactRes.spawnedParticles} 颗真实粒子`);
-    }
-
+    const castDistM = Math.hypot(aim.x - fromX, aim.z - fromZ);
+    const impactDelaySec = resolveSkillWorldImpactDelaySec3D({
+      skillId: skill.id,
+      skillType,
+      behavior: skill.behavior,
+      distM: castDistM,
+    });
     const pwrLabel = skill.rawPower > 0 ? `威力${skill.rawPower}` : skill.tag;
-    lastLog = `[${skill.name} · ${skill.typeLabel} · ${pwrLabel}] ${notes.join(' · ')}`;
-    destruction.syncSurfaceMapAround(lastHeroPos.x, lastHeroPos.z, true);
-    if (terrainMat instanceof THREE.ShaderMaterial) {
-      syncTerrainDestructionUniforms3D(terrainMat, destruction.surfaceMapTex, destruction.surfaceMapBounds);
-    }
+    lastLog = `[${skill.name} · ${skill.typeLabel} · ${pwrLabel}] 招式释放中…`;
     opts?.onBanner?.(lastLog);
     emitTelemetry();
+
+    const executeTerrainImpact = () => {
+      const liveTargetY = getTerrainHeightAt(aim.x, aim.z);
+      const impactRes = applySkillToWorldDestruction3D(
+        {
+          worldDestruction: destruction,
+          physicalParticles: particles,
+          surfaceAccumulation: surfaceAccum,
+          terrainTunnels,
+          destructibleProps: props,
+          syncDestructiblePropVisual: syncPropVisual,
+          refreshTerrainVerticesLocal: rebuildTerrainVertices,
+          isInsideAnyTownPlaza: isOnProtectedDeck,
+          getTerrainHeight: getTerrainHeightAt,
+          getUrbanProtection: (wx, wz) => (isOnProtectedDeck(wx, wz) ? 1.0 : 0.0),
+          clearHeightCache: () => {},
+          weather: wCtx,
+          biome: activeBiome,
+          snowCover: wCtx.snowCover,
+        },
+        {
+          skillId: skill.id,
+          skillType,
+          fromX,
+          fromY,
+          fromZ,
+          targetX: aim.x,
+          targetY: liveTargetY + 0.4,
+          targetZ: aim.z,
+          rawPower,
+          areaMult: baseAreaMult,
+          chargeMult: combinedBoost,
+          heavyImpact: heavy,
+        },
+      );
+
+      const notes: string[] = [];
+      if (skill.id === 'twister') {
+        notes.push('召唤持续 5.5s 强吸力【龙卷风】（游走并吸引周围粒子与目标）');
+      } else if (skill.id === 'fire_spin') {
+        notes.push('展开持续 5.0s【火焰旋涡】持续吸卷灼烧与融雪');
+      } else if (skill.id === 'magma_storm') {
+        notes.push('展开持续 5.5s【熔岩风暴】烈焰旋涡持续轰击周围');
+      } else if (skill.id === 'whirlpool') {
+        notes.push('展开持续 5.0s【潮旋】漩涡持续牵引目标并汇聚积水');
+      } else if (skill.id === 'sand_tomb') {
+        notes.push('展开持续 5.2s【流沙深渊】持续向陷坑中心拖拽目标');
+      } else if (skill.id === 'hurricane') {
+        notes.push('释放持续 2.6s 固定方向【暴风】走廊（顺风吹飞粒子与目标）');
+      } else if (skill.id === 'blizzard') {
+        notes.push('降下持续 3.6s【暴风雪】风暴域');
+      }
+      if (impactRes.protectedBlocked) {
+        notes.push('营地高台受安全区保护未塌陷');
+      } else if (impactRes.tunnelCarved) {
+        notes.push(
+          impactRes.tunnelThroughHill
+            ? `打穿 ${impactRes.tunnelLengthM.toFixed(1)}m 可通行【3D 穿山隧道】（可走进洞口穿山！）`
+            : `轰出 ${impactRes.tunnelLengthM.toFixed(1)}m 深【3D 山体隧道】（可直接步入洞穴！）`,
+        );
+      } else if (impactRes.hillsideCarved) {
+        notes.push('沿技能方向切开【山坡断口与滑坡碎石】');
+      } else if (impactRes.craterCarved && impactRes.deformationKind) {
+        const formLabel = LANDFORM_KIND_LABEL_ZH[impactRes.deformationKind] ?? '地貌形变';
+        notes.push(`触发【${formLabel}】`);
+      }
+      if (impactRes.trailLengthM >= 2.2) {
+        notes.push(`留下 ${impactRes.trailLengthM.toFixed(1)}m 定向地表轨迹`);
+      }
+      if (impactRes.accumulatedKind === 'snow') {
+        notes.push(impactRes.frozenWater ? '冻结积水并堆积【可走3D积雪坡】' : '堆积【可走3D积雪坡】（自动平摊）');
+      } else if (impactRes.accumulatedKind === 'water') {
+        notes.push('汇聚【实体3D积水面】（平地浅水/坑内平面积水）');
+      }
+      if (impactRes.meltedSnow) notes.push('融化积雪化为水流与蒸汽');
+      if (impactRes.treesIgnited > 0) notes.push(`引燃 ${impactRes.treesIgnited} 棵树木`);
+      if (impactRes.treesExtinguished > 0) notes.push('浇灭火焰冒出蒸汽');
+      if (impactRes.grabbedDebris > 0) notes.push(`抓取 ${impactRes.grabbedDebris} 颗地面碎屑发射`);
+      if (impactRes.propsDestroyed > 0) notes.push(`摧毁 ${impactRes.propsDestroyed} 处障碍（碰撞已解除）`);
+      if (Math.abs(combinedBoost - 1.0) > 0.08) {
+        notes.push(`范围倍率 ${combinedBoost.toFixed(1)}×`);
+      }
+      if (impactRes.sampleResistNote) {
+        notes.push(impactRes.sampleResistNote);
+      } else if (impactRes.propsDamaged === 0 && notes.length === 0) {
+        notes.push(`释放 ${impactRes.spawnedParticles} 颗真实粒子`);
+      }
+
+      lastLog = `[${skill.name} · ${skill.typeLabel} · ${pwrLabel}] ${notes.join(' · ')}`;
+      destruction.syncSurfaceMapAround(lastHeroPos.x, lastHeroPos.z, true);
+      if (terrainMat instanceof THREE.ShaderMaterial) {
+        syncTerrainDestructionUniforms3D(terrainMat, destruction.surfaceMapTex, destruction.surfaceMapBounds);
+        syncTerrainTunnelUniforms3D(terrainMat, terrainTunnels.getPortalUniformPayload(lastHeroPos));
+      }
+      opts?.onBanner?.(lastLog);
+      emitTelemetry();
+    };
+
+    if (impactDelaySec <= 0.01) {
+      executeTerrainImpact();
+    } else {
+      pendingWorldImpacts.push({ remainSec: impactDelaySec, run: executeTerrainImpact });
+    }
   };
 
   const castSkill: CombatLabController['castSkill'] = (skillType, explicitAim) => {
@@ -1459,7 +1517,33 @@ export function buildCombatDestructionShowcase(opts?: {
   };
 
   const runCombo: CombatLabController['runCombo'] = (comboId) => {
-    if (comboId === 'fire_tornado') {
+    if (comboId === 'tunnel_bore') {
+      // Automatically aim Flash Cannon at the steepest rising hillside around the player to bore a real walkable 3D mountain tunnel!
+      const baseH = getTerrainHeightAt(companionSprite.position.x, companionSprite.position.z);
+      let bestAngle = -Math.PI * 0.5;
+      let bestRise = -Infinity;
+      for (let i = 0; i < 24; i++) {
+        const ang = (i / 24) * Math.PI * 2;
+        let maxR = -Infinity;
+        for (let d = 5; d <= 18; d += 2.5) {
+          const h = getTerrainHeightAt(
+            companionSprite.position.x + Math.cos(ang) * d,
+            companionSprite.position.z + Math.sin(ang) * d,
+          );
+          if (h - baseH > maxR) maxR = h - baseH;
+        }
+        if (maxR > bestRise) {
+          bestRise = maxR;
+          bestAngle = ang;
+        }
+      }
+      const aimPt = {
+        x: companionSprite.position.x + Math.cos(bestAngle) * 14,
+        z: companionSprite.position.z + Math.sin(bestAngle) * 14,
+      };
+      castRealSkill('flash_cannon', aimPt, Math.max(1.2, scaleMultiplier));
+      lastLog = '🔦⛰️ 穿山隧道演示：向迎面山体发射【加农光炮】，蓄能后打穿可通行 3D 隧道！';
+    } else if (comboId === 'fire_tornado') {
       castRealSkill('flamethrower', zoneForest);
       scheduleDemoStep(320, () => castRealSkill('twister', zoneForest));
       lastLog = '🌪️🔥 连招演示：密林坡地先放「喷射火焰」→「龙卷风」持续 4.5s 吸卷火焰涌现【火龙卷】！';
@@ -1513,10 +1597,11 @@ export function buildCombatDestructionShowcase(opts?: {
   };
 
   const resetArena = () => {
+    pendingWorldImpacts.length = 0;
     destruction.resetAll();
     particles.clearAll();
     skillVfx.clearAll();
-    voxelHillCarve.clearAll();
+    terrainTunnels.clearAll();
     surfaceAccum.clearAll();
     cameraShakeAmp = 0;
     rebuildTerrainVertices();
@@ -1588,8 +1673,11 @@ export function buildCombatDestructionShowcase(opts?: {
     };
   };
 
-  const resolveActorCollisions = (pos: { x: number; z: number }, radius: number, y: number): boolean =>
-    resolveFloraPropCollisions3D(pos, radius, y, props.values());
+  const resolveActorCollisions = (pos: { x: number; z: number }, radius: number, y: number): boolean => {
+    const hitProp = resolveFloraPropCollisions3D(pos, radius, y, props.values());
+    const hitTunnelWall = terrainTunnels.resolveTunnelWallCollisions(pos, radius, y);
+    return hitProp || hitTunnelWall;
+  };
 
   let burningEmitAcc = 0;
   let telemetryAcc = 0;
@@ -1608,12 +1696,12 @@ export function buildCombatDestructionShowcase(opts?: {
       worldBiomeLabel = PHYSICAL_BIOME_ZH[g.physicalBiome] ?? worldBiomeLabel;
     }
 
-    // Follow Red smoothly with companion Pikachu on real hills, valleys & piled snowdrifts
+    // Follow Red smoothly with companion Pikachu on real hills, valleys, tunnels & piled snowdrifts
     const desiredX = heroPos.x + 2.1;
     const desiredZ = heroPos.z - 0.8;
     companionSprite.position.x += (desiredX - companionSprite.position.x) * Math.min(1, dt * 5.2);
     companionSprite.position.z += (desiredZ - companionSprite.position.z) * Math.min(1, dt * 5.2);
-    companionSprite.position.y = getWalkableHeightAt(companionSprite.position.x, companionSprite.position.z);
+    companionSprite.position.y = getWalkableHeightAt(companionSprite.position.x, companionSprite.position.z, companionSprite.position.y);
     companionSprite.lookAt(camera.position.x, companionSprite.position.y + 0.8, camera.position.z);
     if (pikaSheet?.ready) {
       pikaMat.map = samplePmd8DirFrame(pikaSheet, 0, nowSec);
@@ -1644,6 +1732,16 @@ export function buildCombatDestructionShowcase(opts?: {
         (t.sprite.material as THREE.MeshBasicMaterial).color.setHex(t.hitFlash > 0.2 ? 0xff7b7b : 0xffffff);
       }
       enemyList.push({ id: t.id, x: t.x, y: gy, z: t.z, radius: t.radius });
+    }
+
+    // Flush pending skill world impacts BEFORE particles.tick() so newly spawned ejecta & fields step on the exact impact frame!
+    for (let pi = pendingWorldImpacts.length - 1; pi >= 0; pi--) {
+      const item = pendingWorldImpacts[pi];
+      item.remainSec -= dt;
+      if (item.remainSec <= 0) {
+        pendingWorldImpacts.splice(pi, 1);
+        item.run();
+      }
     }
 
     const windStr = env.weather === 'storm' ? 2.4 : env.weather === 'windy' ? 3.2 : 0.7;
@@ -1710,7 +1808,6 @@ export function buildCombatDestructionShowcase(opts?: {
     }
 
     skillVfx.tick(dt, camera);
-    voxelHillCarve.tick(dt);
     const impulse = skillVfx.consumeCameraShake();
     if (impulse > 0) {
       cameraShakeAmp = Math.min(1, Math.max(cameraShakeAmp, impulse));
@@ -1754,7 +1851,11 @@ export function buildCombatDestructionShowcase(opts?: {
       }
     }
 
+    terrainTunnels.tick(dt, nowSec, lastHeroPos);
     syncTerrainUniforms(nowSec);
+    if (terrainMat instanceof THREE.ShaderMaterial) {
+      syncTerrainTunnelUniforms3D(terrainMat, terrainTunnels.getPortalUniformPayload(lastHeroPos));
+    }
 
     telemetryAcc += dt;
     if (telemetryAcc >= 0.35) {
@@ -1766,9 +1867,10 @@ export function buildCombatDestructionShowcase(opts?: {
   const dispose = () => {
     for (const tid of scheduledTimeouts) globalThis.clearTimeout(tid);
     scheduledTimeouts.length = 0;
+    pendingWorldImpacts.length = 0;
     clearDynamicWorldProps();
     skillVfx.dispose();
-    voxelHillCarve.dispose();
+    terrainTunnels.dispose();
     surfaceAccum.dispose();
     particles.dispose();
     destruction.dispose();
@@ -1810,6 +1912,7 @@ export function buildCombatDestructionShowcase(opts?: {
     getTelemetry,
     getTerrainHeightAt,
     getWalkableHeightAt,
+    sampleTunnelFloorAt,
     resolveActorCollisions,
     tick,
     dispose,

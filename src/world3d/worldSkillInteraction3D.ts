@@ -23,7 +23,7 @@ import type {
   SurfaceAccumulationKind,
   WorldSurfaceAccumulation3D,
 } from './worldSurfaceAccumulation3D';
-import type { VoxelHillCarveManager3D } from './voxelHillCarve3D';
+import type { TerrainTunnelManager3D } from './terrainTunnelCarve3D';
 
 export type SkillTrailMode3D =
   | 'none'
@@ -50,8 +50,8 @@ export interface WorldSkillImpactContext {
   physicalParticles: PhysicalParticleField3D;
   /** Optional real 3D snow/water surface accumulation layer (keeps snowdrifts & water pools separate from solid ground bedrock!) */
   surfaceAccumulation?: WorldSurfaceAccumulation3D;
-  /** Optional shared 3D MagicaVoxel hillside overhang & cliff-breach carver */
-  voxelHillCarve?: VoxelHillCarveManager3D;
+  /** Optional real 3D walkable mountain tunnel carver for Flash Cannon / Solar Beam / Hyper Beam! */
+  terrainTunnels?: TerrainTunnelManager3D;
   destructibleProps: Map<string, DestructibleWorldPropRef>;
   syncDestructiblePropVisual: (id: string) => void;
   refreshTerrainVerticesLocal: (bounds?: TerrainDeformationRegion) => void;
@@ -77,8 +77,14 @@ export interface WorldSkillImpactResult {
   meltedSnow: boolean;
   frozenWater: boolean;
   protectedBlocked: boolean;
-  /** True when a directional skill struck a rising hillside and carved a 3D slope notch / voxel cliff overhang */
+  /** True when a directional skill struck a rising hillside and carved a directional slope notch into the terrain */
   hillsideCarved: boolean;
+  /** True when a beam cannon bored a real walkable 3D mountain tunnel */
+  tunnelCarved: boolean;
+  /** True when the carved tunnel punches all the way out the far side of the hill */
+  tunnelThroughHill: boolean;
+  /** Length in meters of the carved 3D mountain tunnel (0 if none) */
+  tunnelLengthM: number;
   /** Length in meters of swept directional ground trail left along caster -> target (0 if radial-only) */
   trailLengthM: number;
   /** Effective final scale multiplier applied to destruction & surface accumulation */
@@ -102,6 +108,7 @@ export const LANDFORM_KIND_LABEL_ZH: Record<CraterKind, string> = {
   meteor_gouge: '斜向陨石犁沟与前方喷溅土堤',
   telekinetic_rip: '念力浮土起伏涟漪',
   slope_cut: '沿方向切开山坡断口与滑坡碎石',
+  beam_trench: '沿光束全线犁出灼烧深沟',
   impact: '不规则震裂洼地',
   fissure: '地裂断层',
   melt: '融洼',
@@ -127,7 +134,7 @@ export function resolveSkillScaleTier3D(
     return { rangeMult: 1.72, trailMode: 'water_wave', directionalSlopeCarve: false };
   }
   if (id === 'earthquake' || id === 'fissure' || id === 'magnitude' || id === 'precipice_blades') {
-    return { rangeMult: 1.66, trailMode: 'none', directionalSlopeCarve: true };
+    return { rangeMult: 1.66, trailMode: 'none', directionalSlopeCarve: false };
   }
   if (id === 'draco_meteor' || id === 'eruption' || id === 'heat_wave' || id === 'lava_plume' || id === 'overheat') {
     return { rangeMult: 1.58, trailMode: id === 'draco_meteor' ? 'beam_furrow' : 'fire_trail', directionalSlopeCarve: true };
@@ -137,6 +144,13 @@ export function resolveSkillScaleTier3D(
   }
   if (id === 'twister' || id === 'whirlwind' || id === 'sparkly_swirl') {
     return { rangeMult: 1.48, trailMode: 'none', directionalSlopeCarve: false };
+  }
+  if (id === 'fire_spin' || id === 'magma_storm' || id === 'whirlpool' || id === 'sand_tomb') {
+    return {
+      rangeMult: id === 'magma_storm' ? 1.56 : 1.36,
+      trailMode: 'none',
+      directionalSlopeCarve: false,
+    };
   }
   if (id === 'discharge' || id === 'thunder') {
     return { rangeMult: 1.42, trailMode: 'electric_trail', directionalSlopeCarve: false };
@@ -164,7 +178,7 @@ export function resolveSkillScaleTier3D(
     return { rangeMult: 1.06, trailMode: 'beam_furrow', directionalSlopeCarve: true };
   }
   if (id === 'stone_edge' || id === 'rock_wrecker' || id === 'rock_slide' || id === 'power_gem') {
-    return { rangeMult: id === 'rock_slide' ? 1.24 : 1.08, trailMode: 'rock_line', directionalSlopeCarve: true };
+    return { rangeMult: id === 'rock_slide' ? 1.24 : 1.08, trailMode: 'rock_line', directionalSlopeCarve: id !== 'rock_slide' };
   }
   if (id === 'close_combat' || id === 'brick_break' || id === 'dynamic_punch' || id === 'mach_punch' || id === 'cross_chop') {
     return { rangeMult: 0.95, trailMode: 'none', directionalSlopeCarve: true };
@@ -216,9 +230,26 @@ export function resolveSkillLandformProfile3D(params: {
 }): { kind: CraterKind; radius: number; depth: number; spawnEjecta: boolean } | null {
   const { skillId, skillType, rawPower, areaMult, heavyImpact, soilEffectiveDamage } = params;
   const moveId = (skillId ?? '').toLowerCase();
-  // Twister is a swirling wind vortex — NEVER digs a dragon meteor pit!
-  if (moveId === 'twister' || moveId === 'whirlwind' || moveId === 'sparkly_swirl') {
+  // Twister / Fire Spin / Magma Storm / Whirlpool are vortex domains — NEVER dig a rocky crater pit!
+  if (
+    moveId === 'twister' ||
+    moveId === 'whirlwind' ||
+    moveId === 'sparkly_swirl' ||
+    moveId === 'fire_spin' ||
+    moveId === 'magma_storm' ||
+    moveId === 'whirlpool'
+  ) {
     return null;
+  }
+  // Sand Tomb carves a real bowl-shaped quicksand funnel pit!
+  if (moveId === 'sand_tomb') {
+    const area = Math.min(3.2, Math.max(0.55, areaMult));
+    return {
+      kind: 'impact',
+      radius: Math.max(2.6, Math.min(11.5, 3.3 * area)),
+      depth: Math.max(0.65, Math.min(2.2, 0.95 * (0.72 + area * 0.28))),
+      spawnEjecta: true,
+    };
   }
 
   const heavyScale = heavyImpact ? 1.24 : 1.0;
@@ -323,7 +354,7 @@ export function applySkillToWorldDestruction3D(
     worldDestruction,
     physicalParticles,
     surfaceAccumulation,
-    voxelHillCarve,
+    terrainTunnels,
     destructibleProps,
     syncDestructiblePropVisual,
     refreshTerrainVerticesLocal,
@@ -366,9 +397,11 @@ export function applySkillToWorldDestruction3D(
         })();
 
   const tier = resolveSkillScaleTier3D(skillId, skillType);
+  // Subtle organic per-cast variance (±9%) so consecutive casts on the same spot never look copy-pasted!
+  const castScaleVariance = 0.92 + Math.random() * 0.17;
   const effectiveScale = Math.max(
     0.55,
-    Math.min(3.2, areaMult * levelScale * sizeScale * chargeMult * tier.rangeMult),
+    Math.min(3.2, areaMult * levelScale * sizeScale * chargeMult * tier.rangeMult * castScaleVariance),
   );
   const scaledPower = rawPower * Math.max(0.7, Math.min(1.85, 0.72 + chargeMult * 0.28));
 
@@ -402,6 +435,11 @@ export function applySkillToWorldDestruction3D(
   const castDz = targetZ - fromZ;
   const castDist = Math.hypot(castDx, castDz);
   const castDirAngle = Math.atan2(castDz, castDx);
+  // Keep beam_trench & directional lines true to aim while adding slight natural angle variance to radial landforms!
+  const landformDirAngle =
+    tier.trailMode === 'beam_furrow' || tier.trailMode === 'water_wave'
+      ? castDirAngle
+      : castDirAngle + (Math.random() - 0.5) * 0.28;
   const ndx = castDist > 0.05 ? castDx / castDist : 0;
   const ndz = castDist > 0.05 ? castDz / castDist : -1;
 
@@ -442,38 +480,61 @@ export function applySkillToWorldDestruction3D(
     });
   }
 
-  // 3A. Swept Directional Ground Path Trails along caster -> target!
-  // Linear/beam/wave/gale moves leave realistic directional ground marks along the entire trajectory!
+  // 3A. True 3D Ray-to-Ground Contact Swept Path Trails along `(fromX, fromY, fromZ) -> (targetX, targetY, targetZ)`!
+  // Only affects the ground where the 3D beam/stream/jet physically contacts or skims close to the terrain!
+  // If the beam passes high over a deep valley, crater, or cliff drop-off, the empty air below is left untouched!
   let trailLengthM = 0;
   let meltedSnow = false;
   let frozenWater = false;
   const trailWidthScale = Math.max(0.75, Math.min(2.2, Math.sqrt(effectiveScale)));
+  const rayContactCeiling =
+    tier.trailMode === 'water_wave' || tier.trailMode === 'gale_corridor'
+      ? 2.4 * Math.min(1.6, trailWidthScale)
+      : 1.65 * Math.min(1.6, trailWidthScale);
+  const evalRayGroundContact = (t: number, wx: number, wz: number): { contact: number; gy: number; rayY: number } => {
+    const rayY = fromY + (targetY - fromY) * t;
+    const gy = sampleHeight(wx, wz);
+    const clearance = rayY - gy;
+    if (clearance >= rayContactCeiling) {
+      return { contact: 0, gy, rayY };
+    }
+    // Full 1.0 when grazing/intersecting terrain (<= 0.35m); smoothly fades to 0 at `rayContactCeiling`!
+    const contact =
+      clearance <= 0.35
+        ? 1.0
+        : Math.max(0, Math.min(1, 1 - (clearance - 0.35) / Math.max(0.35, rayContactCeiling - 0.35)));
+    return { contact, gy, rayY };
+  };
 
   if (tier.trailMode !== 'none' && castDist >= 2.2) {
-    trailLengthM = Math.round(castDist * 10) / 10;
-    const stepSpacing = tier.trailMode === 'water_wave' ? 2.4 : 2.1;
-    const stepCount = Math.min(8, Math.max(2, Math.floor(castDist / stepSpacing)));
+    const stepSpacing = tier.trailMode === 'water_wave' ? 2.2 : 1.65;
+    const stepCount = Math.min(12, Math.max(2, Math.floor(castDist / stepSpacing)));
+    let contactedSteps = 0;
     for (let si = 0; si < stepCount; si++) {
-      const t = 0.2 + (si / Math.max(1, stepCount - 1)) * 0.68;
+      const t = 0.16 + (si / Math.max(1, stepCount - 1)) * 0.74;
       const wx = fromX + castDx * t;
       const wz = fromZ + castDz * t;
       if (sampleUrbanProt(wx, wz) >= 0.85) continue;
+
+      const { contact, gy } = evalRayGroundContact(t, wx, wz);
+      if (contact <= 0.08) continue; // Beam is too high above empty valley/pit -> zero ground effect!
+      contactedSteps++;
 
       if (tier.trailMode === 'fire_trail') {
         worldDestruction.addSurfaceStamp({
           x: wx,
           z: wz,
-          radius: 1.45 * trailWidthScale,
+          radius: (0.95 + 0.55 * contact) * trailWidthScale,
           kind: 'scorch',
-          intensity: 0.68,
+          intensity: 0.72 * contact,
         });
         if (surfaceAccumulation) {
           const rx = surfaceAccumulation.applyElementalReaction({
             kind: 'fire',
             x: wx,
             z: wz,
-            radius: 1.9 * trailWidthScale,
-            power: scaledPower * 0.75,
+            radius: 1.85 * trailWidthScale * (0.5 + 0.5 * contact),
+            power: scaledPower * 0.75 * contact,
           });
           if (rx.meltedSnow > 0.02) meltedSnow = true;
         }
@@ -481,17 +542,17 @@ export function applySkillToWorldDestruction3D(
         worldDestruction.addSurfaceStamp({
           x: wx,
           z: wz,
-          radius: 1.35 * trailWidthScale,
+          radius: (0.9 + 0.48 * contact) * trailWidthScale,
           kind: 'ice',
-          intensity: 0.78,
+          intensity: 0.8 * contact,
         });
         if (surfaceAccumulation) {
           const rx = surfaceAccumulation.applyElementalReaction({
             kind: 'ice',
             x: wx,
             z: wz,
-            radius: 1.8 * trailWidthScale,
-            power: scaledPower * 0.75,
+            radius: 1.75 * trailWidthScale * (0.5 + 0.5 * contact),
+            power: scaledPower * 0.75 * contact,
           });
           if (rx.frozenWater > 0.02) frozenWater = true;
           surfaceAccumulation.addDeposit({
@@ -499,7 +560,7 @@ export function applySkillToWorldDestruction3D(
             x: wx,
             z: wz,
             radius: 1.15 * trailWidthScale,
-            thickness: 0.14 * Math.min(1.5, trailWidthScale),
+            thickness: Math.max(0.09, 0.15 * contact * Math.min(1.5, trailWidthScale)),
             dirAngle: castDirAngle,
           });
         }
@@ -508,9 +569,9 @@ export function applySkillToWorldDestruction3D(
         worldDestruction.addSurfaceStamp({
           x: wx,
           z: wz,
-          radius: (isWave ? 2.8 : 1.5) * trailWidthScale,
+          radius: (isWave ? 2.8 : 1.5) * trailWidthScale * (0.6 + 0.4 * contact),
           kind: 'wet',
-          intensity: 0.72,
+          intensity: 0.74 * contact,
         });
         if (surfaceAccumulation) {
           surfaceAccumulation.addDeposit({
@@ -518,7 +579,7 @@ export function applySkillToWorldDestruction3D(
             x: wx,
             z: wz,
             radius: (isWave ? 2.6 : 1.3) * trailWidthScale,
-            thickness: isWave ? 0.2 : 0.12,
+            thickness: Math.max(0.09, (isWave ? 0.2 : 0.12) * contact),
             dirAngle: castDirAngle,
           });
         }
@@ -526,27 +587,45 @@ export function applySkillToWorldDestruction3D(
         worldDestruction.addSurfaceStamp({
           x: wx,
           z: wz,
-          radius: 1.25 * trailWidthScale,
+          radius: (1.0 + 0.6 * contact) * trailWidthScale,
           kind: 'scorch',
-          intensity: 0.44,
+          intensity: 0.76 * contact,
+        });
+        physicalParticles.spawnBurst({
+          x: wx,
+          y: gy + 0.22,
+          z: wz,
+          kind: skillType === 'grass' ? PARTICLE_KIND.ENERGY : PARTICLE_KIND.EARTH,
+          count: Math.max(2, Math.round(4 * contact)),
+          speedMin: 2.8,
+          speedMax: 6.4,
+          upBias: 3.4,
+          spread: 0.65,
+          radiusMin: 0.09,
+          radiusMax: 0.16,
+          lifeMin: 0.9,
+          lifeMax: 1.8,
+          palette:
+            skillType === 'grass'
+              ? [0xd8ff88, 0x69db4c, 0x8b6f47]
+              : [0xe8f4ff, 0xa8c8e8, 0x7b654a, 0xffaa44],
         });
       } else if (tier.trailMode === 'electric_trail') {
         worldDestruction.addSurfaceStamp({
           x: wx,
           z: wz,
-          radius: 1.1 * trailWidthScale,
+          radius: (0.85 + 0.35 * contact) * trailWidthScale,
           kind: 'scorch',
-          intensity: 0.36,
+          intensity: 0.42 * contact,
         });
       } else if (tier.trailMode === 'gale_corridor') {
-        // Hurricane kicks up downwind leaves/dust/snow right off the ground corridor!
-        const gy = sampleHeight(wx, wz);
+        // Hurricane kicks up downwind leaves/dust/snow right off the ground corridor where wind grazes terrain!
         physicalParticles.spawnBurst({
           x: wx,
           y: gy + 0.3,
           z: wz,
           kind: snowCover > 0.35 ? PARTICLE_KIND.ICE : PARTICLE_KIND.LEAF,
-          count: 4,
+          count: Math.max(2, Math.round(4 * contact)),
           speedMin: 10.5,
           speedMax: 17.5,
           upBias: 0.85,
@@ -561,13 +640,12 @@ export function applySkillToWorldDestruction3D(
           palette: snowCover > 0.35 ? [0xe8faff, 0xb8eeff] : [0x67b854, 0x99d964, 0xd8f5ff],
         });
       } else if (tier.trailMode === 'rock_line') {
-        const gy = sampleHeight(wx, wz);
         physicalParticles.spawnBurst({
           x: wx,
           y: gy + 0.2,
           z: wz,
           kind: PARTICLE_KIND.EARTH,
-          count: 3,
+          count: Math.max(2, Math.round(3 * contact)),
           speedMin: 2.5,
           speedMax: 5.5,
           upBias: 2.2,
@@ -582,6 +660,9 @@ export function applySkillToWorldDestruction3D(
           palette: [0x8b6f47, 0xa08868, 0x6f5a44],
         });
       }
+    }
+    if (contactedSteps > 0) {
+      trailLengthM = Math.round((castDist * (contactedSteps / stepCount)) * 10) / 10;
     }
   }
 
@@ -637,6 +718,9 @@ export function applySkillToWorldDestruction3D(
   let deformationDepth = 0;
   let protectedBlocked = false;
   let hillsideCarved = false;
+  let tunnelCarved = false;
+  let tunnelThroughHill = false;
+  let tunnelLengthM = 0;
 
   const soilMat = urbanProt >= 0.85 ? 'protected_urban' : resolveSoilMaterialForBiome(biome, snowCover);
   const soilEval = evaluateObjectDestruction3D({
@@ -668,7 +752,7 @@ export function applySkillToWorldDestruction3D(
   const canSlopeCarve =
     urbanProt < 0.85 &&
     castDist >= 1.2 &&
-    (tier.directionalSlopeCarve || (heavyImpact && scaledPower >= 58 && skillType !== 'flying'));
+    tier.directionalSlopeCarve;
   let slopeRise = 0;
   if (canSlopeCarve) {
     const hBehind = sampleHeight(targetX - ndx * 2.4, targetZ - ndz * 2.4);
@@ -678,17 +762,139 @@ export function applySkillToWorldDestruction3D(
     slopeRise = Math.max(hAhead - hBehind, hAheadFar - hCenter);
   }
 
-  const useDirectionalSlopeCut = canSlopeCarve && slopeRise >= 1.35;
+  const isFullLineBeamCarve =
+    tier.trailMode === 'beam_furrow' &&
+    castDist >= 2.6 &&
+    (skillId === 'flash_cannon' ||
+      skillId === 'solar_beam' ||
+      skillId === 'hyper_beam' ||
+      skillId === 'steel_beam' ||
+      skillId === 'dragon_pulse' ||
+      skillType === 'steel');
 
-  if ((landformProfile || useDirectionalSlopeCut) && urbanProt >= 0.85) {
+  const useDirectionalSlopeCut = canSlopeCarve && slopeRise >= 1.8 && !isFullLineBeamCarve;
+
+  if ((landformProfile || useDirectionalSlopeCut || isFullLineBeamCarve) && urbanProt >= 0.85) {
     protectedBlocked = true;
     worldDestruction.addSurfaceStamp({ x: targetX, z: targetZ, radius: 2.6, kind: 'scorch', intensity: 0.42 });
   } else {
     let appliedBounds: TerrainDeformationRegion | null = null;
 
-    if (useDirectionalSlopeCut) {
+    if (isFullLineBeamCarve) {
+      // FIRST: if the high-energy beam hits a real rising hill/mountain, bore a TRUE walkable 3D tunnel right through it
+      // (keeping the grassy mountain roof & trees intact overhead!)
+      const tunRes = terrainTunnels?.tryCarveMountainTunnel({
+        fromX,
+        fromY,
+        fromZ,
+        targetX,
+        targetY,
+        targetZ,
+        radius: 2.0 * Math.min(2.0, effectiveScale),
+        power: scaledPower,
+        skillType,
+        biome,
+        skillId,
+        getUrbanProtection: sampleUrbanProt,
+      });
+      if (tunRes?.carved && tunRes.tunnel) {
+        tunnelCarved = true;
+        tunnelThroughHill = tunRes.tunnel.throughHill;
+        tunnelLengthM = Math.round(tunRes.tunnel.length * 10) / 10;
+        // Paint subtle scorched approach ground stamps outside entry (and exit if through-hill)
+        worldDestruction.addSurfaceStamp({
+          x: tunRes.tunnel.entryX - ndx * 1.1,
+          z: tunRes.tunnel.entryZ - ndz * 1.1,
+          radius: tunRes.tunnel.radiusX * 1.15,
+          kind: 'scorch',
+          intensity: 0.72,
+        });
+        if (tunRes.tunnel.throughHill) {
+          worldDestruction.addSurfaceStamp({
+            x: tunRes.tunnel.exitX + ndx * 1.1,
+            z: tunRes.tunnel.exitZ + ndz * 1.1,
+            radius: tunRes.tunnel.radiusX * 1.15,
+            kind: 'scorch',
+            intensity: 0.72,
+          });
+        }
+      } else {
+        // Open-air ground: probe 3D ray altitude vs terrain height along the beam!
+        // ONLY contiguous segments where the 3D beam actually touches or skims close to the earth carve `beam_trench` —
+        // flying high over a deep valley or crater leaves the empty valley floor completely untouched!
+        const startDist = Math.min(1.5, castDist * 0.15);
+        const endDist = castDist + 0.8;
+        const probeCount = Math.min(24, Math.max(6, Math.ceil((endDist - startDist) / 1.15)));
+        const baseBeamDepth = Math.max(
+          0.55,
+          Math.min(1.85, (0.58 + scaledPower * 0.0068) * Math.min(1.75, 0.72 + effectiveScale * 0.28)),
+        );
+
+        let segStartDist = -1;
+        let segEndDist = -1;
+        let segContactSum = 0;
+        let segSamples = 0;
+
+        const flushBeamSegment = () => {
+          if (segStartDist < 0 || segSamples <= 0) return;
+          const segLen = Math.max(2.2, segEndDist - segStartDist);
+          const midDist = (segStartDist + segEndDist) * 0.5;
+          const midX = fromX + ndx * midDist;
+          const midZ = fromZ + ndz * midDist;
+          const midProt = Math.max(urbanProt, sampleUrbanProt(midX, midZ));
+          const avgContact = segContactSum / segSamples;
+          if (midProt < 0.85 && avgContact > 0.12) {
+            const beamRes = worldDestruction.addCrater({
+              x: midX,
+              z: midZ,
+              radius: Math.min(17.5, Math.max(1.35, segLen * 0.5)),
+              depth: Math.max(0.28, baseBeamDepth * (0.45 + 0.55 * avgContact)),
+              kind: 'beam_trench',
+              biome,
+              urbanProtection: midProt,
+              dirAngle: castDirAngle,
+              seed: Math.random() * 97,
+            });
+            if (beamRes.applied && beamRes.bounds && beamRes.crater) {
+              craterCarved = true;
+              deformationKind = 'beam_trench';
+              deformationDepth = Math.max(deformationDepth, beamRes.crater.depth);
+              if (!appliedBounds) {
+                appliedBounds = { ...beamRes.bounds };
+              } else {
+                appliedBounds.minX = Math.min(appliedBounds.minX, beamRes.bounds.minX);
+                appliedBounds.maxX = Math.max(appliedBounds.maxX, beamRes.bounds.maxX);
+                appliedBounds.minZ = Math.min(appliedBounds.minZ, beamRes.bounds.minZ);
+                appliedBounds.maxZ = Math.max(appliedBounds.maxZ, beamRes.bounds.maxZ);
+              }
+            }
+          }
+          segStartDist = -1;
+          segEndDist = -1;
+          segContactSum = 0;
+          segSamples = 0;
+        };
+
+        for (let pi = 0; pi <= probeCount; pi++) {
+          const dAlong = startDist + ((endDist - startDist) * pi) / probeCount;
+          const t = Math.min(1.0, dAlong / Math.max(0.1, castDist));
+          const wx = fromX + ndx * dAlong;
+          const wz = fromZ + ndz * dAlong;
+          const { contact } = evalRayGroundContact(t, wx, wz);
+          if (contact > 0.12 && sampleUrbanProt(wx, wz) < 0.85) {
+            if (segStartDist < 0) segStartDist = dAlong;
+            segEndDist = dAlong;
+            segContactSum += contact;
+            segSamples++;
+          } else {
+            flushBeamSegment();
+          }
+        }
+        flushBeamSegment();
+      }
+    } else if (useDirectionalSlopeCut) {
       const cutRadius = Math.max(2.4, Math.min(11.0, (2.6 + Math.sqrt(scaledPower) * 0.14) * Math.min(2.2, effectiveScale)));
-      const cutDepth = Math.max(0.75, Math.min(2.8, 0.65 + Math.min(1.6, slopeRise * 0.32) + scaledPower * 0.006));
+      const cutDepth = Math.max(0.85, Math.min(3.2, 0.72 + Math.min(1.8, slopeRise * 0.35) + scaledPower * 0.006));
       const slopeRes = worldDestruction.addCrater({
         x: targetX,
         z: targetZ,
@@ -698,6 +904,7 @@ export function applySkillToWorldDestruction3D(
         biome,
         urbanProtection: urbanProt,
         dirAngle: castDirAngle,
+        seed: Math.random() * 97,
       });
       if (slopeRes.applied && slopeRes.bounds && slopeRes.crater) {
         craterCarved = true;
@@ -705,23 +912,6 @@ export function applySkillToWorldDestruction3D(
         deformationKind = 'slope_cut';
         deformationDepth = slopeRes.crater.depth;
         appliedBounds = slopeRes.bounds;
-      }
-
-      // Spawn genuine 3D MagicaVoxel fractured cliff overhang / hollowed notch facing the attacker!
-      const voxRes = voxelHillCarve?.tryCarveHillside({
-        fromX,
-        fromZ,
-        targetX,
-        targetZ,
-        radius: cutRadius,
-        power: scaledPower,
-        skillType,
-        biome,
-        skillId,
-      });
-      if (voxRes?.carved) {
-        hillsideCarved = true;
-        invalidateSplatWorld?.();
       }
 
       // Burst directional landslide rock chunks tumbling back down the slope toward the player!
@@ -757,7 +947,8 @@ export function applySkillToWorldDestruction3D(
         kind: landformProfile.kind,
         biome,
         urbanProtection: urbanProt,
-        dirAngle: castDirAngle,
+        dirAngle: landformDirAngle,
+        seed: Math.random() * 97,
       });
       if (res.applied && res.bounds && res.crater) {
         craterCarved = true;
@@ -828,7 +1019,13 @@ export function applySkillToWorldDestruction3D(
         const perpZ = pz - ndz * proj;
         const pSq = perpX * perpX + perpZ * perpZ;
         if (pSq <= corridorHalfWSq) {
-          falloff = 0.78 * (1 - (Math.sqrt(pSq) / Math.max(0.4, corridorHalfW)) * 0.45);
+          // Verify real 3D vertical intersection so a beam flying high over a deep valley doesn't hit bushes far below!
+          const rayT = Math.max(0, Math.min(1, proj / Math.max(0.25, castDist)));
+          const rayY = fromY + (targetY - fromY) * rayT;
+          const propTop = prop.y + Math.max(1.2, prop.height) + corridorHalfW * 0.55;
+          if (rayY >= prop.y - 0.8 && rayY <= propTop) {
+            falloff = 0.78 * (1 - (Math.sqrt(pSq) / Math.max(0.4, corridorHalfW)) * 0.45);
+          }
         }
       }
     }
@@ -977,6 +1174,9 @@ export function applySkillToWorldDestruction3D(
     frozenWater,
     protectedBlocked,
     hillsideCarved,
+    tunnelCarved,
+    tunnelThroughHill,
+    tunnelLengthM,
     trailLengthM,
     effectiveScale,
     spawnedParticles: opRes.spawned,

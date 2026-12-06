@@ -70,6 +70,15 @@ export interface ActiveForceField {
   absorbedDebris: number;
   emergentTag?: 'fire_tornado' | 'frost_cyclone' | 'debris_storm';
   launched?: boolean;
+  /** Optional explicit unit direction for anchored directional fields (e.g. Hurricane corridor) */
+  dirX?: number;
+  dirZ?: number;
+  /** If true, field stays anchored at its cast zone (e.g. Fire Spin, Whirlpool, Sand Tomb, Hurricane corridor) */
+  anchored?: boolean;
+  /** Optional continuous particle emission for sustained 3.6s-5.5s domain skills */
+  emitKind?: PhysicalParticleKind;
+  emitPalette?: number[];
+  emitAcc?: number;
 }
 
 export interface ParticleEnemyTarget {
@@ -758,21 +767,21 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
     const moveId = (skillId ?? '').toLowerCase();
 
     // 1A. PERSISTENT SUCTION TORNADO (`twister` / `whirlwind` / `sparkly_swirl`):
-    // Lives 4.5s, wanders along terrain, vacuums nearby particles & enemies inward, and ignites into Fire Tornado!
+    // Lives 5.5s, wanders along terrain, vacuums nearby particles & enemies inward, and ignites into Fire Tornado!
     if (moveId === 'twister' || moveId === 'whirlwind' || moveId === 'sparkly_swirl') {
       const f = addForceField({
         kind: 'vortex',
         x: toX,
         y: toY + 0.6,
         z: toZ,
-        vx: ndx * 2.4,
-        vz: ndz * 2.4,
-        targetX: toX + ndx * 10,
+        vx: ndx * 2.2,
+        vz: ndz * 2.2,
+        targetX: toX + ndx * 12,
         targetY: toY,
-        targetZ: toZ + ndz * 10,
+        targetZ: toZ + ndz * 12,
         radius: 6.8 * areaMult,
         strength: 26,
-        maxLife: 4.5,
+        maxLife: 5.5,
         ownerFollowerId,
         damageScale: Math.max(3, unitDmg * 1.15),
       });
@@ -781,15 +790,15 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
         y: f.y + 0.5,
         z: f.z,
         kind: PARTICLE_KIND.LEAF,
-        count: Math.round(34 * Math.min(2.2, areaMult)),
+        count: Math.round(36 * Math.min(2.2, areaMult)),
         speedMin: 2.5,
         speedMax: 6.2,
         upBias: 3.4,
         spread: 2.2 * Math.min(2.0, areaMult),
         radiusMin: 0.1,
         radiusMax: 0.18,
-        lifeMin: 2.6,
-        lifeMax: 4.4,
+        lifeMin: 2.8,
+        lifeMax: 4.8,
         palette: [0xdcf6ff, 0x90d4f8, 0x72cf58, 0xb6a48e],
         canDamageEnemy: true,
         damageVal: unitDmg,
@@ -798,22 +807,98 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
       return { spawned, fieldKind: 'vortex', grabbedDebris: 0 };
     }
 
+    // 1A-2. PERSISTENT 5.0s–5.5s ELEMENTAL TRAP DOMAINS (`fire_spin` / `magma_storm` / `whirlpool` / `sand_tomb`):
+    // Anchored swirling elemental domains that continuously pull targets inward & emit live interactive particles!
+    if (
+      moveId === 'fire_spin' ||
+      moveId === 'magma_storm' ||
+      moveId === 'whirlpool' ||
+      moveId === 'sand_tomb'
+    ) {
+      const isFireTrap = moveId === 'fire_spin' || moveId === 'magma_storm';
+      const isWaterTrap = moveId === 'whirlpool';
+      const trapLife = moveId === 'magma_storm' ? 5.5 : moveId === 'sand_tomb' ? 5.2 : 5.0;
+      const trapKind = isFireTrap
+        ? PARTICLE_KIND.FIRE
+        : isWaterTrap
+          ? PARTICLE_KIND.WATER
+          : PARTICLE_KIND.EARTH;
+      const trapPal = isFireTrap
+        ? [0xfff2b2, 0xff7b1c, 0xe83b0e, 0xffb833]
+        : isWaterTrap
+          ? [0x228be6, 0x4dabf7, 0x9ceeff, 0xffffff]
+          : [0xd9b36c, 0xb88c48, 0x8d6836, 0xe8c982];
+
+      const f = addForceField({
+        kind: 'vortex',
+        x: toX,
+        y: toY + 0.5,
+        z: toZ,
+        vx: 0,
+        vz: 0,
+        dirX: ndx,
+        dirZ: ndz,
+        anchored: true,
+        targetX: toX,
+        targetY: toY,
+        targetZ: toZ,
+        radius: (moveId === 'magma_storm' ? 6.6 : 5.6) * areaMult,
+        strength: moveId === 'magma_storm' ? 28 : 24,
+        maxLife: trapLife,
+        ownerFollowerId,
+        damageScale: Math.max(3, unitDmg * 1.1),
+        emitKind: trapKind,
+        emitPalette: trapPal,
+        emitAcc: 0,
+      });
+      if (isFireTrap) f.emergentTag = 'fire_tornado';
+      else if (isWaterTrap) f.emergentTag = 'frost_cyclone';
+      else f.emergentTag = 'debris_storm';
+
+      const spawned = spawnBurst({
+        x: toX,
+        y: toY + 0.5,
+        z: toZ,
+        kind: trapKind,
+        count: Math.round(40 * Math.min(2.0, areaMult)),
+        speedMin: 2.2,
+        speedMax: 6.4,
+        upBias: isFireTrap ? 4.2 : 2.8,
+        spread: 2.4 * Math.min(1.8, areaMult),
+        radiusMin: 0.11,
+        radiusMax: 0.21,
+        lifeMin: 1.4,
+        lifeMax: 2.8,
+        palette: trapPal,
+        canDamageEnemy: true,
+        damageVal: unitDmg,
+        ownerFollowerId,
+      });
+      return { spawned, fieldKind: 'vortex', grabbedDebris: 0 };
+    }
+
     // 1B. DIRECTIONAL GALE WIND (`hurricane` / `flying`):
-    // Fixed-direction roaring gust blowing particles, embers, snow & enemies strictly DOWNWIND along (ndx, ndz)!
+    // Sustained 2.6s fixed-direction roaring gust corridor blowing particles, embers, snow & enemies strictly DOWNWIND!
     if (skillType === 'flying' || moveId === 'hurricane' || moveId === 'gust' || moveId === 'air_slash') {
+      const isHurricane = moveId === 'hurricane';
+      const midX = fromX + ndx * Math.min(dist * 0.55, 8.0);
+      const midZ = fromZ + ndz * Math.min(dist * 0.55, 8.0);
       addForceField({
         kind: 'gale_push',
-        x: fromX + ndx * 1.8,
+        x: midX,
         y: fromY + 0.8,
-        z: fromZ + ndz * 1.8,
+        z: midZ,
         vx: ndx * 16.5,
         vz: ndz * 16.5,
+        dirX: ndx,
+        dirZ: ndz,
+        anchored: true,
         targetX: toX + ndx * 8,
         targetY: toY,
         targetZ: toZ + ndz * 8,
-        radius: 5.4 * areaMult,
-        strength: 32,
-        maxLife: 0.88,
+        radius: Math.max(5.8 * areaMult, dist * 0.62),
+        strength: 34,
+        maxLife: isHurricane ? 2.6 : 1.45,
         ownerFollowerId,
         damageScale: unitDmg,
       });
@@ -822,9 +907,9 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
         y: fromY + 0.7,
         z: fromZ + ndz * 1.2,
         kind: PARTICLE_KIND.LEAF,
-        count: Math.round(42 * Math.min(2.2, areaMult)),
-        speedMin: 11.5,
-        speedMax: 19.5,
+        count: Math.round(44 * Math.min(2.2, areaMult)),
+        speedMin: 12.0,
+        speedMax: 20.5,
         upBias: 0.9,
         dirX: ndx,
         dirY: ndy + 0.04,
@@ -832,8 +917,8 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
         spread: 0.34 * Math.min(1.8, areaMult),
         radiusMin: 0.1,
         radiusMax: 0.19,
-        lifeMin: 0.85,
-        lifeMax: 1.55,
+        lifeMin: 1.0,
+        lifeMax: 1.85,
         palette: pal,
         canDamageEnemy: true,
         damageVal: unitDmg,
@@ -979,8 +1064,9 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
       return { spawned, grabbedDebris: 0 };
     }
 
-    // 5. ICE: Crystalline freeze cone + Freeze Wave field that turns water droplets into sharp ice shards!
+    // 5. ICE: Crystalline freeze cone + Freeze Wave field (extended to 3.6s storm for Blizzard!)
     if (skillType === 'ice') {
+      const isBlizzard = moveId === 'blizzard' || moveId === 'sheer_cold';
       addForceField({
         kind: 'freeze_wave',
         x: toX,
@@ -988,14 +1074,18 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
         z: toZ,
         vx: 0,
         vz: 0,
+        anchored: true,
         targetX: toX,
         targetY: toY,
         targetZ: toZ,
-        radius: 4.5 * areaMult,
+        radius: (isBlizzard ? 6.2 : 4.5) * areaMult,
         strength: 12,
-        maxLife: 0.55,
+        maxLife: isBlizzard ? 3.6 : 1.45,
         ownerFollowerId,
         damageScale: unitDmg,
+        emitKind: isBlizzard ? PARTICLE_KIND.ICE : undefined,
+        emitPalette: isBlizzard ? [0xffffff, 0xc8f4ff, 0x74d8ff] : undefined,
+        emitAcc: 0,
       });
       const spawned = spawnBurst({
         x: fromX + ndx * 0.9,
@@ -1036,7 +1126,7 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
         targetZ: toZ,
         radius: (isWetAtTarget ? 6.8 : 4.2) * areaMult,
         strength: 18,
-        maxLife: 0.48,
+        maxLife: 1.25,
         ownerFollowerId,
         damageScale: unitDmg * (isWetAtTarget ? 1.55 : 1.0),
       });
@@ -1152,15 +1242,17 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
         continue;
       }
       if (f.kind === 'vortex') {
-        // Gentle wandering drift along terrain while persisting for 4.5s!
-        const sway = Math.sin(f.age * 2.1 + f.id * 1.7) * 1.35;
-        const speedLen = Math.max(0.01, Math.hypot(f.vx, f.vz));
-        const perpX = -f.vz / speedLen;
-        const perpZ = f.vx / speedLen;
-        f.x += (f.vx + perpX * sway) * safeDt;
-        f.z += (f.vz + perpZ * sway) * safeDt;
+        if (!f.anchored) {
+          // Gentle wandering drift along terrain while persisting for 5.5s!
+          const sway = Math.sin(f.age * 2.1 + f.id * 1.7) * 1.35;
+          const speedLen = Math.max(0.01, Math.hypot(f.vx, f.vz));
+          const perpX = -f.vz / speedLen;
+          const perpZ = f.vx / speedLen;
+          f.x += (f.vx + perpX * sway) * safeDt;
+          f.z += (f.vz + perpZ * sway) * safeDt;
+        }
         f.y = getHeight(f.x, f.z) + 0.6;
-        // Pull nearby actors/enemies smoothly toward the tornado core!
+        // Pull nearby actors/enemies smoothly toward the vortex core!
         if (enemies && enemies.length > 0) {
           for (let ei = 0; ei < enemies.length; ei++) {
             const en = enemies[ei];
@@ -1168,7 +1260,7 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
             const ez = f.z - en.z;
             const ed = Math.hypot(ex, ez);
             if (ed > 0.45 && ed < f.radius * 1.15) {
-              const pullMag = (1 - ed / (f.radius * 1.15)) * 4.6 * safeDt;
+              const pullMag = (1 - ed / (f.radius * 1.15)) * 4.8 * safeDt;
               actorImpulses.push({
                 enemyId: en.id,
                 dx: (ex / ed) * pullMag + (-ez / ed) * pullMag * 0.45,
@@ -1186,14 +1278,16 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
           f.emergentTag = 'frost_cyclone';
         }
       } else if (f.kind === 'gale_push') {
-        f.x += f.vx * safeDt;
-        f.z += f.vz * safeDt;
+        if (!f.anchored) {
+          f.x += f.vx * safeDt;
+          f.z += f.vz * safeDt;
+        }
         f.y = getHeight(f.x, f.z) + 0.8;
         // Blow nearby actors/enemies strictly DOWNWIND along the gale direction!
         if (enemies && enemies.length > 0) {
-          const gLen = Math.max(0.01, Math.hypot(f.vx, f.vz));
-          const gnx = f.vx / gLen;
-          const gnz = f.vz / gLen;
+          const gLen = Math.max(0.01, Math.hypot(f.dirX ?? f.vx, f.dirZ ?? f.vz));
+          const gnx = (f.dirX ?? f.vx) / gLen;
+          const gnz = (f.dirZ ?? f.vz) / gLen;
           for (let ei = 0; ei < enemies.length; ei++) {
             const en = enemies[ei];
             const ed = Math.hypot(en.x - f.x, en.z - f.z);
@@ -1207,6 +1301,38 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
               });
             }
           }
+        }
+      }
+
+      // Periodic real physical particle emission for sustained 3.6s–5.5s domain skills!
+      if (f.emitKind !== undefined && f.age < f.maxLife - 0.3) {
+        f.emitAcc = (f.emitAcc ?? 0) + safeDt;
+        if (f.emitAcc >= 0.12) {
+          f.emitAcc = 0;
+          const ang = Math.random() * Math.PI * 2;
+          const rr = Math.random() * f.radius * 0.65;
+          const ex = f.x + Math.cos(ang) * rr;
+          const ez = f.z + Math.sin(ang) * rr;
+          const isStormIce = f.emitKind === PARTICLE_KIND.ICE;
+          spawnBurst({
+            x: ex,
+            y: getHeight(ex, ez) + (isStormIce ? 3.2 : 0.45),
+            z: ez,
+            kind: f.emitKind,
+            count: isStormIce ? 6 : 5,
+            speedMin: isStormIce ? 2.0 : 2.4,
+            speedMax: isStormIce ? 5.2 : 5.8,
+            upBias: isStormIce ? -1.4 : f.emitKind === PARTICLE_KIND.FIRE ? 4.2 : 2.8,
+            spread: isStormIce ? 1.8 : 1.1,
+            radiusMin: 0.1,
+            radiusMax: 0.18,
+            lifeMin: 0.9,
+            lifeMax: 1.75,
+            palette: f.emitPalette ?? [0xffffff],
+            canDamageEnemy: true,
+            damageVal: Math.max(2, Math.round(f.damageScale * 0.75)),
+            ownerFollowerId: f.ownerFollowerId,
+          });
         }
       }
     }
@@ -1308,9 +1434,9 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
           canDmg[i] = 1;
           dmgArr[i] = Math.max(dmgArr[i], f.damageScale);
           ownerArr[i] = f.ownerFollowerId;
-          const gLen = Math.max(0.01, Math.hypot(f.vx, f.vz));
-          const gnx = f.vx / gLen;
-          const gnz = f.vz / gLen;
+          const gLen = Math.max(0.01, Math.hypot(f.dirX ?? f.vx, f.dirZ ?? f.vz));
+          const gnx = (f.dirX ?? f.vx) / gLen;
+          const gnz = (f.dirZ ?? f.vz) / gLen;
           const push = f.strength * (0.45 + falloff * 0.85);
           ivx += gnx * push * safeDt;
           ivz += gnz * push * safeDt;

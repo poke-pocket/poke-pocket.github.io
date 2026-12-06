@@ -32,8 +32,9 @@ describe('combatDestructionShowcase', () => {
     const heroPos = new THREE.Vector3(spawn[0], spawn[1], spawn[2]);
     const cam = new THREE.PerspectiveCamera();
 
-    // 1. Real move 'earthquake' animates smoothly over time producing plate uplift + fault rift!
+    // 1. Real move 'earthquake' plays VFX first (t=0: 0 craters!), then impacts terrain on arrival!
     lab.castRealSkill('earthquake', spot);
+    expect(lab.getTelemetry().craters).toBe(0);
     expect(Math.abs(lab.getTerrainHeightAt(spot.x, spot.z) - beforeY)).toBeLessThan(0.05);
     lab.tick(0.25, 0.25, heroPos, cam);
     expect(lab.getTelemetry().craters).toBe(1);
@@ -41,7 +42,7 @@ describe('combatDestructionShowcase', () => {
     expect(lab.getTelemetry().lastLog).toContain(SURVIVOR_SKILLS.earthquake.name);
 
     lab.castRealSkill('earthquake', spot);
-    for (let s = 0; s < 17; s++) lab.tick(0.05, 0.3 + s * 0.05, heroPos, cam);
+    for (let s = 0; s < 22; s++) lab.tick(0.05, 0.3 + s * 0.05, heroPos, cam);
 
     let minDelta = Infinity;
     let maxDelta = -Infinity;
@@ -56,12 +57,12 @@ describe('combatDestructionShowcase', () => {
     expect(maxDelta).toBeGreaterThan(0.2); // uplifted tectonic plates!
     expect(minDelta).toBeLessThan(-0.7); // deep jagged fault rift!
 
-    // 2. Repeated Rock Slide casts on the same spot stack infinitely higher!
-    const rockSpot = { x: spawn[0] - 8, z: spawn[2] - 12 };
+    // 2. Repeated Rock Slide casts on the same spot stack infinitely higher (outside the wide earthquake fault)!
+    const rockSpot = { x: spawn[0] - 18, z: spawn[2] - 12 };
     for (let k = 0; k < 4; k++) {
       lab.castRealSkill('rock_slide', rockSpot);
     }
-    for (let s = 0; s < 16; s++) lab.tick(0.05, 1.5 + s * 0.05, heroPos, cam);
+    for (let s = 0; s < 26; s++) lab.tick(0.05, 1.5 + s * 0.05, heroPos, cam);
     let maxRockLift = -Infinity;
     for (let dx = -3; dx <= 3; dx += 0.5) {
       for (let dz = -3; dz <= 3; dz += 0.5) {
@@ -74,12 +75,12 @@ describe('combatDestructionShowcase', () => {
     expect(maxRockLift).toBeGreaterThan(2.0);
 
     // 3. Blizzard & Surf accumulate separate real 3D snow/water layers WITHOUT warping solid bedrock!
-    const snowSpot = { x: spawn[0] + 18, z: spawn[2] - 10 };
+    const snowSpot = { x: spawn[0] + 26, z: spawn[2] - 10 };
     const beforeSnowGroundY = lab.getTerrainHeightAt(snowSpot.x, snowSpot.z);
     const cratersBeforeSnow = lab.getTelemetry().craters;
     lab.castRealSkill('blizzard', snowSpot);
-    lab.castRealSkill('surf', { x: spawn[0] + 24, z: spawn[2] - 10 });
-    for (let s = 0; s < 16; s++) lab.tick(0.05, 2.5 + s * 0.05, heroPos, cam);
+    lab.castRealSkill('surf', { x: spawn[0] + 32, z: spawn[2] - 10 });
+    for (let s = 0; s < 28; s++) lab.tick(0.05, 2.5 + s * 0.05, heroPos, cam);
     expect(lab.getTelemetry().craters).toBe(cratersBeforeSnow);
     expect(lab.getTerrainHeightAt(snowSpot.x, snowSpot.z)).toBeCloseTo(beforeSnowGroundY, 4);
     expect(lab.getWalkableHeightAt(snowSpot.x, snowSpot.z)).toBeGreaterThan(beforeSnowGroundY + 0.08);
@@ -91,9 +92,11 @@ describe('combatDestructionShowcase', () => {
   it('protects the wilderness camp overlook from crater collapse while still stamping scorch', () => {
     const lab = buildCombatDestructionShowcase({ seed: { ox: 1427, oz: -883 }, biome: 'verdant_forest' });
     const deck = lab.getDeckCenter();
+    const spawn = lab.getSpawnOrigin();
     const beforeY = lab.getTerrainHeightAt(deck.x, deck.z);
 
     lab.castSkill('ground', deck, true);
+    lab.tick(0.25, 0.25, new THREE.Vector3(spawn[0], spawn[1], spawn[2]), new THREE.PerspectiveCamera());
     expect(lab.getTelemetry().craters).toBe(0);
     expect(lab.getTerrainHeightAt(deck.x, deck.z)).toBeCloseTo(beforeY, 4);
     expect(lab.getTelemetry().stamps).toBeGreaterThan(0);
@@ -113,6 +116,7 @@ describe('combatDestructionShowcase', () => {
     // Cast & reset arena restores 100% baseline state
     const spawn = lab.getSpawnOrigin();
     lab.castSkill('ground', { x: spawn[0], z: spawn[2] - 10 }, true);
+    lab.tick(0.25, 0.25, new THREE.Vector3(spawn[0], spawn[1], spawn[2]), new THREE.PerspectiveCamera());
     expect(lab.getTelemetry().craters).toBeGreaterThan(0);
     lab.resetArena();
     expect(lab.getTelemetry().craters).toBe(0);

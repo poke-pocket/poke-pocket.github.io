@@ -4,6 +4,7 @@ import {
   type SurvivorSkillMeta,
 } from '../../../src/data/survivorsTactics';
 import type { WorldDestructionRecoverySpeed } from '../../../src/world3d/worldDestructionState3D';
+import { getSkillPersistentDurationSec3D } from '../../../src/world3d/physicalSkillVfx3D';
 import {
   COMBAT_LAB_BIOME_OPTIONS,
   COMBAT_LAB_FEATURED_SKILL_IDS,
@@ -25,7 +26,8 @@ export interface CombatLabPanelHandle {
 type LabTabId = 'skills' | 'combos' | 'world';
 
 const COMBO_BUTTONS: readonly { id: CombatLabComboId; label: string; tip: string }[] = [
-  { id: 'fire_tornado', label: '🌪️🔥 火龙卷（喷射火焰 + 龙卷风）', tip: '密林坡地先放「喷射火焰」，再放持续 4.5s 强吸力「龙卷风」卷起火龙卷' },
+  { id: 'tunnel_bore', label: '🔦⛰️ 穿山隧道（加农光炮打穿山体）', tip: '自动瞄准附近山坡发射「加农光炮」，打穿真实可步入的 3D 隧道' },
+  { id: 'fire_tornado', label: '🌪️🔥 火龙卷（喷射火焰 + 龙卷风）', tip: '密林坡地先放「喷射火焰」，再放持续 5.5s 强吸力「龙卷风」卷起火龙卷' },
   { id: 'steam_burst', label: '💨 蒸汽爆裂（水炮 + 喷射火焰）', tip: '「水炮」与「喷射火焰」粒子对撞瞬间汽化' },
   { id: 'frost_shatter', label: '❄️🥊 冰脆碎岩（急冻光线 + 近身战）', tip: '先用「急冻光线」冻脆巨石，再用「近身战」触发 ×1.55 粉碎' },
   { id: 'wet_shock', label: '💧⚡ 湿地感电（水炮 + 十万伏特）', tip: '「水炮」浸湿地表，再用「十万伏特」连锁跳电' },
@@ -282,7 +284,11 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       const nameEl = document.createElement('strong');
       nameEl.textContent = sk.name;
       const metaEl = document.createElement('small');
-      metaEl.textContent = `${sk.typeLabel} · ${sk.rawPower > 0 ? sk.rawPower : sk.tag}`;
+      const sustainSec = getSkillPersistentDurationSec3D(sk.id);
+      metaEl.textContent = sustainSec
+        ? `${sk.typeLabel} · 持续${sustainSec.toFixed(1)}s`
+        : `${sk.typeLabel} · ${sk.rawPower > 0 ? sk.rawPower : sk.tag}`;
+      if (sustainSec) metaEl.classList.add('is-sustain');
       textWrap.append(nameEl, metaEl);
 
       btn.append(ico, textWrap);

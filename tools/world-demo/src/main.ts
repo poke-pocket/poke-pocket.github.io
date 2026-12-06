@@ -214,9 +214,13 @@ const keys=new Set<string>();let previous=performance.now(),jumpOffset=0,jumpVel
 function jump(){if(demo.usingComputer)return;demo.navigator.cancel();if(demo.seated){demo.standUp();return}if(!demo.isClimbing()&&!falling&&jumpOffset<=.001&&jumpVelocity===0)jumpVelocity=GAME_JUMP_VELOCITY}
 const groundNormal=new THREE.Vector3(),normalMatrix=new THREE.Matrix3();
 function surface(x:number,z:number,hint:number,fallback=-.1){
+ if(activeCombatLab){
+  const tunnelY=activeCombatLab.sampleTunnelFloorAt(x/modelScale,z/modelScale,hint/modelScale);
+  if(tunnelY!==null)return tunnelY*modelScale;
+ }
  const stepClearance=activeCombatLab?2.6:1.05;
  const maxStepUp=activeCombatLab?2.45:1.0;
- const labWalkY=activeCombatLab?activeCombatLab.getWalkableHeightAt(x/modelScale,z/modelScale)*modelScale:-Infinity;
+ const labWalkY=activeCombatLab?activeCombatLab.getWalkableHeightAt(x/modelScale,z/modelScale,hint/modelScale)*modelScale:-Infinity;
  raycaster.set(new THREE.Vector3(x,hint+stepClearance,z),down);raycaster.far=60;
  // Presentation overlays (including sprite labels) are never walkable ground.
  // Exclude them before raycasting, since sprites otherwise require a camera.
@@ -840,7 +844,7 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
    activeCombatLab.resolveActorCollisions(lp,.54,(hero.position.y-jumpOffset)/modelScale);
    hero.position.x=lp.x*modelScale;hero.position.z=lp.z*modelScale;
    if(!falling&&jumpOffset===0&&jumpVelocity===0){
-    const groundY=activeCombatLab.getWalkableHeightAt(lp.x,lp.z)*modelScale+.02;
+    const groundY=activeCombatLab.getWalkableHeightAt(lp.x,lp.z,(hero.position.y-jumpOffset)/modelScale)*modelScale+.02;
     hero.position.y+=(groundY-hero.position.y)*Math.min(1,dt*14);
    }
   }
