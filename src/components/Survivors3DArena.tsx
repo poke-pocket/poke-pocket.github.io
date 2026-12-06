@@ -24,16 +24,14 @@ import { createWeatherVisuals3D } from '../world3d/weatherVisuals3D';
 import { InteractionDismissals } from '../world3d/interactionDismissals';
 import { DEFAULT_WORLD_TOUR_STATE, WORLD_CITIES, getDefaultHomeByLanguage, type WorldCityDef } from '../data/worldTour';
 import { type WorldLaunchPayload } from './WorldMapOverlay';
-import { DEFAULT_GAME_PREFS, DEFAULT_TRAINER_PROFILE, resolveEffectivePixelStylePrefs, type CameraFollowMode, type GamePrefs, type PetRecord, type PetSkinId, type RoomThemeId, type SpeciesId, type TrainerProfile } from '../types/pet';
-import { createPixelStylePipeline3D, tagSceneCategory3D } from '../world3d/pixelStylePipeline3D';
+import { DEFAULT_GAME_PREFS, DEFAULT_TRAINER_PROFILE, type CameraFollowMode, type GamePrefs, type PetRecord, type PetSkinId, type RoomThemeId, type SpeciesId, type TrainerProfile } from '../types/pet';
+import { tagSceneCategory3D } from '../world3d/pixelStylePipeline3D';
+import { createPixelStyleRuntime3D } from '../world3d/pixelStyleRuntime3D';
 import { createPixelSplatVfx3D } from '../world3d/pixelSplatVfx3D';
-import { createPixelSplatWorld3D } from '../world3d/pixelSplatWorld3D';
-import { createPixelSplatTerrain3D } from '../world3d/pixelSplatTerrain3D';
 import { createWorldDestructionManager3D, setActiveWorldDestructionManager3D, type DestructionWeatherContext } from '../world3d/worldDestructionState3D';
 import { createPhysicalParticleField3D, PARTICLE_KIND, type ParticleEnemyTarget } from '../world3d/physicalParticleField3D';
 import { applySkillToWorldDestruction3D } from '../world3d/worldSkillInteraction3D';
-import { GLOBAL_ORGANIC_AREA_TIME, createOrganicAreaField3D, disposeOrganicAreaField3D } from '../world3d/organicAreaField3D';
-import { PixelStyleAutoGovernor, estimateInitialAutoTier, publishPixelStyleAutoStatus } from '../world3d/pixelStyleAutoGovernor';
+import { createOrganicAreaField3D, disposeOrganicAreaField3D } from '../world3d/organicAreaField3D';
 import { canAccessOpenWorldAdventure, getDevGrants, isDevCheatActive, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
 import { HERO_ROSTER, LAB_UPGRADES, computeMetaCombatBonuses, countClaimableBounties, ensureFreshMetaProgress, getHeroDef, getLabUpgradeCost, getSkinDef, getUnlockedTrainerTags, rerollBountySlot, type HeroId, type LabUpgradeId, type MetaProgressState } from '../data/metaProgression';
 import { type AppLang } from '../data/i18n';
@@ -2508,11 +2506,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     scene.background = new THREE.Color(pal.skyHex);
     scene.fog = new THREE.Fog(pal.fogHex, 64, 720);
 
-    // Ink-Studio Per-Category 3D Pixel Pipeline + Single-Draw-Call 3D Point-Cloud Splat VFX + Volumetric Foliage + Auto Governor
-    const pixelStylePipeline = createPixelStylePipeline3D();
+    // Unified Ink-Studio 3D Pixel Pipeline + Volumetric Foliage + 3D Turf + Auto Governor Runtime (shared with Demo World!)
+    const pixelStyleRuntime = createPixelStyleRuntime3D(scene, prefsRef.current);
     const pixelSplatVfx = createPixelSplatVfx3D(scene);
-    const pixelSplatWorld = createPixelSplatWorld3D(scene);
-    const pixelSplatTerrain = createPixelSplatTerrain3D(scene);
 
     // Persistent World Destruction Engine (Dynamic Material × Type × Weather Resistance, Real Terrain Craters, Surface State Map & Natural Recovery)
     // + Unified 7,000-Particle Physical Matter & Elemental Emergence Engine!
@@ -2532,7 +2528,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     };
     const onWebglContextRestored = () => {
       if (disposed) return;
-      pixelStylePipeline.invalidateTargets();
+      pixelStyleRuntime.invalidateTargets();
       markAllPmdTexturesNeedsUpdate();
       markAllCharacterTexturesNeedsUpdate();
       for (const t of texCacheRef.current.values()) {
@@ -2550,22 +2546,11 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           }
         }
       });
-      pixelSplatWorld.invalidateCache();
-      pixelSplatTerrain.invalidateCache();
+      pixelStyleRuntime.invalidateCaches();
       renderer.shadowMap.needsUpdate = enableShadows;
     };
     canvas.addEventListener('webglcontextlost', onWebglContextLost, false);
     canvas.addEventListener('webglcontextrestored', onWebglContextRestored, false);
-    const pixelStyleAutoGovernor = new PixelStyleAutoGovernor({
-      initialTier: estimateInitialAutoTier(
-        prefsRef.current.pixelStyle?.lastBenchmark,
-        prefsRef.current.powerSaver,
-        prefsRef.current.graphicsQuality,
-      ),
-    });
-    let lastSeededBenchmarkTs = prefsRef.current.pixelStyle?.lastBenchmark?.testedAt ?? 0;
-    let autoStatusPubAcc = 0;
-    publishPixelStyleAutoStatus(pixelStyleAutoGovernor.getStatus());
 
     const camera = new THREE.PerspectiveCamera(64, initW / initH, 0.5, 22000);
     camera.position.set(0, 4.8, 10.5);
@@ -3089,8 +3074,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         clearTerrainHeightCache3D();
         refreshTerrainVerticesLocal();
         syncAllDestructibleProps();
-        pixelSplatWorld.invalidateCache();
-        pixelSplatTerrain.invalidateCache();
+        pixelStyleRuntime.invalidateCaches();
         const curSim = simRef.current;
         worldDestruction.syncSurfaceMapAround(curSim?.px ?? 0, curSim?.pz ?? 0, true);
         syncTerrainDestructionUniforms3D(terrainMat, worldDestruction.surfaceMapTex, worldDestruction.surfaceMapBounds);
@@ -3106,8 +3090,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       clearTerrainHeightCache3D();
       refreshTerrainVerticesLocal();
       syncAllDestructibleProps();
-      pixelSplatWorld.invalidateCache();
-      pixelSplatTerrain.invalidateCache();
+      pixelStyleRuntime.invalidateCaches();
       syncTerrainDestructionUniforms3D(terrainMat, worldDestruction.surfaceMapTex, worldDestruction.surfaceMapBounds);
       showBanner('🌿 已恢复当前世界原始地貌与植被！', 2400);
     };
@@ -3669,8 +3652,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           destructibleProps,
           syncDestructiblePropVisual,
           refreshTerrainVerticesLocal,
-          invalidateSplatWorld: () => pixelSplatWorld.invalidateCache(),
-          invalidateSplatTerrain: () => pixelSplatTerrain.invalidateCache(),
+          invalidateSplatWorld: () => pixelStyleRuntime.invalidateFoliageCache(),
+          invalidateSplatTerrain: () => pixelStyleRuntime.invalidateTerrainCache(),
           isInsideAnyTownPlaza,
           weather: wCtx,
           biome: selectedBiome,
@@ -4492,66 +4475,47 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         fpsSmooth = fpsSmooth * 0.88 + (1000 / renderGap) * 0.12;
 
         const renderStyledSceneFrame = () => {
-          GLOBAL_ORGANIC_AREA_TIME.value = now * 0.001;
           const frameSec = renderGap / 1000;
-          const psPrefs = prefsRef.current.pixelStyle;
-          if (psPrefs?.preset === 'auto') {
-            const benchTs = psPrefs.lastBenchmark?.testedAt ?? 0;
-            if (benchTs > lastSeededBenchmarkTs && psPrefs.lastBenchmark) {
-              lastSeededBenchmarkTs = benchTs;
-              pixelStyleAutoGovernor.seedFromTier(psPrefs.lastBenchmark.recommendedTier);
-            }
-            const changed = pixelStyleAutoGovernor.sample(frameSec, activeFpsCap);
-            autoStatusPubAcc += Math.min(0.25, frameSec);
-            if (changed || autoStatusPubAcc >= 0.5) {
-              autoStatusPubAcc = 0;
-              publishPixelStyleAutoStatus(pixelStyleAutoGovernor.getStatus());
-            }
-          }
-          const effectivePixelStyle = resolveEffectivePixelStylePrefs(
-            prefsRef.current,
-            pixelStyleAutoGovernor.getTier(),
-          );
-          pixelSplatVfx.tick(
-            frameSec,
-            effectivePixelStyle.preset === 'off' ? 'off' : effectivePixelStyle.splatVfxDensity,
-          );
-          pixelSplatWorld.update({
-            dt: frameSec,
-            timeSec: now * 0.001,
-            playerX: sim.px,
-            playerY: sim.py,
-            playerZ: sim.pz,
-            floraGroup,
-            townsGroup,
-            config: effectivePixelStyle,
-            solarPhase: solarInfoRef.current.phase,
-          });
           worldDestruction.syncSurfaceMapAround(sim.px, sim.pz);
           syncTerrainDestructionUniforms3D(
             terrainMat,
             worldDestruction.surfaceMapTex,
             worldDestruction.surfaceMapBounds,
           );
-          pixelSplatTerrain.update({
+          pixelStyleRuntime.renderFrame({
+            renderer,
+            scene,
+            camera,
+            frameSec,
             timeSec: now * 0.001,
+            fpsCap: activeFpsCap,
+            prefs: prefsRef.current,
             playerX: sim.px,
             playerY: sim.py,
             playerZ: sim.pz,
-            config: effectivePixelStyle,
             solarPhase: solarInfoRef.current.phase,
-            snowCover: smoothSnowCover,
-            windSway: smoothWindSway,
-            groundLightScale: smoothGroundLight,
-            biome: selectedBiome,
-            isIndoor: phase === 'playing' && activeInteriorAudioRef.current,
-            getHeight: getTerrainHeight3D,
-            isExcluded: (wx, wz) =>
-              isInsideAnyTownPlaza(wx, wz, 1.8) || isNearAnyRoadOrRailForFlora3D(wx, wz, 0.9),
-            destructionMap: worldDestruction.surfaceMapTex,
-            destructionBounds: worldDestruction.surfaceMapBounds,
+            floraGroup,
+            townsGroup,
+            terrain: {
+              enabled: true,
+              snowCover: smoothSnowCover,
+              windSway: smoothWindSway,
+              groundLightScale: smoothGroundLight,
+              biome: selectedBiome,
+              isIndoor: phase === 'playing' && activeInteriorAudioRef.current,
+              getHeight: getTerrainHeight3D,
+              isExcluded: (wx, wz) =>
+                isInsideAnyTownPlaza(wx, wz, 1.8) || isNearAnyRoadOrRailForFlora3D(wx, wz, 0.9),
+              destructionMap: worldDestruction.surfaceMapTex,
+              destructionBounds: worldDestruction.surfaceMapBounds,
+            },
+            onEffectiveConfig: (effectivePixelStyle) => {
+              pixelSplatVfx.tick(
+                frameSec,
+                effectivePixelStyle.preset === 'off' ? 'off' : effectivePixelStyle.splatVfxDensity,
+              );
+            },
           });
-          pixelStylePipeline.render(renderer, scene, camera, effectivePixelStyle);
         };
 
         // Scenic Elevated Panoramic 3D Diorama Overlook during Hub & Map Select (Living Hero, Camera-Facing Squad, Meadow & Flying Wild Pokémon!)
@@ -5549,13 +5513,13 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           if (recRes.terrainChanged) {
             clearTerrainHeightCache3D();
             refreshTerrainVerticesLocal();
-            pixelSplatTerrain.invalidateCache();
+            pixelStyleRuntime.invalidateTerrainCache();
           }
           if (recRes.propsChanged.length > 0) {
             for (let pi = 0; pi < recRes.propsChanged.length; pi++) {
               syncDestructiblePropVisual(recRes.propsChanged[pi]);
             }
-            pixelSplatWorld.invalidateCache();
+            pixelStyleRuntime.invalidateFoliageCache();
           }
           if (recRes.burningProps.length > 0) {
             burningEmitAcc += dt;
@@ -5603,10 +5567,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       window.cancelAnimationFrame(rafId);
       unsubGeoDem();
       clearNightReactiveHooks();
-      pixelStylePipeline.dispose();
+      pixelStyleRuntime.dispose();
       pixelSplatVfx.dispose();
-      pixelSplatWorld.dispose();
-      pixelSplatTerrain.dispose();
       physicalParticles.dispose();
       if (worldDestruction.dirtyForSave && destructionWorldScope === 'overland') {
         void saveWorldDestructionForSlot(destructionSlotId, worldDestruction.exportSnapshot());

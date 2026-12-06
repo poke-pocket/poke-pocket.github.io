@@ -32,7 +32,18 @@ export type DestructibleMaterialKind =
 export type PropDestructionKind = 'tree' | 'rock' | 'bush';
 export type PropDestructionStatus = 'intact' | 'damaged' | 'burning' | 'frozen' | 'brittle' | 'soaked' | 'destroyed';
 export type SurfaceStampKind = 'scorch' | 'ice' | 'wet' | 'crater_rim';
-export type CraterKind = 'impact' | 'fissure' | 'melt' | 'erupt';
+export type CraterKind =
+  | 'tectonic_quake' // Ground: random tilted tectonic plates heaving/subsiding + jagged fault rift
+  | 'rock_mound' // Rock: jagged multi-peak fallen rock pile rising UP out of terrain
+  | 'water_trench' // Water: winding directional hydro-erosion channel + silted banks
+  | 'ice_glacier' // Ice: raised frost-heave crystalline chevron ridges
+  | 'shock_crack' // Fighting: star-shaped radiating fractures + buckled turf lips
+  | 'meteor_gouge' // Dragon/Steel: elongated oblique skid gouge + forward plow ridge
+  | 'telekinetic_rip' // Psychic: lifted fractured soil ripples
+  | 'impact' // Legacy save fallback (organic fractured depression)
+  | 'fissure' // Legacy save alias -> tectonic_quake
+  | 'melt'
+  | 'erupt';
 
 export interface DestructionWeatherContext {
   weatherKind: WeatherKind;
@@ -52,6 +63,10 @@ export interface TerrainCraterRecord {
   rimHeight: number;
   kind: CraterKind;
   biome: BiomeId;
+  /** Optional directional axis in radians (travel vector from caster to target) for oriented landforms */
+  dirAngle?: number;
+  /** Deterministic seed for organic fault angles, rock peaks & non-circular domain warping */
+  seed?: number;
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -382,30 +397,220 @@ function smoothstep01(t: number): number {
   return c * c * (3 - 2 * c);
 }
 
+function deterministicSeed(c: TerrainCraterRecord): number {
+  if (typeof c.seed === 'number' && Number.isFinite(c.seed)) return c.seed;
+  const raw = Math.sin(c.x * 12.9898 + c.z * 78.233 + c.radius * 37.719) * 43758.5453;
+  return (raw - Math.floor(raw)) * 100;
+}
+
+function organicDomainEnvelope(dx: number, dz: number, radius: number, seed: number): number {
+  const d = Math.hypot(dx, dz);
+  const outer = radius * 1.45;
+  if (d >= outer) return 0;
+  const ang = Math.atan2(dz, dx);
+  const warp =
+    1.0 +
+    0.18 * Math.sin(ang * 3 + seed * 1.13) +
+    0.12 * Math.cos(ang * 5 - seed * 1.71) +
+    0.07 * Math.sin(ang * 7 + seed * 2.43);
+  const effR = Math.max(0.4, radius * warp);
+  return 1.0 - smoothstep01(d / (effR * 1.28));
+}
+
 /**
- * Evaluates a single crater's signed height offset at world `(wx, wz)`:
- * - Inside `0 .. 0.92 R`: smooth parabolic bowl depression down to `-depth`
- * - Around `0.88 R .. 1.38 R`: subtle raised earthen ejecta lip `+rimHeight`
+ * Evaluates a single skill-authentic terrain deformation's signed height offset (in meters) at world `(wx, wz)`:
+ * - `tectonic_quake` / `fissure` (地震): tilted random tectonic plates heaving UP & dropping DOWN + sharp zig-zag fault rift!
+ * - `rock_mound` (岩崩): multi-peak jagged angular rock pile RISING UP above ground!
+ * - `water_trench` (水炮): winding directional hydro-erosion wash channel + silted mud levees!
+ * - `ice_glacier` (急冻): frost-heaved angular crystalline ice ridges RISING UP!
+ * - `shock_crack` (格斗碎岩): 5-ray star-shaped radial ground fractures + buckled turf lips!
+ * - `meteor_gouge` (流星群/钢系重砸): elongated oblique skid trench + asymmetric forward plow mound!
+ * - `telekinetic_rip` (精神强念): broken-chord telekinetic lifted crust ripples!
  */
 export function evalSingleCraterOffset(c: TerrainCraterRecord, wx: number, wz: number): number {
   const dx = wx - c.x;
   const dz = wz - c.z;
-  const outer = c.radius * 1.4;
+  const r = Math.max(0.4, c.radius);
+  const maxSpan = r * 1.65;
   const dSq = dx * dx + dz * dz;
-  if (dSq >= outer * outer) return 0;
-  const d = Math.sqrt(dSq);
-  const nr = d / Math.max(0.25, c.radius);
-  if (nr < 0.95) {
-    // Smooth cosine bowl
-    const t = nr / 0.95;
-    const bowl = Math.cos(t * Math.PI * 0.5);
-    const bowlShape = bowl * bowl;
-    // Small lip transition near outer bowl rim
-    const lip = smoothstep01((nr - 0.65) / 0.3) * c.rimHeight * 0.65;
-    return -c.depth * bowlShape + lip;
+  if (dSq >= maxSpan * maxSpan) return 0;
+
+  const seed = deterministicSeed(c);
+  const dir = c.dirAngle ?? 0;
+  const cosA = Math.cos(-dir);
+  const sinA = Math.sin(-dir);
+  const lx = dx * cosA - dz * sinA;
+  const lz = dx * sinA + dz * cosA;
+  const depth = c.depth;
+  const kind = c.kind;
+
+  // 1. EARTHQUAKE: Random multi-plate tectonic heave/subsidence + jagged fault-line rift (ZERO round pit!)
+  if (kind === 'tectonic_quake' || kind === 'fissure') {
+    const env = organicDomainEnvelope(dx, dz, r * 1.15, seed);
+    if (env <= 0.001) return 0;
+
+    // 3 intersecting fault lines with jagged zig-zag shear lines
+    const a0 = dir + (seed % 3.14);
+    const a1 = a0 + 1.12 + ((seed * 0.37) % 0.32);
+    const a2 = a0 + 2.24 + ((seed * 0.53) % 0.28);
+
+    const c0 = Math.cos(a0), s0 = Math.sin(a0);
+    const c1 = Math.cos(a1), s1 = Math.sin(a1);
+    const c2 = Math.cos(a2), s2 = Math.sin(a2);
+
+    const along0 = -dx * s0 + dz * c0;
+    const along1 = -dx * s1 + dz * c1;
+    const along2 = -dx * s2 + dz * c2;
+
+    const p0 = dx * c0 + dz * s0 + Math.sin(along0 * 0.92 + seed) * 0.52 + Math.cos(along0 * 1.85 - seed) * 0.2;
+    const p1 = dx * c1 + dz * s1 + Math.sin(along1 * 0.84 + seed * 1.9) * 0.44 - 0.55;
+    const p2 = dx * c2 + dz * s2 + Math.cos(along2 * 0.78 - seed * 1.3) * 0.38 + 0.48;
+
+    const w0 = Math.tanh(p0 * 1.85);
+    const w1 = Math.tanh(p1 * 1.65);
+    const w2 = Math.tanh(p2 * 1.55);
+
+    // Distinct tilted slab elevations per tectonic block (some plates heave UP, neighboring plates drop DOWN!)
+    const slabLift =
+      (w0 * 0.48 + w1 * -0.36 + w2 * 0.3 + w0 * w1 * -0.44 + w1 * w2 * 0.32) * depth * 0.96;
+    const slabTilt = ((lx * w0 - lz * w1) / Math.max(1.2, r)) * depth * 0.24;
+
+    // Jagged central fault-line canyon crack (narrow sharp fissure along p0 = 0!)
+    const mainRift = -depth * 1.08 * Math.exp(-(p0 * p0) / Math.max(0.32, r * r * 0.048));
+    const subRift = -depth * 0.48 * Math.exp(-(p1 * p1) / Math.max(0.24, r * r * 0.032)) * (p0 > 0 ? 1 : 0.25);
+
+    return (slabLift + slabTilt + mainRift + subRift) * env;
   }
-  // Raised ejecta rim tapering cleanly to 0 at 1.4R
-  const rimT = 1.0 - smoothstep01((nr - 0.95) / 0.45);
+
+  // 2. ROCK SLIDE / STONE EDGE: Raised jagged multi-peak rock pile (+POSITIVE mounding, NOT a hole!)
+  if (kind === 'rock_mound') {
+    const env = organicDomainEnvelope(dx, dz, r, seed);
+    if (env <= 0.001) return 0;
+
+    let mound = 0;
+    const peakCount = 5;
+    for (let i = 0; i < peakCount; i++) {
+      const ang = seed * 1.3 + i * 1.28 + Math.sin(seed + i * 2.7) * 0.35;
+      const distOff = i === 0 ? r * 0.12 : r * (0.28 + ((i * 0.19 + seed * 0.07) % 0.38));
+      const px = Math.cos(ang) * distOff;
+      const pz = Math.sin(ang) * distOff;
+      const peakR = r * (i === 0 ? 0.56 : 0.32 + (i % 3) * 0.08);
+      const pdx = dx - px;
+      const pdz = dz - pz;
+      const pAng = Math.atan2(pdz, pdx);
+      const facet = 1 + 0.22 * Math.cos(pAng * 3 + seed + i * 1.7) + 0.12 * Math.sin(pAng * 5 - i);
+      const pd = Math.hypot(pdx, pdz) / Math.max(0.3, peakR * facet);
+      if (pd < 1) {
+        const h = Math.pow(1 - pd, 1.25) * depth * (i === 0 ? 1.05 : 0.68 + (i % 2) * 0.24);
+        if (h > mound) mound = h;
+      }
+    }
+    const d = Math.hypot(dx, dz);
+    const scuff = -depth * 0.14 * Math.exp(-Math.pow((d - r * 0.86) / (r * 0.22), 2));
+    return (mound + scuff) * env;
+  }
+
+  // 3. WATER HYDRO PUMP / SURF: Winding directional hydro-erosion wash channel + silted banks!
+  if (kind === 'water_trench') {
+    const halfLen = r * 1.42;
+    if (Math.abs(lx) >= halfLen) return 0;
+    const lenT = 1.0 - smoothstep01(Math.abs(lx) / halfLen);
+    const meander = Math.sin(lx * 0.72 + seed) * r * 0.16;
+    const lat = Math.abs(lz - meander);
+    const chanW = r * (0.34 + 0.08 * Math.sin(lx * 0.5 - seed));
+    if (lat >= chanW * 2.4) return 0;
+
+    if (lat < chanW) {
+      const cT = Math.cos((lat / chanW) * Math.PI * 0.5);
+      return -depth * 0.68 * cT * cT * lenT;
+    }
+    const bankT = 1.0 - smoothstep01((lat - chanW) / (chanW * 1.35));
+    const crest = Math.sin(bankT * Math.PI);
+    return depth * 0.22 * crest * lenT;
+  }
+
+  // 4. ICE BEAM / BLIZZARD: Frost-heaved crystalline chevron ridges RISING UP!
+  if (kind === 'ice_glacier') {
+    const halfLen = r * 1.32;
+    if (Math.abs(lx) >= halfLen || Math.abs(lz) >= r * 0.92) return 0;
+    const lenT = 1.0 - smoothstep01(Math.abs(lx) / halfLen);
+    const latT = 1.0 - smoothstep01(Math.abs(lz) / (r * 0.88));
+    const chevron = Math.abs(Math.sin(lx * 1.15 - Math.abs(lz) * 1.35 + seed));
+    const spine = Math.pow(chevron, 0.75) * 0.65 + 0.35;
+    return depth * 0.62 * spine * lenT * latT;
+  }
+
+  // 5. FIGHTING ROCK SMASH / CLOSE COMBAT: Star-shaped radial fracture cracks + buckled turf lips!
+  if (kind === 'shock_crack') {
+    const env = organicDomainEnvelope(dx, dz, r * 1.08, seed);
+    if (env <= 0.001) return 0;
+    const d = Math.hypot(dx, dz);
+    const ang = Math.atan2(dz, dx);
+    let crack = 0;
+    let buckle = 0;
+    for (let k = 0; k < 5; k++) {
+      const rayA = dir + k * ((Math.PI * 2) / 5) + Math.sin(seed + k * 2.1) * 0.26;
+      const kink = Math.sin(d * 1.25 + seed + k) * 0.14;
+      let diff = ang - (rayA + kink);
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const perp = Math.abs(Math.sin(diff)) * d;
+      if (Math.cos(diff) > 0 && d < r * 1.18) {
+        const rayFade = 1 - smoothstep01(d / (r * 1.15));
+        const cVal = Math.exp(-(perp * perp) / 0.16) * rayFade;
+        if (cVal > crack) crack = cVal;
+        const bVal = Math.exp(-Math.pow((perp - 0.52) / 0.26, 2)) * rayFade;
+        if (bVal > buckle) buckle = bVal;
+      }
+    }
+    const centerDent = d < r * 0.38 ? Math.pow(1 - d / (r * 0.38), 1.6) * 0.55 : 0;
+    return (-depth * Math.max(centerDent, crack * 0.78) + depth * buckle * 0.3) * env;
+  }
+
+  // 6. DRAGON DRACO METEOR / HEAVY STEEL SLAM: Elongated oblique skid gouge + asymmetric forward plow mound!
+  if (kind === 'meteor_gouge') {
+    const u = lx / (r * 1.48);
+    const v = lz / (r * 0.74);
+    const eSq = u * u + v * v;
+    if (eSq >= 1.35 * 1.35) return 0;
+    const e = Math.sqrt(eSq);
+    const ang = Math.atan2(v, u);
+    const rough = 1 + 0.14 * Math.sin(ang * 4 + seed) + 0.08 * Math.cos(ang * 6 - seed);
+    const ne = e / rough;
+    const gougeU = (lx + r * 0.18) / (r * 1.05);
+    const gougeV = lz / (r * 0.58);
+    const gD = Math.hypot(gougeU, gougeV);
+    const trench = gD < 1 ? -depth * 0.96 * Math.pow(Math.cos(gD * Math.PI * 0.5), 1.8) : 0;
+    const plowU = (lx - r * 0.85) / (r * 0.62);
+    const plowV = lz / (r * 0.76);
+    const pD = Math.hypot(plowU, plowV);
+    const plow = pD < 1 ? depth * 0.54 * Math.pow(Math.cos(pD * Math.PI * 0.5), 1.4) : 0;
+    const sideBank = ne > 0.75 && ne < 1.25 ? depth * 0.18 * Math.sin(((ne - 0.75) / 0.5) * Math.PI) : 0;
+    return trench + plow + sideBank;
+  }
+
+  // 7. PSYCHIC TELEKINETIC RIPPLE: Broken-chord lifted soil fragments & wave heave!
+  if (kind === 'telekinetic_rip') {
+    const env = organicDomainEnvelope(dx, dz, r * 1.05, seed);
+    if (env <= 0.001) return 0;
+    const d = Math.hypot(dx, dz);
+    const ang = Math.atan2(dz, dx);
+    const ripple = Math.sin(d * 1.55 - seed + Math.sin(ang * 3 + seed) * 1.1);
+    const clod = Math.cos(dx * 0.9 + seed) * Math.sin(dz * 0.95 - seed);
+    return depth * (ripple * 0.34 + clod * 0.22) * env;
+  }
+
+  // Fallback for legacy saves (`impact`, `erupt`, `melt`): organically jagged non-circular depression
+  const d = Math.hypot(dx, dz);
+  const ang = Math.atan2(dz, dx);
+  const warp = 1 + 0.16 * Math.sin(ang * 3 + seed) + 0.1 * Math.cos(ang * 5 - seed * 1.5);
+  const nr = d / Math.max(0.3, r * warp);
+  if (nr >= 1.38) return 0;
+  if (nr < 0.92) {
+    const bowl = Math.cos((nr / 0.92) * Math.PI * 0.5);
+    return -depth * bowl * bowl + smoothstep01((nr - 0.62) / 0.3) * c.rimHeight * 0.65;
+  }
+  const rimT = 1.0 - smoothstep01((nr - 0.92) / 0.46);
   return c.rimHeight * rimT;
 }
 
@@ -443,6 +648,8 @@ export interface WorldDestructionManager3D {
     kind?: CraterKind;
     biome: BiomeId;
     urbanProtection?: number; // 0 = pure wilderness, 1 = protected city road/foundation
+    dirAngle?: number;
+    seed?: number;
     nowMs?: number;
   }) => { applied: boolean; crater: TerrainCraterRecord | null; bounds: TerrainDeformationRegion | null };
   /** Paint a persistent surface stamp (scorch / ice / wet / crater_rim) */
@@ -706,6 +913,8 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     kind = 'impact',
     biome,
     urbanProtection = 0,
+    dirAngle,
+    seed,
     nowMs = Date.now(),
   }) => {
     const prot = Math.max(0, Math.min(1, urbanProtection));
@@ -716,23 +925,23 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     }
 
     const effDepth = Math.max(0.22, Math.min(2.6, depth * (1 - prot)));
-    const effRadius = Math.max(1.35, Math.min(5.8, radius * (1 - prot * 0.4)));
+    const effRadius = Math.max(1.35, Math.min(6.4, radius * (1 - prot * 0.4)));
     const rimHeight = Math.min(0.45, effDepth * 0.24);
 
-    // Merge / deepen if hitting nearly the exact same spot
+    // Merge / intensify ONLY when hitting nearly the same spot with the SAME landform kind!
     const nearby = craterBuckets.get(chunkKeyFor(x, z));
     if (nearby) {
       for (let i = 0; i < nearby.length; i++) {
         const c = nearby[i];
-        if (Math.hypot(c.x - x, c.z - z) < Math.min(c.radius, effRadius) * 0.45) {
-          c.depth = Math.min(2.85, Math.max(c.depth, effDepth) + effDepth * 0.25);
+        if (c.kind === kind && Math.hypot(c.x - x, c.z - z) < Math.min(c.radius, effRadius) * 0.45) {
+          c.depth = Math.min(2.85, Math.max(c.depth, effDepth) + effDepth * 0.28);
           c.originalDepth = Math.max(c.originalDepth, c.depth);
-          c.radius = Math.min(6.2, Math.max(c.radius, effRadius * 1.08));
+          c.radius = Math.min(6.8, Math.max(c.radius, effRadius * 1.08));
           c.rimHeight = Math.min(0.52, c.depth * 0.24);
           c.updatedAtMs = nowMs;
           mgr.revision += 1;
           mgr.dirtyForSave = true;
-          const pad = c.radius * 1.5;
+          const pad = c.radius * 1.7;
           return {
             applied: true,
             crater: c,
@@ -741,6 +950,11 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
         }
       }
     }
+
+    const chosenSeed =
+      typeof seed === 'number' && Number.isFinite(seed)
+        ? Math.round(seed * 100) / 100
+        : Math.round((((nowMs * 0.001 + nextSeq * 1.73 + x * 0.37 + z * 0.61) % 97) + 97) % 97 * 100) / 100;
 
     const crater: TerrainCraterRecord = {
       id: `cr_${nowMs.toString(36)}_${nextSeq++}`,
@@ -752,6 +966,8 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       rimHeight: Math.round(rimHeight * 100) / 100,
       kind,
       biome,
+      dirAngle: typeof dirAngle === 'number' && Number.isFinite(dirAngle) ? Math.round(dirAngle * 1000) / 1000 : 0,
+      seed: chosenSeed,
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
     };
@@ -766,7 +982,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
 
     mgr.revision += 1;
     mgr.dirtyForSave = true;
-    const pad = crater.radius * 1.5;
+    const pad = crater.radius * 1.7;
     return {
       applied: true,
       crater,
@@ -1075,6 +1291,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       const minTz = Math.max(0, Math.floor((s.z - s.radius - originZ) * texelPerM));
       const maxTz = Math.min(DESTRUCT_MAP_RES - 1, Math.ceil((s.z + s.radius - originZ) * texelPerM));
 
+      const stampSeed = (s.x * 13.7 + s.z * 29.3 + si * 7.1) % 62.8;
       for (let tz = minTz; tz <= maxTz; tz++) {
         const wz = originZ + (tz + 0.5) * mPerTexel;
         const dz = wz - s.z;
@@ -1083,8 +1300,15 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
           const wx = originX + (tx + 0.5) * mPerTexel;
           const dx = wx - s.x;
           const dist = Math.hypot(dx, dz);
-          if (dist >= s.radius) continue;
-          const w = (1 - smoothstep01(dist / s.radius)) * s.intensity;
+          const ang = Math.atan2(dz, dx);
+          const organicR =
+            s.radius *
+            (0.92 +
+              0.17 * Math.sin(ang * 3 + stampSeed) +
+              0.11 * Math.cos(ang * 5 - stampSeed * 1.4) +
+              0.06 * Math.sin(ang * 7 + stampSeed * 2.2));
+          if (dist >= organicR) continue;
+          const w = (1 - smoothstep01(dist / Math.max(0.25, organicR))) * s.intensity;
           const v = Math.min(255, Math.round(w * 255));
           const idx = rowOff + tx * 4 + ch;
           if (v > texData[idx]) texData[idx] = v;
@@ -1092,10 +1316,10 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       }
     }
 
-    // 2. Rasterize nearby craters into Alpha relief channel (plus subtle earthen rim in B)
+    // 2. Rasterize nearby terrain landforms into Alpha relief channel
     for (let ci = 0; ci < craters.length; ci++) {
       const c = craters[ci];
-      const outer = c.radius * 1.4;
+      const outer = c.radius * 1.65;
       if (c.x + outer < originX || c.x - outer > maxX || c.z + outer < originZ || c.z - outer > maxZ) {
         continue;
       }

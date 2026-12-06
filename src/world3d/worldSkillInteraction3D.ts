@@ -14,6 +14,7 @@ import {
 import {
   evaluateObjectDestruction3D,
   resolveSoilMaterialForBiome,
+  type CraterKind,
   type DestructionWeatherContext,
   type TerrainDeformationRegion,
   type WorldDestructionManager3D,
@@ -28,6 +29,12 @@ export interface WorldSkillImpactContext {
   invalidateSplatWorld?: () => void;
   invalidateSplatTerrain?: () => void;
   isInsideAnyTownPlaza: (x: number, z: number, pad?: number) => boolean;
+  /** Optional override for standalone scenes (e.g. Demo World Combat Lab); defaults to main game getTerrainHeight3D */
+  getTerrainHeight?: (x: number, z: number) => number;
+  /** Optional override for protected-zone weight (0..1); defaults to main game road/plaza/urban weight */
+  getUrbanProtection?: (x: number, z: number) => number;
+  /** Optional override to skip global height cache clear in standalone scenes */
+  clearHeightCache?: () => void;
   weather: DestructionWeatherContext;
   biome: BiomeId;
   snowCover: number;
@@ -35,11 +42,129 @@ export interface WorldSkillImpactContext {
 
 export interface WorldSkillImpactResult {
   craterCarved: boolean;
+  deformationKind: CraterKind | null;
+  deformationDepth: number;
+  protectedBlocked: boolean;
+  spawnedParticles: number;
   propsDamaged: number;
   propsDestroyed: number;
   treesIgnited: number;
+  treesExtinguished: number;
   bouldersShattered: number;
   grabbedDebris: number;
+  sampleResistNote: string;
+}
+
+export const LANDFORM_KIND_LABEL_ZH: Record<CraterKind, string> = {
+  tectonic_quake: '随机板块起伏与锯齿断层裂缝',
+  rock_mound: '多峰乱石堆积隆起',
+  water_trench: '定向水流冲刷浅沟与泥沙堤',
+  ice_glacier: '冻胀冰脊隆起',
+  shock_crack: '星形放射地面裂纹',
+  meteor_gouge: '斜向陨石犁沟与前方喷溅土堤',
+  telekinetic_rip: '念力浮土起伏涟漪',
+  impact: '不规则震裂洼地',
+  fissure: '地裂断层',
+  melt: '融洼',
+  erupt: '龟裂熔岩纹',
+};
+
+/**
+ * Resolves the physically realistic terrain landform morphology for a given Pokémon skill type.
+ * Returns `null` for types that naturally affect surface/foliage/particles rather than deforming bedrock
+ * (e.g. Fire scorches/ignites, Electric chars/conducts, Flying scours/whips vortices — NO fake round craters!).
+ */
+export function resolveSkillLandformProfile3D(params: {
+  skillType: PokemonType18;
+  rawPower: number;
+  areaMult: number;
+  heavyImpact: boolean;
+  soilEffectiveDamage: number;
+  weather: DestructionWeatherContext;
+}): { kind: CraterKind; radius: number; depth: number; spawnEjecta: boolean } | null {
+  const { skillType, rawPower, areaMult, heavyImpact, soilEffectiveDamage, weather } = params;
+  const heavyScale = heavyImpact ? 1.28 : 1.0;
+  const area = Math.min(1.45, Math.max(0.85, areaMult));
+
+  switch (skillType) {
+    case 'ground': {
+      // Earthquake: wide multi-plate tectonic heave/subsidence + jagged fault fissure
+      if (soilEffectiveDamage < 14) return null;
+      return {
+        kind: 'tectonic_quake',
+        radius: Math.max(3.2, Math.min(6.0, (3.1 + Math.sqrt(soilEffectiveDamage) * 0.19) * area)),
+        depth: Math.max(0.55, Math.min(2.15, (0.42 + soilEffectiveDamage * 0.0095) * heavyScale)),
+        spawnEjecta: true,
+      };
+    }
+    case 'rock': {
+      // Rock Slide / Stone Edge: deposits piled angular rock mounds RISING UP above ground!
+      if (rawPower < 26) return null;
+      return {
+        kind: 'rock_mound',
+        radius: Math.max(2.3, Math.min(4.6, (2.1 + Math.sqrt(rawPower) * 0.17) * area)),
+        depth: Math.max(0.55, Math.min(1.65, (0.45 + rawPower * 0.0085) * heavyScale)),
+        spawnEjecta: true,
+      };
+    }
+    case 'water': {
+      // Hydro Pump / Surf: directional hydro-erosion wash channel + mud levees (stronger when wet!)
+      if (rawPower < 30 && !heavyImpact) return null;
+      const wetBoost = 1 + weather.wetness * 0.35;
+      return {
+        kind: 'water_trench',
+        radius: Math.max(2.6, Math.min(4.8, (2.3 + Math.sqrt(rawPower) * 0.16) * area)),
+        depth: Math.max(0.32, Math.min(0.95, (0.28 + rawPower * 0.0048) * heavyScale * wetBoost)),
+        spawnEjecta: false,
+      };
+    }
+    case 'ice': {
+      // Ice Beam / Blizzard: raised frost-heave crystalline ridges (stronger in cold/snow!)
+      if (rawPower < 28 && !heavyImpact) return null;
+      const coldBoost = weather.tempC <= 4 ? 1.28 : 1.0;
+      return {
+        kind: 'ice_glacier',
+        radius: Math.max(2.4, Math.min(4.6, (2.2 + Math.sqrt(rawPower) * 0.15) * area)),
+        depth: Math.max(0.34, Math.min(1.05, (0.3 + rawPower * 0.0052) * heavyScale * coldBoost)),
+        spawnEjecta: false,
+      };
+    }
+    case 'fighting': {
+      // Rock Smash / Close Combat: star-shaped radial ground fractures + buckled turf!
+      if (soilEffectiveDamage < 16) return null;
+      return {
+        kind: 'shock_crack',
+        radius: Math.max(2.3, Math.min(4.4, (2.1 + Math.sqrt(soilEffectiveDamage) * 0.15) * area)),
+        depth: Math.max(0.4, Math.min(1.45, (0.34 + soilEffectiveDamage * 0.0075) * heavyScale)),
+        spawnEjecta: true,
+      };
+    }
+    case 'dragon':
+    case 'steel': {
+      // Draco Meteor / Heavy Steel Slam: directional oblique skid gouge + forward plow ridge!
+      if (soilEffectiveDamage < 18) return null;
+      return {
+        kind: 'meteor_gouge',
+        radius: Math.max(2.5, Math.min(4.8, (2.2 + Math.sqrt(soilEffectiveDamage) * 0.16) * area)),
+        depth: Math.max(0.45, Math.min(1.9, (0.38 + soilEffectiveDamage * 0.0085) * heavyScale)),
+        spawnEjecta: true,
+      };
+    }
+    case 'psychic': {
+      // Psychic: telekinetic lifted crust ripples (NO deep pit!)
+      if (rawPower < 34 && !heavyImpact) return null;
+      return {
+        kind: 'telekinetic_rip',
+        radius: Math.max(2.2, Math.min(4.0, (2.0 + Math.sqrt(rawPower) * 0.14) * area)),
+        depth: Math.max(0.32, Math.min(0.88, (0.28 + rawPower * 0.0045) * heavyScale)),
+        spawnEjecta: false,
+      };
+    }
+    default:
+      // Fire, Electric, Flying, Grass, Poison, Bug, Fairy, Ghost, Dark, Normal:
+      // Scorch / ignite / electrocute / scour foliage & particles rather than digging fake round craters!
+      return null;
+  }
 }
 
 /**
@@ -110,49 +235,58 @@ export function applySkillToWorldDestruction3D(
     snowCover,
   });
 
-  // 2. Check Urban Protection (City roads, plazas, building foundations stay level & safe!)
-  const inPlaza = isInsideAnyTownPlaza(targetX, targetZ, 3.2);
-  const onRoad = isNearAnyRoadOrRailForFlora3D(targetX, targetZ, 2.2);
-  const urbanProt = inPlaza || onRoad ? 1.0 : Math.min(1.0, urbanGroundWeight3D(targetX, targetZ));
+  // 2. Check Urban / Safe Deck Protection (City roads, plazas, building foundations & demo deck stay level & safe!)
+  const urbanProt = ctx.getUrbanProtection
+    ? Math.max(0, Math.min(1, ctx.getUrbanProtection(targetX, targetZ)))
+    : (() => {
+        const inPlaza = isInsideAnyTownPlaza(targetX, targetZ, 3.2);
+        const onRoad = isNearAnyRoadOrRailForFlora3D(targetX, targetZ, 2.2);
+        return inPlaza || onRoad ? 1.0 : Math.min(1.0, urbanGroundWeight3D(targetX, targetZ));
+      })();
 
-  // 3. Paint Persistent Elemental Surface Stamp (Scorch / Ice / Wet)
-  const stampR = Math.min(5.2, (1.9 + Math.min(1.8, rawPower * 0.012)) * Math.min(1.5, areaMult));
+  // 3. Paint Persistent Elemental Surface Stamp (Organic irregular Scorch / Ice / Wet patches!)
+  const stampR = Math.min(5.4, (2.1 + Math.min(1.9, rawPower * 0.013)) * Math.min(1.5, areaMult));
   if (skillType === 'fire') {
     worldDestruction.addSurfaceStamp({
       x: targetX,
       z: targetZ,
-      radius: stampR,
+      radius: stampR * (heavyImpact ? 1.2 : 1.0),
       kind: 'scorch',
-      intensity: Math.min(0.95, 0.52 + rawPower * 0.005),
+      intensity: Math.min(0.95, 0.58 + rawPower * 0.005),
     });
   } else if (skillType === 'ice') {
     worldDestruction.addSurfaceStamp({
       x: targetX,
       z: targetZ,
-      radius: stampR * 1.08,
+      radius: stampR * 1.12,
       kind: 'ice',
-      intensity: Math.min(0.95, 0.58 + rawPower * 0.005),
+      intensity: Math.min(0.95, 0.62 + rawPower * 0.005),
     });
   } else if (skillType === 'water') {
     worldDestruction.addSurfaceStamp({
       x: targetX,
       z: targetZ,
-      radius: stampR * 1.12,
+      radius: stampR * 1.18,
       kind: 'wet',
-      intensity: Math.min(0.95, 0.56 + rawPower * 0.005),
+      intensity: Math.min(0.95, 0.6 + rawPower * 0.005),
     });
-  } else if (skillType === 'electric' && isWetAtTarget) {
+  } else if (skillType === 'electric') {
+    // Lightning scorches ground lightly (and conducts strongly when wet) WITHOUT digging a fake pit!
     worldDestruction.addSurfaceStamp({
       x: targetX,
       z: targetZ,
-      radius: stampR * 0.85,
+      radius: stampR * (isWetAtTarget ? 0.95 : 0.72),
       kind: 'scorch',
-      intensity: 0.42,
+      intensity: isWetAtTarget ? 0.56 : 0.42,
     });
   }
 
-  // 4. Carve Real Walkable 3D Terrain Crater (governed by Soil Material Hardness × Skill Type × Live Weather!)
+  // 4. Skill-Authentic Walkable 3D Terrain Landform Deformation (Plates, Mounds, Trenches, Ice Ridges, Star Cracks, Gouges!)
   let craterCarved = false;
+  let deformationKind: CraterKind | null = null;
+  let deformationDepth = 0;
+  let protectedBlocked = false;
+
   const soilMat = urbanProt >= 0.85 ? 'protected_urban' : resolveSoilMaterialForBiome(biome, snowCover);
   const soilEval = evaluateObjectDestruction3D({
     rawPower,
@@ -161,58 +295,62 @@ export function applySkillToWorldDestruction3D(
     weather,
   });
 
-  const canCarveCrater =
-    soilMat !== 'protected_urban' &&
-    (skillType === 'ground' ||
-      skillType === 'rock' ||
-      skillType === 'fighting' ||
-      skillType === 'dragon' ||
-      skillType === 'steel' ||
-      ((heavyImpact || rawPower >= 42) &&
-        (skillType === 'fire' || skillType === 'electric' || skillType === 'dark' || skillType === 'psychic')));
+  const landformProfile = resolveSkillLandformProfile3D({
+    skillType,
+    rawPower,
+    areaMult,
+    heavyImpact,
+    soilEffectiveDamage:
+      soilMat === 'protected_urban'
+        ? evaluateObjectDestruction3D({
+            rawPower,
+            skillType,
+            material: resolveSoilMaterialForBiome(biome, snowCover),
+            weather,
+          }).effectiveDamage
+        : soilEval.effectiveDamage,
+    weather,
+  });
 
-  if (canCarveCrater && soilEval.effectiveDamage >= 22) {
-    const crRadius = Math.max(
-      1.6,
-      Math.min(4.8, (1.5 + Math.sqrt(soilEval.effectiveDamage) * 0.17) * Math.min(1.4, areaMult)),
-    );
-    const crDepth = Math.max(
-      0.32,
-      Math.min(2.15, (0.28 + soilEval.effectiveDamage * 0.0085) * (heavyImpact ? 1.32 : 1.0)),
-    );
-    const crKind =
-      skillType === 'fire'
-        ? 'erupt'
-        : skillType === 'ground'
-          ? 'fissure'
-          : 'impact';
+  const castDirAngle = Math.atan2(targetZ - fromZ, targetX - fromX);
+
+  if (landformProfile && urbanProt >= 0.85) {
+    protectedBlocked = true;
+    worldDestruction.addSurfaceStamp({ x: targetX, z: targetZ, radius: 2.6, kind: 'scorch', intensity: 0.42 });
+  } else if (landformProfile) {
     const res = worldDestruction.addCrater({
       x: targetX,
       z: targetZ,
-      radius: crRadius,
-      depth: crDepth,
-      kind: crKind,
+      radius: landformProfile.radius,
+      depth: landformProfile.depth,
+      kind: landformProfile.kind,
       biome,
       urbanProtection: urbanProt,
+      dirAngle: castDirAngle,
     });
     if (res.applied && res.bounds && res.crater) {
       craterCarved = true;
-      clearTerrainHeightCache3D();
+      deformationKind = res.crater.kind;
+      deformationDepth = res.crater.depth;
+      if (ctx.clearHeightCache) ctx.clearHeightCache();
+      else clearTerrainHeightCache3D();
       refreshTerrainVerticesLocal(res.bounds);
       invalidateSplatTerrain?.();
-      const gy = getTerrainHeight3D(targetX, targetZ);
-      physicalParticles.spawnCraterEjecta({
-        x: targetX,
-        y: gy + 0.15,
-        z: targetZ,
-        radius: res.crater.radius,
-        depth: res.crater.depth,
-        biome,
-        snowCover,
-        canDamageEnemy: true,
-        damageVal: Math.max(4, Math.round(rawPower * 0.16)),
-        ownerFollowerId,
-      });
+      if (landformProfile.spawnEjecta) {
+        const gy = ctx.getTerrainHeight ? ctx.getTerrainHeight(targetX, targetZ) : getTerrainHeight3D(targetX, targetZ);
+        physicalParticles.spawnCraterEjecta({
+          x: targetX,
+          y: gy + 0.15,
+          z: targetZ,
+          radius: res.crater.radius,
+          depth: res.crater.depth,
+          biome,
+          snowCover,
+          canDamageEnemy: true,
+          damageVal: Math.max(4, Math.round(rawPower * 0.16)),
+          ownerFollowerId,
+        });
+      }
     }
   }
 
@@ -222,8 +360,10 @@ export function applySkillToWorldDestruction3D(
   let propsDamaged = 0;
   let propsDestroyed = 0;
   let treesIgnited = 0;
+  let treesExtinguished = 0;
   let bouldersShattered = 0;
   let treeMeshChanged = false;
+  let sampleResistNote = '';
 
   const impDirX = targetX - fromX;
   const impDirZ = targetZ - fromZ;
@@ -258,6 +398,18 @@ export function applySkillToWorldDestruction3D(
       }
       syncDestructiblePropVisual(prop.id);
 
+      const matName =
+        prop.material === 'tree_wood'
+          ? '树木'
+          : prop.material === 'rock_basalt'
+            ? '玄武岩'
+            : prop.material === 'rock_glacier'
+              ? '冰川硬岩'
+              : prop.kind === 'rock'
+                ? '巨石'
+                : '灌木';
+      sampleResistNote = `${matName}（属性×${dmgRes.evalResult.typeMult.toFixed(1)} 天气×${dmgRes.evalResult.weatherMult.toFixed(1)}${dmgRes.evalResult.shatterBonus ? ' 脆化×1.55!' : ''} → 扣${Math.round(dmgRes.evalResult.effectiveDamage)}）`;
+
       if (dmgRes.justIgnited) {
         treesIgnited++;
         if (prop.kind === 'tree') treeMeshChanged = true;
@@ -275,6 +427,7 @@ export function applySkillToWorldDestruction3D(
           palette: [0xff4d1a, 0xff8a1f, 0xffd046],
         });
       } else if (dmgRes.justExtinguished) {
+        treesExtinguished++;
         if (prop.kind === 'tree') treeMeshChanged = true;
         physicalParticles.spawnBurst({
           x: prop.x,
@@ -362,10 +515,16 @@ export function applySkillToWorldDestruction3D(
 
   return {
     craterCarved,
+    deformationKind,
+    deformationDepth,
+    protectedBlocked,
+    spawnedParticles: opRes.spawned,
     propsDamaged,
     propsDestroyed,
     treesIgnited,
+    treesExtinguished,
     bouldersShattered,
     grabbedDebris: opRes.grabbedDebris,
+    sampleResistNote,
   };
 }

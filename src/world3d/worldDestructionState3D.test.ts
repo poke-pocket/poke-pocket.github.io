@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   createWorldDestructionManager3D,
+  evalSingleCraterOffset,
   evaluateObjectDestruction3D,
   type DestructionWeatherContext,
 } from './worldDestructionState3D';
+import { resolveSkillLandformProfile3D } from './worldSkillInteraction3D';
 import { resolveFloraPropCollisions3D, type DestructibleWorldPropRef } from '../components/arena3d/arenaFloraStreamer3D';
 
 const CLEAR_WEATHER: DestructionWeatherContext = {
@@ -240,5 +242,82 @@ describe('WorldDestructionState3D — Dynamic Resistance, Craters & Natural Weat
     const pAfter = { x: 9.8, z: 0 };
     expect(resolveFloraPropCollisions3D(pAfter, 0.54, 0, [boulder])).toBe(false);
     expect(pAfter.x).toBe(9.8);
+  });
+
+  it('generates distinct skill-authentic landforms (tectonic plates, rock mounds, ice ridges, water trenches, star cracks, oblique gouges) instead of generic round craters', () => {
+    const sampleMinMax = (kind: Parameters<typeof evalSingleCraterOffset>[0]['kind'], dirAngle = 0) => {
+      const rec = {
+        id: 'test',
+        x: 0,
+        z: 0,
+        radius: 4.2,
+        depth: 1.4,
+        originalDepth: 1.4,
+        rimHeight: 0.32,
+        kind,
+        biome: 'verdant_forest' as const,
+        dirAngle,
+        seed: 13.5,
+        createdAtMs: 1,
+        updatedAtMs: 1,
+      };
+      let minV = Infinity;
+      let maxV = -Infinity;
+      for (let gx = -5.5; gx <= 5.5; gx += 0.5) {
+        for (let gz = -5.5; gz <= 5.5; gz += 0.5) {
+          const v = evalSingleCraterOffset(rec, gx, gz);
+          if (v < minV) minV = v;
+          if (v > maxV) maxV = v;
+        }
+      }
+      return { minV, maxV, rec };
+    };
+
+    // 1. Earthquake (tectonic_quake): BOTH uplifted tectonic plates (+>0.25m) AND deep jagged fault rift (<-0.65m)!
+    const quake = sampleMinMax('tectonic_quake', 0.4);
+    expect(quake.maxV).toBeGreaterThan(0.25);
+    expect(quake.minV).toBeLessThan(-0.65);
+
+    // 2. Rock Slide (rock_mound): RAISES terrain into jagged rock mounds (+>0.55m), NOT a deep bowl!
+    const rock = sampleMinMax('rock_mound');
+    expect(rock.maxV).toBeGreaterThan(0.55);
+    expect(rock.minV).toBeGreaterThan(-0.25);
+
+    // 3. Ice Beam (ice_glacier): RAISES frost ridges (+>0.35m), never digs down!
+    const ice = sampleMinMax('ice_glacier', 0);
+    expect(ice.maxV).toBeGreaterThan(0.35);
+    expect(ice.minV).toBeGreaterThanOrEqual(0);
+
+    // 4. Water Hydro Pump (water_trench): directional channel along X axis (elongated vs Z!) + silted banks
+    const water = sampleMinMax('water_trench', 0);
+    expect(water.minV).toBeLessThan(-0.45);
+    expect(water.maxV).toBeGreaterThan(0.08);
+    expect(Math.abs(evalSingleCraterOffset(water.rec, 4.5, 0))).toBeGreaterThan(
+      Math.abs(evalSingleCraterOffset(water.rec, 0, 4.5)),
+    );
+
+    // 5. Fighting (shock_crack): star-shaped radial cracks + buckled lips
+    const fight = sampleMinMax('shock_crack');
+    expect(fight.minV).toBeLessThan(-0.5);
+    expect(fight.maxV).toBeGreaterThan(0.08);
+
+    // 6. Dragon (meteor_gouge): oblique trench + asymmetric forward plow mound ahead along +X!
+    const dragon = sampleMinMax('meteor_gouge', 0);
+    expect(dragon.minV).toBeLessThan(-0.8);
+    expect(evalSingleCraterOffset(dragon.rec, 3.6, 0)).toBeGreaterThan(0.25); // forward plow mound
+    expect(evalSingleCraterOffset(dragon.rec, -3.6, 0)).toBeLessThan(0.15); // asymmetric rear
+
+    // 7. Fire, Electric, Flying do NOT carve terrain craters (scorch / ignite / shock / vortex only!)
+    for (const noDigType of ['fire', 'electric', 'flying'] as const) {
+      const prof = resolveSkillLandformProfile3D({
+        skillType: noDigType,
+        rawPower: 90,
+        areaMult: 1.3,
+        heavyImpact: true,
+        soilEffectiveDamage: 90,
+        weather: CLEAR_WEATHER,
+      });
+      expect(prof).toBeNull();
+    }
   });
 });

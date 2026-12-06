@@ -29,6 +29,9 @@ import {advanceGroundJump,GAME_JUMP_VELOCITY} from '../../../src/utils/cameraRig
 import {COMBAT_LAB_SCENE_SPEC,buildCombatDestructionShowcase,type CombatLabController} from './combatDestructionShowcase';
 import {createCombatLabPanel} from './combatLabPanel';
 import type {WeatherKind} from '../../../src/utils/weatherSystem';
+import {PIXEL_STYLE_CAT_KEY,tagSceneCategory3D} from '../../../src/world3d/pixelStylePipeline3D';
+import {createPixelStyleRuntime3D} from '../../../src/world3d/pixelStyleRuntime3D';
+import {DEFAULT_GAME_PREFS,type GamePrefs,type PixelStyleCategory} from '../../../src/types/pet';
 
 const $ = (s:string) => document.querySelector(s) as HTMLElement;
 const holder = $('#canvas-container');
@@ -54,17 +57,51 @@ const camera = new THREE.PerspectiveCamera(42,1,.1,700);
 const controls = new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.08;controls.minDistance=5;controls.maxDistance=480;controls.maxPolarAngle=Math.PI*.48;controls.screenSpacePanning=false;controls.enablePan=false;
 const ambient=new THREE.HemisphereLight(0xeafaff,0x7e9982,1.45);scene.add(ambient);
 const sun=new THREE.DirectionalLight(0xfff5df,1.4);sun.position.set(-20,65,25);scene.add(sun);
-const field=new THREE.Mesh(new THREE.PlaneGeometry(700,700),new THREE.MeshLambertMaterial({color:0x91b998}));field.rotation.x=-Math.PI/2;field.position.y=-.12;field.receiveShadow=true;field.name='ground_grass';scene.add(field);
-const grid=new THREE.GridHelper(700,350,0x648e81,0x7da995);grid.position.y=-.11;const gm=grid.material as THREE.Material;gm.transparent=true;gm.opacity=.18;grid.visible=false;scene.add(grid);
+const field=new THREE.Mesh(new THREE.PlaneGeometry(700,700),new THREE.MeshLambertMaterial({color:0x91b998}));field.rotation.x=-Math.PI/2;field.position.y=-.12;field.receiveShadow=true;field.name='ground_grass';tagSceneCategory3D(field,'terrain');scene.add(field);
+const grid=new THREE.GridHelper(700,350,0x648e81,0x7da995);grid.position.y=-.11;const gm=grid.material as THREE.Material;gm.transparent=true;gm.opacity=.18;grid.visible=false;tagSceneCategory3D(grid,'terrain');scene.add(grid);
 
 // The same bottom-anchored billboard, hero frames, texture filters and scale used by the game.
 const frames=getHeroSpriteFrames('red');
 const heroGeo=new THREE.PlaneGeometry(1,1);heroGeo.translate(0,.5,0);
 const heroMat=new THREE.MeshBasicMaterial({map:frames.down_idle0??frames.down_0,transparent:true,alphaTest:.12,side:THREE.DoubleSide});
-const hero=new THREE.Mesh(heroGeo,heroMat);hero.scale.set(2.55,2.85,1);hero.rotation.order='YXZ';scene.add(hero);
+const hero=new THREE.Mesh(heroGeo,heroMat);hero.scale.set(2.55,2.85,1);hero.rotation.order='YXZ';tagSceneCategory3D(hero,'characters');scene.add(hero);
 const animateHero=createHeroAnimator(hero,frames);
 const lighting=demoLighting(renderer,scene,sun,ambient,hero);
-const marker=new THREE.Mesh(new THREE.RingGeometry(.78,.88,48),new THREE.MeshBasicMaterial({color:0xfff5bf,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false}));marker.rotation.x=-Math.PI/2;scene.add(marker);
+const marker=new THREE.Mesh(new THREE.RingGeometry(.78,.88,48),new THREE.MeshBasicMaterial({color:0xfff5bf,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false}));marker.rotation.x=-Math.PI/2;tagSceneCategory3D(marker,'vfx');scene.add(marker);
+const emptySplatGroup=new THREE.Group();
+let demoRenderPrefs:Pick<GamePrefs,'pixelStyle'|'powerSaver'|'graphicsQuality'>={
+ pixelStyle:DEFAULT_GAME_PREFS.pixelStyle,
+ powerSaver:DEFAULT_GAME_PREFS.powerSaver,
+ graphicsQuality:DEFAULT_GAME_PREFS.graphicsQuality,
+};
+const pixelStyleRuntime=createPixelStyleRuntime3D(scene,demoRenderPrefs);
+let lastLabTerrainVer=-1;
+let lastLabFoliageVer=-1;
+renderer.domElement.addEventListener('webglcontextlost',e=>e.preventDefault(),false);
+renderer.domElement.addEventListener('webglcontextrestored',()=>{
+ pixelStyleRuntime.invalidateTargets();
+ pixelStyleRuntime.invalidateCaches();
+},false);
+
+function tagDemoSceneCategories(root:THREE.Object3D,sceneKey:string){
+ const roadOrNatural=['combat-lab','parametric','network','city','complex','cobblestone','dirt'].includes(sceneKey);
+ const defaultCat:PixelStyleCategory=roadOrNatural?'terrain':'buildings';
+ root.traverse(node=>{
+  if(node.userData?.[PIXEL_STYLE_CAT_KEY])return;
+  const n=(node.name??'').toLowerCase();
+  if(/体素树|tree|greenery|foliage|bush|hedge|planter|shrub|rock|boulder|leaf|canopy|trunk/.test(n)){
+   tagSceneCategory3D(node,'flora');
+  }else if(/road|sidewalk|paving|ground|terrain|grass|asphalt|lane|crosswalk|site|curb|median|path_base|surface_detail/.test(n)){
+   tagSceneCategory3D(node,'terrain');
+  }else if(/npc|character|pedestrian/.test(n)){
+   tagSceneCategory3D(node,'characters');
+  }else if(/vehicle|building|tower|house|villa|store|hotel|station|plaza|roof|wall|door|window|stair|lift|escalator|bridge|facade|sign/.test(n)){
+   tagSceneCategory3D(node,'buildings');
+  }
+ });
+ if(!root.userData?.[PIXEL_STYLE_CAT_KEY])tagSceneCategory3D(root,defaultCat);
+ for(const npc of (root.userData.demoNpcs??[]) as THREE.Object3D[])tagSceneCategory3D(npc,'characters');
+}
 const loader=new GLTFLoader(), raycaster=new THREE.Raycaster();const down=new THREE.Vector3(0,-1,0);
 type SceneSpec = {
   name: string; subtitle: string; label: string; file?: string;
@@ -206,6 +243,14 @@ function getDemoVehicles(): DemoVehicle[] {
  return vehicle.children.filter(o=>o.visible&&o.userData.vehicleIndex!==undefined).map(o=>{const i=o.userData.vehicleIndex as number;return vehicleFromObject(o,{...vehicleSpecs[i],width:vehicleWidths[i]},Boolean(o.userData.vehicleMotion?.doors.length))});
 }
 const demo=createDemoWorld({scene,camera,canvas:renderer.domElement,controls,hero,applyLighting:(sky,weather)=>{lighting.environment(sky,weather);model?.userData.setClockTime?.(sky.localTimeStr)},surface,grounded:()=>!falling&&jumpOffset===0&&jumpVelocity===0,onJump:jump,getVehicles:getDemoVehicles});
+demoRenderPrefs=demo.getRenderPrefs();
+window.addEventListener('demo-render-prefs',event=>{
+ const detail=(event as CustomEvent<{prefs:Pick<GamePrefs,'pixelStyle'|'powerSaver'|'graphicsQuality'>}>).detail;
+ if(!detail?.prefs)return;
+ demoRenderPrefs=detail.prefs;
+ pixelStyleRuntime.resolveCurrentEffective(demoRenderPrefs);
+ pixelStyleRuntime.invalidateCaches();
+});
 const combatLabPanel=createCombatLabPanel(document.querySelector('.viewport') as HTMLElement,{
  onApplyWeather:(weather,tempC)=>demo.setEnvironmentPreset({weather,tempC}),
  onApplyTimeMode:(timeMode)=>demo.setEnvironmentPreset({timeMode}),
@@ -471,7 +516,7 @@ async function updateVehicle(jump=false){
   // Imported vehicles face +Z. Uniform scaling preserves each vehicle's
   // proportions and matches the previous preview's displayed lengths.
   gltfs.forEach((gltf,i)=>{const asset=gltf.scene;asset.rotation.y=Math.PI/2;asset.updateMatrixWorld(true);let bounds=new THREE.Box3().setFromObject(asset);const original=new THREE.Vector3();bounds.getSize(original);if(!original.x)throw new Error('Invalid vehicle geometry');asset.scale.setScalar(vehicleSpecs[i].length/original.x);asset.updateMatrixWorld(true);bounds=new THREE.Box3().setFromObject(asset);const center=new THREE.Vector3(),size=new THREE.Vector3();bounds.getCenter(center);bounds.getSize(size);asset.position.set(-center.x,-bounds.min.y,-center.z);vehicleSpecs[i].height=size.y;vehicleWidths[i]=size.z;if(i===0)taxiWidth=size.z;else addVehiclePixelGrain(asset)});
-  const group=new THREE.Group();group.name='Vehicle_comparison';group.userData.noGround=true;group.userData.vehicleMotions=motions;const p=vehiclePosition();
+  const group=new THREE.Group();group.name='Vehicle_comparison';group.userData.noGround=true;tagSceneCategory3D(group,'buildings');group.userData.vehicleMotions=motions;const p=vehiclePosition();
   gltfs.forEach((gltf,i)=>{let x=current==='city'?[-29,-12,0,12][i]:p.x+[2,10,0,-10][i],z=current==='city'?[2.5*laneWidth+1.3,-1.5*laneWidth,-.5*laneWidth,.5*laneWidth][i]:p.z+[1.5,-.5,.5,-1.5][i]*(current==='complex'?8.775:laneWidth),y=p.y,heading=0,pitch=0;
    if(current==='parametric'){const c=paramConfig(),at=[-58,-20,20,58][i],offset=i===0&&c.parkingWidth>=taxiWidth*carScale/modelScale?c.medianWidth/2+c.lanesEachDirection*c.laneWidth+c.bikeWidth+c.parkingWidth*.5:c.medianWidth/2+c.laneWidth*.5,point=roadPoint(c,at,offset),before=roadPoint(c,at-.1,offset),after=roadPoint(c,at+.1,offset);x=point.x;z=point.z;y=point.y+.09;heading=point.heading;pitch=Math.atan2(after.y-before.y,Math.hypot(after.x-before.x,after.z-before.z))}
    const v=new THREE.Group();v.userData.vehicleIndex=i;v.userData.vehicleMotion=motions[i];motions[i](Number(($('#door-open') as HTMLInputElement).value)/100,false,0);v.add(gltf.scene);v.position.set(x,y,z);v.scale.setScalar((i===0?carScale:1)/modelScale);if(current==='parametric'){v.rotation.order='YXZ';v.rotation.y=heading;v.rotation.z=pitch}else if(current==='city'?(i===1||i===2):(i===1||i===3))v.rotation.y=Math.PI;group.add(v);const label=vehicleLabel(vehicleSpecs[i].label);label.userData.labelIndex=i;label.userData.roadY=y;label.position.set(x,y+(vehicleSpecs[i].height*(i===0?carScale:1)+.75)/modelScale,z);label.scale.multiplyScalar(1/modelScale);group.add(label)});
@@ -545,7 +590,8 @@ async function selectScene(key:string){
    field.visible=key!=='sunken-plaza'&&key!=='metro-station'&&key!=='combat-lab';
    activeComplexConfig=null;activeRoadGraph=null;parametricRoot=null;
    vehicle=null;overlay=null;cityPaths=null;sidewalkMaterials=[];
-   model=root;root.scale.setScalar(modelScale);scene.add(root);root.updateMatrixWorld(true);
+   model=root;root.scale.setScalar(modelScale);tagDemoSceneCategories(root,key);scene.add(root);root.updateMatrixWorld(true);
+   pixelStyleRuntime.invalidateCaches();lastLabTerrainVer=-1;lastLabFoliageVer=-1;
    if(key==='combat-lab'){
     activeCombatLab=(root.userData.combatLab as CombatLabController|undefined)??null;
     const envNow=demo.getEnvironmentState();
@@ -564,7 +610,7 @@ async function selectScene(key:string){
   combatLabPanel.setVisible(false);
   if(key==='parametric'){
    activeRoadGraph=null;const c=paramConfig(),root=new THREE.Group();parametricRoot=buildParametricRoad(c);root.add(parametricRoot);
-   removeCurrentModel(root);field.visible=true;activeComplexConfig=null;vehicle=null;overlay=null;cityPaths=null;sidewalkMaterials=[];model=root;applyPixelSurface(root);root.scale.setScalar(modelScale);scene.add(root);root.updateMatrixWorld(true);updateRoadside();firstSceneLoad=false;void updateVehicle(false);
+   removeCurrentModel(root);field.visible=true;activeComplexConfig=null;vehicle=null;overlay=null;cityPaths=null;sidewalkMaterials=[];model=root;applyPixelSurface(root);tagDemoSceneCategories(root,key);root.scale.setScalar(modelScale);scene.add(root);root.updateMatrixWorld(true);pixelStyleRuntime.invalidateCaches();updateRoadside();firstSceneLoad=false;void updateVehicle(false);
    const laneOffset=c.medianWidth/2+c.laneWidth*.5,points=[-55,0,55].map((x,i):[string,number,number,number]=>{const p=roadPoint(c,x,laneOffset);return [['起点','道路中段','终点'][i],p.x,p.y,p.z]});setButtons({...spec,points});
    const center=roadPoint(c,0,laneOffset);positionHero(center.x,center.y,center.z,false);controls.target.set(center.x*modelScale,(center.y+1)*modelScale,center.z*modelScale);camera.position.copy(controls.target).add(new THREE.Vector3(55,70,70).multiplyScalar(modelScale));controls.update();
    finishScenePosition(key);$('#model-label').textContent=`双向 ${2*c.lanesEachDirection} 车道 · 每条 ${c.laneWidth.toFixed(3)} 单位`;$('#loading').classList.add('hidden');return;
@@ -585,7 +631,7 @@ async function selectScene(key:string){
   const root=new THREE.Group();root.add(gltf.scene);
   if(complexConfig)root.add(buildComplexEnvironment(complexConfig));
   if(ticket!==loadSerial)return;activeRoadGraph=graph;activeComplexConfig=complexConfig;field.visible=key!=='complex';
-  removeCurrentModel(root);vehicle=null;overlay=null;cityPaths=newCityPaths;mergeStart=performance.now();sidewalkMaterials=[];model=root;applyPixelSurface(model);if(key==='bridged')refreshBuildingParking(model,key);if(graph)model.add(createCrosswalks(graph));model.scale.setScalar(modelScale);scene.add(model);model.updateMatrixWorld(true);setJunctionVisibility();updateRoadside();const showInitialVehicle=firstSceneLoad&&!savedPreview.positions[key];firstSceneLoad=false;void updateVehicle(showInitialVehicle);
+  removeCurrentModel(root);vehicle=null;overlay=null;cityPaths=newCityPaths;mergeStart=performance.now();sidewalkMaterials=[];model=root;applyPixelSurface(model);if(key==='bridged')refreshBuildingParking(model,key);if(graph)model.add(createCrosswalks(graph));tagDemoSceneCategories(model,key);model.scale.setScalar(modelScale);scene.add(model);model.updateMatrixWorld(true);pixelStyleRuntime.invalidateCaches();setJunctionVisibility();updateRoadside();const showInitialVehicle=firstSceneLoad&&!savedPreview.positions[key];firstSceneLoad=false;void updateVehicle(showInitialVehicle);
   let p=spec.origin,points=spec.points;
   if(key==='city'){
    const side=3*width+1.5+sidewalk/2,front=2.5*width+1.3;
@@ -596,7 +642,7 @@ async function selectScene(key:string){
   setButtons({...spec,points});positionHero(...p);finishScenePosition(key);$('#loading').classList.add('hidden');
  }catch(error){if(ticket!==loadSerial)return;$('#loading').classList.add('hidden');$('#error').hidden=false;$('#error').textContent='模型加载失败，请刷新页面。';console.error(error)}
 }
-function resize(){const w=holder.clientWidth,h=holder.clientHeight;if(w&&h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}}
+function resize(){const w=holder.clientWidth,h=holder.clientHeight;if(w&&h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();pixelStyleRuntime.invalidateTargets();}}
 new ResizeObserver(resize).observe(holder);resize();
 document.querySelectorAll('.scene').forEach(btn=>btn.addEventListener('click',()=>selectScene((btn as HTMLElement).dataset.scene!)));
 window.addEventListener('demo-building-options',event=>{
@@ -617,7 +663,7 @@ window.addEventListener('demo-building-options',event=>{
  const root=buildingScenes[current]();
  refreshBuildingParking(root,current);
  for(const door of root.userData.demoDoors??[]){if(door.id&&doorStates.has(door.id))door.isOpen=doorStates.get(door.id)}
- removeCurrentModel(root);model=root;root.scale.setScalar(modelScale);scene.add(root);root.updateMatrixWorld(true);
+ removeCurrentModel(root);model=root;tagDemoSceneCategories(root,current);root.scale.setScalar(modelScale);scene.add(root);root.updateMatrixWorld(true);pixelStyleRuntime.invalidateFoliageCache();
  const x=hero.position.x/modelScale,z=hero.position.z/modelScale;
  const landing=restoreLiftAt(x,(hero.position.y-jumpOffset-.02)/modelScale,z);
  if(landing!==null)positionHero(x,landing,z,false);
@@ -752,7 +798,43 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
  const sitting=demo.seated;
  animateHero(camera,direction,dt,sitting?.seat.facing,.82*modelScale,!!sitting?.seat.bed);
  lighting.tick(model,overlay,sitting?hero.position.y-sitting.landing.y:jumpOffset,dt);
- marker.visible=hero.visible&&!sitting;marker.position.set(hero.position.x,hero.position.y-jumpOffset+.005,hero.position.z);renderer.render(scene,camera);
+ marker.visible=hero.visible&&!sitting;marker.position.set(hero.position.x,hero.position.y-jumpOffset+.005,hero.position.z);
+ const envNow=demo.getEnvironmentState();
+ const labVisual=activeCombatLab?.getTerrainVisualState();
+ if(labVisual){
+  if(labVisual.foliageVersion!==lastLabFoliageVer){lastLabFoliageVer=labVisual.foliageVersion;pixelStyleRuntime.invalidateFoliageCache()}
+  if(labVisual.terrainVersion!==lastLabTerrainVer){lastLabTerrainVer=labVisual.terrainVersion;pixelStyleRuntime.invalidateTerrainCache()}
+ }
+ pixelStyleRuntime.renderFrame({
+  renderer,
+  scene,
+  camera,
+  frameSec:dt,
+  timeSec:now*0.001,
+  fpsCap:60,
+  prefs:demoRenderPrefs,
+  playerX:hero.position.x,
+  playerY:hero.position.y,
+  playerZ:hero.position.z,
+  solarPhase:envNow.solarPhase,
+  floraGroup:activeCombatLab?activeCombatLab.getFloraGroup():emptySplatGroup,
+  townsGroup:activeCombatLab?emptySplatGroup:(model??emptySplatGroup),
+  terrain:activeCombatLab&&labVisual?{
+   enabled:true,
+   snowCover:labVisual.snowCover,
+   windSway:labVisual.windSway,
+   groundLightScale:labVisual.groundLightScale,
+   biome:'verdant_forest',
+   isIndoor:false,
+   getHeight:(wx,wz)=>activeCombatLab!.getTerrainHeightAt(wx/modelScale,wz/modelScale)*modelScale,
+   isExcluded:(wx,wz)=>labVisual.isExcluded(wx/modelScale,wz/modelScale),
+   destructionMap:labVisual.destructionMap,
+   destructionBounds:labVisual.destructionBounds,
+  }:undefined,
+  onEffectiveConfig:effective=>{
+   activeCombatLab?.setParticleDensity(effective.preset==='off'?'high':effective.splatVfxDensity);
+  },
+ });
 }
 window.addEventListener('pagehide',savePreviewPosition);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')savePreviewPosition()});

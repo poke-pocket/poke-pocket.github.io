@@ -43,7 +43,7 @@ const COMBO_BUTTONS: readonly { id: CombatLabComboId; label: string; tip: string
   { id: 'steam_burst', label: '💨 蒸汽爆裂（水+火）', tip: '水炮与火焰粒子对撞瞬间汽化' },
   { id: 'frost_shatter', label: '❄️🥊 冰脆碎岩（动态抗性）', tip: '先急冻光线冻脆巨石，再格斗触发 ×1.55 粉碎' },
   { id: 'wet_shock', label: '💧⚡ 湿地感电（水+电）', tip: '水炮浸湿地表与粒子群，雷电连锁跳电' },
-  { id: 'quake_water', label: '⛰️🌊 地震渗水（深坑积水）', tip: '东侧低洼连环地震，挖穿地下水位渗出真水' },
+  { id: 'quake_water', label: '⛰️🌊 地震断层（板块起伏+渗水）', tip: '东侧低洼连环地震：随机板块抬升沉降 + 锯齿裂缝渗水' },
 ];
 
 const RECOVERY_MODES: readonly { id: WorldDestructionRecoverySpeed; label: string }[] = [

@@ -8,6 +8,8 @@ import {sound,BGM_TRACK_LABELS,type BgmTrackId} from '../../../src/utils/sound';
 import {computeSolarDayNight,computeAcceleratedDayMinutes,type SolarDayNightState,type WorldTimeOverride} from '../../../src/utils/solarDayNight3D';
 import {buildWeatherInfo,type WeatherKind} from '../../../src/utils/weatherSystem';
 import {createNpcBillboard} from '../../../src/world3d/townAssetLoader';
+import {DEFAULT_GAME_PREFS,normalizePixelStylePrefs,type GamePrefs} from '../../../src/types/pet';
+import {tagSceneCategory3D} from '../../../src/world3d/pixelStylePipeline3D';
 import {createGameConsole} from './gameConsole';
 import {createGameInteraction} from './gameInteraction';
 import {createDemoHud} from './demoHud';
@@ -61,8 +63,13 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
  const weatherSelect=env.querySelector('#demo-weather') as HTMLSelectElement,timeInput=env.querySelector('#demo-time') as HTMLInputElement,trackSelect=env.querySelector('#demo-track') as HTMLSelectElement;
  const particlesGeo=new THREE.BufferGeometry(),particlePositions=new Float32Array(700*3);
  for(let i=0;i<700;i++){particlePositions[i*3]=(Math.random()-.5)*60;particlePositions[i*3+1]=Math.random()*22;particlePositions[i*3+2]=(Math.random()-.5)*60}
- particlesGeo.setAttribute('position',new THREE.BufferAttribute(particlePositions,3));const particleMat=new THREE.PointsMaterial({color:0xbadfff,size:.22,transparent:true,opacity:.7,depthWrite:false});const particles=new THREE.Points(particlesGeo,particleMat);particles.name='Demo_weather';particles.frustumCulled=false;particles.visible=false;opts.scene.add(particles);
- let weather:WeatherKind='clear',audioEnabled=false,bgmEnabled=false,bgmMuted=false,bgmVolume=42,ambientEnabled=true,ambientVolume=68,syncingCamera=false,tempMode:'auto'|'manual'='auto',manualTemp=22,timeMode:WorldTimeOverride='auto',customMinutes=720;
+ particlesGeo.setAttribute('position',new THREE.BufferAttribute(particlePositions,3));const particleMat=new THREE.PointsMaterial({color:0xbadfff,size:.22,transparent:true,opacity:.7,depthWrite:false});const particles=new THREE.Points(particlesGeo,particleMat);particles.name='Demo_weather';particles.frustumCulled=false;particles.visible=false;particles.userData.pixelStyleAlwaysNative=true;opts.scene.add(particles);
+ let weather:WeatherKind='clear',audioEnabled=false,bgmEnabled=false,bgmMuted=false,bgmVolume=42,ambientEnabled=true,ambientVolume=68,syncingCamera=false,tempMode:'auto'|'manual'='auto',manualTemp=22,timeMode:WorldTimeOverride='auto',customMinutes=720,lastSolarPhase:'day'|'dawn'|'dusk'|'night'='day';
+ let renderPrefs:Pick<GamePrefs,'pixelStyle'|'powerSaver'|'graphicsQuality'>={
+  pixelStyle:normalizePixelStylePrefs(DEFAULT_GAME_PREFS.pixelStyle),
+  powerSaver:DEFAULT_GAME_PREFS.powerSaver,
+  graphicsQuality:DEFAULT_GAME_PREFS.graphicsQuality,
+ };
  sound.setBgm(false,42);sound.setAmbient(false,55);sound.setTrack('town');
  const applyEnvironment=()=>{
   weather=weatherSelect.value as WeatherKind;
@@ -75,7 +82,8 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
   hud.update({weather:buildWeatherInfo(weather,tempMode==='manual'?manualTemp:22,0,'fallback','Demo 世界'),solar,musicOn:audioEnabled,track:BGM_TRACK_LABELS[trackSelect.value as BgmTrackId]});
   const effectiveTemp=tempMode==='manual'?manualTemp:22;
   const approxTime: 'day'|'dusk'|'night'=solar.phase==='night'?'night':solar.phase==='sunset'||solar.phase==='sunrise'?'dusk':'day';
-  window.dispatchEvent(new CustomEvent('demo-env-sync',{detail:{weather,tempC:effectiveTemp,timeMode:approxTime}}));
+  lastSolarPhase=solar.phase==='night'?'night':solar.phase==='sunrise'?'dawn':solar.phase==='sunset'?'dusk':'day';
+  window.dispatchEvent(new CustomEvent('demo-env-sync',{detail:{weather,tempC:effectiveTemp,timeMode:approxTime,solarPhase:lastSolarPhase}}));
  };
  weatherSelect.addEventListener('change',()=>{applyEnvironment();dispatch('weather.change',{weather})});timeInput.addEventListener('change',()=>{applyEnvironment();dispatch('time.change',{time:timeInput.value})});
  gameConsole=createGameConsole(patch=>{
@@ -90,6 +98,14 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
   if(p?.muteOnBlur!==undefined)sound.setMuteOnBlur(p.muteOnBlur);
   if(p?.ambientEnabled!==undefined)ambientEnabled=p.ambientEnabled;
   if(p?.ambientVolume!==undefined)ambientVolume=p.ambientVolume;
+  if(p?.pixelStyle!==undefined||p?.powerSaver!==undefined||p?.graphicsQuality!==undefined){
+   renderPrefs={
+    pixelStyle:p.pixelStyle!==undefined?normalizePixelStylePrefs({...renderPrefs.pixelStyle,...p.pixelStyle,targets:{...(renderPrefs.pixelStyle?.targets??{}),...(p.pixelStyle.targets??{})}}):renderPrefs.pixelStyle,
+    powerSaver:p.powerSaver!==undefined?p.powerSaver:renderPrefs.powerSaver,
+    graphicsQuality:p.graphicsQuality!==undefined?p.graphicsQuality:renderPrefs.graphicsQuality,
+   };
+   window.dispatchEvent(new CustomEvent('demo-render-prefs',{detail:{prefs:renderPrefs}}));
+  }
   if(patch.sfxVolume!==undefined)sound.setSfxVolume(patch.sfxVolume);
   if(patch.bgmEnabled!==undefined)bgmEnabled=patch.bgmEnabled;
   if(patch.muted!==undefined)bgmMuted=patch.muted;
@@ -101,7 +117,7 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
  toggleMusic=()=>{const enabled=!audioEnabled;sound.unlock();gameConsole.syncAudio(enabled);dispatch('audio.toggle',{enabled})};
  applyEnvironment();
  const enabled=panel.querySelector('#demo-enabled') as HTMLInputElement,select=panel.querySelector('#demo-camera') as HTMLSelectElement,prompt=eventPanel.querySelector('#demo-prompt') as HTMLElement,button=eventPanel.querySelector('#demo-interact') as HTMLButtonElement,log=eventPanel.querySelector('#demo-log') as HTMLElement;
- const content=new THREE.Group();content.name='Demo_world_interactions';content.userData.noGround=true;opts.scene.add(content);
+ const content=new THREE.Group();content.name='Demo_world_interactions';content.userData.noGround=true;tagSceneCategory3D(content,'vfx');opts.scene.add(content);
  let currentModel:THREE.Object3D|null=null,currentScene='',currentScale=1,items:Interactable[]=[],nearby:Interactable[]=[],nearest:Interactable|undefined,insideZone=false,messageUntil=0,message='',climb:{spec:DemoLadder;up:boolean;elapsed:number;start:THREE.Vector3}|null=null;
  let picked:{item:Interactable;mesh?:THREE.Object3D;local:THREE.Vector3;door?:NonNullable<ReturnType<typeof nearestVehicleDoor>>}|undefined;
  let vehicleItems:Interactable[]=[];
@@ -251,7 +267,7 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
   // sample spawned beside a restored player could appear inside the villa.
   const hasVenueInteractions=Array.isArray(model.userData.demoInteractables) || !!model.userData.mapAreas?.length;
   if(id!=='architecture'&&!hasVenueInteractions){
-   const npc=createNpcBillboard('/sprites/people/youngster.png',ix,iy,iz,2.45);npc.name='Demo_NPC';content.add(npc);
+   const npc=createNpcBillboard('/sprites/people/youngster.png',ix,iy,iz,2.45);npc.name='Demo_NPC';tagSceneCategory3D(npc,'characters');content.add(npc);
    items.push({id:'demo-npc',type:'npc.interact',label:'与示例 NPC 交谈',position:new THREE.Vector3(ix,iy,iz),radius:2.4,detail:{npcId:'demo-npc'}});
   }
   const zx=p.x-4,zz=p.z-2,zy=opts.surface(zx,zz,p.y)+.02;
@@ -577,6 +593,8 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
   weather,
   tempC:tempMode==='manual'?manualTemp:22,
   timeMode:(customMinutes>=1260||customMinutes<330?'night':customMinutes>=1020?'dusk':'day') as 'day'|'dusk'|'night',
+  solarPhase:lastSolarPhase,
  });
- return {tick,movement,reset,navigator,standUp,setEnvironmentPreset,getEnvironmentState,get seated(){return computer.pose??seated},get usingComputer(){return computer.active},clearSeat:()=>{computer.reset();seated=undefined},announce:(text:string)=>interaction.speak(text,opts.hero.position),emit:dispatch,rotate:(delta:number)=>{yaw+=delta},isEnabled:()=>enabled.checked,isClimbing:()=>Boolean(climb||ride)};
+ const getRenderPrefs=()=>renderPrefs;
+ return {tick,movement,reset,navigator,standUp,setEnvironmentPreset,getEnvironmentState,getRenderPrefs,get seated(){return computer.pose??seated},get usingComputer(){return computer.active},clearSeat:()=>{computer.reset();seated=undefined},announce:(text:string)=>interaction.speak(text,opts.hero.position),emit:dispatch,rotate:(delta:number)=>{yaw+=delta},isEnabled:()=>enabled.checked,isClimbing:()=>Boolean(climb||ride)};
 }

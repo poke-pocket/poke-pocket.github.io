@@ -12,12 +12,14 @@ import { createVoxelBoulder3D } from '../../../src/world3d/voxelNatureAndCivic3D
 import { createVoxelTree3D, defaultVoxelTree, type TreeLeafShape } from '../../../src/world3d/voxelTree3D';
 import {
   createWorldDestructionManager3D,
-  evaluateObjectDestruction3D,
-  resolveSoilMaterialForBiome,
   type DestructionWeatherContext,
   type TerrainDeformationRegion,
   type WorldDestructionRecoverySpeed,
 } from '../../../src/world3d/worldDestructionState3D';
+import {
+  applySkillToWorldDestruction3D,
+  LANDFORM_KIND_LABEL_ZH,
+} from '../../../src/world3d/worldSkillInteraction3D';
 import {
   createPhysicalParticleField3D,
   PARTICLE_KIND,
@@ -34,6 +36,8 @@ import {
 } from '../../../src/components/arena3d/arenaFloraStreamer3D';
 import { getWeatherAtmosphereProfile, type WeatherKind } from '../../../src/utils/weatherSystem';
 import { getPmd8DirSheet, samplePmd8DirFrame, type Pmd8DirSheet3D } from '../../../src/data/pmdSprites3D';
+import { tagSceneCategory3D } from '../../../src/world3d/pixelStylePipeline3D';
+import type { SplatVfxDensityId } from '../../../src/types/pet';
 
 export const COMBAT_LAB_SCENE_SPEC = {
   name: '战斗与地形破坏试验场',
@@ -87,6 +91,18 @@ export interface CombatLabController {
   setRecoverySpeed: (speed: WorldDestructionRecoverySpeed) => void;
   setEnvWeather: (weather: WeatherKind, tempC: number) => void;
   setTimeMode: (mode: 'day' | 'dusk' | 'night') => void;
+  setParticleDensity: (density: SplatVfxDensityId) => void;
+  getFloraGroup: () => THREE.Group;
+  getTerrainVisualState: () => {
+    destructionMap: THREE.DataTexture;
+    destructionBounds: THREE.Vector4;
+    terrainVersion: number;
+    foliageVersion: number;
+    snowCover: number;
+    windSway: number;
+    groundLightScale: number;
+    isExcluded: (wx: number, wz: number) => boolean;
+  };
   getTelemetry: () => CombatLabTelemetry;
   getTerrainHeightAt: (wx: number, wz: number) => number;
   resolveActorCollisions: (pos: { x: number; z: number }, radius: number, y: number) => boolean;
@@ -196,6 +212,9 @@ export function buildCombatDestructionShowcase(opts?: {
 
   let lastLog = '就绪：选择下方技能或一键连招，测试真实粒子、动态材质抗性与地表砸坑！';
   let activeFocusPos = { x: 0, z: -2 };
+  let particleDensity: SplatVfxDensityId = 'high';
+  let terrainVersion = 1;
+  let foliageVersion = 1;
   const scheduledTimeouts: number[] = [];
 
   const getWeatherCtx = (): DestructionWeatherContext => {
@@ -226,6 +245,7 @@ export function buildCombatDestructionShowcase(opts?: {
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.name = 'CombatLab_Terrain';
   terrainMesh.receiveShadow = true;
+  tagSceneCategory3D(terrainMesh, 'terrain');
   root.add(terrainMesh);
 
   const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
@@ -275,6 +295,7 @@ export function buildCombatDestructionShowcase(opts?: {
     normAttr.needsUpdate = true;
     terrainGeo.computeBoundingBox();
     terrainGeo.computeBoundingSphere();
+    terrainVersion++;
   };
   rebuildTerrainVertices();
 
@@ -288,6 +309,7 @@ export function buildCombatDestructionShowcase(opts?: {
   waterMesh.position.y = GROUNDWATER_Y;
   waterMesh.userData.noGround = true;
   waterMesh.renderOrder = 1;
+  tagSceneCategory3D(waterMesh, 'terrain');
   root.add(waterMesh);
 
   // 3. Protected Paved Observation Deck (demonstrates urbanProtection = 1.0 preventing terrain collapse!)
@@ -297,6 +319,7 @@ export function buildCombatDestructionShowcase(opts?: {
   deckMesh.position.set(0, 0.38, 15.0);
   deckMesh.receiveShadow = true;
   deckMesh.castShadow = true;
+  tagSceneCategory3D(deckMesh, 'buildings');
   root.add(deckMesh);
 
   // Low perimeter stone curb around deck
@@ -310,6 +333,7 @@ export function buildCombatDestructionShowcase(opts?: {
     curb.position.set(cx, 0.54, cz);
     curb.castShadow = true;
     curb.userData.noGround = true;
+    tagSceneCategory3D(curb, 'buildings');
     root.add(curb);
   }
 
@@ -319,6 +343,7 @@ export function buildCombatDestructionShowcase(opts?: {
   const props = new Map<string, DestructibleWorldPropRef>();
   const propGroup = new THREE.Group();
   propGroup.userData.noGround = true;
+  tagSceneCategory3D(propGroup, 'flora');
   root.add(propGroup);
 
   const treeCoords: [number, number, number, 'emerald' | 'pine' | 'autumn' | 'sakura'][] = [
@@ -358,9 +383,26 @@ export function buildCombatDestructionShowcase(opts?: {
     });
     const heightScale = 5.0 * sc;
     treeMesh.scale.setScalar(heightScale);
-    treeMesh.position.set(tx, ty - 0.04, tz);
     treeMesh.userData.noGround = true;
-    propGroup.add(treeMesh);
+    // Wrap inside anchor group so Ink-Style volumetric canopy splats can toggle cleanly without losing prop identity!
+    const treeAnchor = new THREE.Group();
+    treeAnchor.position.set(tx, ty - 0.04, tz);
+    treeAnchor.userData.noGround = true;
+    treeAnchor.userData.splatTreeAnchor = {
+      w: 3.2 * sc,
+      h: 5.0 * sc,
+      guild:
+        palKind === 'pine'
+          ? 'conifer_hardy'
+          : palKind === 'sakura'
+            ? 'blossom'
+            : palKind === 'autumn'
+              ? 'savanna'
+              : 'broadleaf',
+      billboard: treeMesh,
+    };
+    treeAnchor.add(treeMesh);
+    propGroup.add(treeAnchor);
 
     const id = `lab_tree_${idx}`;
     props.set(id, {
@@ -376,10 +418,10 @@ export function buildCombatDestructionShowcase(opts?: {
       scale: sc,
       colliderRadius: Math.max(0.48, 0.62 * sc),
       paletteKind: palKind,
-      rootObj: treeMesh,
-      baseScaleX: treeMesh.scale.x,
-      baseScaleY: treeMesh.scale.y,
-      baseScaleZ: treeMesh.scale.z,
+      rootObj: treeAnchor,
+      baseScaleX: treeAnchor.scale.x,
+      baseScaleY: treeAnchor.scale.y,
+      baseScaleZ: treeAnchor.scale.z,
     });
   });
 
@@ -443,6 +485,7 @@ export function buildCombatDestructionShowcase(opts?: {
   ];
   for (const a of zoneAuras) {
     a.userData.noGround = true;
+    tagSceneCategory3D(a, 'vfx');
     root.add(a);
   }
 
@@ -472,6 +515,7 @@ export function buildCombatDestructionShowcase(opts?: {
     sp.position.set(x, getTerrainHeightAt(x, z), z);
     sp.rotation.order = 'YXZ';
     sp.userData.noGround = true;
+    tagSceneCategory3D(sp, 'characters');
     root.add(sp);
 
     const aura = createOrganicAreaField3D({
@@ -485,6 +529,7 @@ export function buildCombatDestructionShowcase(opts?: {
       pointScale: 0.85,
     });
     aura.userData.noGround = true;
+    tagSceneCategory3D(aura, 'vfx');
     root.add(aura);
 
     return {
@@ -521,12 +566,14 @@ export function buildCombatDestructionShowcase(opts?: {
   companionSprite.position.set(2.2, getTerrainHeightAt(2.2, 14), 14);
   companionSprite.rotation.order = 'YXZ';
   companionSprite.userData.noGround = true;
+  tagSceneCategory3D(companionSprite, 'characters');
   root.add(companionSprite);
 
   // Sync visual appearance of a prop (destroyed/regrowing/burning/damaged)
   const syncPropVisual = (id: string) => {
     const p = props.get(id);
     if (!p) return;
+    if (p.kind === 'tree') foliageVersion++;
     const rec = destruction.getPropRecord(id);
     if (!rec) {
       p.rootObj.visible = true;
@@ -589,7 +636,7 @@ export function buildCombatDestructionShowcase(opts?: {
     let intactRocks = 0;
     let totalRocks = 0;
     for (const p of props.values()) {
-      const intact = p.rootObj.visible && !p.rootObj.userData.destroyed;
+      const intact = !p.rootObj.userData.destroyed;
       if (p.kind === 'tree') {
         totalTrees++;
         if (intact) intactTrees++;
@@ -648,206 +695,57 @@ export function buildCombatDestructionShowcase(opts?: {
     const targetY = getTerrainHeightAt(aim.x, aim.z);
     const wCtx = getWeatherCtx();
     const rawPower = heavy ? 82 : 56;
-    const surf = destruction.sampleSurfaceState(aim.x, aim.z);
-    const isWet = surf.wet > 0.2 || wCtx.wetness > 0.35;
 
-    // 1. Cast Real Physical Particle Operator
-    const op = particles.castSkillParticleOperator({
-      skillType,
-      fromX,
-      fromY,
-      fromZ,
-      toX: aim.x,
-      toY: targetY + 0.4,
-      toZ: aim.z,
-      power: rawPower,
-      areaMult: heavy ? 1.35 : 1.12,
-      isWetAtTarget: isWet,
-      biome,
-      snowCover: wCtx.snowCover,
-    });
-
-    // 2. Surface Elemental Stamps
-    if (skillType === 'fire') {
-      destruction.addSurfaceStamp({ x: aim.x, z: aim.z, radius: heavy ? 4.2 : 3.2, kind: 'scorch', intensity: 0.92 });
-    } else if (skillType === 'water') {
-      destruction.addSurfaceStamp({ x: aim.x, z: aim.z, radius: heavy ? 4.4 : 3.5, kind: 'wet', intensity: 0.92 });
-    } else if (skillType === 'ice') {
-      destruction.addSurfaceStamp({ x: aim.x, z: aim.z, radius: heavy ? 4.4 : 3.5, kind: 'ice', intensity: 0.92 });
-    }
-
-    // 3. Real Terrain Crater Carving (respecting Protected Observation Deck!)
-    const onDeck = isOnProtectedDeck(aim.x, aim.z);
-    const soilMat = onDeck ? 'protected_urban' : resolveSoilMaterialForBiome(biome, wCtx.snowCover);
-    const soilEval = evaluateObjectDestruction3D({
-      rawPower,
-      skillType,
-      material: soilMat,
-      weather: wCtx,
-    });
-
-    const canDig =
-      skillType === 'ground' ||
-      skillType === 'rock' ||
-      skillType === 'fighting' ||
-      skillType === 'dragon' ||
-      skillType === 'steel' ||
-      (heavy && (skillType === 'fire' || skillType === 'electric' || skillType === 'psychic'));
+    // 100% shared skill-to-world destruction, landform & particle engine (identical to main game!)
+    const impactRes = applySkillToWorldDestruction3D(
+      {
+        worldDestruction: destruction,
+        physicalParticles: particles,
+        destructibleProps: props,
+        syncDestructiblePropVisual: syncPropVisual,
+        refreshTerrainVerticesLocal: rebuildTerrainVertices,
+        isInsideAnyTownPlaza: isOnProtectedDeck,
+        getTerrainHeight: getTerrainHeightAt,
+        getUrbanProtection: (wx, wz) => (isOnProtectedDeck(wx, wz) ? 1.0 : 0.0),
+        clearHeightCache: () => {},
+        weather: wCtx,
+        biome,
+        snowCover: wCtx.snowCover,
+      },
+      {
+        skillType,
+        fromX,
+        fromY,
+        fromZ,
+        targetX: aim.x,
+        targetY: targetY + 0.4,
+        targetZ: aim.z,
+        rawPower,
+        areaMult: heavy ? 1.32 : 1.1,
+        heavyImpact: heavy,
+      },
+    );
 
     const notes: string[] = [];
-    if (onDeck && canDig) {
-      destruction.addSurfaceStamp({ x: aim.x, z: aim.z, radius: 2.6, kind: 'scorch', intensity: 0.45 });
+    if (impactRes.protectedBlocked) {
       notes.push('观景石台受安全区保护未塌陷');
-    } else if (canDig && soilEval.effectiveDamage >= 20) {
-      const crR = Math.min(4.8, 2.0 + Math.sqrt(soilEval.effectiveDamage) * 0.16);
-      const crD = Math.min(2.1, (0.45 + soilEval.effectiveDamage * 0.011) * (heavy ? 1.35 : 1.0));
-      const res = destruction.addCrater({
-        x: aim.x,
-        z: aim.z,
-        radius: crR,
-        depth: crD,
-        kind: skillType === 'ground' ? 'fissure' : skillType === 'fire' ? 'erupt' : 'impact',
-        biome,
-        urbanProtection: 0,
-      });
-      if (res.applied && res.bounds && res.crater) {
-        rebuildTerrainVertices(res.bounds);
-        const newY = getTerrainHeightAt(aim.x, aim.z);
-        particles.spawnCraterEjecta({
-          x: aim.x,
-          y: newY + 0.15,
-          z: aim.z,
-          radius: res.crater.radius,
-          depth: res.crater.depth,
-          biome,
-          snowCover: wCtx.snowCover,
-        });
-        notes.push(
-          newY < GROUNDWATER_Y
-            ? `砸出 ${res.crater.depth.toFixed(1)}m 深坑并挖穿渗水！`
-            : `砸出 ${res.crater.depth.toFixed(1)}m 深弹坑`,
-        );
-      }
+    } else if (impactRes.craterCarved && impactRes.deformationKind) {
+      const formLabel = LANDFORM_KIND_LABEL_ZH[impactRes.deformationKind] ?? '地貌形变';
+      const newY = getTerrainHeightAt(aim.x, aim.z);
+      notes.push(
+        newY < GROUNDWATER_Y
+          ? `触发【${formLabel}】并切穿地下水位渗水！`
+          : `触发【${formLabel}】`,
+      );
     }
-
-    // 4. Dynamic Material Resistance Prop Destruction (Trees & Boulders!)
-    const hitR = heavy ? 5.6 : 4.4;
-    let damagedCnt = 0;
-    let destroyedCnt = 0;
-    let sampleResistNote = '';
-    for (const prop of props.values()) {
-      if (!prop.rootObj.visible || prop.rootObj.userData.destroyed) continue;
-      const d = Math.hypot(prop.x - aim.x, prop.z - aim.z);
-      if (d > hitR) continue;
-      const dmgRes = destruction.damageProp({
-        id: prop.id,
-        kind: prop.kind,
-        material: prop.material,
-        x: prop.x,
-        z: prop.z,
-        scale: prop.scale,
-        rawPower: rawPower * (1 - (d / hitR) * 0.35),
-        skillType,
-        weather: wCtx,
-      });
-      damagedCnt++;
-      syncPropVisual(prop.id);
-
-      const matName =
-        prop.material === 'tree_wood'
-          ? '树木'
-          : prop.material === 'rock_basalt'
-            ? '玄武岩'
-            : prop.material === 'rock_glacier'
-              ? '冰川硬岩'
-              : '巨石';
-      sampleResistNote = `${matName}（属性×${dmgRes.evalResult.typeMult.toFixed(1)} 天气×${dmgRes.evalResult.weatherMult.toFixed(1)}${dmgRes.evalResult.shatterBonus ? ' 脆化×1.55!' : ''} → 扣${Math.round(dmgRes.evalResult.effectiveDamage)}）`;
-
-      if (dmgRes.justIgnited) {
-        particles.spawnBurst({
-          x: prop.x,
-          y: prop.y + prop.height * 0.45,
-          z: prop.z,
-          kind: PARTICLE_KIND.FIRE,
-          count: 18,
-          speedMin: 1.4,
-          speedMax: 3.8,
-          upBias: 3.4,
-          lifeMin: 1.0,
-          lifeMax: 1.9,
-          palette: [0xff4d1a, 0xff922b, 0xffd43b],
-        });
-        notes.push('引燃树冠');
-      } else if (dmgRes.justExtinguished) {
-        particles.spawnBurst({
-          x: prop.x,
-          y: prop.y + prop.height * 0.4,
-          z: prop.z,
-          kind: PARTICLE_KIND.STEAM,
-          count: 20,
-          speedMin: 1.2,
-          speedMax: 3.0,
-          upBias: 3.6,
-          lifeMin: 1.2,
-          lifeMax: 2.2,
-          palette: [0xf1f5f9, 0xdbeafe, 0xffffff],
-        });
-        notes.push('浇灭火焰冒出蒸汽');
-      }
-
-      if (dmgRes.justDestroyed) {
-        destroyedCnt++;
-        if (prop.kind === 'tree') {
-          particles.spawnTreeCanopyShatter({
-            x: prop.x,
-            y: prop.y,
-            z: prop.z,
-            width: prop.width,
-            height: prop.height,
-            paletteKind: prop.paletteKind ?? 'emerald',
-            burning: skillType === 'fire' || dmgRes.justIgnited,
-            impulseX: (prop.x - fromX) * 0.4,
-            impulseZ: (prop.z - fromZ) * 0.4,
-          });
-        } else {
-          particles.spawnBoulderShatter({
-            x: prop.x,
-            y: prop.y,
-            z: prop.z,
-            scale: prop.scale,
-            biome: prop.biome,
-            shatteredByIce: dmgRes.justShattered || skillType === 'ice',
-            impulseX: (prop.x - fromX) * 0.4,
-            impulseZ: (prop.z - fromZ) * 0.4,
-          });
-        }
-      } else if (dmgRes.evalResult.effectiveDamage >= 6) {
-        particles.spawnBurst({
-          x: prop.x,
-          y: prop.y + prop.height * 0.35,
-          z: prop.z,
-          kind: prop.kind === 'rock' ? PARTICLE_KIND.ROCK : PARTICLE_KIND.LEAF,
-          count: 10,
-          speedMin: 2.0,
-          speedMax: 5.0,
-          upBias: 2.8,
-          lifeMin: 2.8,
-          lifeMax: 5.0,
-          palette: prop.kind === 'rock' ? [0x88847c, 0xa8a296] : [0x49a64c, 0x82cf55, 0x5c3928],
-        });
-      }
-    }
-
-    if (op.grabbedDebris > 0) {
-      notes.push(`抓取 ${op.grabbedDebris} 颗地面碎屑发射`);
-    }
-    if (destroyedCnt > 0) {
-      notes.push(`摧毁 ${destroyedCnt} 处障碍（碰撞已解除）`);
-    }
-    if (sampleResistNote) {
-      notes.push(sampleResistNote);
-    } else if (damagedCnt === 0 && notes.length === 0) {
-      notes.push(`释放 ${op.spawned} 颗真实粒子`);
+    if (impactRes.treesIgnited > 0) notes.push(`引燃 ${impactRes.treesIgnited} 棵树木`);
+    if (impactRes.treesExtinguished > 0) notes.push('浇灭火焰冒出蒸汽');
+    if (impactRes.grabbedDebris > 0) notes.push(`抓取 ${impactRes.grabbedDebris} 颗地面碎屑发射`);
+    if (impactRes.propsDestroyed > 0) notes.push(`摧毁 ${impactRes.propsDestroyed} 处障碍（碰撞已解除）`);
+    if (impactRes.sampleResistNote) {
+      notes.push(impactRes.sampleResistNote);
+    } else if (impactRes.propsDamaged === 0 && notes.length === 0) {
+      notes.push(`释放 ${impactRes.spawnedParticles} 颗真实粒子`);
     }
 
     lastLog = `[${TYPE_LABEL_ZH[skillType]}系] ${notes.join(' · ')}`;
@@ -889,7 +787,7 @@ export function buildCombatDestructionShowcase(opts?: {
       const spot = { x: 14.5, z: -2.8 };
       castSkill('ground', spot, true);
       scheduleDemoStep(380, () => castSkill('ground', spot, true));
-      lastLog = '⛰️🌊 地形破坏演示：东侧低洼连环地震，挖穿地下水位自动渗出真实积水！';
+      lastLog = '⛰️🌊 地形形变演示：东侧低洼连环地震，触发随机板块错动起伏与锯齿断层裂缝渗水！';
     }
     opts?.onBanner?.(lastLog);
     emitTelemetry();
@@ -948,6 +846,32 @@ export function buildCombatDestructionShowcase(opts?: {
     emitTelemetry();
   };
 
+  const setParticleDensity = (density: SplatVfxDensityId) => {
+    particleDensity = density;
+  };
+
+  const getFloraGroup = () => propGroup;
+
+  const getTerrainVisualState = () => {
+    const w = getWeatherCtx();
+    const atm = getWeatherAtmosphereProfile(
+      env.weather,
+      env.weather === 'rain' || env.weather === 'storm' || env.weather === 'snow' ? 'heavy' : 'moderate',
+      env.tempC,
+    );
+    return {
+      destructionMap: destruction.surfaceMapTex,
+      destructionBounds: destruction.surfaceMapBounds,
+      terrainVersion,
+      foliageVersion,
+      snowCover: w.snowCover,
+      windSway: env.weather === 'storm' ? 2.4 : env.weather === 'windy' ? 2.8 : 0.85,
+      groundLightScale: env.timeMode === 'night' ? 0.56 : env.timeMode === 'dusk' ? 0.84 : atm.groundLightScale,
+      isExcluded: (wx: number, wz: number) =>
+        isOnProtectedDeck(wx, wz) || Math.abs(wx) > ARENA_SPAN * 0.46 || Math.abs(wz) > ARENA_SPAN * 0.46,
+    };
+  };
+
   const resolveActorCollisions = (pos: { x: number; z: number }, radius: number, y: number): boolean =>
     resolveFloraPropCollisions3D(pos, radius, y, props.values());
 
@@ -999,7 +923,7 @@ export function buildCombatDestructionShowcase(opts?: {
     const windStr = env.weather === 'storm' ? 2.4 : env.weather === 'windy' ? 3.2 : 0.7;
     const pRes = particles.tick({
       dt,
-      density: 'high',
+      density: particleDensity,
       windX: Math.cos(nowSec * 0.45) * windStr,
       windZ: Math.sin(nowSec * 0.38) * windStr,
       getHeight: getTerrainHeightAt,
@@ -1108,6 +1032,9 @@ export function buildCombatDestructionShowcase(opts?: {
     setRecoverySpeed,
     setEnvWeather,
     setTimeMode,
+    setParticleDensity,
+    getFloraGroup,
+    getTerrainVisualState,
     getTelemetry,
     getTerrainHeightAt,
     resolveActorCollisions,

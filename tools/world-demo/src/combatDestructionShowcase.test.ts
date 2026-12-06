@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { PIXEL_STYLE_CAT_KEY } from '../../../src/world3d/pixelStylePipeline3D';
 import {
   buildCombatDestructionShowcase,
   sampleCombatLabBaseHeight,
@@ -19,23 +20,55 @@ describe('combatDestructionShowcase', () => {
     lab.dispose();
   });
 
-  it('carves real walkable craters and seeps below groundwater level on eastern lowland quake', () => {
+  it('creates tectonic plate uplift + fault rift seepage on quake, rock mounds on rock, and NO fake craters on fire/electric', () => {
     const lab = buildCombatDestructionShowcase();
     const spot = { x: 14.5, z: -2.8 };
     const beforeY = lab.getTerrainHeightAt(spot.x, spot.z);
     expect(beforeY).toBeCloseTo(sampleCombatLabBaseHeight(spot.x, spot.z), 4);
 
+    // Earthquake creates random tectonic plate uplift AND jagged fault rift (seeping below -0.34m groundwater!)
+    lab.castSkill('ground', spot, true);
     lab.castSkill('ground', spot, true);
     lab.tick(0.05, 1.0, new THREE.Vector3(0, 0.4, 14), new THREE.PerspectiveCamera());
-    const afterOneY = lab.getTerrainHeightAt(spot.x, spot.z);
-    expect(afterOneY).toBeLessThan(beforeY - 0.5);
     expect(lab.getTelemetry().craters).toBe(1);
     expect(lab.getTelemetry().activeParticles).toBeGreaterThan(0);
 
-    // Second quake deepens the crater below the -0.34m groundwater plane
-    lab.castSkill('ground', spot, true);
-    const afterTwoY = lab.getTerrainHeightAt(spot.x, spot.z);
-    expect(afterTwoY).toBeLessThan(-0.34);
+    let minDelta = Infinity;
+    let maxDelta = -Infinity;
+    let minAbsY = Infinity;
+    for (let dx = -4.5; dx <= 4.5; dx += 0.6) {
+      for (let dz = -4.5; dz <= 4.5; dz += 0.6) {
+        const y = lab.getTerrainHeightAt(spot.x + dx, spot.z + dz);
+        const d = y - sampleCombatLabBaseHeight(spot.x + dx, spot.z + dz);
+        if (d < minDelta) minDelta = d;
+        if (d > maxDelta) maxDelta = d;
+        if (y < minAbsY) minAbsY = y;
+      }
+    }
+    expect(maxDelta).toBeGreaterThan(0.2); // uplifted tectonic plates!
+    expect(minDelta).toBeLessThan(-0.7); // deep jagged fault rift!
+    expect(minAbsY).toBeLessThan(-0.34); // seeps groundwater along fault line!
+
+    // Rock skill piles UP jagged rock mounds rather than digging a hole!
+    const rockSpot = { x: -4, z: -2 };
+    lab.castSkill('rock', rockSpot, true);
+    let maxRockLift = -Infinity;
+    for (let dx = -3; dx <= 3; dx += 0.5) {
+      for (let dz = -3; dz <= 3; dz += 0.5) {
+        const d =
+          lab.getTerrainHeightAt(rockSpot.x + dx, rockSpot.z + dz) -
+          sampleCombatLabBaseHeight(rockSpot.x + dx, rockSpot.z + dz);
+        if (d > maxRockLift) maxRockLift = d;
+      }
+    }
+    expect(maxRockLift).toBeGreaterThan(0.45);
+
+    // Fire & Electric scorch/ignite without carving fake terrain holes!
+    const beforeFireCount = lab.getTelemetry().craters;
+    lab.castSkill('fire', { x: 4, z: 2 }, true);
+    lab.castSkill('electric', { x: 6, z: 2 }, true);
+    expect(lab.getTelemetry().craters).toBe(beforeFireCount);
+    expect(lab.getTelemetry().stamps).toBeGreaterThanOrEqual(2);
     lab.dispose();
   });
 
@@ -81,6 +114,24 @@ describe('combatDestructionShowcase', () => {
     expect(lab.getTelemetry().stamps).toBe(0);
     expect(lab.getTelemetry().intactTrees).toBe(12);
     expect(lab.getTelemetry().intactRocks).toBe(10);
+    lab.dispose();
+  });
+
+  it('tags every Combat Lab subsystem with Ink-Style PixelStyle categories and volumetric tree anchors', () => {
+    const lab = buildCombatDestructionShowcase();
+    const seenCats = new Set<string>();
+    let treeAnchorCount = 0;
+    lab.root.traverse((obj) => {
+      const cat = obj.userData?.[PIXEL_STYLE_CAT_KEY];
+      if (typeof cat === 'string') seenCats.add(cat);
+      if (obj.userData?.splatTreeAnchor) treeAnchorCount++;
+    });
+    expect(seenCats.has('terrain')).toBe(true);
+    expect(seenCats.has('buildings')).toBe(true);
+    expect(seenCats.has('flora')).toBe(true);
+    expect(seenCats.has('vfx')).toBe(true);
+    expect(seenCats.has('characters')).toBe(true);
+    expect(treeAnchorCount).toBe(12);
     lab.dispose();
   });
 });

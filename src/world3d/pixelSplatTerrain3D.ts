@@ -172,8 +172,11 @@ void main() {
       float dIce = ds.g;
       float dRelief = (ds.a - 0.5) * 5.0;
       if (dRelief < -0.22) {
-        // Blasted crater clears turf away cleanly so blades never float over exposed rock pits!
+        // Depressed fault rifts / trenches clear turf cleanly so blades never float over exposed rock!
         destructScale *= 1.0 - smoothstep(0.22, 0.55, -dRelief);
+      } else if (dRelief > 0.34) {
+        // Freshly piled rock mounds & glacier ridges push turf aside cleanly!
+        destructScale *= 1.0 - smoothstep(0.34, 0.85, dRelief);
       }
       if (dScorch > 0.08) {
         float sc = smoothstep(0.08, 0.75, dScorch);
