@@ -6,7 +6,9 @@ import { createPhysicalParticleField3D } from './physicalParticleField3D';
 import { PIXEL_STYLE_CAT_KEY } from './pixelStylePipeline3D';
 import {
   createPhysicalSkillVfx3D,
+  resolveSkillCameraStyle3D,
   resolveSkillVfxArchetype3D,
+  type CameraFxMotionStyle3D,
   type PhysicalSkillVfxArchetype,
 } from './physicalSkillVfx3D';
 
@@ -151,12 +153,34 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
               : 66;
       let skillMaxShake = 0;
       let skillMaxAbsFov = 0;
+      let skillMaxAbsDx = 0;
+      let skillMaxAbsDy = 0;
+      let skillMinDy = 0;
+      let skillMaxDz = 0;
+      let skillMaxAbsRoll = 0;
+      let skillMinFov = 0;
+      let skillMaxFov = 0;
+      let lateHalfMaxShake = 0;
+      let observedStyle: CameraFxMotionStyle3D = 'none';
+
       for (let step = 0; step < totalSteps; step++) {
         vfx.tick(0.05);
+        const pose = vfx.consumeCameraPose();
         const sh = vfx.consumeCameraShake();
         const fv = vfx.consumeCameraFovPunch();
+        if (pose.style !== 'none') observedStyle = pose.style;
         skillMaxShake = Math.max(skillMaxShake, sh);
-        skillMaxAbsFov = Math.max(skillMaxAbsFov, Math.abs(fv));
+        skillMaxAbsFov = Math.max(skillMaxAbsFov, Math.abs(fv), Math.abs(pose.fovDelta));
+        skillMaxAbsDx = Math.max(skillMaxAbsDx, Math.abs(pose.dx));
+        skillMaxAbsDy = Math.max(skillMaxAbsDy, Math.abs(pose.dy));
+        skillMinDy = Math.min(skillMinDy, pose.dy);
+        skillMaxDz = Math.max(skillMaxDz, pose.dz);
+        skillMaxAbsRoll = Math.max(skillMaxAbsRoll, Math.abs(pose.rollZ));
+        skillMinFov = Math.min(skillMinFov, pose.fovDelta);
+        skillMaxFov = Math.max(skillMaxFov, pose.fovDelta);
+        if (step >= Math.floor(totalSteps * 0.5)) {
+          lateHalfMaxShake = Math.max(lateHalfMaxShake, sh);
+        }
         maxShakeObserved = Math.max(maxShakeObserved, sh);
         if (
           (skillId === 'twister' ||
@@ -174,16 +198,100 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
           expect(vfx.getActiveCount()).toBe(1);
         }
       }
-      expect(skillMaxShake).toBeGreaterThan(0.1);
-      if (skillId !== 'earthquake') {
-        expect(skillMaxAbsFov).toBeGreaterThan(0.08);
+
+      // Selective camera discipline: calm moves MUST stay completely still, while active styles must remain genuinely distinct!
+      if (
+        skillId === 'swords_dance' ||
+        skillId === 'heal_bell' ||
+        skillId === 'protect_barrier' ||
+        skillId === 'will_o_wisp' ||
+        skillId === 'giga_drain' ||
+        skillId === 'leech_life' ||
+        skillId === 'make_it_rain' ||
+        skillId === 'bubble_beam' ||
+        skillId === 'swift_volley' ||
+        skillId === 'flamethrower' ||
+        skillId === 'ice_beam' ||
+        skillId === 'sludge_wave' ||
+        skillId === 'petal_blizzard' ||
+        skillId === 'bug_buzz' ||
+        skillId === 'x_scissor' ||
+        skillId === 'play_rough' ||
+        skillId === 'fire_spin' ||
+        skillId === 'fire_fang'
+      ) {
+        expect(observedStyle).toBe('none');
+        expect(skillMaxShake).toBe(0);
+        expect(skillMaxAbsDx).toBe(0);
+        expect(skillMaxAbsDy).toBe(0);
+        expect(skillMaxAbsRoll).toBe(0);
+        expect(skillMaxAbsFov).toBe(0);
+      } else if (
+        skillId === 'psychic_nova' ||
+        skillId === 'moonblast' ||
+        skillId === 'rain_dance' ||
+        skillId === 'sunny_day' ||
+        skillId === 'dark_pulse' ||
+        skillId === 'shadow_star' ||
+        skillId === 'dazzling_gleam'
+      ) {
+        // Psychic / Lunar / Weather lens breathing: strictly ZERO position shake, non-zero smooth FOV breath!
+        expect(observedStyle).toBe('psychic_warp');
+        expect(skillMaxShake).toBe(0);
+        expect(skillMaxAbsDx).toBe(0);
+        expect(skillMaxAbsDy).toBe(0);
+        expect(skillMaxAbsFov).toBeGreaterThan(0.25);
+      } else if (skillId === 'surf' || skillId === 'hurricane' || skillId === 'twister' || skillId === 'blizzard') {
+        // Ocean / Gale sway: smooth roll banking, ZERO high-freq jitter shake!
+        expect(observedStyle).toBe('ocean_sway');
+        expect(skillMaxShake).toBe(0);
+        expect(skillMaxAbsRoll).toBeGreaterThan(0.008);
+      } else if (skillId === 'gigaton_hammer' || skillId === 'draco_meteor' || skillId === 'rock_slide') {
+        // Vertical slam: crisp downward dy plunge with zero horizontal wobble!
+        expect(observedStyle).toBe('vertical_slam');
+        expect(skillMinDy).toBeLessThan(-0.12);
+        expect(skillMaxAbsDx).toBe(0);
+      } else if (skillId === 'thunderbolt') {
+        // Electric snap: razor-sharp flash stutter early, dead still in the second half!
+        expect(observedStyle).toBe('electric_snap');
+        expect(skillMaxShake).toBeGreaterThan(0.2);
+        expect(lateHalfMaxShake).toBe(0);
+      } else if (
+        skillId === 'crunch' ||
+        skillId === 'close_combat' ||
+        skillId === 'hydro_pump' ||
+        skillId === 'behemoth_blade' ||
+        skillId === 'tri_attack' ||
+        skillId === 'boomburst'
+      ) {
+        // Directional kick along cast vector (from z=6 -> to z=-2, so dirZ = -1, kickback pushes +dz!)
+        expect(observedStyle).toBe('directional_kick');
+        expect(skillMaxDz).toBeGreaterThan(0.06);
+        expect(skillMaxAbsDx).toBe(0);
+      } else if (skillId === 'flash_cannon' || skillId === 'hyper_beam' || skillId === 'fire_blast') {
+        // Beam recoil: calm FOV pull-in on charge + wide recoil bloom on fire!
+        expect(observedStyle).toBe('beam_recoil');
+        expect(skillMinFov).toBeLessThan(-0.3);
+        expect(skillMaxFov).toBeGreaterThan(0.6);
+      } else if (skillId === 'explosion' || skillId === 'eruption') {
+        // Seismic rumble: genuine multi-axis tectonic ground roll!
+        expect(observedStyle).toBe('seismic_rumble');
+        expect(skillMaxShake).toBeGreaterThan(0.4);
+        expect(skillMaxAbsRoll).toBeGreaterThan(0.008);
       }
+
       expect(vfx.getLastCastDurationSec()).toBeGreaterThan(0.5);
       expect(vfx.getActiveCount()).toBe(0);
       expect(vfx.consumeCameraShake()).toBe(0);
       expect(vfx.consumeCameraFovPunch()).toBe(0);
+      expect(vfx.consumeCameraPose().style).toBe('none');
       expect(scene.children.length).toBe(withLightsChildren);
     }
+
+    // Spot-check exported style resolver directly
+    expect(resolveSkillCameraStyle3D({ archetype: 'status_aura_ritual', subStyle: 'status_buff', damageClass: 'status' })).toBe('none');
+    expect(resolveSkillCameraStyle3D({ archetype: 'status_aura_ritual', subStyle: 'status_weather', damageClass: 'status' })).toBe('psychic_warp');
+    expect(resolveSkillCameraStyle3D({ archetype: 'tectonic_quake', skillId: 'earthquake', rawPower: 100 })).toBe('seismic_rumble');
 
     expect(maxShakeObserved).toBeGreaterThan(0.5);
     particles.tick({

@@ -1615,9 +1615,20 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
           if (c.z - pad < animMinZ) animMinZ = c.z - pad;
           if (c.z + pad > animMaxZ) animMaxZ = c.z + pad;
           const wave = Math.sin(c.animProgress * Math.PI);
-          const craterShake =
-            wave * Math.min(1.4, 0.24 + Math.log1p(Math.max(0, Math.abs(c.depth))) * 0.42);
-          if (craterShake > activeDeformationShake) activeDeformationShake = craterShake;
+          // Only genuine heavy bedrock upheaval landforms emit seismic ground rumble — light root lifts, blade gashes,
+          // shallow dents, or abyssal rifts should NEVER rattle the camera like an earthquake!
+          const isSeismicLandform =
+            c.kind === 'tectonic_quake' ||
+            c.kind === 'impact' ||
+            c.kind === 'meteor_gouge' ||
+            c.kind === 'rock_mound' ||
+            c.kind === 'shock_crack' ||
+            c.kind === 'slope_cut';
+          if (isSeismicLandform && Math.abs(c.depth) >= 0.55) {
+            const craterShake =
+              wave * Math.min(1.25, 0.14 + Math.log1p(Math.max(0, Math.abs(c.depth) - 0.35)) * 0.38);
+            if (craterShake > activeDeformationShake) activeDeformationShake = craterShake;
+          }
           if (c.animProgress >= 1) {
             c.animFromRatio = 1;
             animationSettled = true;

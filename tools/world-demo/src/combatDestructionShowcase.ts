@@ -526,6 +526,7 @@ export function buildCombatDestructionShowcase(opts?: {
   let foliageVersion = 1;
   let cameraShakeAmp = 0;
   let cameraFovPunch = 0;
+  let vfxCamPose = { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0 };
   const scheduledTimeouts: number[] = [];
   const pendingWorldImpacts: { remainSec: number; run: () => void }[] = [];
 
@@ -1237,6 +1238,7 @@ export function buildCombatDestructionShowcase(opts?: {
     surfaceAccum.clearAll();
     cameraShakeAmp = 0;
     cameraFovPunch = 0;
+    vfxCamPose = { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0 };
     clearDynamicWorldProps();
 
     setRogueWildernessSeed3D({
@@ -1968,6 +1970,7 @@ export function buildCombatDestructionShowcase(opts?: {
     surfaceAccum.clearAll();
     cameraShakeAmp = 0;
     cameraFovPunch = 0;
+    vfxCamPose = { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0 };
     rebuildTerrainVertices();
     terrainVersion++;
     for (const p of props.values()) syncPropVisual(p.id);
@@ -2394,22 +2397,55 @@ export function buildCombatDestructionShowcase(opts?: {
 
     skillVfx.tick(dt, camera);
     skillAtmosphere.tick(dt, nowSec, lastHeroPos);
-    const vfxImpulse = skillVfx.consumeCameraShake();
-    const vfxFov = skillVfx.consumeCameraFovPunch();
+    const vfxPose = skillVfx.consumeCameraPose();
+    // Clear legacy scalar channels each frame so nothing accumulates
+    skillVfx.consumeCameraShake();
+    skillVfx.consumeCameraFovPunch();
     const tunnelFx = terrainTunnels.getActiveDeformationShake();
     const liveWeather = getWeatherCtx();
     const recRes = destruction.tickRecovery(dt, liveWeather, env.recoverySpeed);
-    const targetShake = Math.max(vfxImpulse, tunnelFx.shake, recRes.activeDeformationShake);
-    if (targetShake > cameraShakeAmp) {
-      // Smoothly ramp camera trauma up on violent upheaval & instant jolts
-      cameraShakeAmp = Math.min(2.2, cameraShakeAmp + (targetShake - cameraShakeAmp) * Math.min(1, dt * 16));
+    // Seismic ground oscillator is reserved strictly for real tectonic / heavy bedrock deformation (`地震`, giant craters)!
+    const targetSeismic = Math.max(tunnelFx.shake, recRes.activeDeformationShake);
+    if (targetSeismic > cameraShakeAmp) {
+      cameraShakeAmp = Math.min(2.0, cameraShakeAmp + (targetSeismic - cameraShakeAmp) * Math.min(1, dt * 15));
     } else if (cameraShakeAmp > 0) {
-      cameraShakeAmp = Math.max(0, cameraShakeAmp - dt * 2.4);
+      cameraShakeAmp = Math.max(0, cameraShakeAmp - dt * 2.8);
     }
-    const targetFov =
-      Math.abs(tunnelFx.fovPunch) >= Math.abs(vfxFov)
-        ? tunnelFx.fovPunch
-        : vfxFov;
+    // Preserve each VFX style's authentic waveform (crisp electric snap, downward vertical slam, axial kick, slow ocean sway, zero-shake psychic breath)!
+    const hasLivePose =
+      vfxPose.style !== 'none' &&
+      (Math.abs(vfxPose.dx) > 1e-4 ||
+        Math.abs(vfxPose.dy) > 1e-4 ||
+        Math.abs(vfxPose.dz) > 1e-4 ||
+        Math.abs(vfxPose.rollZ) > 1e-4 ||
+        Math.abs(vfxPose.fovDelta) > 1e-3);
+    if (hasLivePose) {
+      const followRate =
+        vfxPose.style === 'electric_snap'
+          ? 1.0
+          : vfxPose.style === 'vertical_slam' || vfxPose.style === 'directional_kick'
+            ? Math.min(1, dt * 34)
+            : Math.min(1, dt * 18);
+      vfxCamPose.dx += (vfxPose.dx - vfxCamPose.dx) * followRate;
+      vfxCamPose.dy += (vfxPose.dy - vfxCamPose.dy) * followRate;
+      vfxCamPose.dz += (vfxPose.dz - vfxCamPose.dz) * followRate;
+      vfxCamPose.rollZ += (vfxPose.rollZ - vfxCamPose.rollZ) * followRate;
+      vfxCamPose.fovDelta += (vfxPose.fovDelta - vfxCamPose.fovDelta) * Math.min(1, dt * 14);
+    } else {
+      const decayPos = Math.max(0, 1 - dt * 11.5);
+      const decayFov = Math.max(0, 1 - dt * 6.5);
+      vfxCamPose.dx *= decayPos;
+      vfxCamPose.dy *= decayPos;
+      vfxCamPose.dz *= decayPos;
+      vfxCamPose.rollZ *= decayPos;
+      vfxCamPose.fovDelta *= decayFov;
+      if (Math.abs(vfxCamPose.dx) < 1e-4) vfxCamPose.dx = 0;
+      if (Math.abs(vfxCamPose.dy) < 1e-4) vfxCamPose.dy = 0;
+      if (Math.abs(vfxCamPose.dz) < 1e-4) vfxCamPose.dz = 0;
+      if (Math.abs(vfxCamPose.rollZ) < 1e-4) vfxCamPose.rollZ = 0;
+      if (Math.abs(vfxCamPose.fovDelta) < 2e-3) vfxCamPose.fovDelta = 0;
+    }
+    const targetFov = tunnelFx.fovPunch;
     if (Math.abs(targetFov) > 0.01) {
       cameraFovPunch = Math.max(-0.6, Math.min(1.6, cameraFovPunch + (targetFov - cameraFovPunch) * Math.min(1, dt * 10)));
     } else if (Math.abs(cameraFovPunch) > 0.004) {
@@ -2524,23 +2560,42 @@ export function buildCombatDestructionShowcase(opts?: {
     getTelemetry,
     getAtmosphereSnapshot: () => skillAtmosphere.getSnapshot(),
     getCameraFxOffset: (nowSec: number) => {
-      if (cameraShakeAmp <= 0.008 && Math.abs(cameraFovPunch) <= 0.008) {
+      let dx = vfxCamPose.dx;
+      let dy = vfxCamPose.dy;
+      let dz = vfxCamPose.dz;
+      let rollZ = vfxCamPose.rollZ;
+      const tunnelFov = cameraFovPunch * 2.2;
+      const fovDelta = Math.max(
+        -1.8,
+        Math.min(3.4, Math.abs(tunnelFov) > Math.abs(vfxCamPose.fovDelta) ? tunnelFov : vfxCamPose.fovDelta),
+      );
+      // Add heavy low-frequency tectonic rumble ONLY during genuine bedrock / fault-rift deformation!
+      if (cameraShakeAmp > 0.008) {
+        const s = cameraShakeAmp;
+        const mag = Math.min(0.75, s * 0.3);
+        const lowX = Math.sin(nowSec * 12.1) * 0.68 + Math.cos(nowSec * 8.3) * 0.32;
+        const lowY = Math.cos(nowSec * 14.5) * 0.62 + Math.sin(nowSec * 9.8) * 0.38;
+        const lowZ = Math.sin(nowSec * 10.9 + 1.4) * 0.72 + Math.cos(nowSec * 19.2) * 0.28;
+        dx += lowX * mag;
+        dy += lowY * mag * 0.78;
+        dz += lowZ * mag * 0.45;
+        rollZ += Math.sin(nowSec * 9.8 + 0.7) * Math.min(0.03, s * 0.015);
+      }
+      if (
+        Math.abs(dx) <= 1e-4 &&
+        Math.abs(dy) <= 1e-4 &&
+        Math.abs(dz) <= 1e-4 &&
+        Math.abs(rollZ) <= 1e-4 &&
+        Math.abs(fovDelta) <= 0.008
+      ) {
         return { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0 };
       }
-      // Dual-frequency organic seismic motion: heavy low-frequency tectonic roll + crisp rock-shatter shudder!
-      const s = cameraShakeAmp;
-      const mag = Math.min(0.85, s * 0.34);
-      const lowX = Math.sin(nowSec * 14.3) * 0.62 + Math.cos(nowSec * 9.7) * 0.38;
-      const hiX = Math.sin(nowSec * 46.1) * Math.cos(nowSec * 29.3);
-      const lowY = Math.cos(nowSec * 16.9) * 0.58 + Math.sin(nowSec * 11.2) * 0.42;
-      const hiY = Math.sin(nowSec * 53.7) * Math.cos(nowSec * 33.1);
-      const lowZ = Math.sin(nowSec * 13.1 + 1.4) * 0.65 + Math.cos(nowSec * 39.4) * 0.35;
       return {
-        dx: (lowX * 0.62 + hiX * 0.38) * mag,
-        dy: (lowY * 0.58 + hiY * 0.42) * mag * 0.78,
-        dz: lowZ * mag * 0.48,
-        rollZ: Math.sin(nowSec * 12.6 + 0.7) * Math.min(0.032, s * 0.015),
-        fovDelta: Math.max(-1.6, Math.min(3.4, cameraFovPunch * 2.2)),
+        dx: Math.max(-0.75, Math.min(0.75, dx)),
+        dy: Math.max(-0.65, Math.min(0.65, dy)),
+        dz: Math.max(-0.75, Math.min(0.75, dz)),
+        rollZ: Math.max(-0.04, Math.min(0.04, rollZ)),
+        fovDelta,
       };
     },
     getTerrainHeightAt,

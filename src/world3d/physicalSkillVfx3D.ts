@@ -237,13 +237,34 @@ export interface CastMoveVfxParams {
   getSurfaceHeight?: (x: number, z: number) => number;
 }
 
+export type CameraFxMotionStyle3D =
+  | 'none'
+  | 'seismic_rumble'
+  | 'vertical_slam'
+  | 'electric_snap'
+  | 'directional_kick'
+  | 'beam_recoil'
+  | 'ocean_sway'
+  | 'psychic_warp';
+
+export interface CameraFxPose3D {
+  dx: number;
+  dy: number;
+  dz: number;
+  rollZ: number;
+  fovDelta: number;
+  style: CameraFxMotionStyle3D;
+}
+
 export interface PhysicalSkillVfx3D {
   castMoveVfx: (params: CastMoveVfxParams) => PhysicalSkillVfxArchetype;
   tick: (dt: number, camera?: THREE.Camera) => void;
-  /** Returns and resets the accumulated camera-shake magnitude for this frame */
+  /** Returns and resets the accumulated camera-shake magnitude for this frame (0 for calm/psychic/status skills) */
   consumeCameraShake: () => number;
   /** Returns and resets the accumulated camera FOV punch (positive = dramatic wide kick, negative = psychic pull-in) */
   consumeCameraFovPunch: () => number;
+  /** Returns and resets the exact per-style 3D camera choreography pose for this frame */
+  consumeCameraPose: () => CameraFxPose3D;
   /** Returns the exact duration (seconds) of the most recently spawned VFX actor so audio syncs 1:1 */
   getLastCastDurationSec: () => number;
   getActiveCount: () => number;
@@ -260,6 +281,19 @@ interface VfxActor {
   lightIndex: number;
   intensityScale?: number;
   skillId?: string;
+  subStyle?: MoveSubStyleId;
+  cameraStyle?: CameraFxMotionStyle3D;
+  dirX?: number;
+  dirZ?: number;
+  perpX?: number;
+  perpZ?: number;
+  cameraSeed?: number;
+  spinSign?: number;
+  beatStrength?: number;
+  beatAge?: number;
+  frameBeat?: number;
+  frameFovHint?: number;
+  syntheticBeatFired?: boolean;
   update: (dt: number, age: number, progress: number) => void;
 }
 
@@ -495,6 +529,116 @@ export function resolveSkillVfxArchetype3D(params: {
     default:
       return 'energy_beam';
   }
+}
+
+/**
+ * Selects a distinct, physically authentic camera choreography style (or `'none'` for calm/support/nimble moves!)
+ * so camera motion is NEVER smeared uniformly across all 865 moves and each impactful move category feels unique.
+ */
+export function resolveSkillCameraStyle3D(input: {
+  archetype: PhysicalSkillVfxArchetype;
+  subStyle?: MoveSubStyleId;
+  skillId?: string;
+  rawPower?: number;
+  damageClass?: 'physical' | 'special' | 'status';
+}): CameraFxMotionStyle3D {
+  const { archetype, subStyle, damageClass } = input;
+  const id = (input.skillId ?? '').toLowerCase();
+  const power = input.rawPower ?? 0;
+
+  if (archetype === 'status_aura_ritual' || damageClass === 'status') {
+    return subStyle === 'status_weather' ? 'psychic_warp' : 'none';
+  }
+  if (
+    archetype === 'life_siphon' ||
+    archetype === 'venom_mire_burst' ||
+    archetype === 'chitin_swarm_spiral'
+  ) {
+    return 'none';
+  }
+  if (archetype === 'tectonic_quake') {
+    return 'seismic_rumble';
+  }
+  if (archetype === 'draco_meteor' || archetype === 'rock_slide' || archetype === 'stone_edge') {
+    return 'vertical_slam';
+  }
+  if (archetype === 'lightning_strike') {
+    return power >= 75 || id === 'thunder' || id === 'thunderbolt' || id === 'volt_tackle'
+      ? 'electric_snap'
+      : 'none';
+  }
+  if (archetype === 'surf_wave' || archetype === 'wind_vortex') {
+    return 'ocean_sway';
+  }
+  if (archetype === 'elemental_trap_vortex') {
+    return id === 'fire_spin' ? 'none' : 'ocean_sway';
+  }
+  if (archetype === 'gale_stream') {
+    return power >= 90 || id === 'hurricane' || id === 'aeroblast' ? 'ocean_sway' : 'none';
+  }
+  if (archetype === 'ice_spears') {
+    return id === 'blizzard' || id === 'sheer_cold' ? 'ocean_sway' : 'none';
+  }
+  if (archetype === 'fire_jet') {
+    return power >= 105 ? 'beam_recoil' : 'none';
+  }
+  if (archetype === 'water_jet') {
+    return power >= 105 || id === 'hydro_pump' ? 'directional_kick' : 'none';
+  }
+  if (archetype === 'energy_beam') {
+    return 'beam_recoil';
+  }
+  if (
+    archetype === 'psychic_telekinesis' ||
+    archetype === 'abyssal_void_slash' ||
+    archetype === 'spectral_rift_wisp' ||
+    archetype === 'lunar_prism_bloom'
+  ) {
+    return 'psychic_warp';
+  }
+  if (archetype === 'thorn_vine_surge') {
+    return power >= 120 || id === 'frenzy_plant' ? 'vertical_slam' : 'none';
+  }
+  if (archetype === 'fang_chomp') {
+    return power >= 75 || id === 'crunch' || id === 'psychic_fangs' ? 'directional_kick' : 'none';
+  }
+  if (archetype === 'kinetic_strike') {
+    return power >= 85 || id === 'close_combat' || id === 'focus_blast' ? 'directional_kick' : 'none';
+  }
+  if (archetype === 'steel_blade_barrage') {
+    return power >= 95 || id === 'behemoth_blade' ? 'directional_kick' : 'none';
+  }
+  if (archetype === 'sonic_shockwave_burst') {
+    return power >= 95 || id === 'giga_impact' ? 'directional_kick' : 'none';
+  }
+  if (archetype === 'signature_strike') {
+    switch (subStyle) {
+      case 'volcanic_eruption':
+      case 'nuclear_explosion':
+        return 'seismic_rumble';
+      case 'anvil_slam':
+      case 'timber_smash':
+        return 'vertical_slam';
+      case 'fire_blast_kanji':
+      case 'sacred_flame':
+        return 'beam_recoil';
+      case 'comet_dash':
+      case 'drill_horn':
+      case 'tri_element_beam':
+        return 'directional_kick';
+      case 'melody_wave':
+        return power >= 110 || id === 'boomburst' ? 'directional_kick' : 'none';
+      case 'muddy_surge':
+        return 'ocean_sway';
+      case 'prism_starburst':
+      case 'speed_dash':
+      case 'abyssal_pulse':
+        return 'psychic_warp';
+      default:
+        return 'none';
+    }
+  }
+  return 'none';
 }
 
 function orientSegmentBetween(mesh: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, radius: number) {
@@ -1037,16 +1181,26 @@ export function createPhysicalSkillVfx3D(
   let nextLightSlot = 0;
   let pendingShake = 0;
   let pendingFovPunch = 0;
+  let pendingPose: CameraFxPose3D = { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0, style: 'none' };
+  let activeUpdatingActor: VfxActor | null = null;
+  let ctorBeatStrength = 0;
   let lastCastDurationSec = 1.6;
   const actors: VfxActor[] = [];
 
   const addShake = (amount: number) => {
-    pendingShake = Math.min(1.85, Math.max(pendingShake, amount));
+    if (activeUpdatingActor) {
+      activeUpdatingActor.frameBeat = Math.max(activeUpdatingActor.frameBeat ?? 0, amount);
+    } else {
+      ctorBeatStrength = Math.max(ctorBeatStrength, amount);
+    }
   };
 
   const addFovPunch = (amount: number) => {
-    if (Math.abs(amount) > Math.abs(pendingFovPunch)) {
-      pendingFovPunch = Math.max(-0.6, Math.min(1.5, amount));
+    if (activeUpdatingActor) {
+      const prev = activeUpdatingActor.frameFovHint ?? 0;
+      if (Math.abs(amount) > Math.abs(prev)) {
+        activeUpdatingActor.frameFovHint = Math.max(-0.6, Math.min(1.5, amount));
+      }
     }
   };
 
@@ -1101,6 +1255,14 @@ export function createPhysicalSkillVfx3D(
       ailment: skill?.ailment,
       priority: skill?.priority,
     });
+    const cameraStyle = resolveSkillCameraStyle3D({
+      archetype,
+      subStyle: styleProfile.subStyle,
+      skillId,
+      rawPower: skill?.rawPower,
+      damageClass: skill?.damageClass,
+    });
+    ctorBeatStrength = 0;
 
     while (actors.length >= MAX_ACTIVE_ACTORS) {
       destroyActorAt(0);
@@ -5239,6 +5401,7 @@ export function createPhysicalSkillVfx3D(
         duration: 1.6,
         materials,
         lightIndex: -1,
+        cameraStyle,
         update: () => {},
       };
       const built =
@@ -5572,227 +5735,306 @@ export function createPhysicalSkillVfx3D(
 
     actor.intensityScale = Math.max(0.68, Math.min(2.2, 0.72 + Math.log1p(Math.max(0, scaleBoost)) * 0.45));
     actor.skillId = skill?.id ?? params.skillId;
+    actor.subStyle = styleProfile.subStyle;
+    actor.cameraStyle = cameraStyle;
+    actor.dirX = dirX;
+    actor.dirZ = dirZ;
+    actor.perpX = perpX;
+    actor.perpZ = perpZ;
+    actor.cameraSeed = castSeed;
+    actor.spinSign = castSpinSign;
+    actor.beatStrength =
+      cameraStyle === 'vertical_slam' || cameraStyle === 'directional_kick' || cameraStyle === 'seismic_rumble'
+        ? Math.min(1.2, ctorBeatStrength)
+        : 0;
+    actor.beatAge = ctorBeatStrength > 0 ? 0 : 99;
+    actor.syntheticBeatFired = false;
+    ctorBeatStrength = 0;
     lastCastDurationSec = actor.duration;
     markNoGroundAndTag(group);
     root.add(group);
     actors.push(actor);
     // Run an initial 0-step pose sync so Frame #0 already displays properly positioned meshes!
+    activeUpdatingActor = actor;
     actor.update(0, 0, 0);
+    activeUpdatingActor = null;
+    actor.frameBeat = 0;
+    actor.frameFovHint = 0;
     return archetype;
   };
 
-  /** Unified per-archetype synchronized camera feel (shake + impact FOV punch) so EVERY skill shakes organically during intense moments! */
-  const applyArchetypeCameraFeel = (a: VfxActor, p: number) => {
+  const STYLE_PRIORITY: Record<CameraFxMotionStyle3D, number> = {
+    none: 0,
+    psychic_warp: 1,
+    ocean_sway: 2,
+    beam_recoil: 3,
+    directional_kick: 4,
+    electric_snap: 5,
+    vertical_slam: 6,
+    seismic_rumble: 7,
+  };
+
+  /**
+   * Selective 8-style physical camera choreography:
+   * - Calm/Status/Siphon/Light moves (`'none'`) emit ZERO shake and ZERO FOV jump!
+   * - Impactful moves each produce a genuinely distinct physical camera waveform (`seismic_rumble`,
+   *   `vertical_slam`, `electric_snap`, `directional_kick`, `beam_recoil`, `ocean_sway`, `psychic_warp`).
+   */
+  const applyArchetypeCameraFeel = (a: VfxActor, p: number, dt: number) => {
+    const style = a.cameraStyle ?? 'none';
+    if (style === 'none') return;
+
     const s = a.intensityScale ?? 1.0;
+    const seed = a.cameraSeed ?? 0;
+    const dX = a.dirX ?? 0;
+    const dZ = a.dirZ ?? -1;
+    const pX = a.perpX ?? 1;
+    const pZ = a.perpZ ?? 0;
+    const spin = a.spinSign ?? 1;
     const bell = Math.sin(p * Math.PI);
-    switch (a.archetype) {
-      case 'fire_jet':
-        if (p > 0.06 && p < 0.86) {
-          addShake((0.14 + 0.16 * bell) * s);
-          addFovPunch(0.14 * bell * s);
+
+    // Track discrete impact beats reported by builder (`addShake`) for slam / kick styles
+    if ((a.frameBeat ?? 0) > 0.05) {
+      a.beatStrength = Math.max((a.beatStrength ?? 0) * 0.55, a.frameBeat ?? 0);
+      a.beatAge = 0;
+    } else {
+      a.beatAge = (a.beatAge ?? 99) + dt;
+    }
+
+    let dx = 0;
+    let dy = 0;
+    let dz = 0;
+    let rollZ = 0;
+    let fovDelta = 0;
+    let scalarShake = 0;
+
+    switch (style) {
+      case 'seismic_rumble': {
+        // Tectonic earthquake / volcanic eruption / nuclear explosion: deep low-frequency ground heave & earth roll!
+        const isTectonic = a.archetype === 'tectonic_quake';
+        const isNuke = a.subStyle === 'nuclear_explosion';
+        // For `earthquake`, `terrainTunnels` + `worldDestructionState3D` supply primary bedrock heave;
+        // add a grounded sub-rumble floor here so flat-ground / standalone casts still feel seismic.
+        const env = isNuke
+          ? p < 0.24
+            ? 0
+            : Math.sin(Math.min(1, (p - 0.24) / 0.72) * Math.PI) * 1.25
+          : isTectonic
+            ? p > 0.08 && p < 0.9
+              ? Math.sin(((p - 0.08) / 0.82) * Math.PI) * 0.48
+              : 0
+            : p > 0.14 && p < 0.92
+              ? Math.sin(((p - 0.14) / 0.78) * Math.PI) * 0.95
+              : 0;
+        if (env > 0.005) {
+          const t = a.age;
+          const amp = env * s;
+          const lowX = Math.sin(t * 11.4 + seed) * 0.68 + Math.cos(t * 7.2 - seed * 0.6) * 0.32;
+          const lowY = Math.sin(t * 13.8 + seed * 1.7) * 0.64 + Math.cos(t * 21.5) * 0.36;
+          const lowZ = Math.cos(t * 9.3 + seed * 1.3);
+          dx = lowX * amp * 0.28;
+          dy = lowY * amp * 0.22;
+          dz = lowZ * amp * 0.14;
+          rollZ = Math.sin(t * 8.4 + seed) * Math.min(0.028, amp * 0.02);
+          fovDelta = (isNuke ? 2.1 : isTectonic ? 0.55 : 1.35) * env * Math.min(1.5, s);
+          scalarShake = Math.min(1.4, amp * (isNuke ? 0.95 : 0.62));
         }
-        break;
-      case 'water_jet':
-        if (p > 0.06 && p < 0.88) {
-          addShake((0.16 + 0.18 * bell) * s);
-          addFovPunch(0.18 * bell * s);
-        }
-        break;
-      case 'surf_wave':
-        if (p > 0.08 && p < 0.92) {
-          addShake((0.18 + 0.36 * bell) * s);
-          addFovPunch(0.32 * bell * s);
-        }
-        break;
-      case 'ice_spears':
-        if (a.skillId === 'blizzard' || a.skillId === 'sheer_cold') {
-          addShake((0.14 + 0.28 * bell) * s);
-          addFovPunch(0.2 * bell * s);
-        } else if (p > 0.12 && p < 0.85) {
-          addShake((0.12 + 0.18 * bell) * s);
-          addFovPunch(0.14 * bell * s);
-        }
-        break;
-      case 'lightning_strike':
-        if (p < 0.32) {
-          const boltEnv = Math.sin((p / 0.32) * Math.PI);
-          addShake(0.62 * boltEnv * s);
-          addFovPunch(0.55 * boltEnv * s);
-        } else if (p < 0.78) {
-          const tail = 1 - (p - 0.32) / 0.46;
-          addShake(0.22 * tail * s);
-        }
-        break;
-      case 'rock_slide':
-        if (p > 0.14 && p < 0.92) {
-          addShake((0.2 + 0.36 * bell) * s);
-          addFovPunch(0.24 * bell * s);
-        }
-        break;
-      case 'stone_edge':
-        if (p > 0.08 && p < 0.84) {
-          addShake((0.18 + 0.34 * bell) * s);
-          addFovPunch(0.28 * bell * s);
-        }
-        break;
-      case 'gale_stream':
-        addShake((0.14 + 0.26 * bell) * s);
-        addFovPunch(0.22 * bell * s);
-        break;
-      case 'wind_vortex':
-      case 'elemental_trap_vortex': {
-        const heavyVortex = a.skillId === 'magma_storm' ? 1.35 : a.skillId === 'sand_tomb' ? 1.15 : 1.0;
-        addShake((0.12 + 0.24 * bell) * s * heavyVortex);
-        addFovPunch(0.15 * bell * s * heavyVortex);
         break;
       }
-      case 'draco_meteor':
-        if (p > 0.18 && p < 0.94) {
-          addShake((0.28 + 0.56 * bell) * s);
-          addFovPunch(0.48 * bell * s);
+
+      case 'vertical_slam': {
+        // Heavy overhead anvil / timber / meteor / rock smash: crisp DOWNWARD vertical plunge + damped elastic rebound,
+        // ZERO messy sideways rattle!
+        if (!a.syntheticBeatFired) {
+          const triggerP =
+            a.archetype === 'stone_edge'
+              ? 0.18
+              : a.archetype === 'thorn_vine_surge'
+                ? 0.22
+                : a.subStyle === 'anvil_slam' || a.subStyle === 'timber_smash'
+                  ? 0.26
+                  : -1;
+          if (triggerP > 0 && p >= triggerP) {
+            a.syntheticBeatFired = true;
+            if ((a.beatAge ?? 99) > 0.12) {
+              a.beatStrength = Math.max(a.beatStrength ?? 0, 0.78);
+              a.beatAge = 0;
+            }
+          }
+        }
+        const u = a.beatAge ?? 99;
+        if (u < 0.48 && (a.beatStrength ?? 0) > 0.05) {
+          const amp = Math.min(1.35, (a.beatStrength ?? 0.65) * s);
+          const decay = Math.exp(-u * 6.8);
+          // Starts negative -> camera punches DOWNWARD on impact, rebounds slightly once, settles cleanly!
+          dy = -amp * 0.38 * decay * Math.cos(u * 20.5);
+          fovDelta = 1.25 * amp * Math.exp(-u * 8.2);
+          scalarShake = Math.min(1.1, Math.abs(dy) * 2.1);
         }
         break;
-      case 'kinetic_strike':
-        if (p > 0.1 && p < 0.88) {
-          const climax = p > 0.52 ? 1.45 : 0.85;
-          addShake((0.2 + 0.3 * bell) * s * climax);
-          addFovPunch(0.36 * bell * s * climax);
+      }
+
+      case 'electric_snap': {
+        // Lightning bolt / Thunderbolt / Thunder: razor-sharp 0.18s ultra-high-freq electrical stutter right on flash,
+        // then instantaneously dead still!
+        if (p >= 0.02 && p <= 0.24) {
+          const snapEnv = Math.sin(((p - 0.02) / 0.22) * Math.PI);
+          const step = Math.floor(a.age * 74 + seed * 13);
+          const jx = (((step * 73 + 19) % 11) - 5) / 5;
+          const jy = (((step * 41 + 7) % 11) - 5) / 5;
+          const amp = snapEnv * Math.min(1.5, s);
+          dx = jx * amp * 0.14;
+          dy = jy * amp * 0.11;
+          rollZ = jx * amp * 0.007;
+          fovDelta = 0.95 * amp;
+          scalarShake = 0.52 * amp;
         }
         break;
-      case 'psychic_telekinesis':
-        if (p < 0.44) {
-          // Eerie telekinetic inward pull before shockwave release!
-          const pull = Math.sin((p / 0.44) * Math.PI * 0.5);
-          addShake(0.12 * pull * s);
-          addFovPunch(-0.24 * pull * Math.min(1.4, s));
-        } else if (p < 0.86) {
-          const burst = Math.sin(((p - 0.44) / 0.42) * Math.PI);
-          addShake(0.46 * burst * s);
-          addFovPunch(0.5 * burst * s);
+      }
+
+      case 'directional_kick': {
+        // Crunch snap, Close Combat finisher, Hydro Pump launch, Behemoth Blade, Flare Blitz, Boomburst:
+        // Single crisp axial recoil kick backward along the exact cast direction + smooth spring return!
+        if (!a.syntheticBeatFired) {
+          const triggerP =
+            a.archetype === 'fang_chomp'
+              ? 0.34
+              : a.archetype === 'kinetic_strike'
+                ? 0.56
+                : a.archetype === 'water_jet'
+                  ? 0.1
+                  : a.archetype === 'steel_blade_barrage'
+                    ? 0.22
+                    : a.archetype === 'sonic_shockwave_burst'
+                      ? 0.24
+                      : a.subStyle === 'tri_element_beam'
+                        ? 0.14
+                        : a.subStyle === 'melody_wave'
+                          ? 0.22
+                          : 0.28;
+          if (p >= triggerP) {
+            a.syntheticBeatFired = true;
+            if ((a.beatAge ?? 99) > 0.14) {
+              a.beatStrength = Math.max(a.beatStrength ?? 0, 0.7);
+              a.beatAge = 0;
+            }
+          }
+        }
+        const u = a.beatAge ?? 99;
+        if (u < 0.36 && (a.beatStrength ?? 0) > 0.05) {
+          const amp = Math.min(1.25, (a.beatStrength ?? 0.65) * s);
+          const kick = Math.sin(Math.min(1, u / 0.065) * Math.PI * 0.5) * Math.exp(-Math.max(0, u - 0.04) * 9.8);
+          dx = -dX * amp * 0.32 * kick;
+          dz = -dZ * amp * 0.32 * kick;
+          dy = 0.045 * amp * kick;
+          fovDelta = 1.1 * amp * kick;
+          scalarShake = Math.min(0.85, amp * kick * 0.58);
         }
         break;
-      case 'energy_beam':
-        if (p < 0.18) {
-          // Rising charge tension micro-tremor
-          addShake(0.16 * (p / 0.18) * s);
-          addFovPunch(-0.14 * (p / 0.18) * Math.min(1.4, s));
-        } else if (p < 0.86) {
-          const beamEnv = Math.sin(((p - 0.18) / 0.68) * Math.PI);
-          addShake((0.28 + 0.44 * beamEnv) * s);
-          addFovPunch((0.26 + 0.36 * beamEnv) * s);
+      }
+
+      case 'beam_recoil': {
+        // Hyper Beam, Flash Cannon, Solar Beam, Fire Blast:
+        // Stage 1 (charge): calm zoom-in pull (ZERO shake).
+        // Stage 2 (fire): sustained backward axial thrust + ultra-fine tight turbine hum + wide FOV!
+        if (p < 0.2) {
+          const cp = p / 0.2;
+          fovDelta = -1.05 * cp * Math.min(1.35, s);
+        } else if (p < 0.84) {
+          const fp = (p - 0.2) / 0.64;
+          const env = Math.sin(fp * Math.PI);
+          const amp = env * Math.min(1.5, s);
+          const buzz = Math.sin(a.age * 58 + seed) * 0.028 * amp;
+          dx = -dX * 0.2 * amp + pX * buzz;
+          dz = -dZ * 0.2 * amp + pZ * buzz;
+          dy = Math.cos(a.age * 51) * 0.016 * amp;
+          fovDelta = 1.65 * amp;
+          scalarShake = 0.36 * amp;
         }
         break;
-      case 'thorn_vine_surge':
-        if (p > 0.08 && p < 0.88) {
-          addShake((0.14 + 0.28 * bell) * s);
-          addFovPunch(0.2 * bell * s);
+      }
+
+      case 'ocean_sway': {
+        // Surf, Hurricane, Twister, Blizzard, Whirlpool, Magma Storm:
+        // ZERO jagged rattle! Slow, wide, graceful marine/gale horizon banking & lateral drift!
+        const swayEnv = bell * Math.min(1.35, s);
+        if (swayEnv > 0.01) {
+          const wave = Math.sin(a.age * 2.4 + seed);
+          dx = pX * wave * 0.14 * swayEnv;
+          dz = pZ * wave * 0.14 * swayEnv;
+          dy = Math.sin(a.age * 1.85 + 1.1) * 0.055 * swayEnv;
+          rollZ = wave * 0.022 * swayEnv;
+          fovDelta = 0.5 * swayEnv;
+          // Intentionally keep scalarShake = 0 so high-freq random-shakers (like main game hit-shake) don't turn fluid sway into jitter!
+          scalarShake = 0;
         }
         break;
-      case 'venom_mire_burst':
-        if (p > 0.22 && p < 0.9) {
-          addShake((0.16 + 0.26 * bell) * s);
-          addFovPunch(0.18 * bell * s);
+      }
+
+      case 'psychic_warp': {
+        // Psychic, Dark Pulse, Shadow Ball, Moonblast, Dazzling Gleam, Weather Rituals, Extreme Speed:
+        // STRICTLY ZERO position shake! Pure smooth lens FOV breathing (+ eerie gentle lean for Psychic/Dark)!
+        const isEerie =
+          a.archetype === 'psychic_telekinesis' ||
+          a.archetype === 'abyssal_void_slash' ||
+          a.archetype === 'spectral_rift_wisp';
+        if (isEerie) {
+          if (p < 0.4) {
+            const pull = Math.sin((p / 0.4) * Math.PI * 0.5);
+            fovDelta = -1.25 * pull * Math.min(1.35, s);
+            rollZ = 0.015 * pull * spin * Math.min(1.3, s);
+          } else if (p < 0.88) {
+            const bloom = Math.sin(((p - 0.4) / 0.48) * Math.PI);
+            fovDelta = 1.45 * bloom * Math.min(1.35, s);
+            rollZ = -0.008 * bloom * spin * Math.min(1.3, s);
+          }
+        } else if (a.subStyle === 'speed_dash') {
+          if (p < 0.52) {
+            fovDelta = 1.15 * Math.sin((p / 0.52) * Math.PI);
+          }
+        } else {
+          // Moonblast / Dazzling Gleam / Rain Dance / Sunny Day — serene breathing swell!
+          fovDelta = 0.85 * bell * Math.min(1.25, s);
         }
+        scalarShake = 0;
         break;
-      case 'spectral_rift_wisp':
-        if (p < 0.38) {
-          const pull = Math.sin((p / 0.38) * Math.PI * 0.5);
-          addShake(0.12 * pull * s);
-          addFovPunch(-0.24 * pull * Math.min(1.4, s));
-        } else if (p < 0.86) {
-          const pulse = Math.sin(((p - 0.38) / 0.48) * Math.PI);
-          addShake(0.36 * pulse * s);
-          addFovPunch(0.38 * pulse * s);
-        }
-        break;
-      case 'abyssal_void_slash':
-        if (p < 0.36) {
-          // Gravitational singularity inward vacuum pull!
-          const pull = Math.sin((p / 0.36) * Math.PI * 0.5);
-          addShake(0.15 * pull * s);
-          addFovPunch(-0.28 * pull * Math.min(1.4, s));
-        } else if (p < 0.88) {
-          const burst = Math.sin(((p - 0.36) / 0.52) * Math.PI);
-          addShake((0.22 + 0.48 * burst) * s);
-          addFovPunch(0.52 * burst * s);
-        }
-        break;
-      case 'lunar_prism_bloom':
-        if (p < 0.32) {
-          const gather = Math.sin((p / 0.32) * Math.PI * 0.5);
-          addShake(0.09 * gather * s);
-          addFovPunch(-0.16 * gather * Math.min(1.3, s));
-        } else if (p < 0.88) {
-          const bloom = Math.sin(((p - 0.32) / 0.56) * Math.PI);
-          addShake(0.26 * bloom * s);
-          addFovPunch(0.34 * bloom * s);
-        }
-        break;
-      case 'chitin_swarm_spiral':
-        if (p > 0.1 && p < 0.86) {
-          const climax = p > 0.36 && p < 0.74 ? 1.35 : 0.9;
-          addShake((0.14 + 0.22 * bell) * s * climax);
-          addFovPunch(0.26 * bell * s * climax);
-        }
-        break;
-      case 'steel_blade_barrage':
-        if (p > 0.16 && p < 0.88) {
-          addShake((0.22 + 0.42 * bell) * s);
-          addFovPunch(0.44 * bell * s);
-        }
-        break;
-      case 'sonic_shockwave_burst':
-        if (p > 0.18 && p < 0.9) {
-          addShake((0.26 + 0.48 * bell) * s);
-          addFovPunch(0.56 * bell * s);
-        }
-        break;
-      case 'fang_chomp':
-        if (p > 0.3 && p < 0.72) {
-          const clampEnv = Math.sin(((p - 0.3) / 0.42) * Math.PI);
-          addShake(0.46 * clampEnv * s);
-          addFovPunch(0.38 * clampEnv * s);
-        }
-        break;
-      case 'life_siphon':
-        if (p > 0.12 && p < 0.84) {
-          addShake(0.14 * bell * s);
-          addFovPunch(-0.14 * bell * Math.min(1.3, s));
-        }
-        break;
-      case 'status_aura_ritual':
-        if (p > 0.1 && p < 0.82) {
-          addShake(0.12 * bell * s);
-          addFovPunch(0.16 * bell * s);
-        }
-        break;
-      case 'signature_strike':
-        if (p > 0.14 && p < 0.88) {
-          addShake((0.2 + 0.36 * bell) * s);
-          addFovPunch(0.36 * bell * s);
-        }
-        break;
-      case 'tectonic_quake':
-        // Primary seismic shake & FOV punch come directly from `terrainTunnels.getActiveDeformationShake()`!
-        break;
-      default:
-        if (p > 0.45 && p < 0.88) {
-          const pop = Math.sin(((p - 0.45) / 0.43) * Math.PI);
-          addShake(0.32 * pop * s);
-          addFovPunch(0.24 * pop * s);
-        }
-        break;
+      }
+    }
+
+    pendingPose.dx = Math.max(-0.55, Math.min(0.55, pendingPose.dx + dx));
+    pendingPose.dy = Math.max(-0.5, Math.min(0.5, pendingPose.dy + dy));
+    pendingPose.dz = Math.max(-0.55, Math.min(0.55, pendingPose.dz + dz));
+    pendingPose.rollZ = Math.max(-0.036, Math.min(0.036, pendingPose.rollZ + rollZ));
+    if (Math.abs(fovDelta) > Math.abs(pendingPose.fovDelta)) {
+      pendingPose.fovDelta = Math.max(-1.8, Math.min(3.2, fovDelta));
+    }
+    if (STYLE_PRIORITY[style] > STYLE_PRIORITY[pendingPose.style]) {
+      pendingPose.style = style;
+    }
+    if (scalarShake > pendingShake) {
+      pendingShake = Math.min(1.85, scalarShake);
+    }
+    const fovNorm = fovDelta / 2.2;
+    if (Math.abs(fovNorm) > Math.abs(pendingFovPunch)) {
+      pendingFovPunch = Math.max(-0.8, Math.min(1.5, fovNorm));
     }
   };
 
   const tick: PhysicalSkillVfx3D['tick'] = (dt) => {
     const safeDt = Math.max(0, Math.min(0.08, dt));
+    pendingShake = 0;
+    pendingFovPunch = 0;
+    pendingPose = { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0, style: 'none' };
     for (let i = actors.length - 1; i >= 0; i--) {
       const a = actors[i];
       a.age += safeDt;
       const p = Math.min(1, a.age / Math.max(0.01, a.duration));
+      a.frameBeat = 0;
+      a.frameFovHint = 0;
+      activeUpdatingActor = a;
       a.update(safeDt, a.age, p);
-      applyArchetypeCameraFeel(a, p);
+      activeUpdatingActor = null;
+      applyArchetypeCameraFeel(a, p, safeDt);
       if (a.age >= a.duration) {
         destroyActorAt(i);
       }
@@ -5811,6 +6053,12 @@ export function createPhysicalSkillVfx3D(
     return val;
   };
 
+  const consumeCameraPose = (): CameraFxPose3D => {
+    const out = pendingPose;
+    pendingPose = { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0, style: 'none' };
+    return out;
+  };
+
   const getLastCastDurationSec = () => lastCastDurationSec;
 
   const getActiveCount = () => actors.length;
@@ -5821,6 +6069,7 @@ export function createPhysicalSkillVfx3D(
     }
     pendingShake = 0;
     pendingFovPunch = 0;
+    pendingPose = { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0, style: 'none' };
   };
 
   const dispose = () => {
@@ -5836,6 +6085,7 @@ export function createPhysicalSkillVfx3D(
     tick,
     consumeCameraShake,
     consumeCameraFovPunch,
+    consumeCameraPose,
     getLastCastDurationSec,
     getActiveCount,
     clearAll,
