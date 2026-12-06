@@ -1385,14 +1385,22 @@ describe('Directional Skill Destruction, Hurricane vs Twister Physics, Tiered Sc
       animateOpen: true,
     });
     const initA = sampleMinDepth(tunnelsA);
+    const earlyShakeA = tunnelsA.getActiveDeformationShake();
     tunnelsA.tick(0.35, 0.35);
     const earlyA = sampleMinDepth(tunnelsA);
     tunnelsA.tick(0.5, 0.85);
     const midA = sampleMinDepth(tunnelsA);
+    const peakShakeA = tunnelsA.getActiveDeformationShake();
     tunnelsA.tick(1.5, 2.35);
     const finalA = sampleMinDepth(tunnelsA);
-    // Hairline-crack-first escalation: ZERO instant pop on frame 0, subtle hairline at 0.35s, accelerating surge by 0.85s!
+    const endShakeA = tunnelsA.getActiveDeformationShake();
+    // Hairline-crack-first escalation + live synchronized camera shake & FOV punch (subtle start -> strong mid peak -> zero after settle!)
     expect(initA).toBeLessThan(0.08);
+    expect(earlyShakeA.shake).toBeGreaterThan(0.05);
+    expect(peakShakeA.shake).toBeGreaterThan(earlyShakeA.shake + 0.3);
+    expect(peakShakeA.fovPunch).toBeGreaterThan(0.2);
+    expect(endShakeA.shake).toBe(0);
+    expect(endShakeA.fovPunch).toBe(0);
     expect(earlyA).toBeGreaterThan(initA);
     expect(earlyA).toBeLessThan(finalA * 0.45);
     expect(midA).toBeGreaterThan(earlyA + 0.2);

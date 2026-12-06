@@ -217,6 +217,14 @@ export interface CombatLabController {
   };
   getTelemetry: () => CombatLabTelemetry;
   getAtmosphereSnapshot: () => SkillAtmosphereSnapshot3D;
+  /** Non-destructive per-frame camera shake, Dutch roll & impact FOV punch (applied right before render & restored after — zero drift!) */
+  getCameraFxOffset: (nowSec: number) => {
+    dx: number;
+    dy: number;
+    dz: number;
+    rollZ: number;
+    fovDelta: number;
+  };
   getTerrainHeightAt: (wx: number, wz: number) => number;
   getWalkableHeightAt: (wx: number, wz: number, actorY?: number) => number;
   sampleTunnelFloorAt: (wx: number, wz: number, actorY?: number) => number | null;
@@ -502,6 +510,7 @@ export function buildCombatDestructionShowcase(opts?: {
   let terrainVersion = 1;
   let foliageVersion = 1;
   let cameraShakeAmp = 0;
+  let cameraFovPunch = 0;
   const scheduledTimeouts: number[] = [];
   const pendingWorldImpacts: { remainSec: number; run: () => void }[] = [];
 
@@ -1212,6 +1221,7 @@ export function buildCombatDestructionShowcase(opts?: {
     terrainTunnels.clearAll();
     surfaceAccum.clearAll();
     cameraShakeAmp = 0;
+    cameraFovPunch = 0;
     clearDynamicWorldProps();
 
     setRogueWildernessSeed3D({
@@ -1928,6 +1938,7 @@ export function buildCombatDestructionShowcase(opts?: {
     terrainTunnels.clearAll();
     surfaceAccum.clearAll();
     cameraShakeAmp = 0;
+    cameraFovPunch = 0;
     rebuildTerrainVertices();
     terrainVersion++;
     for (const p of props.values()) syncPropVisual(p.id);
@@ -2354,19 +2365,24 @@ export function buildCombatDestructionShowcase(opts?: {
 
     skillVfx.tick(dt, camera);
     skillAtmosphere.tick(dt, nowSec, lastHeroPos);
-    const impulse = skillVfx.consumeCameraShake();
-    if (impulse > 0) {
-      cameraShakeAmp = Math.min(1, Math.max(cameraShakeAmp, impulse));
-    }
-    if (cameraShakeAmp > 0.01) {
-      const mag = cameraShakeAmp * 0.22;
-      camera.position.x += Math.sin(nowSec * 58) * mag;
-      camera.position.y += Math.cos(nowSec * 71) * mag * 0.65;
-      cameraShakeAmp = Math.max(0, cameraShakeAmp - dt * 2.8);
-    }
-
+    const vfxImpulse = skillVfx.consumeCameraShake();
+    const tunnelFx = terrainTunnels.getActiveDeformationShake();
     const liveWeather = getWeatherCtx();
     const recRes = destruction.tickRecovery(dt, liveWeather, env.recoverySpeed);
+    const targetShake = Math.max(vfxImpulse, tunnelFx.shake, recRes.activeDeformationShake);
+    if (targetShake > cameraShakeAmp) {
+      // Smoothly ramp camera trauma up on violent upheaval & instant jolts
+      cameraShakeAmp = Math.min(2.2, cameraShakeAmp + (targetShake - cameraShakeAmp) * Math.min(1, dt * 16));
+    } else if (cameraShakeAmp > 0) {
+      cameraShakeAmp = Math.max(0, cameraShakeAmp - dt * 2.4);
+    }
+    const targetFov = Math.max(tunnelFx.fovPunch, vfxImpulse > 0.55 ? (vfxImpulse - 0.55) * 0.65 : 0);
+    if (targetFov > cameraFovPunch) {
+      cameraFovPunch = Math.min(1.6, cameraFovPunch + (targetFov - cameraFovPunch) * Math.min(1, dt * 9));
+    } else if (cameraFovPunch > 0) {
+      cameraFovPunch = Math.max(0, cameraFovPunch - dt * 2.1);
+    }
+
     surfaceAccum.tick(dt, nowSec, liveWeather, env.recoverySpeed);
     const voxelHealed = terrainTunnels.tickRecovery(dt, liveWeather, env.recoverySpeed);
     if (voxelHealed) {
@@ -2473,6 +2489,26 @@ export function buildCombatDestructionShowcase(opts?: {
     getTerrainVisualState,
     getTelemetry,
     getAtmosphereSnapshot: () => skillAtmosphere.getSnapshot(),
+    getCameraFxOffset: (nowSec: number) => {
+      if (cameraShakeAmp <= 0.008 && cameraFovPunch <= 0.008) {
+        return { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0 };
+      }
+      // Dual-frequency organic seismic motion: heavy low-frequency tectonic roll + crisp rock-shatter shudder!
+      const s = cameraShakeAmp;
+      const mag = Math.min(0.85, s * 0.34);
+      const lowX = Math.sin(nowSec * 14.3) * 0.62 + Math.cos(nowSec * 9.7) * 0.38;
+      const hiX = Math.sin(nowSec * 46.1) * Math.cos(nowSec * 29.3);
+      const lowY = Math.cos(nowSec * 16.9) * 0.58 + Math.sin(nowSec * 11.2) * 0.42;
+      const hiY = Math.sin(nowSec * 53.7) * Math.cos(nowSec * 33.1);
+      const lowZ = Math.sin(nowSec * 13.1 + 1.4) * 0.65 + Math.cos(nowSec * 39.4) * 0.35;
+      return {
+        dx: (lowX * 0.62 + hiX * 0.38) * mag,
+        dy: (lowY * 0.58 + hiY * 0.42) * mag * 0.78,
+        dz: lowZ * mag * 0.48,
+        rollZ: Math.sin(nowSec * 12.6 + 0.7) * Math.min(0.032, s * 0.015),
+        fovDelta: Math.min(3.4, cameraFovPunch * 2.2),
+      };
+    },
     getTerrainHeightAt,
     getWalkableHeightAt,
     sampleTunnelFloorAt,

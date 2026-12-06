@@ -119,6 +119,8 @@ export interface TerrainTunnelManager3D {
   refreshChunksInBounds: (bounds?: { minX: number; maxX: number; minZ: number; maxZ: number }) => void;
   getTunnels: () => readonly TerrainTunnelRecord[];
   getTunnelCount: () => number;
+  /** Returns live camera shake & FOV punch driven by active 3D seismic tearing / rock-piling deformation! */
+  getActiveDeformationShake: () => { shake: number; fovPunch: number };
   tick: (
     dt: number,
     nowSec: number,
@@ -2317,6 +2319,53 @@ export function createTerrainTunnelManager3D(params: {
     root.remove(group);
   };
 
+  const getActiveDeformationShake: TerrainTunnelManager3D['getActiveDeformationShake'] = () => {
+    if (chunks.length === 0) return { shake: 0, fovPunch: 0 };
+    let maxShake = 0;
+    let maxFov = 0;
+    for (let ci = 0; ci < chunks.length; ci++) {
+      const ops = chunks[ci].ops;
+      for (let oi = 0; oi < ops.length; oi++) {
+        const op = ops[oi];
+        if (op.kind === 'tectonic_rift') {
+          const p = op.openProgress ?? 1.0;
+          if (p >= 1.0) continue;
+          const str = op.intensity ?? 1.0;
+          const massMult = Math.max(0.65, Math.min(2.2, 0.78 + Math.log1p(Math.max(0, str)) * 0.45));
+          // Escalates in exact lockstep with the 3-stage hairline -> violent upheaval -> heavy plate-lock curve!
+          let phaseShake: number;
+          let phaseFov = 0;
+          if (p < 0.22) {
+            const t = p / 0.22;
+            phaseShake = 0.14 + 0.22 * t * t;
+          } else if (p < 0.84) {
+            const t = (p - 0.22) / 0.62;
+            const s = Math.sin(t * Math.PI);
+            phaseShake = 0.48 + 0.62 * s;
+            phaseFov = 0.22 + 0.68 * s;
+          } else {
+            const t = (p - 0.84) / 0.16;
+            phaseShake = 0.56 * (1 - t * 0.78);
+            phaseFov = 0.26 * (1 - t);
+          }
+          const sh = phaseShake * massMult;
+          const fp = phaseFov * Math.min(1.8, massMult);
+          if (sh > maxShake) maxShake = sh;
+          if (fp > maxFov) maxFov = fp;
+        } else if (op.kind === 'fill_mound') {
+          const p = op.openProgress ?? 1.0;
+          if (p >= 1.0) continue;
+          const s = Math.sin(p * Math.PI);
+          const sh = (0.28 + 0.42 * s) * Math.max(0.7, Math.min(1.6, 0.65 + Math.log1p(Math.max(0, op.height)) * 0.35));
+          if (sh > maxShake) maxShake = sh;
+          const fp = 0.16 * s;
+          if (fp > maxFov) maxFov = fp;
+        }
+      }
+    }
+    return { shake: maxShake, fovPunch: maxFov };
+  };
+
   const mgr: TerrainTunnelManager3D = {
     group,
     setTerrainMaterial,
@@ -2333,6 +2382,7 @@ export function createTerrainTunnelManager3D(params: {
     refreshChunksInBounds,
     getTunnels: () => tunnelRecords,
     getTunnelCount: () => tunnelRecords.length,
+    getActiveDeformationShake,
     tick,
     clearAll,
     dispose,

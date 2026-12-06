@@ -927,6 +927,16 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
   if(labVisual.foliageVersion!==lastLabFoliageVer){lastLabFoliageVer=labVisual.foliageVersion;pixelStyleRuntime.invalidateFoliageCache()}
   if(labVisual.terrainVersion!==lastLabTerrainVer){lastLabTerrainVer=labVisual.terrainVersion;pixelStyleRuntime.invalidateTerrainCache()}
  }
+ const camFx=activeCombatLab?activeCombatLab.getCameraFxOffset(now*0.001):null;
+ const hasCamFx=Boolean(camFx&&(Math.abs(camFx.dx)>1e-4||Math.abs(camFx.dy)>1e-4||Math.abs(camFx.dz)>1e-4||Math.abs(camFx.rollZ)>1e-4||Math.abs(camFx.fovDelta)>1e-3));
+ const savedCamX=camera.position.x,savedCamY=camera.position.y,savedCamZ=camera.position.z,savedCamRollZ=camera.rotation.z,savedCamFov=camera.fov;
+ if(hasCamFx&&camFx){
+  camera.position.x+=camFx.dx*modelScale;
+  camera.position.y+=camFx.dy*modelScale;
+  camera.position.z+=camFx.dz*modelScale;
+  camera.rotation.z+=camFx.rollZ;
+  if(Math.abs(camFx.fovDelta)>0.01){camera.fov=savedCamFov+camFx.fovDelta;camera.updateProjectionMatrix();}
+ }
  pixelStyleRuntime.renderFrame({
   renderer,
   scene,
@@ -957,6 +967,11 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
    activeCombatLab?.setParticleDensity(effective.preset==='off'?'high':effective.splatVfxDensity);
   },
  });
+ if(hasCamFx){
+  camera.position.set(savedCamX,savedCamY,savedCamZ);
+  camera.rotation.z=savedCamRollZ;
+  if(camera.fov!==savedCamFov){camera.fov=savedCamFov;camera.updateProjectionMatrix();}
+ }
 }
 window.addEventListener('pagehide',savePreviewPosition);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')savePreviewPosition()});
