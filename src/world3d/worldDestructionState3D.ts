@@ -559,22 +559,26 @@ export function evalCraterKineticFactor(
   let curve: number;
 
   if (kind === 'tectonic_quake' || kind === 'fissure') {
-    // Seismic rumble -> accelerating tectonic heave with slight overshoot -> heavy damped rocky settle!
-    if (lt < 0.16) {
-      const p = lt / 0.16;
-      curve = 0.08 * p + Math.sin(p * Math.PI * 3) * 0.05 * (1 - p * 0.4);
-    } else if (lt < 0.72) {
-      const p = (lt - 0.16) / 0.56;
-      const eased = 1 - Math.pow(1 - p, 2.6);
-      curve = 0.08 + eased * 1.01; // surges smoothly up to 1.09 peak!
+    // Hairline tremor -> slowly intensifying ease-in-out upheaval -> heavy damped rocky settle (NEVER pops on frame 1!)
+    if (lt < 0.22) {
+      const p = lt / 0.22;
+      curve = 0.06 * p * p + Math.sin(p * Math.PI * 3) * 0.025 * p;
+    } else if (lt < 0.82) {
+      const p = (lt - 0.22) / 0.60;
+      const s = p * p * (3 - 2 * p);
+      curve = 0.06 + Math.pow(s, 1.35) * 0.99;
     } else {
-      const p = (lt - 0.72) / 0.28;
-      curve = 1.0 + 0.09 * Math.exp(-p * 3.8) * Math.cos(p * Math.PI * 2.5);
+      const p = (lt - 0.82) / 0.18;
+      curve = 1.0 + 0.05 * Math.exp(-p * 3.5) * Math.cos(p * Math.PI * 2.0);
     }
-  } else if (kind === 'rock_mound' || kind === 'meteor_gouge' || kind === 'slope_cut') {
+  } else if (kind === 'rock_mound') {
+    // Gradual cascading boulder-piling S-curve (starts softly as first rocks land, piles steadily into full scree mound!)
+    const s = lt * lt * (3 - 2 * lt);
+    curve = Math.pow(s, 1.3);
+  } else if (kind === 'meteor_gouge' || kind === 'slope_cut') {
     // Heavy kinetic thrust with crisp overshoot settle (easeOutBack)
     const inv = 1 - lt;
-    const c1 = 1.45;
+    const c1 = 1.35;
     const c3 = c1 + 1;
     curve = 1 + c3 * Math.pow(lt - 1, 3) + c1 * Math.pow(lt - 1, 2) - 0.02 * inv * inv;
   } else if (kind === 'shock_crack' || kind === 'beam_trench') {
@@ -1190,7 +1194,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     const roundedY = typeof y === 'number' && Number.isFinite(y) ? Math.round(y * 100) / 100 : undefined;
     const effVReach =
       typeof verticalReach === 'number' && Number.isFinite(verticalReach)
-        ? Math.round(Math.max(1.2, Math.min(14.0, verticalReach)) * 100) / 100
+        ? Math.round(Math.max(1.2, verticalReach) * 100) / 100
         : undefined;
     const prot = Math.max(0, Math.min(1, urbanProtection));
     if (prot >= 0.85) {
@@ -1207,18 +1211,20 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       return { applied: false, crater: null, bounds: null };
     }
 
-    let effDepth = Math.max(0.22, Math.min(4.8, depth * (1 - prot)));
-    let effRadius = Math.max(1.25, Math.min(18.0, radius * (1 - prot * 0.4)));
+    const safeDepth = Number.isFinite(depth) ? depth : 0.8;
+    const safeRadius = Number.isFinite(radius) ? radius : 2.5;
+    let effDepth = Math.max(0.22, safeDepth * (1 - prot));
+    let effRadius = Math.max(1.25, safeRadius * (1 - prot * 0.4));
     // Volume-conserving granular repose spread when stacking rock mounds on the same spot
     // so repeated Rock Slides form broad natural scree hills instead of thin spikes!
     if (kind === 'rock_mound') {
       const existingLift = Math.max(0, sampleCraterOffset(x, z, roundedY));
       if (existingLift > 0.25) {
-        effRadius = Math.min(20.0, effRadius * (1 + Math.min(2.2, existingLift * 0.22)));
+        effRadius = effRadius * (1 + Math.min(2.2, existingLift * 0.22));
         effDepth = Math.max(0.26, effDepth / (1 + existingLift * 0.14));
       }
     }
-    const rimHeight = Math.min(0.6, effDepth * 0.24);
+    const rimHeight = Math.min(Math.max(0.6, effDepth * 0.24), effDepth * 0.35);
 
     // Deterministic fallback seed when caller omits `seed` (live skill casts pass a random seed for organic variety!)
     const chosenSeed =
@@ -1241,7 +1247,9 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       dirAngle: typeof dirAngle === 'number' && Number.isFinite(dirAngle) ? Math.round(dirAngle * 1000) / 1000 : 0,
       seed: chosenSeed,
       animProgress: instant ? 1 : 0,
-      animDuration: defaultCraterAnimDuration(kind),
+      animDuration:
+        defaultCraterAnimDuration(kind) *
+        (effDepth > 1.6 ? 1 + Math.min(2.6, (effDepth - 1.6) * 0.28) : 1.0),
       animFromRatio: 0,
       createdAtMs: nowMs,
       updatedAtMs: nowMs,

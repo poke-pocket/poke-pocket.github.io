@@ -5727,6 +5727,11 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           }
           const recRes = worldDestruction.tickRecovery(dt, liveDestructWeather, recMode);
           surfaceAccumulation.tick(dt, now * 0.001, liveDestructWeather, recMode);
+          const voxelHealed = terrainTunnels.tickRecovery(dt, liveDestructWeather, recMode);
+          if (voxelHealed) {
+            clearTerrainHeightCache3D();
+            pixelStyleRuntime.invalidateTerrainCache();
+          }
           if (recRes.terrainChanged) {
             clearTerrainHeightCache3D();
             refreshTerrainVerticesLocal(recRes.changedBounds);

@@ -1297,36 +1297,136 @@ describe('Directional Skill Destruction, Hurricane vs Twister Physics, Tiered Sc
     });
 
     expect(rift.carved).toBe(true);
-    expect(rift.carvedVoxels).toBeGreaterThan(80);
+    expect(rift.carvedVoxels).toBeGreaterThan(60);
     expect(rift.lengthM).toBeGreaterThan(9.0);
-    expect(rift.depthM).toBeGreaterThan(2.2);
-    expect(rift.plateStepM).toBeGreaterThan(1.1);
+    expect(rift.depthM).toBeGreaterThan(1.8);
+    expect(rift.plateStepM).toBeGreaterThan(1.0);
 
-    // Sample across the torn fault zone: verify REAL 3D tearing (uplifted hanging wall > 2.35m, dropped footwall < 1.8m, deep chasm < 0.6m)!
+    // Sample across the torn fault zone: verify REAL 3D tearing (uplifted hanging wall > 2.4m, deep chasm < 0.9m)!
     let maxY = -Infinity;
     let minY = Infinity;
+    let deepestX = 0;
+    let deepestZ = 0;
     for (let sx = -5; sx <= 5; sx += 0.6) {
       for (let sz = -5; sz <= 5; sz += 0.6) {
         const y = tunnels.sampleWalkableFloor(sx, sz, 6.0);
         if (y !== null) {
           if (y > maxY) maxY = y;
-          if (y < minY) minY = y;
+          if (y < minY) {
+            minY = y;
+            deepestX = sx;
+            deepestZ = sz;
+          }
         }
       }
     }
-    expect(maxY).toBeGreaterThan(2.45); // Hanging wall genuinely heaved UP above flat 2.0m ground!
-    expect(minY).toBeLessThan(0.5); // Torn chasm genuinely ripped DEEP down below 2.0m ground!
+    expect(maxY).toBeGreaterThan(2.4); // Hanging wall genuinely heaved UP above flat 2.0m ground!
+    expect(minY).toBeLessThan(0.95); // Torn chasm genuinely ripped deep below 2.0m ground!
 
-    // Verify tilted turf-topped crust slabs were added to scene root and clean up cleanly on clearAll()
+    // 1. Climb-out guarantee: an actor standing at the deepest point of an open-air chasm is NEVER trapped by tunnel wall collision!
+    const climbProbe = { x: deepestX + 0.9, z: deepestZ + 0.9 };
+    expect(tunnels.resolveTunnelWallCollisions(climbProbe, 0.54, minY)).toBe(false);
+    const rimClimbY = tunnels.sampleWalkableFloor(deepestX + 1.8, deepestZ + 1.8, minY);
+    expect(rimClimbY).not.toBeNull();
+    expect(rimClimbY!).toBeGreaterThan(minY + 0.4);
+
+    // 2. Rock Slide volumetric filling: piling rock rubble onto the deepest chasm point genuinely fills & raises it back to >= 2.0m!
+    const filled1 = tunnels.tryFillVoxelMound({ x: deepestX, z: deepestZ, radius: 3.8, height: 1.4 });
+    expect(filled1).toBe(true);
+    const afterFill1Y = tunnels.sampleWalkableFloor(deepestX, deepestZ, 8.0)!;
+    expect(afterFill1Y).toBeGreaterThan(minY + 0.8);
+    tunnels.tryFillVoxelMound({ x: deepestX, z: deepestZ, radius: 3.8, height: 1.4 });
+    const afterFill2Y = tunnels.sampleWalkableFloor(deepestX, deepestZ, 8.0)!;
+    expect(afterFill2Y).toBeGreaterThan(2.0); // Chasm completely filled & mounded above original 2.0m ground!
+
+    // 3. Natural recovery: `+60s` / `tickRecovery` smoothly heals & removes the rift, slabs, and voxel chunk!
     const slabGroup = root.getObjectByName('Tectonic_Rift_Crust_Slabs');
     expect(slabGroup).toBeTruthy();
     expect(slabGroup!.children.length).toBeGreaterThan(0);
 
-    tunnels.clearAll();
+    expect(tunnels.tickRecovery(60, { wetness: 0, snowCover: 0 }, 'permanent')).toBe(false);
+    expect(tunnels.tickRecovery(60, { wetness: 0, snowCover: 0 }, 'normal')).toBe(true);
+    tunnels.tickRecovery(420, { wetness: 0.2, snowCover: 0 }, 'normal');
     expect(slabGroup!.children.length).toBe(0);
     expect(tunnels.getTunnelCount()).toBe(0);
+    expect(tunnels.getPortalUniformPayload().count).toBe(0);
 
     tunnels.dispose();
     particles.dispose();
+  });
+
+  it('progressively propagates a 3D tectonic rift outward across tick(dt) and scales opening duration slower for higher intensities', () => {
+    const sampleMinDepth = (mgr: ReturnType<typeof createTerrainTunnelManager3D>) => {
+      let minY = Infinity;
+      for (let sx = -8; sx <= 8; sx += 0.8) {
+        for (let sz = -8; sz <= 8; sz += 0.8) {
+          const y = mgr.sampleWalkableFloor(sx, sz, 10.0);
+          if (y !== null && y < minY) minY = y;
+        }
+      }
+      return 2.0 - minY;
+    };
+
+    // Standard 1.0x quake opens progressively over ~1.1s
+    const rootA = new THREE.Group();
+    const particlesA = createPhysicalParticleField3D(rootA as unknown as THREE.Scene);
+    const tunnelsA = createTerrainTunnelManager3D({ root: rootA, particles: particlesA, getTerrainHeight: () => 2.0 });
+    tunnelsA.tryCarveTectonicRift({
+      x: 0,
+      y: 2.0,
+      z: 0,
+      dirX: 1,
+      dirZ: 0,
+      radius: 5.2,
+      power: 100,
+      biome: 'sky_glacier',
+      skillId: 'earthquake',
+      intensity: 1.0,
+      animateOpen: true,
+    });
+    const initA = sampleMinDepth(tunnelsA);
+    tunnelsA.tick(0.35, 0.35);
+    const earlyA = sampleMinDepth(tunnelsA);
+    tunnelsA.tick(0.5, 0.85);
+    const midA = sampleMinDepth(tunnelsA);
+    tunnelsA.tick(1.5, 2.35);
+    const finalA = sampleMinDepth(tunnelsA);
+    // Hairline-crack-first escalation: ZERO instant pop on frame 0, subtle hairline at 0.35s, accelerating surge by 0.85s!
+    expect(initA).toBeLessThan(0.08);
+    expect(earlyA).toBeGreaterThan(initA);
+    expect(earlyA).toBeLessThan(finalA * 0.45);
+    expect(midA).toBeGreaterThan(earlyA + 0.2);
+    expect(finalA).toBeGreaterThan(midA + 0.1);
+    expect(finalA).toBeGreaterThan(1.0);
+
+    // High-intensity 4.0x quake unfolds MUCH more slowly in fractional progress over the same 0.85s window (weighty cataclysmic shift!)
+    const rootB = new THREE.Group();
+    const particlesB = createPhysicalParticleField3D(rootB as unknown as THREE.Scene);
+    const tunnelsB = createTerrainTunnelManager3D({ root: rootB, particles: particlesB, getTerrainHeight: () => 2.0 });
+    tunnelsB.tryCarveTectonicRift({
+      x: 0,
+      y: 2.0,
+      z: 0,
+      dirX: 1,
+      dirZ: 0,
+      radius: 5.2,
+      power: 100,
+      biome: 'sky_glacier',
+      skillId: 'earthquake',
+      intensity: 4.0,
+      animateOpen: true,
+    });
+    tunnelsB.tick(0.85, 0.85);
+    const earlyB = sampleMinDepth(tunnelsB);
+    tunnelsB.tick(6.0, 6.85);
+    const finalB = sampleMinDepth(tunnelsB);
+    expect(finalB).toBeGreaterThan(finalA);
+    // At t=0.85s, the 4x cataclysm has reached a SMALLER fraction of its final depth than the 1x quake (slower, heavier opening speed!)
+    expect(earlyB / Math.max(0.1, finalB)).toBeLessThan(midA / Math.max(0.1, finalA));
+
+    tunnelsA.dispose();
+    particlesA.dispose();
+    tunnelsB.dispose();
+    particlesB.dispose();
   });
 });

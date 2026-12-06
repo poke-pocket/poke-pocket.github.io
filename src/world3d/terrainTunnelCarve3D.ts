@@ -4,6 +4,7 @@ import { createVoxelChunkMaterialFromTerrain3D } from '../data/textures3d/terrai
 import type { BiomeId } from '../data/worldTextures3D';
 import { PARTICLE_KIND, type PhysicalParticleField3D } from './physicalParticleField3D';
 import { tagSceneCategory3D } from './pixelStylePipeline3D';
+import { sound } from '../utils/sound';
 
 export const MAX_VOXEL_TERRAIN_CHUNKS = 6;
 export const VOXEL_CELL_SIZE = 0.72;
@@ -18,6 +19,10 @@ export interface TryCarveTectonicRiftRequest {
   power: number;
   biome: BiomeId;
   skillId?: string;
+  /** Optional terrain destruction intensity multiplier (default 1.0) */
+  intensity?: number;
+  /** Whether to progressively animate the tectonic crack ripping open outward over ~0.5s (defaults to true in browser) */
+  animateOpen?: boolean;
   getUrbanProtection?: (wx: number, wz: number) => number;
 }
 
@@ -89,6 +94,14 @@ export interface TerrainTunnelManager3D {
   tryCarveTectonicRift: (req: TryCarveTectonicRiftRequest) => TryCarveTectonicRiftResult;
   /** Carves a localized 3D blast pocket (e.g. cliff-face punch/explosion) into any overlapping active 3D voxel chunk. */
   tryCarveVoxelPocket: (params: { x: number; y: number; z: number; radius: number }) => boolean;
+  /** Fills open 3D chasms, cracks, or tunnel cavities with piled solid rocky rubble (e.g. Rock Slide / Stone Edge filling in an Earthquake rift!). */
+  tryFillVoxelMound: (params: { x: number; z: number; radius: number; height: number; seed?: number }) => boolean;
+  /** Naturally heals 3D tectonic rifts, rock fills, and tunnels over time (and on `+60s` fast-forward) according to recovery speed & weather erosion! */
+  tickRecovery: (
+    dtSec: number,
+    weather: { wetness: number; snowCover: number },
+    recoverySpeed: 'permanent' | 'slow' | 'normal' | 'fast',
+  ) => boolean;
   /** Samples exact walkable rock surface height directly from the 3D voxel density field (naturally uneven rock floor, NEVER floating over air/ocean!). */
   sampleWalkableFloor: (wx: number, wz: number, currentActorY?: number) => number | null;
   /** Returns true when solid mountain rock sits genuinely overhead above the actor's head. */
@@ -139,6 +152,8 @@ type VoxelCarveOp =
       radiusX: number;
       radiusY: number;
       seed: number;
+      healRatio?: number;
+      recordId?: string;
     }
   | {
       kind: 'sphere';
@@ -147,6 +162,7 @@ type VoxelCarveOp =
       z: number;
       radius: number;
       seed: number;
+      healRatio?: number;
     }
   | {
       kind: 'tectonic_rift';
@@ -157,6 +173,22 @@ type VoxelCarveOp =
       plateDrop: number;
       segments: TectonicRiftSegment[];
       seed: number;
+      healRatio?: number;
+      openProgress?: number;
+      openDurationSec?: number;
+      intensity?: number;
+      recordId?: string;
+    }
+  | {
+      kind: 'fill_mound';
+      x: number;
+      z: number;
+      radius: number;
+      height: number;
+      seed: number;
+      healRatio?: number;
+      openProgress?: number;
+      openDurationSec?: number;
     };
 
 interface VoxelTerrainChunk3D {
@@ -279,13 +311,17 @@ function applyVoxelCarveOp(chunk: VoxelTerrainChunk3D, op: VoxelCarveOp): number
   const maxIy = ny - 2;
 
   let carvedCount = 0;
+  const heal = op.healRatio ?? 1.0;
+  if (heal <= 0.02) return 0;
 
   if (op.kind === 'capsule') {
     const segX = op.bx - op.ax;
     const segY = op.by - op.ay;
     const segZ = op.bz - op.az;
     const segLenSq = Math.max(0.0001, segX * segX + segY * segY + segZ * segZ);
-    const maxR = Math.max(op.radiusX, op.radiusY) + 1.1;
+    const effRx = op.radiusX * heal;
+    const effRy = op.radiusY * heal;
+    const maxR = Math.max(effRx, effRy) + 1.1;
 
     const ix0 = Math.max(minIx, Math.floor((Math.min(op.ax, op.bx) - maxR - originX) / voxelSizeXZ));
     const ix1 = Math.min(maxIx, Math.ceil((Math.max(op.ax, op.bx) + maxR - originX) / voxelSizeXZ));
@@ -294,9 +330,9 @@ function applyVoxelCarveOp(chunk: VoxelTerrainChunk3D, op: VoxelCarveOp): number
     const iz0 = Math.max(minIz, Math.floor((Math.min(op.az, op.bz) - maxR - originZ) / voxelSizeXZ));
     const iz1 = Math.min(maxIz, Math.ceil((Math.max(op.az, op.bz) + maxR - originZ) / voxelSizeXZ));
 
-    const invRx = 1 / Math.max(0.5, op.radiusX);
-    const invRy = 1 / Math.max(0.5, op.radiusY);
-    const avgR = (op.radiusX + op.radiusY) * 0.5;
+    const invRx = 1 / Math.max(0.25, effRx);
+    const invRy = 1 / Math.max(0.25, effRy);
+    const avgR = (effRx + effRy) * 0.5;
 
     for (let iy = iy0; iy <= iy1; iy++) {
       const wy = originY + iy * voxelSizeY;
@@ -337,7 +373,8 @@ function applyVoxelCarveOp(chunk: VoxelTerrainChunk3D, op: VoxelCarveOp): number
       }
     }
   } else if (op.kind === 'sphere') {
-    const maxR = op.radius + 1.0;
+    const effSphereR = op.radius * heal;
+    const maxR = effSphereR + 1.0;
     const ix0 = Math.max(minIx, Math.floor((op.x - maxR - originX) / voxelSizeXZ));
     const ix1 = Math.min(maxIx, Math.ceil((op.x + maxR - originX) / voxelSizeXZ));
     const iy0 = Math.max(minIy, Math.floor((op.y - maxR - originY) / voxelSizeY));
@@ -359,9 +396,9 @@ function applyVoxelCarveOp(chunk: VoxelTerrainChunk3D, op: VoxelCarveOp): number
 
           const wx = originX + ix * voxelSizeXZ;
           const d = Math.hypot(wx - op.x, (wy - op.y) * 0.92, wz - op.z);
-          if (d > op.radius + 0.85) continue;
-          const rockWarp = evalRockFractureNoise3D(wx, wy, wz, op.seed) * 0.72;
-          const carveSdf = d - (op.radius + rockWarp) * borderFade;
+          if (d > effSphereR + 0.85) continue;
+          const rockWarp = evalRockFractureNoise3D(wx, wy, wz, op.seed) * 0.72 * heal;
+          const carveSdf = d - (effSphereR + rockWarp) * borderFade;
           const idx = zOff + ix;
           const prev = density[idx];
           if (carveSdf < prev) {
@@ -383,6 +420,19 @@ function applyVoxelCarveOp(chunk: VoxelTerrainChunk3D, op: VoxelCarveOp): number
 
     const segs = op.segments;
     const minSafeFloorY = originY + voxelSizeY * 2.15;
+    const openP = Math.max(0.01, Math.min(1.0, op.openProgress ?? 1.0));
+    const ss = (e0: number, e1: number, x: number) => {
+      const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-4, e1 - e0)));
+      return t * t * (3 - 2 * t);
+    };
+    // 3-Stage Cinematic Seismic Escalation (NEVER pops in on frame 1!):
+    // 1) Hairline fracture creeps outward first (`0 -> 0.88`)
+    // 2) Chasm slowly widens & deepens, accelerating violently through mid-phase (`0.04 -> 0.96`, ease-in escalation!)
+    // 3) Massive hanging-wall plate heave lags slightly behind the crack, groaning upward & surging to full step (`0.20 -> 1.0`)!
+    const crackReachP = openP >= 0.995 ? 1.0 : ss(0.0, 0.88, openP);
+    const fissureEscalate = openP >= 0.995 ? 1.0 : Math.pow(ss(0.04, 0.96, openP), 1.65);
+    const heaveEscalate = openP >= 0.995 ? 1.0 : Math.pow(ss(0.2, 1.0, openP), 1.85);
+    const propFrontR = op.outerR * (0.08 + 0.98 * crackReachP);
 
     for (let iz = iz0; iz <= iz1; iz++) {
       const wz = originZ + iz * voxelSizeXZ;
@@ -397,6 +447,17 @@ function applyVoxelCarveOp(chunk: VoxelTerrainChunk3D, op: VoxelCarveOp): number
         const wx = originX + ix * voxelSizeXZ;
         const rFromCenter = Math.hypot(wx - op.cx, wz - op.cz);
         if (rFromCenter > op.outerR) continue;
+        // Progressive outward hairline crack propagation envelope
+        const frontSpan = Math.max(2.0, op.outerR * 0.28);
+        const propWave =
+          openP >= 0.995
+            ? 1.0
+            : Math.max(0, Math.min(1, (propFrontR + frontSpan * 0.3 - rFromCenter) / frontSpan));
+        if (propWave <= 0.01) continue;
+        // Distinct amplitudes: narrow hairline fissure opens FIRST, deep chasm & heavy plate heave escalate gradually after!
+        const fissureWidthAmp = heal * propWave * (0.06 + 0.94 * fissureEscalate);
+        const fissureDepthAmp = heal * propWave * (0.04 + 0.96 * fissureEscalate);
+        const plateHeaveAmp = heal * propWave * heaveEscalate;
         const radialFalloff = Math.pow(Math.max(0, 1 - rFromCenter / op.outerR), 1.35) * borderFade;
 
         let bestMainDist = Infinity;
@@ -430,11 +491,11 @@ function applyVoxelCarveOp(chunk: VoxelTerrainChunk3D, op: VoxelCarveOp): number
           const tipEnv = s.isMain
             ? Math.min(1, Math.sin(t * Math.PI) * 1.45 + 0.35)
             : Math.min(1, (1 - t * 0.72) * Math.min(1, t * 4.5 + 0.35));
-          const effW = s.halfWidth * (0.48 + 0.52 * tipEnv);
-          if (dist < effW + 1.1 && dist / Math.max(0.25, effW) < bestRiftDist / Math.max(0.25, bestRiftHalfW || 1)) {
+          const effW = s.halfWidth * (0.48 + 0.52 * tipEnv) * fissureWidthAmp;
+          if (effW > 0.05 && dist < effW + 1.1 && dist / Math.max(0.25, effW) < bestRiftDist / Math.max(0.25, bestRiftHalfW || 1)) {
             bestRiftDist = dist;
             bestRiftHalfW = effW;
-            bestRiftDepth = s.depth * (0.42 + 0.58 * tipEnv);
+            bestRiftDepth = s.depth * (0.42 + 0.58 * tipEnv) * fissureDepthAmp;
             bestRiftEndTaper = tipEnv;
           }
         }
@@ -446,9 +507,9 @@ function applyVoxelCarveOp(chunk: VoxelTerrainChunk3D, op: VoxelCarveOp): number
           0.14 * Math.cos(wx * 1.65 - wz * 1.38 - op.seed * 1.4);
         const lipBoost = bestMainDist < 3.6 ? 1.0 + (1 - bestMainDist / 3.6) * 0.42 : 1.0;
         const shearStep =
-          bestMainSide > 0
+          (bestMainSide > 0
             ? op.plateHeave * radialFalloff * slabMod * lipBoost
-            : -op.plateDrop * radialFalloff * (0.8 + 0.2 * slabMod);
+            : -op.plateDrop * radialFalloff * (0.8 + 0.2 * slabMod)) * plateHeaveAmp;
         const shiftedSurfaceY = origColH + shearStep;
         const nearScarp = bestMainDist < 1.35 * borderFade && bestMainT >= 0 && bestMainT <= 1;
 
@@ -458,35 +519,108 @@ function applyVoxelCarveOp(chunk: VoxelTerrainChunk3D, op: VoxelCarveOp): number
 
           if (Math.abs(shearStep) > 0.01) {
             density[idx] += shearStep;
-            if (nearScarp && wy <= shiftedSurfaceY - 0.14 && wy >= origColH - op.plateDrop - 0.8) {
-              carvedMask[idx] = 1;
+            if (nearScarp && wy <= shiftedSurfaceY - 0.14 && wy >= origColH - op.plateDrop * plateHeaveAmp - 0.8) {
+              carvedMask[idx] = Math.max(carvedMask[idx], 1);
             }
           }
 
-          if (bestRiftHalfW > 0.12 && bestRiftDist < bestRiftHalfW + 0.85) {
+          if (bestRiftHalfW > 0.06 && bestRiftDist < bestRiftHalfW + 0.85) {
             const riftFloorY = Math.max(minSafeFloorY, shiftedSurfaceY - bestRiftDepth);
             if (wy >= riftFloorY - 0.5 && wy <= shiftedSurfaceY + 1.2) {
               const depthBelowRim = Math.max(0, shiftedSurfaceY - wy);
               const depthFrac = Math.min(1, depthBelowRim / Math.max(0.5, bestRiftDepth));
-              const undercutProf =
-                depthFrac < 0.25
-                  ? 0.84 + (depthFrac / 0.25) * 0.34
-                  : depthFrac < 0.68
-                    ? 1.18 - ((depthFrac - 0.25) / 0.43) * 0.22
-                    : Math.max(0.28, 0.96 - ((depthFrac - 0.68) / 0.32) * 0.68);
-              const rockJag = evalRockFractureNoise3D(wx, wy, wz, op.seed) * 0.52;
-              const localW = Math.max(0.22, (bestRiftHalfW * undercutProf + rockJag) * borderFade);
+              // Stepped jagged V-canyon / fractured fault wall profile (wide cracked top -> terraced rock ledges -> narrow deep seam)
+              // Gives razor-sharp sunlit & shadowed rock strata walls AND allows players to naturally scramble back out!
+              const canyonProf =
+                depthFrac < 0.30
+                  ? 1.02 - (depthFrac / 0.30) * 0.14
+                  : depthFrac < 0.72
+                    ? 0.88 - ((depthFrac - 0.30) / 0.42) * 0.32
+                    : Math.max(0.24, 0.56 - ((depthFrac - 0.72) / 0.28) * 0.32);
+              const rockJag = evalRockFractureNoise3D(wx, wy, wz, op.seed) * 0.36 * fissureWidthAmp;
+              const localW = Math.max(0.16, (bestRiftHalfW * canyonProf + rockJag) * borderFade);
               const floorSoft = wy < riftFloorY ? (riftFloorY - wy) * 1.85 : 0;
-              const riftSdf = Math.max(bestRiftDist - localW, floorSoft - 0.35 * bestRiftEndTaper);
+              const riftSdf = Math.max(bestRiftDist - localW, floorSoft - 0.32 * bestRiftEndTaper);
               const prev = density[idx];
               if (riftSdf < prev) {
                 if (prev > 0 && riftSdf <= 0) carvedCount++;
                 density[idx] = riftSdf;
-                carvedMask[idx] = 2; // Deep torn tectonic chasm wall / abyss floor
-              } else if (bestRiftDist < localW + 0.55 && wy <= shiftedSurfaceY + 0.22) {
+                carvedMask[idx] = 2; // Torn tectonic canyon wall & crevice seam
+              } else if (bestRiftDist < localW + 0.45 && wy <= shiftedSurfaceY + 0.20) {
                 carvedMask[idx] = Math.max(carvedMask[idx], 2);
               }
             }
+          }
+        }
+      }
+    }
+  } else if (op.kind === 'fill_mound') {
+    // True chronological 3D volumetric rock/earth filling (e.g. Rock Slide / Stone Edge filling up an open Earthquake chasm or tunnel!)
+    const ix0 = Math.max(minIx, Math.floor((op.x - op.radius - originX) / voxelSizeXZ));
+    const ix1 = Math.min(maxIx, Math.ceil((op.x + op.radius - originX) / voxelSizeXZ));
+    const iz0 = Math.max(minIz, Math.floor((op.z - op.radius - originZ) / voxelSizeXZ));
+    const iz1 = Math.min(maxIz, Math.ceil((op.z + op.radius - originZ) / voxelSizeXZ));
+    const maxSafeTopY = originY + (ny - 2) * voxelSizeY - 0.25;
+
+    for (let iz = iz0; iz <= iz1; iz++) {
+      const wz = originZ + iz * voxelSizeXZ;
+      const edgeDistZ = Math.min(iz - minIz, maxIz - iz);
+      const colRow = iz * nx;
+      for (let ix = ix0; ix <= ix1; ix++) {
+        const edgeDist = Math.min(edgeDistZ, ix - minIx, maxIx - ix);
+        const borderFade = edgeDist <= 0 ? 0 : edgeDist >= 3 ? 1 : edgeDist / 3;
+        if (borderFade <= 0) continue;
+
+        const wx = originX + ix * voxelSizeXZ;
+        const r = Math.hypot(wx - op.x, wz - op.z);
+        if (r >= op.radius) continue;
+        const fall = Math.pow(Math.max(0, 1 - r / op.radius), 1.2) * borderFade;
+        const rubbleNoise =
+          0.82 +
+          0.18 * Math.sin(wx * 1.45 + wz * 1.22 + op.seed) +
+          0.12 * Math.cos(wx * 2.35 - wz * 1.92 - op.seed * 1.3);
+
+        // Locate current highest solid rock surface in this column (works seamlessly inside deep rifts & caves!)
+        let curTopY = originY + minIy * voxelSizeY;
+        for (let iy = maxIy; iy >= minIy; iy--) {
+          const d = density[iy * strideY + colRow + ix];
+          if (d > 0) {
+            const wy = originY + iy * voxelSizeY;
+            if (iy < maxIy) {
+              const dAbove = density[(iy + 1) * strideY + colRow + ix];
+              const denom = d - dAbove;
+              const frac = Math.abs(denom) > 1e-5 ? Math.max(0, Math.min(1, d / denom)) : 0.5;
+              curTopY = wy + frac * voxelSizeY;
+            } else {
+              curTopY = wy;
+            }
+            break;
+          }
+        }
+
+        const origColH = chunk.baseH[colRow + ix];
+        const deficit = Math.max(0, origColH - curTopY);
+        const fillOpen = Math.max(0.02, Math.min(1.0, op.openProgress ?? 1.0));
+        // Smooth ease-in-out rock-piling curve (starts softly as first stones land, piles steadily into full scree mound!)
+        const fillS = fillOpen * fillOpen * (3 - 2 * fillOpen);
+        const fillEase = Math.pow(fillS, 1.25);
+        // Tumbling rocks naturally funnel into deep cracks first (extra crevice packing!) and then pile upward into a mound!
+        const fillAdd = (op.height * heal * fall * rubbleNoise + Math.min(deficit, op.height * heal * fall * 0.95)) * fillEase;
+        const newTopY = Math.min(maxSafeTopY, curTopY + fillAdd);
+
+        for (let iy = minIy; iy <= maxIy; iy++) {
+          const wy = originY + iy * voxelSizeY;
+          if (wy > newTopY + voxelSizeY * 1.2) continue;
+          const idx = iy * strideY + colRow + ix;
+          const prev = density[idx];
+          const fillSdf = newTopY - wy;
+          if (fillSdf > prev) {
+            if (prev <= 0 && fillSdf > 0) carvedCount++;
+            density[idx] = fillSdf;
+            // Replace dark chasm abyss (2) with bright rough piled rock rubble (1)!
+            carvedMask[idx] = 1;
+          } else if (wy <= newTopY + 0.35 && carvedMask[idx] === 2) {
+            carvedMask[idx] = 1;
           }
         }
       }
@@ -627,8 +761,8 @@ function rebuildChunkSurfaceNetsGeometry(chunk: VoxelTerrainChunk3D): void {
         if (maxCarved >= 2) {
           const origH = sampleChunkBaseH(chunk, wx, wz);
           const depthBelowOrig = origH - wy;
-          // Encode deep torn chasm abyss (> 1.0) so shader renders dark fractured bedrock & dramatic fissure depth on ALL biomes!
-          carvedVal = 1.0 + Math.min(1.0, Math.max(0.18, (depthBelowOrig + 0.32) / 2.25));
+          // Encode fractured canyon strata depth (1.0..2.0) smoothly so canyon walls stay richly textured & only deepest crease shadows!
+          carvedVal = 1.0 + Math.min(1.0, Math.max(0.08, (depthBelowOrig + 0.10) / 2.65));
         } else if (maxCarved === 1) {
           const origH = sampleChunkBaseH(chunk, wx, wz);
           const depthBelowOrig = origH - wy;
@@ -762,7 +896,12 @@ export function createTerrainTunnelManager3D(params: {
   riftSlabGroup.userData.noGround = true;
   tagSceneCategory3D(riftSlabGroup, 'terrain');
   root.add(riftSlabGroup);
-  const riftSlabs: { mesh: THREE.Group; slabMeshes: THREE.Mesh[]; disposables: (THREE.BufferGeometry | THREE.Material)[] }[] = [];
+  const riftSlabs: {
+    recordId: string;
+    mesh: THREE.Group;
+    slabItems: { mesh: THREE.Mesh; x: number; z: number; hSc: number; origGroundY: number }[];
+    disposables: (THREE.BufferGeometry | THREE.Material)[];
+  }[] = [];
   const holeBoxVecs: THREE.Vector4[] = Array.from(
     { length: MAX_VOXEL_TERRAIN_CHUNKS },
     () => new THREE.Vector4(0, 0, 0, 0),
@@ -790,8 +929,8 @@ export function createTerrainTunnelManager3D(params: {
       chunks[i].mesh.material = sharedVoxelMat;
     }
     for (let i = 0; i < riftSlabs.length; i++) {
-      for (const sm of riftSlabs[i].slabMeshes) {
-        sm.material = sharedVoxelMat;
+      for (const sm of riftSlabs[i].slabItems) {
+        sm.mesh.material = sharedVoxelMat;
       }
     }
     prevMat.dispose();
@@ -1035,14 +1174,33 @@ export function createTerrainTunnelManager3D(params: {
     return nonIdx;
   };
 
+  /** Re-seats or prunes earlier tilted crust slabs if a subsequent Earthquake carved away the ground underneath them — zero floating slabs! */
+  const reseatExistingRiftSlabs = () => {
+    for (let i = 0; i < riftSlabs.length; i++) {
+      const groupRec = riftSlabs[i];
+      for (let j = groupRec.slabItems.length - 1; j >= 0; j--) {
+        const item = groupRec.slabItems[j];
+        const newY = sampleWalkableFloor(item.x, item.z, item.origGroundY + 3.2);
+        if (newY === null || newY < item.origGroundY - 0.72) {
+          // Ground under this slab was torn open into a deeper chasm -> remove it so it NEVER floats in mid-air!
+          groupRec.mesh.remove(item.mesh);
+          groupRec.slabItems.splice(j, 1);
+        } else {
+          item.mesh.position.y = newY - 0.14 * item.hSc;
+        }
+      }
+    }
+  };
+
   const spawnTiltedCrustSlabs = (
+    recordId: string,
     segments: TectonicRiftSegment[],
     _biome: BiomeId,
     plateHeave: number,
     seed: number,
   ) => {
     const disposables: (THREE.BufferGeometry | THREE.Material)[] = [];
-    const slabMeshes: THREE.Mesh[] = [];
+    const slabItems: { mesh: THREE.Mesh; x: number; z: number; hSc: number; origGroundY: number }[] = [];
     const slabHolder = new THREE.Group();
     slabHolder.userData.noGround = true;
     const mainSegs = segments.filter((s) => s.isMain);
@@ -1060,10 +1218,13 @@ export function createTerrainTunnelManager3D(params: {
       for (let k = 0; k < 2; k++) {
         const t = 0.24 + k * 0.52;
         const side = (si + k) % 3 === 0 ? -1 : 1; // Mostly along the uplifted hanging-wall lip!
-        const offset = (s.halfWidth + 0.36 + ((si * 3 + k) % 2) * 0.22) * side;
+        const offset = (s.halfWidth + 0.42 + ((si * 3 + k) % 2) * 0.24) * side;
         const sx = s.ax + sdx * t + nx * offset;
         const sz = s.az + sdz * t + nz * offset;
-        const baseY = sampleWalkableFloor(sx, sz, getTerrainHeight(sx, sz) + plateHeave + 1.0) ?? getTerrainHeight(sx, sz);
+        const origGroundY = getTerrainHeight(sx, sz);
+        const baseY = sampleWalkableFloor(sx, sz, origGroundY + plateHeave + 1.4) ?? origGroundY;
+        // Skip spawning a rim slab if this spot itself sits deep inside an earlier overlapping chasm
+        if (baseY < origGroundY - 0.55) continue;
 
         const slabGeo = buildFracturedCrustSlabGeometry(seed + placed * 7.13);
         disposables.push(slabGeo);
@@ -1071,24 +1232,24 @@ export function createTerrainTunnelManager3D(params: {
         slabMesh.receiveShadow = true;
         slabMesh.userData.noGround = true;
 
-        const wSc = 0.78 + Math.abs(Math.sin(seed + placed * 2.1)) * 0.62;
-        const hSc = 0.72 + Math.abs(Math.cos(seed + placed * 1.7)) * 0.48;
-        const dSc = 0.72 + Math.abs(Math.sin(seed * 1.3 + placed * 3.1)) * 0.56;
+        const wSc = 0.74 + Math.abs(Math.sin(seed + placed * 2.1)) * 0.56;
+        const hSc = 0.68 + Math.abs(Math.cos(seed + placed * 1.7)) * 0.44;
+        const dSc = 0.70 + Math.abs(Math.sin(seed * 1.3 + placed * 3.1)) * 0.52;
         slabMesh.scale.set(wSc, hSc, dSc);
         // Embed base deeply into the torn lip so slabs ALWAYS look snapped out of the crust, NEVER floating!
         slabMesh.position.set(sx, baseY - 0.14 * hSc, sz);
-        // Tilt outward 20°-34° so top crust keeps matching biome snow/grass while snapped sides reveal dark bedrock strata!
+        // Tilt outward 20°-34° so top crust keeps matching biome snow/grass while snapped sides reveal rock strata!
         const tiltRad = (0.34 + Math.abs(Math.sin(seed + placed * 1.9)) * 0.24) * side;
         slabMesh.rotation.set(0, yaw + Math.sin(seed + placed) * 0.32, tiltRad, 'YXZ');
         slabHolder.add(slabMesh);
-        slabMeshes.push(slabMesh);
+        slabItems.push({ mesh: slabMesh, x: sx, z: sz, hSc, origGroundY });
         placed++;
       }
     }
 
     tagSceneCategory3D(slabHolder, 'terrain');
     riftSlabGroup.add(slabHolder);
-    riftSlabs.push({ mesh: slabHolder, slabMeshes, disposables });
+    riftSlabs.push({ recordId, mesh: slabHolder, slabItems, disposables });
     if (riftSlabs.length > MAX_VOXEL_TERRAIN_CHUNKS * 2) {
       const oldest = riftSlabs.shift();
       if (oldest) {
@@ -1109,13 +1270,16 @@ export function createTerrainTunnelManager3D(params: {
       typeof req.dirX === 'number' && typeof req.dirZ === 'number' && Math.hypot(req.dirX, req.dirZ) > 0.1
         ? Math.atan2(req.dirZ, req.dirX) + (Math.random() - 0.5) * 0.45
         : Math.random() * Math.PI * 2;
-    const scale = Math.max(0.75, Math.min(2.1, req.radius / 4.2));
-    const totalLen = Math.max(9.0, Math.min(18.0, (10.5 + req.power * 0.032) * scale));
+    const intensity = Math.max(0.05, Number.isFinite(req.intensity) ? (req.intensity as number) : 1.0);
+    const rawRScale = req.radius / 4.2;
+    const baseScale = Math.min(1.65, rawRScale) + Math.max(0, rawRScale - 1.65) * 0.72;
+    const scale = Math.max(0.5, baseScale * (0.65 + intensity * 0.35));
+    const totalLen = Math.max(7.5, (9.4 + req.power * 0.024) * scale);
     const halfLen = totalLen * 0.5;
-    const riftDepth = Math.max(2.6, Math.min(4.5, (2.7 + req.power * 0.012) * Math.min(1.45, scale)));
-    const riftHalfW = Math.max(0.76, Math.min(1.45, 0.92 * Math.min(1.45, scale)));
-    const plateHeave = Math.max(0.68, Math.min(1.45, (0.72 + req.power * 0.0042) * Math.min(1.45, scale)));
-    const plateDrop = Math.max(0.4, Math.min(0.85, plateHeave * 0.58));
+    const riftDepth = Math.max(1.0, (1.95 + req.power * 0.0065) * Math.max(0.75, Math.sqrt(scale)) * (0.45 + intensity * 0.55));
+    const riftHalfW = Math.max(0.45, 0.72 * Math.max(0.75, Math.pow(scale, 0.72)) * (0.6 + intensity * 0.4));
+    const plateHeave = Math.max(0.35, (0.68 + req.power * 0.0038) * Math.max(0.75, Math.sqrt(scale)) * (0.45 + intensity * 0.55));
+    const plateDrop = Math.max(0.18, plateHeave * 0.52);
 
     const fdx = Math.cos(baseAngle);
     const fdz = Math.sin(baseAngle);
@@ -1172,6 +1336,15 @@ export function createTerrainTunnelManager3D(params: {
     const minY = centerGroundY - riftDepth - 2.4;
     const maxY = centerGroundY + plateHeave + 2.2;
 
+    const recordId = `rift_${seq++}`;
+    const shouldAnimateOpen = req.animateOpen ?? hasDom;
+    // Higher-intensity / larger Earthquakes shift far more crustal mass -> they tear open slower, heavier & more deliberately!
+    // ~0.95s at 0.5x | ~1.45s at 1.0x | ~2.4s at 2.0x | ~4.2s at 4.0x | ~8.5s+ at 10x!
+    const openDurationSec = Math.max(
+      0.75,
+      0.62 + intensity * 0.82 + Math.max(0, totalLen - 11) * 0.055 + Math.max(0, riftDepth - 1.8) * 0.30,
+    );
+    const initOpen = shouldAnimateOpen ? 0.02 : 1.0;
     const chunk = acquireChunkForBounds(minX, maxX, minZ, maxZ, minY, maxY, 0.52);
     const op: VoxelCarveOp = {
       kind: 'tectonic_rift',
@@ -1182,16 +1355,36 @@ export function createTerrainTunnelManager3D(params: {
       plateDrop,
       segments,
       seed,
+      healRatio: 1.0,
+      openProgress: initOpen,
+      openDurationSec,
+      intensity,
+      recordId,
     };
     const carvedVoxels = applyVoxelCarveOp(chunk, op);
     chunk.ops.push(op);
     rebuildChunkSurfaceNetsGeometry(chunk);
     rebuildBoxUniforms();
 
-    spawnTiltedCrustSlabs(segments, req.biome, plateHeave, seed);
+    reseatExistingRiftSlabs();
+    spawnTiltedCrustSlabs(recordId, segments, req.biome, plateHeave, seed);
+    if (shouldAnimateOpen) {
+      const latestSlab = riftSlabs[riftSlabs.length - 1];
+      if (latestSlab && latestSlab.recordId === recordId) {
+        for (const item of latestSlab.slabItems) {
+          item.mesh.visible = false;
+          item.mesh.scale.y = Math.max(0.05, item.hSc * 0.06);
+          item.mesh.position.y = item.origGroundY - 0.45;
+        }
+      }
+      if (hasDom) {
+        // One single continuous, organic Web Audio tectonic roar matching the exact `openDurationSec` (ZERO staccato repetition!)
+        sound.playSustainedTerrainShift('rift', openDurationSec, intensity);
+      }
+    }
 
     tunnelRecords.push({
-      id: `rift_${seq++}`,
+      id: recordId,
       entryX: pts[0][0],
       entryY: centerGroundY,
       entryZ: pts[0][1],
@@ -1340,6 +1533,7 @@ export function createTerrainTunnelManager3D(params: {
     const chunk = acquireChunkForBounds(minX, maxX, minZ, maxZ, minY, maxY);
     const seed =
       ((Math.sin(entryX * 12.9898 + entryZ * 78.233 + seq * 7.13) * 43758.5453) % 97 + 97) % 97;
+    const tunRecordId = `vtun_${seq++}`;
     const op: VoxelCarveOp = {
       kind: 'capsule',
       ax,
@@ -1351,6 +1545,8 @@ export function createTerrainTunnelManager3D(params: {
       radiusX,
       radiusY,
       seed,
+      healRatio: 1.0,
+      recordId: tunRecordId,
     };
 
     const carvedVoxels = applyVoxelCarveOp(chunk, op);
@@ -1371,7 +1567,7 @@ export function createTerrainTunnelManager3D(params: {
     rebuildBoxUniforms();
 
     const record: TerrainTunnelRecord = {
-      id: `vtun_${seq++}`,
+      id: tunRecordId,
       entryX,
       entryY: entryFloorY,
       entryZ,
@@ -1477,6 +1673,173 @@ export function createTerrainTunnelManager3D(params: {
     return modified;
   };
 
+  /** Re-initializes a chunk's density field from `baseH` and replays all remaining active `ops` in chronological order. */
+  const replayChunkOps = (c: VoxelTerrainChunk3D) => {
+    const strideY = c.nx * c.nz;
+    c.carvedMask.fill(0);
+    for (let iy = 0; iy < c.ny; iy++) {
+      const wy = c.originY + iy * c.voxelSizeY;
+      const yOff = iy * strideY;
+      for (let iz = 0; iz < c.nz; iz++) {
+        const zOff = iz * c.nx;
+        for (let ix = 0; ix < c.nx; ix++) {
+          c.density[yOff + zOff + ix] = c.baseH[zOff + ix] - wy;
+        }
+      }
+    }
+    for (let oi = 0; oi < c.ops.length; oi++) {
+      applyVoxelCarveOp(c, c.ops[oi]);
+    }
+    rebuildChunkSurfaceNetsGeometry(c);
+  };
+
+  const tryFillVoxelMound: TerrainTunnelManager3D['tryFillVoxelMound'] = ({ x, z, radius, height, seed }) => {
+    if (chunks.length === 0 || height <= 0.05 || radius <= 0.3) return false;
+    let modified = false;
+    const effR = Math.max(1.6, Number.isFinite(radius) ? radius : 3.0);
+    const effH = Math.max(0.45, Number.isFinite(height) ? height : 1.2);
+    const fillSeed = seed ?? ((x * 17.3 + z * 31.7 + effH * 9.1) % 97 + 97) % 97;
+
+    for (let i = 0; i < chunks.length; i++) {
+      const c = chunks[i];
+      if (
+        x < c.holeMinX - effR ||
+        x > c.holeMaxX + effR ||
+        z < c.holeMinZ - effR ||
+        z > c.holeMaxZ + effR
+      ) {
+        continue;
+      }
+
+      // Ensure vertical headroom above current mound height so Rock Slide can pile right up above original ground!
+      const localTop = sampleWalkableFloor(x, z, getTerrainHeight(x, z) + 8.0) ?? getTerrainHeight(x, z);
+      const curTopY = c.originY + (c.ny - 1) * c.voxelSizeY;
+      if (localTop + effH + 2.2 > curTopY) {
+        const nextTopY = Math.ceil(localTop + effH + 3.2);
+        const maxCellsY = 48;
+        const spanY = Math.max(12.0, nextTopY - c.originY);
+        const nextVoxelSizeY = Math.max(VOXEL_CELL_SIZE, spanY / (maxCellsY - 1));
+        const nextNy = Math.max(18, Math.min(maxCellsY, Math.ceil(spanY / nextVoxelSizeY) + 1));
+        c.voxelSizeY = nextVoxelSizeY;
+        if (nextNy !== c.ny) {
+          c.ny = nextNy;
+          c.density = new Float32Array(c.nx * c.ny * c.nz);
+          c.carvedMask = new Uint8Array(c.nx * c.ny * c.nz);
+        }
+        replayChunkOps(c);
+      }
+
+      const fillDurationSec = Math.max(0.48, 0.36 + effH * 0.22);
+      const op: VoxelCarveOp = {
+        kind: 'fill_mound',
+        x,
+        z,
+        radius: effR,
+        height: effH,
+        seed: fillSeed,
+        healRatio: 1.0,
+        openProgress: hasDom ? 0.03 : 1.0,
+        openDurationSec: fillDurationSec,
+      };
+      if (hasDom && !modified) {
+        sound.playSustainedTerrainShift('fill', fillDurationSec, Math.max(0.8, effH * 0.7));
+      }
+      const filled = applyVoxelCarveOp(c, op);
+      c.ops.push(op);
+      if (filled > 0) {
+        rebuildChunkSurfaceNetsGeometry(c);
+        modified = true;
+      } else {
+        // Still remesh if `carvedMask` was upgraded from dark chasm (2) to rocky rubble (1)
+        rebuildChunkSurfaceNetsGeometry(c);
+        modified = true;
+      }
+    }
+
+    if (modified) {
+      reseatExistingRiftSlabs();
+      rebuildBoxUniforms();
+    }
+    return modified;
+  };
+
+  const tickRecovery: TerrainTunnelManager3D['tickRecovery'] = (dtSec, weather, recoverySpeed) => {
+    const speedMult =
+      recoverySpeed === 'permanent' ? 0 : recoverySpeed === 'slow' ? 0.45 : recoverySpeed === 'fast' ? 2.6 : 1.0;
+    if (speedMult <= 0 || dtSec <= 0 || chunks.length === 0) return false;
+
+    const erosionBoost = 1 + weather.wetness * 0.85 + weather.snowCover * 0.65;
+    let anyChanged = false;
+    const activeRecordHeal = new Map<string, number>();
+    const prunedRecordIds = new Set<string>();
+
+    for (let ci = chunks.length - 1; ci >= 0; ci--) {
+      const c = chunks[ci];
+      let chunkDirty = false;
+
+      for (let oi = c.ops.length - 1; oi >= 0; oi--) {
+        const op = c.ops[oi];
+        const prevHeal = op.healRatio ?? 1.0;
+        const baseDurSec =
+          op.kind === 'tectonic_rift' ? 240 : op.kind === 'fill_mound' ? 320 : op.kind === 'sphere' ? 360 : 720;
+        const decay = (1 / baseDurSec) * erosionBoost * speedMult * dtSec;
+        const nextHeal = Math.max(0, prevHeal - decay);
+        op.healRatio = nextHeal;
+
+        if (nextHeal <= 0.04) {
+          if ('recordId' in op && op.recordId) prunedRecordIds.add(op.recordId);
+          c.ops.splice(oi, 1);
+          chunkDirty = true;
+        } else {
+          if ('recordId' in op && op.recordId) activeRecordHeal.set(op.recordId, nextHeal);
+          if (Math.floor(prevHeal * 20) !== Math.floor(nextHeal * 20)) {
+            chunkDirty = true;
+          }
+        }
+      }
+
+      if (chunkDirty) {
+        anyChanged = true;
+        if (c.ops.length === 0) {
+          disposeChunkAt(ci);
+        } else {
+          replayChunkOps(c);
+        }
+      }
+    }
+
+    if (anyChanged) {
+      // Remove fully healed tunnel/rift records
+      if (prunedRecordIds.size > 0) {
+        for (let ri = tunnelRecords.length - 1; ri >= 0; ri--) {
+          if (prunedRecordIds.has(tunnelRecords[ri].id)) {
+            tunnelRecords.splice(ri, 1);
+          }
+        }
+      }
+      // Sink tilted crust slabs proportionally as their parent rift heals, and dispose once healed!
+      for (let si = riftSlabs.length - 1; si >= 0; si--) {
+        const sRec = riftSlabs[si];
+        const h = activeRecordHeal.get(sRec.recordId);
+        if (prunedRecordIds.has(sRec.recordId) || h === undefined || h <= 0.04) {
+          riftSlabGroup.remove(sRec.mesh);
+          for (const d of sRec.disposables) d.dispose();
+          riftSlabs.splice(si, 1);
+        } else {
+          for (const item of sRec.slabItems) {
+            const curH = item.hSc * h;
+            item.mesh.scale.y = Math.max(0.08, curH);
+            const floorY = sampleWalkableFloor(item.x, item.z, item.origGroundY + 3.0) ?? item.origGroundY;
+            item.mesh.position.y = floorY - 0.14 * curH - (1 - h) * 0.25;
+          }
+        }
+      }
+      rebuildBoxUniforms();
+    }
+
+    return anyChanged;
+  };
+
   const findChunkAtXZ = (wx: number, wz: number, pad = 0.2): VoxelTerrainChunk3D | null => {
     for (let i = chunks.length - 1; i >= 0; i--) {
       const c = chunks[i];
@@ -1492,6 +1855,36 @@ export function createTerrainTunnelManager3D(params: {
     return null;
   };
 
+  /**
+   * Returns true if `(wx, wz)` emerges into genuine open sky (NO mountain roof overhead!) within `maxClimbM`
+   * above `fromY` — distinguishing climbable open-air rift/crater rims from sealed underground tunnel walls.
+   */
+  const findOpenSkyClimbY = (
+    chunk: VoxelTerrainChunk3D,
+    wx: number,
+    wz: number,
+    fromY: number,
+    maxClimbM = 4.4,
+  ): number | null => {
+    const topY = chunk.originY + (chunk.ny - 1) * chunk.voxelSizeY - 0.1;
+    const limitY = Math.min(topY, fromY + maxClimbM);
+    let airY = -Infinity;
+    for (let y = fromY + 0.35; y <= limitY; y += 0.32) {
+      if (sampleChunkDensityTrilinear(chunk, wx, y, wz) <= 0) {
+        airY = y;
+        break;
+      }
+    }
+    if (!Number.isFinite(airY)) return null;
+    // Confirm open sky above `airY` (no solid mountain roof overhead!)
+    for (let checkY = airY + 0.9; checkY <= Math.min(topY, airY + 8.5); checkY += 0.85) {
+      if (sampleChunkDensityTrilinear(chunk, wx, checkY, wz) > 0.18) {
+        return null;
+      }
+    }
+    return airY;
+  };
+
   const sampleWalkableFloor: TerrainTunnelManager3D['sampleWalkableFloor'] = (wx, wz, currentActorY) => {
     if (chunks.length === 0) return null;
     const chunk = findChunkAtXZ(wx, wz, 0.25);
@@ -1501,7 +1894,9 @@ export function createTerrainTunnelManager3D(params: {
     const minY = chunk.originY;
     let scanY = currentActorY !== undefined ? Math.min(maxY - 0.1, currentActorY + 1.45) : maxY - 0.1;
 
-    // 1. If scan start sits inside solid rock (e.g., walking under a low cave ceiling!), descend into the cave air pocket first
+    // 1. If scan start sits inside solid rock:
+    //    - Inside a cave (air pocket below): descend into the cave air pocket first so we NEVER teleport onto a mountain roof!
+    //    - Open-air chasm/rift wall (NO cave pocket below, genuine open sky within 4.4m above): climb smoothly up onto the open-air rim!
     let dStart = sampleChunkDensityTrilinear(chunk, wx, scanY, wz);
     if (dStart > 0) {
       const minAirSearchY = currentActorY !== undefined ? Math.max(minY, currentActorY - 0.5) : minY;
@@ -1512,6 +1907,15 @@ export function createTerrainTunnelManager3D(params: {
         if (dStart <= 0) {
           foundAir = true;
           break;
+        }
+      }
+      if (!foundAir && currentActorY !== undefined) {
+        const chunkHasTunnel = chunk.ops.some((op) => op.kind === 'capsule');
+        const climbAirY = findOpenSkyClimbY(chunk, wx, wz, currentActorY + 1.15, chunkHasTunnel ? 3.8 : 28.0);
+        if (climbAirY !== null) {
+          scanY = climbAirY;
+          dStart = sampleChunkDensityTrilinear(chunk, wx, scanY, wz);
+          foundAir = true;
         }
       }
       if (!foundAir) return null;
@@ -1560,12 +1964,20 @@ export function createTerrainTunnelManager3D(params: {
     if (!chunk) return false;
 
     let collided = false;
-    const probeY = actorY + 1.05; // Chest height so walkable bumpy rock steps don't block movement, while solid rock walls do!
+    const probeY = actorY + 1.05; // Chest height so walkable bumpy rock steps don't block movement, while solid cave/mountain walls do!
     const margin = Math.max(0.28, actorRadius * 0.65);
+    const underCaveRoof = isActorInsideTunnel(pos.x, pos.z, actorY);
 
     for (let iter = 0; iter < 2; iter++) {
       const d = sampleChunkDensityTrilinear(chunk, pos.x, probeY, pos.z);
       if (d <= -margin) break;
+
+      // Open-air tectonic chasm / crater rim (NO mountain tunnel in this chunk, or low open sky within 3.8m):
+      // Let actors scramble/climb freely back out of even colossal rifts while keeping sealed mountain cave walls solid!
+      const chunkHasTunnel = chunk.ops.some((op) => op.kind === 'capsule');
+      if (!underCaveRoof && findOpenSkyClimbY(chunk, pos.x, pos.z, actorY, chunkHasTunnel ? 3.8 : 28.0) !== null) {
+        break;
+      }
 
       // Central-difference horizontal gradient of 3D rock density (points INTO solid rock -> push OUT along -grad!)
       const eps = 0.42;
@@ -1766,8 +2178,120 @@ export function createTerrainTunnelManager3D(params: {
     };
   };
 
+  let openAnimAcc = 0;
   const tick: TerrainTunnelManager3D['tick'] = (dt, _nowSec, actorPos, _lightScale, cameraPos) => {
     updateCutawayForActor(actorPos, cameraPos, dt);
+    if (dt <= 0 || chunks.length === 0) return;
+
+    // Step smooth progressive seismic tearing (`tectonic_rift`) & rock-piling (`fill_mound`) open animations!
+    let hasOpening = false;
+    for (let ci = 0; ci < chunks.length; ci++) {
+      const ops = chunks[ci].ops;
+      for (let oi = 0; oi < ops.length; oi++) {
+        const op = ops[oi];
+        if ((op.kind === 'tectonic_rift' || op.kind === 'fill_mound') && (op.openProgress ?? 1.0) < 1.0) {
+          hasOpening = true;
+          break;
+        }
+      }
+      if (hasOpening) break;
+    }
+    if (!hasOpening) {
+      openAnimAcc = 0;
+      return;
+    }
+
+    openAnimAcc += dt;
+    const animMap = new Map<string, number>();
+    const activeFrontSpawns: { x: number; z: number; r: number }[] = [];
+    let anyCompleted = false;
+    for (let ci = 0; ci < chunks.length; ci++) {
+      const ops = chunks[ci].ops;
+      for (let oi = 0; oi < ops.length; oi++) {
+        const op = ops[oi];
+        if (op.kind === 'tectonic_rift' && (op.openProgress ?? 1.0) < 1.0) {
+          const dur = Math.max(0.55, op.openDurationSec ?? 1.4);
+          const nextP = Math.min(1.0, (op.openProgress ?? 0.02) + dt / dur);
+          op.openProgress = nextP;
+          if (op.recordId) animMap.set(op.recordId, nextP);
+          if (nextP < 0.96) {
+            const tReach = Math.min(1, nextP / 0.88);
+            const reachEase = tReach * tReach * (3 - 2 * tReach);
+            activeFrontSpawns.push({ x: op.cx, z: op.cz, r: op.outerR * (0.08 + 0.92 * reachEase) });
+          }
+          if (nextP >= 1.0) anyCompleted = true;
+        } else if (op.kind === 'fill_mound' && (op.openProgress ?? 1.0) < 1.0) {
+          const dur = Math.max(0.32, op.openDurationSec ?? 0.52);
+          const nextP = Math.min(1.0, (op.openProgress ?? 0.03) + dt / dur);
+          op.openProgress = nextP;
+          if (nextP >= 1.0) anyCompleted = true;
+        }
+      }
+    }
+
+    // Throttle Surface Nets rebuild to ~24 Hz (or immediate on completion) so hairline-to-cataclysm escalation is silky smooth!
+    if (openAnimAcc >= 0.042 || anyCompleted) {
+      openAnimAcc = 0;
+      for (let ci = 0; ci < chunks.length; ci++) {
+        const c = chunks[ci];
+        let dirty = false;
+        for (let oi = 0; oi < c.ops.length; oi++) {
+          const op = c.ops[oi];
+          if (op.kind === 'tectonic_rift' || op.kind === 'fill_mound') {
+            if ((op.openProgress ?? 1.0) < 1.0 || anyCompleted) {
+              dirty = true;
+              break;
+            }
+          }
+        }
+        if (dirty) replayChunkOps(c);
+      }
+      // Emit active shattering rubble & dust puffs right along the advancing crack propagation front!
+      if (particles && activeFrontSpawns.length > 0) {
+        for (let fi = 0; fi < Math.min(2, activeFrontSpawns.length); fi++) {
+          const f = activeFrontSpawns[fi];
+          const ang = _nowSec * 11.7 + fi * 2.4;
+          const fx = f.x + Math.cos(ang) * f.r * 0.72;
+          const fz = f.z + Math.sin(ang) * f.r * 0.72;
+          const fy = sampleWalkableFloor(fx, fz, getTerrainHeight(fx, fz) + 4.0) ?? getTerrainHeight(fx, fz);
+          particles.spawnBurst({
+            x: fx,
+            y: fy + 0.25,
+            z: fz,
+            kind: PARTICLE_KIND.ROCK,
+            count: 5,
+            speedMin: 1.8,
+            speedMax: 4.6,
+            upBias: 3.4,
+            spread: 1.1,
+            radiusMin: 0.1,
+            radiusMax: 0.2,
+            lifeMin: 0.7,
+            lifeMax: 1.4,
+            palette: [0x6d6155, 0x8a7d6f, 0x524840],
+          });
+        }
+      }
+      // Heave tilted crust slabs upward ONLY after hairline crack escalates into tectonic upheaval (`p > 0.18`)!
+      for (let si = 0; si < riftSlabs.length; si++) {
+        const sRec = riftSlabs[si];
+        const p = animMap.get(sRec.recordId);
+        if (p === undefined) continue;
+        const tSlab = Math.max(0, Math.min(1, (p - 0.18) / 0.82));
+        const ease = Math.pow(tSlab * tSlab * (3 - 2 * tSlab), 1.5);
+        for (const item of sRec.slabItems) {
+          item.mesh.visible = ease > 0.02;
+          const curH = item.hSc * (0.06 + 0.94 * ease);
+          item.mesh.scale.y = Math.max(0.05, curH);
+          const floorY = sampleWalkableFloor(item.x, item.z, item.origGroundY + 3.2) ?? item.origGroundY;
+          item.mesh.position.y = floorY - 0.14 * curH - (1 - ease) * 0.42;
+        }
+      }
+      if (anyCompleted) {
+        reseatExistingRiftSlabs();
+      }
+      rebuildBoxUniforms();
+    }
   };
 
   const clearAll = () => {
@@ -1799,6 +2323,8 @@ export function createTerrainTunnelManager3D(params: {
     tryCarveMountainTunnel,
     tryCarveTectonicRift,
     tryCarveVoxelPocket,
+    tryFillVoxelMound,
+    tickRecovery,
     sampleWalkableFloor,
     isActorInsideTunnel,
     resolveTunnelWallCollisions,

@@ -89,6 +89,30 @@ export interface WorldSkillImpactContext {
   snowCover: number;
 }
 
+export interface SkillEffectIntensityConfig3D {
+  /** 地形破坏强度 (0 = 关闭地形形变, 1 = 标准, 2.5 = 极限破坏/填埋) */
+  terrainIntensity: number;
+  /** 技能特效与范围倍率 (0.5 ~ 2.5) */
+  scaleMultiplier: number;
+  /** 物理粒子与碎屑数量强度 (0 = 关闭额外碎屑, 1 = 标准, 2.5 = 爆发碎屑) */
+  particleIntensity: number;
+  /** 天气与环境气象联动强度 (0 = 技能不改变天气, 1 = 标准, 2.0 = 强烈天象变化) */
+  weatherIntensity: number;
+  /** 树木与巨石破坏伤害倍率 (0 = 场景无敌, 1 = 标准, 3.0 = 瞬间粉碎) */
+  propDamageMultiplier: number;
+  /** 点击施法默认蓄力倍率 (1.0 ~ 2.2) */
+  chargeMultiplier: number;
+}
+
+export const DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D: SkillEffectIntensityConfig3D = {
+  terrainIntensity: 1.0,
+  scaleMultiplier: 1.0,
+  particleIntensity: 1.0,
+  weatherIntensity: 1.0,
+  propDamageMultiplier: 1.0,
+  chargeMultiplier: 1.0,
+};
+
 export interface WorldSkillImpactResult {
   craterCarved: boolean;
   deformationKind: CraterKind | null;
@@ -111,6 +135,8 @@ export interface WorldSkillImpactResult {
   riftLengthM?: number;
   /** Vertical plate-step offset (hanging wall heave + footwall drop) across the fault in meters */
   riftPlateStepM?: number;
+  /** True when Rock Slide / Stone Edge physically packed & filled an open 3D chasm or tunnel with rock rubble */
+  riftFilled?: boolean;
   /** Length in meters of swept directional ground trail left along caster -> target (0 if radial-only) */
   trailLengthM: number;
   /** Effective final scale multiplier applied to destruction & surface accumulation */
@@ -581,6 +607,8 @@ export function applySkillToWorldDestruction3D(
     chargeMult?: number;
     ownerFollowerId?: string;
     heavyImpact?: boolean;
+    /** Optional fine-grained effect intensity multipliers (terrain / particle / prop damage) */
+    effectConfig?: Partial<SkillEffectIntensityConfig3D>;
   },
 ): WorldSkillImpactResult {
   const {
@@ -615,7 +643,14 @@ export function applySkillToWorldDestruction3D(
     chargeMult = 1.0,
     ownerFollowerId,
     heavyImpact = false,
+    effectConfig,
   } = params;
+
+  const safeMult = (v: number | undefined, fallback: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : fallback;
+  const terrainIntensity = safeMult(effectConfig?.terrainIntensity, 1.0);
+  const particleIntensity = safeMult(effectConfig?.particleIntensity, 1.0);
+  const propDamageMult = safeMult(effectConfig?.propDamageMultiplier, 1.0);
 
   const sampleHeight = (wx: number, wz: number) =>
     ctx.getTerrainHeight ? ctx.getTerrainHeight(wx, wz) : getTerrainHeight3D(wx, wz);
@@ -640,18 +675,18 @@ export function applySkillToWorldDestruction3D(
   // Subtle organic per-cast variance (±9%) so consecutive casts on the same spot never look copy-pasted!
   const castScaleVariance = 0.92 + Math.random() * 0.17;
   const effectiveScale = Math.max(
-    0.55,
-    Math.min(3.2, areaMult * levelScale * sizeScale * chargeMult * tier.rangeMult * castScaleVariance),
+    0.35,
+    areaMult * levelScale * sizeScale * chargeMult * tier.rangeMult * castScaleVariance,
   );
-  const scaledPower = rawPower * Math.max(0.7, Math.min(1.85, 0.72 + chargeMult * 0.28));
+  const scaledPower = rawPower * Math.max(0.7, 0.72 + chargeMult * 0.28);
 
   const baseTargetY = sampleBaseHeight(targetX, targetZ);
   const impactY = Number.isFinite(targetY) ? targetY : sampleHeight(targetX, targetZ);
   // Detect whether the impact occurs INSIDE a carved underground cave/tunnel beneath a solid mountain roof!
-  // When underground, NEVER paint 2D heightfield scorch/ice/wet/snow/craters onto the untouched green mountain roof overhead!
-  const targetUnderMountainRoof =
-    Boolean(terrainTunnels?.isActorInsideTunnel(targetX, targetZ, impactY - 0.35)) ||
-    baseTargetY - impactY > 2.35;
+  // When `terrainTunnels` is active, query the exact 3D voxel roof overhead so deep open-air chasms aren't mistaken for caves!
+  const targetUnderMountainRoof = terrainTunnels
+    ? terrainTunnels.isActorInsideTunnel(targetX, targetZ, impactY - 0.35)
+    : baseTargetY - impactY > 2.35;
   const stampAnchorY = targetUnderMountainRoof ? impactY : baseTargetY;
   const surfAtTarget = worldDestruction.sampleSurfaceState(targetX, targetZ, stampAnchorY);
   const accumAtTarget = surfaceAccumulation?.sampleDepthAt(targetX, targetZ);
@@ -660,22 +695,25 @@ export function applySkillToWorldDestruction3D(
     (surfAtTarget.wet > 0.2 || weather.wetness > 0.35 || (accumAtTarget?.water ?? 0) > 0.03);
 
   // 1. Cast Real Physical Particle Operator (Persistent 4.5s Twister Vortex, Fixed-Direction Hurricane Gale, Psychic/Rock lift, etc.)
-  const opRes = physicalParticles.castSkillParticleOperator({
-    skillId,
-    skillType,
-    fromX,
-    fromY,
-    fromZ,
-    toX: targetX,
-    toY: targetY,
-    toZ: targetZ,
-    power: scaledPower,
-    areaMult: effectiveScale,
-    ownerFollowerId,
-    isWetAtTarget,
-    biome,
-    snowCover,
-  });
+  const opRes =
+    particleIntensity > 0.01
+      ? physicalParticles.castSkillParticleOperator({
+          skillId,
+          skillType,
+          fromX,
+          fromY,
+          fromZ,
+          toX: targetX,
+          toY: targetY,
+          toZ: targetZ,
+          power: scaledPower * Math.max(0.4, particleIntensity),
+          areaMult: effectiveScale * Math.max(0.5, 0.4 + particleIntensity * 0.6),
+          ownerFollowerId,
+          isWetAtTarget,
+          biome,
+          snowCover,
+        })
+      : { spawned: 0, grabbedDebris: 0 };
 
   // 2. Check Urban / Safe Deck Protection (City roads, plazas, building foundations & demo deck stay level & safe!)
   const urbanProt = sampleUrbanProt(targetX, targetZ);
@@ -695,7 +733,7 @@ export function applySkillToWorldDestruction3D(
   // 3. Paint Persistent Elemental Surface Stamp (ONLY on exposed exterior ground — NEVER onto a mountain roof overhead when attacking inside a cave!)
   // Scale surface scar strength realistically by move power/category (weak single-target pokes leave minimal or zero ground scars!)
   const lowPowerSkill = scaledPower < 46 && !heavyImpact;
-  const stampR = Math.min(15.5, (2.0 + Math.min(1.8, scaledPower * 0.013)) * effectiveScale * (lowPowerSkill ? 0.45 : 1.0));
+  const stampR = (2.0 + Math.min(1.8, scaledPower * 0.013)) * effectiveScale * (lowPowerSkill ? 0.45 : 1.0);
   const stampVReach = resolveSkillVerticalReach3D(skillId, skillType, stampR);
   if (!targetUnderMountainRoof && !lowPowerSkill) {
     if (skillType === 'fire') {
@@ -769,10 +807,10 @@ export function applySkillToWorldDestruction3D(
     const rayY = fromY + (targetY - fromY) * t;
     const gy = sampleHeight(wx, wz);
     const clearance = rayY - gy;
-    // If ray is deep below the outer mountain roof (inside a cave!), do NOT paint roof stamps!
-    const underCave =
-      clearance < -2.1 ||
-      Boolean(terrainTunnels?.isActorInsideTunnel(wx, wz, rayY - 0.45));
+    // If ray is genuinely beneath a solid mountain roof (inside a carved cave!), do NOT paint roof stamps!
+    const underCave = terrainTunnels
+      ? terrainTunnels.isActorInsideTunnel(wx, wz, rayY - 0.45)
+      : clearance < -2.1;
     if (underCave) {
       return { contact: 0, gy, rayY, underground: true };
     }
@@ -1024,6 +1062,7 @@ export function applySkillToWorldDestruction3D(
   let riftCarved = false;
   let riftLengthM = 0;
   let riftPlateStepM = 0;
+  let riftFilled = false;
 
   const soilMat = urbanProt >= 0.85 ? 'protected_urban' : resolveSoilMaterialForBiome(biome, snowCover);
   const soilEval = evaluateObjectDestruction3D({
@@ -1077,7 +1116,9 @@ export function applySkillToWorldDestruction3D(
 
   const useDirectionalSlopeCut = canSlopeCarve && slopeRise >= 1.8 && !isFullLineBeamCarve && !targetUnderMountainRoof;
 
-  if ((landformProfile || useDirectionalSlopeCut || isFullLineBeamCarve) && urbanProt >= 0.85) {
+  if (terrainIntensity <= 0.01) {
+    // User explicitly disabled terrain deformation (`terrainIntensity = 0`) — skip all landform carving/filling!
+  } else if ((landformProfile || useDirectionalSlopeCut || isFullLineBeamCarve) && urbanProt >= 0.85) {
     protectedBlocked = true;
     worldDestruction.addSurfaceStamp({
       x: targetX,
@@ -1167,7 +1208,7 @@ export function applySkillToWorldDestruction3D(
               z: midZ,
               radius: Math.min(17.5, Math.max(1.35, segLen * 0.5)),
               verticalReach: 3.0,
-              depth: Math.max(0.28, baseBeamDepth * (0.45 + 0.55 * avgContact)),
+              depth: Math.max(0.22, baseBeamDepth * (0.45 + 0.55 * avgContact) * terrainIntensity),
               kind: 'beam_trench',
               biome,
               urbanProtection: midProt,
@@ -1212,8 +1253,8 @@ export function applySkillToWorldDestruction3D(
         flushBeamSegment();
       }
     } else if (useDirectionalSlopeCut) {
-      const cutRadius = Math.max(2.4, Math.min(11.0, (2.6 + Math.sqrt(scaledPower) * 0.14) * Math.min(2.2, effectiveScale)));
-      const cutDepth = Math.max(0.85, Math.min(3.2, 0.72 + Math.min(1.8, slopeRise * 0.35) + scaledPower * 0.006));
+      const cutRadius = Math.max(2.4, (2.6 + Math.sqrt(scaledPower) * 0.14) * effectiveScale);
+      const cutDepth = Math.max(0.55, (0.72 + Math.min(1.8, slopeRise * 0.35) + scaledPower * 0.006) * terrainIntensity);
       const slopeRes = worldDestruction.addCrater({
         x: targetX,
         y: baseTargetY,
@@ -1281,6 +1322,7 @@ export function applySkillToWorldDestruction3D(
               power: scaledPower,
               biome,
               skillId,
+              intensity: terrainIntensity,
               getUrbanProtection: sampleUrbanProt,
             })
           : null;
@@ -1293,27 +1335,30 @@ export function applySkillToWorldDestruction3D(
         deformationKind = 'tectonic_quake';
         deformationDepth = riftRes.depthM;
         invalidateSplatTerrain?.();
-        const gy = sampleHeight(targetX, targetZ);
-        physicalParticles.spawnCraterEjecta({
-          x: targetX,
-          y: gy + 0.18,
-          z: targetZ,
-          radius: Math.min(8.0, landformProfile.radius * 0.85),
-          depth: riftRes.depthM,
-          biome,
-          snowCover,
-          canDamageEnemy: true,
-          damageVal: Math.max(4, Math.round(scaledPower * 0.16)),
-          ownerFollowerId,
-        });
+        if (particleIntensity > 0.01) {
+          const gy = sampleHeight(targetX, targetZ);
+          physicalParticles.spawnCraterEjecta({
+            x: targetX,
+            y: gy + 0.18,
+            z: targetZ,
+            radius: Math.min(8.0, landformProfile.radius * 0.85),
+            depth: riftRes.depthM * Math.max(0.4, Math.min(1.8, particleIntensity)),
+            biome,
+            snowCover,
+            canDamageEnemy: true,
+            damageVal: Math.max(4, Math.round(scaledPower * 0.16)),
+            ownerFollowerId,
+          });
+        }
       } else {
+        const scaledCraterDepth = landformProfile.depth * terrainIntensity;
         const res = worldDestruction.addCrater({
           x: targetX,
           y: baseTargetY,
           z: targetZ,
           radius: landformProfile.radius,
           verticalReach: resolveSkillVerticalReach3D(skillId, skillType, landformProfile.radius),
-          depth: landformProfile.depth,
+          depth: scaledCraterDepth,
           kind: landformProfile.kind,
           biome,
           urbanProtection: urbanProt,
@@ -1334,17 +1379,17 @@ export function applySkillToWorldDestruction3D(
               x: targetX,
               y: impactY,
               z: targetZ,
-              radius: Math.max(1.5, Math.min(3.6, landformProfile.radius * 0.55)),
+              radius: Math.max(1.5, Math.min(3.6, landformProfile.radius * 0.55 * Math.min(1.5, terrainIntensity))),
             });
           }
-          if (landformProfile.spawnEjecta) {
+          if (landformProfile.spawnEjecta && particleIntensity > 0.01) {
             const gy = sampleHeight(targetX, targetZ);
             physicalParticles.spawnCraterEjecta({
               x: targetX,
               y: gy + 0.15,
               z: targetZ,
               radius: res.crater.radius,
-              depth: res.crater.depth,
+              depth: Math.abs(res.crater.depth) * Math.max(0.4, Math.min(1.8, particleIntensity)),
               biome,
               snowCover,
               canDamageEnemy: true,
@@ -1362,11 +1407,37 @@ export function applySkillToWorldDestruction3D(
       refreshTerrainVerticesLocal(appliedBounds);
       invalidateSplatTerrain?.();
     }
+
+    // Additive rock/earth mound moves (Rock Slide / Stone Edge / Rock Wrecker) also physically pack & fill open 3D chasms or tunnels!
+    if (
+      landformProfile &&
+      !targetUnderMountainRoof &&
+      (landformProfile.depth < 0 ||
+        landformProfile.kind === 'rock_mound' ||
+        skillId === 'rock_slide' ||
+        skillId === 'stone_edge' ||
+        skillId === 'rock_wrecker')
+    ) {
+      const fillHeight = Math.max(1.05, Math.abs(landformProfile.depth || 0.9) * 1.65 * terrainIntensity);
+      const fillRadius = Math.max(2.8, landformProfile.radius * 1.08);
+      if (
+        terrainTunnels?.tryFillVoxelMound({
+          x: targetX,
+          z: targetZ,
+          radius: fillRadius,
+          height: fillHeight,
+        })
+      ) {
+        riftFilled = true;
+        craterCarved = true;
+        invalidateSplatTerrain?.();
+      }
+    }
   }
 
   // 5. Dynamic Material-Resistance Destruction of Nearby Trees, Voxel Boulders & Bushes
   //    (Evaluates BOTH impact zone AND swept directional beam/wave/gale corridor!)
-  const hitR = Math.min(15.5, (heavyImpact ? 4.4 : 3.2) * effectiveScale);
+  const hitR = (heavyImpact ? 4.4 : 3.2) * effectiveScale;
   const hitRSq = hitR * hitR;
   const checkLineCorridor = tier.trailMode !== 'none' && castDist >= 2.2;
   const corridorHalfW = (tier.trailMode === 'gale_corridor' || tier.trailMode === 'water_wave' ? 3.2 : 1.75) * trailWidthScale;
@@ -1386,6 +1457,7 @@ export function applySkillToWorldDestruction3D(
   const propVertReach = resolveSkillVerticalReach3D(skillId, skillType, hitR);
 
   for (const prop of destructibleProps.values()) {
+    if (propDamageMult <= 0.01) break;
     if (!prop.rootObj.visible || prop.rootObj.userData?.destroyed) continue;
     const dx = prop.x - targetX;
     const dz = prop.z - targetZ;
@@ -1440,7 +1512,7 @@ export function applySkillToWorldDestruction3D(
       x: prop.x,
       z: prop.z,
       scale: prop.scale,
-      rawPower: scaledPower * falloff * (heavyImpact ? 1.42 : 1.0),
+      rawPower: scaledPower * falloff * (heavyImpact ? 1.42 : 1.0) * propDamageMult,
       skillType,
       weather,
     });
@@ -1627,6 +1699,7 @@ export function applySkillToWorldDestruction3D(
     riftCarved,
     riftLengthM,
     riftPlateStepM,
+    riftFilled,
     trailLengthM,
     effectiveScale,
     spawnedParticles: opRes.spawned,

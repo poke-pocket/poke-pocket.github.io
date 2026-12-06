@@ -835,7 +835,7 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
  {const p={x,z};vehicleHits=resolveVehicleCollisions(p,hero.position.y,vehicles);x=p.x;z=p.z}
  if(activeCombatLab){
   const p={x:x/modelScale,z:z/modelScale};
-  activeCombatLab.resolveActorCollisions(p,.54,(hero.position.y-jumpOffset)/modelScale);
+  activeCombatLab.resolveActorCollisions(p,.54,hero.position.y/modelScale);
   x=p.x*modelScale;z=p.z*modelScale;
  }
  const airborne=jumpOffset>.001||jumpVelocity>0;

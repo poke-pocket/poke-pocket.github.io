@@ -2009,7 +2009,11 @@ export function createPhysicalSkillVfx3D(
     // 6. TECTONIC QUAKE — 1.85s seismic rumble + erupting fault rock slabs & dust columns
     // -------------------------------------------------------------------------
     else if (archetype === 'tectonic_quake') {
-      const duration = 1.85;
+      // Larger / stronger Earthquakes rumble & tear open slower and longer for authentic colossal tectonic weight!
+      const quakeScaleDur = scaleBoost <= 1.35 ? 1.0 : 1.0 + Math.min(3.5, (scaleBoost - 1.35) * 0.55);
+      const duration = 1.85 * quakeScaleDur;
+      const shakeDur = 1.12 * quakeScaleDur;
+      const dustDur = 1.25 * quakeScaleDur;
       const slabCount = 12;
       const earthColors = [0x63574d, 0x4f463f, 0x76685b, 0x3f3936];
       const slabs: {
@@ -2088,7 +2092,7 @@ export function createPhysicalSkillVfx3D(
         materials,
         lightIndex: -1,
         update: (dt, age, p) => {
-          if (age < 1.05) addShake(0.38 * (1 - age / 1.05));
+          if (age < shakeDur) addShake(0.38 * (1 - age / shakeDur));
           const qCenterY = sampleGroundY(to.x, to.z);
           for (const qr of quakeRings) {
             const qt = (age - qr.delay) / 0.68;
@@ -2104,9 +2108,9 @@ export function createPhysicalSkillVfx3D(
           }
 
           dustAcc += dt;
-          if (age < 1.15 && dustAcc >= 0.085) {
+          if (age < dustDur && dustAcc >= 0.085) {
             dustAcc = 0;
-            const ringR = (0.8 + (age / 1.15) * 4.4) * scaleBoost;
+            const ringR = (0.8 + (age / dustDur) * 4.4) * Math.min(3.5, scaleBoost);
             const ang = age * 17;
             const px = to.x + Math.cos(ang) * ringR;
             const pz = to.z + Math.sin(ang) * ringR;

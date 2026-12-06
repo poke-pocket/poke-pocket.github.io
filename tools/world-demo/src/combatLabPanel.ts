@@ -4,6 +4,10 @@ import {
   type SurvivorSkillMeta,
 } from '../../../src/data/survivorsTactics';
 import type { WorldDestructionRecoverySpeed } from '../../../src/world3d/worldDestructionState3D';
+import {
+  DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D,
+  type SkillEffectIntensityConfig3D,
+} from '../../../src/world3d/worldSkillInteraction3D';
 import { getSkillPersistentDurationSec3D } from '../../../src/world3d/physicalSkillVfx3D';
 import {
   COMBAT_LAB_BIOME_OPTIONS,
@@ -64,9 +68,12 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   let visibleMoveList: SurvivorSkillMeta[] = FEATURED_MOVES;
   let panelVisible = false;
 
+  const dock = document.createElement('div');
+  dock.className = 'combat-lab-dock';
+  dock.hidden = true;
+
   const panel = document.createElement('aside');
   panel.className = 'combat-lab-panel';
-  panel.hidden = true;
   panel.setAttribute('aria-label', '战斗与地形破坏控制台');
 
   panel.innerHTML = `
@@ -193,18 +200,22 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   });
 
   const applyScaleUi = (val: number, pushToController: boolean) => {
-    const clamped = Math.max(0.6, Math.min(2.5, Math.round(val * 10) / 10));
-    scaleSliderEl.value = clamped.toFixed(1);
-    scaleValEl.textContent = `${clamped.toFixed(1)}×`;
-    scalePillEl.textContent = `${clamped.toFixed(1)}×`;
-    scalePillEl.hidden = Math.abs(clamped - 1.0) < 0.05;
+    const clean = Number.isFinite(val) ? Math.max(0.1, Math.round(val * 100) / 100) : 1.0;
+    const sliderMax = Math.max(2.5, Math.ceil(clean * 1.25));
+    scaleSliderEl.max = String(sliderMax);
+    scaleSliderEl.value = String(clean);
+    scaleValEl.textContent = `${clean % 1 === 0 ? clean.toFixed(1) : clean}×`;
+    scalePillEl.textContent = `${clean % 1 === 0 ? clean.toFixed(1) : clean}×`;
+    scalePillEl.hidden = Math.abs(clean - 1.0) < 0.05;
     scalePresetBtns.forEach((btn) => {
-      btn.classList.toggle('active', Math.abs(Number(btn.dataset.scale) - clamped) < 0.05);
+      btn.classList.toggle('active', Math.abs(Number(btn.dataset.scale) - clean) < 0.05);
     });
     if (pushToController) {
-      controller?.setScaleMultiplier(clamped);
+      controller?.setScaleMultiplier(clean);
     }
+    syncRightScaleFromLeft?.(clean);
   };
+  let syncRightScaleFromLeft: ((v: number) => void) | null = null;
   scaleSliderEl.addEventListener('input', () => applyScaleUi(Number(scaleSliderEl.value), true));
   scalePresetBtns.forEach((btn) => {
     btn.addEventListener('click', () => applyScaleUi(Number(btn.dataset.scale), true));
@@ -357,7 +368,236 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     }
   });
 
-  viewport.appendChild(panel);
+  dock.appendChild(panel);
+
+  // Horizontal side drawer attached directly to the RIGHT edge of `试验台` — expands & collapses rightward, with UNBOUNDED intensity inputs!
+  let drawerOpen = true;
+  let currentConfig: SkillEffectIntensityConfig3D = { ...DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D };
+  const drawerWrap = document.createElement('div');
+  drawerWrap.className = 'combat-lab-drawer';
+
+  const intensityPanel = document.createElement('aside');
+  intensityPanel.className = 'combat-lab-intensity-panel';
+  intensityPanel.setAttribute('aria-label', '技能效果强度配置面板');
+
+  const INTENSITY_PRESETS: readonly { id: string; label: string; cfg: SkillEffectIntensityConfig3D }[] = [
+    {
+      id: 'gentle',
+      label: '柔和',
+      cfg: {
+        terrainIntensity: 0.5,
+        scaleMultiplier: 0.8,
+        particleIntensity: 0.6,
+        weatherIntensity: 0.5,
+        propDamageMultiplier: 0.6,
+        chargeMultiplier: 1.0,
+      },
+    },
+    { id: 'standard', label: '标准', cfg: { ...DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D } },
+    {
+      id: 'heavy',
+      label: '剧烈',
+      cfg: {
+        terrainIntensity: 2.0,
+        scaleMultiplier: 1.8,
+        particleIntensity: 1.8,
+        weatherIntensity: 1.5,
+        propDamageMultiplier: 2.0,
+        chargeMultiplier: 1.5,
+      },
+    },
+    {
+      id: 'cataclysm',
+      label: '灾变',
+      cfg: {
+        terrainIntensity: 4.0,
+        scaleMultiplier: 3.0,
+        particleIntensity: 3.0,
+        weatherIntensity: 2.5,
+        propDamageMultiplier: 5.0,
+        chargeMultiplier: 2.5,
+      },
+    },
+  ];
+
+  const SLIDER_SPECS: readonly {
+    key: keyof SkillEffectIntensityConfig3D;
+    label: string;
+    min: number;
+    defaultSliderMax: number;
+    step: number;
+    zeroLabel?: string;
+  }[] = [
+    { key: 'terrainIntensity', label: '地形破坏 / 填埋', min: 0, defaultSliderMax: 5.0, step: 0.1, zeroLabel: '关闭' },
+    { key: 'scaleMultiplier', label: '范围与特效规模', min: 0.1, defaultSliderMax: 5.0, step: 0.1 },
+    { key: 'particleIntensity', label: '粒子与碎屑数量', min: 0, defaultSliderMax: 5.0, step: 0.1, zeroLabel: '关闭' },
+    { key: 'weatherIntensity', label: '天气气象联动', min: 0, defaultSliderMax: 4.0, step: 0.1, zeroLabel: '关闭' },
+    { key: 'propDamageMultiplier', label: '树木 / 巨石破坏', min: 0, defaultSliderMax: 6.0, step: 0.1, zeroLabel: '无敌' },
+    { key: 'chargeMultiplier', label: '点击蓄力倍率', min: 0.1, defaultSliderMax: 5.0, step: 0.1 },
+  ];
+
+  intensityPanel.innerHTML = `
+    <div class="clab-head">
+      <div class="clab-head-title">
+        <strong>🎚️ 技能强度</strong>
+        <span class="clab-unbounded-tag" title="支持任意输入无上限倍率">无上限</span>
+      </div>
+      <div class="clab-head-actions">
+        <button type="button" class="clab-toggle" id="clab-int-reset" title="恢复全部强度为标准 1.0×">重置</button>
+        <button type="button" class="clab-toggle" id="clab-int-collapse" aria-expanded="true" title="向左折叠强度抽屉">◀ 折叠</button>
+      </div>
+    </div>
+    <div class="clab-int-body" id="clab-int-body">
+      <div class="clab-row" id="clab-int-presets"></div>
+      <div class="clab-col" id="clab-int-sliders"></div>
+    </div>
+  `;
+
+  const drawerTabBtn = document.createElement('button');
+  drawerTabBtn.type = 'button';
+  drawerTabBtn.className = 'clab-drawer-tab';
+  drawerTabBtn.id = 'clab-drawer-tab';
+  drawerTabBtn.setAttribute('aria-expanded', 'true');
+  drawerTabBtn.title = '向右展开或折叠技能效果强度面板';
+  drawerTabBtn.innerHTML = '<span class="clab-drawer-tab-icon">🎚️</span><span>强度</span><span class="clab-drawer-tab-arrow">◀</span>';
+
+  const intCollapseBtn = intensityPanel.querySelector('#clab-int-collapse') as HTMLButtonElement;
+  const intResetBtn = intensityPanel.querySelector('#clab-int-reset') as HTMLButtonElement;
+  const intPresetsRow = intensityPanel.querySelector('#clab-int-presets') as HTMLElement;
+  const intSlidersCol = intensityPanel.querySelector('#clab-int-sliders') as HTMLElement;
+
+  const setDrawerOpen = (open: boolean) => {
+    drawerOpen = open;
+    intensityPanel.hidden = !drawerOpen;
+    drawerWrap.classList.toggle('is-open', drawerOpen);
+    intCollapseBtn.setAttribute('aria-expanded', String(drawerOpen));
+    drawerTabBtn.setAttribute('aria-expanded', String(drawerOpen));
+    const arrowEl = drawerTabBtn.querySelector('.clab-drawer-tab-arrow');
+    if (arrowEl) arrowEl.textContent = drawerOpen ? '◀' : '▶';
+  };
+
+  const presetBtns: { id: string; cfg: SkillEffectIntensityConfig3D; btn: HTMLButtonElement }[] = [];
+  const sliderMap = new Map<
+    keyof SkillEffectIntensityConfig3D,
+    { rangeInput: HTMLInputElement; numInput: HTMLInputElement; defaultSliderMax: number; zeroLabel?: string }
+  >();
+
+  const syncIntensityUi = (cfg: SkillEffectIntensityConfig3D, pushToController: boolean, skipNumKey?: keyof SkillEffectIntensityConfig3D) => {
+    currentConfig = { ...cfg };
+    for (const [key, entry] of sliderMap) {
+      const v = currentConfig[key];
+      const dynMax = Math.max(entry.defaultSliderMax, Math.ceil(v * 1.25));
+      entry.rangeInput.max = String(dynMax);
+      entry.rangeInput.value = String(v);
+      if (skipNumKey !== key) {
+        entry.numInput.value = Number.isInteger(v) ? v.toFixed(1) : String(v);
+      }
+      entry.numInput.classList.toggle('is-muted', Boolean(entry.zeroLabel && v <= 0.01));
+    }
+    for (const p of presetBtns) {
+      const match = SLIDER_SPECS.every((sp) => Math.abs(currentConfig[sp.key] - p.cfg[sp.key]) < 0.05);
+      p.btn.classList.toggle('active', match);
+    }
+    applyScaleUi(currentConfig.scaleMultiplier, false);
+    if (pushToController) {
+      controller?.setEffectConfig(currentConfig);
+    }
+  };
+
+  syncRightScaleFromLeft = (nextScale: number) => {
+    if (Math.abs(currentConfig.scaleMultiplier - nextScale) < 0.02) return;
+    currentConfig = { ...currentConfig, scaleMultiplier: nextScale };
+    const entry = sliderMap.get('scaleMultiplier');
+    if (entry) {
+      entry.rangeInput.max = String(Math.max(entry.defaultSliderMax, Math.ceil(nextScale * 1.25)));
+      entry.rangeInput.value = String(nextScale);
+      entry.numInput.value = Number.isInteger(nextScale) ? nextScale.toFixed(1) : String(nextScale);
+    }
+    for (const p of presetBtns) {
+      const match = SLIDER_SPECS.every((sp) => Math.abs(currentConfig[sp.key] - p.cfg[sp.key]) < 0.05);
+      p.btn.classList.toggle('active', match);
+    }
+  };
+
+  INTENSITY_PRESETS.forEach((pr) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `clab-btn is-mini ${pr.id === 'standard' ? 'active' : ''}`;
+    btn.dataset.preset = pr.id;
+    btn.textContent = pr.label;
+    btn.addEventListener('click', () => syncIntensityUi(pr.cfg, true));
+    presetBtns.push({ id: pr.id, cfg: pr.cfg, btn });
+    intPresetsRow.appendChild(btn);
+  });
+
+  SLIDER_SPECS.forEach((sp) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'clab-int-item';
+    const head = document.createElement('div');
+    head.className = 'clab-sec-head';
+    const lbl = document.createElement('span');
+    lbl.className = 'clab-sec-title';
+    lbl.textContent = sp.label;
+
+    const numWrap = document.createElement('label');
+    numWrap.className = 'clab-num-wrap';
+    const numInput = document.createElement('input');
+    numInput.type = 'number';
+    numInput.className = 'clab-num-input';
+    numInput.min = String(sp.min);
+    numInput.step = String(sp.step);
+    // Intentionally NO `max` attribute — user can type any arbitrarily large intensity (e.g. 10, 50, 100)!
+    numInput.value = currentConfig[sp.key].toFixed(1);
+    numInput.setAttribute('aria-label', `${sp.label}数值`);
+    const unit = document.createElement('span');
+    unit.className = 'clab-num-unit';
+    unit.textContent = '×';
+    numWrap.append(numInput, unit);
+    head.append(lbl, numWrap);
+
+    const rangeInput = document.createElement('input');
+    rangeInput.type = 'range';
+    rangeInput.className = 'clab-range';
+    rangeInput.min = String(sp.min);
+    rangeInput.max = String(sp.defaultSliderMax);
+    rangeInput.step = String(sp.step);
+    rangeInput.value = currentConfig[sp.key].toFixed(1);
+    rangeInput.setAttribute('aria-label', sp.label);
+
+    rangeInput.addEventListener('input', () => {
+      const next = { ...currentConfig, [sp.key]: Math.max(sp.min, Number(rangeInput.value) || 0) };
+      syncIntensityUi(next, true);
+    });
+    numInput.addEventListener('input', () => {
+      const parsed = Number(numInput.value);
+      if (!Number.isFinite(parsed) || parsed < sp.min) return;
+      const next = { ...currentConfig, [sp.key]: parsed };
+      syncIntensityUi(next, true, sp.key);
+    });
+    numInput.addEventListener('blur', () => {
+      const parsed = Number(numInput.value);
+      const valid = Number.isFinite(parsed) ? Math.max(sp.min, parsed) : currentConfig[sp.key];
+      const next = { ...currentConfig, [sp.key]: valid };
+      syncIntensityUi(next, true);
+    });
+
+    wrap.append(head, rangeInput);
+    intSlidersCol.appendChild(wrap);
+    sliderMap.set(sp.key, { rangeInput, numInput, defaultSliderMax: sp.defaultSliderMax, zeroLabel: sp.zeroLabel });
+  });
+
+  intResetBtn.addEventListener('click', () => {
+    controller?.resetEffectConfig();
+    syncIntensityUi(DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D, false);
+  });
+
+  intCollapseBtn.addEventListener('click', () => setDrawerOpen(false));
+  drawerTabBtn.addEventListener('click', () => setDrawerOpen(!drawerOpen));
+
+  drawerWrap.append(intensityPanel, drawerTabBtn);
+  setDrawerOpen(true);
+  dock.appendChild(drawerWrap);
+  viewport.appendChild(dock);
 
   const updateTelemetry = (t: CombatLabTelemetry) => {
     statsEl.textContent = `${t.worldBiomeLabel} ${t.worldSeedLabel} · 形变 ${t.craters} · 树 ${t.intactTrees}/${t.totalTrees} · 石 ${t.intactRocks}/${t.totalRocks} · 粒子 ${t.activeParticles} · ${t.weatherLabel} ${t.tempC}°C`;
@@ -365,18 +605,18 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   };
 
   return {
-    element: panel,
+    element: dock,
     attachController(next) {
       controller = next;
       if (next) {
-        applyScaleUi(next.getScaleMultiplier(), false);
+        syncIntensityUi(next.getEffectConfig(), false);
         updateTelemetry(next.getTelemetry());
       }
     },
     updateTelemetry,
     setVisible(visible) {
       panelVisible = visible;
-      panel.hidden = !visible;
+      dock.hidden = !visible;
     },
     getSelectedSkillId() {
       return selectedSkillId;

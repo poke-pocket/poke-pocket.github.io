@@ -1669,6 +1669,130 @@ class RetroSoundEngine {
     this.playAudioUrl(this.resolveCryUrl(dexId), false, 'warm');
   }
 
+  /**
+   * True continuous Web Audio seismic / rock-shifting stream (`playSustainedTerrainShift`) — ZERO staccato loop
+   * or repetitive pulsing! Generates ONE unbroken, lowpass-swept crustal rumble + sub-bass earth groan +
+   * irregular non-periodic stone-cracking transients that escalate organically from hairline crack to full upheaval
+   * and fade smoothly out over the exact `durationSec` of the 3D terrain transformation.
+   */
+  playSustainedTerrainShift(kind: 'rift' | 'fill', durationSec: number, strength = 1.0) {
+    this.unlock();
+    if (this.isSilenceActive() || !this.combatSfxEnabled) return;
+    const volScale = (this.sfxVolume / 100) * (this.masterVolume / 100);
+    if (volScale <= 0) return;
+    const ctx = this.getCtx(true);
+    if (!ctx) return;
+
+    const dur = Math.max(0.55, Math.min(12.0, Number.isFinite(durationSec) ? durationSec : 1.4));
+    const powerGain = Math.max(0.55, Math.min(1.45, 0.78 + Math.log1p(Math.max(0, strength)) * 0.28));
+    const now = ctx.currentTime + 0.01;
+    const end = now + dur;
+
+    // 1. Continuous looping noise buffer shaped with a sweeping LOWPASS filter (deep warm earth roar, ZERO harsh hiss!)
+    const noiseSrc = ctx.createBufferSource();
+    noiseSrc.buffer = this.getNoiseBuffer(ctx);
+    noiseSrc.loop = true;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.setValueAtTime(kind === 'rift' ? 2.4 : 1.4, now);
+    if (kind === 'rift') {
+      // Hairline crack (low muffled 110Hz) -> escalating violent tear (340Hz) -> heavy settling close (75Hz)
+      lp.frequency.setValueAtTime(105, now);
+      lp.frequency.exponentialRampToValueAtTime(165, now + dur * 0.24);
+      lp.frequency.exponentialRampToValueAtTime(Math.min(440, 295 + strength * 24), now + dur * 0.68);
+      lp.frequency.exponentialRampToValueAtTime(72, end);
+    } else {
+      // Tumbling boulders & scree packing into chasm
+      lp.frequency.setValueAtTime(220, now);
+      lp.frequency.exponentialRampToValueAtTime(480, now + dur * 0.45);
+      lp.frequency.exponentialRampToValueAtTime(135, end);
+    }
+
+    // Gentle organic non-mechanical LFO modulation on filter cutoff so the rumble breathes like real geology
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(kind === 'rift' ? 2.1 + Math.random() * 1.1 : 3.4 + Math.random() * 1.4, now);
+    lfoGain.gain.setValueAtTime(kind === 'rift' ? 42 : 75, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(lp.frequency);
+
+    const rumbleGain = ctx.createGain();
+    const peakNoise = Math.max(0.001, (kind === 'rift' ? 0.24 : 0.17) * powerGain * volScale);
+    rumbleGain.gain.setValueAtTime(0.0004, now);
+    if (kind === 'rift') {
+      // Hairline initiation -> accelerating escalation -> deep tectonic climax -> smooth settle
+      rumbleGain.gain.exponentialRampToValueAtTime(peakNoise * 0.36, now + dur * 0.18);
+      rumbleGain.gain.exponentialRampToValueAtTime(peakNoise, now + dur * 0.68);
+      rumbleGain.gain.setValueAtTime(peakNoise * 0.9, now + dur * 0.82);
+      rumbleGain.gain.exponentialRampToValueAtTime(0.0001, end + 0.08);
+    } else {
+      rumbleGain.gain.exponentialRampToValueAtTime(peakNoise, now + dur * 0.28);
+      rumbleGain.gain.exponentialRampToValueAtTime(peakNoise * 0.72, now + dur * 0.75);
+      rumbleGain.gain.exponentialRampToValueAtTime(0.0001, end + 0.06);
+    }
+
+    noiseSrc.connect(lp);
+    lp.connect(rumbleGain);
+    rumbleGain.connect(ctx.destination);
+    noiseSrc.start(now);
+    lfo.start(now);
+    noiseSrc.stop(end + 0.12);
+    lfo.stop(end + 0.12);
+
+    // 2. Continuous deep sub-bass crustal groan (triangle + detuned lowpass drone — ZERO re-trigger clicks!)
+    if (kind === 'rift') {
+      const subOsc = ctx.createOscillator();
+      subOsc.type = 'triangle';
+      const startSubHz = Math.max(38, 62 - Math.min(16, strength * 3.2));
+      subOsc.frequency.setValueAtTime(startSubHz, now);
+      subOsc.frequency.exponentialRampToValueAtTime(startSubHz * 1.18, now + dur * 0.62);
+      subOsc.frequency.exponentialRampToValueAtTime(28, end + 0.06);
+
+      const subGain = ctx.createGain();
+      const peakSub = Math.max(0.001, 0.14 * powerGain * volScale);
+      subGain.gain.setValueAtTime(0.0004, now);
+      subGain.gain.exponentialRampToValueAtTime(peakSub * 0.45, now + dur * 0.22);
+      subGain.gain.exponentialRampToValueAtTime(peakSub, now + dur * 0.68);
+      subGain.gain.exponentialRampToValueAtTime(0.0001, end + 0.1);
+
+      subOsc.connect(subGain);
+      subGain.connect(ctx.destination);
+      subOsc.start(now);
+      subOsc.stop(end + 0.14);
+    }
+
+    // 3. Sparse, irregular (non-periodic!) organic rock-fracture cracks scattered along the escalation phase
+    const crackCount = Math.max(2, Math.min(6, Math.round(1.5 + dur * 1.1)));
+    let cursor = dur * 0.16;
+    for (let i = 0; i < crackCount; i++) {
+      const stepSpan = (dur * 0.74) / crackCount;
+      const offset = cursor + stepSpan * (0.18 + Math.random() * 0.62);
+      cursor += stepSpan;
+      if (offset >= dur * 0.94) break;
+      const tAt = now + offset;
+      const frac = offset / dur;
+      const crackSrc = ctx.createBufferSource();
+      crackSrc.buffer = this.getNoiseBuffer(ctx);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime((kind === 'rift' ? 520 : 380) + Math.random() * 980, tAt);
+      bp.Q.setValueAtTime(1.8 + Math.random() * 2.2, tAt);
+      const cGain = ctx.createGain();
+      const cPeak = Math.max(0.0005, (0.045 + frac * 0.065) * powerGain * volScale * (0.7 + Math.random() * 0.5));
+      const cDur = 0.055 + Math.random() * 0.09;
+      cGain.gain.setValueAtTime(0.0004, tAt);
+      cGain.gain.linearRampToValueAtTime(cPeak, tAt + 0.008);
+      cGain.gain.exponentialRampToValueAtTime(0.0001, tAt + cDur);
+      crackSrc.connect(bp);
+      bp.connect(cGain);
+      cGain.connect(ctx.destination);
+      crackSrc.start(tAt);
+      crackSrc.stop(tAt + cDur + 0.02);
+    }
+  }
+
   /** Play authentic multi-layered elemental skill SFX (shared across main 3D game & Combat Lab!) */
   playSkillSfx(params: {
     skillType?: string;
@@ -1678,10 +1802,16 @@ class RetroSoundEngine {
   }) {
     this.unlock();
     if (this.muted || this.sfxVolume <= 0 || !this.combatSfxEnabled) return;
-    const primary = resolveSkillSfxKind(params);
-    this.play(primary);
     const id = (params.skillId ?? '').toLowerCase();
     const type = (params.skillType ?? '').toLowerCase();
+    // Tectonic rifting moves hand off directly to `playSustainedTerrainShift` for one unbroken continuous roar —
+    // play only a subtle crisp trigger thud here so there is ZERO double-triggered or repetitive audio!
+    if (id === 'earthquake' || id === 'fissure' || id === 'precipice_blades') {
+      this.tone(112, 0.14, 0, 'triangle', 0.065, false, 48);
+      return;
+    }
+    const primary = resolveSkillSfxKind(params);
+    this.play(primary);
     if (params.heavy || id === 'earthquake' || id === 'draco_meteor' || id === 'thunderbolt' || id === 'hydro_pump' || id === 'surf' || id === 'stone_edge' || id === 'rock_slide' || id === 'flamethrower' || id === 'ice_beam' || id === 'blizzard' || id === 'close_combat') {
       if (type === 'fighting' || id === 'close_combat') {
         this.tone(860, 0.06, 0.06, 'sawtooth', 0.055, false, 240);

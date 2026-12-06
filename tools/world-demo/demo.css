@@ -91,9 +91,28 @@
 .demo-object-hotspot-key{position:absolute;left:22px;bottom:-5px;padding:0 3px;border:1px solid #171923;background:#ffe477;color:#171923;font-size:10px;line-height:14px;font-weight:bold}
 
 /* Combat & Terrain Destruction Demo Lab Panel (Strict GBA Pixel Aesthetic — Compact Bottom-Left Deck) */
-.combat-lab-panel{position:absolute;left:14px;bottom:14px;right:auto;top:auto;z-index:26;width:322px;max-height:min(42dvh,368px);display:flex;flex-direction:column;background:rgba(18,20,32,.94);color:#f4f7fb;border:2px solid #12101a;box-shadow:4px 4px 0 rgba(9,8,15,.92);font-size:12px;pointer-events:auto}
+.combat-lab-dock{position:absolute;left:14px;bottom:14px;right:auto;top:auto;z-index:26;display:flex;align-items:flex-end;gap:0;pointer-events:none}
+.combat-lab-dock[hidden]{display:none !important}
+.combat-lab-panel{position:relative;width:322px;max-height:min(42dvh,368px);display:flex;flex-direction:column;background:rgba(18,20,32,.94);color:#f4f7fb;border:2px solid #12101a;box-shadow:4px 4px 0 rgba(9,8,15,.92);font-size:12px;pointer-events:auto;user-select:none}
 .combat-lab-panel.is-collapsed{max-height:none}
 .combat-lab-panel[hidden]{display:none !important}
+.combat-lab-drawer{display:flex;align-items:flex-end;pointer-events:auto;user-select:none}
+.combat-lab-intensity-panel{width:262px;max-height:min(42dvh,368px);display:flex;flex-direction:column;background:rgba(18,20,32,.94);color:#f4f7fb;border:2px solid #12101a;border-left:0;box-shadow:4px 4px 0 rgba(9,8,15,.92);font-size:12px}
+.combat-lab-intensity-panel[hidden]{display:none !important}
+.clab-drawer-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 5px;background:#242842;color:#ffe066;border:2px solid #12101a;border-left:0;box-shadow:4px 4px 0 rgba(9,8,15,.92);font-size:10.5px;font-weight:800;line-height:1.15;cursor:pointer;writing-mode:vertical-rl;letter-spacing:.08em}
+.clab-drawer-tab:hover{background:#363c5e;color:#fff}
+.clab-drawer-tab-icon{writing-mode:horizontal-tb;font-size:11px}
+.clab-drawer-tab-arrow{writing-mode:horizontal-tb;font-size:9.5px;color:#99e9f2}
+.clab-unbounded-tag{padding:1px 4px;background:#121524;border:1px solid #495057;color:#99e9f2;font-size:9.5px;font-weight:800;white-space:nowrap}
+.clab-int-body{padding:6px 8px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;min-height:0;flex:1}
+.clab-int-body[hidden]{display:none !important}
+.clab-int-item{display:flex;flex-direction:column;gap:2px;padding:3px 5px;background:#16192b;border:1.5px solid #2b3048}
+.clab-num-wrap{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}
+.clab-num-input{width:54px;padding:1px 4px;background:#101320;color:#ffe066;border:1.5px solid #495057;font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;text-align:right;user-select:text}
+.clab-num-input:focus{outline:none;border-color:#ffe066}
+.clab-num-input.is-muted{color:#868e96}
+.clab-num-unit{font-size:10.5px;font-weight:800;color:#ffe066}
+.clab-range-val.is-muted{color:#868e96}
 .clab-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;background:#242842;border-bottom:2px solid #12101a;flex-shrink:0}
 .clab-head-title{display:flex;align-items:center;gap:6px;min-width:0}
 .clab-head strong{font-size:12px;color:#ffe066;letter-spacing:.02em;white-space:nowrap}

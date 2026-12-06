@@ -40,10 +40,12 @@ import {
 } from '../../../src/world3d/worldDestructionState3D';
 import {
   applySkillToWorldDestruction3D,
+  DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D,
   LANDFORM_KIND_LABEL_ZH,
   resolveSkillCastTrajectory3D,
   resolveSkillScaleTier3D,
   resolveSkillVerticalReach3D,
+  type SkillEffectIntensityConfig3D,
 } from '../../../src/world3d/worldSkillInteraction3D';
 import {
   createPhysicalParticleField3D,
@@ -192,6 +194,9 @@ export interface CombatLabController {
   setRecoverySpeed: (speed: WorldDestructionRecoverySpeed) => void;
   setScaleMultiplier: (mult: number) => void;
   getScaleMultiplier: () => number;
+  setEffectConfig: (patch: Partial<SkillEffectIntensityConfig3D>) => void;
+  getEffectConfig: () => SkillEffectIntensityConfig3D;
+  resetEffectConfig: () => void;
   setEnvWeather: (weather: WeatherKind, tempC: number) => void;
   setTimeMode: (mode: 'day' | 'dusk' | 'night') => void;
   setParticleDensity: (density: SplatVfxDensityId) => void;
@@ -493,6 +498,7 @@ export function buildCombatDestructionShowcase(opts?: {
   let activeFocusPos = { x: 0, z: 0 };
   let particleDensity: SplatVfxDensityId = 'high';
   let scaleMultiplier = 1.0;
+  let effectConfig: SkillEffectIntensityConfig3D = { ...DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D };
   let terrainVersion = 1;
   let foliageVersion = 1;
   let cameraShakeAmp = 0;
@@ -547,7 +553,12 @@ export function buildCombatDestructionShowcase(opts?: {
     terrainTunnels.sampleWalkableFloor(wx, wz, actorY);
   const getWalkableHeightAt = (wx: number, wz: number, actorY?: number): number => {
     const tunnelY = terrainTunnels.sampleWalkableFloor(wx, wz, actorY);
-    if (tunnelY !== null) return tunnelY;
+    if (tunnelY !== null) {
+      const snowOff = terrainTunnels.isActorInsideTunnel(wx, wz, tunnelY)
+        ? 0
+        : surfaceAccum.sampleWalkableSnowOffset(wx, wz);
+      return tunnelY + snowOff;
+    }
     return getTerrainHeightAt(wx, wz) + surfaceAccum.sampleWalkableSnowOffset(wx, wz);
   };
 
@@ -1534,11 +1545,11 @@ export function buildCombatDestructionShowcase(opts?: {
       skill.behavior === 'meteor_drop' ||
       skill.behavior === 'beam_pierce' ||
       skill.behavior === 'nova_ring';
-    const clampedCharge = Math.max(0.6, Math.min(2.5, chargeMult));
-    const combinedBoost = Math.max(0.55, Math.min(3.2, scaleMultiplier * clampedCharge));
+    const clampedCharge = Math.max(0.1, Number.isFinite(chargeMult) ? chargeMult * effectConfig.chargeMultiplier : 1.0);
+    const combinedBoost = Math.max(0.1, effectConfig.scaleMultiplier * clampedCharge);
     const tier = resolveSkillScaleTier3D(skill.id, skillType);
     const baseAreaMult = heavy ? 1.16 : 1.0;
-    const vfxAreaMult = Math.max(0.6, Math.min(2.8, baseAreaMult * tier.rangeMult * combinedBoost));
+    const vfxAreaMult = Math.max(0.25, baseAreaMult * tier.rangeMult * combinedBoost);
 
     // Cave-aware height sampling: when Pikachu is INSIDE a carved tunnel, aim & land AT CAVE LEVEL — NEVER snap to the mountaintop roof overhead!
     const casterInCave = terrainTunnels.isActorInsideTunnel(fromX, fromZ, companionSprite.position.y);
@@ -1570,18 +1581,20 @@ export function buildCombatDestructionShowcase(opts?: {
     const rootSec = getSkillCastRootDurationSec3D(skill.id, skillType);
     compAnim.rootTimer = Math.max(compAnim.rootTimer, rootSec);
 
-    // Trigger authentic skill-driven atmospheric weather transformation (tiered: cataclysm/regional/micro/none!)
-    skillAtmosphere.triggerFromSkill({
-      skillId: skill.id,
-      skillType,
-      rawPower,
-      x: traj.endX,
-      y: traj.endY,
-      z: traj.endZ,
-      dirX: traj.dirX,
-      dirZ: traj.dirZ,
-      scaleBoost: combinedBoost,
-    });
+    // Trigger authentic skill-driven atmospheric weather transformation (scaled or silenced by `effectConfig.weatherIntensity`!)
+    if (effectConfig.weatherIntensity > 0.01) {
+      skillAtmosphere.triggerFromSkill({
+        skillId: skill.id,
+        skillType,
+        rawPower: Math.round(rawPower * effectConfig.weatherIntensity),
+        x: traj.endX,
+        y: traj.endY,
+        z: traj.endZ,
+        dirX: traj.dirX,
+        dirZ: traj.dirZ,
+        scaleBoost: combinedBoost * effectConfig.weatherIntensity,
+      });
+    }
 
     if (hasDom) {
       sound.playSkillSfx({
@@ -1668,6 +1681,7 @@ export function buildCombatDestructionShowcase(opts?: {
           areaMult: baseAreaMult,
           chargeMult: combinedBoost,
           heavyImpact: heavy,
+          effectConfig,
         },
       );
 
@@ -1765,6 +1779,8 @@ export function buildCombatDestructionShowcase(opts?: {
         notes.push(
           `撕裂 ${(impactRes.riftLengthM ?? 12).toFixed(1)}m 【3D 锯齿地裂峡谷】（板块错动落差 ${(impactRes.riftPlateStepM ?? 1.5).toFixed(1)}m + 翻翘地壳岩板）`,
         );
+      } else if (impactRes.riftFilled) {
+        notes.push('落石填埋【3D 地裂峡谷】并堆叠岩层');
       } else if (impactRes.hillsideCarved) {
         notes.push('沿技能方向切开【山坡断口与滑坡碎石】');
       } else if (impactRes.craterCarved && impactRes.deformationKind) {
@@ -1885,17 +1901,20 @@ export function buildCombatDestructionShowcase(opts?: {
     const wCtx = getWeatherCtx();
     const recRes = destruction.tickRecovery(seconds, wCtx, env.recoverySpeed);
     surfaceAccum.tick(seconds, typeof performance !== 'undefined' ? performance.now() * 0.001 : 0, wCtx, env.recoverySpeed);
+    const voxelHealed = terrainTunnels.tickRecovery(seconds, wCtx, env.recoverySpeed);
     if (recRes.terrainChanged) rebuildTerrainVertices();
+    if (voxelHealed) terrainVersion++;
     for (const id of recRes.propsChanged) syncPropVisual(id);
     for (const p of props.values()) syncPropVisual(p.id);
     destruction.syncSurfaceMapAround(lastHeroPos.x, lastHeroPos.z, true, getBaseTerrainHeightAt);
     if (terrainMat instanceof THREE.ShaderMaterial) {
       syncTerrainDestructionUniforms3D(terrainMat, destruction.surfaceMapTex, destruction.surfaceMapBounds);
+      syncTerrainTunnelUniforms3D(terrainMat, terrainTunnels.getPortalUniformPayload(lastHeroPos));
     }
     lastLog =
       env.recoverySpeed === 'permanent'
         ? '当前为【永久保留】模式，切换为缓慢/标准/快速即可观察自然恢复！'
-        : `⏩ 已快进 +${seconds} 秒（当前天气：${WEATHER_LABEL_ZH[env.weather]} ${env.tempC}°C），焦土/积雪/积水/幼苗/地貌已按气象演进！`;
+        : `⏩ 已快进 +${seconds} 秒（当前天气：${WEATHER_LABEL_ZH[env.weather]} ${env.tempC}°C），裂谷/焦土/积雪/积水/幼苗已按气象自然愈合！`;
     opts?.onBanner?.(lastLog);
     emitTelemetry();
   };
@@ -1910,6 +1929,7 @@ export function buildCombatDestructionShowcase(opts?: {
     surfaceAccum.clearAll();
     cameraShakeAmp = 0;
     rebuildTerrainVertices();
+    terrainVersion++;
     for (const p of props.values()) syncPropVisual(p.id);
     for (const t of targets) {
       t.x = t.homeX;
@@ -1921,6 +1941,9 @@ export function buildCombatDestructionShowcase(opts?: {
       t.sprite.position.set(t.homeX, getTerrainHeightAt(t.homeX, t.homeZ), t.homeZ);
     }
     syncTerrainUniforms(typeof performance !== 'undefined' ? performance.now() * 0.001 : 0);
+    if (terrainMat instanceof THREE.ShaderMaterial) {
+      syncTerrainTunnelUniforms3D(terrainMat, terrainTunnels.getPortalUniformPayload(lastHeroPos));
+    }
     lastLog = `🌿 已复原无限随机地形 ${worldSeedLabel}（${worldBiomeLabel}）的原始地貌、树木与巨石！`;
     opts?.onBanner?.(lastLog);
     emitTelemetry();
@@ -1932,11 +1955,43 @@ export function buildCombatDestructionShowcase(opts?: {
   };
 
   const setScaleMultiplier = (mult: number) => {
-    scaleMultiplier = Math.max(0.6, Math.min(2.5, Math.round(mult * 10) / 10));
+    const clean = Number.isFinite(mult) ? Math.max(0.1, Math.round(mult * 100) / 100) : 1.0;
+    scaleMultiplier = clean;
+    effectConfig = { ...effectConfig, scaleMultiplier: clean };
     emitTelemetry();
   };
 
-  const getScaleMultiplier = () => scaleMultiplier;
+  const getScaleMultiplier = () => effectConfig.scaleMultiplier;
+
+  const setEffectConfig = (patch: Partial<SkillEffectIntensityConfig3D>) => {
+    const cleanMin = (v: number, lo: number) => (Number.isFinite(v) ? Math.max(lo, Math.round(v * 100) / 100) : lo);
+    effectConfig = {
+      terrainIntensity:
+        patch.terrainIntensity !== undefined ? cleanMin(patch.terrainIntensity, 0) : effectConfig.terrainIntensity,
+      scaleMultiplier:
+        patch.scaleMultiplier !== undefined ? cleanMin(patch.scaleMultiplier, 0.1) : effectConfig.scaleMultiplier,
+      particleIntensity:
+        patch.particleIntensity !== undefined ? cleanMin(patch.particleIntensity, 0) : effectConfig.particleIntensity,
+      weatherIntensity:
+        patch.weatherIntensity !== undefined ? cleanMin(patch.weatherIntensity, 0) : effectConfig.weatherIntensity,
+      propDamageMultiplier:
+        patch.propDamageMultiplier !== undefined
+          ? cleanMin(patch.propDamageMultiplier, 0)
+          : effectConfig.propDamageMultiplier,
+      chargeMultiplier:
+        patch.chargeMultiplier !== undefined ? cleanMin(patch.chargeMultiplier, 0.1) : effectConfig.chargeMultiplier,
+    };
+    scaleMultiplier = effectConfig.scaleMultiplier;
+    emitTelemetry();
+  };
+
+  const getEffectConfig = (): SkillEffectIntensityConfig3D => ({ ...effectConfig });
+
+  const resetEffectConfig = () => {
+    effectConfig = { ...DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D };
+    scaleMultiplier = effectConfig.scaleMultiplier;
+    emitTelemetry();
+  };
 
   const setEnvWeather = (weather: WeatherKind, tempC: number) => {
     env.weather = weather;
@@ -2313,6 +2368,10 @@ export function buildCombatDestructionShowcase(opts?: {
     const liveWeather = getWeatherCtx();
     const recRes = destruction.tickRecovery(dt, liveWeather, env.recoverySpeed);
     surfaceAccum.tick(dt, nowSec, liveWeather, env.recoverySpeed);
+    const voxelHealed = terrainTunnels.tickRecovery(dt, liveWeather, env.recoverySpeed);
+    if (voxelHealed) {
+      terrainVersion++;
+    }
     if (recRes.terrainChanged) {
       rebuildTerrainVertices(recRes.changedBounds);
       if (recRes.animationSettled || !recRes.changedBounds) {
@@ -2401,6 +2460,9 @@ export function buildCombatDestructionShowcase(opts?: {
     setRecoverySpeed,
     setScaleMultiplier,
     getScaleMultiplier,
+    setEffectConfig,
+    getEffectConfig,
+    resetEffectConfig,
     setEnvWeather,
     setTimeMode,
     setParticleDensity,

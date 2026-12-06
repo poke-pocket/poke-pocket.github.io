@@ -821,9 +821,17 @@ export function createSculptedTerrainMaterial(
         float carveGrain = groundHash12(floor(vec2(vWorldPos.x * 3.0 + vWorldPos.z * 3.0, vWorldPos.y * 3.2)));
         vec3 carvedCliffCol = cliffCol * mix(1.0, 0.84 + carveGrain * 0.24, carvedRock);
         if (chasmAbyss > 0.005) {
-          float chasmBand = groundHash12(floor(vec2(vWorldPos.x * 2.2 - vWorldPos.z * 2.2, vWorldPos.y * 4.5)));
-          vec3 darkBedrock = mix(cliffCol * 0.42, vec3(0.07, 0.07, 0.10), smoothstep(0.08, 0.88, chasmAbyss));
-          carvedCliffCol = mix(carvedCliffCol, darkBedrock * (0.82 + chasmBand * 0.30), smoothstep(0.02, 0.42, chasmAbyss));
+          // Crisp stratified pixel-art geological rock layers & fractured earth seams — rich readable contrast, NEVER pitch-black #000!
+          float strataStep = step(0.46, fract(vWorldPos.y * 2.4 + groundHash12(floor(vWorldPos.xz * 1.4)) * 0.35));
+          float rockTile = groundHash12(floor(vec2(vWorldPos.x * 2.6 - vWorldPos.z * 2.6, vWorldPos.y * 3.8)));
+          vec3 slateDeep = mix(vec3(0.28, 0.25, 0.24), vec3(0.26, 0.33, 0.42), wSnow);
+          vec3 strataLit = mix(cliffCol * 0.84, slateDeep * 1.24, 0.32);
+          vec3 strataDark = mix(cliffCol * 0.58, slateDeep * 0.88, 0.48);
+          vec3 faultWallCol = mix(strataDark, strataLit, strataStep * 0.72 + rockTile * 0.28);
+          // Subtle shadowed fracture seam strictly at the narrowest bottom floor of the torn fissure
+          float seamMask = smoothstep(0.62, 1.0, chasmAbyss);
+          vec3 creviceCol = mix(faultWallCol, slateDeep * 0.62, seamMask * 0.60);
+          carvedCliffCol = mix(carvedCliffCol, creviceCol, smoothstep(0.02, 0.42, chasmAbyss));
         }
         vec3 albedo = mix(flatCol, carvedCliffCol, cliffMask);
         #ifdef VOXEL_TERRAIN_CHUNK
@@ -993,7 +1001,7 @@ export function createSculptedTerrainMaterial(
         float qNdl = mix(ndl, ndl * ndl * (3.0 - 2.0 * ndl), 0.28);
         float elevLift = mix(0.88, 1.12, clamp((vWorldPos.y + 4.0) / 16.0, 0.0, 1.0));
         vec3 sunTint = mix(vec3(0.89, 0.95, 1.06), vec3(1.05, 1.02, 0.94), qNdl * clamp(wLight, 0.4, 1.0));
-        float riftAO = mix(1.0, 0.20, smoothstep(0.04, 0.88, chasmAbyss));
+        float riftAO = mix(1.0, 0.64, smoothstep(0.18, 0.96, chasmAbyss));
         float caveShading = mix(1.0, 0.78 + 0.18 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0) + 0.14 * qNdl, carvedRock) * riftAO;
         vec3 lit = albedo * (0.74 + 0.38 * qNdl * wLight) * mix(0.62, 1.0, wLight) * elevLift * sunTint * caveShading;
         lit += vec3(0.32, 0.09, 0.01) * lavaCrack * wVolcano;
