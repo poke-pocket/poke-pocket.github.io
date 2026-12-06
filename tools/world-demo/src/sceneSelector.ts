@@ -15,9 +15,9 @@ export function createSceneSelector(viewport: HTMLElement, list: HTMLElement) {
     const heading=document.createElement('span');heading.className='demo-scene-group-title';
     heading.textContent=label;section.appendChild(heading);return section;
   }
-  const roads=group('道路与乡村'),buildings=group('建筑'),transit=group('铁路交通');
+  const combat=group('战斗与物理'),roads=group('道路与乡村'),buildings=group('建筑'),transit=group('铁路交通');
   for(const button of Array.from(list.querySelectorAll<HTMLButtonElement>('[data-scene]'))){
-    const target=button.dataset.group==='transit'?transit:['architecture','tower','bridged'].includes(button.dataset.scene??'')?buildings:roads;
+    const target=button.dataset.group==='combat'?combat:button.dataset.group==='transit'?transit:['architecture','tower','bridged'].includes(button.dataset.scene??'')?buildings:roads;
     target.appendChild(button);
   }
   for (const [id, title, detail, icon] of [
@@ -32,6 +32,7 @@ export function createSceneSelector(viewport: HTMLElement, list: HTMLElement) {
     button.innerHTML=`<span>${icon}</span><span><strong>${title}</strong><small>${detail}</small></span>`;
     buildings.appendChild(button);
   }
+  if(combat.querySelector('button'))options.appendChild(combat);
   options.append(roads,buildings);
   if(transit.querySelector('button'))options.appendChild(transit);
   selector.appendChild(options);

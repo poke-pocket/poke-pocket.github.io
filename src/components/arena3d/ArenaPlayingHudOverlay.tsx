@@ -2055,23 +2055,44 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
             </div>
           </div>
 
-          {/* Boss HP Bar (Respects Boss Bar Opacity + Remaining HP vs Percentage Preference!) */}
-          {hud.bossAliveName && (
+          {/* Unified Top-Center Overlay Stack: Boss HP Bar + Event Toast Banner never overlap! */}
+          {(hud.bossAliveName ||
+            (bannerMsg && !externalPaused && !levelChoices && !shopOpen && !resultModal && !captureOffer)) && (
             <div
-              className="surv-boss-bar is-wide"
-              style={{ opacity: prefs.bossBarOpacity / 100 }}
+              className={`surv-top-center-stack ${
+                autoNavActiveLabel ||
+                hud.anomalyHazard ||
+                (hud.activeBuffs && hud.activeBuffs.length > 0) ||
+                hud.focusedTargetName ||
+                hud.mercyMode
+                  ? 'has-extra-top-row'
+                  : ''
+              }`}
             >
-              <div className="surv-boss-bar-head">
-                <span>{trWorldOverlayText(lang, hud.bossAliveName)}</span>
-                <em>
-                  {prefs.bossHpMode === 'hp'
-                    ? `${hud.bossHp.toLocaleString()} / ${hud.bossMaxHp.toLocaleString()}`
-                    : `${hud.bossHpPct}%`}
-                </em>
-              </div>
-              <div className="boss-hp-track">
-                <div className="boss-hp-fill" style={{ width: `${hud.bossHpPct}%` }} />
-              </div>
+              {hud.bossAliveName && (
+                <div
+                  className="surv-boss-bar is-wide"
+                  style={{ opacity: prefs.bossBarOpacity / 100 }}
+                >
+                  <div className="surv-boss-bar-head">
+                    <span>{trWorldOverlayText(lang, hud.bossAliveName)}</span>
+                    <em>
+                      {prefs.bossHpMode === 'hp'
+                        ? `${hud.bossHp.toLocaleString()} / ${hud.bossMaxHp.toLocaleString()}`
+                        : `${hud.bossHpPct}%`}
+                    </em>
+                  </div>
+                  <div className="boss-hp-track">
+                    <div className="boss-hp-fill" style={{ width: `${hud.bossHpPct}%` }} />
+                  </div>
+                </div>
+              )}
+
+              {bannerMsg && !externalPaused && !levelChoices && !shopOpen && !resultModal && !captureOffer && (
+                <div className={`surv-event-banner is-wide is-top-banner ${!prefs.largeBanners ? 'is-compact' : ''}`}>
+                  {trBattleBannerMsg(lang, bannerMsg)}
+                </div>
+              )}
             </div>
           )}
 
@@ -2753,13 +2774,6 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
             </div>
             );
           })()}
-
-          {/* Event Toast Banner — Positioned cleanly at TOP below Status Deck (Zero bottom clutter!) */}
-          {bannerMsg && !externalPaused && !levelChoices && !shopOpen && !resultModal && !captureOffer && (
-            <div className={`surv-event-banner is-wide is-top-banner ${!prefs.largeBanners ? 'is-compact' : ''}`}>
-              {trBattleBannerMsg(lang, bannerMsg)}
-            </div>
-          )}
 
           {/* Street & Indoor NPC Social/Ask/Battle Modal + Intra-City & Overland Bus Stop Terminal */}
           <ArenaTownSocialAndBusOverlay ctx={ctx} />

@@ -73,6 +73,9 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
   sound.setWeatherAmbience(weather,{indoor:false,isNight:solar.phase==='night'});
   computer.desktop.clock(solar);
   hud.update({weather:buildWeatherInfo(weather,tempMode==='manual'?manualTemp:22,0,'fallback','Demo 世界'),solar,musicOn:audioEnabled,track:BGM_TRACK_LABELS[trackSelect.value as BgmTrackId]});
+  const effectiveTemp=tempMode==='manual'?manualTemp:22;
+  const approxTime: 'day'|'dusk'|'night'=solar.phase==='night'?'night':solar.phase==='sunset'||solar.phase==='sunrise'?'dusk':'day';
+  window.dispatchEvent(new CustomEvent('demo-env-sync',{detail:{weather,tempC:effectiveTemp,timeMode:approxTime}}));
  };
  weatherSelect.addEventListener('change',()=>{applyEnvironment();dispatch('weather.change',{weather})});timeInput.addEventListener('change',()=>{applyEnvironment();dispatch('time.change',{time:timeInput.value})});
  gameConsole=createGameConsole(patch=>{
@@ -561,5 +564,19 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
  const api={on:(fn:(e:DemoEvent)=>void)=>{listeners.add(fn);return()=>listeners.delete(fn)},emit:dispatch,addInteractable:(item:{id:string;type:string;label:string;x:number;y:number;z:number;radius?:number;detail?:unknown})=>{items.push({id:item.id,type:item.type,label:item.label,position:new THREE.Vector3(item.x,item.y,item.z),radius:item.radius??2.5,detail:item.detail})},getState:()=>({enabled:enabled.checked,scene:currentScene,mode,nearby:nearest?.id??null,seat:computer.pose?.seat.id??seated?.seat.id??null,position:opts.hero.position.toArray()})};
  (window as typeof window & {pixelWorldDemo?:typeof api}).pixelWorldDemo=api;
  opts.controls.enabled=false;
- return {tick,movement,reset,navigator,standUp,get seated(){return computer.pose??seated},get usingComputer(){return computer.active},clearSeat:()=>{computer.reset();seated=undefined},announce:(text:string)=>interaction.speak(text,opts.hero.position),emit:dispatch,rotate:(delta:number)=>{yaw+=delta},isEnabled:()=>enabled.checked,isClimbing:()=>Boolean(climb||ride)};
+ const setEnvironmentPreset=(preset:{weather?:WeatherKind;tempC?:number;timeMode?:'day'|'dusk'|'night'})=>{
+  if(preset.weather!==undefined)weatherSelect.value=preset.weather;
+  if(preset.tempC!==undefined){tempMode='manual';manualTemp=preset.tempC}
+  if(preset.timeMode!==undefined){
+   timeMode='custom';
+   customMinutes=preset.timeMode==='day'?720:preset.timeMode==='dusk'?1095:1380;
+  }
+  applyEnvironment();
+ };
+ const getEnvironmentState=()=>({
+  weather,
+  tempC:tempMode==='manual'?manualTemp:22,
+  timeMode:(customMinutes>=1260||customMinutes<330?'night':customMinutes>=1020?'dusk':'day') as 'day'|'dusk'|'night',
+ });
+ return {tick,movement,reset,navigator,standUp,setEnvironmentPreset,getEnvironmentState,get seated(){return computer.pose??seated},get usingComputer(){return computer.active},clearSeat:()=>{computer.reset();seated=undefined},announce:(text:string)=>interaction.speak(text,opts.hero.position),emit:dispatch,rotate:(delta:number)=>{yaw+=delta},isEnabled:()=>enabled.checked,isClimbing:()=>Boolean(climb||ride)};
 }

@@ -510,6 +510,16 @@
     font-size: 11px;
   }
 
+  .surv-top-center-stack {
+    top: 46px;
+    gap: 5px;
+    max-width: min(460px, 60vw);
+  }
+
+  .surv-top-center-stack.has-extra-top-row {
+    top: 66px;
+  }
+
   .surv-boss-bar.is-wide {
     top: 44px;
     width: min(320px, 46vw);

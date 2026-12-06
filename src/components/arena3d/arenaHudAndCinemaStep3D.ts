@@ -447,6 +447,10 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
               const sy = ((-projVec.y + 1) / 2) * 100;
               const { speakerName, actions } = buildInteractActionsForTarget(closestTownPoint, closestNode);
               if (interactActionCountRef) interactActionCountRef.current = actions.length;
+              if (interactOptionIdxRef && interactOptionIdxRef.current >= actions.length && actions.length > 0) {
+                interactOptionIdxRef.current = 0;
+                setInteractOptionIdx?.(0);
+              }
               const nextMenu: NearbyActionMenuState = {
                 targetId,
                 speakerName,
@@ -465,12 +469,14 @@ export function stepArenaHudProjection3D(rawCtx: Record<string, any>): void {
                   setAskQuickNavOpen?.(false);
                   return nextMenu;
                 }
+                const sameActions =
+                  prev.actions.length === actions.length &&
+                  prev.actions.every((a, i) => a.id === actions[i]?.id && a.label === actions[i]?.label);
                 if (
                   Math.abs(prev.sx - sx) < 0.4 &&
                   Math.abs(prev.sy - sy) < 0.4 &&
                   prev.inView === inView &&
-                  prev.actions.length === actions.length &&
-                  prev.actions[0]?.label === actions[0]?.label
+                  sameActions
                 ) {
                   return prev;
                 }

@@ -357,45 +357,52 @@ export function buildInteractActionsForTarget(
       };
     }
     if (node.kind === 'sanctuary_pokemon') {
+      const actions: InteractActionItem[] = [];
+      if (!node.interacted) {
+        actions.push({
+          id: 'sanctuary_soothe',
+          label: '轻抚安抚 · 治愈回血并驱散敌群',
+          icon: '/sprites/items/soothe-bell.png',
+        });
+      }
+      actions.push(
+        { id: 'sanctuary_observe', label: '友好观察 · 聆听叫声', icon: '/sprites/items/oran-berry.png' },
+        { id: 'sanctuary_attack', label: '发起野生对战（转为可攻击/收服）', icon: '/sprites/items/poke-ball.png' },
+      );
       return {
         speakerName: `🌿 温和野生宝可梦 · ${node.label}`,
-        actions: [
-          {
-            id: 'sanctuary_soothe',
-            label: node.interacted ? '轻抚安抚 · 驱散周围追击敌群' : '轻抚安抚 · 治愈回血并驱散敌群',
-            icon: '/sprites/items/soothe-bell.png',
-          },
-          { id: 'sanctuary_observe', label: '友好观察 · 聆听叫声', icon: '/sprites/items/oran-berry.png' },
-          { id: 'sanctuary_attack', label: '发起野生对战（转为可攻击/收服）', icon: '/sprites/items/poke-ball.png' },
-        ],
+        actions,
       };
     }
     if (node.kind === 'friendly_wild_trainer') {
       const squadCount = Math.max(1, node.squadCount ?? 2);
+      const actions: InteractActionItem[] = [
+        {
+          id: 'wild_trainer_duel',
+          label: `发起正式对战（${squadCount}只 · 清场结界）`,
+          icon: '/sprites/items/vs-seeker.png',
+        },
+      ];
+      if (!node.interacted) {
+        actions.push({
+          id: 'wild_trainer_aid',
+          label: '旅途互助 · 恢复体力并获赠补给',
+          icon: '/sprites/items/potion.png',
+        });
+      }
+      actions.push({ id: 'wild_trainer_chat', label: '友好闲聊打招呼', icon: '/sprites/items/soothe-bell.png' });
       return {
         speakerName: `🎒 野外训练家 · ${node.label}`,
-        actions: [
-          {
-            id: 'wild_trainer_duel',
-            label: `发起正式对战（${squadCount}只 · 清场结界）`,
-            icon: '/sprites/items/vs-seeker.png',
-          },
-          {
-            id: 'wild_trainer_aid',
-            label: node.interacted ? '旅途交流 · 简短整备回复' : '旅途互助 · 恢复体力并获赠补给',
-            icon: '/sprites/items/potion.png',
-          },
-          { id: 'wild_trainer_chat', label: '友好闲聊打招呼', icon: '/sprites/items/soothe-bell.png' },
-        ],
+        actions,
       };
     }
     if (node.kind === 'slacking_villain_trainer') {
-      return {
-        speakerName: `😮‍💨 摸鱼打工人 · ${node.label}`,
-        actions: [
+      const actions: InteractActionItem[] = [];
+      if (!node.interacted) {
+        actions.push(
           {
             id: 'villain_vent',
-            label: node.interacted ? '继续听他吐槽老板画大饼' : '听他吐槽上班怨气 · 顺手拿公费补给',
+            label: '听他吐槽上班怨气 · 顺手拿公费补给',
             icon: '/sprites/items/soothe-bell.png',
           },
           {
@@ -403,21 +410,25 @@ export function buildInteractActionsForTarget(
             label: '帮他打掩护 · 打工人互助',
             icon: '/sprites/items/oran-berry.png',
           },
-          {
-            id: 'villain_force_duel',
-            label: '戳穿摸鱼 · 强行开启对战！',
-            icon: '/sprites/items/vs-seeker.png',
-          },
-        ],
+        );
+      }
+      actions.push({
+        id: 'villain_force_duel',
+        label: '戳穿摸鱼 · 强行开启对战！',
+        icon: '/sprites/items/vs-seeker.png',
+      });
+      return {
+        speakerName: `😮‍💨 摸鱼打工人 · ${node.label}`,
+        actions,
       };
     }
     if (node.kind === 'defeated_villain_trainer') {
-      return {
-        speakerName: `🏳️ 战败反派 · ${node.label}`,
-        actions: [
+      const actions: InteractActionItem[] = [];
+      if (!node.interacted) {
+        actions.push(
           {
             id: 'villain_interrogate',
-            label: node.interacted ? '继续审问组织八卦' : '审问战败反派 · 没收组织报销款',
+            label: '审问战败反派 · 没收组织报销款',
             icon: '/sprites/items/amulet-coin.png',
           },
           {
@@ -425,12 +436,16 @@ export function buildInteractActionsForTarget(
             label: '劝他早点辞职转行 · 打工人关怀',
             icon: '/sprites/items/soothe-bell.png',
           },
-          {
-            id: 'villain_dismiss',
-            label: '放他赶紧溜走（结束交互）',
-            icon: '/sprites/items/town-map.png',
-          },
-        ],
+        );
+      }
+      actions.push({
+        id: 'villain_dismiss',
+        label: '放他赶紧溜走（结束交互）',
+        icon: '/sprites/items/town-map.png',
+      });
+      return {
+        speakerName: `🏳️ 战败反派 · ${node.label}`,
+        actions,
       };
     }
     const suffix = node.maxHp > 1 ? ` (${node.hp}/${node.maxHp})` : '';

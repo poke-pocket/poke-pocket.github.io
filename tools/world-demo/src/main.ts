@@ -26,10 +26,24 @@ import type { PlazaLift } from './plaza/lift';
 import {buildThemedArchitecture} from './themedArchitecture';
 import {readDemoBuildingOptions, type DemoBuildingOptions} from './buildingSettings';
 import {advanceGroundJump,GAME_JUMP_VELOCITY} from '../../../src/utils/cameraRigShared3D';
+import {COMBAT_LAB_SCENE_SPEC,buildCombatDestructionShowcase,type CombatLabController} from './combatDestructionShowcase';
+import {createCombatLabPanel} from './combatLabPanel';
+import type {WeatherKind} from '../../../src/utils/weatherSystem';
 
 const $ = (s:string) => document.querySelector(s) as HTMLElement;
 const holder = $('#canvas-container');
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+let renderer: THREE.WebGLRenderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+} catch (err) {
+  $('#loading')?.classList.add('hidden');
+  const errEl = $('#error');
+  if (errEl) {
+    errEl.hidden = false;
+    errEl.textContent = 'WebGL 渲染上下文初始化失败（若之前触发过 GPU 重置，请关闭其他 3D 标签页或刷新浏览器重试）。';
+  }
+  throw err;
+}
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -58,6 +72,7 @@ type SceneSpec = {
   points: readonly (readonly [string, number, number, number])[];
 };
 const models:Record<string,SceneSpec>={
+ 'combat-lab':COMBAT_LAB_SCENE_SPEC,
  'rail-station':railStationScene,
  'metro-station':metroStationScene,
  rural:{name:'乡村风车村',subtitle:'乡间坡屋顶住宅、门廊与风车。',label:'原创街区 · 可进入住宅',origin:[-17,0,22],points:[['住宅门口',-17,0,11],['风车',19,0,12]]},
@@ -120,6 +135,13 @@ function finishScenePosition(key:string){
 }
 function removeCurrentModel(replacement?:THREE.Object3D){
  if(!model)return;
+ if(model.userData.combatLab){
+  (model.userData.combatLab as CombatLabController).dispose();
+  if(activeCombatLab===model.userData.combatLab){
+   activeCombatLab=null;
+   combatLabPanel.attachController(null);
+  }
+ }
  if(!model.userData.disposePreview)disposePlantedTrees(model);
  if(model.userData.disposePreview){
   model.userData.disposePreview();
@@ -147,6 +169,7 @@ let parametricRoot:THREE.Group|null=null;
 let cityPaths:any=null, mergeStart=performance.now(), carScale=1;
 let activeRoadGraph:any=null;
 let activeComplexConfig:any=null;
+let activeCombatLab:CombatLabController|null=null;
 const vehicleSpecs=[{id:'sneznyj/Voxel_Taxi',label:'出租车',height:3.85,length:12.4335},{id:'external/city-bus-voxel',label:'公交车',height:6.6105,length:24.3735},{id:'external/touring-coach-voxel',label:'大巴',height:7.3335,length:25.8195},{id:'external/box-truck-voxel',label:'卡车',height:7.23,length:17.5575}];
 let taxiWidth=6.085,vehicleWidths=[6.085,5.268,5.268,5.268];
 
@@ -183,6 +206,32 @@ function getDemoVehicles(): DemoVehicle[] {
  return vehicle.children.filter(o=>o.visible&&o.userData.vehicleIndex!==undefined).map(o=>{const i=o.userData.vehicleIndex as number;return vehicleFromObject(o,{...vehicleSpecs[i],width:vehicleWidths[i]},Boolean(o.userData.vehicleMotion?.doors.length))});
 }
 const demo=createDemoWorld({scene,camera,canvas:renderer.domElement,controls,hero,applyLighting:(sky,weather)=>{lighting.environment(sky,weather);model?.userData.setClockTime?.(sky.localTimeStr)},surface,grounded:()=>!falling&&jumpOffset===0&&jumpVelocity===0,onJump:jump,getVehicles:getDemoVehicles});
+const combatLabPanel=createCombatLabPanel(document.querySelector('.viewport') as HTMLElement,{
+ onApplyWeather:(weather,tempC)=>demo.setEnvironmentPreset({weather,tempC}),
+ onApplyTimeMode:(timeMode)=>demo.setEnvironmentPreset({timeMode}),
+});
+window.addEventListener('demo-env-sync',event=>{
+ const detail=(event as CustomEvent<{weather:WeatherKind;tempC:number;timeMode:'day'|'dusk'|'night'}>).detail;
+ if(!detail)return;
+ activeCombatLab?.setEnvWeather(detail.weather,detail.tempC);
+ activeCombatLab?.setTimeMode(detail.timeMode);
+ combatLabPanel.syncEnvironment(detail.weather,detail.tempC,detail.timeMode);
+});
+// Shift+Click directly onto the 3D terrain in Combat Lab to precision-cast the selected elemental skill!
+const labPickNdc=new THREE.Vector2();
+renderer.domElement.addEventListener('pointerdown',event=>{
+ if(current!=='combat-lab'||!activeCombatLab||!model||!event.shiftKey||event.button!==0)return;
+ const rect=renderer.domElement.getBoundingClientRect();
+ if(!rect.width||!rect.height)return;
+ labPickNdc.set(((event.clientX-rect.left)/rect.width)*2-1,-((event.clientY-rect.top)/rect.height)*2+1);
+ raycaster.setFromCamera(labPickNdc,camera);
+ const hits=raycaster.intersectObjects((model.userData.groundSurfaces??[]) as THREE.Object3D[],true);
+ if(hits.length>0){
+  const pt=hits[0].point;
+  const sk=combatLabPanel.getSelectedSkill();
+  activeCombatLab.castSkill(sk.type,{x:pt.x/modelScale,z:pt.z/modelScale},sk.heavy);
+ }
+});
 window.addEventListener('demo-credential-simulation',()=>{
  if(!model)return;
  const p=model.worldToLocal(hero.position.clone());
@@ -433,6 +482,13 @@ async function updateVehicle(jump=false){
 }
 
 const buildingScenes: Record<string, () => THREE.Group> = {
+ 'combat-lab': () => {
+  const lab = buildCombatDestructionShowcase({
+   onTelemetry: (t) => combatLabPanel.updateTelemetry(t),
+   onBanner: (msg) => demo.announce(msg),
+  });
+  return lab.root;
+ },
  tower:()=>buildGlassTower(buildingOptions.tower),
  'rail-station':()=>buildRailStation(treeSettings),
  'metro-station':buildMetroStation,
@@ -484,16 +540,28 @@ async function selectScene(key:string){
     towerRoad.traverse(o=>{if(o.name.toLowerCase().includes('street_lights'))o.visible=false});
     (root.userData.groundSurfaces??=[]).push(towerRoad);root.add(towerRoad);
    }
-   if(key!=='rail-station'&&key!=='metro-station')refreshBuildingParking(root,key);
+   if(key!=='rail-station'&&key!=='metro-station'&&key!=='combat-lab')refreshBuildingParking(root,key);
    removeCurrentModel(root);
-   field.visible=key!=='sunken-plaza'&&key!=='metro-station';
+   field.visible=key!=='sunken-plaza'&&key!=='metro-station'&&key!=='combat-lab';
    activeComplexConfig=null;activeRoadGraph=null;parametricRoot=null;
    vehicle=null;overlay=null;cityPaths=null;sidewalkMaterials=[];
    model=root;root.scale.setScalar(modelScale);scene.add(root);root.updateMatrixWorld(true);
+   if(key==='combat-lab'){
+    activeCombatLab=(root.userData.combatLab as CombatLabController|undefined)??null;
+    const envNow=demo.getEnvironmentState();
+    activeCombatLab?.setEnvWeather(envNow.weather,envNow.tempC);
+    activeCombatLab?.setTimeMode(envNow.timeMode);
+    combatLabPanel.attachController(activeCombatLab);
+    combatLabPanel.syncEnvironment(envNow.weather,envNow.tempC,envNow.timeMode);
+    combatLabPanel.setVisible(true);
+   }else{
+    combatLabPanel.setVisible(false);
+   }
    if(towerRoad){applyPixelSurface(towerRoad);setJunctionVisibility();updateRoadside();void updateVehicle(false)}
    showBuildingLocations(key,root);positionHero(...spec.origin);finishScenePosition(key);
    firstSceneLoad=false;$('#loading').classList.add('hidden');return;
   }
+  combatLabPanel.setVisible(false);
   if(key==='parametric'){
    activeRoadGraph=null;const c=paramConfig(),root=new THREE.Group();parametricRoot=buildParametricRoad(c);root.add(parametricRoot);
    removeCurrentModel(root);field.visible=true;activeComplexConfig=null;vehicle=null;overlay=null;cityPaths=null;sidewalkMaterials=[];model=root;applyPixelSurface(root);root.scale.setScalar(modelScale);scene.add(root);root.updateMatrixWorld(true);updateRoadside();firstSceneLoad=false;void updateVehicle(false);
@@ -647,13 +715,29 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
   x=p.x*modelScale;z=p.z*modelScale;
  }
  {const p={x,z};vehicleHits=resolveVehicleCollisions(p,hero.position.y,vehicles);x=p.x;z=p.z}
+ if(activeCombatLab){
+  const p={x:x/modelScale,z:z/modelScale};
+  activeCombatLab.resolveActorCollisions(p,.54,(hero.position.y-jumpOffset)/modelScale);
+  x=p.x*modelScale;z=p.z*modelScale;
+ }
  const airborne=jumpOffset>.001||jumpVelocity>0;
  let y=surface(x,z,airborne?hero.position.y-1:baseY);
  if(!airborne&&!falling&&y<baseY-1){falling=true;fallVelocity=0}
  if(falling)y=baseY-.02;
  if(jumpOffset>.001||jumpVelocity>0)jumpOffset=Math.max(0,hero.position.y-(y+.02));
  const dy=y+.02-baseY;hero.position.set(x,y+.02+jumpOffset,z);if(!demo.isEnabled()){controls.target.add(new THREE.Vector3(move.x,dy,move.z));camera.position.add(new THREE.Vector3(move.x,dy,move.z))}
- }else {const p={x:hero.position.x,z:hero.position.z};vehicleHits=resolveVehicleCollisions(p,hero.position.y,vehicles);hero.position.x=p.x;hero.position.z=p.z}
+ }else {
+  const p={x:hero.position.x,z:hero.position.z};vehicleHits=resolveVehicleCollisions(p,hero.position.y,vehicles);hero.position.x=p.x;hero.position.z=p.z;
+  if(activeCombatLab){
+   const lp={x:hero.position.x/modelScale,z:hero.position.z/modelScale};
+   activeCombatLab.resolveActorCollisions(lp,.54,(hero.position.y-jumpOffset)/modelScale);
+   hero.position.x=lp.x*modelScale;hero.position.z=lp.z*modelScale;
+   if(!falling&&jumpOffset===0&&jumpVelocity===0){
+    const groundY=activeCombatLab.getTerrainHeightAt(lp.x,lp.z)*modelScale+.02;
+    hero.position.y+=(groundY-hero.position.y)*Math.min(1,dt*14);
+   }
+  }
+ }
  const currentVehicleHits=new Set(vehicleHits);for(const id of currentVehicleHits)if(!previousVehicleHits.has(id))demo.emit('vehicle.collision',{id});previousVehicleHits=currentVehicleHits;
  // Check under the feet while airborne even when no movement key is held, so
  // landing on a lower platform or furniture does not fall through it.
@@ -661,6 +745,9 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
  const jumpStep=advanceGroundJump(jumpOffset,jumpVelocity,dt);hero.position.y+=jumpStep.height-jumpOffset;jumpOffset=jumpStep.height;jumpVelocity=jumpStep.velocity;
  if(falling){const floor=surface(hero.position.x,hero.position.z,hero.position.y-1)+.02;fallVelocity-=23*dt;const next=hero.position.y+fallVelocity*dt;if(next<=floor){hero.position.y=floor;falling=false;fallVelocity=0}else hero.position.y=next}
  demo.tick(dt,model,current,direction,jumpOffset,models[current].name);
+ if(activeCombatLab){
+  activeCombatLab.tick(dt,now*0.001,hero.position,camera);
+ }
  if(!demo.isEnabled())controls.update();
  const sitting=demo.seated;
  animateHero(camera,direction,dt,sitting?.seat.facing,.82*modelScale,!!sitting?.seat.bed);

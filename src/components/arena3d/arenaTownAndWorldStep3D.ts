@@ -1432,10 +1432,23 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           });
           return;
         }
-        // Default: `sanctuary_soothe` — gentle healing + wide soothing dispel pulse!
-        const firstTime = !en.sanctuaryInteracted;
+        // Default: `sanctuary_soothe` — strictly one-shot healing + wide soothing dispel pulse per wild sanctuary Pokémon!
+        if (en.sanctuaryInteracted) {
+          sound.play('cursor');
+          pushWorldSpeechBubble(bubblesList, {
+            speakerId: target.id,
+            speakerName: `🌿 ${spName}`,
+            emote: 'music',
+            text: lines.observeLine,
+            wx: en.x,
+            wy: bubbleY,
+            wz: en.z,
+            isPlayerDialog: true,
+          });
+          return;
+        }
         en.sanctuaryInteracted = true;
-        const healPct = firstTime ? 0.32 : 0.12;
+        const healPct = 0.32;
         const trainerHeal = Math.min(Math.round(sim.maxHp - sim.hp), Math.max(12, Math.round(sim.maxHp * healPct)));
         if (trainerHeal > 0) sim.hp = Math.min(sim.maxHp, sim.hp + trainerHeal);
         for (const fl of sim.followers) {
@@ -1443,10 +1456,8 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
             fl.hp = Math.min(fl.maxHp, fl.hp + Math.round(fl.maxHp * healPct));
           }
         }
-        if (firstTime) {
-          sim.healCharges = Math.min(9, sim.healCharges + 1);
-          sim.coins += 35;
-        }
+        sim.healCharges = Math.min(9, sim.healCharges + 1);
+        sim.coins += 35;
         const dispelOrders = findClearZoneDispelTargets3D(
           [
             {
@@ -1499,9 +1510,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           isPlayerDialog: true,
         });
         showBanner(
-          firstTime
-            ? `🌿 轻抚【${spName}】！全队恢复体力、伤药 +1、金币 +35${dispelOrders.length > 0 ? `，并驱散了 ${dispelOrders.length} 只追击野怪` : ''}！`
-            : `🌿 【${spName}】散发安抚波动！${dispelOrders.length > 0 ? `驱散了 ${dispelOrders.length} 只周边追击野怪！` : '周边空气一片宁静！'}`,
+          `🌿 轻抚【${spName}】！全队恢复体力、伤药 +1、金币 +35${dispelOrders.length > 0 ? `，并驱散了 ${dispelOrders.length} 只追击野怪` : ''}！`,
           2800,
         );
         return;
@@ -1584,19 +1593,30 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           return;
         }
         if (chosen.id === 'wild_trainer_aid') {
-          const firstAid = !en.trainerInteracted;
+          if (en.trainerInteracted) {
+            sound.play('cursor');
+            pushWorldSpeechBubble(bubblesList, {
+              speakerId: target.id,
+              speakerName: trName,
+              emote: 'music',
+              text: '多余的补给刚才都分给你啦，要补充状态记得回城镇的宝可梦中心哦！',
+              wx: en.x,
+              wy: bubbleY,
+              wz: en.z,
+              isPlayerDialog: true,
+            });
+            return;
+          }
           en.trainerInteracted = true;
-          const healPct = firstAid ? 0.36 : 0.12;
+          const healPct = 0.36;
           sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * healPct));
           for (const fl of sim.followers) {
             if (!fl.fainted) {
               fl.hp = Math.min(fl.maxHp, fl.hp + Math.round(fl.maxHp * healPct));
             }
           }
-          if (firstAid) {
-            sim.healCharges = Math.min(9, sim.healCharges + 1);
-            sim.coins += 30;
-          }
+          sim.healCharges = Math.min(9, sim.healCharges + 1);
+          sim.coins += 30;
           sound.play('happy');
           spawnPixelParticles(sim.px, sim.py + 1.0, sim.pz, vfxAtlas.healPlus, 9, 2.8, 0.68, 4.2, 4.4);
           pushWorldSpeechBubble(bubblesList, {
@@ -1611,12 +1631,7 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
             wz: en.z,
             isPlayerDialog: true,
           });
-          showBanner(
-            firstAid
-              ? `🎒 「${trName}」热心分享旅途补给！全队恢复体力、伤药 +1、金币 +30！`
-              : `🎒 与「${trName}」简短整备，恢复了少许体力！`,
-            2600,
-          );
+          showBanner(`🎒 「${trName}」热心分享旅途补给！全队恢复体力、伤药 +1、金币 +30！`, 2600);
           return;
         }
         // `wild_trainer_chat`
@@ -1757,9 +1772,22 @@ export function stepArenaTownAndWorldNodes3D(rawCtx: Record<string, any>) {
           return;
         }
         if (chosen.id === 'villain_comfort') {
-          const firstHelp = !en.trainerDefeatedInteracted;
+          if (en.trainerDefeatedInteracted) {
+            sound.play('cursor');
+            pushWorldSpeechBubble(bubblesList, {
+              speakerId: target.id,
+              speakerName: `🏳️ ${trName}`,
+              emote: 'sweat',
+              text: lines.comfortLine,
+              wx: en.x,
+              wy: bubbleY,
+              wz: en.z,
+              isPlayerDialog: true,
+            });
+            return;
+          }
           en.trainerDefeatedInteracted = true;
-          const healPct = firstHelp ? 0.18 : 0.08;
+          const healPct = 0.18;
           sim.hp = Math.min(sim.maxHp, sim.hp + Math.round(sim.maxHp * healPct));
           for (const fl of sim.followers) {
             if (!fl.fainted) {

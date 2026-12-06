@@ -661,6 +661,12 @@
     font-size: 9px;
   }
 
+  .surv-top-center-stack,
+  .surv-top-center-stack.has-extra-top-row {
+    top: calc(max(6px, env(safe-area-inset-top)) + 128px);
+    max-width: calc(100vw - 156px);
+  }
+
   .surv-boss-bar.is-wide {
     top: calc(max(6px, env(safe-area-inset-top)) + 128px);
     width: min(260px, calc(100vw - 160px));

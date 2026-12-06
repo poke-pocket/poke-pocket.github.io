@@ -236,6 +236,58 @@ describe('sanctuaryPokemon3D & dual wild trainer factions', () => {
       'villain_comfort',
       'villain_dismiss',
     ]);
+
+    // After one-shot heal/supply interaction, heal/supply actions are removed from the menu to prevent infinite farming!
+    const usedTrainerMenu = buildInteractActionsForTarget(null, {
+      id: 'wild_trainer_2',
+      kind: 'friendly_wild_trainer',
+      label: '登山男',
+      squadCount: 2,
+      interacted: true,
+      hp: 1,
+      maxHp: 1,
+      icon: '/sprites/items/vs-seeker.png',
+    });
+    expect(usedTrainerMenu.actions.map((a) => a.id)).toEqual([
+      'wild_trainer_duel',
+      'wild_trainer_chat',
+    ]);
+
+    const usedSanctuaryMenu = buildInteractActionsForTarget(null, {
+      id: 'sanctuary_1',
+      kind: 'sanctuary_pokemon',
+      label: '吉利蛋',
+      interacted: true,
+      hp: 1,
+      maxHp: 1,
+      icon: '/sprites/items/soothe-bell.png',
+    });
+    expect(usedSanctuaryMenu.actions.map((a) => a.id)).toEqual([
+      'sanctuary_observe',
+      'sanctuary_attack',
+    ]);
+
+    const usedSlackingMenu = buildInteractActionsForTarget(null, {
+      id: 'slacking_villain_3',
+      kind: 'slacking_villain_trainer',
+      label: '火箭队手下',
+      interacted: true,
+      hp: 1,
+      maxHp: 1,
+      icon: '/sprites/items/soothe-bell.png',
+    });
+    expect(usedSlackingMenu.actions.map((a) => a.id)).toEqual(['villain_force_duel']);
+
+    const usedDefeatedMenu = buildInteractActionsForTarget(null, {
+      id: 'defeated_villain_4',
+      kind: 'defeated_villain_trainer',
+      label: '火箭队女队员',
+      interacted: true,
+      hp: 1,
+      maxHp: 1,
+      icon: '/sprites/items/amulet-coin.png',
+    });
+    expect(usedDefeatedMenu.actions.map((a) => a.id)).toEqual(['villain_dismiss']);
   });
 
   it('rolls slacking mood for grunts while keeping villain bosses aggressive and generates org-specific dialogues', () => {
