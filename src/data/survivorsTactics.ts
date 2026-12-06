@@ -36,6 +36,7 @@ import {
   setActiveRogueWorldMap3D,
 } from '../world3d/rogueWorldGen3D';
 import { sampleActiveTerrainCraterOffset3D } from '../world3d/worldDestructionState3D';
+import { sampleActiveWalkableSnowOffset3D } from '../world3d/worldSurfaceAccumulation3D';
 
 export type SurvivorSkillId = string;
 
@@ -2393,7 +2394,7 @@ export function getWalkableSurfaceHeight3D(wx: number, wz: number, currentPy?: n
     }
   }
 
-  const ground = getTerrainHeight3D(wx, wz);
+  const ground = getTerrainHeight3D(wx, wz) + sampleActiveWalkableSnowOffset3D(wx, wz);
   const activeGeo = getActiveGeoTerrainOrigin();
   const visibleGround = renderedTerrainHeight(wx,wz);
   const visibleOutdoorFloor=(floor:number)=>Math.max(floor,visibleGround===undefined?-Infinity:visibleGround+ROAD_WALK_CLEARANCE);

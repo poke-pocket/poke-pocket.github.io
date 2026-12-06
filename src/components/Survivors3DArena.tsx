@@ -31,7 +31,7 @@ import { createPixelSplatVfx3D } from '../world3d/pixelSplatVfx3D';
 import { createWorldDestructionManager3D, setActiveWorldDestructionManager3D, type DestructionWeatherContext } from '../world3d/worldDestructionState3D';
 import { createPhysicalParticleField3D, PARTICLE_KIND, type ParticleEnemyTarget } from '../world3d/physicalParticleField3D';
 import { createPhysicalSkillVfx3D } from '../world3d/physicalSkillVfx3D';
-import { createWorldSurfaceAccumulation3D } from '../world3d/worldSurfaceAccumulation3D';
+import { createWorldSurfaceAccumulation3D, setActiveWorldSurfaceAccumulation3D } from '../world3d/worldSurfaceAccumulation3D';
 import { applySkillToWorldDestruction3D } from '../world3d/worldSkillInteraction3D';
 import { createOrganicAreaField3D, disposeOrganicAreaField3D } from '../world3d/organicAreaField3D';
 import { canAccessOpenWorldAdventure, getDevGrants, isDevCheatActive, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
@@ -2528,6 +2528,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       span: 120,
       segs: 84,
     });
+    setActiveWorldSurfaceAccumulation3D(surfaceAccumulation);
     let accumCenterX = 0;
     let accumCenterZ = 0;
     let lastPhysicalSkillVfxMs = 0;

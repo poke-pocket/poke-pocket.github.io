@@ -1028,8 +1028,17 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       return { applied: false, crater: null, bounds: null };
     }
 
-    const effDepth = Math.max(0.22, Math.min(3.2, depth * (1 - prot)));
-    const effRadius = Math.max(1.35, Math.min(7.2, radius * (1 - prot * 0.4)));
+    let effDepth = Math.max(0.22, Math.min(3.2, depth * (1 - prot)));
+    let effRadius = Math.max(1.35, Math.min(7.2, radius * (1 - prot * 0.4)));
+    // Volume-conserving granular repose spread when stacking rock mounds on the same spot
+    // so repeated Rock Slides form broad natural scree hills instead of thin spikes!
+    if (kind === 'rock_mound') {
+      const existingLift = Math.max(0, sampleCraterOffset(x, z));
+      if (existingLift > 0.25) {
+        effRadius = Math.min(16.0, effRadius * (1 + Math.min(2.2, existingLift * 0.22)));
+        effDepth = Math.max(0.26, effDepth / (1 + existingLift * 0.14));
+      }
+    }
     const rimHeight = Math.min(0.6, effDepth * 0.24);
 
     // Every skill cast creates a fresh additive deformation layer with a distinct organic seed &

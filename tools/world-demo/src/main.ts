@@ -214,8 +214,9 @@ const keys=new Set<string>();let previous=performance.now(),jumpOffset=0,jumpVel
 function jump(){if(demo.usingComputer)return;demo.navigator.cancel();if(demo.seated){demo.standUp();return}if(!demo.isClimbing()&&!falling&&jumpOffset<=.001&&jumpVelocity===0)jumpVelocity=GAME_JUMP_VELOCITY}
 const groundNormal=new THREE.Vector3(),normalMatrix=new THREE.Matrix3();
 function surface(x:number,z:number,hint:number,fallback=-.1){
- const stepClearance=activeCombatLab?2.4:1.05;
- const maxStepUp=activeCombatLab?2.25:1.0;
+ const stepClearance=activeCombatLab?2.6:1.05;
+ const maxStepUp=activeCombatLab?2.45:1.0;
+ const labWalkY=activeCombatLab?activeCombatLab.getWalkableHeightAt(x/modelScale,z/modelScale)*modelScale:-Infinity;
  raycaster.set(new THREE.Vector3(x,hint+stepClearance,z),down);raycaster.far=60;
  // Presentation overlays (including sprite labels) are never walkable ground.
  // Exclude them before raycasting, since sprites otherwise require a camera.
@@ -228,9 +229,9 @@ function surface(x:number,z:number,hint:number,fallback=-.1){
    normalMatrix.getNormalMatrix(hit.object.matrixWorld);
    if(groundNormal.copy(hit.face.normal).applyNormalMatrix(normalMatrix).y<.15)continue;
   }
-  return hit.point.y;
+  return activeCombatLab&&labWalkY<=hint+maxStepUp?Math.max(hit.point.y,labWalkY):hit.point.y;
  }
- if(activeCombatLab)return activeCombatLab.getWalkableHeightAt(x/modelScale,z/modelScale)*modelScale;
+ if(activeCombatLab)return labWalkY;
  return fallback;
 }
 function positionHero(x:number,y:number,z:number,reset=true){

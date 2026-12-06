@@ -73,23 +73,25 @@ describe('WorldSurfaceAccumulation3D — Real 3D Snowdrifts & Physically Accurat
     const craterWater = accum.sampleDepthAt(-10, 6).water;
     expect(craterWater).toBeGreaterThan(0.45);
 
-    // 4. Stack Blizzard snowdrifts 5 times at (4, -4): stacks vertically (> 1.5m!) with ankle-deep walkable height!
-    let prevSnow = 0;
-    for (let i = 0; i < 5; i++) {
+    // 4. Stack Blizzard snowdrifts 8 times at (4, -4): spreads outward via Angle-of-Repose (no sharp needle!) & stays smoothly walkable!
+    for (let i = 0; i < 8; i++) {
       accum.addDeposit({
         kind: 'snow',
         x: 4,
         z: -4,
-        radius: 4.5,
-        thickness: 0.45,
+        radius: 4.0,
+        thickness: 0.65,
         instant: true,
       });
-      const depth = accum.sampleDepthAt(4, -4).snow;
-      expect(depth).toBeGreaterThan(prevSnow + 0.2);
-      prevSnow = depth;
     }
-    expect(prevSnow).toBeGreaterThan(1.5);
-    expect(accum.sampleWalkableSnowOffset(4, -4)).toBeCloseTo(prevSnow - 0.14, 2);
+    const peakSnow = accum.sampleDepthAt(4, -4).snow;
+    const flankSnow = accum.sampleDepthAt(4 + 6.0, -4).snow;
+    expect(peakSnow).toBeGreaterThan(1.3);
+    // Outward spreading reaches well beyond original 4m radius!
+    expect(flankSnow).toBeGreaterThan(0.2);
+    // Slope from peak to 6m flank stays naturally bounded (never a vertical 70°+ spire!)
+    expect((peakSnow - flankSnow) / 6.0).toBeLessThan(0.75);
+    expect(accum.sampleWalkableSnowOffset(4, -4)).toBeCloseTo(peakSnow - 0.06, 2);
     expect(accum.snowMesh.visible).toBe(true);
 
     // 5. Fire melts snowdrift into real meltwater + steam!

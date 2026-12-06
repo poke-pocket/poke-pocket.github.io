@@ -84,8 +84,20 @@ export interface WorldSurfaceAccumulation3D {
   dispose: () => void;
 }
 
-const MAX_DEPOSITS = 320;
+export const MAX_DEPOSITS = 320;
 const FLAT_WATER_MAX_SHEET_M = 0.095; // Max ankle-deep water film thickness on flat/uncontained ground!
+const SNOW_MAX_REPOSE_SLOPE = 0.56; // ~29.2 deg natural snow Angle of Repose (never stacks into pointy needle!)
+const SNOW_REPOSE_PASSES = 8;
+
+let activeGlobalSurfaceAccumulation: WorldSurfaceAccumulation3D | null = null;
+
+export function setActiveWorldSurfaceAccumulation3D(mgr: WorldSurfaceAccumulation3D | null): void {
+  activeGlobalSurfaceAccumulation = mgr;
+}
+
+export function sampleActiveWalkableSnowOffset3D(wx: number, wz: number): number {
+  return activeGlobalSurfaceAccumulation ? activeGlobalSurfaceAccumulation.sampleWalkableSnowOffset(wx, wz) : 0;
+}
 
 const RECOVERY_MULT: Record<WorldDestructionRecoverySpeed, number> = {
   permanent: 0,
@@ -286,6 +298,11 @@ export function createWorldSurfaceAccumulation3D(params: {
   });
   root.add(group);
 
+  const side = segs + 1;
+  const halfSpan = span * 0.5;
+  const cachedGroundY = new Float32Array(side * side);
+  let hasRelaxedSnowGrid = false;
+
   const deposits: SurfaceAccumulationDeposit[] = [];
   let centerX = 0;
   let centerZ = 0;
@@ -404,13 +421,35 @@ export function createWorldSurfaceAccumulation3D(params: {
     return Math.max(flatFilm, pondDepth);
   };
 
+  /** Bilinearly samples the relaxed 3D snowbank thickness grid so character walking & snow visuals match 1:1! */
+  const sampleRelaxedSnowGrid = (wx: number, wz: number): number | null => {
+    if (!hasRelaxedSnowGrid) return null;
+    const gx = (wx - (centerX - halfSpan)) / step;
+    const gz = (wz - (centerZ - halfSpan)) / step;
+    if (gx < 0 || gz < 0 || gx >= segs || gz >= segs) return null;
+    const ix = Math.floor(gx);
+    const iz = Math.floor(gz);
+    const fx = gx - ix;
+    const fz = gz - iz;
+    const row0 = iz * side + ix;
+    const row1 = row0 + side;
+    const d00 = snowLayer.depthArr[row0];
+    const d10 = snowLayer.depthArr[row0 + 1];
+    const d01 = snowLayer.depthArr[row1];
+    const d11 = snowLayer.depthArr[row1 + 1];
+    return (d00 * (1 - fx) + d10 * fx) * (1 - fz) + (d01 * (1 - fx) + d11 * fx) * fz;
+  };
+
   const sampleDepthAt = (wx: number, wz: number): { snow: number; water: number } => {
     if (deposits.length === 0) return { snow: 0, water: 0 };
-    let snow = 0;
-    for (let i = 0; i < deposits.length; i++) {
-      const dep = deposits[i];
-      if (dep.kind === 'snow') {
-        snow += evalSingleSnowDeposit(dep, wx, wz);
+    const gridSnow = sampleRelaxedSnowGrid(wx, wz);
+    let snow = gridSnow ?? 0;
+    if (gridSnow === null) {
+      for (let i = 0; i < deposits.length; i++) {
+        const dep = deposits[i];
+        if (dep.kind === 'snow') {
+          snow += evalSingleSnowDeposit(dep, wx, wz);
+        }
       }
     }
     const groundY = getTerrainHeight(wx, wz);
@@ -420,15 +459,18 @@ export function createWorldSurfaceAccumulation3D(params: {
 
   const sampleWalkableSnowOffset = (wx: number, wz: number): number => {
     if (deposits.length === 0) return 0;
-    let snow = 0;
-    for (let i = 0; i < deposits.length; i++) {
-      const dep = deposits[i];
-      if (dep.kind === 'snow') {
-        snow += evalSingleSnowDeposit(dep, wx, wz);
+    const gridSnow = sampleRelaxedSnowGrid(wx, wz);
+    let snow = gridSnow ?? 0;
+    if (gridSnow === null) {
+      for (let i = 0; i < deposits.length; i++) {
+        const dep = deposits[i];
+        if (dep.kind === 'snow') {
+          snow += evalSingleSnowDeposit(dep, wx, wz);
+        }
       }
     }
-    // Sink naturally ~14cm ankle-deep into soft snow, while walking cleanly ON TOP of deep snowbanks!
-    return snow > 0.14 ? snow - 0.14 : 0;
+    // Walk right along top of the packed snowbank with subtle 6cm soft-snow footprint sink!
+    return snow > 0.06 ? snow - 0.06 : 0;
   };
 
   const syncToTerrain = (bounds?: TerrainDeformationRegion) => {
@@ -443,6 +485,7 @@ export function createWorldSurfaceAccumulation3D(params: {
     waterLayer.mesh.visible = hasWater;
 
     if (!hasSnow && !hasWater) {
+      hasRelaxedSnowGrid = false;
       dirty = false;
       return;
     }
@@ -453,34 +496,129 @@ export function createWorldSurfaceAccumulation3D(params: {
     const wArr = wPos.array as Float32Array;
     const cnt = sPos.count;
 
-    const pad = step * 2.5;
+    // Expand bounds generously when relaxing snow so slumped snow can spread outward across neighbors!
+    const relaxPad = hasSnow ? step * (SNOW_REPOSE_PASSES + 3) : step * 2.5;
     const useBounds = Boolean(bounds);
-    const minX = bounds ? bounds.minX - pad : -Infinity;
-    const maxX = bounds ? bounds.maxX + pad : Infinity;
-    const minZ = bounds ? bounds.minZ - pad : -Infinity;
-    const maxZ = bounds ? bounds.maxZ + pad : Infinity;
+    const minX = bounds ? bounds.minX - relaxPad : -Infinity;
+    const maxX = bounds ? bounds.maxX + relaxPad : Infinity;
+    const minZ = bounds ? bounds.minZ - relaxPad : -Infinity;
+    const maxZ = bounds ? bounds.maxZ + relaxPad : Infinity;
 
-    for (let i = 0, p = 0; i < cnt; i++, p += 3) {
-      const wx = centerX + sArr[p];
-      const wz = centerZ + sArr[p + 2];
-      if (useBounds && (wx < minX || wx > maxX || wz < minZ || wz > maxZ)) continue;
+    let minRx = side;
+    let maxRx = -1;
+    let minRz = side;
+    let maxRz = -1;
 
-      const groundY = getTerrainHeight(wx, wz);
+    for (let rz = 0; rz < side; rz++) {
+      const rowBase = rz * side;
+      const wz = centerZ - halfSpan + rz * step;
+      if (useBounds && (wz < minZ || wz > maxZ)) continue;
+      for (let rx = 0; rx < side; rx++) {
+        const wx = centerX - halfSpan + rx * step;
+        if (useBounds && (wx < minX || wx > maxX)) continue;
+        const i = rowBase + rx;
+        const p = i * 3;
+        const groundY = getTerrainHeight(wx, wz);
+        cachedGroundY[i] = groundY;
 
-      // 1. Solid snowdrift rests ON TOP of untouched ground
-      let snow = 0;
-      if (hasSnow) {
-        for (let di = 0; di < deposits.length; di++) {
-          if (deposits[di].kind === 'snow') snow += evalSingleSnowDeposit(deposits[di], wx, wz);
+        let snow = 0;
+        if (hasSnow) {
+          for (let di = 0; di < deposits.length; di++) {
+            if (deposits[di].kind === 'snow') snow += evalSingleSnowDeposit(deposits[di], wx, wz);
+          }
+          if (snow > 0.005) {
+            if (rx < minRx) minRx = rx;
+            if (rx > maxRx) maxRx = rx;
+            if (rz < minRz) minRz = rz;
+            if (rz > maxRz) maxRz = rz;
+          }
+        }
+        snowLayer.depthArr[i] = snow;
+
+        const water = hasWater ? evalWaterAtPoint(wx, wz, groundY) : 0;
+        waterLayer.depthArr[i] = water;
+        wArr[p + 1] = water > 0.012 ? groundY + 0.02 + water : groundY - 0.35;
+      }
+    }
+
+    // Granular Angle-of-Repose Relaxation (Thermal Erosion) for snow:
+    // Any snow slope steeper than ~29 deg automatically slumps & spreads smoothly outward to lower neighbors!
+    if (hasSnow && maxRx >= minRx && maxRz >= minRz) {
+      const rMinX = Math.max(1, minRx - SNOW_REPOSE_PASSES);
+      const rMaxX = Math.min(side - 2, maxRx + SNOW_REPOSE_PASSES);
+      const rMinZ = Math.max(1, minRz - SNOW_REPOSE_PASSES);
+      const rMaxZ = Math.min(side - 2, maxRz + SNOW_REPOSE_PASSES);
+      const maxDelta = step * SNOW_MAX_REPOSE_SLOPE;
+      const dArr = snowLayer.depthArr;
+
+      // Ensure groundY is populated across the full relaxation halo
+      for (let rz = rMinZ - 1; rz <= rMaxZ + 1; rz++) {
+        const wz = centerZ - halfSpan + rz * step;
+        const row = rz * side;
+        for (let rx = rMinX - 1; rx <= rMaxX + 1; rx++) {
+          const i = row + rx;
+          if (cachedGroundY[i] === 0 && !useBounds) continue;
+          if (useBounds) {
+            cachedGroundY[i] = getTerrainHeight(centerX - halfSpan + rx * step, wz);
+          }
         }
       }
-      snowLayer.depthArr[i] = snow;
-      sArr[p + 1] = snow > 0.018 ? groundY + 0.025 + snow : groundY - 0.35;
 
-      // 2. Real liquid water: thin sheet (<=9.5cm) on flat ground, flat horizontal pond inside craters/valleys!
-      const water = hasWater ? evalWaterAtPoint(wx, wz, groundY) : 0;
-      waterLayer.depthArr[i] = water;
-      wArr[p + 1] = water > 0.012 ? groundY + 0.02 + water : groundY - 0.35;
+      for (let pass = 0; pass < SNOW_REPOSE_PASSES; pass++) {
+        for (let rz = rMinZ; rz <= rMaxZ; rz++) {
+          const row = rz * side;
+          for (let rx = rMinX; rx <= rMaxX; rx++) {
+            const idx = row + rx;
+            const sd = dArr[idx];
+            if (sd <= 0.03) continue;
+            const hSelf = cachedGroundY[idx] + sd;
+
+            const nL = idx - 1;
+            const nR = idx + 1;
+            const nU = idx - side;
+            const nD = idx + side;
+
+            const diffL = hSelf - (cachedGroundY[nL] + dArr[nL]) - maxDelta;
+            const diffR = hSelf - (cachedGroundY[nR] + dArr[nR]) - maxDelta;
+            const diffU = hSelf - (cachedGroundY[nU] + dArr[nU]) - maxDelta;
+            const diffD = hSelf - (cachedGroundY[nD] + dArr[nD]) - maxDelta;
+
+            let totalExcess = 0;
+            if (diffL > 0) totalExcess += diffL;
+            if (diffR > 0) totalExcess += diffR;
+            if (diffU > 0) totalExcess += diffU;
+            if (diffD > 0) totalExcess += diffD;
+            if (totalExcess <= 0.002) continue;
+
+            const maxTransfer = Math.min(sd * 0.48, totalExcess * 0.24);
+            const scale = maxTransfer / totalExcess;
+            if (diffL > 0) dArr[nL] += diffL * scale;
+            if (diffR > 0) dArr[nR] += diffR * scale;
+            if (diffU > 0) dArr[nU] += diffU * scale;
+            if (diffD > 0) dArr[nD] += diffD * scale;
+            dArr[idx] -= maxTransfer;
+          }
+        }
+      }
+
+      // Write final relaxed snow elevation onto mesh vertices
+      for (let rz = Math.max(0, rMinZ - 1); rz <= Math.min(side - 1, rMaxZ + 1); rz++) {
+        const row = rz * side;
+        for (let rx = Math.max(0, rMinX - 1); rx <= Math.min(side - 1, rMaxX + 1); rx++) {
+          const i = row + rx;
+          const sd = dArr[i];
+          sArr[i * 3 + 1] = sd > 0.018 ? cachedGroundY[i] + 0.025 + sd : cachedGroundY[i] - 0.35;
+        }
+      }
+      hasRelaxedSnowGrid = true;
+    } else if (hasSnow) {
+      for (let i = 0, p = 0; i < cnt; i++, p += 3) {
+        const sd = snowLayer.depthArr[i];
+        sArr[p + 1] = sd > 0.018 ? cachedGroundY[i] + 0.025 + sd : cachedGroundY[i] - 0.35;
+      }
+      hasRelaxedSnowGrid = true;
+    } else {
+      hasRelaxedSnowGrid = false;
     }
 
     if (hasSnow) {
@@ -519,8 +657,11 @@ export function createWorldSurfaceAccumulation3D(params: {
         ? seed
         : (((nextSeq * 7.31 + x * 0.41 + z * 0.59) % 97) + 97) % 97;
 
-    // When pouring more water onto an already-wet spot, real water spreads OUTWARD wider & fills basins deeper!
+    // Volume-conserving outward spreading:
+    // - Water spreads wider when poured repeatedly onto an already-wet spot.
+    // - Snow also widens its footprint naturally as snowbanks pile higher (Angle-of-Repose volume spread)!
     let finalRadius = Math.max(1.4, Math.min(11.5, radius));
+    let finalThickness = Math.max(0.14, Math.min(1.45, thickness));
     if (kind === 'water') {
       let overlapCount = 0;
       for (let i = 0; i < deposits.length; i++) {
@@ -529,7 +670,13 @@ export function createWorldSurfaceAccumulation3D(params: {
           overlapCount++;
         }
       }
-      finalRadius = Math.min(14.0, finalRadius * (1 + overlapCount * 0.16));
+      finalRadius = Math.min(15.0, finalRadius * (1 + overlapCount * 0.16));
+    } else if (kind === 'snow') {
+      const existingSnow = sampleDepthAt(x, z).snow;
+      if (existingSnow > 0.12) {
+        finalRadius = Math.min(20.0, finalRadius * (1 + Math.min(2.8, existingSnow * 0.38)));
+        finalThickness = Math.max(0.12, finalThickness / (1 + existingSnow * 0.24));
+      }
     }
 
     const dep: SurfaceAccumulationDeposit = {
@@ -538,8 +685,8 @@ export function createWorldSurfaceAccumulation3D(params: {
       x,
       z,
       radius: finalRadius,
-      thickness: Math.max(0.14, Math.min(1.45, thickness)),
-      originalThickness: Math.max(0.14, Math.min(1.45, thickness)),
+      thickness: finalThickness,
+      originalThickness: finalThickness,
       dirAngle,
       seed: chosenSeed,
       animProgress: instant ? 1 : 0,
@@ -823,11 +970,15 @@ export function createWorldSurfaceAccumulation3D(params: {
     waterLayer.depthAttr.needsUpdate = true;
     snowLayer.mesh.visible = false;
     waterLayer.mesh.visible = false;
+    hasRelaxedSnowGrid = false;
     dirty = false;
   };
 
   const dispose = () => {
     clearAll();
+    if (activeGlobalSurfaceAccumulation === api) {
+      activeGlobalSurfaceAccumulation = null;
+    }
     root.remove(group);
     snowLayer.geo.dispose();
     snowLayer.mat.dispose();
@@ -835,7 +986,7 @@ export function createWorldSurfaceAccumulation3D(params: {
     waterLayer.mat.dispose();
   };
 
-  return {
+  const api: WorldSurfaceAccumulation3D = {
     group,
     snowMesh: snowLayer.mesh,
     waterMesh: waterLayer.mesh,
@@ -850,4 +1001,5 @@ export function createWorldSurfaceAccumulation3D(params: {
     clearAll,
     dispose,
   };
+  return api;
 }
