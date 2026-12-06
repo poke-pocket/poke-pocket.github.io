@@ -1015,29 +1015,33 @@ export function applySkillToWorldDestruction3D(
       const isSnowstormMove = idLowAccum === 'blizzard' || idLowAccum === 'sheer_cold' || idLowAccum === 'hail';
       const iceScaleR = isSnowstormMove ? 1.0 : 0.56;
       const iceScaleH = isSnowstormMove ? 1.0 : 0.46;
-      surfaceAccumulation.addDeposit({
-        kind: 'snow',
-        x: targetX,
-        z: targetZ,
-        radius: Math.max(1.6, Math.min(16.0, (2.4 + Math.sqrt(scaledPower) * 0.19) * effectiveScale * iceScaleR)),
-        thickness: Math.max(0.11, Math.min(1.1, (0.2 + scaledPower * 0.0044) * heavyScale * coldBoost * iceScaleH)),
-        dirAngle: castDirAngle,
-      });
-      accumulatedKind = 'snow';
+      if (terrainIntensity > 0.01) {
+        surfaceAccumulation.addDeposit({
+          kind: 'snow',
+          x: targetX,
+          z: targetZ,
+          radius: Math.max(1.6, (2.4 + Math.sqrt(scaledPower) * 0.19) * effectiveScale * iceScaleR * (0.7 + terrainIntensity * 0.3)),
+          thickness: Math.max(0.11, (0.2 + scaledPower * 0.0044) * heavyScale * coldBoost * iceScaleH * terrainIntensity),
+          dirAngle: castDirAngle,
+        });
+        accumulatedKind = 'snow';
+      }
     } else if (skillType === 'water') {
       const wetBoost = 1 + weather.wetness * 0.28;
       const isFloodMove = idLowAccum === 'surf' || idLowAccum === 'muddy_water' || idLowAccum === 'origin_pulse';
       const waterScaleR = isFloodMove ? 1.0 : 0.62;
       const waterScaleH = isFloodMove ? 1.0 : 0.55;
-      surfaceAccumulation.addDeposit({
-        kind: 'water',
-        x: targetX,
-        z: targetZ,
-        radius: Math.max(1.8, Math.min(17.0, (2.7 + Math.sqrt(scaledPower) * 0.21) * effectiveScale * waterScaleR)),
-        thickness: Math.max(0.1, Math.min(0.85, (0.16 + scaledPower * 0.0036) * heavyScale * wetBoost * waterScaleH)),
-        dirAngle: castDirAngle,
-      });
-      accumulatedKind = 'water';
+      if (terrainIntensity > 0.01) {
+        surfaceAccumulation.addDeposit({
+          kind: 'water',
+          x: targetX,
+          z: targetZ,
+          radius: Math.max(1.8, (2.7 + Math.sqrt(scaledPower) * 0.21) * effectiveScale * waterScaleR * (0.7 + terrainIntensity * 0.3)),
+          thickness: Math.max(0.1, (0.16 + scaledPower * 0.0036) * heavyScale * wetBoost * waterScaleH * terrainIntensity),
+          dirAngle: castDirAngle,
+        });
+        accumulatedKind = 'water';
+      }
     } else if (skillType === 'fire') {
       const rx = surfaceAccumulation.applyElementalReaction({
         kind: 'fire',

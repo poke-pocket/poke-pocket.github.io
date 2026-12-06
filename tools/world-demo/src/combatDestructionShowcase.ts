@@ -1606,14 +1606,6 @@ export function buildCombatDestructionShowcase(opts?: {
       });
     }
 
-    if (hasDom) {
-      sound.playSkillSfx({
-        skillType,
-        skillId: skill.id,
-        behavior: skill.behavior,
-        heavy,
-      });
-    }
     const sampleLiveCasterPos = (out: THREE.Vector3): boolean => {
       out.set(companionSprite.position.x, companionSprite.position.y + 0.65, companionSprite.position.z);
       return true;
@@ -1628,6 +1620,16 @@ export function buildCombatDestructionShowcase(opts?: {
       getCasterPos: sampleLiveCasterPos,
       getSurfaceHeight: trajHeightSampler,
     });
+    if (hasDom) {
+      sound.playSkillSfx({
+        skillType,
+        skillId: skill.id,
+        behavior: skill.behavior,
+        heavy,
+        durationSec: skillVfx.getLastCastDurationSec(),
+        strength: combinedBoost,
+      });
+    }
 
     const castDistM = Math.hypot(traj.endX - fromX, traj.endZ - fromZ);
     const impactDelaySec = resolveSkillWorldImpactDelaySec3D({
@@ -2366,6 +2368,7 @@ export function buildCombatDestructionShowcase(opts?: {
     skillVfx.tick(dt, camera);
     skillAtmosphere.tick(dt, nowSec, lastHeroPos);
     const vfxImpulse = skillVfx.consumeCameraShake();
+    const vfxFov = skillVfx.consumeCameraFovPunch();
     const tunnelFx = terrainTunnels.getActiveDeformationShake();
     const liveWeather = getWeatherCtx();
     const recRes = destruction.tickRecovery(dt, liveWeather, env.recoverySpeed);
@@ -2376,11 +2379,15 @@ export function buildCombatDestructionShowcase(opts?: {
     } else if (cameraShakeAmp > 0) {
       cameraShakeAmp = Math.max(0, cameraShakeAmp - dt * 2.4);
     }
-    const targetFov = Math.max(tunnelFx.fovPunch, vfxImpulse > 0.55 ? (vfxImpulse - 0.55) * 0.65 : 0);
-    if (targetFov > cameraFovPunch) {
-      cameraFovPunch = Math.min(1.6, cameraFovPunch + (targetFov - cameraFovPunch) * Math.min(1, dt * 9));
-    } else if (cameraFovPunch > 0) {
-      cameraFovPunch = Math.max(0, cameraFovPunch - dt * 2.1);
+    const targetFov =
+      Math.abs(tunnelFx.fovPunch) >= Math.abs(vfxFov)
+        ? tunnelFx.fovPunch
+        : vfxFov;
+    if (Math.abs(targetFov) > 0.01) {
+      cameraFovPunch = Math.max(-0.6, Math.min(1.6, cameraFovPunch + (targetFov - cameraFovPunch) * Math.min(1, dt * 10)));
+    } else if (Math.abs(cameraFovPunch) > 0.004) {
+      cameraFovPunch *= Math.max(0, 1 - dt * 5.2);
+      if (Math.abs(cameraFovPunch) <= 0.004) cameraFovPunch = 0;
     }
 
     surfaceAccum.tick(dt, nowSec, liveWeather, env.recoverySpeed);
@@ -2490,7 +2497,7 @@ export function buildCombatDestructionShowcase(opts?: {
     getTelemetry,
     getAtmosphereSnapshot: () => skillAtmosphere.getSnapshot(),
     getCameraFxOffset: (nowSec: number) => {
-      if (cameraShakeAmp <= 0.008 && cameraFovPunch <= 0.008) {
+      if (cameraShakeAmp <= 0.008 && Math.abs(cameraFovPunch) <= 0.008) {
         return { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0 };
       }
       // Dual-frequency organic seismic motion: heavy low-frequency tectonic roll + crisp rock-shatter shudder!
@@ -2506,7 +2513,7 @@ export function buildCombatDestructionShowcase(opts?: {
         dy: (lowY * 0.58 + hiY * 0.42) * mag * 0.78,
         dz: lowZ * mag * 0.48,
         rollZ: Math.sin(nowSec * 12.6 + 0.7) * Math.min(0.032, s * 0.015),
-        fovDelta: Math.min(3.4, cameraFovPunch * 2.2),
+        fovDelta: Math.max(-1.6, Math.min(3.4, cameraFovPunch * 2.2)),
       };
     },
     getTerrainHeightAt,

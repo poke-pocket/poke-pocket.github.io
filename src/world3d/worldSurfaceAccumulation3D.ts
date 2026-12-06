@@ -372,10 +372,9 @@ export function createWorldSurfaceAccumulation3D(params: {
     const vAtten = evalAccumVerticalAtten(d.originY, groundY, r, 'snow');
     if (vAtten <= 0.001) return 0;
 
-    const animT =
-      d.animProgress < 1
-        ? 1 - Math.pow(1 - Math.max(0, Math.min(1, d.animProgress)), 2.8)
-        : 1;
+    const pRaw = Math.max(0, Math.min(1, d.animProgress));
+    // Smooth ease-in-out S-curve so snowbanks gradually pile up instead of snapping on frame 1!
+    const animT = d.animProgress < 1 ? pRaw * pRaw * (3 - 2 * pRaw) : 1;
     if (animT <= 0.002) return 0;
 
     const cosA = Math.cos(-d.dirAngle);
@@ -416,10 +415,9 @@ export function createWorldSurfaceAccumulation3D(params: {
       const maxR = r * 1.52;
       if (dx * dx + dz * dz >= maxR * maxR) continue;
 
-      const animT =
-        d.animProgress < 1
-          ? 1 - Math.pow(1 - Math.max(0, Math.min(1, d.animProgress)), 2.5)
-          : 1;
+      const pRaw = Math.max(0, Math.min(1, d.animProgress));
+      // Smooth ease-in-out swelling curve so floodwaters spread organically instead of snapping on frame 1!
+      const animT = d.animProgress < 1 ? pRaw * pRaw * (3 - 2 * pRaw) : 1;
       if (animT <= 0.002) continue;
 
       const cosA = Math.cos(-d.dirAngle);
@@ -696,11 +694,11 @@ export function createWorldSurfaceAccumulation3D(params: {
         ? seed
         : (((nextSeq * 7.31 + x * 0.41 + z * 0.59) % 97) + 97) % 97;
 
-    // Volume-conserving outward spreading:
+    // Volume-conserving outward spreading (unbounded for high intensity configs; capped safely inside arena span):
     // - Water spreads wider when poured repeatedly onto an already-wet spot.
     // - Snow also widens its footprint naturally as snowbanks pile higher (Angle-of-Repose volume spread)!
-    let finalRadius = Math.max(0.95, Math.min(18.0, radius));
-    let finalThickness = Math.max(0.09, Math.min(1.65, thickness));
+    let finalRadius = Math.max(0.95, Math.min(span * 0.44, Number.isFinite(radius) ? radius : 3.0));
+    let finalThickness = Math.max(0.09, Number.isFinite(thickness) ? thickness : 0.3);
     if (kind === 'water') {
       let overlapCount = 0;
       for (let i = 0; i < deposits.length; i++) {
@@ -709,14 +707,20 @@ export function createWorldSurfaceAccumulation3D(params: {
           overlapCount++;
         }
       }
-      finalRadius = Math.min(22.0, finalRadius * (1 + overlapCount * 0.16));
+      finalRadius = Math.min(span * 0.46, finalRadius * (1 + overlapCount * 0.16));
     } else if (kind === 'snow') {
       const existingSnow = sampleDepthAt(x, z).snow;
       if (existingSnow > 0.12) {
-        finalRadius = Math.min(24.0, finalRadius * (1 + Math.min(2.8, existingSnow * 0.38)));
+        finalRadius = Math.min(span * 0.46, finalRadius * (1 + Math.min(2.8, existingSnow * 0.38)));
         finalThickness = Math.max(0.11, finalThickness / (1 + existingSnow * 0.24));
       }
     }
+
+    // Larger/thicker blizzards & floods accumulate more gradually & majestically instead of popping in!
+    const animDur =
+      kind === 'snow'
+        ? Math.min(4.2, 0.72 + Math.max(0, finalThickness - 0.75) * 0.75 + Math.max(0, finalRadius - 7.0) * 0.065)
+        : Math.min(3.6, 0.58 + Math.max(0, finalThickness - 0.55) * 0.65 + Math.max(0, finalRadius - 7.0) * 0.055);
 
     const originY = getTerrainHeight(x, z);
     const dep: SurfaceAccumulationDeposit = {
@@ -731,7 +735,7 @@ export function createWorldSurfaceAccumulation3D(params: {
       dirAngle,
       seed: chosenSeed,
       animProgress: instant ? 1 : 0,
-      animDuration: kind === 'snow' ? 0.68 : 0.54,
+      animDuration: animDur,
       basinFloorY: 0,
       basinRimY: 0,
     };

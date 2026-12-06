@@ -106,9 +106,15 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
             : skillId === 'hurricane' || skillId === 'draco_meteor'
               ? 60
               : 44;
+      let skillMaxShake = 0;
+      let skillMaxAbsFov = 0;
       for (let step = 0; step < totalSteps; step++) {
         vfx.tick(0.05);
-        maxShakeObserved = Math.max(maxShakeObserved, vfx.consumeCameraShake());
+        const sh = vfx.consumeCameraShake();
+        const fv = vfx.consumeCameraFovPunch();
+        skillMaxShake = Math.max(skillMaxShake, sh);
+        skillMaxAbsFov = Math.max(skillMaxAbsFov, Math.abs(fv));
+        maxShakeObserved = Math.max(maxShakeObserved, sh);
         if (
           (skillId === 'twister' ||
             skillId === 'fire_spin' ||
@@ -125,7 +131,14 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
           expect(vfx.getActiveCount()).toBe(1);
         }
       }
+      expect(skillMaxShake).toBeGreaterThan(0.1);
+      if (skillId !== 'earthquake') {
+        expect(skillMaxAbsFov).toBeGreaterThan(0.08);
+      }
+      expect(vfx.getLastCastDurationSec()).toBeGreaterThan(0.5);
       expect(vfx.getActiveCount()).toBe(0);
+      expect(vfx.consumeCameraShake()).toBe(0);
+      expect(vfx.consumeCameraFovPunch()).toBe(0);
       expect(scene.children.length).toBe(withLightsChildren);
     }
 

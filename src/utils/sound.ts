@@ -1793,50 +1793,420 @@ class RetroSoundEngine {
     }
   }
 
+  /**
+   * Continuous, non-repetitive Web Audio elemental stream synthesizer for ALL sustained / heavy skills
+   * (fire jet/vortex, water torrent/surf, blizzard/ice beam, rolling thunder, wind/twister howl,
+   * resonant energy beams, meteor barrage, rock/stone eruption, psychic swell, kinetic barrage).
+   * Uses ONE smooth looping noise/oscillator stream with organic filter sweeps & sparse irregular accents —
+   * ZERO harsh clicks, ZERO staccato repetition, ZERO abrupt cutoff while VFX are still roaring!
+   */
+  private playSustainedElementalStream(
+    family: 'fire' | 'water' | 'ice' | 'electric' | 'wind' | 'beam' | 'meteor' | 'rock' | 'psychic' | 'fighting',
+    durationSec: number,
+    strength = 1.0,
+  ) {
+    if (this.isSilenceActive() || !this.combatSfxEnabled) return;
+    const volScale = (this.sfxVolume / 100) * (this.masterVolume / 100);
+    if (volScale <= 0) return;
+    const ctx = this.getCtx(true);
+    if (!ctx) return;
+
+    const dur = Math.max(0.65, Math.min(8.0, Number.isFinite(durationSec) ? durationSec : 1.8));
+    const powerGain = Math.max(0.6, Math.min(1.45, 0.78 + Math.log1p(Math.max(0, strength)) * 0.26));
+    const now = ctx.currentTime + 0.01;
+    const end = now + dur;
+
+    const spawnFilteredNoise = (opts: {
+      filterType: BiquadFilterType;
+      fStart: number;
+      fPeak: number;
+      fEnd: number;
+      q: number;
+      lfoHz: number;
+      lfoDepth: number;
+      gainPeak: number;
+      attackFrac?: number;
+      peakFrac?: number;
+    }) => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.getNoiseBuffer(ctx);
+      src.loop = true;
+
+      const flt = ctx.createBiquadFilter();
+      flt.type = opts.filterType;
+      flt.Q.setValueAtTime(opts.q, now);
+      flt.frequency.setValueAtTime(Math.max(40, opts.fStart), now);
+      flt.frequency.exponentialRampToValueAtTime(Math.max(50, opts.fPeak), now + dur * (opts.peakFrac ?? 0.55));
+      flt.frequency.exponentialRampToValueAtTime(Math.max(40, opts.fEnd), end);
+
+      const lfo = ctx.createOscillator();
+      const lfoG = ctx.createGain();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(opts.lfoHz * (0.9 + Math.random() * 0.2), now);
+      lfoG.gain.setValueAtTime(opts.lfoDepth, now);
+      lfo.connect(lfoG);
+      lfoG.connect(flt.frequency);
+
+      const g = ctx.createGain();
+      const peak = Math.max(0.0008, opts.gainPeak * powerGain * volScale);
+      const atk = Math.max(0.04, dur * (opts.attackFrac ?? 0.16));
+      g.gain.setValueAtTime(0.0004, now);
+      g.gain.exponentialRampToValueAtTime(peak, now + atk);
+      g.gain.setValueAtTime(peak * 0.88, now + dur * 0.76);
+      g.gain.exponentialRampToValueAtTime(0.0001, end + 0.08);
+
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(ctx.destination);
+      src.start(now);
+      lfo.start(now);
+      src.stop(end + 0.12);
+      lfo.stop(end + 0.12);
+    };
+
+    const spawnSparseAccents = (count: number, fMin: number, fMax: number, q: number, peakMult: number, dMin: number, dMax: number) => {
+      let cursor = dur * 0.12;
+      const stepSpan = (dur * 0.76) / Math.max(1, count);
+      for (let i = 0; i < count; i++) {
+        const tAt = now + cursor + stepSpan * (0.18 + Math.random() * 0.64);
+        cursor += stepSpan;
+        if (tAt >= end - 0.08) break;
+        const src = ctx.createBufferSource();
+        src.buffer = this.getNoiseBuffer(ctx);
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(fMin + Math.random() * (fMax - fMin), tAt);
+        bp.Q.setValueAtTime(q, tAt);
+        const g = ctx.createGain();
+        const pk = Math.max(0.0005, peakMult * powerGain * volScale * (0.72 + Math.random() * 0.5));
+        const cd = dMin + Math.random() * (dMax - dMin);
+        g.gain.setValueAtTime(0.0004, tAt);
+        g.gain.linearRampToValueAtTime(pk, tAt + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, tAt + cd);
+        src.connect(bp);
+        bp.connect(g);
+        g.connect(ctx.destination);
+        src.start(tAt);
+        src.stop(tAt + cd + 0.02);
+      }
+    };
+
+    if (family === 'fire') {
+      // Warm roaring blaze + organic flame-lick LFO + sparse irregular ember crackles
+      spawnFilteredNoise({
+        filterType: 'lowpass',
+        fStart: 155,
+        fPeak: 580,
+        fEnd: 140,
+        q: 1.9,
+        lfoHz: 4.1,
+        lfoDepth: 95,
+        gainPeak: 0.2,
+        attackFrac: 0.14,
+        peakFrac: 0.48,
+      });
+      spawnSparseAccents(Math.min(6, Math.max(2, Math.round(dur * 1.4))), 1100, 2600, 3.0, 0.042, 0.04, 0.085);
+    } else if (family === 'water') {
+      // Sweeping pressurized hydro torrent / rolling ocean wave crest
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 250,
+        fPeak: 820,
+        fEnd: 185,
+        q: 1.2,
+        lfoHz: 2.3,
+        lfoDepth: 115,
+        gainPeak: 0.21,
+        attackFrac: 0.2,
+        peakFrac: 0.52,
+      });
+      spawnFilteredNoise({
+        filterType: 'lowpass',
+        fStart: 120,
+        fPeak: 260,
+        fEnd: 90,
+        q: 1.1,
+        lfoHz: 1.6,
+        lfoDepth: 35,
+        gainPeak: 0.11,
+        attackFrac: 0.22,
+        peakFrac: 0.55,
+      });
+    } else if (family === 'ice') {
+      // Arctic crystalline wind sweep + delicate non-periodic frost chimes
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 680,
+        fPeak: 2050,
+        fEnd: 540,
+        q: 1.8,
+        lfoHz: 2.6,
+        lfoDepth: 220,
+        gainPeak: 0.14,
+        attackFrac: 0.18,
+        peakFrac: 0.55,
+      });
+      const chimes = Math.min(5, Math.max(2, Math.round(dur * 1.1)));
+      const notes = [1318.5, 1567.9, 1760.0, 2093.0, 2349.3];
+      for (let i = 0; i < chimes; i++) {
+        const delay = dur * (0.14 + (i / chimes) * 0.65) + Math.random() * 0.14;
+        const f = notes[(i + Math.floor(Math.random() * notes.length)) % notes.length];
+        this.tone(f, 0.16, delay, 'triangle', 0.03 * powerGain, false, f * 1.12);
+      }
+    } else if (family === 'electric') {
+      // Crisp initial electric arc snap -> continuous rolling lowpass thunder boom (ZERO staccato!)
+      this.tone(1520, 0.08, 0.0, 'sawtooth', 0.055 * powerGain, false, 240);
+      spawnSparseAccents(2, 1600, 3400, 2.5, 0.065, 0.04, 0.09);
+      spawnFilteredNoise({
+        filterType: 'lowpass',
+        fStart: 420,
+        fPeak: 240,
+        fEnd: 68,
+        q: 2.2,
+        lfoHz: 3.1,
+        lfoDepth: 55,
+        gainPeak: 0.24,
+        attackFrac: 0.08,
+        peakFrac: 0.35,
+      });
+    } else if (family === 'wind') {
+      // Continuous haunting sweeping wind/vortex howl with slow organic Doppler modulation
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 220,
+        fPeak: 660,
+        fEnd: 175,
+        q: 2.8,
+        lfoHz: 1.55,
+        lfoDepth: 145,
+        gainPeak: 0.18,
+        attackFrac: 0.22,
+        peakFrac: 0.52,
+      });
+    } else if (family === 'beam') {
+      // Smooth charge-up hum -> sustained dual-detuned resonant laser roar -> clean power-down
+      const oscA = ctx.createOscillator();
+      const oscB = ctx.createOscillator();
+      oscA.type = 'sawtooth';
+      oscB.type = 'triangle';
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(360, now);
+      lp.frequency.exponentialRampToValueAtTime(1450, now + dur * 0.28);
+      lp.frequency.exponentialRampToValueAtTime(320, end);
+      oscA.frequency.setValueAtTime(155, now);
+      oscA.frequency.exponentialRampToValueAtTime(248, now + dur * 0.25);
+      oscA.frequency.exponentialRampToValueAtTime(118, end);
+      oscB.frequency.setValueAtTime(312, now);
+      oscB.frequency.exponentialRampToValueAtTime(498, now + dur * 0.25);
+      oscB.frequency.exponentialRampToValueAtTime(220, end);
+      const g = ctx.createGain();
+      const pk = Math.max(0.001, 0.095 * powerGain * volScale);
+      g.gain.setValueAtTime(0.0004, now);
+      g.gain.exponentialRampToValueAtTime(pk, now + dur * 0.24);
+      g.gain.setValueAtTime(pk * 0.85, now + dur * 0.78);
+      g.gain.exponentialRampToValueAtTime(0.0001, end + 0.07);
+      oscA.connect(lp);
+      oscB.connect(lp);
+      lp.connect(g);
+      g.connect(ctx.destination);
+      oscA.start(now);
+      oscB.start(now);
+      oscA.stop(end + 0.1);
+      oscB.stop(end + 0.1);
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 420,
+        fPeak: 1150,
+        fEnd: 280,
+        q: 1.6,
+        lfoHz: 5.2,
+        lfoDepth: 85,
+        gainPeak: 0.11,
+        attackFrac: 0.2,
+        peakFrac: 0.45,
+      });
+    } else if (family === 'meteor') {
+      // Descending atmospheric entry whoosh -> rolling heavy staggered meteor impacts
+      spawnFilteredNoise({
+        filterType: 'lowpass',
+        fStart: 780,
+        fPeak: 240,
+        fEnd: 78,
+        q: 1.9,
+        lfoHz: 2.2,
+        lfoDepth: 55,
+        gainPeak: 0.22,
+        attackFrac: 0.18,
+        peakFrac: 0.62,
+      });
+      const hits = Math.min(5, Math.max(2, Math.round(1.6 + dur * 0.9)));
+      for (let i = 0; i < hits; i++) {
+        const delay = dur * (0.22 + (i / hits) * 0.56) + Math.random() * 0.09;
+        const base = 95 - i * 8 + Math.random() * 18;
+        this.tone(base, 0.24, delay, 'triangle', 0.08 * powerGain, false, 34);
+      }
+    } else if (family === 'rock') {
+      // Cascading rock avalanche & sharp irregular crystalline stone fractures
+      spawnFilteredNoise({
+        filterType: 'lowpass',
+        fStart: 220,
+        fPeak: 460,
+        fEnd: 130,
+        q: 1.6,
+        lfoHz: 3.3,
+        lfoDepth: 75,
+        gainPeak: 0.18,
+        attackFrac: 0.15,
+        peakFrac: 0.5,
+      });
+      spawnSparseAccents(Math.min(5, Math.max(2, Math.round(dur * 1.6))), 480, 1450, 2.1, 0.068, 0.05, 0.11);
+    } else if (family === 'psychic') {
+      // Eerie dual-detuned harmonic telekinetic swell + phase shimmer
+      const o1 = ctx.createOscillator();
+      const o2 = ctx.createOscillator();
+      o1.type = 'sine';
+      o2.type = 'triangle';
+      o1.frequency.setValueAtTime(340, now);
+      o1.frequency.exponentialRampToValueAtTime(640, now + dur * 0.55);
+      o1.frequency.exponentialRampToValueAtTime(280, end);
+      o2.frequency.setValueAtTime(345, now);
+      o2.frequency.exponentialRampToValueAtTime(652, now + dur * 0.55);
+      o2.frequency.exponentialRampToValueAtTime(284, end);
+      const g = ctx.createGain();
+      const pk = Math.max(0.001, 0.078 * powerGain * volScale);
+      g.gain.setValueAtTime(0.0004, now);
+      g.gain.exponentialRampToValueAtTime(pk, now + dur * 0.32);
+      g.gain.setValueAtTime(pk * 0.82, now + dur * 0.72);
+      g.gain.exponentialRampToValueAtTime(0.0001, end + 0.08);
+      o1.connect(g);
+      o2.connect(g);
+      g.connect(ctx.destination);
+      o1.start(now);
+      o2.start(now);
+      o1.stop(end + 0.1);
+      o2.stop(end + 0.1);
+    } else {
+      // Fighting kinetic wind-whoosh flurry + heavy finisher shockwave thud
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 320,
+        fPeak: 920,
+        fEnd: 200,
+        q: 1.5,
+        lfoHz: 6.4,
+        lfoDepth: 160,
+        gainPeak: 0.16,
+        attackFrac: 0.1,
+        peakFrac: 0.55,
+      });
+      this.tone(145, 0.22, dur * 0.58, 'triangle', 0.095 * powerGain, false, 44);
+    }
+  }
+
   /** Play authentic multi-layered elemental skill SFX (shared across main 3D game & Combat Lab!) */
   playSkillSfx(params: {
     skillType?: string;
     skillId?: string;
     behavior?: string;
     heavy?: boolean;
+    durationSec?: number;
+    strength?: number;
   }) {
     this.unlock();
     if (this.muted || this.sfxVolume <= 0 || !this.combatSfxEnabled) return;
     const id = (params.skillId ?? '').toLowerCase();
     const type = (params.skillType ?? '').toLowerCase();
+    const behavior = (params.behavior ?? '').toLowerCase();
+    const str = params.strength ?? 1.0;
+
     // Tectonic rifting moves hand off directly to `playSustainedTerrainShift` for one unbroken continuous roar —
     // play only a subtle crisp trigger thud here so there is ZERO double-triggered or repetitive audio!
     if (id === 'earthquake' || id === 'fissure' || id === 'precipice_blades') {
       this.tone(112, 0.14, 0, 'triangle', 0.065, false, 48);
       return;
     }
-    const primary = resolveSkillSfxKind(params);
-    this.play(primary);
-    if (params.heavy || id === 'earthquake' || id === 'draco_meteor' || id === 'thunderbolt' || id === 'hydro_pump' || id === 'surf' || id === 'stone_edge' || id === 'rock_slide' || id === 'flamethrower' || id === 'ice_beam' || id === 'blizzard' || id === 'close_combat') {
+
+    // Route sustained / heavy elemental archetypes to ONE unbroken continuous Web Audio stream matched to VFX duration!
+    const isHeavyOrSustained =
+      Boolean(params.heavy) ||
+      (params.durationSec ?? 0) >= 1.1 ||
+      id === 'flamethrower' ||
+      id === 'fire_spin' ||
+      id === 'magma_storm' ||
+      id === 'hydro_pump' ||
+      id === 'surf' ||
+      id === 'whirlpool' ||
+      id === 'ice_beam' ||
+      id === 'blizzard' ||
+      id === 'thunderbolt' ||
+      id === 'thunder' ||
+      id === 'hurricane' ||
+      id === 'twister' ||
+      id === 'sand_tomb' ||
+      id === 'flash_cannon' ||
+      id === 'solar_beam' ||
+      id === 'hyper_beam' ||
+      id === 'draco_meteor' ||
+      id === 'rock_slide' ||
+      id === 'stone_edge' ||
+      id === 'psychic_nova' ||
+      id === 'close_combat';
+
+    if (isHeavyOrSustained) {
+      const dur = params.durationSec ?? (
+        id === 'twister' || id === 'fire_spin' || id === 'whirlpool' || id === 'sand_tomb' || id === 'magma_storm'
+          ? 4.6
+          : id === 'blizzard'
+            ? 3.4
+            : id === 'hurricane' || id === 'draco_meteor'
+              ? 2.6
+              : 1.75
+      );
+      if (id === 'draco_meteor' || behavior === 'meteor_drop') {
+        this.playSustainedElementalStream('meteor', dur, str);
+        return;
+      }
+      if (id === 'flash_cannon' || id === 'solar_beam' || id === 'hyper_beam' || id === 'steel_beam' || behavior === 'beam_pierce') {
+        this.playSustainedElementalStream('beam', dur, str);
+        return;
+      }
+      if (id === 'twister' || id === 'hurricane' || id === 'sand_tomb' || type === 'flying') {
+        this.playSustainedElementalStream('wind', dur, str);
+        return;
+      }
+      if (type === 'fire' || id === 'fire_spin' || id === 'magma_storm' || id === 'flamethrower') {
+        this.playSustainedElementalStream('fire', dur, str);
+        return;
+      }
+      if (type === 'water' || id === 'hydro_pump' || id === 'surf' || id === 'whirlpool') {
+        this.playSustainedElementalStream('water', dur, str);
+        return;
+      }
+      if (type === 'ice' || id === 'ice_beam' || id === 'blizzard') {
+        this.playSustainedElementalStream('ice', dur, str);
+        return;
+      }
+      if (type === 'electric' || id === 'thunderbolt' || id === 'thunder') {
+        this.playSustainedElementalStream('electric', Math.max(1.45, dur), str);
+        return;
+      }
+      if (type === 'rock' || id === 'rock_slide' || id === 'stone_edge') {
+        this.playSustainedElementalStream('rock', dur, str);
+        return;
+      }
+      if (type === 'psychic' || id === 'psychic_nova') {
+        this.playSustainedElementalStream('psychic', dur, str);
+        return;
+      }
       if (type === 'fighting' || id === 'close_combat') {
-        this.tone(860, 0.06, 0.06, 'sawtooth', 0.055, false, 240);
-        this.noise(0.08, 0.14, 0.085, 420);
-        this.tone(160, 0.11, 0.14, 'square', 0.075, false, 58);
-      } else if (type === 'rock' || id === 'rock_slide' || id === 'stone_edge') {
-        this.noise(0.14, 0.08, 0.08, 520);
-        this.tone(185, 0.12, 0.1, 'triangle', 0.07, false, 64);
-      } else if (type === 'ground' || id === 'earthquake') {
-        this.noise(0.28, 0.12, 0.09, 220);
-        this.tone(98, 0.26, 0.14, 'sawtooth', 0.078, false, 44);
-      } else if (type === 'fire') {
-        this.noise(0.24, 0.05, 0.08, 420);
-        this.tone(260, 0.22, 0.06, 'sawtooth', 0.062, false, 95);
-      } else if (type === 'water') {
-        this.noise(0.22, 0.06, 0.065, 900);
-        this.tone(240, 0.18, 0.08, 'triangle', 0.068, false, 560);
-      } else if (type === 'electric') {
-        this.noise(0.12, 0.12, 0.085, 1100);
-        this.tone(1480, 0.09, 0.12, 'sawtooth', 0.065, false, 210);
-      } else if (type === 'ice') {
-        this.tone(1560, 0.09, 0.09, 'triangle', 0.062, false, 2093);
-        this.noise(0.11, 0.12, 0.055, 2900);
+        this.playSustainedElementalStream('fighting', dur, str);
+        return;
       }
     }
+
+    const primary = resolveSkillSfxKind(params);
+    this.play(primary);
   }
 
   play(kind: SfxKind) {

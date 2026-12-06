@@ -5641,13 +5641,15 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             sim.pz = pPos.z;
           }
           const skillVfxShake = physicalSkillVfx.consumeCameraShake();
+          const skillVfxFov = physicalSkillVfx.consumeCameraFovPunch();
           const tunnelShakeFx = terrainTunnels.getActiveDeformationShake();
-          const combinedShake = Math.max(skillVfxShake * 0.42, tunnelShakeFx.shake * 0.65);
+          const combinedShake = Math.max(skillVfxShake * 0.45, tunnelShakeFx.shake * 0.65);
           if (combinedShake > 0) {
             shakeRef.current = Math.max(shakeRef.current, combinedShake);
           }
-          if (tunnelShakeFx.fovPunch > 0.05) {
-            fovPunchRef.current = Math.max(fovPunchRef.current, tunnelShakeFx.fovPunch * 2.2);
+          const combinedFov = Math.max(tunnelShakeFx.fovPunch, skillVfxFov);
+          if (combinedFov > 0.05) {
+            fovPunchRef.current = Math.max(fovPunchRef.current, combinedFov * 2.2);
           }
 
           // Apply Twister suction pull & Hurricane downwind push directly to combat enemies!

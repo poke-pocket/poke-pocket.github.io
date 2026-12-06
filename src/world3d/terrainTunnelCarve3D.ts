@@ -155,6 +155,8 @@ type VoxelCarveOp =
       radiusY: number;
       seed: number;
       healRatio?: number;
+      openProgress?: number;
+      openDurationSec?: number;
       recordId?: string;
     }
   | {
@@ -317,20 +319,27 @@ function applyVoxelCarveOp(chunk: VoxelTerrainChunk3D, op: VoxelCarveOp): number
   if (heal <= 0.02) return 0;
 
   if (op.kind === 'capsule') {
-    const segX = op.bx - op.ax;
-    const segY = op.by - op.ay;
-    const segZ = op.bz - op.az;
+    // Progressive laser-boring propagation along entry -> exit (`openProgress: 0 -> 1` drills smoothly through the mountain!)
+    const boreP = Math.max(0.02, Math.min(1.0, op.openProgress ?? 1.0));
+    const boreEase = boreP >= 0.995 ? 1.0 : boreP * boreP * (3 - 2 * boreP);
+    const activeBx = op.ax + (op.bx - op.ax) * boreEase;
+    const activeBy = op.ay + (op.by - op.ay) * boreEase;
+    const activeBz = op.az + (op.bz - op.az) * boreEase;
+    const segX = activeBx - op.ax;
+    const segY = activeBy - op.ay;
+    const segZ = activeBz - op.az;
     const segLenSq = Math.max(0.0001, segX * segX + segY * segY + segZ * segZ);
-    const effRx = op.radiusX * heal;
-    const effRy = op.radiusY * heal;
+    const radiusRamp = boreP >= 0.995 ? 1.0 : 0.42 + 0.58 * Math.min(1.0, boreEase * 1.45);
+    const effRx = op.radiusX * heal * radiusRamp;
+    const effRy = op.radiusY * heal * radiusRamp;
     const maxR = Math.max(effRx, effRy) + 1.1;
 
-    const ix0 = Math.max(minIx, Math.floor((Math.min(op.ax, op.bx) - maxR - originX) / voxelSizeXZ));
-    const ix1 = Math.min(maxIx, Math.ceil((Math.max(op.ax, op.bx) + maxR - originX) / voxelSizeXZ));
-    const iy0 = Math.max(minIy, Math.floor((Math.min(op.ay, op.by) - maxR - originY) / voxelSizeY));
-    const iy1 = Math.min(maxIy, Math.ceil((Math.max(op.ay, op.by) + maxR - originY) / voxelSizeY));
-    const iz0 = Math.max(minIz, Math.floor((Math.min(op.az, op.bz) - maxR - originZ) / voxelSizeXZ));
-    const iz1 = Math.min(maxIz, Math.ceil((Math.max(op.az, op.bz) + maxR - originZ) / voxelSizeXZ));
+    const ix0 = Math.max(minIx, Math.floor((Math.min(op.ax, activeBx) - maxR - originX) / voxelSizeXZ));
+    const ix1 = Math.min(maxIx, Math.ceil((Math.max(op.ax, activeBx) + maxR - originX) / voxelSizeXZ));
+    const iy0 = Math.max(minIy, Math.floor((Math.min(op.ay, activeBy) - maxR - originY) / voxelSizeY));
+    const iy1 = Math.min(maxIy, Math.ceil((Math.max(op.ay, activeBy) + maxR - originY) / voxelSizeY));
+    const iz0 = Math.max(minIz, Math.floor((Math.min(op.az, activeBz) - maxR - originZ) / voxelSizeXZ));
+    const iz1 = Math.min(maxIz, Math.ceil((Math.max(op.az, activeBz) + maxR - originZ) / voxelSizeXZ));
 
     const invRx = 1 / Math.max(0.25, effRx);
     const invRy = 1 / Math.max(0.25, effRy);
@@ -1536,6 +1545,7 @@ export function createTerrainTunnelManager3D(params: {
     const seed =
       ((Math.sin(entryX * 12.9898 + entryZ * 78.233 + seq * 7.13) * 43758.5453) % 97 + 97) % 97;
     const tunRecordId = `vtun_${seq++}`;
+    const boreDurationSec = Math.max(0.68, Math.min(2.6, 0.55 + length * 0.048));
     const op: VoxelCarveOp = {
       kind: 'capsule',
       ax,
@@ -1548,6 +1558,8 @@ export function createTerrainTunnelManager3D(params: {
       radiusY,
       seed,
       healRatio: 1.0,
+      openProgress: 1.0,
+      openDurationSec: boreDurationSec,
       recordId: tunRecordId,
     };
 
@@ -1565,7 +1577,13 @@ export function createTerrainTunnelManager3D(params: {
     }
 
     chunk.ops.push(op);
-    rebuildChunkSurfaceNetsGeometry(chunk);
+    if (hasDom) {
+      // In live browser gameplay, smoothly drill the tunnel forward from entry -> far exit over `boreDurationSec`!
+      op.openProgress = 0.06;
+      replayChunkOps(chunk);
+    } else {
+      rebuildChunkSurfaceNetsGeometry(chunk);
+    }
     rebuildBoxUniforms();
 
     const record: TerrainTunnelRecord = {
@@ -2185,13 +2203,13 @@ export function createTerrainTunnelManager3D(params: {
     updateCutawayForActor(actorPos, cameraPos, dt);
     if (dt <= 0 || chunks.length === 0) return;
 
-    // Step smooth progressive seismic tearing (`tectonic_rift`) & rock-piling (`fill_mound`) open animations!
+    // Step smooth progressive seismic tearing (`tectonic_rift`), rock-piling (`fill_mound`), & mountain laser-boring (`capsule`)!
     let hasOpening = false;
     for (let ci = 0; ci < chunks.length; ci++) {
       const ops = chunks[ci].ops;
       for (let oi = 0; oi < ops.length; oi++) {
         const op = ops[oi];
-        if ((op.kind === 'tectonic_rift' || op.kind === 'fill_mound') && (op.openProgress ?? 1.0) < 1.0) {
+        if ((op.kind === 'tectonic_rift' || op.kind === 'fill_mound' || op.kind === 'capsule') && (op.openProgress ?? 1.0) < 1.0) {
           hasOpening = true;
           break;
         }
@@ -2227,6 +2245,11 @@ export function createTerrainTunnelManager3D(params: {
           const nextP = Math.min(1.0, (op.openProgress ?? 0.03) + dt / dur);
           op.openProgress = nextP;
           if (nextP >= 1.0) anyCompleted = true;
+        } else if (op.kind === 'capsule' && (op.openProgress ?? 1.0) < 1.0) {
+          const dur = Math.max(0.55, op.openDurationSec ?? 0.95);
+          const nextP = Math.min(1.0, (op.openProgress ?? 0.06) + dt / dur);
+          op.openProgress = nextP;
+          if (nextP >= 1.0) anyCompleted = true;
         }
       }
     }
@@ -2239,7 +2262,7 @@ export function createTerrainTunnelManager3D(params: {
         let dirty = false;
         for (let oi = 0; oi < c.ops.length; oi++) {
           const op = c.ops[oi];
-          if (op.kind === 'tectonic_rift' || op.kind === 'fill_mound') {
+          if (op.kind === 'tectonic_rift' || op.kind === 'fill_mound' || op.kind === 'capsule') {
             if ((op.openProgress ?? 1.0) < 1.0 || anyCompleted) {
               dirty = true;
               break;
@@ -2359,6 +2382,14 @@ export function createTerrainTunnelManager3D(params: {
           const sh = (0.28 + 0.42 * s) * Math.max(0.7, Math.min(1.6, 0.65 + Math.log1p(Math.max(0, op.height)) * 0.35));
           if (sh > maxShake) maxShake = sh;
           const fp = 0.16 * s;
+          if (fp > maxFov) maxFov = fp;
+        } else if (op.kind === 'capsule') {
+          const p = op.openProgress ?? 1.0;
+          if (p >= 1.0) continue;
+          const s = Math.sin(p * Math.PI);
+          const sh = 0.34 + 0.52 * s;
+          if (sh > maxShake) maxShake = sh;
+          const fp = 0.22 + 0.38 * s;
           if (fp > maxFov) maxFov = fp;
         }
       }

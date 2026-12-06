@@ -576,25 +576,24 @@ export function evalCraterKineticFactor(
     const s = lt * lt * (3 - 2 * lt);
     curve = Math.pow(s, 1.3);
   } else if (kind === 'meteor_gouge' || kind === 'slope_cut') {
-    // Heavy kinetic thrust with crisp overshoot settle (easeOutBack)
-    const inv = 1 - lt;
-    const c1 = 1.35;
-    const c3 = c1 + 1;
-    curve = 1 + c3 * Math.pow(lt - 1, 3) + c1 * Math.pow(lt - 1, 2) - 0.02 * inv * inv;
+    // Progressive gouging sweep: initial contact -> heavy accelerating excavation -> grounded settle
+    const s = lt * lt * (3 - 2 * lt);
+    curve = Math.pow(s, 1.25) + Math.sin(lt * Math.PI) * 0.04;
   } else if (kind === 'shock_crack' || kind === 'beam_trench') {
-    // Explosive punchy zip outward / along the laser path (easeOutExpo)
-    curve = lt >= 1 ? 1 : 1 - Math.pow(2, -9 * lt);
+    // Smooth outward/forward fracture propagation (no abrupt frame-1 snap!)
+    const s = lt * lt * (3 - 2 * lt);
+    curve = Math.pow(s, 1.15);
   } else if (kind === 'ice_glacier') {
-    // Crisp crystalline freeze thrust with tiny frosty snap
-    const base = 1 - Math.pow(1 - lt, 3.4);
-    const snap = Math.sin(lt * Math.PI) * 0.06 * lt;
-    curve = base + snap;
+    // Organic crystalline freeze buildup with gentle icy snap at peak
+    const s = lt * lt * (3 - 2 * lt);
+    curve = Math.pow(s, 1.35) + Math.sin(lt * Math.PI) * 0.04 * lt;
   } else if (kind === 'telekinetic_rip') {
     // Smooth eerie levitation S-curve
     curve = 0.5 - 0.5 * Math.cos(lt * Math.PI);
   } else {
-    // Water erosion / generic: smooth easeOutCubic
-    curve = 1 - Math.pow(1 - lt, 3);
+    // Water erosion / generic impact: smooth organic S-curve escalation
+    const s = lt * lt * (3 - 2 * lt);
+    curve = Math.pow(s, 1.2);
   }
 
   return fromRatio + (1 - fromRatio) * curve;
@@ -1251,7 +1250,9 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       animProgress: instant ? 1 : 0,
       animDuration:
         defaultCraterAnimDuration(kind) *
-        (effDepth > 1.6 ? 1 + Math.min(2.6, (effDepth - 1.6) * 0.28) : 1.0),
+        (1 +
+          (effDepth > 1.4 ? Math.min(2.8, (effDepth - 1.4) * 0.32) : 0) +
+          (effRadius > 6.5 ? Math.min(1.8, (effRadius - 6.5) * 0.06) : 0)),
       animFromRatio: 0,
       createdAtMs: nowMs,
       updatedAtMs: nowMs,

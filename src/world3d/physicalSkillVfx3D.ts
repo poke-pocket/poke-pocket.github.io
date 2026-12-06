@@ -195,8 +195,12 @@ export interface CastMoveVfxParams {
 export interface PhysicalSkillVfx3D {
   castMoveVfx: (params: CastMoveVfxParams) => PhysicalSkillVfxArchetype;
   tick: (dt: number, camera?: THREE.Camera) => void;
-  /** Returns and resets the accumulated camera-shake magnitude (0..1) for this frame */
+  /** Returns and resets the accumulated camera-shake magnitude for this frame */
   consumeCameraShake: () => number;
+  /** Returns and resets the accumulated camera FOV punch (positive = dramatic wide kick, negative = psychic pull-in) */
+  consumeCameraFovPunch: () => number;
+  /** Returns the exact duration (seconds) of the most recently spawned VFX actor so audio syncs 1:1 */
+  getLastCastDurationSec: () => number;
   getActiveCount: () => number;
   clearAll: () => void;
   dispose: () => void;
@@ -209,6 +213,8 @@ interface VfxActor {
   duration: number;
   materials: THREE.Material[];
   lightIndex: number;
+  intensityScale?: number;
+  skillId?: string;
   update: (dt: number, age: number, progress: number) => void;
 }
 
@@ -747,10 +753,18 @@ export function createPhysicalSkillVfx3D(
 
   let nextLightSlot = 0;
   let pendingShake = 0;
+  let pendingFovPunch = 0;
+  let lastCastDurationSec = 1.6;
   const actors: VfxActor[] = [];
 
   const addShake = (amount: number) => {
-    pendingShake = Math.min(1.0, Math.max(pendingShake, amount));
+    pendingShake = Math.min(1.85, Math.max(pendingShake, amount));
+  };
+
+  const addFovPunch = (amount: number) => {
+    if (Math.abs(amount) > Math.abs(pendingFovPunch)) {
+      pendingFovPunch = Math.max(-0.6, Math.min(1.5, amount));
+    }
   };
 
   const claimLight = (actor: VfxActor, colorHex: number, distance = 16): number => {
@@ -3693,12 +3707,129 @@ export function createPhysicalSkillVfx3D(
       }
     }
 
+    actor.intensityScale = Math.max(0.68, Math.min(2.2, 0.72 + Math.log1p(Math.max(0, scaleBoost)) * 0.45));
+    actor.skillId = skill?.id ?? params.skillId;
+    lastCastDurationSec = actor.duration;
     markNoGroundAndTag(group);
     root.add(group);
     actors.push(actor);
     // Run an initial 0-step pose sync so Frame #0 already displays properly positioned meshes!
     actor.update(0, 0, 0);
     return archetype;
+  };
+
+  /** Unified per-archetype synchronized camera feel (shake + impact FOV punch) so EVERY skill shakes organically during intense moments! */
+  const applyArchetypeCameraFeel = (a: VfxActor, p: number) => {
+    const s = a.intensityScale ?? 1.0;
+    const bell = Math.sin(p * Math.PI);
+    switch (a.archetype) {
+      case 'fire_jet':
+        if (p > 0.06 && p < 0.86) {
+          addShake((0.14 + 0.16 * bell) * s);
+          addFovPunch(0.14 * bell * s);
+        }
+        break;
+      case 'water_jet':
+        if (p > 0.06 && p < 0.88) {
+          addShake((0.16 + 0.18 * bell) * s);
+          addFovPunch(0.18 * bell * s);
+        }
+        break;
+      case 'surf_wave':
+        if (p > 0.08 && p < 0.92) {
+          addShake((0.18 + 0.36 * bell) * s);
+          addFovPunch(0.32 * bell * s);
+        }
+        break;
+      case 'ice_spears':
+        if (a.skillId === 'blizzard' || a.skillId === 'sheer_cold') {
+          addShake((0.14 + 0.28 * bell) * s);
+          addFovPunch(0.2 * bell * s);
+        } else if (p > 0.12 && p < 0.85) {
+          addShake((0.12 + 0.18 * bell) * s);
+          addFovPunch(0.14 * bell * s);
+        }
+        break;
+      case 'lightning_strike':
+        if (p < 0.32) {
+          const boltEnv = Math.sin((p / 0.32) * Math.PI);
+          addShake(0.62 * boltEnv * s);
+          addFovPunch(0.55 * boltEnv * s);
+        } else if (p < 0.78) {
+          const tail = 1 - (p - 0.32) / 0.46;
+          addShake(0.22 * tail * s);
+        }
+        break;
+      case 'rock_slide':
+        if (p > 0.14 && p < 0.92) {
+          addShake((0.2 + 0.36 * bell) * s);
+          addFovPunch(0.24 * bell * s);
+        }
+        break;
+      case 'stone_edge':
+        if (p > 0.08 && p < 0.84) {
+          addShake((0.18 + 0.34 * bell) * s);
+          addFovPunch(0.28 * bell * s);
+        }
+        break;
+      case 'gale_stream':
+        addShake((0.14 + 0.26 * bell) * s);
+        addFovPunch(0.22 * bell * s);
+        break;
+      case 'wind_vortex':
+      case 'elemental_trap_vortex': {
+        const heavyVortex = a.skillId === 'magma_storm' ? 1.35 : a.skillId === 'sand_tomb' ? 1.15 : 1.0;
+        addShake((0.12 + 0.24 * bell) * s * heavyVortex);
+        addFovPunch(0.15 * bell * s * heavyVortex);
+        break;
+      }
+      case 'draco_meteor':
+        if (p > 0.18 && p < 0.94) {
+          addShake((0.28 + 0.56 * bell) * s);
+          addFovPunch(0.48 * bell * s);
+        }
+        break;
+      case 'kinetic_strike':
+        if (p > 0.1 && p < 0.88) {
+          const climax = p > 0.52 ? 1.45 : 0.85;
+          addShake((0.2 + 0.3 * bell) * s * climax);
+          addFovPunch(0.36 * bell * s * climax);
+        }
+        break;
+      case 'psychic_telekinesis':
+        if (p < 0.44) {
+          // Eerie telekinetic inward pull before shockwave release!
+          const pull = Math.sin((p / 0.44) * Math.PI * 0.5);
+          addShake(0.12 * pull * s);
+          addFovPunch(-0.24 * pull * Math.min(1.4, s));
+        } else if (p < 0.86) {
+          const burst = Math.sin(((p - 0.44) / 0.42) * Math.PI);
+          addShake(0.46 * burst * s);
+          addFovPunch(0.5 * burst * s);
+        }
+        break;
+      case 'energy_beam':
+        if (p < 0.18) {
+          // Rising charge tension micro-tremor
+          addShake(0.16 * (p / 0.18) * s);
+          addFovPunch(-0.14 * (p / 0.18) * Math.min(1.4, s));
+        } else if (p < 0.86) {
+          const beamEnv = Math.sin(((p - 0.18) / 0.68) * Math.PI);
+          addShake((0.28 + 0.44 * beamEnv) * s);
+          addFovPunch((0.26 + 0.36 * beamEnv) * s);
+        }
+        break;
+      case 'tectonic_quake':
+        // Primary seismic shake & FOV punch come directly from `terrainTunnels.getActiveDeformationShake()`!
+        break;
+      default:
+        if (p > 0.45 && p < 0.88) {
+          const pop = Math.sin(((p - 0.45) / 0.43) * Math.PI);
+          addShake(0.32 * pop * s);
+          addFovPunch(0.24 * pop * s);
+        }
+        break;
+    }
   };
 
   const tick: PhysicalSkillVfx3D['tick'] = (dt) => {
@@ -3708,6 +3839,7 @@ export function createPhysicalSkillVfx3D(
       a.age += safeDt;
       const p = Math.min(1, a.age / Math.max(0.01, a.duration));
       a.update(safeDt, a.age, p);
+      applyArchetypeCameraFeel(a, p);
       if (a.age >= a.duration) {
         destroyActorAt(i);
       }
@@ -3720,6 +3852,14 @@ export function createPhysicalSkillVfx3D(
     return val;
   };
 
+  const consumeCameraFovPunch = (): number => {
+    const val = pendingFovPunch;
+    pendingFovPunch = 0;
+    return val;
+  };
+
+  const getLastCastDurationSec = () => lastCastDurationSec;
+
   const getActiveCount = () => actors.length;
 
   const clearAll = () => {
@@ -3727,6 +3867,7 @@ export function createPhysicalSkillVfx3D(
       destroyActorAt(actors.length - 1);
     }
     pendingShake = 0;
+    pendingFovPunch = 0;
   };
 
   const dispose = () => {
@@ -3741,6 +3882,8 @@ export function createPhysicalSkillVfx3D(
     castMoveVfx,
     tick,
     consumeCameraShake,
+    consumeCameraFovPunch,
+    getLastCastDurationSec,
     getActiveCount,
     clearAll,
     dispose,
