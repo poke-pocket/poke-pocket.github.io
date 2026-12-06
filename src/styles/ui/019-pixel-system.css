@@ -64,6 +64,8 @@
 .surv-top-btn.is-lg.is-tactics,
 .surv-top-btn.is-lg.is-care-btn,
 .surv-top-btn.is-lg.is-gear-btn {
+  position: relative;
+  overflow: visible;
   width: var(--hud-top-card-h);
   height: var(--hud-top-card-h);
   padding: 0;

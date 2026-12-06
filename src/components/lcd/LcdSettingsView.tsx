@@ -13,6 +13,7 @@ import { type AppLang, tr } from '../../data/i18n';
 import { trSettings } from '../../data/i18nSettings';
 import { DIFFICULTIES } from '../../data/survivorsTactics';
 import { trDifficultyMeta } from '../../data/i18nAchievements';
+import { clearWorldDestructionForSlot } from '../../utils/worldDestructionStore';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest?: { seq: number; category: 'time' | 'weather' }; demoDebug?: boolean }> = ({ ctx, debugSettingsRequest, demoDebug = false }) => {
@@ -905,6 +906,49 @@ export const LcdSettingsView: React.FC<{ ctx: LcdSharedCtx; debugSettingsRequest
                           </small>
                         );
                       })()}
+                    </div>
+                  </div>
+
+                  <div className="settings-card">
+                    <div className="settings-card-head is-stacked">
+                      <div>
+                        <strong>{t('地形破坏与自然恢复')}</strong>
+                        <small>{t('动态材质与属性抗性：弹坑、焦土、冰霜与草木破坏会持久记录，并随天气和时间流逝自然恢复')}</small>
+                      </div>
+                      <div className="inline-icon-row">
+                        {(
+                          [
+                            ['slow', t('缓慢')],
+                            ['normal', t('标准')],
+                            ['fast', t('快速')],
+                            ['permanent', t('永久保留')],
+                          ] as const
+                        ).map(([recId, lbl]) => (
+                          <button
+                            key={recId}
+                            type="button"
+                            className={`lcd-subtab ${(prefs.worldDestructionRecovery ?? 'normal') === recId ? 'active' : ''}`}
+                            onClick={() => {
+                              sound.play('cursor');
+                              setPref({ worldDestructionRecovery: recId });
+                            }}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          className="lcd-subtab"
+                          onClick={() => {
+                            sound.play('confirm');
+                            void clearWorldDestructionForSlot(activeSlotId ?? 'slot_1');
+                            window.dispatchEvent(new CustomEvent('poke-pocket:reset-world-destruction'));
+                            showDebugToast(t('已恢复当前世界原始地貌'));
+                          }}
+                        >
+                          {t('恢复原始地貌')}
+                        </button>
+                      </div>
                     </div>
                   </div>
 

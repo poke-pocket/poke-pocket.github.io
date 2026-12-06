@@ -256,6 +256,32 @@ export function getSeamlessBiomeAt3D(
   return 'verdant_forest';
 }
 
+let fallbackDestructTex: THREE.DataTexture | null = null;
+function getFallbackDestructTex(): THREE.DataTexture {
+  if (fallbackDestructTex) return fallbackDestructTex;
+  const data = new Uint8Array([0, 0, 0, 128]);
+  const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  fallbackDestructTex = tex;
+  return tex;
+}
+
+export function syncTerrainDestructionUniforms3D(
+  mat: THREE.ShaderMaterial | null | undefined,
+  tex: THREE.DataTexture | null | undefined,
+  bounds: THREE.Vector4 | null | undefined,
+): void {
+  if (!mat?.uniforms) return;
+  if (mat.uniforms.uDestructMap) {
+    mat.uniforms.uDestructMap.value = tex ?? getFallbackDestructTex();
+  }
+  if (mat.uniforms.uDestructBounds && bounds) {
+    mat.uniforms.uDestructBounds.value.copy(bounds);
+  }
+}
+
 export function createSculptedTerrainMaterial(
   biome: BiomeId,
   texSet: BiomeTextureSet,
@@ -290,6 +316,8 @@ export function createSculptedTerrainMaterial(
       uSunDir: { value: new THREE.Vector3(0.54, 0.78, 0.44).normalize() },
       uUrbanZones: { value: Array.from({length:8},()=>new THREE.Vector4()) },
       uUrbanParks: { value: Array.from({length:16},()=>new THREE.Vector4()) },
+      uDestructMap: { value: getFallbackDestructTex() },
+      uDestructBounds: { value: new THREE.Vector4(0, 0, 1 / 96, 0) },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -325,6 +353,8 @@ export function createSculptedTerrainMaterial(
       uniform vec3 uSunDir;
       uniform vec4 uUrbanZones[8];
       uniform vec4 uUrbanParks[16];
+      uniform sampler2D uDestructMap;
+      uniform vec4 uDestructBounds;
 
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
@@ -763,6 +793,47 @@ export function createSculptedTerrainMaterial(
           weatherSnowCol += vec3(0.07, 0.09, 0.12) * spkTwinkle;
 
           albedo = mix(albedo, weatherSnowCol, totalWeatherSnow);
+        }
+
+        // === REAL-TIME PERSISTENT WORLD DESTRUCTION MAP (Scorch / Ice / Wet / Crater Relief) ===
+        if (uDestructBounds.w > 0.5) {
+          vec2 dUv = (vWorldPos.xz - uDestructBounds.xy) * uDestructBounds.z;
+          if (dUv.x > 0.005 && dUv.x < 0.995 && dUv.y > 0.005 && dUv.y < 0.995) {
+            vec4 dState = texture2D(uDestructMap, dUv);
+            float dScorch = dState.r;
+            float dIce = dState.g;
+            float dWet = dState.b;
+            float dRelief = (dState.a - 0.5) * 5.0;
+
+            if (dRelief < -0.07) {
+              float bowlMask = clamp(-dRelief * 0.95, 0.0, 1.0);
+              float crNoise = groundHash12(floor(vWorldPos.xz * 3.5));
+              vec3 subsoil = mix(cliffCol * 0.58, vec3(0.24, 0.20, 0.18), 0.45) * (0.86 + crNoise * 0.24);
+              albedo = mix(albedo, subsoil, bowlMask * 0.88);
+            } else if (dRelief > 0.05) {
+              float rimMask = clamp(dRelief * 2.1, 0.0, 1.0);
+              vec3 rimDirt = mix(cliffCol * 0.90, vec3(0.48, 0.39, 0.28), 0.45);
+              albedo = mix(albedo, rimDirt, rimMask * 0.62);
+            }
+
+            if (dScorch > 0.04) {
+              float ashRnd = groundHash12(floor(vWorldPos.xz * 4.2));
+              vec3 charCol = mix(vec3(0.11, 0.10, 0.12), vec3(0.25, 0.22, 0.20), ashRnd * 0.65);
+              albedo = mix(albedo, charCol, smoothstep(0.04, 0.70, dScorch) * 0.88);
+              float emberDot = step(0.955, ashRnd) * smoothstep(0.55, 0.95, dScorch) * (0.6 + 0.4 * sin(uTime * 6.5 + ashRnd * 24.0));
+              albedo += vec3(0.95, 0.36, 0.06) * emberDot;
+            }
+
+            if (dWet > 0.04) {
+              albedo = mix(albedo, albedo * vec3(0.60, 0.68, 0.80), smoothstep(0.04, 0.80, dWet) * 0.72);
+            }
+
+            if (dIce > 0.04) {
+              float iceSpark = step(0.935, groundHash12(floor(vWorldPos.xz * 4.0)));
+              vec3 iceCol = mix(vec3(0.58, 0.85, 0.98), vec3(0.88, 0.97, 1.0), 0.45 + iceSpark * 0.55);
+              albedo = mix(albedo, iceCol, smoothstep(0.04, 0.65, dIce) * 0.82);
+            }
+          }
         }
 
         // Smooth HD-2D sunlit shading modulated by live weather/overcast light scale

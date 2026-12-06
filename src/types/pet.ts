@@ -814,6 +814,7 @@ export interface GamePrefs {
   pixelStyle?: PixelStylePrefs;
   // Minecraft-style World Settings (Difficulty, Mode, Weather Override, Temperature, Peaceful Towns)
   worldDifficulty?: 'easy' | 'normal' | 'hard' | 'nightmare';
+  worldDestructionRecovery?: 'slow' | 'normal' | 'fast' | 'permanent';
   worldGameMode?: 'story' | 'endless';
   worldWeatherMode?: 'auto' | 'clear' | 'cloudy' | 'rain' | 'storm' | 'hail' | 'snow' | 'windy';
   worldWeatherIntensity?: 'light' | 'moderate' | 'heavy';
@@ -860,6 +861,7 @@ export const DEFAULT_GAME_PREFS: GamePrefs = {
     targets: { ...DEFAULT_PIXEL_STYLE_PREFS.targets },
   },
   worldDifficulty: 'normal',
+  worldDestructionRecovery: 'normal',
   worldGameMode: 'story',
   worldWeatherMode: 'auto',
   worldWeatherIntensity: 'moderate',

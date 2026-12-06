@@ -1619,6 +1619,20 @@ export function getAnimatedGifTextures(
   return entry;
 }
 
+export function markAllCharacterTexturesNeedsUpdate(): void {
+  for (const frames of Object.values(heroSpriteFramesCache)) {
+    if (!frames) continue;
+    for (const tex of Object.values(frames)) {
+      if (tex) tex.needsUpdate = true;
+    }
+  }
+  for (const sheet of animatedGifCache.values()) {
+    for (const tex of sheet.frames) {
+      if (tex) tex.needsUpdate = true;
+    }
+  }
+}
+
 export function sampleAnimatedFrame(sheet: AnimatedSpriteSheet3D, timeSec: number): THREE.Texture {
   if (sheet.frames.length <= 1) return sheet.frames[0];
   let t = timeSec % sheet.totalDuration;

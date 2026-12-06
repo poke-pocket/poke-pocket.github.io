@@ -1,0 +1,1511 @@
+import * as THREE from 'three';
+import type { PokemonType18 } from '../data/survivorsTactics';
+import type { SplatVfxDensityId } from '../types/pet';
+import { tagSceneCategory3D } from './pixelStylePipeline3D';
+
+/**
+ * Unified World Physical Particle & Elemental Emergence Engine:
+ *
+ * - Up to 7,000 real physical particles stored in zero-GC Struct-of-Arrays (`Float32Array`/`Uint8Array`)
+ *   and rendered in ONE GPU draw call (`InstancedBufferGeometry` + GLSL3 Ink-Style spherical/faceted shader).
+ * - Every particle is real world matter: excavated earth, shattered boulder stones, stripped tree-canopy
+ *   Gaussian-splat leaves, wood splinters, buoyant flames, gravity-arcing water droplets that roll into
+ *   craters, crystalline ice shards, conductive electric sparks, telekinetic motes & rising steam.
+ * - Pokémon skills act as real physical operators:
+ *     * Vortex fields (Flying/Wind) physically suck up settled leaves, rocks, AND fire -> emergent Fire Tornado!
+ *     * Fire + Water particles collide in spatial hash -> Flash Steam Vaporization!
+ *     * Ice + Water -> Flash Freeze into ice shards!
+ *     * Psychic / Rock / Ground -> lift & hurl actual settled rocks/earth chunks from the ground!
+ *     * Electric -> chains across nearby water droplets & wet ground!
+ * - High-velocity player combat particles perform real spatial-hash hit detection against enemies.
+ */
+
+export const MAX_PHYSICAL_PARTICLES = 7000;
+
+export const PARTICLE_KIND = {
+  EARTH: 0,
+  ROCK: 1,
+  LEAF: 2,
+  WOOD: 3,
+  FIRE: 4,
+  WATER: 5,
+  ICE: 6,
+  ELECTRIC: 7,
+  PSYCHIC: 8,
+  STEAM: 9,
+  POISON: 10,
+  ENERGY: 11,
+} as const;
+
+export type PhysicalParticleKind = (typeof PARTICLE_KIND)[keyof typeof PARTICLE_KIND];
+
+export type ParticleForceFieldKind =
+  | 'vortex'
+  | 'telekinesis'
+  | 'radial_blast'
+  | 'shock_chain'
+  | 'freeze_wave';
+
+export interface ActiveForceField {
+  id: number;
+  kind: ParticleForceFieldKind;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+  radius: number;
+  strength: number;
+  age: number;
+  maxLife: number;
+  ownerFollowerId?: string;
+  damageScale: number;
+  /** Emergent elemental infusion counter: e.g. vortex absorbing fire -> Fire Tornado! */
+  absorbedFire: number;
+  absorbedIceWater: number;
+  absorbedDebris: number;
+  emergentTag?: 'fire_tornado' | 'frost_cyclone' | 'debris_storm';
+  launched?: boolean;
+}
+
+export interface ParticleEnemyTarget {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+}
+
+export interface ParticleEnemyHit {
+  enemyId: number;
+  damage: number;
+  kind: PhysicalParticleKind;
+  vx: number;
+  vz: number;
+  ownerFollowerId?: string;
+  emergentReaction?: 'fire_tornado' | 'steam_burst' | 'frost_shatter' | 'wet_shock';
+}
+
+export interface EmergentReactionEvent {
+  kind: 'fire_tornado' | 'steam_burst' | 'flash_freeze' | 'wet_shock';
+  x: number;
+  y: number;
+  z: number;
+  power: number;
+}
+
+export interface PhysicalParticleField3D {
+  mesh: THREE.Mesh;
+  /** Spawn a burst of real physical particles */
+  spawnBurst: (opts: {
+    x: number;
+    y: number;
+    z: number;
+    kind: PhysicalParticleKind;
+    count: number;
+    speedMin?: number;
+    speedMax?: number;
+    upBias?: number;
+    spread?: number;
+    dirX?: number;
+    dirY?: number;
+    dirZ?: number;
+    radiusMin?: number;
+    radiusMax?: number;
+    lifeMin?: number;
+    lifeMax?: number;
+    colorHex?: number;
+    palette?: readonly number[];
+    canDamageEnemy?: boolean;
+    damageVal?: number;
+    ownerFollowerId?: string;
+  }) => number;
+  /** Explode a felled tree's actual Gaussian-splat foliage & wood bark into real world particles! */
+  spawnTreeCanopyShatter: (opts: {
+    x: number;
+    y: number;
+    z: number;
+    width: number;
+    height: number;
+    paletteKind?: 'emerald' | 'pine' | 'autumn' | 'sakura';
+    burning?: boolean;
+    impulseX?: number;
+    impulseZ?: number;
+  }) => number;
+  /** Shatter a voxel boulder into heavy bouncing stone debris that stays manipulable on the ground! */
+  spawnBoulderShatter: (opts: {
+    x: number;
+    y: number;
+    z: number;
+    scale: number;
+    biome?: string;
+    shatteredByIce?: boolean;
+    impulseX?: number;
+    impulseZ?: number;
+  }) => number;
+  /** Eject real ground soil/sand/basalt/snow clods from a freshly carved terrain crater! */
+  spawnCraterEjecta: (opts: {
+    x: number;
+    y: number;
+    z: number;
+    radius: number;
+    depth: number;
+    biome?: string;
+    snowCover?: number;
+    canDamageEnemy?: boolean;
+    damageVal?: number;
+    ownerFollowerId?: string;
+  }) => number;
+  /** High-level Pokémon skill particle operator: launches real physical streams, vortices, rock-lifts, freeze beams & shock chains! */
+  castSkillParticleOperator: (opts: {
+    skillType: PokemonType18;
+    fromX: number;
+    fromY: number;
+    fromZ: number;
+    toX: number;
+    toY: number;
+    toZ: number;
+    power: number;
+    areaMult?: number;
+    ownerFollowerId?: string;
+    isWetAtTarget?: boolean;
+    biome?: string;
+    snowCover?: number;
+  }) => { spawned: number; fieldKind?: ParticleForceFieldKind; grabbedDebris: number };
+  /** Add a custom force field directly */
+  addForceField: (field: Omit<ActiveForceField, 'id' | 'age' | 'absorbedFire' | 'absorbedIceWater' | 'absorbedDebris'>) => ActiveForceField;
+  /** Step physics, terrain bouncing, force fields, elemental reactions & spatial-hash enemy hits */
+  tick: (params: {
+    dt: number;
+    density: SplatVfxDensityId;
+    windX: number;
+    windZ: number;
+    getHeight: (wx: number, wz: number) => number;
+    enemies?: readonly ParticleEnemyTarget[];
+    lightGain?: number;
+  }) => {
+    hits: ParticleEnemyHit[];
+    reactions: EmergentReactionEvent[];
+  };
+  getActiveCount: () => number;
+  getSettledDebrisCount: () => number;
+  getActiveFieldCount: () => number;
+  clearAll: () => void;
+  dispose: () => void;
+}
+
+const BUDGET_BY_DENSITY: Record<SplatVfxDensityId, number> = {
+  off: 1600, // Keep core skill physics alive even when Ink-Style decorative splats are toggled off
+  low: 2800,
+  medium: 4800,
+  high: MAX_PHYSICAL_PARTICLES,
+};
+
+const PHYSICAL_PARTICLE_VERT_GLSL3 = /* glsl */ `
+precision highp float;
+
+in vec3 aCenter;
+in vec3 aColor;
+in vec4 aSpec; // x = radius, y = emissive (0..1), z = shape (0=sphere, 1=shard/rock, 2=leaf/ember), w = spin
+
+uniform float uLightGain;
+
+out vec2 vQuad;
+out vec3 vColor;
+out float vEmissive;
+out float vShape;
+
+void main() {
+  float rad = aSpec.x;
+  if (rad <= 0.0005) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+
+  vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+  vec3 up    = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+
+  float c = cos(aSpec.w);
+  float s = sin(aSpec.w);
+  vec2 rotP = vec2(position.x * c - position.y * s, position.x * s + position.y * c);
+
+  // Taper leaf & ice shard aspect slightly for tactile silhouettes
+  float sx = aSpec.z > 1.5 ? rad * 1.18 : rad;
+  float sy = aSpec.z > 1.5 ? rad * 0.72 : (aSpec.z > 0.5 ? rad * 1.12 : rad);
+
+  vec3 worldPos = aCenter + right * (rotP.x * sx * 2.0) + up * (rotP.y * sy * 2.0);
+  vQuad = position.xy * 2.0;
+  vColor = aColor;
+  vEmissive = aSpec.y;
+  vShape = aSpec.z;
+
+  gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+}
+`;
+
+const PHYSICAL_PARTICLE_FRAG_GLSL3 = /* glsl */ `
+precision highp float;
+
+uniform float uLightGain;
+
+in vec2 vQuad;
+in vec3 vColor;
+in float vEmissive;
+in float vShape;
+
+out vec4 fragColor;
+
+void main() {
+  vec2 q = vQuad;
+  float r2 = dot(q, q);
+
+  if (vShape > 0.5 && vShape < 1.5) {
+    // Faceted pixel rock / ice shard silhouette (crisp beveled diamond-box!)
+    float boxD = max(abs(q.x), abs(q.y));
+    float diaD = (abs(q.x) + abs(q.y)) * 0.74;
+    if (max(boxD, diaD) > 0.96) discard;
+    float facet = clamp(0.62 + q.y * 0.28 - q.x * 0.24, 0.35, 1.25);
+    vec3 lit = vColor * mix(facet * uLightGain, 1.35, vEmissive);
+    fragColor = vec4(lit, 1.0);
+    return;
+  }
+
+  // Ink-Style Gaussian spherical orb (leaves, water droplets, fire embers, steam, earth clods)
+  float g = exp(-r2 * 1.85);
+  if (g < 0.28) discard;
+
+  float nz = sqrt(max(0.0, 1.0 - min(1.0, r2)));
+  float dome = clamp(0.54 + q.y * 0.34 - q.x * 0.18 + nz * 0.18, 0.32, 1.25);
+  // Bright sunlit core / emissive glow for flames, sparks & psychic motes
+  vec3 lit = vColor * mix(dome * uLightGain, 1.15 + g * 0.45, vEmissive);
+  if (vEmissive > 0.55 && r2 < 0.28) {
+    lit = mix(lit, vec3(1.0, 0.98, 0.90), (0.28 - r2) * 1.6 * vEmissive);
+  }
+  fragColor = vec4(lit, 1.0);
+}
+`;
+
+const BIOME_EARTH_PALETTES: Record<string, readonly number[]> = {
+  verdant_forest: [0x6e4e34, 0x563c27, 0x7f5d3c, 0x456b34, 0x8a6a47],
+  rocky_desert: [0xc69f5c, 0xa87d44, 0xd8b574, 0x8a6437, 0x9b7952],
+  sky_glacier: [0xa6c8e4, 0x7b9fc2, 0xd4eaf8, 0x67798e, 0x8eb4d6],
+  cinnabar_isle: [0x3d333c, 0x54454f, 0x2a232b, 0x7c4a38, 0xe85a24],
+  storm_coast: [0xb49f6e, 0x6f7378, 0x8a7d58, 0x546874, 0xcab886],
+};
+
+const TREE_CANOPY_PALETTES: Record<'emerald' | 'pine' | 'autumn' | 'sakura', readonly number[]> = {
+  emerald: [0x2d7849, 0x49a64c, 0x82cf55, 0xd4f279, 0x5c3928],
+  pine: [0x1d4746, 0x296b59, 0x3e9168, 0x6bbd7a, 0x543426],
+  autumn: [0xa64e21, 0xde842a, 0xf7be45, 0xfff3b8, 0x593424],
+  sakura: [0xb05486, 0xe37fb0, 0xffb3d4, 0xfff0f6, 0x5e3d3a],
+};
+
+const TYPE_DEFAULT_PALETTES: Partial<Record<PokemonType18, readonly number[]>> = {
+  fire: [0xff4d1a, 0xff8a1f, 0xffd046, 0xfff0a6],
+  water: [0x2f88e8, 0x54b4ff, 0x96dcff, 0xd8f4ff],
+  ice: [0x78d9ff, 0xaeeeff, 0xdff8ff, 0x58a8e8],
+  electric: [0xffe438, 0xfff694, 0x72e6ff, 0xffb824],
+  grass: [0x3ea842, 0x78cf4e, 0xbef068, 0x2a7a3a],
+  rock: [0x8b7e72, 0xa89989, 0x6c6158, 0xc4b5a2],
+  ground: [0xa87844, 0x825a32, 0xc99c5e, 0x68482a],
+  flying: [0xcbe8ff, 0xeef8ff, 0x8ec4e8, 0x78cf58],
+  psychic: [0xd95cff, 0xff7ae0, 0x9b66ff, 0xffe0ff],
+  poison: [0xa344d8, 0xc864ff, 0x6c2898, 0x76e058],
+  dragon: [0x5868ff, 0x8e5cff, 0xff6b52, 0x68d4ff],
+  dark: [0x4c3a5c, 0x7c4c9e, 0x2a2034, 0xc84878],
+  ghost: [0x7e54c8, 0xb288ff, 0x4c3480, 0x68f0d8],
+  steel: [0xa8b8c8, 0xd4e2f0, 0x768496, 0xfff4d0],
+  fighting: [0xe86438, 0xff9b42, 0xc44428, 0xffe49c],
+  fairy: [0xff8ad4, 0xffbce6, 0xffe880, 0xffffff],
+  bug: [0x92c834, 0xbce654, 0x669628, 0xe8ff94],
+  normal: [0xe8e0d0, 0xc8bea8, 0xffffff, 0xa89e8c],
+};
+
+function hexToRgb01(hex: number): [number, number, number] {
+  return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
+}
+
+export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParticleField3D {
+  const baseQuad = new THREE.PlaneGeometry(1, 1);
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.index = baseQuad.index;
+  geo.attributes.position = baseQuad.attributes.position;
+  baseQuad.dispose();
+
+  const centerArr = new Float32Array(MAX_PHYSICAL_PARTICLES * 3);
+  const colorArr = new Float32Array(MAX_PHYSICAL_PARTICLES * 3);
+  const specArr = new Float32Array(MAX_PHYSICAL_PARTICLES * 4);
+
+  const centerAttr = new THREE.InstancedBufferAttribute(centerArr, 3);
+  const colorAttr = new THREE.InstancedBufferAttribute(colorArr, 3);
+  const specAttr = new THREE.InstancedBufferAttribute(specArr, 4);
+  centerAttr.setUsage(THREE.DynamicDrawUsage);
+  colorAttr.setUsage(THREE.DynamicDrawUsage);
+  specAttr.setUsage(THREE.DynamicDrawUsage);
+
+  geo.setAttribute('aCenter', centerAttr);
+  geo.setAttribute('aColor', colorAttr);
+  geo.setAttribute('aSpec', specAttr);
+  geo.instanceCount = 0;
+
+  const mat = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    vertexShader: PHYSICAL_PARTICLE_VERT_GLSL3,
+    fragmentShader: PHYSICAL_PARTICLE_FRAG_GLSL3,
+    depthTest: true,
+    depthWrite: true,
+    transparent: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uLightGain: { value: 1.0 },
+    },
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.visible = false;
+  mesh.name = 'physicalParticleField3D';
+  tagSceneCategory3D(mesh, 'vfx');
+  scene.add(mesh);
+
+  // Zero-GC Struct-of-Arrays backing storage
+  const active = new Uint8Array(MAX_PHYSICAL_PARTICLES);
+  const kindArr = new Uint8Array(MAX_PHYSICAL_PARTICLES);
+  const settled = new Uint8Array(MAX_PHYSICAL_PARTICLES);
+  const canDmg = new Uint8Array(MAX_PHYSICAL_PARTICLES);
+
+  const px = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const py = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const pz = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const vx = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const vy = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const vz = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const radius = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const age = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const maxLife = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const spin = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const spinVel = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const colR = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const colG = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const colB = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const emissive = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const dmgArr = new Float32Array(MAX_PHYSICAL_PARTICLES);
+  const ownerArr: (string | undefined)[] = new Array(MAX_PHYSICAL_PARTICLES).fill(undefined);
+
+  const fields: ActiveForceField[] = [];
+  let nextFieldId = 1;
+  let cursor = 0;
+  let activeCount = 0;
+  let settledDebrisCount = 0;
+  let lastBudget = MAX_PHYSICAL_PARTICLES;
+
+  // Lightweight per-enemy hit cooldown map so multi-particle clouds feel crisp without melting bosses in 1 frame
+  const enemyHitCd = new Map<number, number>();
+  // Spatial hash for real elemental reactions (Fire <-> Water -> Steam, Ice <-> Water -> Freeze, Fire <-> Leaf -> Ignite)
+  const elemHash = new Map<number, number>(); // cellHash -> first fire/water/ice particle index
+
+  const hashCell2D = (cx: number, cz: number): number =>
+    ((cx + 4096) & 0x1fff) | (((cz + 4096) & 0x1fff) << 13);
+
+  const allocSlot = (budget: number): number => {
+    const cap = Math.max(1, Math.min(MAX_PHYSICAL_PARTICLES, budget));
+    for (let step = 0; step < 64; step++) {
+      const idx = (cursor + step) % cap;
+      if (active[idx] === 0) {
+        cursor = (idx + 1) % cap;
+        return idx;
+      }
+    }
+    // Prefer overwriting an old settled particle before overwriting live combat particles
+    for (let step = 0; step < 48; step++) {
+      const idx = (cursor + step) % cap;
+      if (settled[idx] === 1) {
+        cursor = (idx + 1) % cap;
+        return idx;
+      }
+    }
+    const idx = cursor % cap;
+    cursor = (idx + 1) % cap;
+    return idx;
+  };
+
+  const defaultShapeForKind = (k: PhysicalParticleKind): number => {
+    if (k === PARTICLE_KIND.ROCK || k === PARTICLE_KIND.ICE || k === PARTICLE_KIND.WOOD) return 1.0;
+    if (k === PARTICLE_KIND.LEAF || k === PARTICLE_KIND.ELECTRIC) return 2.0;
+    return 0.0;
+  };
+
+  const defaultEmissiveForKind = (k: PhysicalParticleKind): number => {
+    if (k === PARTICLE_KIND.FIRE || k === PARTICLE_KIND.ELECTRIC) return 0.92;
+    if (k === PARTICLE_KIND.PSYCHIC || k === PARTICLE_KIND.ENERGY) return 0.72;
+    if (k === PARTICLE_KIND.ICE) return 0.28;
+    if (k === PARTICLE_KIND.WATER) return 0.16;
+    if (k === PARTICLE_KIND.STEAM) return 0.22;
+    if (k === PARTICLE_KIND.POISON) return 0.45;
+    return 0.0;
+  };
+
+  const spawnOne = (
+    x: number,
+    y: number,
+    z: number,
+    ivx: number,
+    ivy: number,
+    ivz: number,
+    kind: PhysicalParticleKind,
+    rad: number,
+    life: number,
+    hex: number,
+    canDamageEnemy = false,
+    damageVal = 0,
+    ownerFollowerId?: string,
+  ): number => {
+    const idx = allocSlot(lastBudget);
+    active[idx] = 1;
+    kindArr[idx] = kind;
+    settled[idx] = 0;
+    canDmg[idx] = canDamageEnemy ? 1 : 0;
+
+    px[idx] = x;
+    py[idx] = y;
+    pz[idx] = z;
+    vx[idx] = ivx;
+    vy[idx] = ivy;
+    vz[idx] = ivz;
+    radius[idx] = rad;
+    age[idx] = 0;
+    maxLife[idx] = life;
+    spin[idx] = Math.random() * Math.PI * 2;
+    spinVel[idx] = (Math.random() - 0.5) * 9.0;
+
+    const [r, g, b] = hexToRgb01(hex);
+    colR[idx] = r;
+    colG[idx] = g;
+    colB[idx] = b;
+    emissive[idx] = defaultEmissiveForKind(kind);
+    dmgArr[idx] = damageVal;
+    ownerArr[idx] = ownerFollowerId;
+    return idx;
+  };
+
+  const spawnBurst: PhysicalParticleField3D['spawnBurst'] = ({
+    x,
+    y,
+    z,
+    kind,
+    count,
+    speedMin = 2.0,
+    speedMax = 7.5,
+    upBias = 3.2,
+    spread = Math.PI,
+    dirX = 0,
+    dirY = 0,
+    dirZ = 0,
+    radiusMin = 0.09,
+    radiusMax = 0.21,
+    lifeMin = 0.9,
+    lifeMax = 2.4,
+    colorHex,
+    palette,
+    canDamageEnemy = false,
+    damageVal = 0,
+    ownerFollowerId,
+  }) => {
+    const pal = palette && palette.length > 0 ? palette : [colorHex ?? 0xffe066];
+    const hasDir = Math.hypot(dirX, dirY, dirZ) > 0.01;
+    const baseLen = hasDir ? Math.hypot(dirX, dirY, dirZ) : 1;
+    const ndx = dirX / baseLen;
+    const ndy = dirY / baseLen;
+    const ndz = dirZ / baseLen;
+    const clampedCount = Math.min(count, Math.max(8, Math.floor(lastBudget * 0.14)));
+
+    for (let i = 0; i < clampedCount; i++) {
+      const spd = speedMin + Math.random() * Math.max(0.05, speedMax - speedMin);
+      let ivx: number;
+      let ivy: number;
+      let ivz: number;
+      if (hasDir) {
+        const cone = (Math.random() - 0.5) * spread;
+        const elev = (Math.random() - 0.5) * spread * 0.65;
+        const c = Math.cos(cone);
+        const s = Math.sin(cone);
+        const rx = ndx * c - ndz * s;
+        const rz = ndx * s + ndz * c;
+        ivx = rx * spd;
+        ivy = (ndy + elev) * spd + upBias * (0.4 + Math.random() * 0.6);
+        ivz = rz * spd;
+      } else {
+        const a = Math.random() * Math.PI * 2;
+        const hSpd = spd * (0.35 + Math.random() * 0.85);
+        ivx = Math.cos(a) * hSpd;
+        ivz = Math.sin(a) * hSpd;
+        ivy = upBias * (0.45 + Math.random() * 0.85) + (Math.random() - 0.2) * spd * 0.45;
+      }
+      const jitter = 0.28;
+      const rad = radiusMin + Math.random() * Math.max(0.01, radiusMax - radiusMin);
+      const life = lifeMin + Math.random() * Math.max(0.1, lifeMax - lifeMin);
+      const hex = pal[i % pal.length];
+      spawnOne(
+        x + (Math.random() - 0.5) * jitter,
+        y + Math.random() * jitter,
+        z + (Math.random() - 0.5) * jitter,
+        ivx,
+        ivy,
+        ivz,
+        kind,
+        rad,
+        life,
+        hex,
+        canDamageEnemy,
+        damageVal,
+        ownerFollowerId,
+      );
+    }
+    return clampedCount;
+  };
+
+  const spawnTreeCanopyShatter: PhysicalParticleField3D['spawnTreeCanopyShatter'] = ({
+    x,
+    y,
+    z,
+    width,
+    height,
+    paletteKind = 'emerald',
+    burning = false,
+    impulseX = 0,
+    impulseZ = 0,
+  }) => {
+    const pal = TREE_CANOPY_PALETTES[paletteKind] ?? TREE_CANOPY_PALETTES.emerald;
+    const leafCount = Math.min(84, Math.max(36, Math.round(height * 12)));
+    const woodCount = Math.min(24, Math.max(10, Math.round(height * 3.5)));
+    const crownBaseY = y + height * 0.36;
+    const crownRad = Math.max(0.9, width * 0.46);
+
+    for (let i = 0; i < leafCount; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rr = Math.pow(Math.random(), 0.55) * crownRad;
+      const ly = crownBaseY + Math.random() * height * 0.62;
+      const isEmber = burning && i % 3 === 0;
+      const hex = isEmber ? (i % 2 === 0 ? 0xff621a : 0xffb838) : burning && i % 2 === 0 ? 0x2c2422 : pal[i % 4];
+      spawnOne(
+        x + Math.cos(a) * rr,
+        ly,
+        z + Math.sin(a) * rr,
+        Math.cos(a) * (1.5 + Math.random() * 4.2) + impulseX * 0.65,
+        1.6 + Math.random() * 4.8,
+        Math.sin(a) * (1.5 + Math.random() * 4.2) + impulseZ * 0.65,
+        isEmber ? PARTICLE_KIND.FIRE : PARTICLE_KIND.LEAF,
+        0.13 + Math.random() * 0.14,
+        isEmber ? 1.4 + Math.random() * 1.4 : 4.5 + Math.random() * 4.5, // Settled leaves stay on ground for Wind/Fire skills!
+        hex,
+      );
+    }
+
+    for (let i = 0; i < woodCount; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const ty = y + 0.3 + Math.random() * height * 0.52;
+      spawnOne(
+        x + Math.cos(a) * 0.25,
+        ty,
+        z + Math.sin(a) * 0.25,
+        Math.cos(a) * (1.4 + Math.random() * 3.2) + impulseX * 0.5,
+        1.8 + Math.random() * 3.8,
+        Math.sin(a) * (1.4 + Math.random() * 3.2) + impulseZ * 0.5,
+        PARTICLE_KIND.WOOD,
+        0.12 + Math.random() * 0.11,
+        5.5 + Math.random() * 4.5,
+        burning ? 0x2f221c : pal[4],
+      );
+    }
+    return leafCount + woodCount;
+  };
+
+  const spawnBoulderShatter: PhysicalParticleField3D['spawnBoulderShatter'] = ({
+    x,
+    y,
+    z,
+    scale,
+    biome = 'verdant_forest',
+    shatteredByIce = false,
+    impulseX = 0,
+    impulseZ = 0,
+  }) => {
+    const pal = shatteredByIce
+      ? [0x8ee2ff, 0x9aa4b0, 0xc8f4ff, 0x6b7480]
+      : biome === 'cinnabar_isle'
+        ? [0x3b323c, 0x524552, 0x262028, 0xd85c24]
+        : [0x88847c, 0x6e6a64, 0xa8a296, 0x56544e];
+    const count = Math.min(72, Math.max(32, Math.round(38 * Math.max(0.7, scale))));
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rr = Math.random() * 0.55 * scale;
+      spawnOne(
+        x + Math.cos(a) * rr,
+        y + 0.25 + Math.random() * 0.85 * scale,
+        z + Math.sin(a) * rr,
+        Math.cos(a) * (2.2 + Math.random() * 6.2) + impulseX * 0.75,
+        2.8 + Math.random() * 5.8,
+        Math.sin(a) * (2.2 + Math.random() * 6.2) + impulseZ * 0.75,
+        shatteredByIce && i % 3 === 0 ? PARTICLE_KIND.ICE : PARTICLE_KIND.ROCK,
+        0.13 + Math.random() * 0.15,
+        8.0 + Math.random() * 6.0, // Stays on ground for Psychic/Rock/Wind skills to grab & hurl!
+        pal[i % pal.length],
+      );
+    }
+    return count;
+  };
+
+  const spawnCraterEjecta: PhysicalParticleField3D['spawnCraterEjecta'] = ({
+    x,
+    y,
+    z,
+    radius: crRad,
+    depth,
+    biome = 'verdant_forest',
+    snowCover = 0,
+    canDamageEnemy = false,
+    damageVal = 0,
+    ownerFollowerId,
+  }) => {
+    const pal =
+      snowCover >= 0.45
+        ? BIOME_EARTH_PALETTES.sky_glacier
+        : BIOME_EARTH_PALETTES[biome] ?? BIOME_EARTH_PALETTES.verdant_forest;
+    const count = Math.min(76, Math.max(22, Math.round(crRad * 14 + depth * 16)));
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rr = Math.random() * crRad * 0.78;
+      const outSpd = 2.0 + (rr / Math.max(0.5, crRad)) * 5.8 + Math.random() * 2.5;
+      spawnOne(
+        x + Math.cos(a) * rr,
+        y + 0.18 + Math.random() * 0.4,
+        z + Math.sin(a) * rr,
+        Math.cos(a) * outSpd,
+        3.6 + depth * 3.0 + Math.random() * 4.2,
+        Math.sin(a) * outSpd,
+        i % 3 === 0 ? PARTICLE_KIND.ROCK : PARTICLE_KIND.EARTH,
+        0.11 + Math.random() * 0.14,
+        7.5 + Math.random() * 5.5,
+        pal[i % pal.length],
+        canDamageEnemy && i % 2 === 0,
+        damageVal,
+        ownerFollowerId,
+      );
+    }
+    return count;
+  };
+
+  const addForceField: PhysicalParticleField3D['addForceField'] = (spec) => {
+    const f: ActiveForceField = {
+      ...spec,
+      id: nextFieldId++,
+      age: 0,
+      absorbedFire: 0,
+      absorbedIceWater: 0,
+      absorbedDebris: 0,
+    };
+    fields.push(f);
+    if (fields.length > 32) {
+      fields.shift();
+    }
+    return f;
+  };
+
+  /**
+   * High-level Pokémon Skill Particle Operator:
+   * Translates every Pokémon skill cast into real world-particle manipulation & force fields!
+   */
+  const castSkillParticleOperator: PhysicalParticleField3D['castSkillParticleOperator'] = ({
+    skillType,
+    fromX,
+    fromY,
+    fromZ,
+    toX,
+    toY,
+    toZ,
+    power,
+    areaMult = 1,
+    ownerFollowerId,
+    isWetAtTarget = false,
+    biome = 'verdant_forest',
+    snowCover = 0,
+  }) => {
+    const dx = toX - fromX;
+    const dy = toY - fromY;
+    const dz = toZ - fromZ;
+    const dist = Math.max(0.4, Math.hypot(dx, dz));
+    const ndx = dx / dist;
+    const ndz = dz / dist;
+    const ndy = Math.max(-0.35, Math.min(0.45, dy / dist));
+    const pal = TYPE_DEFAULT_PALETTES[skillType] ?? TYPE_DEFAULT_PALETTES.normal!;
+    const unitDmg = Math.max(2, Math.round(power * 0.12));
+
+    // 1. FLYING / WIND: Spawn a travelling Vortex Field that physically vacuums leaves, rocks, water & fire!
+    if (skillType === 'flying') {
+      const f = addForceField({
+        kind: 'vortex',
+        x: fromX + ndx * 1.4,
+        y: fromY + 0.5,
+        z: fromZ + ndz * 1.4,
+        vx: ndx * 7.8,
+        vz: ndz * 7.8,
+        targetX: toX,
+        targetY: toY,
+        targetZ: toZ,
+        radius: 4.8 * areaMult,
+        strength: 22,
+        maxLife: 1.9,
+        ownerFollowerId,
+        damageScale: unitDmg,
+      });
+      // Seed light wind motes + kick up fresh leaves along vortex path
+      const spawned = spawnBurst({
+        x: f.x,
+        y: f.y + 0.4,
+        z: f.z,
+        kind: PARTICLE_KIND.LEAF,
+        count: 26,
+        speedMin: 2.2,
+        speedMax: 5.5,
+        upBias: 2.6,
+        dirX: ndx,
+        dirY: 0.15,
+        dirZ: ndz,
+        spread: 1.3,
+        radiusMin: 0.1,
+        radiusMax: 0.17,
+        lifeMin: 1.6,
+        lifeMax: 2.6,
+        palette: pal,
+        canDamageEnemy: true,
+        damageVal: unitDmg,
+        ownerFollowerId,
+      });
+      return { spawned, fieldKind: 'vortex', grabbedDebris: 0 };
+    }
+
+    // 2. PSYCHIC / ROCK / GROUND: Grab nearby settled rocks/earth/wood via telekinetic lift & hurl at target!
+    if (skillType === 'psychic' || skillType === 'rock' || skillType === 'ground') {
+      let grabbedDebris = 0;
+      const grabR = (skillType === 'psychic' ? 8.5 : 6.2) * areaMult;
+      const grabRSq = grabR * grabR;
+      const cap = Math.min(MAX_PHYSICAL_PARTICLES, lastBudget);
+      for (let i = 0; i < cap; i++) {
+        if (active[i] === 0) continue;
+        const k = kindArr[i];
+        if (k !== PARTICLE_KIND.ROCK && k !== PARTICLE_KIND.EARTH && k !== PARTICLE_KIND.WOOD && k !== PARTICLE_KIND.ICE && k !== PARTICLE_KIND.LEAF) {
+          continue;
+        }
+        const ddx = px[i] - fromX;
+        const ddz = pz[i] - fromZ;
+        if (ddx * ddx + ddz * ddz <= grabRSq) {
+          settled[i] = 0;
+          maxLife[i] = Math.max(maxLife[i], age[i] + 3.2);
+          canDmg[i] = 1;
+          dmgArr[i] = Math.max(dmgArr[i], unitDmg * 1.45);
+          ownerArr[i] = ownerFollowerId;
+          if (skillType === 'psychic') {
+            emissive[i] = Math.max(emissive[i], 0.65);
+          }
+          grabbedDebris++;
+        }
+      }
+
+      // If fewer than 22 real rocks/earth exist nearby, excavate fresh clods directly from the ground!
+      let spawned = 0;
+      if (grabbedDebris < 24) {
+        spawned += spawnCraterEjecta({
+          x: fromX + ndx * 1.5,
+          y: fromY,
+          z: fromZ + ndz * 1.5,
+          radius: 1.6,
+          depth: 0.5,
+          biome,
+          snowCover,
+          canDamageEnemy: true,
+          damageVal: unitDmg * 1.25,
+          ownerFollowerId,
+        });
+      }
+      if (skillType === 'psychic') {
+        spawned += spawnBurst({
+          x: fromX + ndx * 1.2,
+          y: fromY + 1.0,
+          z: fromZ + ndz * 1.2,
+          kind: PARTICLE_KIND.PSYCHIC,
+          count: 18,
+          speedMin: 1.8,
+          speedMax: 4.2,
+          upBias: 2.0,
+          radiusMin: 0.1,
+          radiusMax: 0.16,
+          lifeMin: 1.1,
+          lifeMax: 1.9,
+          palette: pal,
+          canDamageEnemy: true,
+          damageVal: unitDmg,
+          ownerFollowerId,
+        });
+      }
+
+      addForceField({
+        kind: 'telekinesis',
+        x: fromX + ndx * 1.6,
+        y: fromY + 1.8,
+        z: fromZ + ndz * 1.6,
+        vx: 0,
+        vz: 0,
+        targetX: toX,
+        targetY: toY + 0.5,
+        targetZ: toZ,
+        radius: grabR,
+        strength: 26,
+        maxLife: 0.95,
+        ownerFollowerId,
+        damageScale: unitDmg * 1.4,
+      });
+      return { spawned, fieldKind: 'telekinesis', grabbedDebris };
+    }
+
+    // 3. FIRE: Buoyant turbulent flame stream that ignites leaves/wood & vaporizes water into steam!
+    if (skillType === 'fire') {
+      const spawned = spawnBurst({
+        x: fromX + ndx * 0.9,
+        y: fromY + 0.75,
+        z: fromZ + ndz * 0.9,
+        kind: PARTICLE_KIND.FIRE,
+        count: Math.round(34 * Math.min(1.8, areaMult)),
+        speedMin: 8.5,
+        speedMax: 14.5,
+        upBias: 1.3,
+        dirX: ndx,
+        dirY: ndy + 0.06,
+        dirZ: ndz,
+        spread: 0.42 * areaMult,
+        radiusMin: 0.11,
+        radiusMax: 0.22,
+        lifeMin: 0.75,
+        lifeMax: 1.55,
+        palette: pal,
+        canDamageEnemy: true,
+        damageVal: unitDmg,
+        ownerFollowerId,
+      });
+      return { spawned, grabbedDebris: 0 };
+    }
+
+    // 4. WATER: Heavy gravity-arcing droplet jet that splashes, pools into craters & extinguishes fires into steam!
+    if (skillType === 'water') {
+      const spawned = spawnBurst({
+        x: fromX + ndx * 0.9,
+        y: fromY + 0.85,
+        z: fromZ + ndz * 0.9,
+        kind: PARTICLE_KIND.WATER,
+        count: Math.round(38 * Math.min(1.8, areaMult)),
+        speedMin: 9.2,
+        speedMax: 15.0,
+        upBias: 2.4,
+        dirX: ndx,
+        dirY: ndy + 0.16,
+        dirZ: ndz,
+        spread: 0.36 * areaMult,
+        radiusMin: 0.1,
+        radiusMax: 0.19,
+        lifeMin: 2.2,
+        lifeMax: 4.6, // Lingers as wet droplets on the ground/craters for Electric/Ice combos!
+        palette: pal,
+        canDamageEnemy: true,
+        damageVal: unitDmg,
+        ownerFollowerId,
+      });
+      return { spawned, grabbedDebris: 0 };
+    }
+
+    // 5. ICE: Crystalline freeze cone + Freeze Wave field that turns water droplets into sharp ice shards!
+    if (skillType === 'ice') {
+      addForceField({
+        kind: 'freeze_wave',
+        x: toX,
+        y: toY + 0.4,
+        z: toZ,
+        vx: 0,
+        vz: 0,
+        targetX: toX,
+        targetY: toY,
+        targetZ: toZ,
+        radius: 4.5 * areaMult,
+        strength: 12,
+        maxLife: 0.55,
+        ownerFollowerId,
+        damageScale: unitDmg,
+      });
+      const spawned = spawnBurst({
+        x: fromX + ndx * 0.9,
+        y: fromY + 0.75,
+        z: fromZ + ndz * 0.9,
+        kind: PARTICLE_KIND.ICE,
+        count: Math.round(30 * Math.min(1.8, areaMult)),
+        speedMin: 10.0,
+        speedMax: 16.5,
+        upBias: 1.0,
+        dirX: ndx,
+        dirY: ndy,
+        dirZ: ndz,
+        spread: 0.34 * areaMult,
+        radiusMin: 0.11,
+        radiusMax: 0.19,
+        lifeMin: 1.8,
+        lifeMax: 3.8,
+        palette: pal,
+        canDamageEnemy: true,
+        damageVal: unitDmg,
+        ownerFollowerId,
+      });
+      return { spawned, fieldKind: 'freeze_wave', grabbedDebris: 0 };
+    }
+
+    // 6. ELECTRIC: High-velocity spark burst + Conductive Shock Chain field jumping across water particles & wet ground!
+    if (skillType === 'electric') {
+      addForceField({
+        kind: 'shock_chain',
+        x: toX,
+        y: toY + 0.6,
+        z: toZ,
+        vx: 0,
+        vz: 0,
+        targetX: toX,
+        targetY: toY,
+        targetZ: toZ,
+        radius: (isWetAtTarget ? 6.8 : 4.2) * areaMult,
+        strength: 18,
+        maxLife: 0.48,
+        ownerFollowerId,
+        damageScale: unitDmg * (isWetAtTarget ? 1.55 : 1.0),
+      });
+      const spawned = spawnBurst({
+        x: fromX + ndx * 0.9,
+        y: fromY + 0.85,
+        z: fromZ + ndz * 0.9,
+        kind: PARTICLE_KIND.ELECTRIC,
+        count: Math.round((isWetAtTarget ? 38 : 24) * Math.min(1.6, areaMult)),
+        speedMin: 13.0,
+        speedMax: 21.0,
+        upBias: 0.9,
+        dirX: ndx,
+        dirY: ndy,
+        dirZ: ndz,
+        spread: 0.32,
+        radiusMin: 0.09,
+        radiusMax: 0.15,
+        lifeMin: 0.45,
+        lifeMax: 0.95,
+        palette: pal,
+        canDamageEnemy: true,
+        damageVal: unitDmg * (isWetAtTarget ? 1.4 : 1.0),
+        ownerFollowerId,
+      });
+      return { spawned, fieldKind: 'shock_chain', grabbedDebris: 0 };
+    }
+
+    // 7. GRASS / BUG / POISON / FIGHTING / STEEL / DRAGON / DARK / GHOST / FAIRY / NORMAL
+    const pKind: PhysicalParticleKind =
+      skillType === 'grass' || skillType === 'bug'
+        ? PARTICLE_KIND.LEAF
+        : skillType === 'poison'
+          ? PARTICLE_KIND.POISON
+          : skillType === 'steel' || skillType === 'fighting'
+            ? PARTICLE_KIND.ROCK
+            : PARTICLE_KIND.ENERGY;
+
+    if (skillType === 'fighting' || skillType === 'dragon' || skillType === 'steel') {
+      addForceField({
+        kind: 'radial_blast',
+        x: toX,
+        y: toY + 0.4,
+        z: toZ,
+        vx: 0,
+        vz: 0,
+        targetX: toX,
+        targetY: toY,
+        targetZ: toZ,
+        radius: 4.2 * areaMult,
+        strength: 18,
+        maxLife: 0.26,
+        ownerFollowerId,
+        damageScale: unitDmg,
+      });
+    }
+
+    const spawned = spawnBurst({
+      x: fromX + ndx * 0.9,
+      y: fromY + 0.75,
+      z: fromZ + ndz * 0.9,
+      kind: pKind,
+      count: Math.round(22 * Math.min(1.6, areaMult)),
+      speedMin: 9.0,
+      speedMax: 15.0,
+      upBias: 1.5,
+      dirX: ndx,
+      dirY: ndy + 0.05,
+      dirZ: ndz,
+      spread: 0.4 * areaMult,
+      radiusMin: 0.1,
+      radiusMax: 0.18,
+      lifeMin: pKind === PARTICLE_KIND.LEAF ? 2.4 : 0.85,
+      lifeMax: pKind === PARTICLE_KIND.LEAF ? 4.4 : 1.65,
+      palette: pal,
+      canDamageEnemy: true,
+      damageVal: unitDmg,
+      ownerFollowerId,
+    });
+    return { spawned, grabbedDebris: 0 };
+  };
+
+  const tick: PhysicalParticleField3D['tick'] = ({
+    dt,
+    density,
+    windX,
+    windZ,
+    getHeight,
+    enemies,
+    lightGain = 1.0,
+  }) => {
+    const safeDt = Math.min(0.05, Math.max(0.001, dt));
+    lastBudget = BUDGET_BY_DENSITY[density] ?? 4800;
+    const cap = Math.min(MAX_PHYSICAL_PARTICLES, lastBudget);
+
+    const hits: ParticleEnemyHit[] = [];
+    const reactions: EmergentReactionEvent[] = [];
+
+    // Decay per-enemy particle hit rate limiter
+    for (const [eid, cd] of enemyHitCd) {
+      const next = cd - safeDt;
+      if (next <= 0) enemyHitCd.delete(eid);
+      else enemyHitCd.set(eid, next);
+    }
+
+    // 1. Step Active Force Fields
+    for (let fi = fields.length - 1; fi >= 0; fi--) {
+      const f = fields[fi];
+      f.age += safeDt;
+      if (f.age >= f.maxLife) {
+        fields.splice(fi, 1);
+        continue;
+      }
+      if (f.kind === 'vortex') {
+        f.x += f.vx * safeDt;
+        f.z += f.vz * safeDt;
+        f.y = getHeight(f.x, f.z) + 0.6;
+        // Check emergent Fire Tornado / Frost Cyclone upgrade!
+        if (!f.emergentTag && f.absorbedFire >= 4) {
+          f.emergentTag = 'fire_tornado';
+          reactions.push({ kind: 'fire_tornado', x: f.x, y: f.y + 1.0, z: f.z, power: f.damageScale * 2.2 });
+        } else if (!f.emergentTag && f.absorbedIceWater >= 5) {
+          f.emergentTag = 'frost_cyclone';
+        }
+      }
+    }
+
+    // Build enemy spatial bucket for O(1) real particle-to-enemy collision checks
+    const enemyMap = new Map<number, ParticleEnemyTarget[]>();
+    if (enemies && enemies.length > 0) {
+      for (let ei = 0; ei < enemies.length; ei++) {
+        const en = enemies[ei];
+        const cx = Math.floor(en.x / 3.0);
+        const cz = Math.floor(en.z / 3.0);
+        for (let oz = -1; oz <= 1; oz++) {
+          for (let ox = -1; ox <= 1; ox++) {
+            const h = hashCell2D(cx + ox, cz + oz);
+            let list = enemyMap.get(h);
+            if (!list) {
+              list = [];
+              enemyMap.set(h, list);
+            }
+            list.push(en);
+          }
+        }
+      }
+    }
+
+    elemHash.clear();
+    let writeIdx = 0;
+    let liveTotal = 0;
+    let debrisTotal = 0;
+    let steamBurstBudget = 4;
+    let freezeBudget = 6;
+    let shockArcBudget = 12;
+
+    // 2. Step All Active Physical Particles!
+    for (let i = 0; i < cap; i++) {
+      if (active[i] === 0) continue;
+
+      const a = age[i] + safeDt;
+      const life = maxLife[i];
+      if (a >= life) {
+        active[i] = 0;
+        settled[i] = 0;
+        continue;
+      }
+      age[i] = a;
+      liveTotal++;
+
+      let k = kindArr[i] as PhysicalParticleKind;
+      let x = px[i];
+      let y = py[i];
+      let z = pz[i];
+      let ivx = vx[i];
+      let ivy = vy[i];
+      let ivz = vz[i];
+      let isSettled = settled[i] === 1;
+
+      // Apply Active Force Fields (Vortex Suction, Telekinetic Lift & Hurl, Blast, Freeze, Shock Chain)
+      for (let fi = 0; fi < fields.length; fi++) {
+        const f = fields[fi];
+        const fdx = x - f.x;
+        const fdz = z - f.z;
+        const distSq = fdx * fdx + fdz * fdz;
+        if (distSq > f.radius * f.radius) continue;
+        const dist = Math.max(0.25, Math.sqrt(distSq));
+        const falloff = 1 - dist / f.radius;
+
+        if (f.kind === 'vortex') {
+          isSettled = false;
+          settled[i] = 0;
+          canDmg[i] = 1;
+          dmgArr[i] = Math.max(dmgArr[i], f.damageScale);
+          ownerArr[i] = f.ownerFollowerId;
+          // Tangential swirl + inward suction + helical updraft!
+          const tx = -fdz / dist;
+          const tz = fdx / dist;
+          const pull = (dist > 0.8 ? 1 : -0.35) * f.strength * falloff * 1.15;
+          const swirl = f.strength * (0.85 + falloff * 1.25);
+          ivx += (tx * swirl - (fdx / dist) * pull + f.vx * 0.45) * safeDt;
+          ivz += (tz * swirl - (fdz / dist) * pull + f.vz * 0.45) * safeDt;
+          ivy += (8.5 + falloff * 10.0) * safeDt;
+
+          if (k === PARTICLE_KIND.FIRE) f.absorbedFire++;
+          else if (k === PARTICLE_KIND.WATER || k === PARTICLE_KIND.ICE) f.absorbedIceWater++;
+          else f.absorbedDebris++;
+
+          // Emergent Fire Tornado ignites absorbed leaves & wood into swirling flames!
+          if (f.emergentTag === 'fire_tornado' && (k === PARTICLE_KIND.LEAF || k === PARTICLE_KIND.WOOD)) {
+            k = PARTICLE_KIND.FIRE;
+            kindArr[i] = k;
+            colR[i] = 1.0;
+            colG[i] = 0.42 + Math.random() * 0.35;
+            colB[i] = 0.1;
+            emissive[i] = 0.94;
+          }
+        } else if (f.kind === 'telekinesis') {
+          if (k === PARTICLE_KIND.ROCK || k === PARTICLE_KIND.EARTH || k === PARTICLE_KIND.WOOD || k === PARTICLE_KIND.ICE || k === PARTICLE_KIND.PSYCHIC) {
+            isSettled = false;
+            settled[i] = 0;
+            if (f.age < 0.38) {
+              // Phase 1: Anti-gravity gather & hover around caster's telekinetic focus
+              ivx += ((f.x - x) * 9.5 - ivx * 2.5) * safeDt;
+              ivy += ((f.y + 0.6 - y) * 10.5 - ivy * 2.5) * safeDt;
+              ivz += ((f.z - z) * 9.5 - ivz * 2.5) * safeDt;
+            } else {
+              // Phase 2: High-velocity ballistic launch straight at the enemy!
+              const ldx = f.targetX - x;
+              const ldy = f.targetY - y;
+              const ldz = f.targetZ - z;
+              const lLen = Math.max(0.25, Math.hypot(ldx, ldy, ldz));
+              ivx += ((ldx / lLen) * 28.0 - ivx * 1.4) * safeDt * 4.5;
+              ivy += ((ldy / lLen) * 22.0 - ivy * 1.4) * safeDt * 4.5;
+              ivz += ((ldz / lLen) * 28.0 - ivz * 1.4) * safeDt * 4.5;
+              canDmg[i] = 1;
+              dmgArr[i] = Math.max(dmgArr[i], f.damageScale);
+              ownerArr[i] = f.ownerFollowerId;
+            }
+          }
+        } else if (f.kind === 'radial_blast') {
+          isSettled = false;
+          settled[i] = 0;
+          ivx += (fdx / dist) * f.strength * falloff * safeDt * 5.0;
+          ivz += (fdz / dist) * f.strength * falloff * safeDt * 5.0;
+          ivy += (4.5 + f.strength * 0.45 * falloff) * safeDt * 4.0;
+        } else if (f.kind === 'freeze_wave') {
+          if (k === PARTICLE_KIND.WATER && freezeBudget > 0) {
+            freezeBudget--;
+            k = PARTICLE_KIND.ICE;
+            kindArr[i] = k;
+            colR[i] = 0.62;
+            colG[i] = 0.91;
+            colB[i] = 1.0;
+            emissive[i] = 0.34;
+            ivy += 2.2;
+            isSettled = false;
+            settled[i] = 0;
+            reactions.push({ kind: 'flash_freeze', x, y, z, power: f.damageScale });
+          }
+        } else if (f.kind === 'shock_chain') {
+          if (k === PARTICLE_KIND.WATER && shockArcBudget > 0) {
+            shockArcBudget--;
+            // Wet water droplet conducts electricity -> arcs bright spark upward & triggers Wet Shock!
+            spawnOne(
+              x,
+              y + 0.15,
+              z,
+              (Math.random() - 0.5) * 6.5,
+              2.5 + Math.random() * 4.2,
+              (Math.random() - 0.5) * 6.5,
+              PARTICLE_KIND.ELECTRIC,
+              0.12,
+              0.42,
+              0xfff05a,
+              true,
+              f.damageScale * 1.35,
+              f.ownerFollowerId,
+            );
+            reactions.push({ kind: 'wet_shock', x, y, z, power: f.damageScale * 1.5 });
+          }
+        }
+      }
+
+      // Gravity, Buoyancy, Drag & Wind
+      if (!isSettled) {
+        if (k === PARTICLE_KIND.FIRE) {
+          ivy += 3.6 * safeDt; // Buoyant flames rise!
+          ivx += (windX * 1.6 - ivx * 1.4) * safeDt;
+          ivz += (windZ * 1.6 - ivz * 1.4) * safeDt;
+        } else if (k === PARTICLE_KIND.STEAM) {
+          ivy += 2.4 * safeDt;
+          ivx += (windX * 2.2 - ivx * 2.0) * safeDt;
+          ivz += (windZ * 2.2 - ivz * 2.0) * safeDt;
+        } else if (k === PARTICLE_KIND.PSYCHIC || k === PARTICLE_KIND.ELECTRIC || k === PARTICLE_KIND.ENERGY) {
+          ivx *= Math.max(0, 1 - 0.45 * safeDt);
+          ivy *= Math.max(0, 1 - 0.45 * safeDt);
+          ivz *= Math.max(0, 1 - 0.45 * safeDt);
+        } else if (k === PARTICLE_KIND.LEAF) {
+          ivy -= 4.8 * safeDt; // Light fluttering fall
+          ivx += (windX * 2.8 + Math.sin(a * 8.0 + i) * 1.4 - ivx * 2.2) * safeDt;
+          ivz += (windZ * 2.8 + Math.cos(a * 7.2 + i) * 1.4 - ivz * 2.2) * safeDt;
+        } else if (k === PARTICLE_KIND.POISON) {
+          ivy -= 1.2 * safeDt;
+          ivx += (windX * 0.9 - ivx * 1.8) * safeDt;
+          ivz += (windZ * 0.9 - ivz * 1.8) * safeDt;
+        } else {
+          // ROCK, EARTH, WOOD, WATER, ICE: full gravity!
+          ivy -= 17.5 * safeDt;
+          ivx *= Math.max(0, 1 - 0.25 * safeDt);
+          ivz *= Math.max(0, 1 - 0.25 * safeDt);
+        }
+
+        x += ivx * safeDt;
+        y += ivy * safeDt;
+        z += ivz * safeDt;
+
+        // Real Terrain Collision & Crater-Wall Rolling!
+        const groundY = getHeight(x, z);
+        const rad = radius[i];
+        if (y <= groundY + rad * 0.55) {
+          y = groundY + rad * 0.55;
+          if (k === PARTICLE_KIND.FIRE || k === PARTICLE_KIND.ELECTRIC) {
+            ivy = Math.abs(ivy) * 0.25 + 0.8;
+            ivx *= 0.65;
+            ivz *= 0.65;
+          } else {
+            // Compute local terrain slope so water droplets & rocks genuinely roll down into craters!
+            const gx = getHeight(x + 0.65, z) - groundY;
+            const gz = getHeight(x, z + 0.65) - groundY;
+            const restitution = k === PARTICLE_KIND.ROCK ? 0.38 : k === PARTICLE_KIND.ICE ? 0.45 : k === PARTICLE_KIND.WATER ? 0.18 : 0.24;
+            const friction = k === PARTICLE_KIND.ICE ? 0.92 : k === PARTICLE_KIND.WATER ? 0.84 : 0.58;
+            if (ivy < -1.1) {
+              ivy = -ivy * restitution;
+            } else {
+              ivy = 0;
+            }
+            ivx = ivx * friction - gx * 11.5 * safeDt;
+            ivz = ivz * friction - gz * 11.5 * safeDt;
+
+            const hSpdSq = ivx * ivx + ivz * ivz;
+            if (ivy <= 0.12 && hSpdSq < 0.22 && Math.abs(gx) < 0.08 && Math.abs(gz) < 0.08) {
+              ivx = 0;
+              ivy = 0;
+              ivz = 0;
+              isSettled = true;
+              settled[i] = 1;
+              canDmg[i] = 0; // Settled debris doesn't hurt enemies until lifted again!
+            }
+          }
+        }
+      } else {
+        debrisTotal++;
+      }
+
+      // Real Particle-to-Particle Elemental Reactions (Fire <-> Water -> Steam, Ice <-> Water -> Freeze, Fire <-> Leaf -> Ignite)
+      if (
+        k === PARTICLE_KIND.FIRE ||
+        k === PARTICLE_KIND.WATER ||
+        k === PARTICLE_KIND.ICE ||
+        k === PARTICLE_KIND.LEAF
+      ) {
+        const cellH = hashCell2D(Math.floor(x / 1.8), Math.floor(z / 1.8));
+        const other = elemHash.get(cellH);
+        if (other !== undefined && active[other] === 1) {
+          const ok = kindArr[other] as PhysicalParticleKind;
+          if (
+            ((k === PARTICLE_KIND.FIRE && ok === PARTICLE_KIND.WATER) ||
+              (k === PARTICLE_KIND.WATER && ok === PARTICLE_KIND.FIRE)) &&
+            steamBurstBudget > 0
+          ) {
+            // EMERGENT STEAM VAPORIZATION!
+            steamBurstBudget--;
+            k = PARTICLE_KIND.STEAM;
+            kindArr[i] = k;
+            colR[i] = 0.94;
+            colG[i] = 0.97;
+            colB[i] = 1.0;
+            emissive[i] = 0.24;
+            ivy = 3.2 + Math.random() * 2.4;
+            isSettled = false;
+            settled[i] = 0;
+            age[other] = maxLife[other] * 0.9; // Extinguish the partner particle too!
+            reactions.push({ kind: 'steam_burst', x, y, z, power: Math.max(8, dmgArr[i] * 2.2) });
+          } else if (k === PARTICLE_KIND.FIRE && ok === PARTICLE_KIND.LEAF) {
+            // Fire ignites settled/flying leaf!
+            kindArr[other] = PARTICLE_KIND.FIRE;
+            colR[other] = 1.0;
+            colG[other] = 0.45;
+            colB[other] = 0.1;
+            emissive[other] = 0.92;
+            settled[other] = 0;
+            vy[other] = 2.6;
+          } else if (
+            ((k === PARTICLE_KIND.ICE && ok === PARTICLE_KIND.WATER) ||
+              (k === PARTICLE_KIND.WATER && ok === PARTICLE_KIND.ICE)) &&
+            freezeBudget > 0
+          ) {
+            freezeBudget--;
+            const targetIdx = k === PARTICLE_KIND.WATER ? i : other;
+            kindArr[targetIdx] = PARTICLE_KIND.ICE;
+            colR[targetIdx] = 0.65;
+            colG[targetIdx] = 0.92;
+            colB[targetIdx] = 1.0;
+            emissive[targetIdx] = 0.34;
+          }
+        } else {
+          elemHash.set(cellH, i);
+        }
+      }
+
+      // Real Spatial-Hash Particle-to-Enemy Hit Detection!
+      if (canDmg[i] === 1 && !isSettled && enemyMap.size > 0) {
+        const spdSq = ivx * ivx + ivy * ivy + ivz * ivz;
+        if (spdSq >= 16.0) {
+          const list = enemyMap.get(hashCell2D(Math.floor(x / 3.0), Math.floor(z / 3.0)));
+          if (list) {
+            for (let ei = 0; ei < list.length; ei++) {
+              const en = list[ei];
+              if (enemyHitCd.has(en.id)) continue;
+              const hitR = en.radius + radius[i] + 0.35;
+              const edx = x - en.x;
+              const edz = z - en.z;
+              if (edx * edx + edz * edz <= hitR * hitR && Math.abs(y - (en.y + 0.7)) <= 1.8) {
+                enemyHitCd.set(en.id, 0.22); // Smooth rate limit per enemy
+                hits.push({
+                  enemyId: en.id,
+                  damage: Math.max(1, Math.round(dmgArr[i])),
+                  kind: k,
+                  vx: ivx,
+                  vz: ivz,
+                  ownerFollowerId: ownerArr[i],
+                });
+                // Deflect particle realistically on impact!
+                ivx *= -0.35;
+                ivz *= -0.35;
+                ivy = Math.max(1.8, Math.abs(ivy) * 0.45);
+                canDmg[i] = 0;
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      px[i] = x;
+      py[i] = y;
+      pz[i] = z;
+      vx[i] = ivx;
+      vy[i] = ivy;
+      vz[i] = ivz;
+      if (!isSettled) {
+        spin[i] += spinVel[i] * safeDt;
+      }
+
+      // Write GPU instanced vertex attributes (smooth fade-out over final 20% of lifetime)
+      const lifeT = a / life;
+      const shrink = lifeT > 0.8 ? (1 - lifeT) / 0.2 : lifeT < 0.06 ? lifeT / 0.06 : 1.0;
+      const drawRad = radius[i] * Math.max(0.05, shrink) * (k === PARTICLE_KIND.STEAM ? 1.0 + lifeT * 1.15 : 1.0);
+
+      const o3 = writeIdx * 3;
+      const o4 = writeIdx * 4;
+      centerArr[o3] = x;
+      centerArr[o3 + 1] = y;
+      centerArr[o3 + 2] = z;
+
+      colorArr[o3] = colR[i];
+      colorArr[o3 + 1] = colG[i];
+      colorArr[o3 + 2] = colB[i];
+
+      specArr[o4] = drawRad;
+      specArr[o4 + 1] = emissive[i];
+      specArr[o4 + 2] = defaultShapeForKind(k);
+      specArr[o4 + 3] = spin[i];
+      writeIdx++;
+    }
+
+    activeCount = liveTotal;
+    settledDebrisCount = debrisTotal;
+
+    mat.uniforms.uLightGain.value = lightGain;
+    geo.instanceCount = writeIdx;
+    mesh.visible = writeIdx > 0;
+    if (writeIdx > 0) {
+      centerAttr.needsUpdate = true;
+      colorAttr.needsUpdate = true;
+      specAttr.needsUpdate = true;
+    }
+
+    return { hits, reactions };
+  };
+
+  const clearAll = () => {
+    active.fill(0);
+    settled.fill(0);
+    fields.length = 0;
+    activeCount = 0;
+    settledDebrisCount = 0;
+    geo.instanceCount = 0;
+    mesh.visible = false;
+  };
+
+  const dispose = () => {
+    clearAll();
+    scene.remove(mesh);
+    geo.dispose();
+    mat.dispose();
+  };
+
+  return {
+    mesh,
+    spawnBurst,
+    spawnTreeCanopyShatter,
+    spawnBoulderShatter,
+    spawnCraterEjecta,
+    castSkillParticleOperator,
+    addForceField,
+    tick,
+    getActiveCount: () => activeCount,
+    getSettledDebrisCount: () => settledDebrisCount,
+    getActiveFieldCount: () => fields.length,
+    clearAll,
+    dispose,
+  };
+}

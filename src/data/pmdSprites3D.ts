@@ -213,6 +213,15 @@ export function getPmd8DirSheet(
         // fallback stays active gracefully
       }
     };
+    let retries = 0;
+    img.onerror = () => {
+      if (retries < 2) {
+        retries += 1;
+        window.setTimeout(() => {
+          img.src = `${spriteUrl}?r=${retries}`;
+        }, 450 * retries);
+      }
+    };
     img.src = spriteUrl;
   }
 
@@ -226,6 +235,16 @@ export function getPmd8DirSheet(
 export function pickPmdDirIndex(relFwd: number, relRight: number): number {
   const ang = Math.atan2(relRight, -relFwd);
   return ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
+}
+
+export function markAllPmdTexturesNeedsUpdate(): void {
+  for (const sheet of pmdCache.values()) {
+    for (const row of sheet.rows) {
+      for (const tex of row) {
+        if (tex) tex.needsUpdate = true;
+      }
+    }
+  }
 }
 
 export function samplePmd8DirFrame(

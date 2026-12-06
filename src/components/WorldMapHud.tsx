@@ -50,6 +50,7 @@ import { type AppLang, tr } from '../data/i18n';
 import { trCityName } from '../data/i18nHandheld';
 import { trNavTargetText, trPhysicalBiomeLabel, trPoiTypeLabel } from '../data/i18nWorldMap';
 import { hasHan, hasSimplifiedChinese } from '../data/i18nHub';
+import { resolveShortcutBadgeSpec, useActiveInputPromptState } from '../utils/inputPromptBadges';
 
 /**
  * Canvas minimap labels are drawn by module-level helpers (no props): the components set
@@ -1873,6 +1874,10 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
     paintMiniPlayer(ctx, W / 2, H / 2, snapshot.facingAngle);
   }, [biome, snapshot, pois, demTick, localMap]);
 
+  const inputPrompt = useActiveInputPromptState();
+  const mapBadge = resolveShortcutBadgeSpec('map', inputPrompt.mode, inputPrompt.family);
+  const mapTextOnly = tr(lang, 'minimapBtn').replace(/^[A-Za-z]\s+/, '');
+
   return (
     <button
       type="button"
@@ -1884,7 +1889,14 @@ export const WorldMapHud: React.FC<WorldMapHudProps> = React.memo(({
       <span className="mm-cardinal is-n">{tr(lang, 'compassNorth')}</span>
       <canvas ref={miniCanvasRef} width={116} height={116} className="surv-minimap-canvas" />
       {localMap && !localMap.followPlayer && <span className="mm-floor-chip">{localMap.floors[localMap.current]}</span>}
-      <span className="mm-tab-chip">{tr(lang, 'minimapBtn')}</span>
+      <span className="mm-tab-chip">
+        {mapTextOnly}
+        {mapBadge && (
+          <kbd className={`hud-hotkey-cap is-mini ${mapBadge.mode === 'gamepad' ? 'is-gamepad' : 'is-keyboard'}`}>
+            {mapBadge.label}
+          </kbd>
+        )}
+      </span>
     </button>
   );
 });

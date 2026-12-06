@@ -13,6 +13,7 @@ import type { AccessoryId, FoodId, GachaBoxId, GamePrefs, GameSave, LcdMode, Pet
 import type { GachaOutcome, GachaTenOutcome, SurvivorsResultPayload } from '../../utils/petEngine';
 import type { WorldMapData } from '../WorldMapHud';
 import { createFloraSilhouetteShadowMesh3D } from '../../world3d/dynamicSpriteShadow3D';
+import { createOrganicAreaField3D, disposeOrganicAreaField3D } from '../../world3d/organicAreaField3D';
 
 // Shared bottom-anchored unit quad (y: 0 -> 1) so EVERY standing character, Pokémon, tree & flora prop
 // stands upright as a cylindrical Y-billboard with authentic 3D top-down foreshortening (压缩感) and feet locked to the ground!
@@ -115,7 +116,7 @@ export interface ActiveFollower {
   reviveTimer: number;
   tauntCd: number;
   shieldTimer?: number;
-  tauntRing?: THREE.Mesh;
+  tauntRing?: THREE.Object3D;
   skills: SurvivorSkillId[];
   /** Skills actually unlocked during this run (starter + level-up rewards); restricts Tactics pool in Random Adventure */
   unlockedSkills: SurvivorSkillId[];
@@ -378,7 +379,7 @@ export interface TacticalHazardNode3D {
   radius: number;
   life: number;
   mesh: THREE.Object3D;
-  ring: THREE.Mesh;
+  ring: THREE.Object3D;
 }
 
 export interface ActivePledgeField3D {
@@ -533,61 +534,32 @@ export function isCombatTargetableEnemy3D(en: Enemy3D): boolean {
   return true;
 }
 
-/** Creates a wide translucent ground halo ring visualizing a sanctuary aura or honorable trainer duel clear-zone. */
+/** Creates an organic, soft-feathered irregular mist aura + drifting 3D area particle cloud (replaces sharp geometric rings!). */
 export function createClearZoneBoundaryRing3D(
   x: number,
   y: number,
   z: number,
   radius: number,
   colorHex: number,
-  fillOpacity = 0.08,
+  _fillOpacity = 0.08,
   rimOpacity = 0.62,
 ): THREE.Group {
-  const group = new THREE.Group();
-  const outerRim = new THREE.Mesh(
-    new THREE.RingGeometry(Math.max(0.4, radius - 0.36), radius, 48),
-    new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: rimOpacity,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  outerRim.rotation.x = -Math.PI / 2;
-  group.add(outerRim);
-
-  const innerFill = new THREE.Mesh(
-    new THREE.CircleGeometry(Math.max(0.4, radius - 0.36), 40),
-    new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: fillOpacity,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  innerFill.rotation.x = -Math.PI / 2;
-  innerFill.position.y = -0.01;
-  group.add(innerFill);
-
-  group.position.set(x, y + 0.09, z);
-  return group;
+  return createOrganicAreaField3D({
+    x,
+    y,
+    z,
+    radius,
+    colorHex,
+    veilOpacity: Math.max(0.18, Math.min(0.46, rimOpacity * 0.62)),
+    particleCount: Math.max(16, Math.min(44, Math.round(radius * 7.2))),
+  });
 }
 
-/** Cleanly removes and disposes any sanctuary / duel clear-zone boundary ring attached to an Enemy3D. */
+/** Cleanly removes and disposes any sanctuary / duel clear-zone boundary aura attached to an Enemy3D. */
 export function removeEnemyClearZoneRing3D(scene: THREE.Scene, en: Enemy3D): void {
   if (!en.sanctuaryRingMesh) return;
   scene.remove(en.sanctuaryRingMesh);
-  en.sanctuaryRingMesh.traverse((child) => {
-    const mesh = child as THREE.Mesh;
-    mesh.geometry?.dispose?.();
-    if (Array.isArray(mesh.material)) {
-      mesh.material.forEach((m) => m?.dispose?.());
-    } else {
-      mesh.material?.dispose?.();
-    }
-  });
+  disposeOrganicAreaField3D(en.sanctuaryRingMesh);
   en.sanctuaryRingMesh = undefined;
 }
 

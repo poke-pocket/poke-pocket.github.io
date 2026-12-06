@@ -22,7 +22,8 @@ import { BGM_PLAY_MODE_LABELS, sound, type BgmPlayMode, type BgmPlayerState } fr
 import { PixelGrid, PixelIcon, PixelItemImg } from '../PixelSprite';
 import { TrimmedSpriteImg } from '../TrimmedSpriteImg';
 import { ArenaTownSocialAndBusOverlay } from './ArenaTownSocialAndBusOverlay';
-import { MOBA_CIRCLE_GRID, MOBA_CIRCLE_PALETTES, WorldStatusMain, WorldMenuButton, WorldJumpButton, worldWeatherIcon, worldPhaseIcon } from './ArenaHudParts';
+import { HudKeycapBadge, MOBA_CIRCLE_GRID, MOBA_CIRCLE_PALETTES, WorldStatusMain, WorldMenuButton, WorldJumpButton, worldWeatherIcon, worldPhaseIcon } from './ArenaHudParts';
+import { resolveShortcutBadgeSpec, useActiveInputPromptState, type HudShortcutAction } from '../../utils/inputPromptBadges';
 import {
   createInitialMobileReadyPromptState,
   dismissMobileReadyPrompt,
@@ -443,6 +444,9 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
   const ballLongPressedRef = useRef(false);
   const ballPointerDownRef = useRef<number | null>(null);
   const [mountPickerOpen, setMountPickerOpen] = useState(false);
+  const inputPrompt = useActiveInputPromptState();
+  const badgeFor = (action: HudShortcutAction) =>
+    resolveShortcutBadgeSpec(action, inputPrompt.mode, inputPrompt.family);
   const [mobileStatusExpanded, setMobileStatusExpanded] = useState(false);
   const statusDeckRef = useRef<HTMLDivElement | null>(null);
   const [mobileReadyState, setMobileReadyState] = useState<MobileReadyPromptState>(() =>
@@ -2013,6 +2017,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                   title={lang === 'en' ? 'Tactics (formation, targeting & moves)' : lang === 'ja' ? '戦術設定（陣形・ターゲット・技）' : '战术终端（调整阵型、目标策略与随从技能）'}
                 >
                   <PixelIcon name="tactics_command" size={64} className="top-hud-bare-svg" />
+                  <HudKeycapBadge spec={badgeFor('tactics')} variant="top" />
                 </button>
                 <button
                   type="button"
@@ -2028,11 +2033,13 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                     fillRatio={0.9}
                     className="top-hud-bare-icon"
                   />
+                  <HudKeycapBadge spec={badgeFor('care')} variant="top" />
                 </button>
                 <WorldMenuButton
                   onClick={() => onOpenPokemonManager('menu', true)}
                   label={lang === 'en' ? 'Trainer Menu & Settings' : lang === 'ja' ? 'メニュー＆設定' : '训练家菜单与设置'}
                   title={lang === 'en' ? 'Trainer Menu & Settings (Camera view in Settings)' : lang === 'ja' ? 'メニュー＆システム設定（視点切替可）' : '训练家菜单与系统设置（镜头视角可在设置中切换）'}
+                  hotkeyBadge={badgeFor('menu')}
                 />
               </div>
 
@@ -2374,6 +2381,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                       <em className="moba-badge is-ball-tag">{activeBallStat.tag}</em>
                     )
                   )}
+                  <HudKeycapBadge spec={badgeFor('ball')} variant="wheel" />
                 </button>
               </div>
 
@@ -2408,6 +2416,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                 {hud.actionCds.salvo > 0 && (
                   <em className="moba-badge">{Math.ceil(hud.actionCds.salvo)}s</em>
                 )}
+                <HudKeycapBadge spec={badgeFor('salvo')} variant="wheel" />
               </button>
 
               {/* Arc Satellite 2 (45° Upper-Left): Expandable Quick Battle Item Picker (Super Potion / Lum Cure / Power Candy / Meals!) */}
@@ -2519,6 +2528,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                           ? `${activeQuickItem.coinCost}G`
                           : activeQuickItem.tag}
                   </em>
+                  <HudKeycapBadge spec={badgeFor('quick_item')} variant="wheel" />
                 </button>
               </div>
 
@@ -2550,6 +2560,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                 <em className="moba-badge">
                   {(hud.actionCds.whistle ?? 0) > 0 ? `${Math.ceil(hud.actionCds.whistle ?? 0)}s` : tr(lang, 'whistleBtn')}
                 </em>
+                <HudKeycapBadge spec={badgeFor('whistle')} variant="wheel" />
               </button>
                 </>
               )}
@@ -2687,6 +2698,7 @@ export const ArenaPlayingHudOverlay: React.FC<{ ctx: Record<string, any> }> = ({
                 <WorldJumpButton
                   lang={lang}
                   isFlying={(rawCtx as any).rideMode === 'fly' || (rawCtx as any).rideMode === 'jet'}
+                  hotkeyBadge={badgeFor('jump')}
                   handlers={{
                     onPointerDown: handleJumpBtnPointerDown,
                     onPointerUp: handleJumpBtnPointerUp,

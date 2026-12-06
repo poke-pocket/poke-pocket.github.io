@@ -3,6 +3,7 @@ import { PixelGrid, PixelIcon } from '../PixelSprite';
 import { TrimmedSpriteImg } from '../TrimmedSpriteImg';
 import type { PixelIconName } from '../../data/pixelIcons';
 import type { LiveWeatherInfo } from '../../utils/weatherSystem';
+import type { ShortcutBadgeSpec } from '../../utils/inputPromptBadges';
 import {
   type AppLang,
   tr,
@@ -97,8 +98,31 @@ export function WorldStatusMain(p:{lang?:AppLang;locationLabel:string;weather:Li
   <div className="top-deck-wing is-right" style={{cursor:p.onTime?'pointer':undefined}} onClick={p.onTime} title={phaseText}><div className="top-time-phase-row"><strong className="top-live-clock">{p.clock}</strong><span className="top-trainer-tag is-phase-pill" style={{borderColor:'#ffe066',color:'#ffe066'}}><PixelIcon name={p.phaseIcon} size={11}/><span>{phaseText}</span></span></div><div className="top-badge-mini"><PixelIcon name="sunrise" size={11}/><span>{p.sunrise}</span><span style={{opacity:.55}}>·</span><PixelIcon name="sunset" size={11}/><span>{p.sunset}</span></div></div>
  </div>;
 }
-export function WorldMenuButton({onClick,label='训练家菜单与设置',title='训练家菜单与系统设置（镜头视角可在设置中切换）'}:{onClick:()=>void;label?:string;title?:string}) {return <button type="button" className="surv-top-btn is-lg is-gear-btn" onClick={onClick} aria-label={label} title={title}><TrimmedSpriteImg src="/sprites/items/poke-radar.png" alt={label} size={70} fillRatio={.9} className="top-hud-bare-icon"/></button>}
-export function WorldJumpButton({handlers,isFlying=false,lang='zh'}:{handlers:React.ButtonHTMLAttributes<HTMLButtonElement>;isFlying?:boolean;lang?:AppLang}) {
+export function HudKeycapBadge({
+  spec,
+  variant = 'wheel',
+}: {
+  spec?: ShortcutBadgeSpec | null;
+  variant?: 'wheel' | 'top' | 'mini';
+}) {
+  if (!spec) return null;
+  const isGp = spec.mode === 'gamepad';
+  const style = spec.accent
+    ? ({ '--hotkey-accent': spec.accent } as React.CSSProperties)
+    : undefined;
+  return (
+    <kbd
+      className={`hud-hotkey-cap is-${variant} ${isGp ? 'is-gamepad' : 'is-keyboard'} ${spec.accent ? 'has-accent' : ''}`}
+      style={style}
+      aria-hidden="true"
+    >
+      {spec.label}
+    </kbd>
+  );
+}
+
+export function WorldMenuButton({onClick,label='训练家菜单与设置',title='训练家菜单与系统设置（镜头视角可在设置中切换）',hotkeyBadge}:{onClick:()=>void;label?:string;title?:string;hotkeyBadge?:ShortcutBadgeSpec|null}) {return <button type="button" className="surv-top-btn is-lg is-gear-btn" onClick={onClick} aria-label={label} title={title}><TrimmedSpriteImg src="/sprites/items/poke-radar.png" alt={label} size={70} fillRatio={.9} className="top-hud-bare-icon"/><HudKeycapBadge spec={hotkeyBadge} variant="top"/></button>}
+export function WorldJumpButton({handlers,isFlying=false,lang='zh',hotkeyBadge}:{handlers:React.ButtonHTMLAttributes<HTMLButtonElement>;isFlying?:boolean;lang?:AppLang;hotkeyBadge?:ShortcutBadgeSpec|null}) {
  return (
   <button
    type="button"
@@ -116,6 +140,7 @@ export function WorldJumpButton({handlers,isFlying=false,lang='zh'}:{handlers:Re
    ):(
     <PixelIcon name="jump_leap" size={72} className="moba-icon-fill"/>
    )}
+   <HudKeycapBadge spec={hotkeyBadge} variant="wheel"/>
   </button>
  );
 }

@@ -211,6 +211,7 @@ export interface PixelSplatWorld3D {
     config: PixelStylePrefs;
     solarPhase: 'day' | 'dusk' | 'night' | 'dawn';
   }) => void;
+  invalidateCache: () => void;
   getFoliageSplatCount: () => number;
   dispose: () => void;
 }
@@ -372,8 +373,10 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
     const floraChildren = floraGroup.children;
     for (let i = 0; i < floraChildren.length; i++) {
       const ch = floraChildren[i];
+      if (!ch.visible || ch.userData?.destroyed) continue;
       const anchor = ch.userData?.splatTreeAnchor as WildSplatTreeAnchor | undefined;
       if (!anchor || anchor.h < 2.2) continue;
+      const regrowScale = typeof ch.userData?.regrowScale === 'number' ? Math.max(0.25, Math.min(1, ch.userData.regrowScale)) : 1;
       const wx = ch.position.x;
       const wz = ch.position.z;
       const dx = wx - px;
@@ -385,10 +388,10 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
         wx,
         wy: ch.position.y,
         wz,
-        w: anchor.w,
-        h: anchor.h,
+        w: anchor.w * regrowScale,
+        h: anchor.h * regrowScale,
         distSq,
-        paletteKind: pickPaletteKind(anchor.guild, seed),
+        paletteKind: ch.userData?.burning ? 'autumn' : pickPaletteKind(anchor.guild, seed),
         seed,
         wildBillboard: anchor.billboard,
       });
@@ -804,10 +807,17 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
     moteMat.dispose();
   };
 
+  const invalidateCache = (): void => {
+    lastBakeX = Number.NaN;
+    lastBakeZ = Number.NaN;
+    lastFloraChildCount = -1;
+  };
+
   return {
     foliageMesh,
     motesMesh,
     update,
+    invalidateCache,
     getFoliageSplatCount: () => foliageSplatCount,
     dispose,
   };

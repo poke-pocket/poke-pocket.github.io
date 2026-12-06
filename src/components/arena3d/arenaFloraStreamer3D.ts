@@ -41,6 +41,75 @@ import {
   alignFloraShadowToSlope3D,
   createFloraSilhouetteShadowMesh3D,
 } from '../../world3d/dynamicSpriteShadow3D';
+import {
+  getActiveWorldDestructionManager3D,
+  resolveRockMaterialForBiome,
+  type DestructibleMaterialKind,
+  type PropDestructionKind,
+} from '../../world3d/worldDestructionState3D';
+import type { BiomeId } from '../../data/worldTextures3D';
+
+export interface DestructibleWorldPropRef {
+  id: string;
+  kind: PropDestructionKind;
+  material: DestructibleMaterialKind;
+  biome: BiomeId;
+  x: number;
+  y: number;
+  z: number;
+  width: number;
+  height: number;
+  scale: number;
+  /** Physical ground collision radius (solid trunk for trees, boulder footprint for rocks; 0 for passable bushes) */
+  colliderRadius: number;
+  paletteKind?: 'emerald' | 'pine' | 'autumn' | 'sakura';
+  rootObj: THREE.Object3D;
+  shadowObj?: THREE.Object3D;
+  billboardObj?: THREE.Mesh;
+  baseScaleX: number;
+  baseScaleY: number;
+  baseScaleZ: number;
+}
+
+/**
+ * Pure circle-slide collision resolver against solid intact trees (trunk) and voxel boulders.
+ * Skips destroyed props, tiny regrowing saplings, bushes, and obstacles cleanly below jumping/flying entities!
+ */
+export function resolveFloraPropCollisions3D(
+  pos: { x: number; z: number },
+  entityRadius: number,
+  entityY: number,
+  candidates: Iterable<DestructibleWorldPropRef>,
+  ignoreAirClearance = false,
+): boolean {
+  let hit = false;
+  for (const prop of candidates) {
+    if (prop.colliderRadius <= 0) continue;
+    if (!prop.rootObj.visible || prop.rootObj.userData?.destroyed) continue;
+    const regrow = typeof prop.rootObj.userData?.regrowScale === 'number' ? prop.rootObj.userData.regrowScale : 1;
+    if (regrow < 0.48) continue;
+    // Allow jumping cleanly over low boulders or flying cleanly over tree canopies!
+    const effHeight = prop.height * regrow;
+    if (!ignoreAirClearance && entityY > prop.y + effHeight * (prop.kind === 'rock' ? 0.72 : 0.92)) {
+      continue;
+    }
+    const minDist = entityRadius + prop.colliderRadius * regrow;
+    const dx = pos.x - prop.x;
+    const dz = pos.z - prop.z;
+    const dSq = dx * dx + dz * dz;
+    if (dSq >= minDist * minDist) continue;
+    hit = true;
+    if (dSq > 1e-6) {
+      const d = Math.sqrt(dSq);
+      const push = minDist - d;
+      pos.x += (dx / d) * push;
+      pos.z += (dz / d) * push;
+    } else {
+      pos.x += minDist;
+    }
+  }
+  return hit;
+}
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
@@ -144,6 +213,51 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
     icon: string;
   }
   const worldInteractNodes = new Map<string, WorldInteractNode>();
+  const destructibleProps = new Map<string, DestructibleWorldPropRef>();
+  // Fast 12m spatial hash buckets for O(1) smooth tree-trunk & voxel-boulder collision queries
+  const COLLIDER_CELL = 12;
+  const colliderBuckets = new Map<string, Set<DestructibleWorldPropRef>>();
+  const colliderKeyOf = (x: number, z: number) =>
+    `${Math.floor(x / COLLIDER_CELL)},${Math.floor(z / COLLIDER_CELL)}`;
+  const registerPropCollider = (prop: DestructibleWorldPropRef) => {
+    if (prop.colliderRadius <= 0) return;
+    const k = colliderKeyOf(prop.x, prop.z);
+    let set = colliderBuckets.get(k);
+    if (!set) {
+      set = new Set();
+      colliderBuckets.set(k, set);
+    }
+    set.add(prop);
+  };
+  const unregisterPropCollider = (prop: DestructibleWorldPropRef | undefined) => {
+    if (!prop || prop.colliderRadius <= 0) return;
+    const k = colliderKeyOf(prop.x, prop.z);
+    const set = colliderBuckets.get(k);
+    if (set) {
+      set.delete(prop);
+      if (set.size === 0) colliderBuckets.delete(k);
+    }
+  };
+  const resolveWorldFloraCollisions = (
+    pos: { x: number; z: number },
+    entityRadius: number,
+    entityY: number,
+  ): boolean => {
+    const cx = Math.floor(pos.x / COLLIDER_CELL);
+    const cz = Math.floor(pos.z / COLLIDER_CELL);
+    let collided = false;
+    for (let oz = -1; oz <= 1; oz++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        const bucket = colliderBuckets.get(`${cx + ox},${cz + oz}`);
+        if (bucket && bucket.size > 0) {
+          if (resolveFloraPropCollisions3D(pos, entityRadius, entityY, bucket)) {
+            collided = true;
+          }
+        }
+      }
+    }
+    return collided;
+  };
   const placedFloraCells = new Map<
     string,
     {
@@ -153,9 +267,114 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
       objs: THREE.Object3D[];
       bbs: THREE.Mesh[];
       nodeIds: string[];
+      destructIds?: string[];
       lilies?: { mesh: THREE.Mesh; baseY: number; phase: number }[];
     }
   >();
+
+  const applyDestructiblePropVisual = (prop: DestructibleWorldPropRef) => {
+    const rec = getActiveWorldDestructionManager3D()?.getPropRecord(prop.id);
+    if (!rec) {
+      prop.rootObj.visible = true;
+      prop.rootObj.userData.destroyed = false;
+      prop.rootObj.userData.burning = false;
+      prop.rootObj.userData.regrowScale = 1;
+      prop.rootObj.scale.set(prop.baseScaleX, prop.baseScaleY, prop.baseScaleZ);
+      if (prop.shadowObj) prop.shadowObj.visible = true;
+      return;
+    }
+    if (rec.status === 'destroyed') {
+      if (rec.regrowProgress < 0.24) {
+        prop.rootObj.visible = false;
+        prop.rootObj.userData.destroyed = true;
+        prop.rootObj.userData.burning = false;
+        prop.rootObj.userData.regrowScale = 0;
+        if (prop.shadowObj) prop.shadowObj.visible = false;
+      } else {
+        // Naturally regrowing sapling / weathered boulder smoothly scales back in!
+        const s = 0.28 + rec.regrowProgress * 0.72;
+        prop.rootObj.visible = true;
+        prop.rootObj.userData.destroyed = false;
+        prop.rootObj.userData.burning = false;
+        prop.rootObj.userData.regrowScale = s;
+        prop.rootObj.scale.set(prop.baseScaleX * s, prop.baseScaleY * s, prop.baseScaleZ * s);
+        if (prop.shadowObj) prop.shadowObj.visible = true;
+      }
+      return;
+    }
+    prop.rootObj.visible = true;
+    prop.rootObj.userData.destroyed = false;
+    prop.rootObj.userData.burning = rec.status === 'burning';
+    prop.rootObj.userData.regrowScale = 1;
+    const dmgShrink = rec.hp < rec.maxHp ? 0.88 + 0.12 * (rec.hp / Math.max(1, rec.maxHp)) : 1;
+    prop.rootObj.scale.set(prop.baseScaleX * dmgShrink, prop.baseScaleY * dmgShrink, prop.baseScaleZ * dmgShrink);
+    if (prop.shadowObj) prop.shadowObj.visible = true;
+  };
+
+  const syncDestructiblePropVisual = (id: string) => {
+    const prop = destructibleProps.get(id);
+    if (prop) applyDestructiblePropVisual(prop);
+  };
+
+  const syncAllDestructibleProps = () => {
+    for (const prop of destructibleProps.values()) {
+      applyDestructiblePropVisual(prop);
+    }
+  };
+
+  const refreshTerrainVerticesLocal = (bounds?: { minX: number; maxX: number; minZ: number; maxZ: number }) => {
+    const snapX = chunkState.x;
+    const snapZ = chunkState.z;
+    if (!Number.isFinite(snapX) || snapX === 999999) return;
+    const posArr = terrainPosAttr.array as Float32Array;
+    const count = terrainPosAttr.count;
+
+    if (!bounds || gridSide * gridSide !== count) {
+      for (let i = 0, p = 0; i < count; i++, p += 3) {
+        posArr[p + 1] = getTerrainHeight3D(posArr[p] + snapX, posArr[p + 2] + snapZ);
+      }
+    } else {
+      const pad = cellSpacing * 1.5;
+      const minX = bounds.minX - pad;
+      const maxX = bounds.maxX + pad;
+      const minZ = bounds.minZ - pad;
+      const maxZ = bounds.maxZ + pad;
+      for (let i = 0, p = 0; i < count; i++, p += 3) {
+        const wx = posArr[p] + snapX;
+        const wz = posArr[p + 2] + snapZ;
+        if (wx >= minX && wx <= maxX && wz >= minZ && wz <= maxZ) {
+          posArr[p + 1] = getTerrainHeight3D(wx, wz);
+        }
+      }
+    }
+    terrainPosAttr.needsUpdate = true;
+
+    if (terrainNormAttr && gridSide * gridSide === count) {
+      const normArr = terrainNormAttr.array as Float32Array;
+      for (let rz = 0; rz < gridSide; rz++) {
+        const rPrev = Math.max(0, rz - 1) * gridSide;
+        const rCur = rz * gridSide;
+        const rNext = Math.min(gridSide - 1, rz + 1) * gridSide;
+        for (let rx = 0; rx < gridSide; rx++) {
+          const i = rCur + rx;
+          const p = i * 3;
+          const hL = posArr[(rCur + Math.max(0, rx - 1)) * 3 + 1];
+          const hR = posArr[(rCur + Math.min(gridSide - 1, rx + 1)) * 3 + 1];
+          const hU = posArr[(rPrev + rx) * 3 + 1];
+          const hD = posArr[(rNext + rx) * 3 + 1];
+          const nx = hL - hR;
+          const nz = hU - hD;
+          const invLen = 1 / Math.hypot(nx, twoSpacing, nz);
+          normArr[p] = nx * invLen;
+          normArr[p + 1] = twoSpacing * invLen;
+          normArr[p + 2] = nz * invLen;
+        }
+      }
+      terrainNormAttr.needsUpdate = true;
+    } else {
+      terrainGeo.computeVertexNormals();
+    }
+  };
 
   let floraSnapGx = 999999;
   let floraSnapGz = 999999;
@@ -454,6 +673,12 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
         for (const obj of entry.objs) floraGroup.remove(obj);
         for (const bb of entry.bbs) floraBillboards.delete(bb);
         for (const nid of entry.nodeIds) worldInteractNodes.delete(nid);
+        if (entry.destructIds) {
+          for (const did of entry.destructIds) {
+            unregisterPropCollider(destructibleProps.get(did));
+            destructibleProps.delete(did);
+          }
+        }
         if (entry.lilies) {
           for (const lp of entry.lilies) floatingLilyPads.delete(lp);
         }
@@ -694,6 +919,7 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
         const objs = existing ? existing.objs : [];
         const bbs = existing ? existing.bbs : [];
         const nodeIds = existing ? existing.nodeIds : [];
+        const destructIds = existing?.destructIds ?? [];
         const isUpgradeFromFar = Boolean(existing);
 
         // Full multi-layer ecological plant community profile (17 physical biomes + altitude zonation + moisture + slope!)
@@ -782,6 +1008,40 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
               floraBillboards.add(treeBb);
               objs.push(tree);
               bbs.push(treeBb);
+
+              const treeDestructId = `tree_${gx}_${gz}`;
+              const treePaletteKind: 'emerald' | 'pine' | 'autumn' | 'sakura' =
+                eco.treeGuild === 'conifer_hardy' || eco.treeGuild === 'volcanic_spire'
+                  ? 'pine'
+                  : (Math.abs(gx * 31 + gz * 97) % 100) < 10
+                    ? 'autumn'
+                    : (Math.abs(gx * 31 + gz * 97) % 100) < 14
+                      ? 'sakura'
+                      : 'emerald';
+              const treePropRef: DestructibleWorldPropRef = {
+                id: treeDestructId,
+                kind: 'tree',
+                material: 'tree_wood',
+                biome: localBiomeCell,
+                x: tx,
+                y: gy,
+                z: tz,
+                width: baseH * 0.85 * treeSizing.scaleX,
+                height: baseH * treeSizing.scaleY,
+                scale: treeSizing.scaleY,
+                colliderRadius: Math.max(0.42, Math.min(0.95, baseH * 0.85 * treeSizing.scaleX * 0.14)),
+                paletteKind: treePaletteKind,
+                rootObj: tree,
+                shadowObj: treeShadow,
+                billboardObj: treeBb,
+                baseScaleX: treeSizing.scaleX,
+                baseScaleY: treeSizing.scaleY,
+                baseScaleZ: treeSizing.scaleX,
+              };
+              destructibleProps.set(treeDestructId, treePropRef);
+              registerPropCollider(treePropRef);
+              destructIds.push(treeDestructId);
+              applyDestructiblePropVisual(treePropRef);
 
               if (eco.allowBerryTree && h2 % 4 === 0) {
                 const berryY = gy + baseH * treeSizing.scaleY * treeSizing.berryYRatio;
@@ -874,6 +1134,30 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
             rk.rotation.y = ((h2 % 4) * Math.PI) / 2;
             floraGroup.add(rk);
             objs.push(rk);
+
+            const rockDestructId = `rock_${gx}_${gz}`;
+            const rockAvgScale = (rockSize.scaleX + rockSize.scaleY + rockSize.scaleZ) / 3;
+            const rockPropRef: DestructibleWorldPropRef = {
+              id: rockDestructId,
+              kind: 'rock',
+              material: resolveRockMaterialForBiome(localBiomeCell),
+              biome: localBiomeCell,
+              x: rx,
+              y: gy,
+              z: rz,
+              width: 1.6 * rockSize.scaleX,
+              height: 1.4 * rockSize.scaleY,
+              scale: rockAvgScale,
+              colliderRadius: Math.max(0.65, Math.min(1.65, 1.6 * rockSize.scaleX * 0.42)),
+              rootObj: rk,
+              baseScaleX: rockSize.scaleX,
+              baseScaleY: rockSize.scaleY,
+              baseScaleZ: rockSize.scaleZ,
+            };
+            destructibleProps.set(rockDestructId, rockPropRef);
+            registerPropCollider(rockPropRef);
+            destructIds.push(rockDestructId);
+            applyDestructiblePropVisual(rockPropRef);
             if (isMineable) {
               const nid = `ore_${gx}_${gz}`;
               worldInteractNodes.set(nid, {
@@ -924,6 +1208,30 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
             floraGroup.add(bushShadow);
             objs.push(bs, bushShadow);
             bbs.push(bs);
+
+            const bushDestructId = `bush_${gx}_${gz}`;
+            const bushPropRef: DestructibleWorldPropRef = {
+              id: bushDestructId,
+              kind: 'bush',
+              material: 'shrub',
+              biome: localBiomeCell,
+              x: wx,
+              y: gy,
+              z: wz,
+              width: bSize.width,
+              height: bSize.height,
+              scale: bSize.height,
+              colliderRadius: 0, // Soft shrubs remain wadeable!
+              rootObj: bs,
+              shadowObj: bushShadow,
+              billboardObj: bs,
+              baseScaleX: bs.scale.x,
+              baseScaleY: bs.scale.y,
+              baseScaleZ: bs.scale.z,
+            };
+            destructibleProps.set(bushDestructId, bushPropRef);
+            destructIds.push(bushDestructId);
+            applyDestructiblePropVisual(bushPropRef);
           }
         } else if (wantTier === 'full') {
           // 4. ECOLOGICAL UNDERSTORY & MEADOW LAYERS (Steppes/alpine meadows rich in grass & wildflowers; ice/desert/volcano clean!)
@@ -1040,8 +1348,9 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
 
         if (existing) {
           existing.tier = wantTier;
+          existing.destructIds = destructIds;
         } else {
-          placedFloraCells.set(key, { gx, gz, tier: wantTier, objs, bbs, nodeIds });
+          placedFloraCells.set(key, { gx, gz, tier: wantTier, objs, bbs, nodeIds, destructIds });
         }
         if (objs.length > 0) spawnedThisFrame += 1;
         }
@@ -1055,10 +1364,11 @@ export function createArenaFloraStreamer3D(rawCtx: Record<string, any>) {
       for(const obj of entry.objs)floraGroup.remove(obj);
       for(const bb of entry.bbs)floraBillboards.delete(bb);
       for(const id of entry.nodeIds)worldInteractNodes.delete(id);
+      if(entry.destructIds)for(const did of entry.destructIds){unregisterPropCollider(destructibleProps.get(did));destructibleProps.delete(did);}
       if(entry.lilies)for(const lily of entry.lilies)floatingLilyPads.delete(lily);
       placedFloraCells.delete(key);
     }
     floraPendingPass=true;
   };
-  return { floraBillboards, syncFloraBillboards, worldInteractNodes, placedFloraCells, updateWorldAround, refreshUrbanFlora };
+  return { floraBillboards, syncFloraBillboards, worldInteractNodes, destructibleProps, resolveWorldFloraCollisions, syncDestructiblePropVisual, syncAllDestructibleProps, refreshTerrainVerticesLocal, placedFloraCells, updateWorldAround, refreshUrbanFlora };
 }

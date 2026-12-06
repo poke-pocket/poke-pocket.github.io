@@ -578,6 +578,7 @@ export interface PixelStylePipeline3D {
     camera: THREE.PerspectiveCamera,
     config: PixelStylePrefs,
   ) => void;
+  invalidateTargets: () => void;
   dispose: () => void;
 }
 
@@ -876,5 +877,5 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
     vfxBlitMat.dispose();
   };
 
-  return { render, dispose };
+  return { render, invalidateTargets: disposeTargets, dispose };
 }

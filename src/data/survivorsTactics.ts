@@ -35,6 +35,7 @@ import {
   sampleRogueHeight3D,
   setActiveRogueWorldMap3D,
 } from '../world3d/rogueWorldGen3D';
+import { sampleActiveTerrainCraterOffset3D } from '../world3d/worldDestructionState3D';
 
 export type SurvivorSkillId = string;
 
@@ -2235,6 +2236,7 @@ export function getTerrainHeight3D(wx: number, wz: number): number {
     roadWeight=Math.min(roadWeight,smoothstep(0,1.2,highwayClearance))*smoothstep(WATER_LEVEL_3D+.12,WATER_LEVEL_3D+.5,elev);
     elev=gradeFoundationHeight(elev,sx,sz,foundations,roadWeight);
   }
+  elev += sampleActiveTerrainCraterOffset3D(sx, sz);
 
   TERRAIN_CACHE_KX[slot] = qxInt;
   TERRAIN_CACHE_KZ[slot] = qzInt;

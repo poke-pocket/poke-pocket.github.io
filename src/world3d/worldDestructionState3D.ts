@@ -1,0 +1,1231 @@
+import * as THREE from 'three';
+import type { PokemonType18 } from '../data/survivorsTactics';
+import type { BiomeId } from '../data/worldTextures3D';
+import type { WeatherKind } from '../utils/weatherSystem';
+
+/**
+ * World Destruction, Dynamic Material Resistance, Real Terrain Crater Heightfield,
+ * Real-Time Surface State Map (Scorch / Ice / Wet / Crater) & Natural Weather-Time Recovery Engine.
+ *
+ * Persistence model:
+ * - Stores ONLY lightweight sparse delta records (craters, surface stamps, destroyed/damaged props)
+ *   indexed by 64m spatial chunks so 1,000+ craters & 2,000+ felled trees take only ~40KB!
+ * - Evaluates destruction resistance dynamically from:
+ *     Material Tier × Object Scale × Pokémon 18-Type Effectiveness × Live Weather × Prior Status (brittle/soaked/burning).
+ * - Protects urban roads, town plazas & building foundations from heightfield collapse (zero save softlocks!).
+ */
+
+export type WorldDestructionRecoverySpeed = 'slow' | 'normal' | 'fast' | 'permanent';
+
+export type DestructibleMaterialKind =
+  | 'turf'
+  | 'shrub'
+  | 'tree_wood'
+  | 'rock_weathered'
+  | 'rock_basalt'
+  | 'rock_glacier'
+  | 'soil_soft'
+  | 'soil_rocky'
+  | 'soil_volcanic'
+  | 'protected_urban';
+
+export type PropDestructionKind = 'tree' | 'rock' | 'bush';
+export type PropDestructionStatus = 'intact' | 'damaged' | 'burning' | 'frozen' | 'brittle' | 'soaked' | 'destroyed';
+export type SurfaceStampKind = 'scorch' | 'ice' | 'wet' | 'crater_rim';
+export type CraterKind = 'impact' | 'fissure' | 'melt' | 'erupt';
+
+export interface DestructionWeatherContext {
+  weatherKind: WeatherKind;
+  wetness: number; // 0..1 (rain/storm)
+  snowCover: number; // 0..1 (snow/blizzard)
+  heatDry: number; // 0..1 (hot sun)
+  tempC: number; // Celsius
+}
+
+export interface TerrainCraterRecord {
+  id: string;
+  x: number;
+  z: number;
+  radius: number;
+  depth: number;
+  originalDepth: number;
+  rimHeight: number;
+  kind: CraterKind;
+  biome: BiomeId;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface SurfaceStampRecord {
+  id: string;
+  x: number;
+  z: number;
+  radius: number;
+  kind: SurfaceStampKind;
+  intensity: number; // 0..1
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface DestructiblePropRecord {
+  id: string;
+  kind: PropDestructionKind;
+  material: DestructibleMaterialKind;
+  x: number;
+  z: number;
+  scale: number;
+  hp: number;
+  maxHp: number;
+  status: PropDestructionStatus;
+  burnTimer: number;
+  regrowProgress: number; // 0 = destroyed stump/rubble, 1 = fully regrown
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface WorldDestructionSnapshotV1 {
+  version: 1;
+  worldScope: string;
+  savedAtMs: number;
+  craters: TerrainCraterRecord[];
+  stamps: SurfaceStampRecord[];
+  props: DestructiblePropRecord[];
+}
+
+export interface MaterialResistanceEval {
+  material: DestructibleMaterialKind;
+  tier: number; // 0 (fragile turf) .. 4 (hard basalt/glacier), 99 (urban protected)
+  effectiveDamage: number;
+  typeMult: number;
+  weatherMult: number;
+  statusMult: number;
+  ignites: boolean;
+  extinguishes: boolean;
+  freezes: boolean;
+  soaks: boolean;
+  shatterBonus: boolean;
+  groundDigMult: number;
+}
+
+const CHUNK_SIZE = 64;
+const MAX_WORLD_CRATERS = 420;
+const MAX_WORLD_STAMPS = 640;
+const MAX_WORLD_PROPS = 1200;
+
+export const DESTRUCT_MAP_RES = 128;
+export const DESTRUCT_MAP_SPAN_M = 96; // 96m x 96m centered around player -> 0.75m/texel!
+
+const MATERIAL_BASE_TIER: Record<DestructibleMaterialKind, number> = {
+  turf: 0,
+  shrub: 1,
+  tree_wood: 2,
+  rock_weathered: 3,
+  rock_glacier: 4,
+  rock_basalt: 4,
+  soil_soft: 1,
+  soil_rocky: 2,
+  soil_volcanic: 3,
+  protected_urban: 99,
+};
+
+const MATERIAL_BASE_HP: Record<DestructibleMaterialKind, number> = {
+  turf: 12,
+  shrub: 26,
+  tree_wood: 62,
+  rock_weathered: 112,
+  rock_glacier: 138,
+  rock_basalt: 175,
+  soil_soft: 36,
+  soil_rocky: 68,
+  soil_volcanic: 115,
+  protected_urban: 999999,
+};
+
+/**
+ * Pokémon 18-Type Structural Effectiveness Matrix against real environmental materials!
+ * Not fixed HP — fire burns forests fast, fighting/ground/steel shatter boulders,
+ * water extinguishes fires & softens dirt, ice makes boulders brittle!
+ */
+export function getTypeDestructionMultiplier(
+  skillType: PokemonType18,
+  material: DestructibleMaterialKind,
+): number {
+  if (material === 'protected_urban') return 0;
+
+  if (material === 'turf' || material === 'shrub' || material === 'tree_wood') {
+    switch (skillType) {
+      case 'fire':
+        return 2.4;
+      case 'flying':
+      case 'bug':
+      case 'ice':
+      case 'steel':
+        return 1.65;
+      case 'dragon':
+      case 'fighting':
+      case 'poison':
+        return 1.25;
+      case 'water':
+        return 0.25; // Water nurtures & extinguishes wood rather than destroying it
+      case 'grass':
+      case 'fairy':
+        return 0.35;
+      default:
+        return 0.95;
+    }
+  }
+
+  if (material === 'rock_weathered' || material === 'rock_basalt') {
+    const basaltHardness = material === 'rock_basalt' ? 0.82 : 1.0;
+    switch (skillType) {
+      case 'fighting':
+      case 'ground':
+      case 'steel':
+        return 2.25 * basaltHardness;
+      case 'water':
+      case 'rock':
+      case 'grass':
+        return 1.55 * basaltHardness;
+      case 'dragon':
+      case 'psychic':
+        return 1.3 * basaltHardness;
+      case 'ice':
+        return 1.15 * basaltHardness; // Freezes & cracks stone (makes brittle!)
+      case 'fire':
+      case 'electric':
+      case 'flying':
+      case 'normal':
+      case 'poison':
+      case 'bug':
+        return 0.38 * basaltHardness;
+      default:
+        return 0.72 * basaltHardness;
+    }
+  }
+
+  if (material === 'rock_glacier') {
+    switch (skillType) {
+      case 'fire':
+      case 'fighting':
+      case 'steel':
+      case 'rock':
+        return 2.35;
+      case 'ground':
+      case 'dragon':
+        return 1.45;
+      case 'ice':
+      case 'water':
+        return 0.28;
+      default:
+        return 0.75;
+    }
+  }
+
+  // Ground soil / terrain crater carving multipliers
+  const soilHardness = material === 'soil_soft' ? 1.28 : material === 'soil_volcanic' ? 0.62 : 0.92;
+  switch (skillType) {
+    case 'ground':
+      return 2.3 * soilHardness;
+    case 'rock':
+    case 'fighting':
+    case 'dragon':
+    case 'steel':
+      return 1.65 * soilHardness;
+    case 'fire':
+    case 'electric':
+    case 'dark':
+    case 'psychic':
+      return 1.15 * soilHardness;
+    case 'water':
+      return 0.9 * soilHardness;
+    case 'ice':
+      return 0.55 * soilHardness;
+    case 'grass':
+    case 'fairy':
+    case 'bug':
+      return 0.25 * soilHardness;
+    default:
+      return 0.75 * soilHardness;
+  }
+}
+
+export function resolveSoilMaterialForBiome(
+  biome: BiomeId,
+  snowCover = 0,
+): DestructibleMaterialKind {
+  if (biome === 'cinnabar_isle') return 'soil_volcanic';
+  if (biome === 'rocky_desert' || biome === 'storm_coast' || snowCover >= 0.45) return 'soil_soft';
+  if (biome === 'sky_glacier') return 'soil_rocky';
+  return 'soil_soft';
+}
+
+export function resolveRockMaterialForBiome(biome: BiomeId): DestructibleMaterialKind {
+  if (biome === 'cinnabar_isle') return 'rock_basalt';
+  if (biome === 'sky_glacier') return 'rock_glacier';
+  return 'rock_weathered';
+}
+
+export function computePropMaxHp3D(material: DestructibleMaterialKind, scale = 1): number {
+  const base = MATERIAL_BASE_HP[material] ?? 60;
+  const clampedScale = Math.max(0.55, Math.min(2.6, scale));
+  return Math.round(base * (0.62 + clampedScale * 0.48));
+}
+
+/**
+ * Dynamic Object Resistance Evaluator:
+ * Combines base material tier, 18-type effectiveness, live weather (rain/sun/snow),
+ * and prior combat status (brittle ice-cracked stone, soaked wet wood, burning trees).
+ */
+export function evaluateObjectDestruction3D(params: {
+  rawPower: number;
+  skillType: PokemonType18;
+  material: DestructibleMaterialKind;
+  weather: DestructionWeatherContext;
+  priorStatus?: PropDestructionStatus;
+}): MaterialResistanceEval {
+  const { rawPower, skillType, material, weather, priorStatus = 'intact' } = params;
+  const tier = MATERIAL_BASE_TIER[material];
+
+  if (material === 'protected_urban') {
+    return {
+      material,
+      tier,
+      effectiveDamage: 0,
+      typeMult: 0,
+      weatherMult: 1,
+      statusMult: 1,
+      ignites: false,
+      extinguishes: skillType === 'water',
+      freezes: skillType === 'ice',
+      soaks: skillType === 'water',
+      shatterBonus: false,
+      groundDigMult: 0,
+    };
+  }
+
+  const typeMult = getTypeDestructionMultiplier(skillType, material);
+  const isWoodLike = material === 'turf' || material === 'shrub' || material === 'tree_wood';
+  const isRockLike = material === 'rock_weathered' || material === 'rock_basalt' || material === 'rock_glacier';
+  const isSoilLike = material === 'soil_soft' || material === 'soil_rocky' || material === 'soil_volcanic';
+
+  let weatherMult = 1.0;
+  if (isWoodLike && skillType === 'fire') {
+    // Rain protects forests from fire; dry heat makes trees ignite dramatically faster!
+    if (weather.wetness > 0.2) weatherMult *= Math.max(0.38, 1.0 - weather.wetness * 0.65);
+    if (weather.heatDry > 0.15 || weather.tempC >= 30) {
+      weatherMult *= 1.0 + Math.max(weather.heatDry, (weather.tempC - 26) / 16) * 0.72;
+    }
+  } else if (isRockLike) {
+    // Freezing temperatures make stone frost-brittle against kinetic & thermal-shock attacks!
+    if ((weather.snowCover > 0.2 || weather.tempC <= 2) && (skillType === 'fighting' || skillType === 'steel' || skillType === 'fire' || skillType === 'ground')) {
+      weatherMult *= 1.32;
+    }
+  } else if (isSoilLike) {
+    // Wet ground softens mud for deeper crater excavation!
+    if (weather.wetness > 0.2) weatherMult *= 1.0 + weather.wetness * 0.38;
+    if (weather.tempC <= -4 && material !== 'soil_volcanic') weatherMult *= 0.82; // Frozen permafrost
+  }
+
+  let statusMult = 1.0;
+  let shatterBonus = false;
+  if (priorStatus === 'brittle' || priorStatus === 'frozen') {
+    if (skillType === 'fighting' || skillType === 'steel' || skillType === 'fire' || skillType === 'rock' || skillType === 'ground') {
+      statusMult *= 1.55; // Thermal-shock / frozen brittle shatter!
+      shatterBonus = true;
+    }
+  } else if (priorStatus === 'soaked') {
+    if (skillType === 'fire') statusMult *= 0.45;
+    if (skillType === 'ice' || skillType === 'electric') {
+      statusMult *= 1.4;
+      shatterBonus = true;
+    }
+  } else if (priorStatus === 'burning') {
+    if (skillType === 'flying' || skillType === 'fire') statusMult *= 1.35; // Wind fans flames!
+    if (skillType === 'water') statusMult *= 0.2; // Extinguishes instead of damaging
+  }
+
+  const effectiveDamage = Math.max(0, rawPower * typeMult * weatherMult * statusMult);
+  const ignites =
+    skillType === 'fire' &&
+    isWoodLike &&
+    weather.wetness < 0.72 &&
+    priorStatus !== 'soaked' &&
+    effectiveDamage >= 12;
+  const extinguishes = skillType === 'water' || (skillType === 'ice' && priorStatus === 'burning');
+  const freezes = skillType === 'ice' && weather.tempC < 38;
+  const soaks = skillType === 'water';
+
+  const groundDigMult = isSoilLike ? typeMult * weatherMult : getTypeDestructionMultiplier(skillType, 'soil_rocky');
+
+  return {
+    material,
+    tier,
+    effectiveDamage,
+    typeMult,
+    weatherMult,
+    statusMult,
+    ignites,
+    extinguishes,
+    freezes,
+    soaks,
+    shatterBonus,
+    groundDigMult,
+  };
+}
+
+function chunkKeyFor(x: number, z: number): string {
+  return `${Math.floor(x / CHUNK_SIZE)},${Math.floor(z / CHUNK_SIZE)}`;
+}
+
+function smoothstep01(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
+
+/**
+ * Evaluates a single crater's signed height offset at world `(wx, wz)`:
+ * - Inside `0 .. 0.92 R`: smooth parabolic bowl depression down to `-depth`
+ * - Around `0.88 R .. 1.38 R`: subtle raised earthen ejecta lip `+rimHeight`
+ */
+export function evalSingleCraterOffset(c: TerrainCraterRecord, wx: number, wz: number): number {
+  const dx = wx - c.x;
+  const dz = wz - c.z;
+  const outer = c.radius * 1.4;
+  const dSq = dx * dx + dz * dz;
+  if (dSq >= outer * outer) return 0;
+  const d = Math.sqrt(dSq);
+  const nr = d / Math.max(0.25, c.radius);
+  if (nr < 0.95) {
+    // Smooth cosine bowl
+    const t = nr / 0.95;
+    const bowl = Math.cos(t * Math.PI * 0.5);
+    const bowlShape = bowl * bowl;
+    // Small lip transition near outer bowl rim
+    const lip = smoothstep01((nr - 0.65) / 0.3) * c.rimHeight * 0.65;
+    return -c.depth * bowlShape + lip;
+  }
+  // Raised ejecta rim tapering cleanly to 0 at 1.4R
+  const rimT = 1.0 - smoothstep01((nr - 0.95) / 0.45);
+  return c.rimHeight * rimT;
+}
+
+export interface TerrainDeformationRegion {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface WorldDestructionManager3D {
+  worldScope: string;
+  revision: number;
+  dirtyForSave: boolean;
+  /** GPU 128x128 RGBA DataTexture (R=scorch, G=ice, B=wet, A=0.5 + craterRelief) */
+  surfaceMapTex: THREE.DataTexture;
+  surfaceMapBounds: THREE.Vector4; // (originX, originZ, invSpan, active)
+  /** Active lookup collections */
+  getCraterCount: () => number;
+  getStampCount: () => number;
+  getPropCount: () => number;
+  getAllCraters: () => readonly TerrainCraterRecord[];
+  getAllStamps: () => readonly SurfaceStampRecord[];
+  getPropRecord: (id: string) => DestructiblePropRecord | undefined;
+  /** Sample combined crater height offset at `(wx, wz)` in O(1) via chunk buckets */
+  sampleCraterOffset: (wx: number, wz: number) => number;
+  /** Sample combined surface status at `(wx, wz)` (for gameplay slipperiness, conductivity, fire spread) */
+  sampleSurfaceState: (wx: number, wz: number) => { scorch: number; ice: number; wet: number; craterDepth: number };
+  /** Carve or deepen a real terrain crater; returns modified world bounds if applied */
+  addCrater: (params: {
+    x: number;
+    z: number;
+    radius: number;
+    depth: number;
+    kind?: CraterKind;
+    biome: BiomeId;
+    urbanProtection?: number; // 0 = pure wilderness, 1 = protected city road/foundation
+    nowMs?: number;
+  }) => { applied: boolean; crater: TerrainCraterRecord | null; bounds: TerrainDeformationRegion | null };
+  /** Paint a persistent surface stamp (scorch / ice / wet / crater_rim) */
+  addSurfaceStamp: (params: {
+    x: number;
+    z: number;
+    radius: number;
+    kind: SurfaceStampKind;
+    intensity?: number;
+    nowMs?: number;
+  }) => SurfaceStampRecord;
+  /** Apply elemental damage to a world tree/rock/bush with dynamic material × type × weather resistance */
+  damageProp: (params: {
+    id: string;
+    kind: PropDestructionKind;
+    material: DestructibleMaterialKind;
+    x: number;
+    z: number;
+    scale: number;
+    rawPower: number;
+    skillType: PokemonType18;
+    weather: DestructionWeatherContext;
+    nowMs?: number;
+  }) => {
+    record: DestructiblePropRecord;
+    evalResult: MaterialResistanceEval;
+    justDestroyed: boolean;
+    justIgnited: boolean;
+    justExtinguished: boolean;
+    justShattered: boolean;
+  };
+  /** Step natural weather & time recovery (works live AND retroactively on load!) */
+  tickRecovery: (
+    dtSec: number,
+    weather: DestructionWeatherContext,
+    recoverySpeed: WorldDestructionRecoverySpeed,
+    nowMs?: number,
+  ) => {
+    terrainChanged: boolean;
+    propsChanged: string[];
+    burningProps: DestructiblePropRecord[];
+  };
+  /** Rebake the 128x128 GPU surface state DataTexture centered on the player when moved or modified */
+  syncSurfaceMapAround: (playerX: number, playerZ: number, force?: boolean) => boolean;
+  /** Export compact delta snapshot for IndexedDB & SaveBundle export */
+  exportSnapshot: (nowMs?: number) => WorldDestructionSnapshotV1;
+  /** Load snapshot & retroactively apply weather/time healing since savedAtMs */
+  importSnapshot: (
+    snap: WorldDestructionSnapshotV1 | null | undefined,
+    weather: DestructionWeatherContext,
+    recoverySpeed: WorldDestructionRecoverySpeed,
+    nowMs?: number,
+  ) => void;
+  /** Clear all destruction in this world scope */
+  resetAll: () => void;
+  dispose: () => void;
+}
+
+const RECOVERY_SPEED_MULT: Record<WorldDestructionRecoverySpeed, number> = {
+  permanent: 0,
+  slow: 0.45,
+  normal: 1.0,
+  fast: 2.6,
+};
+
+/** Global active crater sampler bridge so `getTerrainHeight3D(wx, wz)` reads real craters with O(1) zero-alloc overhead! */
+let activeGlobalDestructionManager: WorldDestructionManager3D | null = null;
+
+export function setActiveWorldDestructionManager3D(mgr: WorldDestructionManager3D | null): void {
+  activeGlobalDestructionManager = mgr;
+}
+
+export function getActiveWorldDestructionManager3D(): WorldDestructionManager3D | null {
+  return activeGlobalDestructionManager;
+}
+
+export function sampleActiveTerrainCraterOffset3D(wx: number, wz: number): number {
+  const mgr = activeGlobalDestructionManager;
+  if (!mgr) return 0;
+  return mgr.sampleCraterOffset(wx, wz);
+}
+
+export function createWorldDestructionManager3D(worldScope = 'overland'): WorldDestructionManager3D {
+  const craters: TerrainCraterRecord[] = [];
+  const stamps: SurfaceStampRecord[] = [];
+  const props = new Map<string, DestructiblePropRecord>();
+
+  const craterBuckets = new Map<string, TerrainCraterRecord[]>();
+  const stampBuckets = new Map<string, SurfaceStampRecord[]>();
+
+  const texData = new Uint8Array(DESTRUCT_MAP_RES * DESTRUCT_MAP_RES * 4);
+  // Initialize Alpha channel to 128 (0.5 = zero relief)
+  for (let i = 3; i < texData.length; i += 4) {
+    texData[i] = 128;
+  }
+  const surfaceMapTex = new THREE.DataTexture(
+    texData,
+    DESTRUCT_MAP_RES,
+    DESTRUCT_MAP_RES,
+    THREE.RGBAFormat,
+    THREE.UnsignedByteType,
+  );
+  surfaceMapTex.magFilter = THREE.LinearFilter;
+  surfaceMapTex.minFilter = THREE.LinearFilter;
+  surfaceMapTex.wrapS = THREE.ClampToEdgeWrapping;
+  surfaceMapTex.wrapT = THREE.ClampToEdgeWrapping;
+  surfaceMapTex.needsUpdate = true;
+
+  const surfaceMapBounds = new THREE.Vector4(0, 0, 1 / DESTRUCT_MAP_SPAN_M, 0);
+
+  let revision = 0;
+  let lastBakedRev = -1;
+  let lastBakeOriginX = Number.NaN;
+  let lastBakeOriginZ = Number.NaN;
+  let nextSeq = 1;
+
+  const addToBucket = <T extends { x: number; z: number; radius: number }>(
+    map: Map<string, T[]>,
+    item: T,
+  ) => {
+    const pad = item.radius * 1.45;
+    const minCx = Math.floor((item.x - pad) / CHUNK_SIZE);
+    const maxCx = Math.floor((item.x + pad) / CHUNK_SIZE);
+    const minCz = Math.floor((item.z - pad) / CHUNK_SIZE);
+    const maxCz = Math.floor((item.z + pad) / CHUNK_SIZE);
+    for (let cz = minCz; cz <= maxCz; cz++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const key = `${cx},${cz}`;
+        let list = map.get(key);
+        if (!list) {
+          list = [];
+          map.set(key, list);
+        }
+        list.push(item);
+      }
+    }
+  };
+
+  const rebuildBuckets = () => {
+    craterBuckets.clear();
+    for (let i = 0; i < craters.length; i++) addToBucket(craterBuckets, craters[i]);
+    stampBuckets.clear();
+    for (let i = 0; i < stamps.length; i++) addToBucket(stampBuckets, stamps[i]);
+  };
+
+  const sampleCraterOffset = (wx: number, wz: number): number => {
+    if (craters.length === 0) return 0;
+    const list = craterBuckets.get(chunkKeyFor(wx, wz));
+    if (!list || list.length === 0) return 0;
+    let sum = 0;
+    for (let i = 0; i < list.length; i++) {
+      sum += evalSingleCraterOffset(list[i], wx, wz);
+    }
+    return Math.max(-3.6, Math.min(1.2, sum));
+  };
+
+  const sampleSurfaceState = (wx: number, wz: number) => {
+    let scorch = 0;
+    let ice = 0;
+    let wet = 0;
+    const list = stampBuckets.get(chunkKeyFor(wx, wz));
+    if (list) {
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        const dx = wx - s.x;
+        const dz = wz - s.z;
+        const rSq = s.radius * s.radius;
+        const dSq = dx * dx + dz * dz;
+        if (dSq >= rSq) continue;
+        const w = (1 - smoothstep01(Math.sqrt(dSq) / s.radius)) * s.intensity;
+        if (s.kind === 'scorch') scorch = Math.max(scorch, w);
+        else if (s.kind === 'ice') ice = Math.max(ice, w);
+        else if (s.kind === 'wet') wet = Math.max(wet, w);
+      }
+    }
+    const offset = sampleCraterOffset(wx, wz);
+    return {
+      scorch,
+      ice,
+      wet,
+      craterDepth: offset < 0 ? -offset : 0,
+    };
+  };
+
+  const addSurfaceStamp: WorldDestructionManager3D['addSurfaceStamp'] = ({
+    x,
+    z,
+    radius,
+    kind,
+    intensity = 0.85,
+    nowMs = Date.now(),
+  }) => {
+    const r = Math.max(0.8, Math.min(8.5, radius));
+    const clampedI = Math.max(0.1, Math.min(1.0, intensity));
+
+    // Elemental cancellation on overlapping existing stamps!
+    // Fire melts ice & dries wet; Water extinguishes scorch; Ice freezes wet!
+    const nearby = stampBuckets.get(chunkKeyFor(x, z));
+    if (nearby) {
+      for (let i = 0; i < nearby.length; i++) {
+        const s = nearby[i];
+        const d = Math.hypot(s.x - x, s.z - z);
+        if (d > s.radius + r) continue;
+        if (kind === 'scorch' && s.kind === 'ice') {
+          s.intensity = Math.max(0, s.intensity - clampedI * 0.85);
+          s.updatedAtMs = nowMs;
+        } else if (kind === 'wet' && s.kind === 'scorch') {
+          s.intensity = Math.max(0, s.intensity - clampedI * 0.65);
+          s.updatedAtMs = nowMs;
+        } else if (kind === 'ice' && s.kind === 'wet') {
+          s.kind = 'ice';
+          s.intensity = Math.min(1, Math.max(s.intensity, clampedI));
+          s.updatedAtMs = nowMs;
+        }
+      }
+    }
+
+    // Merge into existing close stamp of same kind to keep memory super compact
+    if (nearby) {
+      for (let i = 0; i < nearby.length; i++) {
+        const s = nearby[i];
+        if (s.kind !== kind) continue;
+        if (Math.hypot(s.x - x, s.z - z) < Math.min(s.radius, r) * 0.52) {
+          s.radius = Math.min(8.5, Math.max(s.radius, r * 1.04));
+          s.intensity = Math.min(1.0, Math.max(s.intensity, clampedI));
+          s.updatedAtMs = nowMs;
+          mgr.revision += 1;
+          mgr.dirtyForSave = true;
+          return s;
+        }
+      }
+    }
+
+    const stamp: SurfaceStampRecord = {
+      id: `st_${nowMs.toString(36)}_${nextSeq++}`,
+      x: Math.round(x * 10) / 10,
+      z: Math.round(z * 10) / 10,
+      radius: Math.round(r * 10) / 10,
+      kind,
+      intensity: clampedI,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    };
+    stamps.push(stamp);
+    if (stamps.length > MAX_WORLD_STAMPS) {
+      stamps.splice(0, stamps.length - MAX_WORLD_STAMPS);
+      rebuildBuckets();
+    } else {
+      addToBucket(stampBuckets, stamp);
+    }
+    mgr.revision += 1;
+    mgr.dirtyForSave = true;
+    return stamp;
+  };
+
+  const addCrater: WorldDestructionManager3D['addCrater'] = ({
+    x,
+    z,
+    radius,
+    depth,
+    kind = 'impact',
+    biome,
+    urbanProtection = 0,
+    nowMs = Date.now(),
+  }) => {
+    const prot = Math.max(0, Math.min(1, urbanProtection));
+    if (prot >= 0.85) {
+      // Urban roads / town plazas / building foundations: NEVER collapse geometry!
+      addSurfaceStamp({ x, z, radius: Math.min(radius, 3.2), kind: 'scorch', intensity: 0.45, nowMs });
+      return { applied: false, crater: null, bounds: null };
+    }
+
+    const effDepth = Math.max(0.22, Math.min(2.6, depth * (1 - prot)));
+    const effRadius = Math.max(1.35, Math.min(5.8, radius * (1 - prot * 0.4)));
+    const rimHeight = Math.min(0.45, effDepth * 0.24);
+
+    // Merge / deepen if hitting nearly the exact same spot
+    const nearby = craterBuckets.get(chunkKeyFor(x, z));
+    if (nearby) {
+      for (let i = 0; i < nearby.length; i++) {
+        const c = nearby[i];
+        if (Math.hypot(c.x - x, c.z - z) < Math.min(c.radius, effRadius) * 0.45) {
+          c.depth = Math.min(2.85, Math.max(c.depth, effDepth) + effDepth * 0.25);
+          c.originalDepth = Math.max(c.originalDepth, c.depth);
+          c.radius = Math.min(6.2, Math.max(c.radius, effRadius * 1.08));
+          c.rimHeight = Math.min(0.52, c.depth * 0.24);
+          c.updatedAtMs = nowMs;
+          mgr.revision += 1;
+          mgr.dirtyForSave = true;
+          const pad = c.radius * 1.5;
+          return {
+            applied: true,
+            crater: c,
+            bounds: { minX: c.x - pad, maxX: c.x + pad, minZ: c.z - pad, maxZ: c.z + pad },
+          };
+        }
+      }
+    }
+
+    const crater: TerrainCraterRecord = {
+      id: `cr_${nowMs.toString(36)}_${nextSeq++}`,
+      x: Math.round(x * 10) / 10,
+      z: Math.round(z * 10) / 10,
+      radius: Math.round(effRadius * 10) / 10,
+      depth: Math.round(effDepth * 100) / 100,
+      originalDepth: Math.round(effDepth * 100) / 100,
+      rimHeight: Math.round(rimHeight * 100) / 100,
+      kind,
+      biome,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    };
+
+    craters.push(crater);
+    if (craters.length > MAX_WORLD_CRATERS) {
+      craters.splice(0, craters.length - MAX_WORLD_CRATERS);
+      rebuildBuckets();
+    } else {
+      addToBucket(craterBuckets, crater);
+    }
+
+    mgr.revision += 1;
+    mgr.dirtyForSave = true;
+    const pad = crater.radius * 1.5;
+    return {
+      applied: true,
+      crater,
+      bounds: { minX: crater.x - pad, maxX: crater.x + pad, minZ: crater.z - pad, maxZ: crater.z + pad },
+    };
+  };
+
+  const damageProp: WorldDestructionManager3D['damageProp'] = ({
+    id,
+    kind,
+    material,
+    x,
+    z,
+    scale,
+    rawPower,
+    skillType,
+    weather,
+    nowMs = Date.now(),
+  }) => {
+    let rec = props.get(id);
+    if (!rec) {
+      const maxHp = computePropMaxHp3D(material, scale);
+      rec = {
+        id,
+        kind,
+        material,
+        x: Math.round(x * 10) / 10,
+        z: Math.round(z * 10) / 10,
+        scale: Math.round(scale * 100) / 100,
+        hp: maxHp,
+        maxHp,
+        status: 'intact',
+        burnTimer: 0,
+        regrowProgress: 1,
+        createdAtMs: nowMs,
+        updatedAtMs: nowMs,
+      };
+      props.set(id, rec);
+      if (props.size > MAX_WORLD_PROPS) {
+        const oldestKey = props.keys().next().value;
+        if (oldestKey) props.delete(oldestKey);
+      }
+    }
+
+    const evalResult = evaluateObjectDestruction3D({
+      rawPower,
+      skillType,
+      material: rec.material,
+      weather,
+      priorStatus: rec.status,
+    });
+
+    if (rec.status === 'destroyed') {
+      return {
+        record: rec,
+        evalResult,
+        justDestroyed: false,
+        justIgnited: false,
+        justExtinguished: false,
+        justShattered: false,
+      };
+    }
+
+    let justIgnited = false;
+    let justExtinguished = false;
+    let justDestroyed = false;
+
+    if (evalResult.extinguishes && rec.status === 'burning') {
+      rec.status = 'soaked';
+      rec.burnTimer = 0;
+      justExtinguished = true;
+    } else if (evalResult.ignites && rec.status !== 'burning') {
+      rec.status = 'burning';
+      rec.burnTimer = 5.5;
+      justIgnited = true;
+    } else if (evalResult.freezes) {
+      rec.status = rec.kind === 'rock' ? 'brittle' : 'frozen';
+    } else if (evalResult.soaks) {
+      rec.status = 'soaked';
+    }
+
+    rec.hp = Math.max(0, rec.hp - evalResult.effectiveDamage);
+    rec.updatedAtMs = nowMs;
+
+    if (rec.hp <= 0) {
+      rec.status = 'destroyed';
+      rec.burnTimer = 0;
+      rec.regrowProgress = 0;
+      justDestroyed = true;
+    } else if (rec.status === 'intact' && rec.hp < rec.maxHp * 0.85) {
+      rec.status = 'damaged';
+    }
+
+    mgr.revision += 1;
+    mgr.dirtyForSave = true;
+
+    return {
+      record: rec,
+      evalResult,
+      justDestroyed,
+      justIgnited,
+      justExtinguished,
+      justShattered: justDestroyed && evalResult.shatterBonus,
+    };
+  };
+
+  const tickRecovery: WorldDestructionManager3D['tickRecovery'] = (
+    dtSec,
+    weather,
+    recoverySpeed,
+    nowMs = Date.now(),
+  ) => {
+    const speedMult = RECOVERY_SPEED_MULT[recoverySpeed] ?? 1.0;
+    let terrainChanged = false;
+    const propsChanged: string[] = [];
+    const burningProps: DestructiblePropRecord[] = [];
+
+    // 1. Live burning trees always tick down even in 'permanent' mode (active fire burns until felled or rain puts it out!)
+    for (const [id, p] of props) {
+      if (p.status === 'burning') {
+        if (weather.wetness > 0.55) {
+          p.status = 'soaked';
+          p.burnTimer = 0;
+          propsChanged.push(id);
+          mgr.revision += 1;
+          mgr.dirtyForSave = true;
+          continue;
+        }
+        const burnDps = (8.5 + weather.heatDry * 6.5) * (p.kind === 'bush' ? 1.8 : 1.0);
+        p.hp = Math.max(0, p.hp - burnDps * dtSec);
+        p.burnTimer -= dtSec;
+        burningProps.push(p);
+        if (p.hp <= 0) {
+          p.status = 'destroyed';
+          p.burnTimer = 0;
+          p.regrowProgress = 0;
+          p.updatedAtMs = nowMs;
+          propsChanged.push(id);
+          addSurfaceStamp({ x: p.x, z: p.z, radius: p.kind === 'tree' ? 2.6 : 1.5, kind: 'scorch', intensity: 0.78, nowMs });
+          mgr.revision += 1;
+          mgr.dirtyForSave = true;
+        } else if (p.burnTimer <= 0) {
+          p.status = 'damaged';
+          propsChanged.push(id);
+        }
+      }
+    }
+
+    if (speedMult <= 0 || dtSec <= 0) {
+      return { terrainChanged, propsChanged, burningProps };
+    }
+
+    // 2. Surface Stamps Natural Weather & Time Recovery
+    let stampsPruned = false;
+    for (let i = stamps.length - 1; i >= 0; i--) {
+      const s = stamps[i];
+      let decayPerSec = 0;
+      if (s.kind === 'scorch') {
+        // Scorched ash heals in ~5-6 min naturally, 3.5x faster in rain, 2x faster in snow!
+        const rainBoost = 1 + weather.wetness * 2.5 + weather.snowCover * 1.1;
+        decayPerSec = (1 / 340) * rainBoost * speedMult;
+      } else if (s.kind === 'ice') {
+        // Ice persists in freezing weather, melts rapidly in warm sun!
+        if (weather.tempC <= 0 || weather.snowCover > 0.45) {
+          decayPerSec = (1 / 900) * speedMult;
+        } else {
+          const meltBoost = 1 + Math.max(0, weather.tempC - 10) * 0.14 + weather.heatDry * 2.2;
+          decayPerSec = (1 / 160) * meltBoost * speedMult;
+        }
+      } else if (s.kind === 'wet') {
+        // Wet puddles linger in rain, evaporate fast in warm sun!
+        if (weather.wetness > 0.4) {
+          decayPerSec = (1 / 420) * speedMult;
+        } else {
+          const dryBoost = 1 + weather.heatDry * 2.4 + Math.max(0, weather.tempC - 16) * 0.08;
+          decayPerSec = (1 / 130) * dryBoost * speedMult;
+        }
+      } else {
+        decayPerSec = (1 / 600) * speedMult;
+      }
+
+      const nextI = s.intensity - decayPerSec * dtSec;
+      if (nextI <= 0.03) {
+        stamps.splice(i, 1);
+        stampsPruned = true;
+        mgr.revision += 1;
+        mgr.dirtyForSave = true;
+      } else if (Math.abs(nextI - s.intensity) > 0.0005) {
+        s.intensity = nextI;
+        mgr.revision += 1;
+      }
+    }
+
+    // 3. Terrain Craters: Long-term natural erosion & rain/snow sedimentation (~28-40 min normal, faster in storms)
+    let cratersPruned = false;
+    const erosionBoost = 1 + weather.wetness * 0.85 + weather.snowCover * 0.65;
+    const craterHealPerSec = (1 / 1800) * erosionBoost * speedMult;
+    for (let i = craters.length - 1; i >= 0; i--) {
+      const c = craters[i];
+      const prevDepth = c.depth;
+      c.depth = Math.max(0, c.depth - c.originalDepth * craterHealPerSec * dtSec);
+      c.rimHeight = Math.min(0.52, c.depth * 0.24);
+      if (c.depth <= 0.06) {
+        craters.splice(i, 1);
+        cratersPruned = true;
+        terrainChanged = true;
+        mgr.revision += 1;
+        mgr.dirtyForSave = true;
+      } else if (Math.floor(prevDepth * 14) !== Math.floor(c.depth * 14)) {
+        terrainChanged = true;
+        mgr.revision += 1;
+      }
+    }
+
+    if (stampsPruned || cratersPruned) {
+      rebuildBuckets();
+    }
+
+    // 4. Destroyed Flora & Boulders: Natural Regrowth & Weathering Recovery!
+    const plantGrowthBoost = 1 + weather.wetness * 1.15 + (weather.tempC >= 12 && weather.tempC <= 30 ? 0.35 : 0);
+    for (const [id, p] of props) {
+      if (p.status === 'destroyed') {
+        const regrowDurationSec = p.kind === 'bush' ? 110 : p.kind === 'tree' ? 210 : 480;
+        const rate = (1 / regrowDurationSec) * (p.kind === 'rock' ? 1.0 : plantGrowthBoost) * speedMult;
+        const prevStep = Math.floor(p.regrowProgress * 10);
+        p.regrowProgress = Math.min(1, p.regrowProgress + rate * dtSec);
+        if (p.regrowProgress >= 1) {
+          props.delete(id); // Fully recovered to original natural state!
+          propsChanged.push(id);
+          mgr.revision += 1;
+          mgr.dirtyForSave = true;
+        } else if (Math.floor(p.regrowProgress * 10) !== prevStep) {
+          propsChanged.push(id);
+          mgr.dirtyForSave = true;
+        }
+      } else if (p.status === 'damaged' || p.status === 'soaked' || p.status === 'frozen' || p.status === 'brittle') {
+        // Slowly heal minor surface status & cracks over ~90s
+        p.hp = Math.min(p.maxHp, p.hp + (p.maxHp / 120) * speedMult * dtSec);
+        if (p.hp >= p.maxHp) {
+          props.delete(id);
+          propsChanged.push(id);
+          mgr.dirtyForSave = true;
+        }
+      }
+    }
+
+    return { terrainChanged, propsChanged, burningProps };
+  };
+
+  /**
+   * Rebakes the 128×128 player-centered Surface State DataTexture (0.75m/texel over 96m×96m):
+   *   R = Scorch / Char / Ash (0..255)
+   *   G = Ice / Frost glaze (0..255)
+   *   B = Wet / Mud / Cracked rock (0..255)
+   *   A = Crater height relief encoded around 128 (`0..127` = bowl depth, `128` = flat, `129..255` = rim height)
+   */
+  const syncSurfaceMapAround = (playerX: number, playerZ: number, force = false): boolean => {
+    const snapStep = 4.5; // Re-center only every 4.5m moved or whenever revision changes!
+    const originX = Math.round(playerX / snapStep) * snapStep - DESTRUCT_MAP_SPAN_M * 0.5;
+    const originZ = Math.round(playerZ / snapStep) * snapStep - DESTRUCT_MAP_SPAN_M * 0.5;
+
+    const hasAny = craters.length > 0 || stamps.length > 0;
+    if (!hasAny) {
+      if (surfaceMapBounds.w !== 0) {
+        texData.fill(0);
+        for (let i = 3; i < texData.length; i += 4) texData[i] = 128;
+        surfaceMapTex.needsUpdate = true;
+        surfaceMapBounds.set(originX, originZ, 1 / DESTRUCT_MAP_SPAN_M, 0);
+        lastBakedRev = mgr.revision;
+        return true;
+      }
+      return false;
+    }
+
+    if (
+      !force &&
+      mgr.revision === lastBakedRev &&
+      originX === lastBakeOriginX &&
+      originZ === lastBakeOriginZ
+    ) {
+      return false;
+    }
+
+    lastBakedRev = mgr.revision;
+    lastBakeOriginX = originX;
+    lastBakeOriginZ = originZ;
+
+    // Reset RGBA buffer (A = 128 neutral)
+    texData.fill(0);
+    for (let i = 3; i < texData.length; i += 4) texData[i] = 128;
+
+    const maxX = originX + DESTRUCT_MAP_SPAN_M;
+    const maxZ = originZ + DESTRUCT_MAP_SPAN_M;
+    const texelPerM = DESTRUCT_MAP_RES / DESTRUCT_MAP_SPAN_M;
+    const mPerTexel = DESTRUCT_MAP_SPAN_M / DESTRUCT_MAP_RES;
+
+    // 1. Rasterize nearby surface stamps into R, G, B
+    for (let si = 0; si < stamps.length; si++) {
+      const s = stamps[si];
+      if (s.x + s.radius < originX || s.x - s.radius > maxX || s.z + s.radius < originZ || s.z - s.radius > maxZ) {
+        continue;
+      }
+      const ch = s.kind === 'scorch' ? 0 : s.kind === 'ice' ? 1 : 2;
+      const minTx = Math.max(0, Math.floor((s.x - s.radius - originX) * texelPerM));
+      const maxTx = Math.min(DESTRUCT_MAP_RES - 1, Math.ceil((s.x + s.radius - originX) * texelPerM));
+      const minTz = Math.max(0, Math.floor((s.z - s.radius - originZ) * texelPerM));
+      const maxTz = Math.min(DESTRUCT_MAP_RES - 1, Math.ceil((s.z + s.radius - originZ) * texelPerM));
+
+      for (let tz = minTz; tz <= maxTz; tz++) {
+        const wz = originZ + (tz + 0.5) * mPerTexel;
+        const dz = wz - s.z;
+        const rowOff = tz * DESTRUCT_MAP_RES * 4;
+        for (let tx = minTx; tx <= maxTx; tx++) {
+          const wx = originX + (tx + 0.5) * mPerTexel;
+          const dx = wx - s.x;
+          const dist = Math.hypot(dx, dz);
+          if (dist >= s.radius) continue;
+          const w = (1 - smoothstep01(dist / s.radius)) * s.intensity;
+          const v = Math.min(255, Math.round(w * 255));
+          const idx = rowOff + tx * 4 + ch;
+          if (v > texData[idx]) texData[idx] = v;
+        }
+      }
+    }
+
+    // 2. Rasterize nearby craters into Alpha relief channel (plus subtle earthen rim in B)
+    for (let ci = 0; ci < craters.length; ci++) {
+      const c = craters[ci];
+      const outer = c.radius * 1.4;
+      if (c.x + outer < originX || c.x - outer > maxX || c.z + outer < originZ || c.z - outer > maxZ) {
+        continue;
+      }
+      const minTx = Math.max(0, Math.floor((c.x - outer - originX) * texelPerM));
+      const maxTx = Math.min(DESTRUCT_MAP_RES - 1, Math.ceil((c.x + outer - originX) * texelPerM));
+      const minTz = Math.max(0, Math.floor((c.z - outer - originZ) * texelPerM));
+      const maxTz = Math.min(DESTRUCT_MAP_RES - 1, Math.ceil((c.z + outer - originZ) * texelPerM));
+
+      for (let tz = minTz; tz <= maxTz; tz++) {
+        const wz = originZ + (tz + 0.5) * mPerTexel;
+        const rowOff = tz * DESTRUCT_MAP_RES * 4;
+        for (let tx = minTx; tx <= maxTx; tx++) {
+          const wx = originX + (tx + 0.5) * mPerTexel;
+          const off = evalSingleCraterOffset(c, wx, wz);
+          if (off === 0) continue;
+          const idxA = rowOff + tx * 4 + 3;
+          const prevMeters = ((texData[idxA] - 128) / 127) * 2.5;
+          const nextMeters = Math.max(-2.5, Math.min(2.5, prevMeters + off));
+          texData[idxA] = Math.max(0, Math.min(255, Math.round(128 + (nextMeters / 2.5) * 127)));
+        }
+      }
+    }
+
+    surfaceMapTex.needsUpdate = true;
+    surfaceMapBounds.set(originX, originZ, 1 / DESTRUCT_MAP_SPAN_M, 1.0);
+    return true;
+  };
+
+  const exportSnapshot = (nowMs = Date.now()): WorldDestructionSnapshotV1 => ({
+    version: 1,
+    worldScope: mgr.worldScope,
+    savedAtMs: nowMs,
+    craters: craters.map((c) => ({ ...c })),
+    stamps: stamps.map((s) => ({ ...s })),
+    props: Array.from(props.values()).map((p) => ({ ...p })),
+  });
+
+  const importSnapshot: WorldDestructionManager3D['importSnapshot'] = (
+    snap,
+    weather,
+    recoverySpeed,
+    nowMs = Date.now(),
+  ) => {
+    craters.length = 0;
+    stamps.length = 0;
+    props.clear();
+
+    if (snap && snap.version === 1) {
+      if (Array.isArray(snap.craters)) {
+        for (const c of snap.craters.slice(-MAX_WORLD_CRATERS)) {
+          if (Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.radius) && Number.isFinite(c.depth)) {
+            craters.push({ ...c });
+          }
+        }
+      }
+      if (Array.isArray(snap.stamps)) {
+        for (const s of snap.stamps.slice(-MAX_WORLD_STAMPS)) {
+          if (Number.isFinite(s.x) && Number.isFinite(s.z) && Number.isFinite(s.radius) && Number.isFinite(s.intensity)) {
+            stamps.push({ ...s });
+          }
+        }
+      }
+      if (Array.isArray(snap.props)) {
+        for (const p of snap.props.slice(-MAX_WORLD_PROPS)) {
+          if (p && typeof p.id === 'string' && Number.isFinite(p.x) && Number.isFinite(p.z)) {
+            props.set(p.id, { ...p });
+          }
+        }
+      }
+      rebuildBuckets();
+
+      // Retroactively apply natural weather/time healing for elapsed real time since last save!
+      const elapsedSec = Math.max(0, Math.min(86400 * 3, (nowMs - (snap.savedAtMs || nowMs)) / 1000));
+      if (elapsedSec >= 5 && recoverySpeed !== 'permanent') {
+        tickRecovery(elapsedSec, weather, recoverySpeed, nowMs);
+      }
+    } else {
+      rebuildBuckets();
+    }
+
+    mgr.revision += 1;
+    mgr.dirtyForSave = false;
+  };
+
+  const resetAll = () => {
+    craters.length = 0;
+    stamps.length = 0;
+    props.clear();
+    craterBuckets.clear();
+    stampBuckets.clear();
+    mgr.revision += 1;
+    mgr.dirtyForSave = true;
+    texData.fill(0);
+    for (let i = 3; i < texData.length; i += 4) texData[i] = 128;
+    surfaceMapTex.needsUpdate = true;
+    surfaceMapBounds.w = 0;
+    lastBakedRev = -1;
+  };
+
+  const dispose = () => {
+    surfaceMapTex.dispose();
+    if (activeGlobalDestructionManager === mgr) {
+      activeGlobalDestructionManager = null;
+    }
+  };
+
+  const mgr: WorldDestructionManager3D = {
+    worldScope,
+    revision,
+    dirtyForSave: false,
+    surfaceMapTex,
+    surfaceMapBounds,
+    getCraterCount: () => craters.length,
+    getStampCount: () => stamps.length,
+    getPropCount: () => props.size,
+    getAllCraters: () => craters,
+    getAllStamps: () => stamps,
+    getPropRecord: (id: string) => props.get(id),
+    sampleCraterOffset,
+    sampleSurfaceState,
+    addCrater,
+    addSurfaceStamp,
+    damageProp,
+    tickRecovery,
+    syncSurfaceMapAround,
+    exportSnapshot,
+    importSnapshot,
+    resetAll,
+    dispose,
+  };
+
+  return mgr;
+}

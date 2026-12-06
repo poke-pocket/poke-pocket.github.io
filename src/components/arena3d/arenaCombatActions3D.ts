@@ -53,10 +53,11 @@ import {
 } from '../../data/awakeningForms';
 import { createAwakeningCrown3D, disposeAwakeningCrown3D } from '../../data/awakeningVfx3D';
 import { evaluateAwakeningSynergies } from '../../data/awakeningSynergies';
+import { disposeOrganicAreaField3D } from '../../world3d/organicAreaField3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
-  const { activateFollowerAwakeningRef, activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onUpdateMeta, pausedRef, pet, pixelSplatVfx, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx & { activateFollowerAwakeningRef?: { current: any }; pixelSplatVfx?: import('../../world3d/pixelSplatVfx3D').PixelSplatVfx3D; selectedQuickItemIdRef?: { current: QuickBattleItemId }; setTactics?: (updater: (t: any) => any) => void };
+  const { activateFollowerAwakeningRef, activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onSkillWorldImpact, onUpdateMeta, pausedRef, pet, pixelSplatVfx, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx & { activateFollowerAwakeningRef?: { current: any }; onSkillWorldImpact?: (opts: { skillType: PokemonType18; fromX: number; fromY: number; fromZ: number; targetX: number; targetY: number; targetZ: number; rawPower: number; areaMult?: number; ownerFollowerId?: string; heavyImpact?: boolean }) => void; pixelSplatVfx?: import('../../world3d/pixelSplatVfx3D').PixelSplatVfx3D; selectedQuickItemIdRef?: { current: QuickBattleItemId }; setTactics?: (updater: (t: any) => any) => void };
     const triggerFovPunch = (deltaDeg: number) => {
       if (!fovPunchRef || !prefsRef.current.screenShake) return;
       if (Math.abs(deltaDeg) > Math.abs(fovPunchRef.current)) {
@@ -2693,8 +2694,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         if (Array.isArray(child.material)) child.material.forEach((m: any) => m?.dispose?.());
         else child.material?.dispose?.();
       });
-      hz.ring.geometry?.dispose?.();
-      (hz.ring.material as THREE.Material)?.dispose?.();
+      disposeOrganicAreaField3D(hz.ring);
 
       const hMeta = TACTICAL_HAZARD_META[hz.kind];
       const baseDmg = Math.max(26, Math.round(sim.baseAtk * sim.atkMult * 1.9));
@@ -3011,6 +3011,24 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
 
       // Dual-Pokémon Pledge Field Combo (Water+Fire => Rainbow, Fire+Grass => Fire Sea, Grass+Water => Swamp)!
       const castType18: PokemonType18 = meta.element as PokemonType18;
+
+      // Unified Physical Particle Skill Manipulation & Real Destructible Terrain/Flora Impact!
+      if (meta.category === 'attack' && onSkillWorldImpact && targets.length > 0) {
+        const primaryT = targets[0];
+        onSkillWorldImpact({
+          skillType: castType18,
+          fromX: f.x,
+          fromY: f.y,
+          fromZ: f.z,
+          targetX: primaryT.x,
+          targetY: primaryT.y,
+          targetZ: primaryT.z,
+          rawPower: Math.max(18, dmg * 0.65),
+          areaMult: skAreaMult,
+          ownerFollowerId: f.id,
+          heavyImpact: Boolean(salvoBonus || meta.powerMult >= 1.35 || activeAwakeForm),
+        });
+      }
       if (
         targets.length > 0 &&
         (castType18 === 'water' || castType18 === 'fire' || castType18 === 'grass')

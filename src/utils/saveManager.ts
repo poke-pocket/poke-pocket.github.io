@@ -16,6 +16,12 @@ import {
   saveWorldCheckpointForSlot,
   type WorldCheckpointData,
 } from './worldCheckpoint';
+import {
+  clearWorldDestructionForSlot,
+  getCachedWorldDestructionSnapshot,
+  saveWorldDestructionForSlot,
+} from './worldDestructionStore';
+import type { WorldDestructionSnapshotV1 } from '../world3d/worldDestructionState3D';
 
 export type SaveSlotId = string;
 
@@ -34,6 +40,7 @@ export interface SaveBundleV1 {
   label?: string;
   save: GameSave;
   worldCheckpoint: WorldCheckpointData | null;
+  worldDestruction?: WorldDestructionSnapshotV1 | null;
 }
 
 export interface SaveSlotRecord {
@@ -434,11 +441,18 @@ export function buildSaveBundle(
   worldCheckpoint: WorldCheckpointData | null,
   label?: string,
   now = Date.now(),
+  worldDestruction?: WorldDestructionSnapshotV1 | null,
 ): SaveBundleV1 {
   const cleanSave = stripDevPets(normalizeGameSave(JSON.parse(JSON.stringify(save)), now));
   const cleanCp = worldCheckpoint
     ? sanitizeCheckpoint(JSON.parse(JSON.stringify(worldCheckpoint)))
     : null;
+  const activeSlotForExport =
+    (typeof window !== 'undefined' && window.localStorage?.getItem(ACTIVE_SLOT_META_KEY)) || 'slot_1';
+  const activeDestruction =
+    worldDestruction !== undefined
+      ? worldDestruction
+      : getCachedWorldDestructionSnapshot(activeSlotForExport, 'overland');
   return {
     format: 'poke-pocket-save',
     schemaVersion: 1,
@@ -446,6 +460,7 @@ export function buildSaveBundle(
     ...(label && label.trim() ? { label: label.trim().slice(0, 24) } : {}),
     save: cleanSave,
     worldCheckpoint: cleanCp,
+    ...(activeDestruction ? { worldDestruction: activeDestruction } : {}),
   };
 }
 
@@ -567,6 +582,12 @@ export function parseImportedSaveText(rawInput: string, now = Date.now()): Parse
     }
     const normalizedSave = normalizeGameSave(rawSaveObj, now);
     const cp = sanitizeCheckpoint(rec.worldCheckpoint);
+    const rawDestruct =
+      rec.worldDestruction &&
+      typeof rec.worldDestruction === 'object' &&
+      (rec.worldDestruction as WorldDestructionSnapshotV1).version === 1
+        ? (rec.worldDestruction as WorldDestructionSnapshotV1)
+        : null;
     const bundle: SaveBundleV1 = {
       format: 'poke-pocket-save',
       schemaVersion: 1,
@@ -579,6 +600,7 @@ export function parseImportedSaveText(rawInput: string, now = Date.now()): Parse
         : {}),
       save: stripDevPets(normalizedSave),
       worldCheckpoint: cp,
+      ...(rawDestruct ? { worldDestruction: rawDestruct } : {}),
     };
     return { ok: true, bundle, summary: summarizeSaveBundle(bundle) };
   }
@@ -759,6 +781,9 @@ export function saveCurrentToSlot(
   } else {
     clearWorldCheckpointForSlot(slotId);
   }
+  if (bundle.worldDestruction) {
+    void saveWorldDestructionForSlot(slotId, bundle.worldDestruction);
+  }
   markActiveSaveSlot(slotId);
   return { ok: true, vault: loadSaveSlotsVault() };
 }
@@ -791,6 +816,7 @@ export function deleteSaveSlot(slotId: SaveSlotId): { ok: boolean; vault: SaveSl
       window.localStorage.removeItem(getSlotSaveKey(slotId));
       window.localStorage.removeItem(getSlotMetaKey(slotId));
       clearWorldCheckpointForSlot(slotId);
+      void clearWorldDestructionForSlot(slotId);
       if (window.localStorage.getItem(ACTIVE_SLOT_META_KEY) === slotId) {
         window.localStorage.removeItem(ACTIVE_SLOT_META_KEY);
       }

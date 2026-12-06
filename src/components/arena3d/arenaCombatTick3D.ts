@@ -7,6 +7,7 @@ import { pickBossPattern3D, pickEnemyAttackStyle3D, resolveEnemyCombatProfile3D,
 import { isAerialSpecies3D, mapFallbackBiomeToPhysical, planEcologicalSpawnBatch3D } from '../../data/ecologicalWildSpawns3D';
 import { resolveSpecialPokemonVfx3D } from '../../data/specialPokemonVfx3D';
 import { disposeAwakeningCrown3D, updateAwakeningCrown3D } from '../../data/awakeningVfx3D';
+import { createOrganicAreaField3D, disposeOrganicAreaField3D, setOrganicAreaFieldOpacity3D } from '../../world3d/organicAreaField3D';
 import { evaluateAwakeningSynergies } from '../../data/awakeningSynergies';
 const _tmpAwakeWhite = new THREE.Color(0xffffff);
 const _tmpAwakeTint = new THREE.Color();
@@ -501,18 +502,16 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   }),
                 );
                 hMesh.position.set(hx, hy + 0.72, hz);
-                const hRing = new THREE.Mesh(
-                  new THREE.RingGeometry(1.15, 1.42, 24),
-                  new THREE.MeshBasicMaterial({
-                    color: hMeta.colorHex,
-                    transparent: true,
-                    opacity: 0.65,
-                    side: THREE.DoubleSide,
-                    depthWrite: false,
-                  }),
-                );
-                hRing.rotation.x = -Math.PI / 2;
-                hRing.position.set(hx, hy + 0.08, hz);
+                const hRing = createOrganicAreaField3D({
+                  x: hx,
+                  y: hy,
+                  z: hz,
+                  radius: 1.55,
+                  colorHex: hMeta.colorHex,
+                  veilOpacity: 0.34,
+                  particleCount: 18,
+                  pointScale: 0.92,
+                });
                 scene.add(hMesh, hRing);
                 (sim.tacticalHazards as TacticalHazardNode3D[]).push({
                   id: sim.nextId++,
@@ -535,6 +534,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             const hd = Math.hypot(hz.x - sim.px, hz.z - sim.pz);
             if (hz.life <= 0 || hd > 72) {
               scene.remove(hz.mesh, hz.ring);
+              disposeOrganicAreaField3D(hz.ring);
               sim.tacticalHazards.splice(hi, 1);
               continue;
             }
@@ -1921,7 +1921,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               const pulse = 0.94 + Math.sin(sim.elapsed * 3.6 + i) * 0.08 + (f.tauntCd > 4.1 ? 0.25 : 0);
               f.tauntRing.scale.setScalar(pulse);
               f.tauntRing.position.set(f.x, f.y + 0.08, f.z);
-              (f.tauntRing.material as THREE.MeshBasicMaterial).opacity = f.tauntCd > 4.1 ? 0.82 : 0.44;
+              setOrganicAreaFieldOpacity3D(f.tauntRing, f.tauntCd > 4.1 ? 0.56 : 0.28);
             }
             // Live protective shield, Mega/Attack surge, Tailwind speed & Regen buff sparkles while empowered!
             if (((f.shieldTimer ?? 0) > 0 || (sim.screenTimer ?? 0) > 0) && Math.random() < dt * 2.2) {

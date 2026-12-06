@@ -146,6 +146,8 @@ uniform float uWindTime;
 uniform float uWindStrength;
 uniform vec3 uPlayerPos;
 uniform vec2 uFadeRange; // x = fadeStart (21.0), y = fadeEnd (34.0)
+uniform sampler2D uDestructMap;
+uniform vec4 uDestructBounds; // x = originX, y = originZ, z = invSpan, w = active
 
 out vec2 vUvLocal;     // x: -1..1 across blade width, y: 0..1 from root to tip
 out vec3 vRootColor;
@@ -158,12 +160,41 @@ void main() {
   float dist = length(dPlayer);
   float lodScale = 1.0 - smoothstep(uFadeRange.x, uFadeRange.y, dist);
 
+  vec3 rootCol = aRootColor;
+  vec3 tipCol = aTipColor;
+  float destructScale = 1.0;
+
+  if (uDestructBounds.w > 0.5) {
+    vec2 dUv = (aRootPos.xz - uDestructBounds.xy) * uDestructBounds.z;
+    if (dUv.x > 0.005 && dUv.x < 0.995 && dUv.y > 0.005 && dUv.y < 0.995) {
+      vec4 ds = texture(uDestructMap, dUv);
+      float dScorch = ds.r;
+      float dIce = ds.g;
+      float dRelief = (ds.a - 0.5) * 5.0;
+      if (dRelief < -0.22) {
+        // Blasted crater clears turf away cleanly so blades never float over exposed rock pits!
+        destructScale *= 1.0 - smoothstep(0.22, 0.55, -dRelief);
+      }
+      if (dScorch > 0.08) {
+        float sc = smoothstep(0.08, 0.75, dScorch);
+        destructScale *= (1.0 - sc * 0.62);
+        rootCol = mix(rootCol, vec3(0.03, 0.028, 0.035), sc * 0.92);
+        tipCol = mix(tipCol, mix(vec3(0.07, 0.06, 0.065), vec3(0.65, 0.18, 0.03), step(0.62, dScorch)), sc * 0.9);
+      }
+      if (dIce > 0.08) {
+        float fr = smoothstep(0.08, 0.72, dIce);
+        rootCol = mix(rootCol, vec3(0.22, 0.44, 0.66), fr * 0.72);
+        tipCol = mix(tipCol, vec3(0.68, 0.88, 0.98), fr * 0.85);
+      }
+    }
+  }
+
   float rawW = aSpec.w;
   float isCushion = step(1.5, rawW);
   float swayWeight = isCushion > 0.5 ? 0.0 : clamp(rawW, 0.0, 1.0);
 
-  float w = aSpec.x * lodScale;
-  float h = aSpec.y * lodScale;
+  float w = aSpec.x * lodScale * destructScale;
+  float h = aSpec.y * lodScale * destructScale;
 
   // Base quad is 1x1 centered at (0,0) -> remap to u in [-0.5, 0.5], v in [0, 1] anchored at root y = 0!
   float u = position.x;        // -0.5 .. +0.5
@@ -198,8 +229,8 @@ void main() {
 
   gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
   vUvLocal = vec2(u * 2.0, v);
-  vRootColor = aRootColor;
-  vTipColor = aTipColor;
+  vRootColor = rootCol;
+  vTipColor = tipCol;
   vShapeKind = isCushion;
 }
 `;
@@ -267,7 +298,10 @@ export interface PixelSplatTerrain3D {
     isIndoor: boolean;
     getHeight: (wx: number, wz: number) => number;
     isExcluded: (wx: number, wz: number) => boolean;
+    destructionMap?: THREE.DataTexture | null;
+    destructionBounds?: THREE.Vector4 | null;
   }) => void;
+  invalidateCache: () => void;
   getActiveCount: () => number;
   dispose: () => void;
 }
@@ -298,6 +332,17 @@ export function createPixelSplatTerrain3D(scene: THREE.Scene): PixelSplatTerrain
   turfGeo.setAttribute('aSpec', specAttr);
   turfGeo.instanceCount = 0;
 
+  const fallbackDestructTex = new THREE.DataTexture(
+    new Uint8Array([0, 0, 0, 128]),
+    1,
+    1,
+    THREE.RGBAFormat,
+    THREE.UnsignedByteType,
+  );
+  fallbackDestructTex.magFilter = THREE.LinearFilter;
+  fallbackDestructTex.minFilter = THREE.LinearFilter;
+  fallbackDestructTex.needsUpdate = true;
+
   const turfMat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     vertexShader: TERRAIN_TURF_VERT_GLSL3,
@@ -312,6 +357,8 @@ export function createPixelSplatTerrain3D(scene: THREE.Scene): PixelSplatTerrain
       uPlayerPos: { value: new THREE.Vector3() },
       uFadeRange: { value: new THREE.Vector2(21.0, 34.0) },
       uLightGain: { value: new THREE.Vector3(1.0, 1.0, 1.0) },
+      uDestructMap: { value: fallbackDestructTex },
+      uDestructBounds: { value: new THREE.Vector4(0, 0, 1 / 96, 0) },
     },
   });
 
@@ -591,6 +638,8 @@ export function createPixelSplatTerrain3D(scene: THREE.Scene): PixelSplatTerrain
       isIndoor,
       getHeight,
       isExcluded,
+      destructionMap,
+      destructionBounds,
     }) {
       const enabled =
         !isIndoor &&
@@ -613,6 +662,12 @@ export function createPixelSplatTerrain3D(scene: THREE.Scene): PixelSplatTerrain
       turfMat.uniforms.uWindTime.value = timeSec;
       turfMat.uniforms.uWindStrength.value = Math.max(0.35, Math.min(3.2, windSway));
       turfMat.uniforms.uPlayerPos.value.set(playerX, playerY, playerZ);
+      turfMat.uniforms.uDestructMap.value = destructionMap ?? fallbackDestructTex;
+      if (destructionBounds) {
+        turfMat.uniforms.uDestructBounds.value.copy(destructionBounds);
+      } else {
+        turfMat.uniforms.uDestructBounds.value.w = 0;
+      }
 
       // Sync solar & overcast lighting smoothly with terrainShader3D so blades match ground luminance 1:1!
       const gBright = Math.max(0.45, Math.min(1.12, 0.58 + 0.44 * groundLightScale));
@@ -647,10 +702,15 @@ export function createPixelSplatTerrain3D(scene: THREE.Scene): PixelSplatTerrain
         rebakeAround(playerX, playerZ, budget, biome, snowCover, getHeight, isExcluded);
       }
     },
+    invalidateCache() {
+      lastBakeX = Number.NaN;
+      lastBakeZ = Number.NaN;
+    },
     dispose() {
       scene.remove(turfMesh);
       turfGeo.dispose();
       turfMat.dispose();
+      fallbackDestructTex.dispose();
     },
   };
 }
