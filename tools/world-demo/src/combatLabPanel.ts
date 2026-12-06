@@ -19,14 +19,17 @@ export interface CombatLabPanelHandle {
   updateTelemetry: (t: CombatLabTelemetry) => void;
   setVisible: (visible: boolean) => void;
   getSelectedSkillId: () => SurvivorSkillId;
+  isClickToCastEnabled: () => boolean;
 }
 
+type LabTabId = 'skills' | 'combos' | 'world';
+
 const COMBO_BUTTONS: readonly { id: CombatLabComboId; label: string; tip: string }[] = [
-  { id: 'fire_tornado', label: '🌪️🔥 火龙卷（喷射火焰 + 暴风）', tip: '北侧密林先放「喷射火焰」，再放「暴风」卷起火龙卷' },
+  { id: 'fire_tornado', label: '🌪️🔥 火龙卷（喷射火焰 + 暴风）', tip: '密林坡地先放「喷射火焰」，再放「暴风」卷起火龙卷' },
   { id: 'steam_burst', label: '💨 蒸汽爆裂（水炮 + 喷射火焰）', tip: '「水炮」与「喷射火焰」粒子对撞瞬间汽化' },
   { id: 'frost_shatter', label: '❄️🥊 冰脆碎岩（急冻光线 + 近身战）', tip: '先用「急冻光线」冻脆巨石，再用「近身战」触发 ×1.55 粉碎' },
   { id: 'wet_shock', label: '💧⚡ 湿地感电（水炮 + 十万伏特）', tip: '「水炮」浸湿地表，再用「十万伏特」连锁跳电' },
-  { id: 'quake_water', label: '⛰️🌊 地震断层（板块起伏 + 渗水）', tip: '东侧低洼连环「地震」：随机板块抬升沉降 + 锯齿断层渗水' },
+  { id: 'quake_water', label: '⛰️🌊 地震断层（板块起伏 + 渗水）', tip: '低洼水岸连环「地震」：随机板块抬升沉降 + 锯齿断层引水' },
 ];
 
 const RECOVERY_MODES: readonly { id: WorldDestructionRecoverySpeed; label: string }[] = [
@@ -45,14 +48,19 @@ const FEATURED_MOVES: SurvivorSkillMeta[] = COMBAT_LAB_FEATURED_SKILL_IDS
   .filter((s): s is SurvivorSkillMeta => Boolean(s));
 
 /**
- * Collapsible GBA pixel-art Combat & Terrain Destruction Lab deck shown in `tools/world-demo/?scene=combat-lab`.
- * Uses real game moves directly from `SURVIVOR_SKILLS` (900+ national catalog) and syncs weather/time from the top HUD.
+ * Compact bottom-left GBA pixel-art Combat & Terrain Destruction Deck (`tools/world-demo/?scene=combat-lab`).
+ * Features zero-scroll 3-tab navigation (`招式` / `连招` / `地形`), direct Click-on-Ground casting,
+ * `1`–`6` & `F` hotkeys while walking with `WASD`, and a 1-click utility footer!
  */
 export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandle {
   let controller: CombatLabController | null = null;
   let collapsed = false;
+  let activeTab: LabTabId = 'skills';
   let selectedSkillId: SurvivorSkillId = 'earthquake';
   let selectedBiome: CombatLabBiomeChoice = 'auto';
+  let clickToCast = true;
+  let visibleMoveList: SurvivorSkillMeta[] = FEATURED_MOVES;
+  let panelVisible = false;
 
   const panel = document.createElement('aside');
   panel.className = 'combat-lab-panel';
@@ -61,45 +69,58 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
 
   panel.innerHTML = `
     <div class="clab-head">
-      <strong>⚔️ 战斗与地形破坏试验台</strong>
-      <button type="button" class="clab-toggle" aria-expanded="true">收起</button>
+      <div class="clab-head-title">
+        <strong>⚔️ 战斗试验台</strong>
+        <span class="clab-active-pill" id="clab-active-pill">大地岩震</span>
+      </div>
+      <div class="clab-head-actions">
+        <button type="button" class="clab-toggle is-aim active" id="clab-aim-toggle" title="开启后左键点击 3D 地面即可定点施法（拖动仍可旋转视角）">🎯 点地施法:开</button>
+        <button type="button" class="clab-toggle" id="clab-collapse" aria-expanded="true">收起</button>
+      </div>
     </div>
-    <div class="clab-stats" id="clab-stats">随机地形 · 形变 0 · 树 30/30 · 石 20/20 · 粒子 0 · 晴朗 24°C</div>
+    <div class="clab-stats" id="clab-stats">无限随机地形 · 形变 0 · 粒子 0 · 晴朗 24°C</div>
+    <div class="clab-tabs" role="tablist">
+      <button type="button" class="clab-tab active" data-tab="skills" role="tab" aria-selected="true">⚔️ 招式 (1-6/F)</button>
+      <button type="button" class="clab-tab" data-tab="combos" role="tab" aria-selected="false">⚡ 元素连招</button>
+      <button type="button" class="clab-tab" data-tab="world" role="tab" aria-selected="false">🌍 地形 & 恢复</button>
+    </div>
     <div class="clab-body">
-      <div class="clab-log" id="clab-log">提示：当前为真实随机程序化地形！招式可无限叠加地貌/雪层/水面；按住 Shift 点击地面可定点施法！</div>
+      <div class="clab-log" id="clab-log">左键点地直接施法 · 拖动旋转视角 · 1~6/F 快捷放招！</div>
 
-      <div class="clab-sec">
-        <div class="clab-sec-title">0. 真实随机地形世界（复用主游戏地形引擎）</div>
-        <div class="clab-grid is-weather" id="clab-biome-row"></div>
-        <div class="clab-row is-actions">
-          <button type="button" class="clab-btn is-accent" id="clab-reroll">🎲 换一批随机地形</button>
-        </div>
-      </div>
-
-      <div class="clab-sec">
-        <div class="clab-sec-title">1. 一键元素涌现 & 动态抗性连招</div>
-        <div class="clab-col" id="clab-combo-row"></div>
-      </div>
-
-      <div class="clab-sec">
-        <div class="clab-sec-title">2. 真实招式库（来自主游戏招式表 · 支持搜全图鉴）</div>
-        <input type="search" class="clab-search" id="clab-search" placeholder="搜索真实招式或属性（如：地震 / 岩崩 / 火 / 冰）" autocomplete="off" />
+      <div class="clab-pane" data-pane="skills">
+        <input type="search" class="clab-search" id="clab-search" placeholder="🔍 搜全图鉴招式/属性（地震 / 岩崩 / 暴风雪 / 冲浪）" autocomplete="off" />
         <div class="clab-grid is-skills" id="clab-skill-row"></div>
       </div>
 
-      <div class="clab-sec">
-        <div class="clab-sec-title">3. 自然恢复速度 & 时间快进</div>
-        <div class="clab-row" id="clab-rec-row"></div>
-        <div class="clab-row is-actions">
-          <button type="button" class="clab-btn is-accent" id="clab-ff60">⏩ 快进 +60s 观察恢复</button>
-          <button type="button" class="clab-btn is-reset" id="clab-reset">🌿 重置试验场</button>
+      <div class="clab-pane" data-pane="combos" hidden>
+        <div class="clab-col" id="clab-combo-row"></div>
+      </div>
+
+      <div class="clab-pane" data-pane="world" hidden>
+        <div class="clab-sec">
+          <div class="clab-sec-title">无限随机地形地貌偏好（复用主游戏地形引擎）</div>
+          <div class="clab-grid is-weather" id="clab-biome-row"></div>
+          <button type="button" class="clab-btn is-accent" id="clab-reroll">🎲 换一批随机地形</button>
+        </div>
+        <div class="clab-sec">
+          <div class="clab-sec-title">自然恢复速度（雪融 / 水蒸 / 树苗再生）</div>
+          <div class="clab-row" id="clab-rec-row"></div>
         </div>
       </div>
+    </div>
+    <div class="clab-footer" id="clab-footer">
+      <button type="button" class="clab-foot-btn is-blue" id="clab-quick-reroll" title="随机生成新地形">🎲 换地形</button>
+      <button type="button" class="clab-foot-btn is-blue" id="clab-ff60" title="时间快进 +60 秒观察天气恢复">⏩ +60s</button>
+      <button type="button" class="clab-foot-btn is-green" id="clab-reset" title="复原当前地形破坏、雪层与水面">🌿 复原</button>
     </div>
   `;
 
   const bodyEl = panel.querySelector('.clab-body') as HTMLElement;
-  const toggleBtn = panel.querySelector('.clab-toggle') as HTMLButtonElement;
+  const tabsEl = panel.querySelector('.clab-tabs') as HTMLElement;
+  const footerEl = panel.querySelector('#clab-footer') as HTMLElement;
+  const collapseBtn = panel.querySelector('#clab-collapse') as HTMLButtonElement;
+  const aimToggleBtn = panel.querySelector('#clab-aim-toggle') as HTMLButtonElement;
+  const activePillEl = panel.querySelector('#clab-active-pill') as HTMLElement;
   const statsEl = panel.querySelector('#clab-stats') as HTMLElement;
   const logEl = panel.querySelector('#clab-log') as HTMLElement;
   const biomeRow = panel.querySelector('#clab-biome-row') as HTMLElement;
@@ -108,11 +129,47 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   const skillRow = panel.querySelector('#clab-skill-row') as HTMLElement;
   const recRow = panel.querySelector('#clab-rec-row') as HTMLElement;
 
-  toggleBtn.addEventListener('click', () => {
+  const syncSelectedSkillPill = () => {
+    const sk = SURVIVOR_SKILLS[selectedSkillId];
+    activePillEl.textContent = sk ? sk.name : selectedSkillId;
+    skillRow.querySelectorAll('.is-skill').forEach((b) => {
+      b.classList.toggle('active', (b as HTMLElement).dataset.skillId === selectedSkillId);
+    });
+  };
+
+  const setActiveTab = (tab: LabTabId) => {
+    activeTab = tab;
+    panel.querySelectorAll<HTMLButtonElement>('.clab-tab').forEach((btn) => {
+      const on = btn.dataset.tab === activeTab;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', String(on));
+    });
+    panel.querySelectorAll<HTMLElement>('.clab-pane').forEach((pane) => {
+      pane.hidden = pane.dataset.pane !== activeTab;
+    });
+  };
+
+  panel.querySelectorAll<HTMLButtonElement>('.clab-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.tab as LabTabId | undefined;
+      if (next) setActiveTab(next);
+    });
+  });
+
+  collapseBtn.addEventListener('click', () => {
     collapsed = !collapsed;
     bodyEl.hidden = collapsed;
-    toggleBtn.textContent = collapsed ? '展开' : '收起';
-    toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+    tabsEl.hidden = collapsed;
+    footerEl.hidden = collapsed;
+    panel.classList.toggle('is-collapsed', collapsed);
+    collapseBtn.textContent = collapsed ? '展开' : '收起';
+    collapseBtn.setAttribute('aria-expanded', String(!collapsed));
+  });
+
+  aimToggleBtn.addEventListener('click', () => {
+    clickToCast = !clickToCast;
+    aimToggleBtn.classList.toggle('active', clickToCast);
+    aimToggleBtn.textContent = clickToCast ? '🎯 点地施法:开' : '🎯 点地施法:关';
   });
 
   // Random procedural world biome selector & reroll button
@@ -131,9 +188,10 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     biomeButtons.push(btn);
     biomeRow.appendChild(btn);
   });
-  (panel.querySelector('#clab-reroll') as HTMLButtonElement).addEventListener('click', () => {
-    controller?.rerollWorld(selectedBiome);
-  });
+
+  const triggerReroll = () => controller?.rerollWorld(selectedBiome);
+  (panel.querySelector('#clab-reroll') as HTMLButtonElement).addEventListener('click', triggerReroll);
+  (panel.querySelector('#clab-quick-reroll') as HTMLButtonElement).addEventListener('click', triggerReroll);
 
   // Combo buttons
   COMBO_BUTTONS.forEach((combo) => {
@@ -157,8 +215,9 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
             sk.typeLabel.toLowerCase().includes(q) ||
             sk.pokemonType.toLowerCase().includes(q) ||
             sk.id.toLowerCase().includes(q),
-        ).slice(0, 24)
+        ).slice(0, 20)
       : FEATURED_MOVES;
+    visibleMoveList = list;
 
     skillRow.innerHTML = '';
     if (list.length === 0) {
@@ -169,13 +228,13 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       return;
     }
 
-    for (const sk of list) {
+    list.forEach((sk, idx) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `clab-btn is-skill ${sk.id === selectedSkillId ? 'active' : ''}`;
       btn.style.borderLeftColor = sk.color;
       btn.dataset.skillId = sk.id;
-      btn.title = `${sk.name}（${sk.typeLabel} · 威力 ${sk.rawPower || '-'}）${sk.desc ? '：' + sk.desc : ''}`;
+      btn.title = `${sk.name}（${sk.typeLabel} · 威力 ${sk.rawPower || '-'}）${idx < 6 ? ` · 快捷键 ${idx + 1}` : ''}`;
 
       const ico = document.createElement('img');
       ico.src = sk.sprite;
@@ -191,15 +250,20 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       textWrap.append(nameEl, metaEl);
 
       btn.append(ico, textWrap);
+      if (idx < 6) {
+        const keyBadge = document.createElement('kbd');
+        keyBadge.className = 'clab-key';
+        keyBadge.textContent = String(idx + 1);
+        btn.append(keyBadge);
+      }
+
       btn.addEventListener('click', () => {
         selectedSkillId = sk.id;
-        skillRow.querySelectorAll('.is-skill').forEach((b) => {
-          b.classList.toggle('active', (b as HTMLElement).dataset.skillId === selectedSkillId);
-        });
+        syncSelectedSkillPill();
         controller?.castRealSkill(sk.id);
       });
       skillRow.appendChild(btn);
-    }
+    });
   };
 
   renderSkillButtons();
@@ -229,6 +293,28 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     controller?.resetArena();
   });
 
+  // Keyboard hotkeys while walking around (`1`-`6` cast top 6 moves, `F` casts selected move!)
+  window.addEventListener('keydown', (event) => {
+    if (!panelVisible || !controller) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const tag = (event.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const key = event.key.toLowerCase();
+    if (key >= '1' && key <= '6') {
+      const idx = Number(key) - 1;
+      const move = visibleMoveList[idx];
+      if (move) {
+        event.preventDefault();
+        selectedSkillId = move.id;
+        syncSelectedSkillPill();
+        controller.castRealSkill(move.id);
+      }
+    } else if (key === 'f') {
+      event.preventDefault();
+      controller.castRealSkill(selectedSkillId);
+    }
+  });
+
   viewport.appendChild(panel);
 
   const updateTelemetry = (t: CombatLabTelemetry) => {
@@ -244,10 +330,14 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     },
     updateTelemetry,
     setVisible(visible) {
+      panelVisible = visible;
       panel.hidden = !visible;
     },
     getSelectedSkillId() {
       return selectedSkillId;
+    },
+    isClickToCastEnabled() {
+      return clickToCast;
     },
   };
 }

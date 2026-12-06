@@ -230,7 +230,7 @@ function surface(x:number,z:number,hint:number,fallback=-.1){
   }
   return hit.point.y;
  }
- if(activeCombatLab)return activeCombatLab.getTerrainHeightAt(x/modelScale,z/modelScale)*modelScale;
+ if(activeCombatLab)return activeCombatLab.getWalkableHeightAt(x/modelScale,z/modelScale)*modelScale;
  return fallback;
 }
 function positionHero(x:number,y:number,z:number,reset=true){
@@ -261,18 +261,38 @@ window.addEventListener('demo-env-sync',event=>{
  activeCombatLab?.setEnvWeather(detail.weather,detail.tempC);
  activeCombatLab?.setTimeMode(detail.timeMode);
 });
-// Shift+Click directly onto the 3D terrain in Combat Lab to precision-cast the selected real Pokémon skill!
+// Click directly onto the 3D terrain in Combat Lab to precision-cast the selected real Pokémon skill!
+// Distinguishes a clean click (< 6px pointer travel) from camera orbit drag (>= 6px), while Shift+Click always casts!
 const labPickNdc=new THREE.Vector2();
-renderer.domElement.addEventListener('pointerdown',event=>{
- if(current!=='combat-lab'||!activeCombatLab||!model||!event.shiftKey||event.button!==0)return;
+let labDownX=0,labDownY=0,labDownTracked=false;
+const tryCastLabAtPointer=(clientX:number,clientY:number)=>{
+ if(current!=='combat-lab'||!activeCombatLab||!model)return;
  const rect=renderer.domElement.getBoundingClientRect();
  if(!rect.width||!rect.height)return;
- labPickNdc.set(((event.clientX-rect.left)/rect.width)*2-1,-((event.clientY-rect.top)/rect.height)*2+1);
+ labPickNdc.set(((clientX-rect.left)/rect.width)*2-1,-((clientY-rect.top)/rect.height)*2+1);
  raycaster.setFromCamera(labPickNdc,camera);
  const hits=raycaster.intersectObjects((model.userData.groundSurfaces??[]) as THREE.Object3D[],true);
  if(hits.length>0){
   const pt=hits[0].point;
   activeCombatLab.castRealSkill(combatLabPanel.getSelectedSkillId(),{x:pt.x/modelScale,z:pt.z/modelScale});
+ }
+};
+renderer.domElement.addEventListener('pointerdown',event=>{
+ if(current!=='combat-lab'||!activeCombatLab||!model||event.button!==0)return;
+ if(event.shiftKey){
+  tryCastLabAtPointer(event.clientX,event.clientY);
+  labDownTracked=false;
+  return;
+ }
+ if(combatLabPanel.isClickToCastEnabled()){
+  labDownX=event.clientX;labDownY=event.clientY;labDownTracked=true;
+ }
+});
+renderer.domElement.addEventListener('pointerup',event=>{
+ if(!labDownTracked||event.button!==0)return;
+ labDownTracked=false;
+ if(Math.hypot(event.clientX-labDownX,event.clientY-labDownY)<6){
+  tryCastLabAtPointer(event.clientX,event.clientY);
  }
 });
 window.addEventListener('demo-credential-simulation',()=>{
@@ -793,7 +813,7 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
    activeCombatLab.resolveActorCollisions(lp,.54,(hero.position.y-jumpOffset)/modelScale);
    hero.position.x=lp.x*modelScale;hero.position.z=lp.z*modelScale;
    if(!falling&&jumpOffset===0&&jumpVelocity===0){
-    const groundY=activeCombatLab.getTerrainHeightAt(lp.x,lp.z)*modelScale+.02;
+    const groundY=activeCombatLab.getWalkableHeightAt(lp.x,lp.z)*modelScale+.02;
     hero.position.y+=(groundY-hero.position.y)*Math.min(1,dt*14);
    }
   }

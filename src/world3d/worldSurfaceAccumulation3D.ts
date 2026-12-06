@@ -17,13 +17,14 @@ import type {
  * and Pooled Water Sheets from Hydro Pump/Surf) COMPLETELY SEPARATE from solid ground bedrock
  * deformation (`terrainMesh`):
  *  - Underlying grass/dirt/rock terrain stays genuinely untouched (never fake-lifted green ground!).
- *  - Dedicated terrain-conforming translucent 3D `snowMesh` (crisp pixel-shaded snowdrifts & ice crust)
- *    and `waterMesh` (animated rippled translucent water sheets with foam edges that naturally pool
- *    deeper into valleys & player-carved Earthquake/Meteor craters!) grow dynamically ON TOP of terrain.
- *  - Supports **unlimited additive stacking**, smooth kinetic buildup with continuous settling snow/water
- *    particles into `PhysicalParticleField3D`, natural weather melting/evaporation, and cross-element
- *    reactions (Fire melts Snow -> Water + Steam; Ice freezes Water -> Snow/Ice crust!).
- *  - Both meshes are marked `noGround = true` so characters genuinely wade through piled snow & pooled water!
+ *  - Tagged `'terrain'` (NOT `'vfx'`) so both layers participate in true 3D terrain depth sorting
+ *    under Ink-Style and NEVER smear on top of character sprites!
+ *  - **Snow (`snowMesh`)**: solid pixel-dithered opaque 3D snowbanks (`depthWrite: true`) that pile
+ *    vertically with unlimited stacking on top of untouched ground; characters sink ~14cm ankle-deep
+ *    and walk cleanly on top of deep drifts (`sampleWalkableSnowOffset`).
+ *  - **Water (`waterMesh`)**: physically accurate liquid hydrology — on flat/sloped ground it spreads
+ *    outward into a crisp ankle-deep glistening sheet (`<= 0.10m`, NEVER a floating jello dome!),
+ *    while inside real craters, Earthquake fissures, or valleys it fills horizontally as a flat pond!
  */
 
 export type SurfaceAccumulationKind = 'snow' | 'water';
@@ -40,15 +41,16 @@ export interface SurfaceAccumulationDeposit {
   seed: number;
   animProgress: number;
   animDuration: number;
+  /** Cached local basin floor & rim elevation for physically horizontal water ponding */
+  basinFloorY: number;
+  basinRimY: number;
 }
 
 export interface WorldSurfaceAccumulation3D {
   group: THREE.Group;
   snowMesh: THREE.Mesh;
   waterMesh: THREE.Mesh;
-  /** Re-center the high-res local accumulation grid when player/arena center moves */
   setCenter: (cx: number, cz: number) => void;
-  /** Deposit a new snowdrift or water pool layer (stacks infinitely & animates smoothly!) */
   addDeposit: (params: {
     kind: SurfaceAccumulationKind;
     x: number;
@@ -59,7 +61,6 @@ export interface WorldSurfaceAccumulation3D {
     seed?: number;
     instant?: boolean;
   }) => SurfaceAccumulationDeposit;
-  /** Fire melts snow -> water + steam & evaporates water; Ice freezes water -> snow! */
   applyElementalReaction: (params: {
     kind: 'fire' | 'ice';
     x: number;
@@ -69,9 +70,9 @@ export interface WorldSurfaceAccumulation3D {
   }) => { meltedSnow: number; evaporatedWater: number; frozenWater: number };
   /** Sample real accumulated snow & water thickness (meters) at world `(wx, wz)` */
   sampleDepthAt: (wx: number, wz: number) => { snow: number; water: number };
-  /** Re-conform snow & water meshes onto updated terrain geometry (e.g. after Earthquake/Rock Slide!) */
+  /** Walkable height offset above bedrock when walking on piled snowdrifts (sinks realistic ~14cm ankle-deep!) */
+  sampleWalkableSnowOffset: (wx: number, wz: number) => number;
   syncToTerrain: (bounds?: TerrainDeformationRegion) => void;
-  /** Step smooth buildup animations, settling particles, and weather-driven melting/evaporation */
   tick: (
     dt: number,
     nowSec: number,
@@ -84,6 +85,7 @@ export interface WorldSurfaceAccumulation3D {
 }
 
 const MAX_DEPOSITS = 320;
+const FLAT_WATER_MAX_SHEET_M = 0.095; // Max ankle-deep water film thickness on flat/uncontained ground!
 
 const RECOVERY_MULT: Record<WorldDestructionRecoverySpeed, number> = {
   permanent: 0,
@@ -127,32 +129,30 @@ float hash21(vec2 p) {
 }
 
 void main() {
-  if (vDepth < 0.025) discard;
-
-  // Pixel-aligned frosty micro-grain (no blurry smears!)
+  // Crisp pixel-dithered snowdrift edge (zero muddy translucent overlap!)
   vec2 pxCell = floor(vWorldPos.xz * 4.5);
   float grain = hash21(pxCell);
+  if (vDepth < 0.025) discard;
+  if (vDepth < 0.09 && grain > smoothstep(0.025, 0.09, vDepth)) discard;
+
   float sparkle = step(0.955, hash21(pxCell + floor(uTime * 1.6) * 0.13));
 
   vec3 sunDir = normalize(vec3(0.45, 0.85, 0.35));
   float ndl = clamp(dot(normalize(vNormalW), sunDir), 0.0, 1.0);
-  // Quantized cel-pixel shading for crisp GBA/Ink-Style snowdrifts
   float band = floor(ndl * 4.0 + 0.35) / 4.0;
 
-  vec3 shadowBlue = vec3(0.60, 0.82, 0.96);
+  vec3 shadowBlue = vec3(0.62, 0.83, 0.96);
   vec3 snowWhite = vec3(0.95, 0.99, 1.00);
-  vec3 glacierCore = vec3(0.70, 0.93, 1.00);
+  vec3 glacierCore = vec3(0.72, 0.93, 1.00);
 
   float thickFactor = clamp(vDepth / 1.4, 0.0, 1.0);
-  vec3 baseCol = mix(snowWhite, glacierCore, thickFactor * 0.36);
-  vec3 col = mix(shadowBlue, baseCol, 0.42 + band * 0.58);
-  col += (grain - 0.5) * 0.05;
+  vec3 baseCol = mix(snowWhite, glacierCore, thickFactor * 0.32);
+  vec3 col = mix(shadowBlue, baseCol, 0.44 + band * 0.56);
+  col += (grain - 0.5) * 0.045;
   col += vec3(0.18, 0.24, 0.28) * sparkle;
   col *= clamp(uLightScale, 0.45, 1.18);
 
-  // Soft crisp snow edge fade
-  float edgeAlpha = smoothstep(0.025, 0.11, vDepth);
-  gl_FragColor = vec4(col, edgeAlpha * 0.96);
+  gl_FragColor = vec4(col, 1.0);
 }
 `;
 
@@ -166,9 +166,9 @@ varying vec3 vWorldPos;
 void main() {
   vDepth = aDepth;
   vec3 pos = position;
-  if (aDepth > 0.02) {
-    float ripple = sin(pos.x * 2.1 + uTime * 3.4) * cos(pos.z * 1.9 - uTime * 2.8) * 0.025;
-    pos.y += ripple * clamp(aDepth * 2.2, 0.0, 1.0);
+  if (aDepth > 0.015) {
+    float ripple = sin(pos.x * 2.4 + uTime * 3.4) * cos(pos.z * 2.2 - uTime * 2.9) * 0.014;
+    pos.y += ripple * clamp(aDepth * 4.0, 0.0, 1.0);
   }
   vec4 wp = modelMatrix * vec4(pos, 1.0);
   vWorldPos = wp.xyz;
@@ -184,28 +184,27 @@ varying float vDepth;
 varying vec3 vWorldPos;
 
 void main() {
-  if (vDepth < 0.02) discard;
+  if (vDepth < 0.016) discard;
 
-  // Pixelated animated caustic ripples & shallow shoreline foam rim!
   vec2 uvPx = floor(vWorldPos.xz * 4.0) * 0.25;
-  float w1 = sin(uvPx.x * 2.6 + uTime * 2.7 + sin(uvPx.y * 1.8));
-  float w2 = cos(uvPx.y * 2.9 - uTime * 2.3 + cos(uvPx.x * 1.5));
-  float caustic = smoothstep(0.52, 0.88, (w1 + w2) * 0.5 + 0.5);
+  float w1 = sin(uvPx.x * 2.7 + uTime * 2.8 + sin(uvPx.y * 1.9));
+  float w2 = cos(uvPx.y * 3.0 - uTime * 2.4 + cos(uvPx.x * 1.6));
+  float caustic = smoothstep(0.56, 0.90, (w1 + w2) * 0.5 + 0.5);
 
-  vec3 shallowCol = vec3(0.32, 0.78, 0.96);
-  vec3 deepCol = vec3(0.09, 0.39, 0.72);
-  vec3 foamCol = vec3(0.92, 0.98, 1.00);
+  vec3 shallowCol = vec3(0.28, 0.75, 0.94);
+  vec3 deepCol = vec3(0.08, 0.38, 0.72);
+  vec3 foamCol = vec3(0.90, 0.98, 1.00);
 
-  float depthT = clamp(vDepth / 1.1, 0.0, 1.0);
+  float depthT = clamp(vDepth / 0.75, 0.0, 1.0);
   vec3 col = mix(shallowCol, deepCol, depthT);
 
-  // Crisp frothy shoreline foam band where water laps shallowly over terrain
-  float shoreFoam = 1.0 - smoothstep(0.02, 0.13, vDepth);
-  float foamNoise = step(0.42, sin(uvPx.x * 3.5 + uvPx.y * 3.1 + uTime * 2.2) * 0.5 + 0.5);
-  col = mix(col, foamCol, clamp(shoreFoam * 0.82 + caustic * 0.26 + shoreFoam * foamNoise * 0.25, 0.0, 0.92));
+  // Subtle frothy shoreline edge where water laps onto dry grass/stone
+  float shoreFoam = 1.0 - smoothstep(0.016, 0.055, vDepth);
+  float foamNoise = step(0.45, sin(uvPx.x * 3.6 + uvPx.y * 3.2 + uTime * 2.1) * 0.5 + 0.5);
+  col = mix(col, foamCol, clamp(shoreFoam * 0.68 + caustic * 0.24 + shoreFoam * foamNoise * 0.2, 0.0, 0.85));
   col *= clamp(uLightScale, 0.45, 1.18);
 
-  float alpha = mix(0.58, 0.86, depthT) * smoothstep(0.02, 0.075, vDepth);
+  float alpha = mix(0.46, 0.82, depthT) * smoothstep(0.016, 0.042, vDepth);
   gl_FragColor = vec4(col, alpha);
 }
 `;
@@ -220,7 +219,6 @@ export function createWorldSurfaceAccumulation3D(params: {
   const { root, particles, getTerrainHeight } = params;
   const span = params.span ?? 148;
   const segs = params.segs ?? 108;
-  const halfSpan = span * 0.5;
   const step = span / segs;
 
   const group = new THREE.Group();
@@ -231,7 +229,7 @@ export function createWorldSurfaceAccumulation3D(params: {
     name: string,
     vertShader: string,
     fragShader: string,
-    renderOrder: number,
+    opts: { transparent: boolean; depthWrite: boolean; renderOrder: number },
   ) => {
     const geo = new THREE.PlaneGeometry(span, span, segs, segs);
     geo.rotateX(-Math.PI / 2);
@@ -246,8 +244,8 @@ export function createWorldSurfaceAccumulation3D(params: {
       ? new THREE.ShaderMaterial({
           vertexShader: vertShader,
           fragmentShader: fragShader,
-          transparent: true,
-          depthWrite: false,
+          transparent: opts.transparent,
+          depthWrite: opts.depthWrite,
           side: THREE.DoubleSide,
           polygonOffset: true,
           polygonOffsetFactor: -1,
@@ -259,23 +257,33 @@ export function createWorldSurfaceAccumulation3D(params: {
         })
       : new THREE.MeshBasicMaterial({
           color: name.includes('Snow') ? 0xeefaff : 0x38bdf8,
-          transparent: true,
-          opacity: 0.78,
+          transparent: opts.transparent,
+          opacity: opts.transparent ? 0.68 : 1.0,
         });
 
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = name;
     mesh.visible = false;
-    mesh.renderOrder = renderOrder;
+    mesh.renderOrder = opts.renderOrder;
     mesh.userData.noGround = true;
     mesh.frustumCulled = false;
-    tagSceneCategory3D(mesh, 'vfx');
+    // CRITICAL: Tag as 'terrain' (NOT 'vfx') so it shares the real 3D world depth pass
+    // behind native character sprites — NEVER smearing water/snow on top of Red's face!
+    tagSceneCategory3D(mesh, 'terrain');
     group.add(mesh);
     return { geo, mat, mesh, depthAttr, depthArr };
   };
 
-  const snowLayer = createLayerMesh('Accumulation_Snow_Layer', SNOW_DRIFT_VERT, SNOW_DRIFT_FRAG, 2);
-  const waterLayer = createLayerMesh('Accumulation_Water_Layer', POOL_WATER_VERT, POOL_WATER_FRAG, 3);
+  const snowLayer = createLayerMesh('Accumulation_Snow_Layer', SNOW_DRIFT_VERT, SNOW_DRIFT_FRAG, {
+    transparent: false,
+    depthWrite: true,
+    renderOrder: 1,
+  });
+  const waterLayer = createLayerMesh('Accumulation_Water_Layer', POOL_WATER_VERT, POOL_WATER_FRAG, {
+    transparent: true,
+    depthWrite: false,
+    renderOrder: 2,
+  });
   root.add(group);
 
   const deposits: SurfaceAccumulationDeposit[] = [];
@@ -284,7 +292,27 @@ export function createWorldSurfaceAccumulation3D(params: {
   let nextSeq = 1;
   let dirty = false;
 
-  const evalSingleDeposit = (d: SurfaceAccumulationDeposit, wx: number, wz: number): number => {
+  /** Measures the real local terrain bowl (floor & lowest surrounding rim) so water pools HORIZONTALLY inside craters! */
+  const refreshDepositBasin = (d: SurfaceAccumulationDeposit) => {
+    if (d.kind !== 'water') return;
+    let floorY = getTerrainHeight(d.x, d.z);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const h = getTerrainHeight(d.x + Math.cos(a) * d.radius * 0.42, d.z + Math.sin(a) * d.radius * 0.42);
+      if (h < floorY) floorY = h;
+    }
+    // Sample 8 rim points around perimeter; take the 2nd lowest rim point as realistic overflow lip!
+    const rimSamples: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      rimSamples.push(getTerrainHeight(d.x + Math.cos(a) * d.radius * 0.92, d.z + Math.sin(a) * d.radius * 0.92));
+    }
+    rimSamples.sort((a, b) => a - b);
+    d.basinFloorY = floorY;
+    d.basinRimY = rimSamples[2] ?? rimSamples[0] ?? floorY;
+  };
+
+  const evalSingleSnowDeposit = (d: SurfaceAccumulationDeposit, wx: number, wz: number): number => {
     const dx = wx - d.x;
     const dz = wz - d.z;
     const r = Math.max(0.5, d.radius);
@@ -303,48 +331,112 @@ export function createWorldSurfaceAccumulation3D(params: {
     const lz = dx * sinA + dz * cosA;
     const ang = Math.atan2(dz, dx);
 
-    // Organic irregular snowdrift / puddle outline (never a sterile circle!)
     const warp =
       1.0 +
       0.22 * Math.sin(ang * 3 + d.seed * 1.17) +
       0.13 * Math.cos(ang * 5 - d.seed * 1.83) +
       0.08 * Math.sin(ang * 7 + d.seed * 2.51);
 
-    if (d.kind === 'snow') {
-      // Wind-sculpted elongated snowdrift mound + subtle frosty chevron ridges!
-      const stretchX = lx * 0.82;
-      const stretchZ = lz * 1.08;
-      const effD = Math.hypot(stretchX, stretchZ) / Math.max(0.4, r * warp);
-      if (effD >= 1.15) return 0;
-      const mound = Math.pow(1.0 - smoothstep01(effD / 1.15), 1.35);
-      const driftRipple = 0.84 + 0.16 * Math.sin(lx * 1.45 - Math.abs(lz) * 0.85 + d.seed);
-      return d.thickness * animT * mound * driftRipple;
+    const effD = Math.hypot(lx * 0.82, lz * 1.08) / Math.max(0.4, r * warp);
+    if (effD >= 1.15) return 0;
+    const mound = Math.pow(1.0 - smoothstep01(effD / 1.15), 1.35);
+    const driftRipple = 0.86 + 0.14 * Math.sin(lx * 1.45 - Math.abs(lz) * 0.85 + d.seed);
+    return d.thickness * animT * mound * driftRipple;
+  };
+
+  /**
+   * Physically accurate liquid water evaluator at `(wx, wz)` given real bedrock height `groundY`:
+   *  - On flat / convex terrain: thin glistening puddle film capped at `<= 0.095m` (NEVER a giant floating dome!).
+   *  - Inside real concave craters / fissures / valleys (`basinRimY > groundY`): fills horizontally
+   *    up to the pooled water level `min(basinRimY - 0.03, basinFloorY + volumeDepth)`!
+   */
+  const evalWaterAtPoint = (wx: number, wz: number, groundY: number): number => {
+    let sheetWeight = 0;
+    let pondWaterY = -Infinity;
+
+    for (let i = 0; i < deposits.length; i++) {
+      const d = deposits[i];
+      if (d.kind !== 'water' || d.thickness <= 0.015) continue;
+      const dx = wx - d.x;
+      const dz = wz - d.z;
+      const r = Math.max(0.5, d.radius);
+      const maxR = r * 1.52;
+      if (dx * dx + dz * dz >= maxR * maxR) continue;
+
+      const animT =
+        d.animProgress < 1
+          ? 1 - Math.pow(1 - Math.max(0, Math.min(1, d.animProgress)), 2.5)
+          : 1;
+      if (animT <= 0.002) continue;
+
+      const cosA = Math.cos(-d.dirAngle);
+      const sinA = Math.sin(-d.dirAngle);
+      const lx = dx * cosA - dz * sinA;
+      const lz = dx * sinA + dz * cosA;
+      const ang = Math.atan2(dz, dx);
+      const warp =
+        1.0 +
+        0.24 * Math.sin(ang * 3 + d.seed * 1.17) +
+        0.14 * Math.cos(ang * 5 - d.seed * 1.83) +
+        0.08 * Math.sin(ang * 7 + d.seed * 2.51);
+
+      const effD = Math.hypot(lx * 0.78, lz * 1.04) / Math.max(0.4, r * warp);
+      if (effD >= 1.2) continue;
+      const mask = 1.0 - smoothstep01(effD / 1.2);
+
+      // 1. Thin ground-hugging surface wet puddle film (smoothly saturates <= 0.095m on flat ground!)
+      sheetWeight += d.thickness * animT * mask;
+
+      // 2. Real flat horizontal ponding if this deposit sits inside a concave crater/fissure/valley!
+      const basinCap = d.basinRimY - d.basinFloorY;
+      if (basinCap > 0.14) {
+        const targetPondY = Math.min(d.basinRimY - 0.02, d.basinFloorY + d.thickness * 1.65 * animT);
+        if (targetPondY > groundY + 0.01 && mask > 0.18) {
+          const softPondY = groundY + (targetPondY - groundY) * smoothstep01((mask - 0.18) / 0.32);
+          if (softPondY > pondWaterY) pondWaterY = softPondY;
+        }
+      }
     }
 
-    // Pooled water sheet: wider organic puddle spread that smoothly floods dips!
-    const stretchX = lx * 0.78;
-    const stretchZ = lz * 1.04;
-    const effD = Math.hypot(stretchX, stretchZ) / Math.max(0.4, r * warp);
-    if (effD >= 1.2) return 0;
-    const sheet = Math.pow(1.0 - smoothstep01(effD / 1.2), 0.9);
-    return d.thickness * animT * sheet;
+    const flatFilm =
+      sheetWeight > 0 ? FLAT_WATER_MAX_SHEET_M * (1 - Math.exp(-sheetWeight * 2.6)) : 0;
+    const pondDepth = pondWaterY > groundY ? pondWaterY - groundY : 0;
+    return Math.max(flatFilm, pondDepth);
   };
 
   const sampleDepthAt = (wx: number, wz: number): { snow: number; water: number } => {
     if (deposits.length === 0) return { snow: 0, water: 0 };
     let snow = 0;
-    let water = 0;
     for (let i = 0; i < deposits.length; i++) {
       const dep = deposits[i];
-      const v = evalSingleDeposit(dep, wx, wz);
-      if (v <= 0) continue;
-      if (dep.kind === 'snow') snow += v;
-      else water += v;
+      if (dep.kind === 'snow') {
+        snow += evalSingleSnowDeposit(dep, wx, wz);
+      }
     }
+    const groundY = getTerrainHeight(wx, wz);
+    const water = evalWaterAtPoint(wx, wz, groundY);
     return { snow, water };
   };
 
+  const sampleWalkableSnowOffset = (wx: number, wz: number): number => {
+    if (deposits.length === 0) return 0;
+    let snow = 0;
+    for (let i = 0; i < deposits.length; i++) {
+      const dep = deposits[i];
+      if (dep.kind === 'snow') {
+        snow += evalSingleSnowDeposit(dep, wx, wz);
+      }
+    }
+    // Sink naturally ~14cm ankle-deep into soft snow, while walking cleanly ON TOP of deep snowbanks!
+    return snow > 0.14 ? snow - 0.14 : 0;
+  };
+
   const syncToTerrain = (bounds?: TerrainDeformationRegion) => {
+    // Re-measure water deposit basin rims whenever terrain changes (e.g. Earthquake carved a pit under water!)
+    for (let i = 0; i < deposits.length; i++) {
+      if (deposits[i].kind === 'water') refreshDepositBasin(deposits[i]);
+    }
+
     const hasSnow = deposits.some((d) => d.kind === 'snow' && d.thickness > 0.015);
     const hasWater = deposits.some((d) => d.kind === 'water' && d.thickness > 0.015);
     snowLayer.mesh.visible = hasSnow;
@@ -374,34 +466,21 @@ export function createWorldSurfaceAccumulation3D(params: {
       if (useBounds && (wx < minX || wx > maxX || wz < minZ || wz > maxZ)) continue;
 
       const groundY = getTerrainHeight(wx, wz);
-      const { snow, water } = sampleDepthAt(wx, wz);
 
-      // Snow sits ON TOP of untouched ground (+0.03m bias when present, tucked under ground when zero!)
+      // 1. Solid snowdrift rests ON TOP of untouched ground
+      let snow = 0;
+      if (hasSnow) {
+        for (let di = 0; di < deposits.length; di++) {
+          if (deposits[di].kind === 'snow') snow += evalSingleSnowDeposit(deposits[di], wx, wz);
+        }
+      }
       snowLayer.depthArr[i] = snow;
-      if (snow > 0.018) {
-        sArr[p + 1] = groundY + 0.03 + snow;
-      } else {
-        sArr[p + 1] = groundY - 0.3;
-      }
+      sArr[p + 1] = snow > 0.018 ? groundY + 0.025 + snow : groundY - 0.35;
 
-      // Water pools realistically ON TOP of ground & slightly thicker in local dips/craters!
-      let pooledWater = water;
-      if (pooledWater > 0.015) {
-        // Sample 4 neighbors to detect concave basin/crater pocket so water pools slightly deeper inside depressions!
-        const avgNbr =
-          (getTerrainHeight(wx + step * 2, wz) +
-            getTerrainHeight(wx - step * 2, wz) +
-            getTerrainHeight(wx, wz + step * 2) +
-            getTerrainHeight(wx, wz - step * 2)) *
-          0.25;
-        const basinBonus = Math.max(0, Math.min(0.65, (avgNbr - groundY) * 0.55));
-        pooledWater += basinBonus;
-        waterLayer.depthArr[i] = pooledWater;
-        wArr[p + 1] = groundY + 0.025 + pooledWater;
-      } else {
-        waterLayer.depthArr[i] = 0;
-        wArr[p + 1] = groundY - 0.3;
-      }
+      // 2. Real liquid water: thin sheet (<=9.5cm) on flat ground, flat horizontal pond inside craters/valleys!
+      const water = hasWater ? evalWaterAtPoint(wx, wz, groundY) : 0;
+      waterLayer.depthArr[i] = water;
+      wArr[p + 1] = water > 0.012 ? groundY + 0.02 + water : groundY - 0.35;
     }
 
     if (hasSnow) {
@@ -440,23 +519,38 @@ export function createWorldSurfaceAccumulation3D(params: {
         ? seed
         : (((nextSeq * 7.31 + x * 0.41 + z * 0.59) % 97) + 97) % 97;
 
+    // When pouring more water onto an already-wet spot, real water spreads OUTWARD wider & fills basins deeper!
+    let finalRadius = Math.max(1.4, Math.min(11.5, radius));
+    if (kind === 'water') {
+      let overlapCount = 0;
+      for (let i = 0; i < deposits.length; i++) {
+        const o = deposits[i];
+        if (o.kind === 'water' && Math.hypot(o.x - x, o.z - z) < o.radius * 0.85) {
+          overlapCount++;
+        }
+      }
+      finalRadius = Math.min(14.0, finalRadius * (1 + overlapCount * 0.16));
+    }
+
     const dep: SurfaceAccumulationDeposit = {
       id: `acc_${kind}_${nextSeq++}`,
       kind,
       x,
       z,
-      radius: Math.max(1.4, Math.min(9.5, radius)),
-      thickness: Math.max(0.14, Math.min(1.65, thickness)),
-      originalThickness: Math.max(0.14, Math.min(1.65, thickness)),
+      radius: finalRadius,
+      thickness: Math.max(0.14, Math.min(1.45, thickness)),
+      originalThickness: Math.max(0.14, Math.min(1.45, thickness)),
       dirAngle,
       seed: chosenSeed,
       animProgress: instant ? 1 : 0,
       animDuration: kind === 'snow' ? 0.68 : 0.54,
+      basinFloorY: 0,
+      basinRimY: 0,
     };
+    refreshDepositBasin(dep);
 
     deposits.push(dep);
     if (deposits.length > MAX_DEPOSITS) {
-      // Coalesce oldest overflow deposit into a nearby settled deposit of the same kind (uncapped stacking!)
       const oldest = deposits.shift()!;
       for (let i = 0; i < deposits.length; i++) {
         const tgt = deposits[i];
@@ -473,7 +567,6 @@ export function createWorldSurfaceAccumulation3D(params: {
       }
     }
 
-    // Immediate realistic settling particle blanket (snow flurries / water spray ripples)!
     const gy = getTerrainHeight(x, z);
     if (kind === 'snow') {
       particles.spawnBurst({
@@ -495,13 +588,13 @@ export function createWorldSurfaceAccumulation3D(params: {
     } else {
       particles.spawnBurst({
         x,
-        y: gy + 0.45,
+        y: gy + 0.35,
         z,
         kind: PARTICLE_KIND.WATER,
         count: 28,
         speedMin: 2.4,
         speedMax: 6.4,
-        upBias: 2.8,
+        upBias: 2.6,
         spread: Math.min(2.5, dep.radius * 0.52),
         radiusMin: 0.09,
         radiusMax: 0.18,
@@ -512,7 +605,7 @@ export function createWorldSurfaceAccumulation3D(params: {
     }
 
     dirty = true;
-    const pad = dep.radius * 1.5;
+    const pad = dep.radius * 1.55;
     if (instant) {
       syncToTerrain({ minX: x - pad, maxX: x + pad, minZ: z - pad, maxZ: z + pad });
     }
@@ -543,13 +636,12 @@ export function createWorldSurfaceAccumulation3D(params: {
         if (d.thickness <= 0.03) {
           deposits.splice(i, 1);
         }
-        // Melted snow turns into real pooled meltwater + billowing steam!
         addDeposit({
           kind: 'water',
           x: d.x,
           z: d.z,
-          radius: d.radius * 0.92,
-          thickness: Math.max(0.14, meltAmt * 0.55),
+          radius: d.radius * 0.95,
+          thickness: Math.max(0.16, meltAmt * 0.55),
           dirAngle: d.dirAngle,
         });
         particles.spawnBurst({
@@ -592,9 +684,8 @@ export function createWorldSurfaceAccumulation3D(params: {
         });
         dirty = true;
       } else if (kind === 'ice' && d.kind === 'water') {
-        // Flash-freeze pooled water straight into a raised crystalline snow/ice layer!
         d.kind = 'snow';
-        d.thickness = Math.min(2.2, d.thickness * 1.15 + 0.12);
+        d.thickness = Math.min(1.6, d.thickness * 0.85 + 0.16);
         d.animProgress = 0.25;
         frozenWater += d.thickness;
         dirty = true;
@@ -637,13 +728,12 @@ export function createWorldSurfaceAccumulation3D(params: {
       if (d.animProgress < 1 && safeDt > 0) {
         d.animProgress = Math.min(1, d.animProgress + safeDt / Math.max(0.15, d.animDuration));
         animChanged = true;
-        const pad = d.radius * 1.5;
+        const pad = d.radius * 1.55;
         if (d.x - pad < minX) minX = d.x - pad;
         if (d.x + pad > maxX) maxX = d.x + pad;
         if (d.z - pad < minZ) minZ = d.z - pad;
         if (d.z + pad > maxZ) maxZ = d.z + pad;
 
-        // Emit soft settling flakes / ripples while surface accumulates!
         if (emitNow) {
           const ang = Math.random() * Math.PI * 2;
           const rr = Math.random() * d.radius * 0.85;
@@ -653,7 +743,7 @@ export function createWorldSurfaceAccumulation3D(params: {
           if (d.kind === 'snow') {
             particles.spawnBurst({
               x: px,
-              y: py + 1.2 + d.thickness,
+              y: py + 1.2 + Math.min(1.5, d.thickness),
               z: pz,
               kind: PARTICLE_KIND.ICE,
               count: 4,
@@ -669,13 +759,13 @@ export function createWorldSurfaceAccumulation3D(params: {
           } else {
             particles.spawnBurst({
               x: px,
-              y: py + 0.15 + d.thickness,
+              y: py + 0.12,
               z: pz,
               kind: PARTICLE_KIND.WATER,
               count: 4,
               speedMin: 1.0,
               speedMax: 2.8,
-              upBias: 1.6,
+              upBias: 1.5,
               radiusMin: 0.08,
               radiusMax: 0.14,
               lifeMin: 0.7,
@@ -686,7 +776,6 @@ export function createWorldSurfaceAccumulation3D(params: {
         }
       }
 
-      // Natural weather-driven melting (snow) & evaporation (water)
       if (speedMult > 0 && safeDt > 0) {
         let decayPerSec = 0;
         if (d.kind === 'snow') {
@@ -746,9 +835,6 @@ export function createWorldSurfaceAccumulation3D(params: {
     waterLayer.mat.dispose();
   };
 
-  // Suppress unused variable lint if halfSpan only needed later
-  void halfSpan;
-
   return {
     group,
     snowMesh: snowLayer.mesh,
@@ -757,6 +843,7 @@ export function createWorldSurfaceAccumulation3D(params: {
     addDeposit,
     applyElementalReaction,
     sampleDepthAt,
+    sampleWalkableSnowOffset,
     syncToTerrain,
     tick,
     getDepositCount,

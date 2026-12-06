@@ -805,15 +805,16 @@ export function createSculptedTerrainMaterial(
             float dWet = dState.b;
             float dRelief = (dState.a - 0.5) * 5.0;
 
-            if (dRelief < -0.07) {
-              float bowlMask = clamp(-dRelief * 0.95, 0.0, 1.0);
+            if (dRelief < -0.06) {
+              float bowlMask = clamp(-dRelief * 1.15, 0.0, 1.0);
               float crNoise = groundHash12(floor(vWorldPos.xz * 3.5));
-              vec3 subsoil = mix(cliffCol * 0.58, vec3(0.24, 0.20, 0.18), 0.45) * (0.86 + crNoise * 0.24);
-              albedo = mix(albedo, subsoil, bowlMask * 0.88);
+              float strata = groundHash12(floor(vec2(vWorldPos.x * 1.4, vWorldPos.y * 2.8 + vWorldPos.z * 1.4)));
+              vec3 subsoil = mix(cliffCol * 0.56, vec3(0.24, 0.19, 0.16), 0.42 + strata * 0.25) * (0.84 + crNoise * 0.26);
+              albedo = mix(albedo, subsoil, bowlMask * 0.94);
             } else if (dRelief > 0.05) {
               float rimMask = clamp(dRelief * 2.1, 0.0, 1.0);
               vec3 rimDirt = mix(cliffCol * 0.90, vec3(0.48, 0.39, 0.28), 0.45);
-              albedo = mix(albedo, rimDirt, rimMask * 0.62);
+              albedo = mix(albedo, rimDirt, rimMask * 0.72);
             }
 
             if (dScorch > 0.04) {

@@ -138,4 +138,30 @@ describe('combatDestructionShowcase', () => {
     expect(treeAnchorCount).toBe(lab.getTelemetry().totalTrees);
     lab.dispose();
   });
+
+  it('streams infinite terrain & chunked flora as Red roams far away and uses a true hollow horizon with zero inner lid over deep craters', () => {
+    const lab = buildCombatDestructionShowcase({ seed: { ox: 1427, oz: -883 }, biome: 'verdant_forest' });
+    const cam = new THREE.PerspectiveCamera();
+
+    // 1. Hollow horizon mesh has ZERO triangles inside the inner deformable arena (cannot poke through deep craters!)
+    const horizon = lab.root.getObjectByName('CombatLab_Horizon_Terrain') as THREE.Mesh;
+    expect(horizon).toBeDefined();
+    const hPos = horizon.geometry.attributes.position as THREE.BufferAttribute;
+    const hIdx = horizon.geometry.index!;
+    for (let i = 0; i < hIdx.count; i += 3) {
+      const cx = (hPos.getX(hIdx.getX(i)) + hPos.getX(hIdx.getX(i + 1)) + hPos.getX(hIdx.getX(i + 2))) / 3;
+      const cz = (hPos.getZ(hIdx.getX(i)) + hPos.getZ(hIdx.getX(i + 1)) + hPos.getZ(hIdx.getX(i + 2))) / 3;
+      expect(Math.abs(cx) < 70 && Math.abs(cz) < 70).toBe(false);
+    }
+
+    // 2. Walking 260m away smoothly slides the terrain & streams fresh flora with NO artificial boundary cutoff!
+    const farPos = new THREE.Vector3(260, 2, -240);
+    lab.tick(0.05, 1.0, farPos, cam);
+    const terrain = lab.root.getObjectByName('CombatLab_Terrain') as THREE.Mesh;
+    expect(Math.hypot(terrain.position.x - farPos.x, terrain.position.z - farPos.z)).toBeLessThan(12);
+    expect(lab.getTerrainVisualState().isExcluded(farPos.x, farPos.z)).toBe(false);
+    expect(lab.getTelemetry().totalTrees + lab.getTelemetry().totalRocks).toBeGreaterThan(0);
+
+    lab.dispose();
+  });
 });
