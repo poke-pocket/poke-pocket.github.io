@@ -82,11 +82,12 @@ describe('PhysicalParticleField3D — Real Matter Physics, Force Fields & Elemen
       lifeMax: 3.0,
     });
     field.castSkillParticleOperator({
+      skillId: 'twister',
       skillType: 'flying',
       fromX: 0,
       fromY: 0,
       fromZ: 0,
-      toX: 6,
+      toX: 2.2,
       toY: 0,
       toZ: 0,
       power: 45,

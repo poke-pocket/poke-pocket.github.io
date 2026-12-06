@@ -487,12 +487,15 @@ export function buildCombatDestructionShowcase(opts?: {
     };
   };
 
+  const getBaseTerrainHeightAt = (wx: number, wz: number): number =>
+    sampleWorldBaseHeight(rogueWorld, wx, wz);
+
   const getTerrainHeightAt = (wx: number, wz: number): number => {
-    const base = sampleWorldBaseHeight(rogueWorld, wx, wz);
+    const base = getBaseTerrainHeightAt(wx, wz);
     if (isOnProtectedDeck(wx, wz)) {
       return Math.max(base, deckY + 0.14);
     }
-    return base + destruction.sampleCraterOffset(wx, wz);
+    return base + destruction.sampleCraterOffset(wx, wz, base);
   };
 
   // Shared 1:1 cinematic physical 3D move VFX engine + separate 3D Snow/Water accumulation + real 3D mountain tunnels!
@@ -1002,10 +1005,10 @@ export function buildCombatDestructionShowcase(opts?: {
         fx,
         fz,
       );
-      destruction.syncSurfaceMapAround(fx, fz);
+      destruction.syncSurfaceMapAround(fx, fz, false, getBaseTerrainHeightAt);
       syncTerrainDestructionUniforms3D(terrainMat, destruction.surfaceMapTex, destruction.surfaceMapBounds);
     } else {
-      destruction.syncSurfaceMapAround(fx, fz);
+      destruction.syncSurfaceMapAround(fx, fz, false, getBaseTerrainHeightAt);
     }
     if ('uniforms' in waterMat && waterMat.uniforms?.uTime) waterMat.uniforms.uTime.value = timeSec;
   };
@@ -1415,6 +1418,7 @@ export function buildCombatDestructionShowcase(opts?: {
           refreshTerrainVerticesLocal: rebuildTerrainVertices,
           isInsideAnyTownPlaza: isOnProtectedDeck,
           getTerrainHeight: getTerrainHeightAt,
+          getBaseTerrainHeight: getBaseTerrainHeightAt,
           getUrbanProtection: (wx, wz) => (isOnProtectedDeck(wx, wz) ? 1.0 : 0.0),
           clearHeightCache: () => {},
           weather: wCtx,
@@ -1490,7 +1494,7 @@ export function buildCombatDestructionShowcase(opts?: {
       }
 
       lastLog = `[${skill.name} · ${skill.typeLabel} · ${pwrLabel}] ${notes.join(' · ')}`;
-      destruction.syncSurfaceMapAround(lastHeroPos.x, lastHeroPos.z, true);
+      destruction.syncSurfaceMapAround(lastHeroPos.x, lastHeroPos.z, true, getBaseTerrainHeightAt);
       if (terrainMat instanceof THREE.ShaderMaterial) {
         syncTerrainDestructionUniforms3D(terrainMat, destruction.surfaceMapTex, destruction.surfaceMapBounds);
         syncTerrainTunnelUniforms3D(terrainMat, terrainTunnels.getPortalUniformPayload(lastHeroPos));
@@ -1584,7 +1588,7 @@ export function buildCombatDestructionShowcase(opts?: {
     if (recRes.terrainChanged) rebuildTerrainVertices();
     for (const id of recRes.propsChanged) syncPropVisual(id);
     for (const p of props.values()) syncPropVisual(p.id);
-    destruction.syncSurfaceMapAround(lastHeroPos.x, lastHeroPos.z, true);
+    destruction.syncSurfaceMapAround(lastHeroPos.x, lastHeroPos.z, true, getBaseTerrainHeightAt);
     if (terrainMat instanceof THREE.ShaderMaterial) {
       syncTerrainDestructionUniforms3D(terrainMat, destruction.surfaceMapTex, destruction.surfaceMapBounds);
     }

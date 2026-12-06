@@ -3101,7 +3101,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         syncAllDestructibleProps();
         pixelStyleRuntime.invalidateCaches();
         const curSim = simRef.current;
-        worldDestruction.syncSurfaceMapAround(curSim?.px ?? 0, curSim?.pz ?? 0, true);
+        worldDestruction.syncSurfaceMapAround(curSim?.px ?? 0, curSim?.pz ?? 0, true, getRawNaturalTerrainHeight3D);
         syncTerrainDestructionUniforms3D(terrainMat, worldDestruction.surfaceMapTex, worldDestruction.surfaceMapBounds);
       });
     }
@@ -3712,6 +3712,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             invalidateSplatWorld: () => pixelStyleRuntime.invalidateFoliageCache(),
             invalidateSplatTerrain: () => pixelStyleRuntime.invalidateTerrainCache(),
             isInsideAnyTownPlaza,
+            getBaseTerrainHeight: getRawNaturalTerrainHeight3D,
             weather: wCtx,
             biome: selectedBiome,
             snowCover: wCtx.snowCover,
@@ -4551,7 +4552,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
         const renderStyledSceneFrame = () => {
           const frameSec = renderGap / 1000;
-          worldDestruction.syncSurfaceMapAround(sim.px, sim.pz);
+          worldDestruction.syncSurfaceMapAround(sim.px, sim.pz, false, getRawNaturalTerrainHeight3D);
           syncTerrainDestructionUniforms3D(
             terrainMat,
             worldDestruction.surfaceMapTex,

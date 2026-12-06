@@ -33,6 +33,8 @@ export interface SurfaceAccumulationDeposit {
   id: string;
   kind: SurfaceAccumulationKind;
   x: number;
+  /** Terrain elevation (meters) at deposit center for 3D cliff vertical isolation */
+  originY: number;
   z: number;
   radius: number;
   thickness: number;
@@ -329,12 +331,44 @@ export function createWorldSurfaceAccumulation3D(params: {
     d.basinRimY = rimSamples[2] ?? rimSamples[0] ?? floorY;
   };
 
-  const evalSingleSnowDeposit = (d: SurfaceAccumulationDeposit, wx: number, wz: number): number => {
+  /**
+   * 3D vertical elevation attenuation so snow/water deposited at a cliff foot NEVER spills upward
+   * onto a steep clifftop high overhead (while still allowing water to drain down into craters/valleys!).
+   */
+  const evalAccumVerticalAtten = (
+    originY: number,
+    groundY: number,
+    radius: number,
+    kind: SurfaceAccumulationKind,
+  ): number => {
+    const deltaY = groundY - originY;
+    const limit =
+      kind === 'water'
+        ? deltaY > 0
+          ? Math.min(2.6, Math.max(1.8, radius * 0.35))
+          : Math.min(6.0, Math.max(3.6, radius * 0.65))
+        : Math.min(4.0, Math.max(2.6, radius * 0.45));
+    const absDy = Math.abs(deltaY);
+    if (absDy >= limit) return 0;
+    const flatBand = limit * 0.42;
+    if (absDy <= flatBand) return 1.0;
+    return 1.0 - smoothstep01((absDy - flatBand) / Math.max(0.25, limit - flatBand));
+  };
+
+  const evalSingleSnowDeposit = (
+    d: SurfaceAccumulationDeposit,
+    wx: number,
+    wz: number,
+    groundY: number,
+  ): number => {
     const dx = wx - d.x;
     const dz = wz - d.z;
     const r = Math.max(0.5, d.radius);
     const maxR = r * 1.48;
     if (dx * dx + dz * dz >= maxR * maxR) return 0;
+
+    const vAtten = evalAccumVerticalAtten(d.originY, groundY, r, 'snow');
+    if (vAtten <= 0.001) return 0;
 
     const animT =
       d.animProgress < 1
@@ -358,7 +392,7 @@ export function createWorldSurfaceAccumulation3D(params: {
     if (effD >= 1.15) return 0;
     const mound = Math.pow(1.0 - smoothstep01(effD / 1.15), 1.35);
     const driftRipple = 0.86 + 0.14 * Math.sin(lx * 1.45 - Math.abs(lz) * 0.85 + d.seed);
-    return d.thickness * animT * mound * driftRipple;
+    return d.thickness * animT * mound * driftRipple * vAtten;
   };
 
   /**
@@ -399,7 +433,9 @@ export function createWorldSurfaceAccumulation3D(params: {
 
       const effD = Math.hypot(lx * 0.78, lz * 1.04) / Math.max(0.4, r * warp);
       if (effD >= 1.2) continue;
-      const mask = 1.0 - smoothstep01(effD / 1.2);
+      const vAtten = evalAccumVerticalAtten(d.originY, groundY, r, 'water');
+      if (vAtten <= 0.001) continue;
+      const mask = (1.0 - smoothstep01(effD / 1.2)) * vAtten;
 
       // 1. Thin ground-hugging surface wet puddle film (smoothly saturates <= 0.095m on flat ground!)
       sheetWeight += d.thickness * animT * mask;
@@ -442,17 +478,17 @@ export function createWorldSurfaceAccumulation3D(params: {
 
   const sampleDepthAt = (wx: number, wz: number): { snow: number; water: number } => {
     if (deposits.length === 0) return { snow: 0, water: 0 };
+    const groundY = getTerrainHeight(wx, wz);
     const gridSnow = sampleRelaxedSnowGrid(wx, wz);
     let snow = gridSnow ?? 0;
     if (gridSnow === null) {
       for (let i = 0; i < deposits.length; i++) {
         const dep = deposits[i];
         if (dep.kind === 'snow') {
-          snow += evalSingleSnowDeposit(dep, wx, wz);
+          snow += evalSingleSnowDeposit(dep, wx, wz, groundY);
         }
       }
     }
-    const groundY = getTerrainHeight(wx, wz);
     const water = evalWaterAtPoint(wx, wz, groundY);
     return { snow, water };
   };
@@ -462,10 +498,11 @@ export function createWorldSurfaceAccumulation3D(params: {
     const gridSnow = sampleRelaxedSnowGrid(wx, wz);
     let snow = gridSnow ?? 0;
     if (gridSnow === null) {
+      const groundY = getTerrainHeight(wx, wz);
       for (let i = 0; i < deposits.length; i++) {
         const dep = deposits[i];
         if (dep.kind === 'snow') {
-          snow += evalSingleSnowDeposit(dep, wx, wz);
+          snow += evalSingleSnowDeposit(dep, wx, wz, groundY);
         }
       }
     }
@@ -524,7 +561,7 @@ export function createWorldSurfaceAccumulation3D(params: {
         let snow = 0;
         if (hasSnow) {
           for (let di = 0; di < deposits.length; di++) {
-            if (deposits[di].kind === 'snow') snow += evalSingleSnowDeposit(deposits[di], wx, wz);
+            if (deposits[di].kind === 'snow') snow += evalSingleSnowDeposit(deposits[di], wx, wz, groundY);
           }
           if (snow > 0.005) {
             if (rx < minRx) minRx = rx;
@@ -679,10 +716,12 @@ export function createWorldSurfaceAccumulation3D(params: {
       }
     }
 
+    const originY = getTerrainHeight(x, z);
     const dep: SurfaceAccumulationDeposit = {
       id: `acc_${kind}_${nextSeq++}`,
       kind,
       x,
+      originY,
       z,
       radius: finalRadius,
       thickness: finalThickness,
@@ -771,10 +810,13 @@ export function createWorldSurfaceAccumulation3D(params: {
     let frozenWater = 0;
     const reach = Math.max(1.5, radius);
     const factor = Math.max(0.35, Math.min(1.0, power / 80));
+    const reactionOriginY = getTerrainHeight(x, z);
+    const reactionVReach = Math.min(4.5, Math.max(3.0, reach * 0.52));
 
     for (let i = deposits.length - 1; i >= 0; i--) {
       const d = deposits[i];
       if (Math.hypot(d.x - x, d.z - z) > reach + d.radius * 0.75) continue;
+      if (Math.abs(d.originY - reactionOriginY) >= reactionVReach) continue;
 
       if (kind === 'fire' && d.kind === 'snow') {
         const meltAmt = Math.min(d.thickness, 0.45 * factor);

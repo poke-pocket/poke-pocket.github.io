@@ -463,4 +463,230 @@ describe('Directional Skill Destruction, Hurricane vs Twister Physics, Tiered Sc
     particles.dispose();
     destruction.dispose();
   });
+
+  it('isolates cliff-bottom attacks (Fighting, stamps, snow/water & force fields) from clifftops high overhead and vice versa', () => {
+    const scene = new THREE.Scene();
+    const destruction = createWorldDestructionManager3D('test_cliff_isolation');
+    const particles = createPhysicalParticleField3D(scene);
+
+    // Steep vertical cliff step: cliff bottom (x < 5) at y = 1.0m, high clifftop (x >= 5) at y = 8.0m!
+    const getCliffBaseHeight = (wx: number) => (wx < 5 ? 1.0 : 8.0);
+    const getCliffLiveHeight = (wx: number, wz: number) => {
+      const base = getCliffBaseHeight(wx);
+      return base + destruction.sampleCraterOffset(wx, wz, base);
+    };
+
+    const accum = createWorldSurfaceAccumulation3D({
+      root: scene,
+      particles,
+      getTerrainHeight: getCliffLiveHeight,
+      span: 80,
+      segs: 40,
+    });
+
+    // Place boulders & trees right on BOTH sides of the cliff step (only ~2m horizontally apart, 7m vertically apart!)
+    const makeProp = (
+      id: string,
+      kind: 'tree' | 'rock',
+      x: number,
+      y: number,
+      z: number,
+      height: number,
+    ) => ({
+      id,
+      kind,
+      material: kind === 'rock' ? ('rock_weathered' as const) : ('tree_wood' as const),
+      biome: 'rocky_desert' as const,
+      x,
+      y,
+      z,
+      scale: 1,
+      width: 1.5,
+      height,
+      colliderRadius: 0.9,
+      rootObj: new THREE.Group(),
+      baseScaleX: 1,
+      baseScaleY: 1,
+      baseScaleZ: 1,
+    });
+
+    const props = new Map([
+      ['bottom_rock', makeProp('bottom_rock', 'rock', 4.2, 1.0, 0, 1.6)],
+      ['top_rock', makeProp('top_rock', 'rock', 5.8, 8.0, 0, 1.6)],
+      ['top_tree', makeProp('top_tree', 'tree', 6.2, 8.0, 0.5, 4.5)],
+    ]);
+
+    // 1. Cast Close Combat (`近身战`) at the cliff bottom (x=4, y=1.0)
+    applySkillToWorldDestruction3D(
+      {
+        worldDestruction: destruction,
+        physicalParticles: particles,
+        surfaceAccumulation: accum,
+        destructibleProps: props,
+        syncDestructiblePropVisual: () => {},
+        refreshTerrainVerticesLocal: () => {},
+        isInsideAnyTownPlaza: () => false,
+        getTerrainHeight: getCliffLiveHeight,
+        getBaseTerrainHeight: getCliffBaseHeight,
+        getUrbanProtection: () => 0,
+        clearHeightCache: () => {},
+        weather: CLEAR_WEATHER,
+        biome: 'rocky_desert',
+        snowCover: 0,
+      },
+      {
+        skillId: 'close_combat',
+        skillType: 'fighting',
+        fromX: 1.5,
+        fromY: 1.4,
+        fromZ: 0,
+        targetX: 4.0,
+        targetY: 1.4,
+        targetZ: 0,
+        rawPower: 95,
+        heavyImpact: true,
+      },
+    );
+
+    destruction.tickRecovery(0.8, CLEAR_WEATHER, 'permanent');
+
+    // Cliff-bottom terrain & boulder MUST be affected:
+    expect(Math.abs(destruction.sampleCraterOffset(4.0, 0, getCliffBaseHeight(4.0)))).toBeGreaterThan(0.25);
+    expect(destruction.getPropRecord('bottom_rock')).toBeDefined();
+    expect(destruction.getPropRecord('bottom_rock')!.hp).toBeLessThan(
+      destruction.getPropRecord('bottom_rock')!.maxHp,
+    );
+
+    // Clifftop terrain (x=6, y=8.0) & clifftop rock/tree MUST be 100% untouched!
+    expect(destruction.sampleCraterOffset(6.0, 0, getCliffBaseHeight(6.0))).toBe(0);
+    expect(destruction.getPropRecord('top_rock')).toBeUndefined();
+    expect(destruction.getPropRecord('top_tree')).toBeUndefined();
+
+    // 2. Cast Blizzard & Hydro Pump & Flamethrower at cliff bottom (x=4, y=1.0):
+    //    Surface stamps + 3D snow/water accumulation must stay at cliff bottom and NEVER teleport onto clifftop (x=6, y=8.0)!
+    for (const [skillId, skillType] of [
+      ['flamethrower', 'fire'],
+      ['blizzard', 'ice'],
+      ['hydro_pump', 'water'],
+    ] as const) {
+      applySkillToWorldDestruction3D(
+        {
+          worldDestruction: destruction,
+          physicalParticles: particles,
+          surfaceAccumulation: accum,
+          destructibleProps: props,
+          syncDestructiblePropVisual: () => {},
+          refreshTerrainVerticesLocal: () => {},
+          isInsideAnyTownPlaza: () => false,
+          getTerrainHeight: getCliffLiveHeight,
+          getBaseTerrainHeight: getCliffBaseHeight,
+          getUrbanProtection: () => 0,
+          clearHeightCache: () => {},
+          weather: CLEAR_WEATHER,
+          biome: 'verdant_forest',
+          snowCover: 0,
+        },
+        {
+          skillId,
+          skillType,
+          fromX: 1.5,
+          fromY: 1.4,
+          fromZ: 0,
+          targetX: 4.0,
+          targetY: 1.2,
+          targetZ: 0,
+          rawPower: 85,
+        },
+      );
+    }
+
+    destruction.tickRecovery(0.8, CLEAR_WEATHER, 'permanent');
+    accum.tick(1.0, 1.0, CLEAR_WEATHER, 'permanent');
+    accum.syncToTerrain();
+    destruction.syncSurfaceMapAround(4.0, 0, true, (wx) => getCliffBaseHeight(wx));
+
+    // Bottom has real wet/snow/water, clifftop (x=6, y=8.0) has EXACTLY 0!
+    const bottomSurf = destruction.sampleSurfaceState(4.0, 0, getCliffBaseHeight(4.0));
+    const topSurf = destruction.sampleSurfaceState(6.0, 0, getCliffBaseHeight(6.0));
+    expect(bottomSurf.scorch + bottomSurf.ice + bottomSurf.wet).toBeGreaterThan(0.3);
+    expect(topSurf.scorch).toBe(0);
+    expect(topSurf.ice).toBe(0);
+    expect(topSurf.wet).toBe(0);
+
+    const bottomAccum = accum.sampleDepthAt(4.0, 0);
+    const topAccum = accum.sampleDepthAt(6.0, 0);
+    expect(bottomAccum.snow).toBeGreaterThan(0.08);
+    expect(bottomAccum.water).toBeGreaterThan(0.03);
+    expect(topAccum.snow).toBe(0);
+    expect(topAccum.water).toBe(0);
+
+    // 3. Force fields at cliff bottom (sand_tomb vortex at fresh z=12, y=1.0) must NOT pull/push enemies perched on the clifftop!
+    particles.clearAll();
+    particles.castSkillParticleOperator({
+      skillId: 'sand_tomb',
+      skillType: 'ground',
+      fromX: 1.5,
+      fromY: 1.4,
+      fromZ: 12.0,
+      toX: 4.0,
+      toY: 1.0,
+      toZ: 12.0,
+      power: 80,
+      areaMult: 1.2,
+    });
+    const tickRes = particles.tick({
+      dt: 0.05,
+      density: 'high',
+      windX: 0,
+      windZ: 0,
+      getHeight: getCliffLiveHeight,
+      enemies: [
+        { id: 101, x: 2.5, y: 1.0, z: 12.0, radius: 0.7 }, // cliff bottom: MUST be pulled!
+        { id: 102, x: 5.8, y: 8.0, z: 12.0, radius: 0.7 }, // clifftop 7m higher: MUST NOT be pulled!
+      ],
+    });
+    expect(tickRes.actorImpulses.some((imp) => imp.enemyId === 101)).toBe(true);
+    expect(tickRes.actorImpulses.some((imp) => imp.enemyId === 102)).toBe(false);
+
+    // 4. Reverse direction: casting Close Combat ON TOP of the cliff (x=6.2, y=8.0) must NOT hit a fresh boulder down at the cliff bottom!
+    const bottomRock2 = makeProp('bottom_rock_2', 'rock', 4.0, 1.0, 6.0, 1.6);
+    const topProps = new Map([['bottom_rock_2', bottomRock2]]);
+    applySkillToWorldDestruction3D(
+      {
+        worldDestruction: destruction,
+        physicalParticles: particles,
+        surfaceAccumulation: accum,
+        destructibleProps: topProps,
+        syncDestructiblePropVisual: () => {},
+        refreshTerrainVerticesLocal: () => {},
+        isInsideAnyTownPlaza: () => false,
+        getTerrainHeight: getCliffLiveHeight,
+        getBaseTerrainHeight: getCliffBaseHeight,
+        getUrbanProtection: () => 0,
+        clearHeightCache: () => {},
+        weather: CLEAR_WEATHER,
+        biome: 'rocky_desert',
+        snowCover: 0,
+      },
+      {
+        skillId: 'close_combat',
+        skillType: 'fighting',
+        fromX: 8.5,
+        fromY: 8.4,
+        fromZ: 6.0,
+        targetX: 6.0,
+        targetY: 8.4,
+        targetZ: 6.0,
+        rawPower: 95,
+        heavyImpact: true,
+      },
+    );
+    destruction.tickRecovery(0.8, CLEAR_WEATHER, 'permanent');
+    expect(destruction.sampleCraterOffset(4.0, 6.0, getCliffBaseHeight(4.0))).toBe(0);
+    expect(destruction.getPropRecord('bottom_rock_2')).toBeUndefined();
+
+    accum.dispose();
+    particles.dispose();
+    destruction.dispose();
+  });
 });

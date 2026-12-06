@@ -1,5 +1,6 @@
 import {
   clearTerrainHeightCache3D,
+  getRawNaturalTerrainHeight3D,
   getTerrainHeight3D,
   isNearAnyRoadOrRailForFlora3D,
   urbanGroundWeight3D,
@@ -60,6 +61,8 @@ export interface WorldSkillImpactContext {
   isInsideAnyTownPlaza: (x: number, z: number, pad?: number) => boolean;
   /** Optional override for standalone scenes (e.g. Demo World Combat Lab); defaults to main game getTerrainHeight3D */
   getTerrainHeight?: (x: number, z: number) => number;
+  /** Optional natural undeformed base terrain height sampler for 3D cliff vertical-reach isolation */
+  getBaseTerrainHeight?: (x: number, z: number) => number;
   /** Optional override for protected-zone weight (0..1); defaults to main game road/plaza/urban weight */
   getUrbanProtection?: (x: number, z: number) => number;
   /** Optional override to skip global height cache clear in standalone scenes */
@@ -212,6 +215,45 @@ export function resolveSkillScaleTier3D(
     default:
       return { rangeMult: 1.0, trailMode: 'none', directionalSlopeCarve: false };
   }
+}
+
+/**
+ * Resolves the realistic 3D vertical reach (meters above/below impact elevation) for a Pokémon skill:
+ * - Close-range melee / Fighting strikes (`close_combat`, `brick_break`, etc.): tight ~2.55m vertical envelope
+ *   so punching at the bottom of a cliff NEVER affects clifftops high overhead (and vice versa).
+ * - Seismic earthquakes, sky-fall meteors, lightning strikes & towering tornadoes: taller vertical column (~5.5m–9.0m).
+ * - Localized elemental beams, flames, ice, water & rock blasts: moderate ~2.6m–4.0m envelope.
+ */
+export function resolveSkillVerticalReach3D(
+  skillId: string | undefined,
+  skillType: PokemonType18,
+  horizontalRadius: number,
+): number {
+  const id = (skillId ?? '').toLowerCase();
+  if (
+    skillType === 'fighting' ||
+    id === 'close_combat' ||
+    id === 'brick_break' ||
+    id === 'dynamic_punch' ||
+    id === 'mach_punch' ||
+    id === 'cross_chop' ||
+    id === 'rock_smash'
+  ) {
+    return 2.55;
+  }
+  if (
+    id === 'earthquake' ||
+    id === 'fissure' ||
+    id === 'magnitude' ||
+    id === 'precipice_blades' ||
+    id === 'draco_meteor' ||
+    id === 'thunder' ||
+    id === 'twister' ||
+    id === 'whirlwind'
+  ) {
+    return Math.min(9.0, Math.max(5.5, horizontalRadius * 0.85));
+  }
+  return Math.min(4.0, Math.max(2.6, horizontalRadius * 0.56));
 }
 
 /**
@@ -387,6 +429,13 @@ export function applySkillToWorldDestruction3D(
   const sampleHeight = (wx: number, wz: number) =>
     ctx.getTerrainHeight ? ctx.getTerrainHeight(wx, wz) : getTerrainHeight3D(wx, wz);
 
+  const sampleBaseHeight = (wx: number, wz: number) =>
+    ctx.getBaseTerrainHeight
+      ? ctx.getBaseTerrainHeight(wx, wz)
+      : ctx.getTerrainHeight
+        ? ctx.getTerrainHeight(wx, wz)
+        : getRawNaturalTerrainHeight3D(wx, wz);
+
   const sampleUrbanProt = (wx: number, wz: number) =>
     ctx.getUrbanProtection
       ? Math.max(0, Math.min(1, ctx.getUrbanProtection(wx, wz)))
@@ -405,7 +454,9 @@ export function applySkillToWorldDestruction3D(
   );
   const scaledPower = rawPower * Math.max(0.7, Math.min(1.85, 0.72 + chargeMult * 0.28));
 
-  const surfAtTarget = worldDestruction.sampleSurfaceState(targetX, targetZ);
+  const baseTargetY = sampleBaseHeight(targetX, targetZ);
+  const impactY = Number.isFinite(targetY) ? targetY : sampleHeight(targetX, targetZ);
+  const surfAtTarget = worldDestruction.sampleSurfaceState(targetX, targetZ, baseTargetY);
   const accumAtTarget = surfaceAccumulation?.sampleDepthAt(targetX, targetZ);
   const isWetAtTarget =
     surfAtTarget.wet > 0.2 || weather.wetness > 0.35 || (accumAtTarget?.water ?? 0) > 0.03;
@@ -445,27 +496,34 @@ export function applySkillToWorldDestruction3D(
 
   // 3. Paint Persistent Elemental Surface Stamp (Organic irregular Scorch / Ice / Wet patches!)
   const stampR = Math.min(15.5, (2.0 + Math.min(1.8, scaledPower * 0.013)) * effectiveScale);
+  const stampVReach = resolveSkillVerticalReach3D(skillId, skillType, stampR);
   if (skillType === 'fire') {
     worldDestruction.addSurfaceStamp({
       x: targetX,
+      y: baseTargetY,
       z: targetZ,
       radius: stampR * (heavyImpact ? 1.15 : 1.0),
+      verticalReach: stampVReach,
       kind: 'scorch',
       intensity: Math.min(0.95, 0.58 + scaledPower * 0.005),
     });
   } else if (skillType === 'ice') {
     worldDestruction.addSurfaceStamp({
       x: targetX,
+      y: baseTargetY,
       z: targetZ,
       radius: stampR * 1.1,
+      verticalReach: stampVReach,
       kind: 'ice',
       intensity: Math.min(0.95, 0.62 + scaledPower * 0.005),
     });
   } else if (skillType === 'water') {
     worldDestruction.addSurfaceStamp({
       x: targetX,
+      y: baseTargetY,
       z: targetZ,
       radius: stampR * 1.14,
+      verticalReach: stampVReach,
       kind: 'wet',
       intensity: Math.min(0.95, 0.6 + scaledPower * 0.005),
     });
@@ -473,8 +531,10 @@ export function applySkillToWorldDestruction3D(
     // Lightning scorches ground lightly (and conducts strongly when wet) WITHOUT digging a fake pit!
     worldDestruction.addSurfaceStamp({
       x: targetX,
+      y: baseTargetY,
       z: targetZ,
       radius: stampR * (isWetAtTarget ? 0.95 : 0.72),
+      verticalReach: stampVReach,
       kind: 'scorch',
       intensity: isWetAtTarget ? 0.56 : 0.42,
     });
@@ -519,12 +579,16 @@ export function applySkillToWorldDestruction3D(
       const { contact, gy } = evalRayGroundContact(t, wx, wz);
       if (contact <= 0.08) continue; // Beam is too high above empty valley/pit -> zero ground effect!
       contactedSteps++;
+      const stepBaseY = sampleBaseHeight(wx, wz);
+      const stepVReach = Math.min(3.2, Math.max(2.2, trailWidthScale * 1.75));
 
       if (tier.trailMode === 'fire_trail') {
         worldDestruction.addSurfaceStamp({
           x: wx,
+          y: stepBaseY,
           z: wz,
           radius: (0.95 + 0.55 * contact) * trailWidthScale,
+          verticalReach: stepVReach,
           kind: 'scorch',
           intensity: 0.72 * contact,
         });
@@ -541,8 +605,10 @@ export function applySkillToWorldDestruction3D(
       } else if (tier.trailMode === 'ice_trail') {
         worldDestruction.addSurfaceStamp({
           x: wx,
+          y: stepBaseY,
           z: wz,
           radius: (0.9 + 0.48 * contact) * trailWidthScale,
+          verticalReach: stepVReach,
           kind: 'ice',
           intensity: 0.8 * contact,
         });
@@ -568,8 +634,10 @@ export function applySkillToWorldDestruction3D(
         const isWave = tier.trailMode === 'water_wave';
         worldDestruction.addSurfaceStamp({
           x: wx,
+          y: stepBaseY,
           z: wz,
           radius: (isWave ? 2.8 : 1.5) * trailWidthScale * (0.6 + 0.4 * contact),
+          verticalReach: stepVReach,
           kind: 'wet',
           intensity: 0.74 * contact,
         });
@@ -586,8 +654,10 @@ export function applySkillToWorldDestruction3D(
       } else if (tier.trailMode === 'beam_furrow') {
         worldDestruction.addSurfaceStamp({
           x: wx,
+          y: stepBaseY,
           z: wz,
           radius: (1.0 + 0.6 * contact) * trailWidthScale,
+          verticalReach: stepVReach,
           kind: 'scorch',
           intensity: 0.76 * contact,
         });
@@ -613,8 +683,10 @@ export function applySkillToWorldDestruction3D(
       } else if (tier.trailMode === 'electric_trail') {
         worldDestruction.addSurfaceStamp({
           x: wx,
+          y: stepBaseY,
           z: wz,
           radius: (0.85 + 0.35 * contact) * trailWidthScale,
+          verticalReach: stepVReach,
           kind: 'scorch',
           intensity: 0.42 * contact,
         });
@@ -776,7 +848,15 @@ export function applySkillToWorldDestruction3D(
 
   if ((landformProfile || useDirectionalSlopeCut || isFullLineBeamCarve) && urbanProt >= 0.85) {
     protectedBlocked = true;
-    worldDestruction.addSurfaceStamp({ x: targetX, z: targetZ, radius: 2.6, kind: 'scorch', intensity: 0.42 });
+    worldDestruction.addSurfaceStamp({
+      x: targetX,
+      y: baseTargetY,
+      z: targetZ,
+      radius: 2.6,
+      verticalReach: stampVReach,
+      kind: 'scorch',
+      intensity: 0.42,
+    });
   } else {
     let appliedBounds: TerrainDeformationRegion | null = null;
 
@@ -804,16 +884,20 @@ export function applySkillToWorldDestruction3D(
         // Paint subtle scorched approach ground stamps outside entry (and exit if through-hill)
         worldDestruction.addSurfaceStamp({
           x: tunRes.tunnel.entryX - ndx * 1.1,
+          y: tunRes.tunnel.entryY,
           z: tunRes.tunnel.entryZ - ndz * 1.1,
           radius: tunRes.tunnel.radiusX * 1.15,
+          verticalReach: 2.8,
           kind: 'scorch',
           intensity: 0.72,
         });
         if (tunRes.tunnel.throughHill) {
           worldDestruction.addSurfaceStamp({
             x: tunRes.tunnel.exitX + ndx * 1.1,
+            y: tunRes.tunnel.exitY,
             z: tunRes.tunnel.exitZ + ndz * 1.1,
             radius: tunRes.tunnel.radiusX * 1.15,
+            verticalReach: 2.8,
             kind: 'scorch',
             intensity: 0.72,
           });
@@ -846,8 +930,10 @@ export function applySkillToWorldDestruction3D(
           if (midProt < 0.85 && avgContact > 0.12) {
             const beamRes = worldDestruction.addCrater({
               x: midX,
+              y: sampleBaseHeight(midX, midZ),
               z: midZ,
               radius: Math.min(17.5, Math.max(1.35, segLen * 0.5)),
+              verticalReach: 3.0,
               depth: Math.max(0.28, baseBeamDepth * (0.45 + 0.55 * avgContact)),
               kind: 'beam_trench',
               biome,
@@ -897,8 +983,10 @@ export function applySkillToWorldDestruction3D(
       const cutDepth = Math.max(0.85, Math.min(3.2, 0.72 + Math.min(1.8, slopeRise * 0.35) + scaledPower * 0.006));
       const slopeRes = worldDestruction.addCrater({
         x: targetX,
+        y: baseTargetY,
         z: targetZ,
         radius: cutRadius,
+        verticalReach: resolveSkillVerticalReach3D(skillId, skillType, cutRadius),
         depth: cutDepth,
         kind: 'slope_cut',
         biome,
@@ -941,8 +1029,10 @@ export function applySkillToWorldDestruction3D(
     } else if (landformProfile) {
       const res = worldDestruction.addCrater({
         x: targetX,
+        y: baseTargetY,
         z: targetZ,
         radius: landformProfile.radius,
+        verticalReach: resolveSkillVerticalReach3D(skillId, skillType, landformProfile.radius),
         depth: landformProfile.depth,
         kind: landformProfile.kind,
         biome,
@@ -1000,6 +1090,7 @@ export function applySkillToWorldDestruction3D(
 
   const nImpX = ndx * 4.4;
   const nImpZ = ndz * 4.4;
+  const propVertReach = resolveSkillVerticalReach3D(skillId, skillType, hitR);
 
   for (const prop of destructibleProps.values()) {
     if (!prop.rootObj.visible || prop.rootObj.userData?.destroyed) continue;
@@ -1009,7 +1100,25 @@ export function applySkillToWorldDestruction3D(
 
     let falloff = 0;
     if (dSq <= hitRSq) {
-      falloff = 1 - (Math.sqrt(dSq) / Math.max(0.5, hitR)) * 0.45;
+      // True 3D vertical interval distance check: punching at the base of a cliff (y≈1m)
+      // NEVER destroys trees, bushes, or boulders perched high up on the clifftop (y≈8m)!
+      const propBottomY = prop.y;
+      const propTopY = prop.y + Math.max(1.2, prop.height);
+      const vGap =
+        impactY < propBottomY
+          ? propBottomY - impactY
+          : impactY > propTopY
+            ? impactY - propTopY
+            : 0;
+      if (vGap < propVertReach) {
+        const horizFalloff = 1 - (Math.sqrt(dSq) / Math.max(0.5, hitR)) * 0.45;
+        const flatBand = propVertReach * 0.42;
+        const vertFalloff =
+          vGap <= flatBand
+            ? 1.0
+            : 1.0 - (vGap - flatBand) / Math.max(0.25, propVertReach - flatBand);
+        falloff = horizFalloff * vertFalloff;
+      }
     } else if (checkLineCorridor) {
       const px = prop.x - fromX;
       const pz = prop.z - fromZ;
@@ -1112,7 +1221,15 @@ export function applySkillToWorldDestruction3D(
             impulseZ: nImpZ,
           });
           if (skillType === 'fire') {
-            worldDestruction.addSurfaceStamp({ x: prop.x, z: prop.z, radius: 2.8, kind: 'scorch', intensity: 0.82 });
+            worldDestruction.addSurfaceStamp({
+              x: prop.x,
+              y: sampleBaseHeight(prop.x, prop.z),
+              z: prop.z,
+              radius: 2.8,
+              verticalReach: 2.8,
+              kind: 'scorch',
+              intensity: 0.82,
+            });
           }
         } else if (prop.kind === 'rock') {
           bouldersShattered++;

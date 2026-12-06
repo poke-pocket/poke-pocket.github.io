@@ -4679,7 +4679,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         spawnVfxLight3D(f.x, f.y, f.z, 0xffd43b, 3.0, 16, 0.34);
         for (const en of sim.enemies) {
           const d = Math.hypot(en.x - f.x, en.z - f.z);
-          if (en.hp > 0 && d < 4.6) {
+          if (en.hp > 0 && d < 4.6 && Math.abs(en.y - f.y) <= 3.0) {
             damageEnemy3D(en, Math.round(dmg * 0.6), meta.color, f.id);
           }
         }
@@ -4722,7 +4722,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         }
         for (const en of sim.enemies) {
           const d = Math.hypot(en.x - t.x, en.z - t.z);
-          if (en !== t && en.hp > 0 && d < 3.2) {
+          if (en !== t && en.hp > 0 && d < 3.2 && Math.abs(en.y - t.y) <= 2.6) {
             damageEnemy3D(en, Math.round(dmg * 0.55), meta.color, f.id);
             if (!en.isBoss && d > 0.1) {
               applyEnemyKnockback(en, en.x - f.x, en.z - f.z, 2.5);

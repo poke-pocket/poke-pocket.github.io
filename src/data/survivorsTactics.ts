@@ -2238,7 +2238,7 @@ export function getTerrainHeight3D(wx: number, wz: number): number {
     roadWeight=Math.min(roadWeight,smoothstep(0,1.2,highwayClearance))*smoothstep(WATER_LEVEL_3D+.12,WATER_LEVEL_3D+.5,elev);
     elev=gradeFoundationHeight(elev,sx,sz,foundations,roadWeight);
   }
-  elev += sampleActiveTerrainCraterOffset3D(sx, sz);
+  elev += sampleActiveTerrainCraterOffset3D(sx, sz, elev);
 
   TERRAIN_CACHE_KX[slot] = qxInt;
   TERRAIN_CACHE_KZ[slot] = qzInt;

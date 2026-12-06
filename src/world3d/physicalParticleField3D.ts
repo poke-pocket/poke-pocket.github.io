@@ -59,6 +59,8 @@ export interface ActiveForceField {
   targetY: number;
   targetZ: number;
   radius: number;
+  /** Optional 3D vertical reach (meters above/below field `y`) so cliff-bottom blasts don't hit clifftops */
+  verticalReach?: number;
   strength: number;
   age: number;
   maxLife: number;
@@ -843,6 +845,7 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
         targetY: toY,
         targetZ: toZ,
         radius: (moveId === 'magma_storm' ? 6.6 : 5.6) * areaMult,
+        verticalReach: moveId === 'magma_storm' ? 5.2 : 4.2,
         strength: moveId === 'magma_storm' ? 28 : 24,
         maxLife: trapLife,
         ownerFollowerId,
@@ -932,6 +935,7 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
       let grabbedDebris = 0;
       const grabR = (skillType === 'psychic' ? 8.5 : 6.2) * areaMult;
       const grabRSq = grabR * grabR;
+      const grabVReach = Math.min(4.8, Math.max(3.2, grabR * 0.48));
       const cap = Math.min(MAX_PHYSICAL_PARTICLES, lastBudget);
       for (let i = 0; i < cap; i++) {
         if (active[i] === 0) continue;
@@ -941,7 +945,7 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
         }
         const ddx = px[i] - fromX;
         const ddz = pz[i] - fromZ;
-        if (ddx * ddx + ddz * ddz <= grabRSq) {
+        if (ddx * ddx + ddz * ddz <= grabRSq && Math.abs(py[i] - fromY) <= grabVReach) {
           settled[i] = 0;
           maxLife[i] = Math.max(maxLife[i], age[i] + 3.2);
           canDmg[i] = 1;
@@ -1177,6 +1181,7 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
         targetY: toY,
         targetZ: toZ,
         radius: 4.2 * areaMult,
+        verticalReach: skillType === 'fighting' ? 2.6 : 3.6,
         strength: 18,
         maxLife: 0.26,
         ownerFollowerId,
@@ -1233,6 +1238,16 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
       else enemyHitCd.set(eid, next);
     }
 
+    const resolveFieldVerticalReach = (f: ActiveForceField): number => {
+      if (typeof f.verticalReach === 'number' && Number.isFinite(f.verticalReach)) {
+        return Math.max(1.2, f.verticalReach);
+      }
+      if (f.kind === 'vortex') return Math.min(10.5, Math.max(5.5, f.radius * 0.95));
+      if (f.kind === 'gale_push') return Math.min(5.5, Math.max(3.6, f.radius * 0.48));
+      if (f.kind === 'radial_blast') return Math.min(3.8, Math.max(2.6, f.radius * 0.5));
+      return Math.min(4.6, Math.max(3.0, f.radius * 0.55));
+    };
+
     // 1. Step Active Force Fields
     for (let fi = fields.length - 1; fi >= 0; fi--) {
       const f = fields[fi];
@@ -1241,6 +1256,7 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
         fields.splice(fi, 1);
         continue;
       }
+      const fVertReach = resolveFieldVerticalReach(f);
       if (f.kind === 'vortex') {
         if (!f.anchored) {
           // Gentle wandering drift along terrain while persisting for 5.5s!
@@ -1252,10 +1268,11 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
           f.z += (f.vz + perpZ * sway) * safeDt;
         }
         f.y = getHeight(f.x, f.z) + 0.6;
-        // Pull nearby actors/enemies smoothly toward the vortex core!
+        // Pull nearby actors/enemies smoothly toward the vortex core (respecting 3D height reach!)
         if (enemies && enemies.length > 0) {
           for (let ei = 0; ei < enemies.length; ei++) {
             const en = enemies[ei];
+            if (Math.abs(en.y - f.y) >= fVertReach) continue;
             const ex = f.x - en.x;
             const ez = f.z - en.z;
             const ed = Math.hypot(ex, ez);
@@ -1283,13 +1300,14 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
           f.z += f.vz * safeDt;
         }
         f.y = getHeight(f.x, f.z) + 0.8;
-        // Blow nearby actors/enemies strictly DOWNWIND along the gale direction!
+        // Blow nearby actors/enemies strictly DOWNWIND along the gale direction (respecting 3D height reach!)
         if (enemies && enemies.length > 0) {
           const gLen = Math.max(0.01, Math.hypot(f.dirX ?? f.vx, f.dirZ ?? f.vz));
           const gnx = (f.dirX ?? f.vx) / gLen;
           const gnz = (f.dirZ ?? f.vz) / gLen;
           for (let ei = 0; ei < enemies.length; ei++) {
             const en = enemies[ei];
+            if (Math.abs(en.y - f.y) >= fVertReach) continue;
             const ed = Math.hypot(en.x - f.x, en.z - f.z);
             if (ed < f.radius) {
               const pushMag = (1 - ed / f.radius) * 9.5 * safeDt;
@@ -1396,8 +1414,14 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
         const fdz = z - f.z;
         const distSq = fdx * fdx + fdz * fdz;
         if (distSq > f.radius * f.radius) continue;
+        const fVertReach = resolveFieldVerticalReach(f);
+        const fdy = Math.abs(y - f.y);
+        if (fdy >= fVertReach) continue;
         const dist = Math.max(0.25, Math.sqrt(distSq));
-        const falloff = 1 - dist / f.radius;
+        const vFlat = fVertReach * 0.45;
+        const vFalloff =
+          fdy <= vFlat ? 1.0 : 1.0 - (fdy - vFlat) / Math.max(0.25, fVertReach - vFlat);
+        const falloff = (1 - dist / f.radius) * vFalloff;
 
         if (f.kind === 'vortex') {
           isSettled = false;
@@ -1588,7 +1612,7 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
       ) {
         const cellH = hashCell2D(Math.floor(x / 1.8), Math.floor(z / 1.8));
         const other = elemHash.get(cellH);
-        if (other !== undefined && active[other] === 1) {
+        if (other !== undefined && active[other] === 1 && Math.abs(y - py[other]) <= 2.1) {
           const ok = kindArr[other] as PhysicalParticleKind;
           if (
             ((k === PARTICLE_KIND.FIRE && ok === PARTICLE_KIND.WATER) ||

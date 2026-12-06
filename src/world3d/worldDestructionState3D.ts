@@ -58,8 +58,12 @@ export interface DestructionWeatherContext {
 export interface TerrainCraterRecord {
   id: string;
   x: number;
+  /** Optional base terrain elevation (meters) at impact center for 3D cliff vertical-reach isolation */
+  y?: number;
   z: number;
   radius: number;
+  /** Optional vertical reach (meters) above/below `y` beyond which deformation attenuates to 0 */
+  verticalReach?: number;
   depth: number;
   originalDepth: number;
   rimHeight: number;
@@ -80,8 +84,12 @@ export interface TerrainCraterRecord {
 export interface SurfaceStampRecord {
   id: string;
   x: number;
+  /** Optional base terrain elevation (meters) at stamp center for 3D cliff vertical-reach isolation */
+  y?: number;
   z: number;
   radius: number;
+  /** Optional vertical reach (meters) above/below `y` beyond which surface painting attenuates to 0 */
+  verticalReach?: number;
   kind: SurfaceStampKind;
   intensity: number; // 0..1
   /** Runtime spread animation progress (0 -> 1 over ~0.38s; omitted from snapshots) */
@@ -469,6 +477,45 @@ function defaultStampAnimDuration(kind: SurfaceStampKind): number {
 }
 
 /**
+ * Default 3D vertical reach (meters above/below impact elevation) for each landform kind
+ * so cliff-bottom strikes (e.g. Fighting `shock_crack` / `slope_cut`) never bleed onto clifftops overhead!
+ */
+export function defaultCraterVerticalReach(kind: CraterKind, radius: number): number {
+  switch (kind) {
+    case 'shock_crack':
+    case 'slope_cut':
+      return Math.min(3.0, Math.max(2.2, radius * 0.58));
+    case 'beam_trench':
+      return Math.min(3.4, Math.max(2.4, radius * 0.35));
+    case 'tectonic_quake':
+    case 'fissure':
+      return Math.min(9.0, Math.max(5.0, radius * 0.82));
+    default:
+      return Math.min(4.2, Math.max(2.6, radius * 0.65));
+  }
+}
+
+export function defaultStampVerticalReach(radius: number): number {
+  return Math.min(3.8, Math.max(2.2, radius * 0.52));
+}
+
+function evalVerticalReachAttenuation(
+  originY: number | undefined,
+  sampleY: number | undefined,
+  vReach: number,
+): number {
+  if (originY === undefined || sampleY === undefined || !Number.isFinite(originY) || !Number.isFinite(sampleY)) {
+    return 1.0;
+  }
+  const dy = Math.abs(sampleY - originY);
+  const limit = Math.max(0.8, vReach);
+  if (dy >= limit) return 0;
+  const flatBand = limit * 0.42;
+  if (dy <= flatBand) return 1.0;
+  return 1.0 - smoothstep01((dy - flatBand) / Math.max(0.25, limit - flatBand));
+}
+
+/**
  * Evaluates each skill landform's spatially-propagating kinetic animation factor (`0 -> 1` with organic easing /
  * seismic rumble / directional sweep / damped overshoot settle) so terrain NEVER snaps abruptly in 1 frame!
  */
@@ -547,13 +594,25 @@ export function evalCraterKineticFactor(
   return fromRatio + (1 - fromRatio) * curve;
 }
 
-export function evalSingleCraterOffset(c: TerrainCraterRecord, wx: number, wz: number): number {
+export function evalSingleCraterOffset(
+  c: TerrainCraterRecord,
+  wx: number,
+  wz: number,
+  baseGroundY?: number,
+): number {
   const dx = wx - c.x;
   const dz = wz - c.z;
   const r = Math.max(0.4, c.radius);
   const maxSpan = r * 1.65;
   const dSq = dx * dx + dz * dz;
   if (dSq >= maxSpan * maxSpan) return 0;
+
+  const vAtten = evalVerticalReachAttenuation(
+    c.y,
+    baseGroundY,
+    c.verticalReach ?? defaultCraterVerticalReach(c.kind, r),
+  );
+  if (vAtten <= 0.0005) return 0;
 
   const seed = deterministicSeed(c);
   const dir = c.dirAngle ?? 0;
@@ -771,7 +830,7 @@ export function evalSingleCraterOffset(c: TerrainCraterRecord, wx: number, wz: n
     }
   }
 
-  return rawOffset * animScale;
+  return rawOffset * animScale * vAtten;
 }
 
 export interface TerrainDeformationRegion {
@@ -795,15 +854,23 @@ export interface WorldDestructionManager3D {
   getAllCraters: () => readonly TerrainCraterRecord[];
   getAllStamps: () => readonly SurfaceStampRecord[];
   getPropRecord: (id: string) => DestructiblePropRecord | undefined;
-  /** Sample combined crater height offset at `(wx, wz)` in O(1) via chunk buckets */
-  sampleCraterOffset: (wx: number, wz: number) => number;
-  /** Sample combined surface status at `(wx, wz)` (for gameplay slipperiness, conductivity, fire spread) */
-  sampleSurfaceState: (wx: number, wz: number) => { scorch: number; ice: number; wet: number; craterDepth: number };
+  /** Sample combined crater height offset at `(wx, wz)` in O(1) via chunk buckets (optional `baseGroundY` enables 3D cliff vertical isolation) */
+  sampleCraterOffset: (wx: number, wz: number, baseGroundY?: number) => number;
+  /** Sample combined surface status at `(wx, wz)` (for gameplay slipperiness, conductivity, fire spread; optional `baseGroundY` enables 3D cliff isolation) */
+  sampleSurfaceState: (
+    wx: number,
+    wz: number,
+    baseGroundY?: number,
+  ) => { scorch: number; ice: number; wet: number; craterDepth: number };
   /** Carve or deepen a real terrain crater; returns modified world bounds if applied */
   addCrater: (params: {
     x: number;
+    /** Optional base terrain elevation (meters) at impact center for 3D cliff vertical isolation */
+    y?: number;
     z: number;
     radius: number;
+    /** Optional vertical reach (meters) above/below `y` */
+    verticalReach?: number;
     depth: number;
     kind?: CraterKind;
     biome: BiomeId;
@@ -817,8 +884,12 @@ export interface WorldDestructionManager3D {
   /** Paint a persistent surface stamp (scorch / ice / wet / crater_rim) */
   addSurfaceStamp: (params: {
     x: number;
+    /** Optional base terrain elevation (meters) at stamp center for 3D cliff vertical isolation */
+    y?: number;
     z: number;
     radius: number;
+    /** Optional vertical reach (meters) above/below `y` */
+    verticalReach?: number;
     kind: SurfaceStampKind;
     intensity?: number;
     nowMs?: number;
@@ -857,7 +928,12 @@ export interface WorldDestructionManager3D {
     burningProps: DestructiblePropRecord[];
   };
   /** Rebake the 128x128 GPU surface state DataTexture centered on the player when moved or modified */
-  syncSurfaceMapAround: (playerX: number, playerZ: number, force?: boolean) => boolean;
+  syncSurfaceMapAround: (
+    playerX: number,
+    playerZ: number,
+    force?: boolean,
+    getBaseHeight?: (wx: number, wz: number) => number,
+  ) => boolean;
   /** Export compact delta snapshot for IndexedDB & SaveBundle export */
   exportSnapshot: (nowMs?: number) => WorldDestructionSnapshotV1;
   /** Load snapshot & retroactively apply weather/time healing since savedAtMs */
@@ -890,10 +966,10 @@ export function getActiveWorldDestructionManager3D(): WorldDestructionManager3D 
   return activeGlobalDestructionManager;
 }
 
-export function sampleActiveTerrainCraterOffset3D(wx: number, wz: number): number {
+export function sampleActiveTerrainCraterOffset3D(wx: number, wz: number, baseGroundY?: number): number {
   const mgr = activeGlobalDestructionManager;
   if (!mgr) return 0;
-  return mgr.sampleCraterOffset(wx, wz);
+  return mgr.sampleCraterOffset(wx, wz, baseGroundY);
 }
 
 export function createWorldDestructionManager3D(worldScope = 'overland'): WorldDestructionManager3D {
@@ -959,19 +1035,19 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     for (let i = 0; i < stamps.length; i++) addToBucket(stampBuckets, stamps[i]);
   };
 
-  const sampleCraterOffset = (wx: number, wz: number): number => {
+  const sampleCraterOffset = (wx: number, wz: number, baseGroundY?: number): number => {
     if (craters.length === 0) return 0;
     const list = craterBuckets.get(chunkKeyFor(wx, wz));
     if (!list || list.length === 0) return 0;
     let sum = 0;
     for (let i = 0; i < list.length; i++) {
-      sum += evalSingleCraterOffset(list[i], wx, wz);
+      sum += evalSingleCraterOffset(list[i], wx, wz, baseGroundY);
     }
     // Unlimited additive terrain stacking (only guard against non-finite values!)
     return Number.isFinite(sum) ? sum : 0;
   };
 
-  const sampleSurfaceState = (wx: number, wz: number) => {
+  const sampleSurfaceState = (wx: number, wz: number, baseGroundY?: number) => {
     let scorch = 0;
     let ice = 0;
     let wet = 0;
@@ -984,13 +1060,19 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
         const rSq = s.radius * s.radius;
         const dSq = dx * dx + dz * dz;
         if (dSq >= rSq) continue;
-        const w = (1 - smoothstep01(Math.sqrt(dSq) / s.radius)) * s.intensity;
+        const vAtten = evalVerticalReachAttenuation(
+          s.y,
+          baseGroundY,
+          s.verticalReach ?? defaultStampVerticalReach(s.radius),
+        );
+        if (vAtten <= 0.0005) continue;
+        const w = (1 - smoothstep01(Math.sqrt(dSq) / s.radius)) * s.intensity * vAtten;
         if (s.kind === 'scorch') scorch = Math.max(scorch, w);
         else if (s.kind === 'ice') ice = Math.max(ice, w);
         else if (s.kind === 'wet') wet = Math.max(wet, w);
       }
     }
-    const offset = sampleCraterOffset(wx, wz);
+    const offset = sampleCraterOffset(wx, wz, baseGroundY);
     return {
       scorch,
       ice,
@@ -1001,16 +1083,24 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
 
   const addSurfaceStamp: WorldDestructionManager3D['addSurfaceStamp'] = ({
     x,
+    y,
     z,
     radius,
+    verticalReach,
     kind,
     intensity = 0.85,
     nowMs = Date.now(),
   }) => {
     const r = Math.max(0.75, Math.min(18.0, radius));
     const clampedI = Math.max(0.1, Math.min(1.0, intensity));
+    const roundedY = typeof y === 'number' && Number.isFinite(y) ? Math.round(y * 100) / 100 : undefined;
+    const effVReach =
+      typeof verticalReach === 'number' && Number.isFinite(verticalReach)
+        ? Math.round(Math.max(1.2, Math.min(12.0, verticalReach)) * 100) / 100
+        : undefined;
+    const cancelVLimit = effVReach ?? defaultStampVerticalReach(r);
 
-    // Elemental cancellation on overlapping existing stamps!
+    // Elemental cancellation on overlapping existing stamps (respecting 3D cliff height separation!)
     // Fire melts ice & dries wet; Water extinguishes scorch; Ice freezes wet!
     const nearby = stampBuckets.get(chunkKeyFor(x, z));
     if (nearby) {
@@ -1018,6 +1108,10 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
         const s = nearby[i];
         const d = Math.hypot(s.x - x, s.z - z);
         if (d > s.radius + r) continue;
+        if (roundedY !== undefined && s.y !== undefined) {
+          const vLim = Math.max(cancelVLimit, s.verticalReach ?? defaultStampVerticalReach(s.radius));
+          if (Math.abs(s.y - roundedY) >= vLim) continue;
+        }
         if (kind === 'scorch' && s.kind === 'ice') {
           s.intensity = Math.max(0, s.intensity - clampedI * 0.85);
           s.updatedAtMs = nowMs;
@@ -1032,11 +1126,12 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       }
     }
 
-    // Merge into existing close stamp of same kind to keep memory super compact
+    // Merge into existing close stamp of same kind on the same elevation tier to keep memory super compact
     if (nearby) {
       for (let i = 0; i < nearby.length; i++) {
         const s = nearby[i];
         if (s.kind !== kind) continue;
+        if (roundedY !== undefined && s.y !== undefined && Math.abs(s.y - roundedY) > 1.8) continue;
         if (Math.hypot(s.x - x, s.z - z) < Math.min(s.radius, r) * 0.52) {
           s.radius = Math.min(18.0, Math.max(s.radius, r * 1.04));
           s.intensity = Math.min(1.0, Math.max(s.intensity, clampedI));
@@ -1051,8 +1146,10 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     const stamp: SurfaceStampRecord = {
       id: `st_${nowMs.toString(36)}_${nextSeq++}`,
       x: Math.round(x * 10) / 10,
+      ...(roundedY !== undefined ? { y: roundedY } : {}),
       z: Math.round(z * 10) / 10,
       radius: Math.round(r * 10) / 10,
+      ...(effVReach !== undefined ? { verticalReach: effVReach } : {}),
       kind,
       intensity: clampedI,
       animProgress: 0,
@@ -1074,8 +1171,10 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
 
   const addCrater: WorldDestructionManager3D['addCrater'] = ({
     x,
+    y,
     z,
     radius,
+    verticalReach,
     depth,
     kind = 'impact',
     biome,
@@ -1085,9 +1184,23 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     instant = false,
     nowMs = Date.now(),
   }) => {
+    const roundedY = typeof y === 'number' && Number.isFinite(y) ? Math.round(y * 100) / 100 : undefined;
+    const effVReach =
+      typeof verticalReach === 'number' && Number.isFinite(verticalReach)
+        ? Math.round(Math.max(1.2, Math.min(14.0, verticalReach)) * 100) / 100
+        : undefined;
     const prot = Math.max(0, Math.min(1, urbanProtection));
     if (prot >= 0.85) {
-      addSurfaceStamp({ x, z, radius: Math.min(radius, 3.2), kind: 'scorch', intensity: 0.45, nowMs });
+      addSurfaceStamp({
+        x,
+        y: roundedY,
+        z,
+        radius: Math.min(radius, 3.2),
+        verticalReach: effVReach,
+        kind: 'scorch',
+        intensity: 0.45,
+        nowMs,
+      });
       return { applied: false, crater: null, bounds: null };
     }
 
@@ -1096,7 +1209,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     // Volume-conserving granular repose spread when stacking rock mounds on the same spot
     // so repeated Rock Slides form broad natural scree hills instead of thin spikes!
     if (kind === 'rock_mound') {
-      const existingLift = Math.max(0, sampleCraterOffset(x, z));
+      const existingLift = Math.max(0, sampleCraterOffset(x, z, roundedY));
       if (existingLift > 0.25) {
         effRadius = Math.min(20.0, effRadius * (1 + Math.min(2.2, existingLift * 0.22)));
         effDepth = Math.max(0.26, effDepth / (1 + existingLift * 0.14));
@@ -1113,8 +1226,10 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     const crater: TerrainCraterRecord = {
       id: `cr_${nowMs.toString(36)}_${nextSeq++}`,
       x: Math.round(x * 10) / 10,
+      ...(roundedY !== undefined ? { y: roundedY } : {}),
       z: Math.round(z * 10) / 10,
       radius: Math.round(effRadius * 10) / 10,
+      ...(effVReach !== undefined ? { verticalReach: effVReach } : {}),
       depth: Math.round(effDepth * 100) / 100,
       originalDepth: Math.round(effDepth * 100) / 100,
       rimHeight: Math.round(rimHeight * 100) / 100,
@@ -1131,7 +1246,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
 
     craters.push(crater);
     if (craters.length > MAX_WORLD_CRATERS) {
-      // Coalesce oldest overflow entry into a nearby settled crater of the same kind (uncapped!)
+      // Coalesce oldest overflow entry into a nearby settled crater of the same kind on the same elevation tier
       // so stacked mountains/canyons never vanish or hit a ceiling even after 640+ casts!
       const oldest = craters.shift()!;
       let mergedIntoExisting = false;
@@ -1140,6 +1255,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
         if (
           target.kind === oldest.kind &&
           (target.animProgress === undefined || target.animProgress >= 1) &&
+          (target.y === undefined || oldest.y === undefined || Math.abs(target.y - oldest.y) <= 2.4) &&
           Math.hypot(target.x - oldest.x, target.z - oldest.z) <= Math.max(target.radius, oldest.radius) * 0.75
         ) {
           target.depth = Math.round((target.depth + oldest.depth) * 100) / 100;
@@ -1463,7 +1579,12 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
    *   B = Wet / Mud / Cracked rock (0..255)
    *   A = Crater height relief encoded around 128 (`0..127` = bowl depth, `128` = flat, `129..255` = rim height)
    */
-  const syncSurfaceMapAround = (playerX: number, playerZ: number, force = false): boolean => {
+  const syncSurfaceMapAround = (
+    playerX: number,
+    playerZ: number,
+    force = false,
+    getBaseHeight?: (wx: number, wz: number) => number,
+  ): boolean => {
     const snapStep = 4.5; // Re-center only every 4.5m moved or whenever revision changes!
     const originX = Math.round(playerX / snapStep) * snapStep - DESTRUCT_MAP_SPAN_M * 0.5;
     const originZ = Math.round(playerZ / snapStep) * snapStep - DESTRUCT_MAP_SPAN_M * 0.5;
@@ -1538,7 +1659,16 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
               0.11 * Math.cos(ang * 5 - stampSeed * 1.4) +
               0.06 * Math.sin(ang * 7 + stampSeed * 2.2));
           if (dist >= organicR) continue;
-          const w = (1 - smoothstep01(dist / Math.max(0.25, organicR))) * liveIntensity;
+          const vAtten =
+            getBaseHeight && s.y !== undefined
+              ? evalVerticalReachAttenuation(
+                  s.y,
+                  getBaseHeight(wx, wz),
+                  s.verticalReach ?? defaultStampVerticalReach(s.radius),
+                )
+              : 1.0;
+          if (vAtten <= 0.001) continue;
+          const w = (1 - smoothstep01(dist / Math.max(0.25, organicR))) * liveIntensity * vAtten;
           const v = Math.min(255, Math.round(w * 255));
           const idx = rowOff + tx * 4 + ch;
           if (v > texData[idx]) texData[idx] = v;
@@ -1563,7 +1693,8 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
         const rowOff = tz * DESTRUCT_MAP_RES * 4;
         for (let tx = minTx; tx <= maxTx; tx++) {
           const wx = originX + (tx + 0.5) * mPerTexel;
-          const off = evalSingleCraterOffset(c, wx, wz);
+          const baseY = getBaseHeight && c.y !== undefined ? getBaseHeight(wx, wz) : undefined;
+          const off = evalSingleCraterOffset(c, wx, wz, baseY);
           if (off === 0) continue;
           const idxA = rowOff + tx * 4 + 3;
           const prevMeters = ((texData[idxA] - 128) / 127) * 2.5;
