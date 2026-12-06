@@ -10,6 +10,7 @@ import {buildWeatherInfo,type WeatherKind} from '../../../src/utils/weatherSyste
 import {createNpcBillboard} from '../../../src/world3d/townAssetLoader';
 import {DEFAULT_GAME_PREFS,normalizePixelStylePrefs,type GamePrefs} from '../../../src/types/pet';
 import {tagSceneCategory3D} from '../../../src/world3d/pixelStylePipeline3D';
+import {loadSharedSaveForDemo} from '../../../src/utils/sharedGameSettings';
 import {createGameConsole} from './gameConsole';
 import {createGameInteraction} from './gameInteraction';
 import {createDemoHud} from './demoHud';
@@ -65,12 +66,23 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
  for(let i=0;i<700;i++){particlePositions[i*3]=(Math.random()-.5)*60;particlePositions[i*3+1]=Math.random()*22;particlePositions[i*3+2]=(Math.random()-.5)*60}
  particlesGeo.setAttribute('position',new THREE.BufferAttribute(particlePositions,3));const particleMat=new THREE.PointsMaterial({color:0xbadfff,size:.22,transparent:true,opacity:.7,depthWrite:false});const particles=new THREE.Points(particlesGeo,particleMat);particles.name='Demo_weather';particles.frustumCulled=false;particles.visible=false;particles.userData.pixelStyleAlwaysNative=true;opts.scene.add(particles);
  let weather:WeatherKind='clear',audioEnabled=false,bgmEnabled=false,bgmMuted=false,bgmVolume=42,ambientEnabled=true,ambientVolume=68,syncingCamera=false,tempMode:'auto'|'manual'='auto',manualTemp=22,timeMode:WorldTimeOverride='auto',customMinutes=720,lastSolarPhase:'day'|'dawn'|'dusk'|'night'='day';
+ const initialDemoSave=loadSharedSaveForDemo();
  let renderPrefs:Pick<GamePrefs,'pixelStyle'|'powerSaver'|'graphicsQuality'>={
-  pixelStyle:normalizePixelStylePrefs(DEFAULT_GAME_PREFS.pixelStyle),
-  powerSaver:DEFAULT_GAME_PREFS.powerSaver,
-  graphicsQuality:DEFAULT_GAME_PREFS.graphicsQuality,
+  pixelStyle:normalizePixelStylePrefs(initialDemoSave.prefs?.pixelStyle??DEFAULT_GAME_PREFS.pixelStyle),
+  powerSaver:initialDemoSave.prefs?.powerSaver??DEFAULT_GAME_PREFS.powerSaver,
+  graphicsQuality:initialDemoSave.prefs?.graphicsQuality??DEFAULT_GAME_PREFS.graphicsQuality,
  };
+ sound.setMasterVolume(initialDemoSave.prefs?.masterVolume??80);
+ sound.setMuteOnBlur(initialDemoSave.prefs?.muteOnBlur??true);
+ sound.setSfxVolume(initialDemoSave.sfxVolume??72);
+ sound.setCombatSfx(initialDemoSave.combatSfxEnabled??true);
+ sound.setCry(initialDemoSave.cryEnabled??true,initialDemoSave.cryVolume??80);
+ sound.setMuted(Boolean(initialDemoSave.muted));
+ bgmMuted=Boolean(initialDemoSave.muted);
  sound.setBgm(false,42);sound.setAmbient(false,55);sound.setTrack('town');
+ const unlockDemoAudio=()=>sound.unlock();
+ window.addEventListener('pointerdown',unlockDemoAudio,{once:true});
+ window.addEventListener('keydown',unlockDemoAudio,{once:true});
  const applyEnvironment=()=>{
   weather=weatherSelect.value as WeatherKind;
   const solar=computeSolarDayNight(31.23,121.47,Date.now(),timeMode,timeMode==='cycle'?computeAcceleratedDayMinutes(performance.now()/1000):customMinutes);timeInput.value=solar.localTimeStr;
@@ -107,6 +119,8 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
    window.dispatchEvent(new CustomEvent('demo-render-prefs',{detail:{prefs:renderPrefs}}));
   }
   if(patch.sfxVolume!==undefined)sound.setSfxVolume(patch.sfxVolume);
+  if(patch.combatSfxEnabled!==undefined)sound.setCombatSfx(patch.combatSfxEnabled);
+  if(patch.cryEnabled!==undefined||patch.cryVolume!==undefined)sound.setCry(patch.cryEnabled??true,patch.cryVolume??80);
   if(patch.bgmEnabled!==undefined)bgmEnabled=patch.bgmEnabled;
   if(patch.muted!==undefined)bgmMuted=patch.muted;
   if(patch.bgmVolume!==undefined)bgmVolume=patch.bgmVolume;

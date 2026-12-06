@@ -30,6 +30,8 @@ import { createPixelStyleRuntime3D } from '../world3d/pixelStyleRuntime3D';
 import { createPixelSplatVfx3D } from '../world3d/pixelSplatVfx3D';
 import { createWorldDestructionManager3D, setActiveWorldDestructionManager3D, type DestructionWeatherContext } from '../world3d/worldDestructionState3D';
 import { createPhysicalParticleField3D, PARTICLE_KIND, type ParticleEnemyTarget } from '../world3d/physicalParticleField3D';
+import { createPhysicalSkillVfx3D } from '../world3d/physicalSkillVfx3D';
+import { createWorldSurfaceAccumulation3D } from '../world3d/worldSurfaceAccumulation3D';
 import { applySkillToWorldDestruction3D } from '../world3d/worldSkillInteraction3D';
 import { createOrganicAreaField3D, disposeOrganicAreaField3D } from '../world3d/organicAreaField3D';
 import { canAccessOpenWorldAdventure, getDevGrants, isDevCheatActive, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
@@ -2518,6 +2520,17 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     const worldDestruction = createWorldDestructionManager3D(destructionWorldScope);
     setActiveWorldDestructionManager3D(worldDestruction);
     const physicalParticles = createPhysicalParticleField3D(scene);
+    const physicalSkillVfx = createPhysicalSkillVfx3D(scene, physicalParticles, getTerrainHeight3D);
+    const surfaceAccumulation = createWorldSurfaceAccumulation3D({
+      root: scene,
+      particles: physicalParticles,
+      getTerrainHeight: getTerrainHeight3D,
+      span: 120,
+      segs: 84,
+    });
+    let accumCenterX = 0;
+    let accumCenterZ = 0;
+    let lastPhysicalSkillVfxMs = 0;
     let destructionSaveAcc = 0;
     let burningEmitAcc = 0;
     let reactionBannerCd = 0;
@@ -3086,6 +3099,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       if (disposed) return;
       worldDestruction.resetAll();
       physicalParticles.clearAll();
+      physicalSkillVfx.clearAll();
+      surfaceAccumulation.clearAll();
       void clearWorldDestructionForSlot(destructionSlotId, destructionWorldScope);
       clearTerrainHeightCache3D();
       refreshTerrainVerticesLocal();
@@ -3631,6 +3646,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     syncSafeZones3D(0, 0);
 
     const onSkillWorldImpact = (impact: {
+      skill?: Pick<import('../data/survivorsTactics').SurvivorSkillMeta, 'id' | 'pokemonType' | 'behavior' | 'hex' | 'rawPower' | 'powerMult'>;
       skillType: import('../data/survivorsTactics').PokemonType18;
       fromX: number;
       fromY: number;
@@ -3644,11 +3660,25 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       heavyImpact?: boolean;
     }) => {
       if (disposed || activeInteriorAudioRef.current) return;
+      const nowMs = performance.now();
+      if (impact.heavyImpact || nowMs - lastPhysicalSkillVfxMs >= 210) {
+        lastPhysicalSkillVfxMs = nowMs;
+        physicalSkillVfx.castMoveVfx({
+          skill: impact.skill,
+          skillType: impact.skillType,
+          from: new THREE.Vector3(impact.fromX, impact.fromY + 0.6, impact.fromZ),
+          to: new THREE.Vector3(impact.targetX, impact.targetY + 0.35, impact.targetZ),
+          heavy: impact.heavyImpact,
+          areaMult: impact.areaMult,
+          biome: selectedBiome,
+        });
+      }
       const wCtx = getLiveDestructionWeather();
       applySkillToWorldDestruction3D(
         {
           worldDestruction,
           physicalParticles,
+          surfaceAccumulation,
           destructibleProps,
           syncDestructiblePropVisual,
           refreshTerrainVerticesLocal,
@@ -5448,6 +5478,11 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             enemies: liveEnemiesForParticles,
             lightGain: Math.max(0.55, Math.min(1.15, 0.62 + 0.42 * smoothGroundLight)),
           });
+          physicalSkillVfx.tick(dt, camera);
+          const skillVfxShake = physicalSkillVfx.consumeCameraShake();
+          if (skillVfxShake > 0) {
+            shakeRef.current = Math.max(shakeRef.current, skillVfxShake * 0.36);
+          }
 
           if (pRes.hits.length > 0) {
             for (let hi = 0; hi < pRes.hits.length; hi++) {
@@ -5507,12 +5542,20 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             }
           }
 
-          // Natural Weather & Time Recovery + Live Burning Trees + Debounced IndexedDB Persistence!
+          // Natural Weather & Time Recovery + Real 3D Snow/Water Accumulation + Live Burning Trees!
           const recMode = prefsRef.current.worldDestructionRecovery ?? 'normal';
-          const recRes = worldDestruction.tickRecovery(dt, getLiveDestructionWeather(), recMode);
+          const liveDestructWeather = getLiveDestructionWeather();
+          if (Math.hypot(sim.px - accumCenterX, sim.pz - accumCenterZ) > 34) {
+            accumCenterX = Math.round(sim.px / 8) * 8;
+            accumCenterZ = Math.round(sim.pz / 8) * 8;
+            surfaceAccumulation.setCenter(accumCenterX, accumCenterZ);
+          }
+          const recRes = worldDestruction.tickRecovery(dt, liveDestructWeather, recMode);
+          surfaceAccumulation.tick(dt, now * 0.001, liveDestructWeather, recMode);
           if (recRes.terrainChanged) {
             clearTerrainHeightCache3D();
             refreshTerrainVerticesLocal(recRes.changedBounds);
+            surfaceAccumulation.syncToTerrain(recRes.changedBounds);
             if (!recRes.changedBounds || recRes.animationSettled) {
               pixelStyleRuntime.invalidateTerrainCache();
             }
@@ -5571,6 +5614,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       clearNightReactiveHooks();
       pixelStyleRuntime.dispose();
       pixelSplatVfx.dispose();
+      physicalSkillVfx.dispose();
+      surfaceAccumulation.dispose();
       physicalParticles.dispose();
       if (worldDestruction.dirtyForSave && destructionWorldScope === 'overland') {
         void saveWorldDestructionForSlot(destructionSlotId, worldDestruction.exportSnapshot());

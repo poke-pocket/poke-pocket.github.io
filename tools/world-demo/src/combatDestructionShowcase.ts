@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {
   SURVIVOR_SKILLS,
+  WATER_LEVEL_3D,
+  setRogueWildernessSeed3D,
   type PokemonType18,
   type SurvivorSkillId,
   type SurvivorSkillMeta,
@@ -14,6 +16,13 @@ import {
   syncTerrainGeoUniforms3D,
   type BiomeId,
 } from '../../../src/data/worldTextures3D';
+import {
+  getActiveRogueWorldMap3D,
+  sampleRogueGeography3D,
+  sampleRogueHeight3D,
+  type RoguePhysicalBiomeId,
+  type RogueWorldMap,
+} from '../../../src/world3d/rogueWorldGen3D';
 import { createVoxelBoulder3D } from '../../../src/world3d/voxelNatureAndCivic3D';
 import { createVoxelTree3D, defaultVoxelTree, type TreeLeafShape } from '../../../src/world3d/voxelTree3D';
 import {
@@ -31,6 +40,8 @@ import {
   PARTICLE_KIND,
   type ParticleEnemyTarget,
 } from '../../../src/world3d/physicalParticleField3D';
+import { createPhysicalSkillVfx3D } from '../../../src/world3d/physicalSkillVfx3D';
+import { createWorldSurfaceAccumulation3D } from '../../../src/world3d/worldSurfaceAccumulation3D';
 import {
   GLOBAL_ORGANIC_AREA_TIME,
   createOrganicAreaField3D,
@@ -47,17 +58,28 @@ import type { SplatVfxDensityId } from '../../../src/types/pet';
 
 export const COMBAT_LAB_SCENE_SPEC = {
   name: '战斗与地形破坏试验场',
-  subtitle: '实时演示各属性技能操控真实粒子、动态材质抗性、地表砸坑渗水、元素涌现与天气时间恢复。',
-  label: '高精 0.8m 可形变地形 · 真实物理粒子 · 动态抗性试验场',
-  origin: [0, 0.35, 14] as const,
+  subtitle: '复用主游戏真实随机地形引擎（山脊/峡谷/湖岸/密林/乱石崖），支持无限地形叠加与真实物理技能！',
+  label: '真实随机程序化地形 · 无限地形叠加 · 物理粒子与技能试验场',
+  origin: [0, 1.5, 14] as const,
   points: [
-    ['观景石台（保护区）', 0, 0.45, 14.5],
-    ['中央靶场', 0, 0.35, 2],
-    ['北侧密林（纵火/火龙卷）', 0, 0.55, -11],
-    ['西侧矿岩区（冰脆/碎岩）', -14, 0.55, -2],
-    ['东侧低洼池（地震渗水）', 14, 0.25, -2],
+    ['营地高台（保护区）', 0, 1.5, 14],
+    ['中央战场', 0, 1.5, 0],
+    ['密林坡地（纵火/火龙卷）', -12, 1.5, -14],
+    ['乱石山脊（冰脆/碎岩）', -18, 2.0, -4],
+    ['低洼水岸（地震渗水）', 18, 0.5, -4],
   ] as const,
 };
+
+export type CombatLabBiomeChoice = BiomeId | 'auto';
+
+export const COMBAT_LAB_BIOME_OPTIONS: readonly { id: CombatLabBiomeChoice; label: string }[] = [
+  { id: 'auto', label: '🎲 任意' },
+  { id: 'verdant_forest', label: '🌲 森林' },
+  { id: 'rocky_desert', label: '🏜️ 岩漠' },
+  { id: 'sky_glacier', label: '❄️ 冰川' },
+  { id: 'cinnabar_isle', label: '🌋 火山' },
+  { id: 'storm_coast', label: '🌊 海岸' },
+];
 
 export interface CombatLabTelemetry {
   craters: number;
@@ -71,6 +93,8 @@ export interface CombatLabTelemetry {
   weatherLabel: string;
   tempC: number;
   recoverySpeed: WorldDestructionRecoverySpeed;
+  worldSeedLabel: string;
+  worldBiomeLabel: string;
   lastLog: string;
 }
 
@@ -125,6 +149,7 @@ export interface CombatLabController {
   castRealSkill: (skillId: SurvivorSkillId, aimTarget?: { x: number; z: number }) => void;
   castSkill: (skillType: PokemonType18, aimTarget?: { x: number; z: number }, heavy?: boolean) => void;
   runCombo: (comboId: CombatLabComboId) => void;
+  rerollWorld: (preferredBiome?: CombatLabBiomeChoice, explicitSeed?: { ox: number; oz: number }) => void;
   fastForwardRecovery: (seconds?: number) => void;
   resetArena: () => void;
   setRecoverySpeed: (speed: WorldDestructionRecoverySpeed) => void;
@@ -132,7 +157,11 @@ export interface CombatLabController {
   setTimeMode: (mode: 'day' | 'dusk' | 'night') => void;
   setParticleDensity: (density: SplatVfxDensityId) => void;
   getFloraGroup: () => THREE.Group;
+  getSpawnOrigin: () => readonly [number, number, number];
+  getDeckCenter: () => { x: number; z: number };
+  getWaypoints: () => readonly (readonly [string, number, number, number])[];
   getTerrainVisualState: () => {
+    biome: BiomeId;
     destructionMap: THREE.DataTexture;
     destructionBounds: THREE.Vector4;
     terrainVersion: number;
@@ -167,31 +196,12 @@ interface PracticeTarget {
   pmdSheet?: Pmd8DirSheet3D;
 }
 
-const ARENA_SPAN = 68;
-const ARENA_SEGS = 84; // 0.81m vertex spacing for ultra-crisp walkable 3D craters!
-const GROUNDWATER_Y = -0.34;
-const DECK_BOUNDS = { minX: -6.5, maxX: 6.5, minZ: 11.2, maxZ: 18.8 };
-
-const TYPE_LABEL_ZH: Record<PokemonType18, string> = {
-  fire: '火',
-  water: '水',
-  ice: '冰',
-  electric: '电',
-  grass: '草',
-  rock: '岩',
-  ground: '地',
-  flying: '飞',
-  psychic: '超',
-  fighting: '斗',
-  dragon: '龙',
-  steel: '钢',
-  poison: '毒',
-  dark: '恶',
-  ghost: '幽',
-  fairy: '妖',
-  bug: '虫',
-  normal: '普',
-};
+const ARENA_SPAN = 148;
+const ARENA_SEGS = 116; // ~1.27m crisp deformable vertices across a rich 148m × 148m real random-world basin!
+const HORIZON_SPAN = 740;
+const HORIZON_SEGS = 68;
+const DECK_HALF_W = 2.7;
+const DECK_HALF_D = 2.0;
 
 const WEATHER_LABEL_ZH: Record<WeatherKind, string> = {
   clear: '晴朗',
@@ -203,38 +213,165 @@ const WEATHER_LABEL_ZH: Record<WeatherKind, string> = {
   windy: '大风',
 };
 
-function isOnProtectedDeck(x: number, z: number): boolean {
-  return (
-    x >= DECK_BOUNDS.minX &&
-    x <= DECK_BOUNDS.maxX &&
-    z >= DECK_BOUNDS.minZ &&
-    z <= DECK_BOUNDS.maxZ
-  );
+const PHYSICAL_BIOME_ZH: Record<RoguePhysicalBiomeId, string> = {
+  deep_ocean: '深海海域',
+  shallow_ocean: '浅海珊瑚湾',
+  river: '溪流河谷',
+  inland_lake: '内陆湖泊',
+  beach: '沙岸海滩',
+  polar_ice: '极地冰原',
+  alpine_snow: '高山雪峰',
+  tundra: '寒带苔原',
+  alpine_rock: '高山岩脊',
+  taiga: '针叶寒林',
+  temperate_forest: '温带密林',
+  temperate_grassland: '丘陵草原',
+  tropical_rainforest: '热带雨林',
+  savanna: '稀树高地',
+  desert: '沙丘岩漠',
+  cold_desert: '寒荒戈壁',
+  volcanic_caldera: '火山熔岩谷',
+};
+
+const TREE_LEAF_STYLE: Record<'emerald' | 'pine' | 'autumn' | 'sakura', { color: string; shape: TreeLeafShape }> = {
+  emerald: { color: '#589e4f', shape: 'broad' },
+  pine: { color: '#396b4d', shape: 'upright' },
+  autumn: { color: '#d87a38', shape: 'broad' },
+  sakura: { color: '#ea9bc0', shape: 'weeping' },
+};
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-/** Smooth natural sculpted base elevation of the 68m × 68m test basin (low east bank near groundwater, rolling hills north/west). */
+function sampleWorldBaseHeight(world: RogueWorldMap | null, wx: number, wz: number): number {
+  if (world) {
+    return sampleRogueHeight3D(world, wx, wz, true);
+  }
+  return 0.45;
+}
+
+/** Samples the active Combat Lab real procedural base terrain height at world `(wx, wz)`. */
 export function sampleCombatLabBaseHeight(wx: number, wz: number): number {
-  if (isOnProtectedDeck(wx, wz)) return 0.42;
-  // Gentle bowl: eastern lowland (+0.18m, just 0.52m above groundwater so craters seep real water!),
-  // central meadow (+0.34m), northern grove & western rocky ridge (+0.55m..+1.35m)
-  const eastDip = Math.exp(-((wx - 15) * (wx - 15) + (wz + 3) * (wz + 3)) / 145) * -0.22;
-  const westRidge = Math.exp(-((wx + 16) * (wx + 16) + (wz + 3) * (wz + 3)) / 210) * 0.58;
-  const northKnoll = Math.exp(-((wx) * (wx) + (wz + 16) * (wz + 16)) / 260) * 0.48;
-  const micro = Math.sin(wx * 0.14) * Math.cos(wz * 0.13) * 0.08;
-  const edgeLift = Math.max(0, (Math.hypot(wx, wz) - 27) * 0.16);
-  return 0.36 + eastDip + westRidge + northKnoll + micro + edgeLift;
+  return sampleWorldBaseHeight(getActiveRogueWorldMap3D(), wx, wz);
 }
 
 /**
- * Builds the full standalone interactive Combat, Terrain Destruction, Physical Particles & Weather Showcase
- * inside `tools/world-demo/`.
+ * Scans the real physically simulated `RogueWorldMap` around `(0, 0)` to select a dramatic scenic
+ * valley/hill/waterfront basin with rich topography (rolling hills, ridges, nearby shoreline/river,
+ * dry hilltop camp spot) so EVERY random world seed looks complex and natural immediately!
+ */
+function findScenicArenaCenter(world: RogueWorldMap): {
+  centerX: number;
+  centerZ: number;
+  deckX: number;
+  deckZ: number;
+  deckY: number;
+  relief: number;
+} {
+  let bestCx = 0;
+  let bestCz = 0;
+  let bestScore = -1e9;
+  let bestRelief = 0;
+
+  for (let cz = -240; cz <= 240; cz += 30) {
+    for (let cx = -240; cx <= 240; cx += 30) {
+      const h0 = sampleRogueHeight3D(world, cx, cz, true);
+      if (h0 < 0.7 || h0 > 18) continue;
+
+      let minH = h0;
+      let maxH = h0;
+      let dryPts = 0;
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2;
+        for (const r of [20, 44]) {
+          const h = sampleRogueHeight3D(world, cx + Math.cos(ang) * r, cz + Math.sin(ang) * r, true);
+          if (h < minH) minH = h;
+          if (h > maxH) maxH = h;
+          if (h > 0.35) dryPts++;
+        }
+      }
+
+      // Need at least half the battlefield to be walkable land, PLUS exciting elevation variation!
+      if (dryPts < 9) continue;
+      const relief = maxH - minH;
+      let score = Math.min(18, relief) * 2.4;
+      // Bonus if natural water / river / shore is visible right inside the battlefield!
+      if (minH <= 0.35) score += 16;
+      else if (minH <= 1.2) score += 8;
+      // Bonus for moderate hills/ridges around the arena
+      if (maxH >= 5.0 && maxH <= 28.0) score += 10;
+      // Gently prefer closer to (0, 0) for fast cache warmth
+      score -= Math.hypot(cx, cz) * 0.015;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestCx = cx;
+        bestCz = cz;
+        bestRelief = relief;
+      }
+    }
+  }
+
+  // Pick a dry, gentle scenic lookout pad slightly south of center (so Red looks across the complex basin!)
+  let deckX = bestCx;
+  let deckZ = bestCz + 14;
+  let bestDeckScore = -1e9;
+  for (let dz = 8; dz <= 24; dz += 4) {
+    for (let dx = -12; dx <= 12; dx += 4) {
+      const px = bestCx + dx;
+      const pz = bestCz + dz;
+      const hy = sampleRogueHeight3D(world, px, pz, true);
+      if (hy < 0.65 || hy > 20) continue;
+      const s1 = Math.abs(sampleRogueHeight3D(world, px + 3, pz, true) - hy);
+      const s2 = Math.abs(sampleRogueHeight3D(world, px - 3, pz, true) - hy);
+      const s3 = Math.abs(sampleRogueHeight3D(world, px, pz + 3, true) - hy);
+      const s4 = Math.abs(sampleRogueHeight3D(world, px, pz - 3, true) - hy);
+      const slope = Math.max(s1, s2, s3, s4);
+      const sc = -slope * 5 - Math.abs(dx) * 0.12 - Math.abs(dz - 14) * 0.1 + Math.min(4, hy) * 0.3;
+      if (sc > bestDeckScore) {
+        bestDeckScore = sc;
+        deckX = px;
+        deckZ = pz;
+      }
+    }
+  }
+  const deckY = Math.max(WATER_LEVEL_3D + 0.55, sampleRogueHeight3D(world, deckX, deckZ, true));
+  return { centerX: bestCx, centerZ: bestCz, deckX, deckZ, deckY, relief: bestRelief };
+}
+
+function disposeObject3DTree(root: THREE.Object3D) {
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.geometry?.dispose();
+      if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+      else obj.material?.dispose();
+    }
+  });
+}
+
+/**
+ * Builds the interactive Combat, Terrain Destruction, Physical Particles & Weather Showcase
+ * on top of the MAIN GAME'S REAL RANDOM PROCEDURAL TERRAIN WORLD (`rogueWorldGen3D.ts`)!
  */
 export function buildCombatDestructionShowcase(opts?: {
-  biome?: BiomeId;
+  biome?: CombatLabBiomeChoice;
+  seed?: { ox: number; oz: number };
   onTelemetry?: (t: CombatLabTelemetry) => void;
   onBanner?: (msg: string) => void;
+  onWorldRegenerated?: (
+    spawn: readonly [number, number, number],
+    waypoints: readonly (readonly [string, number, number, number])[],
+    label: string,
+  ) => void;
 }): CombatLabController {
-  const biome: BiomeId = opts?.biome ?? 'verdant_forest';
   const root = new THREE.Group();
   root.name = 'Combat_Destruction_Showcase';
 
@@ -249,12 +386,35 @@ export function buildCombatDestructionShowcase(opts?: {
     recoverySpeed: 'normal',
   };
 
-  let lastLog = '就绪：选择下方技能或一键连招，测试真实粒子、动态材质抗性与地表砸坑！';
-  let activeFocusPos = { x: 0, z: -2 };
+  let preferredBiomeChoice: CombatLabBiomeChoice = opts?.biome ?? 'auto';
+  let activeBiome: BiomeId = preferredBiomeChoice === 'auto' ? 'verdant_forest' : preferredBiomeChoice;
+  let currentSeed = opts?.seed ?? { ox: 1427, oz: -883 };
+  let rogueWorld: RogueWorldMap | null = null;
+  let centerX = 0;
+  let centerZ = 0;
+  let deckX = 0;
+  let deckZ = 14;
+  let deckY = 1.4;
+  let worldSeedLabel = '#1427';
+  let worldBiomeLabel = '温带密林';
+
+  // Dynamic zone anchors discovered on EVERY random world seed so combos always hit real forest/quarry/water!
+  let zoneForest = { x: -10, z: -14 };
+  let zoneQuarry = { x: -18, z: -4 };
+  let zoneWaterEdge = { x: 18, z: -4 };
+  let zoneRidge = { x: 10, z: -20 };
+  let zoneCenter = { x: 0, z: 0 };
+
+  let lastLog = '就绪：已加载真实随机程序化地形！释放招式可无限叠加地貌，或点击「换一批随机地形」探索新地貌！';
+  let activeFocusPos = { x: 0, z: 0 };
   let particleDensity: SplatVfxDensityId = 'high';
   let terrainVersion = 1;
   let foliageVersion = 1;
+  let cameraShakeAmp = 0;
   const scheduledTimeouts: number[] = [];
+
+  const isOnProtectedDeck = (x: number, z: number): boolean =>
+    Math.abs(x - deckX) <= DECK_HALF_W && Math.abs(z - deckZ) <= DECK_HALF_D;
 
   const getWeatherCtx = (): DestructionWeatherContext => {
     const atm = getWeatherAtmosphereProfile(
@@ -271,21 +431,120 @@ export function buildCombatDestructionShowcase(opts?: {
     };
   };
 
-  const getTerrainHeightAt = (wx: number, wz: number): number =>
-    sampleCombatLabBaseHeight(wx, wz) + destruction.sampleCraterOffset(wx, wz);
+  const getTerrainHeightAt = (wx: number, wz: number): number => {
+    const base = sampleWorldBaseHeight(rogueWorld, wx, wz);
+    if (isOnProtectedDeck(wx, wz)) {
+      return Math.max(base, deckY + 0.14);
+    }
+    return base + destruction.sampleCraterOffset(wx, wz);
+  };
 
-  // 1. High-Resolution 0.81m Sculpted Deformable Terrain Mesh (walkable via raycast!)
+  // Shared 1:1 cinematic physical 3D move VFX engine + separate 3D Snow/Water accumulation layers!
+  const skillVfx = createPhysicalSkillVfx3D(root, particles, getTerrainHeightAt);
+  const surfaceAccum = createWorldSurfaceAccumulation3D({
+    root,
+    particles,
+    getTerrainHeight: getTerrainHeightAt,
+    span: ARENA_SPAN,
+    segs: 108,
+  });
+
   const hasDom = typeof document !== 'undefined';
+
+  // 1. High-Resolution Deformable Inner Terrain Mesh + Seamless 740m Outer Scenic Horizon Ring!
   const terrainGeo = new THREE.PlaneGeometry(ARENA_SPAN, ARENA_SPAN, ARENA_SEGS, ARENA_SEGS);
   terrainGeo.rotateX(-Math.PI / 2);
-  const terrainMat: THREE.Material = hasDom
-    ? createSculptedTerrainMaterial(biome, getBiomeTextures(biome), 128)
+  let terrainMat: THREE.Material = hasDom
+    ? createSculptedTerrainMaterial(activeBiome, getBiomeTextures(activeBiome), 128)
     : new THREE.MeshLambertMaterial({ color: 0x568d52 });
+
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.name = 'CombatLab_Terrain';
   terrainMesh.receiveShadow = true;
   tagSceneCategory3D(terrainMesh, 'terrain');
   root.add(terrainMesh);
+
+  const horizonGeo = new THREE.PlaneGeometry(HORIZON_SPAN, HORIZON_SPAN, HORIZON_SEGS, HORIZON_SEGS);
+  horizonGeo.rotateX(-Math.PI / 2);
+  const horizonMesh = new THREE.Mesh(horizonGeo, terrainMat);
+  horizonMesh.name = 'CombatLab_Horizon_Terrain';
+  horizonMesh.receiveShadow = true;
+  horizonMesh.userData.noGround = true;
+  tagSceneCategory3D(horizonMesh, 'terrain');
+  root.add(horizonMesh);
+
+  // 2. Real World Water Table Plane at WATER_LEVEL_3D = 0.0 (fills natural rivers/lakes AND deep carved craters!)
+  const waterGeo = new THREE.PlaneGeometry(HORIZON_SPAN, HORIZON_SPAN, 32, 32);
+  waterGeo.rotateX(-Math.PI / 2);
+  let waterMat: THREE.ShaderMaterial | THREE.MeshBasicMaterial = hasDom
+    ? createPixelWaterMaterial(activeBiome)
+    : new THREE.MeshBasicMaterial({ color: 0x3b8fd8, transparent: true, opacity: 0.78 });
+  const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+  waterMesh.position.y = WATER_LEVEL_3D;
+  waterMesh.userData.noGround = true;
+  waterMesh.renderOrder = 1;
+  tagSceneCategory3D(waterMesh, 'terrain');
+  root.add(waterMesh);
+
+  // 3. Compact Rustic Wilderness Camp Overlook (protects spawn camp pad via urbanProtection = 1.0!)
+  const deckGroup = new THREE.Group();
+  deckGroup.name = 'CombatLab_Camp_Deck';
+  const deckGeo = new THREE.BoxGeometry(DECK_HALF_W * 2, 0.34, DECK_HALF_D * 2);
+  const deckMat = new THREE.MeshLambertMaterial({ color: 0x8f836f });
+  const deckMesh = new THREE.Mesh(deckGeo, deckMat);
+  deckMesh.receiveShadow = true;
+  deckMesh.castShadow = true;
+  tagSceneCategory3D(deckMesh, 'buildings');
+  deckGroup.add(deckMesh);
+
+  const postGeo = new THREE.BoxGeometry(0.24, 0.75, 0.24);
+  const postMat = new THREE.MeshLambertMaterial({ color: 0x6b4b32 });
+  for (const [px, pz] of [
+    [-DECK_HALF_W + 0.16, -DECK_HALF_D + 0.16],
+    [DECK_HALF_W - 0.16, -DECK_HALF_D + 0.16],
+    [-DECK_HALF_W + 0.16, DECK_HALF_D - 0.16],
+    [DECK_HALF_W - 0.16, DECK_HALF_D - 0.16],
+  ]) {
+    const post = new THREE.Mesh(postGeo, postMat);
+    post.position.set(px, 0.45, pz);
+    post.castShadow = true;
+    post.userData.noGround = true;
+    tagSceneCategory3D(post, 'buildings');
+    deckGroup.add(post);
+  }
+  tagSceneCategory3D(deckGroup, 'buildings');
+  root.add(deckGroup);
+
+  root.userData.groundSurfaces = [terrainMesh, deckMesh];
+
+  // Dynamic containers rebuilt cleanly whenever the user rerolls a new random world seed!
+  const props = new Map<string, DestructibleWorldPropRef>();
+  const propGroup = new THREE.Group();
+  propGroup.userData.noGround = true;
+  tagSceneCategory3D(propGroup, 'flora');
+  root.add(propGroup);
+
+  const zoneAuras: THREE.Group[] = [];
+  const targets: PracticeTarget[] = [];
+  const targetGeo = new THREE.PlaneGeometry(1, 1);
+  targetGeo.translate(0, 0.5, 0);
+
+  // Companion Pikachu standing beside Red
+  const pikaSheet = hasDom ? getPmd8DirSheet('25', '/sprites/pokemon/25.png', false) : undefined;
+  const pikaMat = new THREE.MeshBasicMaterial({
+    map: hasDom
+      ? (pikaSheet ? pikaSheet.rows[0][0] : new THREE.TextureLoader().load('/sprites/pokemon/25.png'))
+      : null,
+    transparent: true,
+    alphaTest: 0.14,
+    side: THREE.DoubleSide,
+  });
+  const companionSprite = new THREE.Mesh(targetGeo, pikaMat);
+  companionSprite.scale.set(1.75, 1.75, 1);
+  companionSprite.rotation.order = 'YXZ';
+  companionSprite.userData.noGround = true;
+  tagSceneCategory3D(companionSprite, 'characters');
+  root.add(companionSprite);
 
   const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
   const normAttr = terrainGeo.attributes.normal as THREE.BufferAttribute;
@@ -297,15 +556,17 @@ export function buildCombatDestructionShowcase(opts?: {
     const cnt = posAttr.count;
     if (!bounds) {
       for (let i = 0, p = 0; i < cnt; i++, p += 3) {
-        pArr[p + 1] = getTerrainHeightAt(pArr[p], pArr[p + 2]);
+        const wx = centerX + pArr[p];
+        const wz = centerZ + pArr[p + 2];
+        pArr[p + 1] = getTerrainHeightAt(wx, wz);
       }
     } else {
       const pad = spacing * 2;
       for (let i = 0, p = 0; i < cnt; i++, p += 3) {
-        const x = pArr[p];
-        const z = pArr[p + 2];
-        if (x >= bounds.minX - pad && x <= bounds.maxX + pad && z >= bounds.minZ - pad && z <= bounds.maxZ + pad) {
-          pArr[p + 1] = getTerrainHeightAt(x, z);
+        const wx = centerX + pArr[p];
+        const wz = centerZ + pArr[p + 2];
+        if (wx >= bounds.minX - pad && wx <= bounds.maxX + pad && wz >= bounds.minZ - pad && wz <= bounds.maxZ + pad) {
+          pArr[p + 1] = getTerrainHeightAt(wx, wz);
         }
       }
     }
@@ -334,281 +595,47 @@ export function buildCombatDestructionShowcase(opts?: {
     normAttr.needsUpdate = true;
     terrainGeo.computeBoundingBox();
     terrainGeo.computeBoundingSphere();
+
+    // Keep surviving trees & boulders riding smoothly on heaved/carved terrain!
+    let movedTree = false;
+    for (const pr of props.values()) {
+      if (bounds) {
+        if (pr.x < bounds.minX - 2 || pr.x > bounds.maxX + 2 || pr.z < bounds.minZ - 2 || pr.z > bounds.maxZ + 2) {
+          continue;
+        }
+      }
+      const ny = getTerrainHeightAt(pr.x, pr.z);
+      pr.y = ny;
+      pr.rootObj.position.y = ny - 0.06;
+      if (pr.kind === 'tree') movedTree = true;
+    }
+    if (movedTree) foliageVersion++;
+    surfaceAccum.syncToTerrain(bounds);
     terrainVersion++;
   };
-  rebuildTerrainVertices();
 
-  // 2. Live Groundwater Table Plane (automatically fills deep craters carved below GROUNDWATER_Y!)
-  const waterGeo = new THREE.PlaneGeometry(ARENA_SPAN - 2, ARENA_SPAN - 2, 32, 32);
-  waterGeo.rotateX(-Math.PI / 2);
-  const waterMat: THREE.ShaderMaterial | THREE.MeshBasicMaterial = hasDom
-    ? createPixelWaterMaterial(biome)
-    : new THREE.MeshBasicMaterial({ color: 0x3b8fd8, transparent: true, opacity: 0.78 });
-  const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-  waterMesh.position.y = GROUNDWATER_Y;
-  waterMesh.userData.noGround = true;
-  waterMesh.renderOrder = 1;
-  tagSceneCategory3D(waterMesh, 'terrain');
-  root.add(waterMesh);
-
-  // 3. Protected Paved Observation Deck (demonstrates urbanProtection = 1.0 preventing terrain collapse!)
-  const deckGeo = new THREE.BoxGeometry(13.0, 0.24, 7.6);
-  const deckMat = new THREE.MeshLambertMaterial({ color: 0x8b959e });
-  const deckMesh = new THREE.Mesh(deckGeo, deckMat);
-  deckMesh.position.set(0, 0.38, 15.0);
-  deckMesh.receiveShadow = true;
-  deckMesh.castShadow = true;
-  tagSceneCategory3D(deckMesh, 'buildings');
-  root.add(deckMesh);
-
-  // Low perimeter stone curb around deck
-  const curbMat = new THREE.MeshLambertMaterial({ color: 0x5c6670 });
-  for (const [cx, cz, sx, sz] of [
-    [-6.35, 15.0, 0.3, 7.6],
-    [6.35, 15.0, 0.3, 7.6],
-    [0, 18.65, 13.0, 0.3],
-  ]) {
-    const curb = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.36, sz), curbMat);
-    curb.position.set(cx, 0.54, cz);
-    curb.castShadow = true;
-    curb.userData.noGround = true;
-    tagSceneCategory3D(curb, 'buildings');
-    root.add(curb);
-  }
-
-  root.userData.groundSurfaces = [terrainMesh, deckMesh];
-
-  // 4. Populate Destructible Trees (Northern Grove), Voxel Boulders (Western Quarry + Scattered) & Organic Zone Auras!
-  const props = new Map<string, DestructibleWorldPropRef>();
-  const propGroup = new THREE.Group();
-  propGroup.userData.noGround = true;
-  tagSceneCategory3D(propGroup, 'flora');
-  root.add(propGroup);
-
-  const treeCoords: [number, number, number, 'emerald' | 'pine' | 'autumn' | 'sakura'][] = [
-    // Northern dense forest test grove (ideal for Fire spread & Fire Tornado!)
-    [-8, -12, 1.05, 'emerald'],
-    [-3.5, -14, 1.18, 'emerald'],
-    [1.8, -13, 1.1, 'pine'],
-    [6.5, -14.5, 1.15, 'emerald'],
-    [10.5, -11.5, 0.96, 'autumn'],
-    [-11, -16, 1.25, 'pine'],
-    [-5.5, -18.5, 1.12, 'emerald'],
-    [0.2, -17.8, 1.28, 'sakura'],
-    [5.8, -19, 1.08, 'emerald'],
-    [11, -17, 1.18, 'pine'],
-    // Flanking meadow saplings near center
-    [-8.5, 2.5, 0.92, 'emerald'],
-    [9.2, 3.2, 0.95, 'autumn'],
-  ];
-
-  const TREE_LEAF_STYLE: Record<'emerald' | 'pine' | 'autumn' | 'sakura', { color: string; shape: TreeLeafShape }> = {
-    emerald: { color: '#589e4f', shape: 'broad' },
-    pine: { color: '#396b4d', shape: 'upright' },
-    autumn: { color: '#d87a38', shape: 'broad' },
-    sakura: { color: '#ea9bc0', shape: 'weeping' },
+  const rebuildHorizonVertices = () => {
+    const hPos = horizonGeo.attributes.position as THREE.BufferAttribute;
+    const arr = hPos.array as Float32Array;
+    const innerHalf = ARENA_SPAN * 0.47;
+    for (let i = 0, p = 0; i < hPos.count; i++, p += 3) {
+      const lx = arr[p];
+      const lz = arr[p + 2];
+      const wx = centerX + lx;
+      const wz = centerZ + lz;
+      let y = sampleWorldBaseHeight(rogueWorld, wx, wz);
+      // Dip vertices inside the high-res deformable inner basin underneath so zero z-fighting ever occurs!
+      if (Math.abs(lx) < innerHalf && Math.abs(lz) < innerHalf) {
+        y -= 1.4;
+      }
+      arr[p + 1] = y;
+    }
+    hPos.needsUpdate = true;
+    horizonGeo.computeVertexNormals();
+    horizonGeo.computeBoundingBox();
+    horizonGeo.computeBoundingSphere();
   };
 
-  treeCoords.forEach(([tx, tz, sc, palKind], idx) => {
-    const ty = sampleCombatLabBaseHeight(tx, tz);
-    const style = TREE_LEAF_STYLE[palKind];
-    const treeMesh = createVoxelTree3D({
-      ...defaultVoxelTree,
-      seed: 1001 + idx * 37,
-      leafColor: style.color,
-      leafShape: style.shape,
-      trunkThickness: palKind === 'pine' ? 0.92 : 1.05,
-      branchCount: palKind === 'pine' ? 10 : 8,
-    });
-    const heightScale = 5.0 * sc;
-    treeMesh.scale.setScalar(heightScale);
-    treeMesh.userData.noGround = true;
-    // Wrap inside anchor group so Ink-Style volumetric canopy splats can toggle cleanly without losing prop identity!
-    const treeAnchor = new THREE.Group();
-    treeAnchor.position.set(tx, ty - 0.04, tz);
-    treeAnchor.userData.noGround = true;
-    treeAnchor.userData.splatTreeAnchor = {
-      w: 3.2 * sc,
-      h: 5.0 * sc,
-      guild:
-        palKind === 'pine'
-          ? 'conifer_hardy'
-          : palKind === 'sakura'
-            ? 'blossom'
-            : palKind === 'autumn'
-              ? 'savanna'
-              : 'broadleaf',
-      billboard: treeMesh,
-    };
-    treeAnchor.add(treeMesh);
-    propGroup.add(treeAnchor);
-
-    const id = `lab_tree_${idx}`;
-    props.set(id, {
-      id,
-      kind: 'tree',
-      material: 'tree_wood',
-      biome,
-      x: tx,
-      y: ty,
-      z: tz,
-      width: 3.2 * sc,
-      height: 5.0 * sc,
-      scale: sc,
-      colliderRadius: Math.max(0.48, 0.62 * sc),
-      paletteKind: palKind,
-      rootObj: treeAnchor,
-      baseScaleX: treeAnchor.scale.x,
-      baseScaleY: treeAnchor.scale.y,
-      baseScaleZ: treeAnchor.scale.z,
-    });
-  });
-
-  // Western Quarry + East Bank Boulders (mix of weathered stone, hard volcanic basalt & glacier ice-rock!)
-  const rockSpecs: [number, number, number, 'rock_weathered' | 'rock_basalt' | 'rock_glacier'][] = [
-    [-14.5, -2.5, 1.25, 'rock_weathered'],
-    [-11.8, -5.5, 1.15, 'rock_weathered'],
-    [-17.2, -5.8, 1.45, 'rock_basalt'],
-    [-16.0, 1.2, 1.32, 'rock_glacier'],
-    [-11.5, 0.8, 1.05, 'rock_weathered'],
-    [-18.8, -1.2, 1.4, 'rock_basalt'],
-    [-13.2, -8.5, 1.18, 'rock_glacier'],
-    [13.5, -6.5, 1.1, 'rock_weathered'],
-    [17.5, -1.5, 1.2, 'rock_weathered'],
-    [4.5, -5.5, 0.95, 'rock_weathered'],
-  ];
-
-  rockSpecs.forEach(([rx, rz, sc, matKind], idx) => {
-    const ry = sampleCombatLabBaseHeight(rx, rz);
-    const boulder = createVoxelBoulder3D(idx % 4, matKind !== 'rock_weathered', sc * 1.15);
-    boulder.position.set(rx, ry - 0.06, rz);
-    boulder.rotation.y = (idx * Math.PI) / 3;
-    boulder.userData.noGround = true;
-    // Tint basalt darker obsidian and glacier rock icy cyan so players visually recognize material hardness tiers!
-    if (matKind === 'rock_basalt' || matKind === 'rock_glacier') {
-      boulder.traverse((child) => {
-        if (child instanceof THREE.Mesh && child.material && 'color' in child.material) {
-          const m = (child.material as THREE.MeshLambertMaterial).clone();
-          m.color.multiply(new THREE.Color(matKind === 'rock_basalt' ? 0x524858 : 0x8ad8ff));
-          child.material = m;
-        }
-      });
-    }
-    propGroup.add(boulder);
-
-    const id = `lab_rock_${idx}`;
-    props.set(id, {
-      id,
-      kind: 'rock',
-      material: matKind,
-      biome: matKind === 'rock_basalt' ? 'cinnabar_isle' : matKind === 'rock_glacier' ? 'sky_glacier' : biome,
-      x: rx,
-      y: ry,
-      z: rz,
-      width: 1.8 * sc,
-      height: 1.45 * sc,
-      scale: sc,
-      colliderRadius: Math.max(0.75, 0.85 * sc),
-      rootObj: boulder,
-      baseScaleX: boulder.scale.x,
-      baseScaleY: boulder.scale.y,
-      baseScaleZ: boulder.scale.z,
-    });
-  });
-
-  // Soft Organic Area Auras highlighting the 4 test zones (zero harsh geometric circles!)
-  const zoneAuras: THREE.Group[] = [
-    createOrganicAreaField3D({ x: 0, y: sampleCombatLabBaseHeight(0, -14), z: -14, radius: 5.5, colorHex: 0x69db7c, veilOpacity: 0.24, particleCount: 24 }),
-    createOrganicAreaField3D({ x: -14.5, y: sampleCombatLabBaseHeight(-14.5, -2.5), z: -2.5, radius: 4.8, colorHex: 0xffa94d, veilOpacity: 0.24, particleCount: 22 }),
-    createOrganicAreaField3D({ x: 14.5, y: sampleCombatLabBaseHeight(14.5, -2.5), z: -2.5, radius: 4.8, colorHex: 0x4dabf7, veilOpacity: 0.28, particleCount: 24 }),
-  ];
-  for (const a of zoneAuras) {
-    a.userData.noGround = true;
-    tagSceneCategory3D(a, 'vfx');
-    root.add(a);
-  }
-
-  // 5. Practice Pokémon Targets (Real PMD 8-Dir Animated Sprites with Soft Organic Auras!)
-  const targetGeo = new THREE.PlaneGeometry(1, 1);
-  targetGeo.translate(0, 0.5, 0);
-  const targetSpecs: [string, string, number, number, number, number][] = [
-    ['隆隆岩（岩石标靶）', '76', -13.5, -2.2, 260, 0xffa94d],
-    ['走路草（林间标靶）', '43', 0.2, -11.5, 180, 0x69db7c],
-    ['可达鸭（浅滩标靶）', '54', 14.0, -2.0, 200, 0x4dabf7],
-    ['卡比兽（中央标靶）', '143', 0, -2.2, 340, 0xffd43b],
-  ];
-
-  const targets: PracticeTarget[] = targetSpecs.map(([name, dexId, x, z, maxHp, auraHex], idx) => {
-    const pmdSheet = hasDom ? getPmd8DirSheet(dexId, `/sprites/pokemon/${dexId}.png`, false) : undefined;
-    const tex = hasDom
-      ? (pmdSheet ? pmdSheet.rows[0][0] : new THREE.TextureLoader().load(`/sprites/pokemon/${dexId}.png`))
-      : null;
-    const mat = new THREE.MeshBasicMaterial({
-      map: tex,
-      transparent: true,
-      alphaTest: 0.14,
-      side: THREE.DoubleSide,
-    });
-    const sp = new THREE.Mesh(targetGeo, mat);
-    sp.scale.set(2.35, 2.35, 1);
-    sp.position.set(x, getTerrainHeightAt(x, z), z);
-    sp.rotation.order = 'YXZ';
-    sp.userData.noGround = true;
-    tagSceneCategory3D(sp, 'characters');
-    root.add(sp);
-
-    const aura = createOrganicAreaField3D({
-      x,
-      y: getTerrainHeightAt(x, z),
-      z,
-      radius: 1.55,
-      colorHex: auraHex,
-      veilOpacity: 0.26,
-      particleCount: 14,
-      pointScale: 0.85,
-    });
-    aura.userData.noGround = true;
-    tagSceneCategory3D(aura, 'vfx');
-    root.add(aura);
-
-    return {
-      id: 900 + idx,
-      name,
-      dexId,
-      x,
-      z,
-      homeX: x,
-      homeZ: z,
-      hp: maxHp,
-      maxHp,
-      radius: 1.1,
-      hitFlash: 0,
-      respawnTimer: 0,
-      sprite: sp,
-      aura,
-      pmdSheet,
-    };
-  });
-
-  // Companion Pikachu standing beside Red
-  const pikaSheet = hasDom ? getPmd8DirSheet('25', '/sprites/pokemon/25.png', false) : undefined;
-  const pikaMat = new THREE.MeshBasicMaterial({
-    map: hasDom
-      ? (pikaSheet ? pikaSheet.rows[0][0] : new THREE.TextureLoader().load('/sprites/pokemon/25.png'))
-      : null,
-    transparent: true,
-    alphaTest: 0.14,
-    side: THREE.DoubleSide,
-  });
-  const companionSprite = new THREE.Mesh(targetGeo, pikaMat);
-  companionSprite.scale.set(1.75, 1.75, 1);
-  companionSprite.position.set(2.2, getTerrainHeightAt(2.2, 14), 14);
-  companionSprite.rotation.order = 'YXZ';
-  companionSprite.userData.noGround = true;
-  tagSceneCategory3D(companionSprite, 'characters');
-  root.add(companionSprite);
-
-  // Sync visual appearance of a prop (destroyed/regrowing/burning/damaged)
   const syncPropVisual = (id: string) => {
     const p = props.get(id);
     if (!p) return;
@@ -620,7 +647,7 @@ export function buildCombatDestructionShowcase(opts?: {
       p.rootObj.userData.burning = false;
       p.rootObj.userData.regrowScale = 1;
       p.rootObj.scale.set(p.baseScaleX, p.baseScaleY, p.baseScaleZ);
-      p.rootObj.position.y = getTerrainHeightAt(p.x, p.z) - 0.05;
+      p.rootObj.position.y = getTerrainHeightAt(p.x, p.z) - 0.06;
       return;
     }
     if (rec.status === 'destroyed') {
@@ -645,6 +672,8 @@ export function buildCombatDestructionShowcase(opts?: {
     p.rootObj.scale.set(p.baseScaleX * dmgScale, p.baseScaleY * dmgScale, p.baseScaleZ * dmgScale);
   };
 
+  const lastHeroPos = new THREE.Vector3(0, 1.5, 14);
+
   const syncTerrainUniforms = (timeSec: number) => {
     const w = getWeatherCtx();
     const atm = getWeatherAtmosphereProfile(
@@ -653,21 +682,471 @@ export function buildCombatDestructionShowcase(opts?: {
       env.tempC,
     );
     if (terrainMat instanceof THREE.ShaderMaterial) {
-      syncTerrainGeoUniforms3D(terrainMat, false, w.snowCover, {
-        wetness: w.wetness,
-        lightScale: env.timeMode === 'night' ? 0.56 : env.timeMode === 'dusk' ? 0.84 : atm.groundLightScale,
-        hailSpecks: atm.hailSpecks,
-        heatDry: w.heatDry,
-        timeSec,
-      });
-      destruction.syncSurfaceMapAround(0, 0);
+      syncTerrainGeoUniforms3D(
+        terrainMat,
+        false,
+        w.snowCover,
+        {
+          wetness: w.wetness,
+          lightScale: env.timeMode === 'night' ? 0.56 : env.timeMode === 'dusk' ? 0.84 : atm.groundLightScale,
+          hailSpecks: atm.hailSpecks,
+          heatDry: w.heatDry,
+          timeSec,
+        },
+        centerX,
+        centerZ,
+      );
+      destruction.syncSurfaceMapAround(centerX, centerZ);
       syncTerrainDestructionUniforms3D(terrainMat, destruction.surfaceMapTex, destruction.surfaceMapBounds);
     } else {
-      destruction.syncSurfaceMapAround(0, 0);
+      destruction.syncSurfaceMapAround(centerX, centerZ);
     }
     if ('uniforms' in waterMat && waterMat.uniforms?.uTime) waterMat.uniforms.uTime.value = timeSec;
   };
-  syncTerrainUniforms(0);
+
+  const clearDynamicWorldProps = () => {
+    disposeObject3DTree(propGroup);
+    propGroup.clear();
+    props.clear();
+    for (const a of zoneAuras) {
+      root.remove(a);
+      disposeOrganicAreaField3D(a);
+    }
+    zoneAuras.length = 0;
+    for (const t of targets) {
+      root.remove(t.sprite);
+      root.remove(t.aura);
+      (t.sprite.material as THREE.Material).dispose();
+      disposeOrganicAreaField3D(t.aura);
+    }
+    targets.length = 0;
+  };
+
+  const buildProceduralWorldFromSeed = (
+    seed: { ox: number; oz: number },
+    biomeChoice: CombatLabBiomeChoice,
+    notifyRegenerated: boolean,
+  ) => {
+    currentSeed = seed;
+    preferredBiomeChoice = biomeChoice;
+    destruction.resetAll();
+    particles.clearAll();
+    skillVfx.clearAll();
+    surfaceAccum.clearAll();
+    cameraShakeAmp = 0;
+    clearDynamicWorldProps();
+
+    // Activate the EXACT shared procedural random world engine from the main game!
+    setRogueWildernessSeed3D({
+      ox: seed.ox,
+      oz: seed.oz,
+      preferredBiome: biomeChoice === 'auto' ? undefined : biomeChoice,
+    });
+    rogueWorld = getActiveRogueWorldMap3D();
+
+    const scenic = rogueWorld
+      ? findScenicArenaCenter(rogueWorld)
+      : { centerX: 0, centerZ: 0, deckX: 0, deckZ: 14, deckY: 1.4, relief: 0 };
+    centerX = scenic.centerX;
+    centerZ = scenic.centerZ;
+    deckX = scenic.deckX;
+    deckZ = scenic.deckZ;
+    deckY = scenic.deckY;
+
+    const geoAtCenter = rogueWorld ? sampleRogueGeography3D(rogueWorld, centerX, centerZ, true) : null;
+    activeBiome = biomeChoice !== 'auto' ? biomeChoice : (geoAtCenter?.gameBiome ?? 'verdant_forest');
+    worldSeedLabel = `#${Math.abs((seed.ox * 31 + seed.oz * 17) | 0) % 10000}`;
+    worldBiomeLabel = geoAtCenter ? (PHYSICAL_BIOME_ZH[geoAtCenter.physicalBiome] ?? '随机荒野') : '随机荒野';
+
+    // Refresh terrain & water shader materials for the discovered biome!
+    if (hasDom) {
+      const nextTerrainMat = createSculptedTerrainMaterial(activeBiome, getBiomeTextures(activeBiome), 128);
+      terrainMat.dispose();
+      terrainMat = nextTerrainMat;
+      terrainMesh.material = terrainMat;
+      horizonMesh.material = terrainMat;
+
+      const nextWaterMat = createPixelWaterMaterial(activeBiome);
+      waterMat.dispose();
+      waterMat = nextWaterMat;
+      waterMesh.material = waterMat;
+    }
+
+    terrainMesh.position.set(centerX, 0, centerZ);
+    horizonMesh.position.set(centerX, 0, centerZ);
+    waterMesh.position.set(centerX, WATER_LEVEL_3D, centerZ);
+    deckGroup.position.set(deckX, deckY, deckZ);
+    surfaceAccum.setCenter(centerX, centerZ);
+
+    rebuildTerrainVertices();
+    rebuildHorizonVertices();
+
+    const rng = mulberry32((rogueWorld?.seedInt ?? 4242) ^ 0x9e3779b9);
+
+    const sampleSlope = (x: number, z: number): number => {
+      const h = sampleWorldBaseHeight(rogueWorld, x, z);
+      return Math.max(
+        Math.abs(sampleWorldBaseHeight(rogueWorld, x + 2, z) - h),
+        Math.abs(sampleWorldBaseHeight(rogueWorld, x - 2, z) - h),
+        Math.abs(sampleWorldBaseHeight(rogueWorld, x, z + 2) - h),
+        Math.abs(sampleWorldBaseHeight(rogueWorld, x, z - 2) - h),
+      ) / 2;
+    };
+
+    const placedXY: { x: number; z: number; r: number }[] = [{ x: deckX, z: deckZ, r: 5.5 }];
+    const canPlace = (x: number, z: number, minGap: number): boolean => {
+      if (isOnProtectedDeck(x, z)) return false;
+      for (const o of placedXY) {
+        if (Math.hypot(x - o.x, z - o.z) < o.r + minGap) return false;
+      }
+      return true;
+    };
+
+    // 4A. Procedurally scatter 34 biome-authentic voxel trees across near combat vista & outer rolling hills!
+    const treePositions: { x: number; z: number }[] = [];
+    let treeIdx = 0;
+    for (let attempt = 0; attempt < 520 && treeIdx < 34; attempt++) {
+      const ang = rng() * Math.PI * 2;
+      const dist = treeIdx < 16 ? 7.5 + rng() * 20.5 : 22 + Math.sqrt(rng()) * 38;
+      const tx = centerX + Math.cos(ang) * dist;
+      const tz = centerZ + Math.sin(ang) * dist;
+      const ty = sampleWorldBaseHeight(rogueWorld, tx, tz);
+      if (ty < WATER_LEVEL_3D + 0.45) continue;
+      if (sampleSlope(tx, tz) > 0.72) continue;
+      if (!canPlace(tx, tz, 3.6)) continue;
+
+      const geo = rogueWorld ? sampleRogueGeography3D(rogueWorld, tx, tz, false) : null;
+      let palKind: 'emerald' | 'pine' | 'autumn' | 'sakura' = 'emerald';
+      if (geo) {
+        if (geo.temp < 0.36 || ty > 8.5 || geo.physicalBiome === 'taiga' || geo.physicalBiome === 'tundra') {
+          palKind = 'pine';
+        } else if (geo.moist < 0.38 || geo.physicalBiome === 'savanna' || geo.physicalBiome === 'desert') {
+          palKind = 'autumn';
+        } else if (rng() < 0.16) {
+          palKind = 'sakura';
+        }
+      } else {
+        palKind = (['emerald', 'pine', 'autumn', 'sakura'] as const)[treeIdx % 4];
+      }
+
+      const sc = 0.88 + rng() * 0.42;
+      const style = TREE_LEAF_STYLE[palKind];
+      const treeMesh = createVoxelTree3D({
+        ...defaultVoxelTree,
+        seed: 2001 + treeIdx * 41 + (seed.ox & 255),
+        leafColor: style.color,
+        leafShape: style.shape,
+        trunkThickness: palKind === 'pine' ? 0.92 : 1.05,
+        branchCount: palKind === 'pine' ? 10 : 8,
+      });
+      treeMesh.scale.setScalar(5.0 * sc);
+      treeMesh.userData.noGround = true;
+
+      const treeAnchor = new THREE.Group();
+      treeAnchor.position.set(tx, ty - 0.06, tz);
+      treeAnchor.userData.noGround = true;
+      treeAnchor.userData.splatTreeAnchor = {
+        w: 3.2 * sc,
+        h: 5.0 * sc,
+        guild:
+          palKind === 'pine'
+            ? 'conifer_hardy'
+            : palKind === 'sakura'
+              ? 'blossom'
+              : palKind === 'autumn'
+                ? 'savanna'
+                : 'broadleaf',
+        billboard: treeMesh,
+      };
+      treeAnchor.add(treeMesh);
+      propGroup.add(treeAnchor);
+
+      const id = `lab_tree_${treeIdx}`;
+      props.set(id, {
+        id,
+        kind: 'tree',
+        material: 'tree_wood',
+        biome: activeBiome,
+        x: tx,
+        y: ty,
+        z: tz,
+        width: 3.2 * sc,
+        height: 5.0 * sc,
+        scale: sc,
+        colliderRadius: Math.max(0.48, 0.62 * sc),
+        paletteKind: palKind,
+        rootObj: treeAnchor,
+        baseScaleX: treeAnchor.scale.x,
+        baseScaleY: treeAnchor.scale.y,
+        baseScaleZ: treeAnchor.scale.z,
+      });
+      placedXY.push({ x: tx, z: tz, r: 2.2 });
+      treePositions.push({ x: tx, z: tz });
+      treeIdx++;
+    }
+
+    // 4B. Procedurally scatter 22 material-tiered boulders across near ridges, slopes & riverbanks!
+    const rockPositions: { x: number; z: number }[] = [];
+    let rockIdx = 0;
+    for (let attempt = 0; attempt < 440 && rockIdx < 22; attempt++) {
+      const ang = rng() * Math.PI * 2;
+      const dist = rockIdx < 12 ? 6.5 + rng() * 19.5 : 21 + Math.sqrt(rng()) * 38;
+      const rx = centerX + Math.cos(ang) * dist;
+      const rz = centerZ + Math.sin(ang) * dist;
+      const ry = sampleWorldBaseHeight(rogueWorld, rx, rz);
+      if (ry < WATER_LEVEL_3D + 0.15) continue;
+      if (!canPlace(rx, rz, 3.0)) continue;
+
+      const geo = rogueWorld ? sampleRogueGeography3D(rogueWorld, rx, rz, false) : null;
+      let matKind: 'rock_weathered' | 'rock_basalt' | 'rock_glacier' = 'rock_weathered';
+      if (geo && (geo.volc > 0.35 || activeBiome === 'cinnabar_isle')) {
+        matKind = 'rock_basalt';
+      } else if (geo && (geo.temp < 0.32 || activeBiome === 'sky_glacier')) {
+        matKind = 'rock_glacier';
+      } else if (rockIdx % 5 === 0) {
+        matKind = 'rock_basalt';
+      } else if (rockIdx % 5 === 2) {
+        matKind = 'rock_glacier';
+      }
+
+      const sc = 0.95 + rng() * 0.55;
+      const boulder = createVoxelBoulder3D(rockIdx % 4, matKind !== 'rock_weathered', sc * 1.18);
+      boulder.position.set(rx, ry - 0.08, rz);
+      boulder.rotation.y = rng() * Math.PI * 2;
+      boulder.userData.noGround = true;
+      if (matKind === 'rock_basalt' || matKind === 'rock_glacier') {
+        boulder.traverse((child) => {
+          if (child instanceof THREE.Mesh && child.material && 'color' in child.material) {
+            const m = (child.material as THREE.MeshLambertMaterial).clone();
+            m.color.multiply(new THREE.Color(matKind === 'rock_basalt' ? 0x524858 : 0x8ad8ff));
+            child.material = m;
+          }
+        });
+      }
+      propGroup.add(boulder);
+
+      const id = `lab_rock_${rockIdx}`;
+      props.set(id, {
+        id,
+        kind: 'rock',
+        material: matKind,
+        biome: matKind === 'rock_basalt' ? 'cinnabar_isle' : matKind === 'rock_glacier' ? 'sky_glacier' : activeBiome,
+        x: rx,
+        y: ry,
+        z: rz,
+        width: 1.8 * sc,
+        height: 1.45 * sc,
+        scale: sc,
+        colliderRadius: Math.max(0.75, 0.85 * sc),
+        rootObj: boulder,
+        baseScaleX: boulder.scale.x,
+        baseScaleY: boulder.scale.y,
+        baseScaleZ: boulder.scale.z,
+      });
+      placedXY.push({ x: rx, z: rz, r: 1.8 });
+      rockPositions.push({ x: rx, z: rz });
+      rockIdx++;
+    }
+
+    // 4C. Discover real landmark combat zones on THIS random world!
+    // Center target sits ~11m straight ahead of the camp overlook so immediate skill casts hit cleanly!
+    const findDryNear = (tx: number, tz: number): { x: number; z: number } => {
+      if (sampleWorldBaseHeight(rogueWorld, tx, tz) > WATER_LEVEL_3D + 0.35 && !isOnProtectedDeck(tx, tz)) {
+        return { x: tx, z: tz };
+      }
+      for (let r = 3; r <= 20; r += 3) {
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const x = tx + Math.cos(a) * r;
+          const z = tz + Math.sin(a) * r;
+          if (!isOnProtectedDeck(x, z) && sampleWorldBaseHeight(rogueWorld, x, z) > WATER_LEVEL_3D + 0.35) {
+            return { x, z };
+          }
+        }
+      }
+      return { x: centerX, z: centerZ };
+    };
+
+    zoneCenter = findDryNear(deckX, deckZ - 12);
+
+    // Densest forest cluster on this seed
+    if (treePositions.length > 0) {
+      let bestT = treePositions[0];
+      let bestCnt = -1;
+      for (const tp of treePositions) {
+        let cnt = 0;
+        for (const o of treePositions) if (Math.hypot(o.x - tp.x, o.z - tp.z) < 13) cnt++;
+        if (cnt > bestCnt) {
+          bestCnt = cnt;
+          bestT = tp;
+        }
+      }
+      zoneForest = bestT;
+    } else {
+      zoneForest = findDryNear(centerX - 12, centerZ - 14);
+    }
+
+    // Densest boulder cluster on this seed
+    if (rockPositions.length > 0) {
+      let bestR = rockPositions[0];
+      let bestCnt = -1;
+      for (const rp of rockPositions) {
+        let cnt = 0;
+        for (const o of rockPositions) if (Math.hypot(o.x - rp.x, o.z - rp.z) < 13) cnt++;
+        if (cnt > bestCnt) {
+          bestCnt = cnt;
+          bestR = rp;
+        }
+      }
+      zoneQuarry = bestR;
+    } else {
+      zoneQuarry = findDryNear(centerX - 18, centerZ - 4);
+    }
+
+    // Lowest dry shore/valley point near water & highest ridge peak within 46m!
+    let lowX = centerX + 16;
+    let lowZ = centerZ - 4;
+    let lowH = Infinity;
+    let highX = centerX + 12;
+    let highZ = centerZ - 22;
+    let highH = -Infinity;
+    for (let gz = -44; gz <= 44; gz += 6) {
+      for (let gx = -44; gx <= 44; gx += 6) {
+        const wx = centerX + gx;
+        const wz = centerZ + gz;
+        if (isOnProtectedDeck(wx, wz)) continue;
+        const h = sampleWorldBaseHeight(rogueWorld, wx, wz);
+        if (h >= WATER_LEVEL_3D + 0.15 && h < lowH) {
+          lowH = h;
+          lowX = wx;
+          lowZ = wz;
+        }
+        if (h > highH && sampleSlope(wx, wz) < 0.85) {
+          highH = h;
+          highX = wx;
+          highZ = wz;
+        }
+      }
+    }
+    zoneWaterEdge = { x: lowX, z: lowZ };
+    zoneRidge = { x: highX, z: highZ };
+
+    // Soft Organic Area Auras highlighting the discovered natural landmarks
+    const auraSpecs: [{ x: number; z: number }, number, number][] = [
+      [zoneForest, 5.2, 0x69db7c],
+      [zoneQuarry, 4.8, 0xffa94d],
+      [zoneWaterEdge, 4.8, 0x4dabf7],
+    ];
+    for (const [pt, rad, hex] of auraSpecs) {
+      const a = createOrganicAreaField3D({
+        x: pt.x,
+        y: getTerrainHeightAt(pt.x, pt.z),
+        z: pt.z,
+        radius: rad,
+        colorHex: hex,
+        veilOpacity: 0.22,
+        particleCount: 22,
+      });
+      a.userData.noGround = true;
+      tagSceneCategory3D(a, 'vfx');
+      root.add(a);
+      zoneAuras.push(a);
+    }
+
+    // 5. Place 5 Practice Pokémon Targets across the varied random topography!
+    const targetSpecs: [string, string, { x: number; z: number }, number, number][] = [
+      ['卡比兽（中央坡地）', '143', zoneCenter, 340, 0xffd43b],
+      ['走路草（密林坡地）', '43', findDryNear(zoneForest.x + 2, zoneForest.z + 2), 180, 0x69db7c],
+      ['隆隆岩（乱石岩崖）', '76', findDryNear(zoneQuarry.x + 2, zoneQuarry.z + 2), 260, 0xffa94d],
+      ['可达鸭（低洼水岸）', '54', zoneWaterEdge, 200, 0x4dabf7],
+      ['班基拉斯（山脊高地）', '248', zoneRidge, 380, 0xda77f2],
+    ];
+
+    targetSpecs.forEach(([name, dexId, pt, maxHp, auraHex], idx) => {
+      const pmdSheet = hasDom ? getPmd8DirSheet(dexId, `/sprites/pokemon/${dexId}.png`, false) : undefined;
+      const tex = hasDom
+        ? (pmdSheet ? pmdSheet.rows[0][0] : new THREE.TextureLoader().load(`/sprites/pokemon/${dexId}.png`))
+        : null;
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        alphaTest: 0.14,
+        side: THREE.DoubleSide,
+      });
+      const sp = new THREE.Mesh(targetGeo, mat);
+      sp.scale.set(2.35, 2.35, 1);
+      sp.position.set(pt.x, getTerrainHeightAt(pt.x, pt.z), pt.z);
+      sp.rotation.order = 'YXZ';
+      sp.userData.noGround = true;
+      tagSceneCategory3D(sp, 'characters');
+      root.add(sp);
+
+      const aura = createOrganicAreaField3D({
+        x: pt.x,
+        y: getTerrainHeightAt(pt.x, pt.z),
+        z: pt.z,
+        radius: 1.55,
+        colorHex: auraHex,
+        veilOpacity: 0.25,
+        particleCount: 14,
+        pointScale: 0.85,
+      });
+      aura.userData.noGround = true;
+      tagSceneCategory3D(aura, 'vfx');
+      root.add(aura);
+
+      targets.push({
+        id: 900 + idx,
+        name,
+        dexId,
+        x: pt.x,
+        z: pt.z,
+        homeX: pt.x,
+        homeZ: pt.z,
+        hp: maxHp,
+        maxHp,
+        radius: 1.1,
+        hitFlash: 0,
+        respawnTimer: 0,
+        sprite: sp,
+        aura,
+        pmdSheet,
+      });
+    });
+
+    activeFocusPos = { x: zoneCenter.x, z: zoneCenter.z };
+    const spawnOrigin = getSpawnOrigin();
+    lastHeroPos.set(spawnOrigin[0], spawnOrigin[1], spawnOrigin[2]);
+    companionSprite.position.set(deckX + 2.0, getTerrainHeightAt(deckX + 2.0, deckZ - 0.6), deckZ - 0.6);
+
+    foliageVersion++;
+    terrainVersion++;
+    syncTerrainUniforms(typeof performance !== 'undefined' ? performance.now() * 0.001 : 0);
+
+    if (notifyRegenerated) {
+      lastLog = `🎲 已生成全新真实随机地形 ${worldSeedLabel}（${worldBiomeLabel} · 高差 ${scenic.relief.toFixed(1)}m · ${treeIdx}棵树 · ${rockIdx}块岩石）！`;
+      opts?.onBanner?.(lastLog);
+      opts?.onWorldRegenerated?.(
+        spawnOrigin,
+        getWaypoints(),
+        `真实随机地形 ${worldSeedLabel} · ${worldBiomeLabel}（高差 ${scenic.relief.toFixed(1)}m）`,
+      );
+    }
+    emitTelemetry();
+  };
+
+  const getSpawnOrigin = (): readonly [number, number, number] => [deckX, deckY + 0.2, deckZ];
+
+  const getDeckCenter = () => ({ x: deckX, z: deckZ });
+
+  const getWaypoints = (): readonly (readonly [string, number, number, number])[] => [
+    ['营地高台（保护区）', deckX, deckY + 0.2, deckZ],
+    ['中央战场', zoneCenter.x, getTerrainHeightAt(zoneCenter.x, zoneCenter.z) + 0.2, zoneCenter.z],
+    ['密林坡地（纵火/火龙卷）', zoneForest.x, getTerrainHeightAt(zoneForest.x, zoneForest.z) + 0.2, zoneForest.z],
+    ['乱石岩崖（冰脆/碎岩）', zoneQuarry.x, getTerrainHeightAt(zoneQuarry.x, zoneQuarry.z) + 0.2, zoneQuarry.z],
+    ['低洼水岸（地震渗水）', zoneWaterEdge.x, getTerrainHeightAt(zoneWaterEdge.x, zoneWaterEdge.z) + 0.2, zoneWaterEdge.z],
+    ['山脊峰顶（高地视野）', zoneRidge.x, getTerrainHeightAt(zoneRidge.x, zoneRidge.z) + 0.2, zoneRidge.z],
+  ];
 
   const getTelemetry = (): CombatLabTelemetry => {
     let intactTrees = 0;
@@ -696,6 +1175,8 @@ export function buildCombatDestructionShowcase(opts?: {
       weatherLabel: WEATHER_LABEL_ZH[env.weather] ?? env.weather,
       tempC: env.tempC,
       recoverySpeed: env.recoverySpeed,
+      worldSeedLabel,
+      worldBiomeLabel,
       lastLog,
     };
   };
@@ -704,142 +1185,22 @@ export function buildCombatDestructionShowcase(opts?: {
     opts?.onTelemetry?.(getTelemetry());
   };
 
-  let lastHeroPos = new THREE.Vector3(0, 0.4, 14);
-
   const pickBestAimPoint = (explicit?: { x: number; z: number }): { x: number; z: number } => {
     if (explicit) return explicit;
-    // Aim toward the closest target or intact destructible prop within 18m of Red (so walking into any zone auto-targets it!)
     let bestX = activeFocusPos.x;
     let bestZ = activeFocusPos.z;
     let bestD = Infinity;
     for (const t of targets) {
       if (t.hp <= 0) continue;
       const d = Math.hypot(t.x - lastHeroPos.x, t.z - lastHeroPos.z);
-      if (d < bestD && d < 20) {
+      if (d < bestD && d < 26) {
         bestD = d;
         bestX = t.x;
         bestZ = t.z;
       }
     }
-    if (bestD < 18) return { x: bestX, z: bestZ };
-    return { x: lastHeroPos.x, z: Math.max(-24, lastHeroPos.z - 8) };
-  };
-
-  const activeMoveVfx: {
-    obj: THREE.Object3D;
-    age: number;
-    duration: number;
-    kind: 'beam' | 'bolt' | 'meteor' | 'wave' | 'orb';
-    from: THREE.Vector3;
-    to: THREE.Vector3;
-    baseScale: number;
-  }[] = [];
-
-  const spawnRealMoveCastVfx = (
-    skill: SurvivorSkillMeta,
-    from: THREE.Vector3,
-    to: THREE.Vector3,
-  ) => {
-    const col = skill.hex || 0xffe066;
-    const beh = skill.behavior;
-    const id = skill.id;
-    let obj: THREE.Object3D;
-    let kind: 'beam' | 'bolt' | 'meteor' | 'wave' | 'orb' = 'orb';
-    let duration = 0.42;
-    let baseScale = 1.0;
-
-    if (id === 'thunderbolt' || beh === 'sky_bolt' || skill.pokemonType === 'electric') {
-      kind = 'bolt';
-      duration = 0.34;
-      const pts: THREE.Vector3[] = [];
-      const segs = 7;
-      for (let i = 0; i <= segs; i++) {
-        const f = i / segs;
-        const jx = i === 0 || i === segs ? 0 : (Math.sin(i * 4.7 + to.x) * 0.65);
-        const jz = i === 0 || i === segs ? 0 : (Math.cos(i * 5.3 + to.z) * 0.65);
-        pts.push(new THREE.Vector3(to.x + jx, to.y + (1 - f) * 14, to.z + jz));
-      }
-      const geo = new THREE.BufferGeometry().setFromPoints(pts);
-      const mat = new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.98 });
-      obj = new THREE.Line(geo, mat);
-    } else if (
-      beh === 'beam_pierce' ||
-      id === 'flamethrower' ||
-      id === 'hydro_pump' ||
-      id === 'ice_beam' ||
-      id === 'solar_beam' ||
-      id === 'flash_cannon'
-    ) {
-      kind = 'beam';
-      duration = 0.42;
-      const dist = Math.max(1.2, from.distanceTo(to));
-      const geo = new THREE.CylinderGeometry(0.24, 0.42, dist, 8, 1, true);
-      geo.rotateX(Math.PI / 2);
-      const mat = new THREE.MeshBasicMaterial({
-        color: col,
-        transparent: true,
-        opacity: 0.85,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.copy(from).lerp(to, 0.5);
-      mesh.lookAt(to);
-      obj = mesh;
-    } else if (beh === 'meteor_drop' || id === 'draco_meteor' || id === 'rock_slide' || id === 'stone_edge') {
-      kind = 'meteor';
-      duration = 0.44;
-      const geo = new THREE.IcosahedronGeometry(0.68, 0);
-      const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(to.x - 2.4, to.y + 11.5, to.z - 2.4);
-      obj = mesh;
-    } else if (
-      beh === 'quake_ring' ||
-      beh === 'nova_ring' ||
-      id === 'earthquake' ||
-      id === 'surf' ||
-      id === 'blizzard' ||
-      id === 'hurricane'
-    ) {
-      kind = 'wave';
-      duration = 0.56;
-      baseScale = 4.6;
-      const geo = new THREE.RingGeometry(0.55, 0.96, 16);
-      geo.rotateX(-Math.PI / 2);
-      const mat = new THREE.MeshBasicMaterial({
-        color: col,
-        transparent: true,
-        opacity: 0.84,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(to.x, to.y + 0.25, to.z);
-      mesh.scale.setScalar(0.3);
-      obj = mesh;
-    } else {
-      kind = 'orb';
-      duration = 0.36;
-      const geo = new THREE.OctahedronGeometry(0.45, 0);
-      const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.94 });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.copy(from);
-      obj = mesh;
-    }
-
-    obj.userData.noGround = true;
-    tagSceneCategory3D(obj, 'vfx');
-    root.add(obj);
-    activeMoveVfx.push({
-      obj,
-      age: 0,
-      duration,
-      kind,
-      from: from.clone(),
-      to: to.clone(),
-      baseScale,
-    });
+    if (bestD < 24) return { x: bestX, z: bestZ };
+    return { x: lastHeroPos.x, z: lastHeroPos.z - 9 };
   };
 
   const castRealSkill: CombatLabController['castRealSkill'] = (skillId, explicitAim) => {
@@ -853,7 +1214,6 @@ export function buildCombatDestructionShowcase(opts?: {
     const targetY = getTerrainHeightAt(aim.x, aim.z);
     const wCtx = getWeatherCtx();
 
-    // Derive authentic impact power directly from real move stats (rawPower / powerMult)!
     const movePower = skill.rawPower > 0 ? skill.rawPower : Math.round(skill.powerMult * 62);
     const rawPower = Math.max(38, Math.min(110, Math.round(movePower * 0.82)));
     const heavy =
@@ -864,21 +1224,30 @@ export function buildCombatDestructionShowcase(opts?: {
       skill.behavior === 'nova_ring';
     const areaMult = heavy ? 1.28 : 1.06;
 
-    // Play real combat sound + spawn real 3D skill cast visual!
+    // Authentic elemental Pokémon skill SFX + shared cinematic physical 3D move VFX!
     if (hasDom) {
-      sound.play(heavy ? 'skill_burst' : 'confirm');
+      sound.playSkillSfx({
+        skillType,
+        skillId: skill.id,
+        behavior: skill.behavior,
+        heavy,
+      });
     }
-    spawnRealMoveCastVfx(
+    skillVfx.castMoveVfx({
       skill,
-      new THREE.Vector3(fromX, fromY, fromZ),
-      new THREE.Vector3(aim.x, targetY + 0.35, aim.z),
-    );
+      from: new THREE.Vector3(fromX, fromY, fromZ),
+      to: new THREE.Vector3(aim.x, targetY + 0.35, aim.z),
+      heavy,
+      areaMult,
+      biome: activeBiome,
+    });
 
-    // 100% shared skill-to-world destruction, kinetic landform & particle engine (identical to main game!)
+    // 100% shared skill-to-world destruction, unlimited stacking landform & particle engine!
     const impactRes = applySkillToWorldDestruction3D(
       {
         worldDestruction: destruction,
         physicalParticles: particles,
+        surfaceAccumulation: surfaceAccum,
         destructibleProps: props,
         syncDestructiblePropVisual: syncPropVisual,
         refreshTerrainVerticesLocal: rebuildTerrainVertices,
@@ -887,7 +1256,7 @@ export function buildCombatDestructionShowcase(opts?: {
         getUrbanProtection: (wx, wz) => (isOnProtectedDeck(wx, wz) ? 1.0 : 0.0),
         clearHeightCache: () => {},
         weather: wCtx,
-        biome,
+        biome: activeBiome,
         snowCover: wCtx.snowCover,
       },
       {
@@ -906,11 +1275,17 @@ export function buildCombatDestructionShowcase(opts?: {
 
     const notes: string[] = [];
     if (impactRes.protectedBlocked) {
-      notes.push('观景石台受安全区保护未塌陷');
+      notes.push('营地高台受安全区保护未塌陷');
     } else if (impactRes.craterCarved && impactRes.deformationKind) {
       const formLabel = LANDFORM_KIND_LABEL_ZH[impactRes.deformationKind] ?? '地貌形变';
       notes.push(`触发【${formLabel}】`);
     }
+    if (impactRes.accumulatedKind === 'snow') {
+      notes.push(impactRes.frozenWater ? '冻结积水并堆积【实体3D雪层】' : '堆积【实体3D积雪层】（不抬升泥土）');
+    } else if (impactRes.accumulatedKind === 'water') {
+      notes.push('汇聚【实体3D积水面】（顺地势蓄水）');
+    }
+    if (impactRes.meltedSnow) notes.push('融化积雪化为水流与蒸汽');
     if (impactRes.treesIgnited > 0) notes.push(`引燃 ${impactRes.treesIgnited} 棵树木`);
     if (impactRes.treesExtinguished > 0) notes.push('浇灭火焰冒出蒸汽');
     if (impactRes.grabbedDebris > 0) notes.push(`抓取 ${impactRes.grabbedDebris} 颗地面碎屑发射`);
@@ -923,7 +1298,7 @@ export function buildCombatDestructionShowcase(opts?: {
 
     const pwrLabel = skill.rawPower > 0 ? `威力${skill.rawPower}` : skill.tag;
     lastLog = `[${skill.name} · ${skill.typeLabel} · ${pwrLabel}] ${notes.join(' · ')}`;
-    destruction.syncSurfaceMapAround(0, 0, true);
+    destruction.syncSurfaceMapAround(centerX, centerZ, true);
     if (terrainMat instanceof THREE.ShaderMaterial) {
       syncTerrainDestructionUniforms3D(terrainMat, destruction.surfaceMapTex, destruction.surfaceMapBounds);
     }
@@ -943,48 +1318,54 @@ export function buildCombatDestructionShowcase(opts?: {
 
   const runCombo: CombatLabController['runCombo'] = (comboId) => {
     if (comboId === 'fire_tornado') {
-      const spot = { x: -1.5, z: -13.0 };
-      castRealSkill('flamethrower', spot);
-      scheduleDemoStep(320, () => castRealSkill('hurricane', spot));
-      lastLog = '🌪️🔥 连招演示：喷射火焰点燃树林 → 暴风吸卷火焰涌现【火龙卷】！';
+      castRealSkill('flamethrower', zoneForest);
+      scheduleDemoStep(320, () => castRealSkill('hurricane', zoneForest));
+      lastLog = '🌪️🔥 连招演示：在真实密林坡地释放「喷射火焰」→「暴风」吸卷火焰涌现【火龙卷】！';
     } else if (comboId === 'steam_burst') {
-      const spot = { x: 0, z: -2.2 };
-      castRealSkill('hydro_pump', spot);
-      scheduleDemoStep(260, () => castRealSkill('flamethrower', spot));
-      lastLog = '💨 连招演示：水炮冲刷浸湿目标 → 喷射火焰对撞水粒子触发【蒸汽爆裂】！';
+      castRealSkill('hydro_pump', zoneCenter);
+      scheduleDemoStep(260, () => castRealSkill('flamethrower', zoneCenter));
+      lastLog = '💨 连招演示：「水炮」冲刷浸湿目标 →「喷射火焰」对撞水粒子触发【蒸汽爆裂】！';
     } else if (comboId === 'frost_shatter') {
-      const spot = { x: -14.2, z: -2.6 };
-      castRealSkill('ice_beam', spot);
-      scheduleDemoStep(480, () => castRealSkill('close_combat', spot));
-      lastLog = '❄️🥊 动态抗性演示：急冻光线冻脆巨石 → 近身战触发 ×1.55 脆化粉碎！';
+      castRealSkill('ice_beam', zoneQuarry);
+      scheduleDemoStep(480, () => castRealSkill('close_combat', zoneQuarry));
+      lastLog = '❄️🥊 动态抗性演示：「急冻光线」冻脆岩崖巨石 →「近身战」触发 ×1.55 脆化粉碎！';
     } else if (comboId === 'wet_shock') {
-      const spot = { x: 14.0, z: -2.0 };
-      castRealSkill('hydro_pump', spot);
-      scheduleDemoStep(320, () => castRealSkill('thunderbolt', spot));
-      lastLog = '💧⚡ 连招演示：水炮制造湿地与水滴群 → 十万伏特沿水粒子触发【感电连锁】！';
+      castRealSkill('hydro_pump', zoneWaterEdge);
+      scheduleDemoStep(320, () => castRealSkill('thunderbolt', zoneWaterEdge));
+      lastLog = '💧⚡ 连招演示：低洼水岸「水炮」浸湿 →「十万伏特」沿水粒子触发【感电连锁】！';
     } else if (comboId === 'quake_water') {
-      const spot = { x: 14.5, z: -2.8 };
-      castRealSkill('earthquake', spot);
-      scheduleDemoStep(440, () => castRealSkill('earthquake', spot));
-      lastLog = '⛰️🌊 地貌演示：东侧低洼连环【地震】，随机板块起伏 + 锯齿断层裂缝渗水！';
+      castRealSkill('earthquake', zoneWaterEdge);
+      scheduleDemoStep(440, () => castRealSkill('earthquake', zoneWaterEdge));
+      lastLog = '⛰️🌊 地貌演示：低洼水岸连环【地震】，随机板块起伏叠加 + 锯齿断层引水入沟！';
     }
     opts?.onBanner?.(lastLog);
     emitTelemetry();
   };
 
+  const rerollWorld: CombatLabController['rerollWorld'] = (nextBiome, explicitSeed) => {
+    const targetBiome = nextBiome ?? preferredBiomeChoice;
+    const nextSeed = explicitSeed ?? {
+      ox: ((currentSeed.ox + 613 + Math.floor(Math.random() * 4800)) % 9973) - 4986,
+      oz: ((currentSeed.oz - 491 + Math.floor(Math.random() * 4800)) % 9973) - 4986,
+    };
+    buildProceduralWorldFromSeed(nextSeed, targetBiome, true);
+  };
+
   const fastForwardRecovery = (seconds = 60) => {
-    const recRes = destruction.tickRecovery(seconds, getWeatherCtx(), env.recoverySpeed);
+    const wCtx = getWeatherCtx();
+    const recRes = destruction.tickRecovery(seconds, wCtx, env.recoverySpeed);
+    surfaceAccum.tick(seconds, typeof performance !== 'undefined' ? performance.now() * 0.001 : 0, wCtx, env.recoverySpeed);
     if (recRes.terrainChanged) rebuildTerrainVertices();
     for (const id of recRes.propsChanged) syncPropVisual(id);
     for (const p of props.values()) syncPropVisual(p.id);
-    destruction.syncSurfaceMapAround(0, 0, true);
+    destruction.syncSurfaceMapAround(centerX, centerZ, true);
     if (terrainMat instanceof THREE.ShaderMaterial) {
       syncTerrainDestructionUniforms3D(terrainMat, destruction.surfaceMapTex, destruction.surfaceMapBounds);
     }
     lastLog =
       env.recoverySpeed === 'permanent'
         ? '当前为【永久保留】模式，切换为缓慢/标准/快速即可观察自然恢复！'
-        : `⏩ 已快进 +${seconds} 秒（当前天气：${WEATHER_LABEL_ZH[env.weather]} ${env.tempC}°C），焦土/冰霜/幼苗/弹坑已按气象演进！`;
+        : `⏩ 已快进 +${seconds} 秒（当前天气：${WEATHER_LABEL_ZH[env.weather]} ${env.tempC}°C），焦土/冰霜/幼苗/地貌已按气象演进！`;
     opts?.onBanner?.(lastLog);
     emitTelemetry();
   };
@@ -992,6 +1373,9 @@ export function buildCombatDestructionShowcase(opts?: {
   const resetArena = () => {
     destruction.resetAll();
     particles.clearAll();
+    skillVfx.clearAll();
+    surfaceAccum.clearAll();
+    cameraShakeAmp = 0;
     rebuildTerrainVertices();
     for (const p of props.values()) syncPropVisual(p.id);
     for (const t of targets) {
@@ -1001,8 +1385,8 @@ export function buildCombatDestructionShowcase(opts?: {
       t.aura.visible = true;
       t.sprite.position.set(t.homeX, getTerrainHeightAt(t.homeX, t.homeZ), t.homeZ);
     }
-    syncTerrainUniforms(performance.now() * 0.001);
-    lastLog = '🌿 试验场原始地貌、树木、巨石与靶标已全部复位！';
+    syncTerrainUniforms(typeof performance !== 'undefined' ? performance.now() * 0.001 : 0);
+    lastLog = `🌿 已复原随机地形 ${worldSeedLabel}（${worldBiomeLabel}）的原始地貌、树木与巨石！`;
     opts?.onBanner?.(lastLog);
     emitTelemetry();
   };
@@ -1015,13 +1399,13 @@ export function buildCombatDestructionShowcase(opts?: {
   const setEnvWeather = (weather: WeatherKind, tempC: number) => {
     env.weather = weather;
     env.tempC = tempC;
-    syncTerrainUniforms(performance.now() * 0.001);
+    syncTerrainUniforms(typeof performance !== 'undefined' ? performance.now() * 0.001 : 0);
     emitTelemetry();
   };
 
   const setTimeMode = (mode: 'day' | 'dusk' | 'night') => {
     env.timeMode = mode;
-    syncTerrainUniforms(performance.now() * 0.001);
+    syncTerrainUniforms(typeof performance !== 'undefined' ? performance.now() * 0.001 : 0);
     emitTelemetry();
   };
 
@@ -1039,6 +1423,7 @@ export function buildCombatDestructionShowcase(opts?: {
       env.tempC,
     );
     return {
+      biome: activeBiome,
       destructionMap: destruction.surfaceMapTex,
       destructionBounds: destruction.surfaceMapBounds,
       terrainVersion,
@@ -1047,7 +1432,9 @@ export function buildCombatDestructionShowcase(opts?: {
       windSway: env.weather === 'storm' ? 2.4 : env.weather === 'windy' ? 2.8 : 0.85,
       groundLightScale: env.timeMode === 'night' ? 0.56 : env.timeMode === 'dusk' ? 0.84 : atm.groundLightScale,
       isExcluded: (wx: number, wz: number) =>
-        isOnProtectedDeck(wx, wz) || Math.abs(wx) > ARENA_SPAN * 0.46 || Math.abs(wz) > ARENA_SPAN * 0.46,
+        isOnProtectedDeck(wx, wz) ||
+        Math.abs(wx - centerX) > ARENA_SPAN * 0.48 ||
+        Math.abs(wz - centerZ) > ARENA_SPAN * 0.48,
     };
   };
 
@@ -1061,7 +1448,7 @@ export function buildCombatDestructionShowcase(opts?: {
     GLOBAL_ORGANIC_AREA_TIME.value = nowSec;
     lastHeroPos.copy(heroPos);
 
-    // Follow Red smoothly with companion Pikachu
+    // Follow Red smoothly with companion Pikachu on real hills & valleys
     const desiredX = heroPos.x + 2.1;
     const desiredZ = heroPos.z - 0.8;
     companionSprite.position.x += (desiredX - companionSprite.position.x) * Math.min(1, dt * 5.2);
@@ -1072,7 +1459,6 @@ export function buildCombatDestructionShowcase(opts?: {
       pikaMat.map = samplePmd8DirFrame(pikaSheet, 0, nowSec);
     }
 
-    // Update Practice Targets (billboard facing + PMD walk animation + hit flash + respawn)
     const enemyList: ParticleEnemyTarget[] = [];
     for (const t of targets) {
       if (t.hp <= 0) {
@@ -1098,7 +1484,6 @@ export function buildCombatDestructionShowcase(opts?: {
       enemyList.push({ id: t.id, x: t.x, y: gy, z: t.z, radius: t.radius });
     }
 
-    // Step Unified Physical Particle Field!
     const windStr = env.weather === 'storm' ? 2.4 : env.weather === 'windy' ? 3.2 : 0.7;
     const pRes = particles.tick({
       dt,
@@ -1139,44 +1524,23 @@ export function buildCombatDestructionShowcase(opts?: {
       opts?.onBanner?.(msg);
     }
 
-    // Step active 3D move cast visuals (beams, sky lightning bolts, falling meteors, expanding shockwaves!)
-    for (let vi = activeMoveVfx.length - 1; vi >= 0; vi--) {
-      const v = activeMoveVfx[vi];
-      v.age += dt;
-      const p = Math.min(1, v.age / v.duration);
-      if (v.kind === 'meteor') {
-        const eased = p * p;
-        v.obj.position.lerpVectors(
-          new THREE.Vector3(v.to.x - 2.6, v.to.y + 11.5, v.to.z - 2.6),
-          v.to,
-          eased,
-        );
-        v.obj.rotation.x += dt * 9;
-        v.obj.rotation.y += dt * 7;
-      } else if (v.kind === 'orb') {
-        v.obj.position.lerpVectors(v.from, v.to, 1 - Math.pow(1 - p, 2));
-        v.obj.rotation.y += dt * 11;
-      } else if (v.kind === 'wave') {
-        const s = 0.35 + (1 - Math.pow(1 - p, 2.5)) * v.baseScale;
-        v.obj.scale.setScalar(s);
-      } else if (v.kind === 'beam') {
-        const pulse = 1 + Math.sin(p * Math.PI) * 0.45;
-        v.obj.scale.set(pulse, pulse, 1);
-      }
-      const mat = (v.obj as THREE.Mesh).material as THREE.Material | undefined;
-      if (mat && 'opacity' in mat) {
-        (mat as THREE.MeshBasicMaterial).opacity = Math.max(0, (1 - p * p) * 0.92);
-      }
-      if (p >= 1) {
-        root.remove(v.obj);
-        if ((v.obj as THREE.Mesh).geometry) (v.obj as THREE.Mesh).geometry.dispose();
-        mat?.dispose();
-        activeMoveVfx.splice(vi, 1);
-      }
+    // Shared cinematic physical 3D move VFX + subtle damped camera shake
+    skillVfx.tick(dt, camera);
+    const impulse = skillVfx.consumeCameraShake();
+    if (impulse > 0) {
+      cameraShakeAmp = Math.min(1, Math.max(cameraShakeAmp, impulse));
+    }
+    if (cameraShakeAmp > 0.01) {
+      const mag = cameraShakeAmp * 0.22;
+      camera.position.x += Math.sin(nowSec * 58) * mag;
+      camera.position.y += Math.cos(nowSec * 71) * mag * 0.65;
+      cameraShakeAmp = Math.max(0, cameraShakeAmp - dt * 2.8);
     }
 
-    // Step Smooth Kinetic Terrain Curves + Natural Weather & Time Recovery + Live Burning Trees
-    const recRes = destruction.tickRecovery(dt, getWeatherCtx(), env.recoverySpeed);
+    // Smooth kinetic terrain deformation curves + real 3D snow/water accumulation + natural recovery
+    const liveWeather = getWeatherCtx();
+    const recRes = destruction.tickRecovery(dt, liveWeather, env.recoverySpeed);
+    surfaceAccum.tick(dt, nowSec, liveWeather, env.recoverySpeed);
     if (recRes.terrainChanged) {
       rebuildTerrainVertices(recRes.changedBounds);
       if (recRes.animationSettled || !recRes.changedBounds) {
@@ -1218,42 +1582,34 @@ export function buildCombatDestructionShowcase(opts?: {
   const dispose = () => {
     for (const tid of scheduledTimeouts) globalThis.clearTimeout(tid);
     scheduledTimeouts.length = 0;
+    clearDynamicWorldProps();
+    skillVfx.dispose();
+    surfaceAccum.dispose();
     particles.dispose();
     destruction.dispose();
     terrainGeo.dispose();
+    horizonGeo.dispose();
     terrainMat.dispose();
     waterGeo.dispose();
     waterMat.dispose();
     deckGeo.dispose();
     deckMat.dispose();
-    curbMat.dispose();
+    postGeo.dispose();
+    postMat.dispose();
     targetGeo.dispose();
     pikaMat.dispose();
-    propGroup.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        obj.geometry?.dispose();
-        if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-        else obj.material?.dispose();
-      }
-    });
-    for (const v of activeMoveVfx) {
-      root.remove(v.obj);
-      if ((v.obj as THREE.Mesh).geometry) (v.obj as THREE.Mesh).geometry.dispose();
-      ((v.obj as THREE.Mesh).material as THREE.Material | undefined)?.dispose();
-    }
-    activeMoveVfx.length = 0;
-    for (const a of zoneAuras) disposeOrganicAreaField3D(a);
-    for (const t of targets) {
-      (t.sprite.material as THREE.Material).dispose();
-      disposeOrganicAreaField3D(t.aura);
-    }
+    setRogueWildernessSeed3D(null);
   };
+
+  // Boot initial real random procedural world!
+  buildProceduralWorldFromSeed(currentSeed, preferredBiomeChoice, false);
 
   const controller: CombatLabController = {
     root,
     castRealSkill,
     castSkill,
     runCombo,
+    rerollWorld,
     fastForwardRecovery,
     resetArena,
     setRecoverySpeed,
@@ -1261,6 +1617,9 @@ export function buildCombatDestructionShowcase(opts?: {
     setTimeMode,
     setParticleDensity,
     getFloraGroup,
+    getSpawnOrigin,
+    getDeckCenter,
+    getWaypoints,
     getTerrainVisualState,
     getTelemetry,
     getTerrainHeightAt,

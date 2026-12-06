@@ -333,4 +333,60 @@ describe('WorldDestructionState3D — Dynamic Resistance, Craters & Natural Weat
       expect(prof).toBeNull();
     }
   });
+
+  it('supports unlimited additive terrain stacking when skills are repeatedly cast on the exact same spot', () => {
+    const mgr = createWorldDestructionManager3D('overland');
+
+    // 1. Repeated Rock Slide mounds on the same coordinate stack higher every single cast (far beyond old +1.2m cap!)
+    let prevPeak = 0;
+    for (let i = 0; i < 8; i++) {
+      mgr.addCrater({
+        x: 0,
+        z: 0,
+        radius: 3.4,
+        depth: 1.2,
+        kind: 'rock_mound',
+        biome: 'verdant_forest',
+        instant: true,
+      });
+      const peak = mgr.sampleCraterOffset(0, 0);
+      expect(peak).toBeGreaterThan(prevPeak + 0.25);
+      prevPeak = peak;
+    }
+    expect(prevPeak).toBeGreaterThan(4.5);
+    expect(mgr.getCraterCount()).toBe(8);
+
+    // 2. Repeated Meteor Gouges on another spot keep carving deeper past old -3.6m cap!
+    let prevDepth = 0;
+    for (let i = 0; i < 8; i++) {
+      mgr.addCrater({
+        x: 24,
+        z: 0,
+        radius: 3.6,
+        depth: 1.35,
+        kind: 'meteor_gouge',
+        biome: 'verdant_forest',
+        dirAngle: 0,
+        instant: true,
+      });
+      const pit = mgr.sampleCraterOffset(24, 0);
+      expect(pit).toBeLessThan(prevDepth - 0.35);
+      prevDepth = pit;
+    }
+    expect(prevDepth).toBeLessThan(-6.0);
+
+    // 3. Cross-skill stacking: carving a meteor gouge on top of the stacked rock mound lowers it cleanly!
+    mgr.addCrater({
+      x: 0,
+      z: 0,
+      radius: 3.4,
+      depth: 1.8,
+      kind: 'meteor_gouge',
+      biome: 'verdant_forest',
+      instant: true,
+    });
+    expect(mgr.sampleCraterOffset(0, 0)).toBeLessThan(prevPeak - 0.8);
+
+    mgr.dispose();
+  });
 });

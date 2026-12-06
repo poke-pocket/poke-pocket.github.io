@@ -44,7 +44,38 @@ export type SfxKind =
   | 'psychic'
   | 'fairy'
   | 'quake'
+  | 'wind'
+  | 'meteor'
   | 'crit';
+
+/** Shared canonical mapping from real Pokémon skill metadata/type to its authentic procedural SFX kind. */
+export function resolveSkillSfxKind(params: {
+  skillType?: string;
+  skillId?: string;
+  behavior?: string;
+}): SfxKind {
+  const id = (params.skillId ?? '').toLowerCase();
+  const type = (params.skillType ?? '').toLowerCase();
+  const beh = params.behavior ?? '';
+
+  if (id === 'draco_meteor' || id === 'meteor_mash' || beh === 'meteor_drop') return 'meteor';
+  if (id === 'hurricane' || id === 'gust' || id === 'tailwind' || id === 'whirlwind' || type === 'flying') {
+    return 'wind';
+  }
+  if (id === 'earthquake' || id === 'fissure' || id === 'rock_slide' || id === 'stone_edge' || type === 'ground' || type === 'rock') {
+    return 'quake';
+  }
+  if (type === 'electric' || beh === 'sky_bolt') return 'thunder';
+  if (type === 'fire') return 'fireball';
+  if (type === 'water') return 'water';
+  if (type === 'ice') return 'ice';
+  if (type === 'psychic' || type === 'ghost' || type === 'poison' || type === 'dark') return 'psychic';
+  if (type === 'fairy') return 'fairy';
+  if (type === 'dragon' || type === 'steel' || beh === 'beam_pierce') return 'beam';
+  if (type === 'fighting') return 'hit';
+  if (type === 'grass' || type === 'bug') return 'slash';
+  return 'impact';
+}
 
 export const BGM_TRACK_LABELS: Record<BgmTrackId, string> = {
   hub: '晨曦序曲 · 掌上世界',
@@ -1638,6 +1669,46 @@ class RetroSoundEngine {
     this.playAudioUrl(this.resolveCryUrl(dexId), false, 'warm');
   }
 
+  /** Play authentic multi-layered elemental skill SFX (shared across main 3D game & Combat Lab!) */
+  playSkillSfx(params: {
+    skillType?: string;
+    skillId?: string;
+    behavior?: string;
+    heavy?: boolean;
+  }) {
+    this.unlock();
+    if (this.muted || this.sfxVolume <= 0 || !this.combatSfxEnabled) return;
+    const primary = resolveSkillSfxKind(params);
+    this.play(primary);
+    const id = (params.skillId ?? '').toLowerCase();
+    const type = (params.skillType ?? '').toLowerCase();
+    if (params.heavy || id === 'earthquake' || id === 'draco_meteor' || id === 'thunderbolt' || id === 'hydro_pump' || id === 'surf' || id === 'stone_edge' || id === 'rock_slide' || id === 'flamethrower' || id === 'ice_beam' || id === 'blizzard' || id === 'close_combat') {
+      if (type === 'fighting' || id === 'close_combat') {
+        this.tone(860, 0.06, 0.06, 'sawtooth', 0.055, false, 240);
+        this.noise(0.08, 0.14, 0.085, 420);
+        this.tone(160, 0.11, 0.14, 'square', 0.075, false, 58);
+      } else if (type === 'rock' || id === 'rock_slide' || id === 'stone_edge') {
+        this.noise(0.14, 0.08, 0.08, 520);
+        this.tone(185, 0.12, 0.1, 'triangle', 0.07, false, 64);
+      } else if (type === 'ground' || id === 'earthquake') {
+        this.noise(0.28, 0.12, 0.09, 220);
+        this.tone(98, 0.26, 0.14, 'sawtooth', 0.078, false, 44);
+      } else if (type === 'fire') {
+        this.noise(0.24, 0.05, 0.08, 420);
+        this.tone(260, 0.22, 0.06, 'sawtooth', 0.062, false, 95);
+      } else if (type === 'water') {
+        this.noise(0.22, 0.06, 0.065, 900);
+        this.tone(240, 0.18, 0.08, 'triangle', 0.068, false, 560);
+      } else if (type === 'electric') {
+        this.noise(0.12, 0.12, 0.085, 1100);
+        this.tone(1480, 0.09, 0.12, 'sawtooth', 0.065, false, 210);
+      } else if (type === 'ice') {
+        this.tone(1560, 0.09, 0.09, 'triangle', 0.062, false, 2093);
+        this.noise(0.11, 0.12, 0.055, 2900);
+      }
+    }
+  }
+
   play(kind: SfxKind) {
     if (this.muted || this.sfxVolume <= 0) return;
     if (
@@ -1655,6 +1726,8 @@ class RetroSoundEngine {
         kind === 'psychic' ||
         kind === 'fairy' ||
         kind === 'quake' ||
+        kind === 'wind' ||
+        kind === 'meteor' ||
         kind === 'crit')
     ) {
       return;
@@ -1774,9 +1847,22 @@ class RetroSoundEngine {
         break;
       case 'quake':
         // Heavy seismic bass rumble + crumbling gravel
-        this.noise(0.18, 0, 0.085, 280);
-        this.tone(135, 0.18, 0, 'sawtooth', 0.072, false, 55);
-        this.tone(92, 0.14, 0.06, 'square', 0.05, false, 48);
+        this.noise(0.24, 0, 0.095, 260);
+        this.tone(135, 0.22, 0, 'sawtooth', 0.078, false, 52);
+        this.tone(92, 0.18, 0.07, 'square', 0.058, false, 44);
+        break;
+      case 'wind':
+        // Swirling howling vortex wind whoosh
+        this.noise(0.32, 0, 0.078, 720);
+        this.tone(320, 0.26, 0, 'sine', 0.052, false, 780);
+        this.tone(680, 0.24, 0.09, 'triangle', 0.044, false, 290);
+        break;
+      case 'meteor':
+        // Oblique whistling meteor descent -> heavy seismic detonation
+        this.tone(1180, 0.22, 0, 'sawtooth', 0.062, false, 210);
+        this.noise(0.18, 0.02, 0.055, 1100);
+        this.noise(0.28, 0.2, 0.1, 240);
+        this.tone(140, 0.26, 0.2, 'sawtooth', 0.085, false, 46);
         break;
       case 'crit': {
         const nowTs = performance.now();

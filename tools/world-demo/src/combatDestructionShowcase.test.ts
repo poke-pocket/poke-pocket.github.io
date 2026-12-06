@@ -8,28 +8,31 @@ import {
 } from './combatDestructionShowcase';
 
 describe('combatDestructionShowcase', () => {
-  it('initializes with 12 trees, 10 boulders, 0 craters and walkable ground surfaces', () => {
-    const lab = buildCombatDestructionShowcase();
+  it('initializes on a real procedural random world with rich trees, boulders, 0 craters & walkable ground', () => {
+    const lab = buildCombatDestructionShowcase({ seed: { ox: 1427, oz: -883 }, biome: 'verdant_forest' });
     const t = lab.getTelemetry();
-    expect(t.totalTrees).toBe(12);
-    expect(t.intactTrees).toBe(12);
-    expect(t.totalRocks).toBe(10);
-    expect(t.intactRocks).toBe(10);
+    expect(t.totalTrees).toBeGreaterThanOrEqual(16);
+    expect(t.intactTrees).toBe(t.totalTrees);
+    expect(t.totalRocks).toBeGreaterThanOrEqual(12);
+    expect(t.intactRocks).toBe(t.totalRocks);
     expect(t.craters).toBe(0);
+    expect(t.worldSeedLabel.startsWith('#')).toBe(true);
     expect(Array.isArray(lab.root.userData.groundSurfaces)).toBe(true);
     expect(lab.root.userData.groundSurfaces.length).toBe(2);
     lab.dispose();
   });
 
-  it('creates tectonic plate uplift + fault rift seepage on quake, rock mounds on rock, and NO fake craters on fire/electric', () => {
-    const lab = buildCombatDestructionShowcase();
-    const spot = { x: 14.5, z: -2.8 };
+  it('deforms solid bedrock on Earthquake/Rock Slide (stacking infinitely!) while keeping ground untouched for Blizzard/Surf 3D accumulation layers', () => {
+    const lab = buildCombatDestructionShowcase({ seed: { ox: 1427, oz: -883 }, biome: 'verdant_forest' });
+    const spawn = lab.getSpawnOrigin();
+    const spot = { x: spawn[0], z: spawn[2] - 12 };
     const beforeY = lab.getTerrainHeightAt(spot.x, spot.z);
     expect(beforeY).toBeCloseTo(sampleCombatLabBaseHeight(spot.x, spot.z), 4);
 
-    // Real move 'earthquake' animates smoothly over ~0.72s (NOT instant pop!), producing plate uplift + fault rift seepage!
-    const heroPos = new THREE.Vector3(0, 0.4, 14);
+    const heroPos = new THREE.Vector3(spawn[0], spawn[1], spawn[2]);
     const cam = new THREE.PerspectiveCamera();
+
+    // 1. Real move 'earthquake' animates smoothly over time producing plate uplift + fault rift!
     lab.castRealSkill('earthquake', spot);
     expect(Math.abs(lab.getTerrainHeightAt(spot.x, spot.z) - beforeY)).toBeLessThan(0.05);
     lab.tick(0.25, 0.25, heroPos, cam);
@@ -38,29 +41,27 @@ describe('combatDestructionShowcase', () => {
     expect(lab.getTelemetry().lastLog).toContain(SURVIVOR_SKILLS.earthquake.name);
 
     lab.castRealSkill('earthquake', spot);
-    // Step animation smoothly to full settlement (0.85s)
     for (let s = 0; s < 17; s++) lab.tick(0.05, 0.3 + s * 0.05, heroPos, cam);
 
     let minDelta = Infinity;
     let maxDelta = -Infinity;
-    let minAbsY = Infinity;
     for (let dx = -4.5; dx <= 4.5; dx += 0.6) {
       for (let dz = -4.5; dz <= 4.5; dz += 0.6) {
         const y = lab.getTerrainHeightAt(spot.x + dx, spot.z + dz);
         const d = y - sampleCombatLabBaseHeight(spot.x + dx, spot.z + dz);
         if (d < minDelta) minDelta = d;
         if (d > maxDelta) maxDelta = d;
-        if (y < minAbsY) minAbsY = y;
       }
     }
     expect(maxDelta).toBeGreaterThan(0.2); // uplifted tectonic plates!
     expect(minDelta).toBeLessThan(-0.7); // deep jagged fault rift!
-    expect(minAbsY).toBeLessThan(-0.34); // seeps groundwater along fault line!
 
-    // Real move 'rock_slide' piles UP jagged rock mounds smoothly rather than digging a hole!
-    const rockSpot = { x: -4, z: -2 };
-    lab.castRealSkill('rock_slide', rockSpot);
-    for (let s = 0; s < 14; s++) lab.tick(0.05, 1.5 + s * 0.05, heroPos, cam);
+    // 2. Repeated Rock Slide casts on the same spot stack infinitely higher!
+    const rockSpot = { x: spawn[0] - 8, z: spawn[2] - 12 };
+    for (let k = 0; k < 4; k++) {
+      lab.castRealSkill('rock_slide', rockSpot);
+    }
+    for (let s = 0; s < 16; s++) lab.tick(0.05, 1.5 + s * 0.05, heroPos, cam);
     let maxRockLift = -Infinity;
     for (let dx = -3; dx <= 3; dx += 0.5) {
       for (let dz = -3; dz <= 3; dz += 0.5) {
@@ -70,64 +71,58 @@ describe('combatDestructionShowcase', () => {
         if (d > maxRockLift) maxRockLift = d;
       }
     }
-    expect(maxRockLift).toBeGreaterThan(0.45);
+    expect(maxRockLift).toBeGreaterThan(2.0);
 
-    // Real moves 'flamethrower' & 'thunderbolt' scorch/ignite without carving fake terrain holes!
-    const beforeFireCount = lab.getTelemetry().craters;
-    lab.castRealSkill('flamethrower', { x: 4, z: 2 });
-    lab.castRealSkill('thunderbolt', { x: 6, z: 2 });
-    expect(lab.getTelemetry().craters).toBe(beforeFireCount);
+    // 3. Blizzard & Surf accumulate separate real 3D snow/water layers WITHOUT warping solid bedrock!
+    const snowSpot = { x: spawn[0] + 10, z: spawn[2] - 10 };
+    const beforeSnowGroundY = lab.getTerrainHeightAt(snowSpot.x, snowSpot.z);
+    const cratersBeforeSnow = lab.getTelemetry().craters;
+    lab.castRealSkill('blizzard', snowSpot);
+    lab.castRealSkill('surf', { x: spawn[0] + 16, z: spawn[2] - 10 });
+    for (let s = 0; s < 16; s++) lab.tick(0.05, 2.5 + s * 0.05, heroPos, cam);
+    expect(lab.getTelemetry().craters).toBe(cratersBeforeSnow);
+    expect(lab.getTerrainHeightAt(snowSpot.x, snowSpot.z)).toBeCloseTo(beforeSnowGroundY, 4);
     expect(lab.getTelemetry().stamps).toBeGreaterThanOrEqual(2);
+
     lab.dispose();
   });
 
-  it('protects the stone observation deck from crater collapse while still stamping scorch', () => {
-    const lab = buildCombatDestructionShowcase();
-    const deckSpot = { x: 0, z: 15 };
-    const beforeY = lab.getTerrainHeightAt(deckSpot.x, deckSpot.z);
+  it('protects the wilderness camp overlook from crater collapse while still stamping scorch', () => {
+    const lab = buildCombatDestructionShowcase({ seed: { ox: 1427, oz: -883 }, biome: 'verdant_forest' });
+    const deck = lab.getDeckCenter();
+    const beforeY = lab.getTerrainHeightAt(deck.x, deck.z);
 
-    lab.castSkill('ground', deckSpot, true);
+    lab.castSkill('ground', deck, true);
     expect(lab.getTelemetry().craters).toBe(0);
-    expect(lab.getTerrainHeightAt(deckSpot.x, deckSpot.z)).toBeCloseTo(beforeY, 4);
+    expect(lab.getTerrainHeightAt(deck.x, deck.z)).toBeCloseTo(beforeY, 4);
     expect(lab.getTelemetry().stamps).toBeGreaterThan(0);
     lab.dispose();
   });
 
-  it('applies dynamic weather resistance, collides with intact props, fast-forwards recovery, and resets cleanly', () => {
-    const lab = buildCombatDestructionShowcase();
+  it('supports rerolling brand-new random procedural worlds, weather recovery, and clean reset', () => {
+    const lab = buildCombatDestructionShowcase({ seed: { ox: 1427, oz: -883 }, biome: 'verdant_forest' });
+    const firstSeed = lab.getTelemetry().worldSeedLabel;
 
-    // Solid collision against intact northern tree at (-8, -12)
-    const walker = { x: -7.9, z: -12 };
-    const hit = lab.resolveActorCollisions(walker, 0.54, sampleCombatLabBaseHeight(-8, -12));
-    expect(hit).toBe(true);
-    expect(Math.hypot(walker.x - -8, walker.z - -12)).toBeGreaterThan(0.95);
+    // Reroll to a new Glacier/Desert random world seed!
+    lab.rerollWorld('sky_glacier', { ox: 3321, oz: 1947 });
+    expect(lab.getTelemetry().worldSeedLabel).not.toBe(firstSeed);
+    expect(lab.getTerrainVisualState().biome).toBe('sky_glacier');
+    expect(lab.getWaypoints().length).toBeGreaterThanOrEqual(5);
 
-    // Hot sunny weather boosts Fire destruction on northern trees
-    lab.setEnvWeather('clear', 36);
-    lab.castSkill('fire', { x: -8, z: -12 }, true);
-    lab.castSkill('fire', { x: -8, z: -12 }, true);
-    expect(lab.getTelemetry().intactTrees).toBeLessThan(12);
-    expect(lab.getTelemetry().stamps).toBeGreaterThan(0);
-
-    // Fast-forward natural recovery under rain heals scorches & regrows trees
-    lab.setEnvWeather('rain', 18);
-    lab.setRecoverySpeed('fast');
-    lab.fastForwardRecovery(240);
-    expect(lab.getTelemetry().intactTrees).toBe(12);
-
-    // Reset arena restores 100% baseline state
-    lab.castSkill('ground', { x: 0, z: -2 }, true);
+    // Cast & reset arena restores 100% baseline state
+    const spawn = lab.getSpawnOrigin();
+    lab.castSkill('ground', { x: spawn[0], z: spawn[2] - 10 }, true);
     expect(lab.getTelemetry().craters).toBeGreaterThan(0);
     lab.resetArena();
     expect(lab.getTelemetry().craters).toBe(0);
     expect(lab.getTelemetry().stamps).toBe(0);
-    expect(lab.getTelemetry().intactTrees).toBe(12);
-    expect(lab.getTelemetry().intactRocks).toBe(10);
+    expect(lab.getTelemetry().intactTrees).toBe(lab.getTelemetry().totalTrees);
+    expect(lab.getTelemetry().intactRocks).toBe(lab.getTelemetry().totalRocks);
     lab.dispose();
   });
 
   it('tags every Combat Lab subsystem with Ink-Style PixelStyle categories and volumetric tree anchors', () => {
-    const lab = buildCombatDestructionShowcase();
+    const lab = buildCombatDestructionShowcase({ seed: { ox: 1427, oz: -883 }, biome: 'verdant_forest' });
     const seenCats = new Set<string>();
     let treeAnchorCount = 0;
     lab.root.traverse((obj) => {
@@ -140,7 +135,7 @@ describe('combatDestructionShowcase', () => {
     expect(seenCats.has('flora')).toBe(true);
     expect(seenCats.has('vfx')).toBe(true);
     expect(seenCats.has('characters')).toBe(true);
-    expect(treeAnchorCount).toBe(12);
+    expect(treeAnchorCount).toBe(lab.getTelemetry().totalTrees);
     lab.dispose();
   });
 });

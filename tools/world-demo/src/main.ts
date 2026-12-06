@@ -529,6 +529,14 @@ const buildingScenes: Record<string, () => THREE.Group> = {
   const lab = buildCombatDestructionShowcase({
    onTelemetry: (t) => combatLabPanel.updateTelemetry(t),
    onBanner: (msg) => demo.announce(msg),
+   onWorldRegenerated: (spawn, waypoints, label) => {
+    $('#model-label').textContent = label;
+    setButtons({ points: waypoints });
+    positionHero(spawn[0], spawn[1], spawn[2], true);
+    pixelStyleRuntime.invalidateCaches();
+    lastLabTerrainVer = -1;
+    lastLabFoliageVer = -1;
+   },
   });
   return lab.root;
  },
@@ -601,7 +609,16 @@ async function selectScene(key:string){
     combatLabPanel.setVisible(false);
    }
    if(towerRoad){applyPixelSurface(towerRoad);setJunctionVisibility();updateRoadside();void updateVehicle(false)}
-   showBuildingLocations(key,root);positionHero(...spec.origin);finishScenePosition(key);
+   if(key==='combat-lab'&&activeCombatLab){
+    const tel=activeCombatLab.getTelemetry();
+    $('#model-label').textContent=`真实随机地形 ${tel.worldSeedLabel} · ${tel.worldBiomeLabel}`;
+    setButtons({points:activeCombatLab.getWaypoints()});
+    const sp=activeCombatLab.getSpawnOrigin();
+    positionHero(sp[0],sp[1],sp[2],true);
+   }else{
+    showBuildingLocations(key,root);positionHero(...spec.origin);
+   }
+   finishScenePosition(key);
    firstSceneLoad=false;$('#loading').classList.add('hidden');return;
   }
   combatLabPanel.setVisible(false);
@@ -821,7 +838,7 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
    snowCover:labVisual.snowCover,
    windSway:labVisual.windSway,
    groundLightScale:labVisual.groundLightScale,
-   biome:'verdant_forest',
+   biome:labVisual.biome,
    isIndoor:false,
    getHeight:(wx,wz)=>activeCombatLab!.getTerrainHeightAt(wx/modelScale,wz/modelScale)*modelScale,
    isExcluded:(wx,wz)=>labVisual.isExcluded(wx/modelScale,wz/modelScale),

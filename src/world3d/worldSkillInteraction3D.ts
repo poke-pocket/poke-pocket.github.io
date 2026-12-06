@@ -19,10 +19,16 @@ import {
   type TerrainDeformationRegion,
   type WorldDestructionManager3D,
 } from './worldDestructionState3D';
+import type {
+  SurfaceAccumulationKind,
+  WorldSurfaceAccumulation3D,
+} from './worldSurfaceAccumulation3D';
 
 export interface WorldSkillImpactContext {
   worldDestruction: WorldDestructionManager3D;
   physicalParticles: PhysicalParticleField3D;
+  /** Optional real 3D snow/water surface accumulation layer (keeps snowdrifts & water pools separate from solid ground bedrock!) */
+  surfaceAccumulation?: WorldSurfaceAccumulation3D;
   destructibleProps: Map<string, DestructibleWorldPropRef>;
   syncDestructiblePropVisual: (id: string) => void;
   refreshTerrainVerticesLocal: (bounds?: TerrainDeformationRegion) => void;
@@ -44,6 +50,9 @@ export interface WorldSkillImpactResult {
   craterCarved: boolean;
   deformationKind: CraterKind | null;
   deformationDepth: number;
+  accumulatedKind: SurfaceAccumulationKind | null;
+  meltedSnow: boolean;
+  frozenWater: boolean;
   protectedBlocked: boolean;
   spawnedParticles: number;
   propsDamaged: number;
@@ -82,7 +91,7 @@ export function resolveSkillLandformProfile3D(params: {
   soilEffectiveDamage: number;
   weather: DestructionWeatherContext;
 }): { kind: CraterKind; radius: number; depth: number; spawnEjecta: boolean } | null {
-  const { skillType, rawPower, areaMult, heavyImpact, soilEffectiveDamage, weather } = params;
+  const { skillType, rawPower, areaMult, heavyImpact, soilEffectiveDamage } = params;
   const heavyScale = heavyImpact ? 1.28 : 1.0;
   const area = Math.min(1.45, Math.max(0.85, areaMult));
 
@@ -107,28 +116,12 @@ export function resolveSkillLandformProfile3D(params: {
         spawnEjecta: true,
       };
     }
-    case 'water': {
-      // Hydro Pump / Surf: directional hydro-erosion wash channel + mud levees (stronger when wet!)
-      if (rawPower < 30 && !heavyImpact) return null;
-      const wetBoost = 1 + weather.wetness * 0.35;
-      return {
-        kind: 'water_trench',
-        radius: Math.max(2.6, Math.min(4.8, (2.3 + Math.sqrt(rawPower) * 0.16) * area)),
-        depth: Math.max(0.32, Math.min(0.95, (0.28 + rawPower * 0.0048) * heavyScale * wetBoost)),
-        spawnEjecta: false,
-      };
-    }
-    case 'ice': {
-      // Ice Beam / Blizzard: raised frost-heave crystalline ridges (stronger in cold/snow!)
-      if (rawPower < 28 && !heavyImpact) return null;
-      const coldBoost = weather.tempC <= 4 ? 1.28 : 1.0;
-      return {
-        kind: 'ice_glacier',
-        radius: Math.max(2.4, Math.min(4.6, (2.2 + Math.sqrt(rawPower) * 0.15) * area)),
-        depth: Math.max(0.34, Math.min(1.05, (0.3 + rawPower * 0.0052) * heavyScale * coldBoost)),
-        spawnEjecta: false,
-      };
-    }
+    case 'water':
+    case 'ice':
+      // Water (Hydro Pump / Surf) & Ice (Blizzard / Ice Beam) accumulate REAL separate 3D water sheets &
+      // snowdrifts ON TOP of the untouched ground via `worldSurfaceAccumulation3D` — NEVER faking snow
+      // or water by lifting dirt/grass bedrock vertices!
+      return null;
     case 'fighting': {
       // Rock Smash / Close Combat: star-shaped radial ground fractures + buckled turf!
       if (soilEffectiveDamage < 16) return null;
@@ -190,6 +183,7 @@ export function applySkillToWorldDestruction3D(
   const {
     worldDestruction,
     physicalParticles,
+    surfaceAccumulation,
     destructibleProps,
     syncDestructiblePropVisual,
     refreshTerrainVerticesLocal,
@@ -216,7 +210,9 @@ export function applySkillToWorldDestruction3D(
   } = params;
 
   const surfAtTarget = worldDestruction.sampleSurfaceState(targetX, targetZ);
-  const isWetAtTarget = surfAtTarget.wet > 0.2 || weather.wetness > 0.35;
+  const accumAtTarget = surfaceAccumulation?.sampleDepthAt(targetX, targetZ);
+  const isWetAtTarget =
+    surfAtTarget.wet > 0.2 || weather.wetness > 0.35 || (accumAtTarget?.water ?? 0) > 0.03;
 
   // 1. Cast Real Physical Particle Operator (Vortex suction, Psychic/Rock debris lift, Fire/Water/Ice/Electric streams!)
   const opRes = physicalParticles.castSkillParticleOperator({
@@ -313,6 +309,55 @@ export function applySkillToWorldDestruction3D(
   });
 
   const castDirAngle = Math.atan2(targetZ - fromZ, targetX - fromX);
+
+  // 3B. Real Non-Bedrock 3D Surface Accumulation Layers (Piled Snowdrifts & Pooled Water Sheets + Elemental Reactions!)
+  let accumulatedKind: SurfaceAccumulationKind | null = null;
+  let meltedSnow = false;
+  let frozenWater = false;
+  if (surfaceAccumulation) {
+    const accArea = Math.min(1.5, Math.max(0.85, areaMult));
+    const heavyScale = heavyImpact ? 1.26 : 1.0;
+    if (skillType === 'ice') {
+      const rx = surfaceAccumulation.applyElementalReaction({
+        kind: 'ice',
+        x: targetX,
+        z: targetZ,
+        radius: 3.6 * accArea,
+        power: rawPower,
+      });
+      if (rx.frozenWater > 0.02) frozenWater = true;
+      const coldBoost = weather.tempC <= 4 ? 1.25 : 1.0;
+      surfaceAccumulation.addDeposit({
+        kind: 'snow',
+        x: targetX,
+        z: targetZ,
+        radius: Math.max(2.8, Math.min(6.4, (2.6 + Math.sqrt(rawPower) * 0.2) * accArea)),
+        thickness: Math.max(0.24, Math.min(0.88, (0.22 + rawPower * 0.0046) * heavyScale * coldBoost)),
+        dirAngle: castDirAngle,
+      });
+      accumulatedKind = 'snow';
+    } else if (skillType === 'water') {
+      const wetBoost = 1 + weather.wetness * 0.28;
+      surfaceAccumulation.addDeposit({
+        kind: 'water',
+        x: targetX,
+        z: targetZ,
+        radius: Math.max(3.2, Math.min(7.2, (2.9 + Math.sqrt(rawPower) * 0.22) * accArea)),
+        thickness: Math.max(0.18, Math.min(0.68, (0.16 + rawPower * 0.0036) * heavyScale * wetBoost)),
+        dirAngle: castDirAngle,
+      });
+      accumulatedKind = 'water';
+    } else if (skillType === 'fire') {
+      const rx = surfaceAccumulation.applyElementalReaction({
+        kind: 'fire',
+        x: targetX,
+        z: targetZ,
+        radius: 3.8 * accArea,
+        power: rawPower,
+      });
+      if (rx.meltedSnow > 0.02) meltedSnow = true;
+    }
+  }
 
   if (landformProfile && urbanProt >= 0.85) {
     protectedBlocked = true;
@@ -517,6 +562,9 @@ export function applySkillToWorldDestruction3D(
     craterCarved,
     deformationKind,
     deformationDepth,
+    accumulatedKind,
+    meltedSnow,
+    frozenWater,
     protectedBlocked,
     spawnedParticles: opRes.spawned,
     propsDamaged,

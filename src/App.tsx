@@ -11,7 +11,12 @@ import {
   type HomeIconActionId,
 } from './components/LcdScreen';
 import { Survivors3DArena } from './components/Survivors3DArena';
-import { mergeGameSettings, SETTINGS_CHANNEL } from './utils/sharedGameSettings';
+import {
+  applySharedSettingsToSave,
+  mergeGameSettings,
+  saveSharedSettingsPatch,
+  SETTINGS_CHANNEL,
+} from './utils/sharedGameSettings';
 import { ACCESSORY_CATALOG, ACHIEVEMENTS, FOOD_CATALOG, ROOM_CATALOG, SPECIES_CATALOG, getPokemonCryId } from './data/catalog';
 import {
   DEV_GRANT_CURRENCY_LEVEL,
@@ -162,11 +167,11 @@ export function App() {
       }
     }
     const tickedPets = loaded.pets.map((p) => tickPet(p, now).pet);
-    return {
+    return applySharedSettingsToSave({
       ...loaded,
       pets: tickedPets,
       meta: ensureFreshMetaProgress(loaded.meta, now),
-    };
+    });
   });
   const saveRef = useRef<GameSave>(save);
   saveRef.current = save;
@@ -1487,6 +1492,7 @@ export function App() {
   );
 
   const handleUpdateSettings = useCallback((patch: AppSettingsPatch) => {
+    saveSharedSettingsPatch(patch, true);
     setSave((prev) => {
       const next = mergeGameSettings(prev, patch);
       const nextPrefs = next.prefs;
@@ -1506,10 +1512,24 @@ export function App() {
     if (typeof BroadcastChannel === 'undefined') return;
     const channel = new BroadcastChannel(SETTINGS_CHANNEL);
     channel.onmessage = (event: MessageEvent<AppSettingsPatch>) => {
-      if (event.data && typeof event.data === 'object') handleUpdateSettings(event.data);
+      if (event.data && typeof event.data === 'object') {
+        setSave((prev) => {
+          const next = mergeGameSettings(prev, event.data);
+          const nextPrefs = next.prefs;
+          sound.setMasterVolume(nextPrefs?.masterVolume ?? 80);
+          sound.setMuteOnBlur(nextPrefs?.muteOnBlur ?? true);
+          sound.setSfxVolume(next.sfxVolume);
+          sound.setBgm(next.bgmEnabled, next.bgmVolume);
+          sound.setAmbient(nextPrefs?.ambientEnabled ?? true, nextPrefs?.ambientVolume ?? 68);
+          sound.setMuted(next.muted);
+          sound.setCry(next.cryEnabled ?? true, next.cryVolume ?? 80);
+          sound.setCombatSfx(next.combatSfxEnabled ?? true);
+          return next;
+        });
+      }
     };
     return () => channel.close();
-  }, [handleUpdateSettings]);
+  }, []);
 
   const handleHomeIconClick = useCallback(
     (action: HomeIconActionId, idx: number) => {
@@ -1855,11 +1875,11 @@ export function App() {
 
       const loaded = loadSlotSaveOrInitial(targetSlotId, now);
       const tickedPets = loaded.pets.map((p) => tickPet(p, now).pet);
-      const nextSave: GameSave = {
+      const nextSave: GameSave = applySharedSettingsToSave({
         ...loaded,
         pets: tickedPets,
         meta: ensureFreshMetaProgress(loaded.meta, now),
-      };
+      });
 
       setActiveSlotId(targetSlotId);
       syncUrlSaveSlotParam(targetSlotId);
@@ -1926,11 +1946,11 @@ export function App() {
 
       const loaded = loadSlotSaveOrInitial(targetSlotId, now);
       const tickedPets = loaded.pets.map((p) => tickPet(p, now).pet);
-      const nextSave: GameSave = {
+      const nextSave: GameSave = applySharedSettingsToSave({
         ...loaded,
         pets: tickedPets,
         meta: ensureFreshMetaProgress(loaded.meta, now),
-      };
+      });
 
       setActiveSlotId(targetSlotId);
       syncUrlSaveSlotParam(targetSlotId);
@@ -1980,7 +2000,7 @@ export function App() {
     const slotId = activeSlotIdRef.current;
     setDevActiveVirtualPetId(null);
     clearWorldCheckpointForSlot(slotId);
-    const fresh = createInitialSave();
+    const fresh = applySharedSettingsToSave(createInitialSave());
     persistSlotSave(slotId, fresh);
     setSave(fresh);
     setWorldSessionKey((k) => k + 1);

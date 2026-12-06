@@ -2,8 +2,14 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { DemoMapStore } from './demoMapStore';
 import { createRoot } from 'react-dom/client';
 import { HandheldConsole, type AppSettingsPatch } from '../../../src/components/HandheldConsole';
-import { createPet, loadSave, SAVE_STORAGE_KEY } from '../../../src/utils/petEngine';
-import { mergeGameSettings, persistDemoSettings } from '../../../src/utils/sharedGameSettings';
+import { createPet, SAVE_STORAGE_KEY } from '../../../src/utils/petEngine';
+import {
+  loadSharedSaveForDemo,
+  mergeGameSettings,
+  persistDemoSettings,
+  SETTINGS_CHANNEL,
+  SHARED_SETTINGS_STORAGE_KEY,
+} from '../../../src/utils/sharedGameSettings';
 import { DEFAULT_GAME_PREFS } from '../../../src/types/pet';
 import type { LcdMode } from '../../../src/types/pet';
 import { PixelItemImg } from '../../../src/components/PixelSprite';
@@ -40,7 +46,7 @@ export function createGameConsole(onEnvironment: (patch: AppSettingsPatch) => vo
   let leaveMap = () => {};
   const close = () => { leaveMap(); host.style.display = 'none'; document.body.classList.remove('demo-handheld-open'); };
   function Console() {
-    const [save, setSave] = useState(() => {const current=loadSave();return {...current,prefs:{...DEFAULT_GAME_PREFS,...current.prefs}}});
+    const [save, setSave] = useState(() => loadSharedSaveForDemo());
     const settingsSignature=(s:typeof save)=>JSON.stringify([s.prefs,s.muted,s.sfxVolume,s.bgmEnabled,s.bgmVolume,s.cryEnabled,s.cryVolume,s.combatSfxEnabled,s.showShell,s.shellTheme,s.keyBindings,s.trainerProfile]);
     const lastSettings=useRef(settingsSignature(save));
     const [mode,setMode] = useState<LcdMode>('menu');
@@ -69,14 +75,27 @@ export function createGameConsole(onEnvironment: (patch: AppSettingsPatch) => vo
     },[showControls,controlPage]);
     useEffect(()=>{
       const onStorage=(event:StorageEvent)=>{
-        if(event.key!==SAVE_STORAGE_KEY||!event.newValue)return;
-        const loaded=loadSave(),next={...loaded,prefs:{...DEFAULT_GAME_PREFS,...loaded.prefs}};
+        if(
+          event.key!==SHARED_SETTINGS_STORAGE_KEY&&
+          event.key!==SAVE_STORAGE_KEY&&
+          !(event.key&&event.key.startsWith('pocket_paw_slot_save_v2:'))
+        )return;
+        const next=loadSharedSaveForDemo();
         const signature=settingsSignature(next);if(signature===lastSettings.current)return;
         lastSettings.current=signature;setSave(next);
         onEnvironment({prefs:next.prefs,muted:next.muted,sfxVolume:next.sfxVolume,bgmEnabled:next.bgmEnabled,bgmVolume:next.bgmVolume});
       };
       window.addEventListener('storage',onStorage);
-      return ()=>window.removeEventListener('storage',onStorage);
+      let channel:BroadcastChannel|null=null;
+      if(typeof BroadcastChannel!=='undefined'){
+        channel=new BroadcastChannel(SETTINGS_CHANNEL);
+        channel.onmessage=(event:MessageEvent<AppSettingsPatch>)=>{
+          if(!event.data||typeof event.data!=='object')return;
+          setSave(s=>mergeGameSettings(s,event.data));
+          onEnvironment(event.data);
+        };
+      }
+      return ()=>{window.removeEventListener('storage',onStorage);channel?.close()};
     },[]);
     const noop = () => {};
     const openControls=(page:DemoControlPage)=>{setControlPage(page);setShowControls(true)};

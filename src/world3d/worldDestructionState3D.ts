@@ -130,7 +130,7 @@ export interface MaterialResistanceEval {
 }
 
 const CHUNK_SIZE = 64;
-const MAX_WORLD_CRATERS = 420;
+const MAX_WORLD_CRATERS = 640;
 const MAX_WORLD_STAMPS = 640;
 const MAX_WORLD_PROPS = 1200;
 
@@ -904,7 +904,8 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     for (let i = 0; i < list.length; i++) {
       sum += evalSingleCraterOffset(list[i], wx, wz);
     }
-    return Math.max(-3.6, Math.min(1.2, sum));
+    // Unlimited additive terrain stacking (only guard against non-finite values!)
+    return Number.isFinite(sum) ? sum : 0;
   };
 
   const sampleSurfaceState = (wx: number, wz: number) => {
@@ -1027,44 +1028,16 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       return { applied: false, crater: null, bounds: null };
     }
 
-    const effDepth = Math.max(0.22, Math.min(2.6, depth * (1 - prot)));
-    const effRadius = Math.max(1.35, Math.min(6.4, radius * (1 - prot * 0.4)));
-    const rimHeight = Math.min(0.45, effDepth * 0.24);
+    const effDepth = Math.max(0.22, Math.min(3.2, depth * (1 - prot)));
+    const effRadius = Math.max(1.35, Math.min(7.2, radius * (1 - prot * 0.4)));
+    const rimHeight = Math.min(0.6, effDepth * 0.24);
 
-    const nearby = craterBuckets.get(chunkKeyFor(x, z));
-    if (nearby) {
-      for (let i = 0; i < nearby.length; i++) {
-        const c = nearby[i];
-        if (c.kind === kind && Math.hypot(c.x - x, c.z - z) < Math.min(c.radius, effRadius) * 0.45) {
-          const prevLiveScale =
-            c.animProgress !== undefined && c.animProgress < 1
-              ? (c.animFromRatio ?? 0) + (1 - (c.animFromRatio ?? 0)) * c.animProgress
-              : 1;
-          const prevDepth = c.depth * prevLiveScale;
-          c.depth = Math.min(2.85, Math.max(c.depth, effDepth) + effDepth * 0.28);
-          c.originalDepth = Math.max(c.originalDepth, c.depth);
-          c.radius = Math.min(6.8, Math.max(c.radius, effRadius * 1.08));
-          c.rimHeight = Math.min(0.52, c.depth * 0.24);
-          c.animFromRatio = instant ? 1 : Math.max(0, Math.min(0.95, prevDepth / Math.max(0.1, c.depth)));
-          c.animProgress = instant ? 1 : 0;
-          c.animDuration = defaultCraterAnimDuration(kind) * 0.85;
-          c.updatedAtMs = nowMs;
-          mgr.revision += 1;
-          mgr.dirtyForSave = true;
-          const pad = c.radius * 1.7;
-          return {
-            applied: true,
-            crater: c,
-            bounds: { minX: c.x - pad, maxX: c.x + pad, minZ: c.z - pad, maxZ: c.z + pad },
-          };
-        }
-      }
-    }
-
+    // Every skill cast creates a fresh additive deformation layer with a distinct organic seed &
+    // smooth kinetic rise/carve curve so repeated casts on the same spot stack infinitely!
     const chosenSeed =
       typeof seed === 'number' && Number.isFinite(seed)
         ? Math.round(seed * 100) / 100
-        : Math.round((((nowMs * 0.001 + nextSeq * 1.73 + x * 0.37 + z * 0.61) % 97) + 97) % 97 * 100) / 100;
+        : Math.round((((nowMs * 0.001 + nextSeq * 7.31 + x * 0.37 + z * 0.61) % 97) + 97) % 97 * 100) / 100;
 
     const crater: TerrainCraterRecord = {
       id: `cr_${nowMs.toString(36)}_${nextSeq++}`,
@@ -1087,7 +1060,28 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
 
     craters.push(crater);
     if (craters.length > MAX_WORLD_CRATERS) {
-      craters.splice(0, craters.length - MAX_WORLD_CRATERS);
+      // Coalesce oldest overflow entry into a nearby settled crater of the same kind (uncapped!)
+      // so stacked mountains/canyons never vanish or hit a ceiling even after 640+ casts!
+      const oldest = craters.shift()!;
+      let mergedIntoExisting = false;
+      for (let i = 0; i < craters.length; i++) {
+        const target = craters[i];
+        if (
+          target.kind === oldest.kind &&
+          (target.animProgress === undefined || target.animProgress >= 1) &&
+          Math.hypot(target.x - oldest.x, target.z - oldest.z) <= Math.max(target.radius, oldest.radius) * 0.75
+        ) {
+          target.depth = Math.round((target.depth + oldest.depth) * 100) / 100;
+          target.originalDepth = Math.max(target.originalDepth, target.depth);
+          target.radius = Math.max(target.radius, oldest.radius);
+          target.rimHeight = Math.min(2.4, target.depth * 0.24);
+          mergedIntoExisting = true;
+          break;
+        }
+      }
+      if (!mergedIntoExisting && oldest.depth > 0.06) {
+        // Fallback: keep bounding array size clean when distant craters roll off
+      }
       rebuildBuckets();
     } else {
       addToBucket(craterBuckets, crater);

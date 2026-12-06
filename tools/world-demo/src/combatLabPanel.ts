@@ -5,7 +5,9 @@ import {
 } from '../../../src/data/survivorsTactics';
 import type { WorldDestructionRecoverySpeed } from '../../../src/world3d/worldDestructionState3D';
 import {
+  COMBAT_LAB_BIOME_OPTIONS,
   COMBAT_LAB_FEATURED_SKILL_IDS,
+  type CombatLabBiomeChoice,
   type CombatLabComboId,
   type CombatLabController,
   type CombatLabTelemetry,
@@ -50,6 +52,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   let controller: CombatLabController | null = null;
   let collapsed = false;
   let selectedSkillId: SurvivorSkillId = 'earthquake';
+  let selectedBiome: CombatLabBiomeChoice = 'auto';
 
   const panel = document.createElement('aside');
   panel.className = 'combat-lab-panel';
@@ -61,9 +64,17 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       <strong>⚔️ 战斗与地形破坏试验台</strong>
       <button type="button" class="clab-toggle" aria-expanded="true">收起</button>
     </div>
-    <div class="clab-stats" id="clab-stats">形变 0 · 烙印 0 · 树 12/12 · 石 10/10 · 粒子 0 · 晴朗 24°C</div>
+    <div class="clab-stats" id="clab-stats">随机地形 · 形变 0 · 树 30/30 · 石 20/20 · 粒子 0 · 晴朗 24°C</div>
     <div class="clab-body">
-      <div class="clab-log" id="clab-log">提示：天气/昼夜可直接在顶部状态栏切换；按住 Shift 点击地面可定点释放当前真实招式！</div>
+      <div class="clab-log" id="clab-log">提示：当前为真实随机程序化地形！招式可无限叠加地貌/雪层/水面；按住 Shift 点击地面可定点施法！</div>
+
+      <div class="clab-sec">
+        <div class="clab-sec-title">0. 真实随机地形世界（复用主游戏地形引擎）</div>
+        <div class="clab-grid is-weather" id="clab-biome-row"></div>
+        <div class="clab-row is-actions">
+          <button type="button" class="clab-btn is-accent" id="clab-reroll">🎲 换一批随机地形</button>
+        </div>
+      </div>
 
       <div class="clab-sec">
         <div class="clab-sec-title">1. 一键元素涌现 & 动态抗性连招</div>
@@ -91,6 +102,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   const toggleBtn = panel.querySelector('.clab-toggle') as HTMLButtonElement;
   const statsEl = panel.querySelector('#clab-stats') as HTMLElement;
   const logEl = panel.querySelector('#clab-log') as HTMLElement;
+  const biomeRow = panel.querySelector('#clab-biome-row') as HTMLElement;
   const comboRow = panel.querySelector('#clab-combo-row') as HTMLElement;
   const searchInput = panel.querySelector('#clab-search') as HTMLInputElement;
   const skillRow = panel.querySelector('#clab-skill-row') as HTMLElement;
@@ -101,6 +113,26 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     bodyEl.hidden = collapsed;
     toggleBtn.textContent = collapsed ? '展开' : '收起';
     toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+  });
+
+  // Random procedural world biome selector & reroll button
+  const biomeButtons: HTMLButtonElement[] = [];
+  COMBAT_LAB_BIOME_OPTIONS.forEach((b) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `clab-btn is-mini ${b.id === selectedBiome ? 'active' : ''}`;
+    btn.dataset.biome = b.id;
+    btn.textContent = b.label;
+    btn.addEventListener('click', () => {
+      selectedBiome = b.id;
+      biomeButtons.forEach((el) => el.classList.toggle('active', el.dataset.biome === selectedBiome));
+      controller?.rerollWorld(selectedBiome);
+    });
+    biomeButtons.push(btn);
+    biomeRow.appendChild(btn);
+  });
+  (panel.querySelector('#clab-reroll') as HTMLButtonElement).addEventListener('click', () => {
+    controller?.rerollWorld(selectedBiome);
   });
 
   // Combo buttons
@@ -200,7 +232,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   viewport.appendChild(panel);
 
   const updateTelemetry = (t: CombatLabTelemetry) => {
-    statsEl.textContent = `形变 ${t.craters} · 烙印 ${t.stamps} · 树 ${t.intactTrees}/${t.totalTrees} · 石 ${t.intactRocks}/${t.totalRocks} · 粒子 ${t.activeParticles} · ${t.weatherLabel} ${t.tempC}°C`;
+    statsEl.textContent = `${t.worldBiomeLabel} ${t.worldSeedLabel} · 形变 ${t.craters} · 树 ${t.intactTrees}/${t.totalTrees} · 石 ${t.intactRocks}/${t.totalRocks} · 粒子 ${t.activeParticles} · ${t.weatherLabel} ${t.tempC}°C`;
     logEl.textContent = t.lastLog;
   };
 
