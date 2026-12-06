@@ -1819,7 +1819,18 @@ class RetroSoundEngine {
       | 'fairy'
       | 'bug'
       | 'steel'
-      | 'normal',
+      | 'normal'
+      | 'chomp'
+      | 'siphon'
+      | 'status_weather'
+      | 'status_heal'
+      | 'status_barrier'
+      | 'status_buff'
+      | 'status_hex'
+      | 'coin_rain'
+      | 'explosion'
+      | 'melody'
+      | 'steam',
     durationSec: number,
     strength = 1.0,
   ) {
@@ -2351,6 +2362,209 @@ class RetroSoundEngine {
       });
       this.tone(185, 0.28, dur * 0.22, 'triangle', 0.095 * powerGain, false, 42);
       this.tone(128, 0.34, dur * 0.42, 'sine', 0.085 * powerGain, false, 34);
+    } else if (family === 'chomp') {
+      // Heavy hinged jaw tension -> sharp percussive bone/metallic bite snap & crunch!
+      this.tone(240, 0.14, 0.04, 'triangle', 0.055 * powerGain, false, 130);
+      this.tone(180, 0.18, dur * 0.34, 'sawtooth', 0.1 * powerGain, false, 46);
+      spawnSparseAccents(3, 620, 1900, 2.2, 0.09, 0.045, 0.095);
+      spawnFilteredNoise({
+        filterType: 'lowpass',
+        fStart: 280,
+        fPeak: 540,
+        fEnd: 95,
+        q: 1.8,
+        lfoHz: 4.0,
+        lfoDepth: 80,
+        gainPeak: 0.17,
+        attackFrac: 0.28,
+        peakFrac: 0.44,
+      });
+    } else if (family === 'siphon') {
+      // Smooth upward harmonic vitality absorption glissando + shimmering energy droplets
+      const o1 = ctx.createOscillator();
+      const o2 = ctx.createOscillator();
+      o1.type = 'sine';
+      o2.type = 'triangle';
+      o1.frequency.setValueAtTime(293.66, now);
+      o1.frequency.exponentialRampToValueAtTime(659.25, now + dur * 0.72);
+      o1.frequency.exponentialRampToValueAtTime(783.99, end);
+      o2.frequency.setValueAtTime(440, now);
+      o2.frequency.exponentialRampToValueAtTime(987.77, now + dur * 0.75);
+      const g = ctx.createGain();
+      const pk = Math.max(0.001, 0.068 * powerGain * volScale);
+      g.gain.setValueAtTime(0.0004, now);
+      g.gain.exponentialRampToValueAtTime(pk, now + dur * 0.35);
+      g.gain.exponentialRampToValueAtTime(0.0001, end + 0.1);
+      o1.connect(g);
+      o2.connect(g);
+      g.connect(ctx.destination);
+      o1.start(now);
+      o2.start(now);
+      o1.stop(end + 0.14);
+      o2.stop(end + 0.14);
+      const drops = [523.25, 659.25, 783.99, 1046.5];
+      for (let i = 0; i < 4; i++) {
+        this.tone(drops[i], 0.14, dur * (0.18 + i * 0.16), 'triangle', 0.032 * powerGain, false, drops[i] * 1.15);
+      }
+    } else if (family === 'status_weather') {
+      // Majestic skyward atmospheric summoning swell
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 200,
+        fPeak: 960,
+        fEnd: 280,
+        q: 1.9,
+        lfoHz: 1.4,
+        lfoDepth: 120,
+        gainPeak: 0.19,
+        attackFrac: 0.32,
+        peakFrac: 0.62,
+      });
+      this.tone(261.63, dur * 0.7, 0.08, 'triangle', 0.055 * powerGain, false, 523.25);
+      this.tone(392.0, dur * 0.65, 0.2, 'sine', 0.05 * powerGain, false, 783.99);
+    } else if (family === 'status_heal') {
+      // Soothing healing bell chord bloom
+      const chord = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+      for (let i = 0; i < chord.length; i++) {
+        this.tone(chord[i], 0.38, i * 0.09, 'triangle', 0.044 * powerGain, false, chord[i] * 1.02);
+      }
+    } else if (family === 'status_barrier') {
+      // Crisp crystalline prism shield assembly hum
+      this.tone(660, 0.25, 0.0, 'triangle', 0.06 * powerGain, false, 990);
+      this.tone(990, 0.35, 0.1, 'sine', 0.055 * powerGain, false, 1320);
+      spawnFilteredNoise({
+        filterType: 'highpass',
+        fStart: 1600,
+        fPeak: 3200,
+        fEnd: 1200,
+        q: 2.2,
+        lfoHz: 6.0,
+        lfoDepth: 220,
+        gainPeak: 0.075,
+        attackFrac: 0.12,
+        peakFrac: 0.4,
+      });
+    } else if (family === 'status_buff') {
+      // Ascending heroic war-cry / swords-dance power surge
+      const arp = [392.0, 493.88, 587.33, 783.99, 987.77];
+      for (let i = 0; i < arp.length; i++) {
+        this.tone(arp[i], 0.22, i * 0.075, 'sawtooth', 0.036 * powerGain, false, arp[i] * 1.06);
+      }
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 420,
+        fPeak: 1450,
+        fEnd: 520,
+        q: 1.8,
+        lfoHz: 4.2,
+        lfoDepth: 160,
+        gainPeak: 0.11,
+        attackFrac: 0.22,
+        peakFrac: 0.58,
+      });
+    } else if (family === 'status_hex') {
+      // Eerie hushed curse mist sweep
+      this.tone(311.13, dur * 0.6, 0.04, 'sine', 0.055 * powerGain, false, 233.08);
+      this.tone(440.0, dur * 0.55, 0.16, 'triangle', 0.04 * powerGain, false, 311.13);
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 480,
+        fPeak: 920,
+        fEnd: 260,
+        q: 2.8,
+        lfoHz: 2.4,
+        lfoDepth: 130,
+        gainPeak: 0.12,
+        attackFrac: 0.25,
+        peakFrac: 0.5,
+      });
+    } else if (family === 'coin_rain') {
+      // Sparkling cascade of glittering golden coin clinks!
+      const coins = [1318.51, 1567.98, 1975.53, 2093.0, 2637.02, 1760.0, 2349.32, 3135.96];
+      const count = Math.min(10, Math.max(5, Math.round(dur * 4.5)));
+      for (let i = 0; i < count; i++) {
+        const delay = 0.04 + (i / count) * (dur * 0.72) + Math.random() * 0.06;
+        const f = coins[(i * 3 + Math.floor(Math.random() * 2)) % coins.length];
+        this.tone(f, 0.12, delay, 'triangle', 0.042 * powerGain, false, f * 1.18);
+      }
+    } else if (family === 'explosion') {
+      // Cataclysmic nuclear detonation: sub-bass slam + roaring blast debris tail!
+      this.tone(130, 0.45, 0.04, 'sawtooth', 0.13 * powerGain, false, 28);
+      this.tone(84, 0.55, 0.08, 'triangle', 0.12 * powerGain, false, 24);
+      spawnFilteredNoise({
+        filterType: 'lowpass',
+        fStart: 1200,
+        fPeak: 380,
+        fEnd: 65,
+        q: 1.6,
+        lfoHz: 2.2,
+        lfoDepth: 75,
+        gainPeak: 0.28,
+        attackFrac: 0.06,
+        peakFrac: 0.28,
+      });
+    } else if (family === 'melody') {
+      // Resonant harmonic vocal/boomburst soundwave chorus
+      const o1 = ctx.createOscillator();
+      const o2 = ctx.createOscillator();
+      o1.type = 'triangle';
+      o2.type = 'sine';
+      o1.frequency.setValueAtTime(329.63, now);
+      o1.frequency.exponentialRampToValueAtTime(659.25, now + dur * 0.45);
+      o1.frequency.exponentialRampToValueAtTime(440, end);
+      o2.frequency.setValueAtTime(493.88, now);
+      o2.frequency.exponentialRampToValueAtTime(987.77, now + dur * 0.48);
+      o2.frequency.exponentialRampToValueAtTime(659.25, end);
+      const g = ctx.createGain();
+      const pk = Math.max(0.001, 0.082 * powerGain * volScale);
+      g.gain.setValueAtTime(0.0004, now);
+      g.gain.exponentialRampToValueAtTime(pk, now + dur * 0.2);
+      g.gain.exponentialRampToValueAtTime(0.0001, end + 0.1);
+      o1.connect(g);
+      o2.connect(g);
+      g.connect(ctx.destination);
+      o1.start(now);
+      o2.start(now);
+      o1.stop(end + 0.14);
+      o2.stop(end + 0.14);
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 420,
+        fPeak: 1200,
+        fEnd: 320,
+        q: 2.0,
+        lfoHz: 5.5,
+        lfoDepth: 150,
+        gainPeak: 0.12,
+        attackFrac: 0.14,
+        peakFrac: 0.48,
+      });
+    } else if (family === 'steam') {
+      // Pressurized boiling hydro jet + high-frequency hissing white steam cloud!
+      spawnFilteredNoise({
+        filterType: 'highpass',
+        fStart: 1200,
+        fPeak: 2900,
+        fEnd: 950,
+        q: 1.4,
+        lfoHz: 3.2,
+        lfoDepth: 280,
+        gainPeak: 0.18,
+        attackFrac: 0.16,
+        peakFrac: 0.48,
+      });
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 280,
+        fPeak: 720,
+        fEnd: 190,
+        q: 1.3,
+        lfoHz: 2.1,
+        lfoDepth: 90,
+        gainPeak: 0.14,
+        attackFrac: 0.18,
+        peakFrac: 0.5,
+      });
     } else {
       // Fighting kinetic wind-whoosh flurry + heavy finisher shockwave thud
       spawnFilteredNoise({
@@ -2374,6 +2588,7 @@ class RetroSoundEngine {
     skillType?: string;
     skillId?: string;
     behavior?: string;
+    audioVariant?: string;
     heavy?: boolean;
     durationSec?: number;
     strength?: number;
@@ -2383,12 +2598,32 @@ class RetroSoundEngine {
     const id = (params.skillId ?? '').toLowerCase();
     const type = (params.skillType ?? '').toLowerCase();
     const behavior = (params.behavior ?? '').toLowerCase();
+    const audioVariant = (params.audioVariant ?? '').toLowerCase();
     const str = params.strength ?? 1.0;
 
     // Tectonic rifting moves hand off directly to `playSustainedTerrainShift` for one unbroken continuous roar —
     // play only a subtle crisp trigger thud here so there is ZERO double-triggered or repetitive audio!
     if (id === 'earthquake' || id === 'fissure' || id === 'precipice_blades') {
       this.tone(112, 0.14, 0, 'triangle', 0.065, false, 48);
+      return;
+    }
+
+    // Route dedicated cross-type move audio variants FIRST (chomp, siphon, coin rain, explosion, melody, steam, status rituals!)
+    const variantDur = params.durationSec ?? 1.65;
+    if (
+      audioVariant === 'chomp' ||
+      audioVariant === 'siphon' ||
+      audioVariant === 'status_weather' ||
+      audioVariant === 'status_heal' ||
+      audioVariant === 'status_barrier' ||
+      audioVariant === 'status_buff' ||
+      audioVariant === 'status_hex' ||
+      audioVariant === 'coin_rain' ||
+      audioVariant === 'explosion' ||
+      audioVariant === 'melody' ||
+      audioVariant === 'steam'
+    ) {
+      this.playSustainedElementalStream(audioVariant, variantDur, str);
       return;
     }
 

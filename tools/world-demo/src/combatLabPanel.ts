@@ -1,5 +1,6 @@
 import {
   SURVIVOR_SKILLS,
+  type PokemonType18,
   type SurvivorSkillId,
   type SurvivorSkillMeta,
 } from '../../../src/data/survivorsTactics';
@@ -9,6 +10,7 @@ import {
   type SkillEffectIntensityConfig3D,
 } from '../../../src/world3d/worldSkillInteraction3D';
 import { getSkillPersistentDurationSec3D } from '../../../src/world3d/physicalSkillVfx3D';
+import { resolveMoveStyleProfile3D } from '../../../src/world3d/moveVisualSignature3D';
 import {
   COMBAT_LAB_BIOME_OPTIONS,
   COMBAT_LAB_FEATURED_SKILL_IDS,
@@ -45,9 +47,74 @@ const RECOVERY_MODES: readonly { id: WorldDestructionRecoverySpeed; label: strin
   { id: 'permanent', label: '永久' },
 ];
 
-const ALL_ATTACK_MOVES: SurvivorSkillMeta[] = Object.values(SURVIVOR_SKILLS)
-  .filter((s) => s.category === 'attack' && (s.rawPower >= 35 || s.powerMult >= 0.8))
-  .sort((a, b) => (b.rawPower || 0) - (a.rawPower || 0));
+type SkillFilterId = 'featured' | 'status' | PokemonType18;
+
+const SKILL_TYPE_FILTERS: readonly { id: SkillFilterId; label: string; color?: string }[] = [
+  { id: 'featured', label: '精选' },
+  { id: 'status', label: '变化', color: '#74c0fc' },
+  { id: 'fire', label: '火', color: '#ff6b24' },
+  { id: 'water', label: '水', color: '#228be6' },
+  { id: 'grass', label: '草', color: '#40c057' },
+  { id: 'electric', label: '电', color: '#fcc419' },
+  { id: 'ice', label: '冰', color: '#22b8cf' },
+  { id: 'ground', label: '地', color: '#d98a3c' },
+  { id: 'rock', label: '岩', color: '#a68a64' },
+  { id: 'flying', label: '飞', color: '#74c0fc' },
+  { id: 'poison', label: '毒', color: '#ae3ec9' },
+  { id: 'bug', label: '虫', color: '#82c91e' },
+  { id: 'ghost', label: '幽', color: '#7950f2' },
+  { id: 'dark', label: '恶', color: '#c92a6a' },
+  { id: 'psychic', label: '超', color: '#f06595' },
+  { id: 'dragon', label: '龙', color: '#4c6ef5' },
+  { id: 'steel', label: '钢', color: '#94a3b8' },
+  { id: 'fairy', label: '妖', color: '#f783ac' },
+  { id: 'fighting', label: '格', color: '#e03131' },
+  { id: 'normal', label: '般', color: '#ced4da' },
+];
+
+const FEATURED_SET = new Set<string>(COMBAT_LAB_FEATURED_SKILL_IDS);
+const ICONIC_STATUS_SET = new Set<string>([
+  'rain_dance',
+  'sunny_day',
+  'sandstorm',
+  'snowscape',
+  'hail',
+  'swords_dance',
+  'dragon_dance',
+  'calm_mind',
+  'nasty_plot',
+  'protect',
+  'light_screen',
+  'reflect',
+  'iron_defense',
+  'heal_bell',
+  'synthesis',
+  'recover',
+  'roost',
+  'will_o_wisp',
+  'thunder_wave',
+  'toxic',
+  'tailwind',
+]);
+const SEARCH_ALIAS_MAP: Record<string, string[]> = {
+  '祈雨': ['求雨', 'rain_dance'],
+  '放晴': ['大晴天', 'sunny_day'],
+  '下雪': ['雪景', '冰雹', 'snowscape', 'hail'],
+  '龙舞': ['龙之舞', 'dragon_dance'],
+  '铁壁': ['iron_defense'],
+};
+const ALL_DEX_MOVES: SurvivorSkillMeta[] = Object.values(SURVIVOR_SKILLS).sort((a, b) => {
+  const aIconic = ICONIC_STATUS_SET.has(a.id) ? 1 : 0;
+  const bIconic = ICONIC_STATUS_SET.has(b.id) ? 1 : 0;
+  const aStyle = resolveMoveStyleProfile3D(a).subStyle !== 'default' ? 1 : 0;
+  const bStyle = resolveMoveStyleProfile3D(b).subStyle !== 'default' ? 1 : 0;
+  const aFeat = FEATURED_SET.has(a.id) ? 1 : 0;
+  const bFeat = FEATURED_SET.has(b.id) ? 1 : 0;
+  if (aFeat !== bFeat) return bFeat - aFeat;
+  if (aIconic !== bIconic) return bIconic - aIconic;
+  if (aStyle !== bStyle) return bStyle - aStyle;
+  return (b.rawPower || 0) - (a.rawPower || 0);
+});
 
 const FEATURED_MOVES: SurvivorSkillMeta[] = COMBAT_LAB_FEATURED_SKILL_IDS
   .map((id) => SURVIVOR_SKILLS[id])
@@ -63,6 +130,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   let collapsed = false;
   let activeTab: LabTabId = 'skills';
   let selectedSkillId: SurvivorSkillId = 'earthquake';
+  let activeFilter: SkillFilterId = 'featured';
   let selectedBiome: CombatLabBiomeChoice = 'auto';
   let clickToCast = true;
   let visibleMoveList: SurvivorSkillMeta[] = FEATURED_MOVES;
@@ -98,7 +166,8 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       <div class="clab-log" id="clab-log">左键点地施法 · 长按地面蓄力放大 · 拖动转视角 · 1~6/F 放招！</div>
 
       <div class="clab-pane" data-pane="skills">
-        <input type="search" class="clab-search" id="clab-search" placeholder="🔍 搜全图鉴招式/属性（地震 / 岩崩 / 暴风雪 / 冲浪）" autocomplete="off" />
+        <input type="search" class="clab-search" id="clab-search" placeholder="🔍 搜全图鉴 865 招式（大字爆炎 / 咬碎 / 淘金潮 / 求雨）" autocomplete="off" />
+        <div class="clab-type-bar" id="clab-type-bar" role="group" aria-label="按属性筛选招式"></div>
         <div class="clab-grid is-skills" id="clab-skill-row"></div>
       </div>
 
@@ -153,6 +222,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   const biomeRow = panel.querySelector('#clab-biome-row') as HTMLElement;
   const comboRow = panel.querySelector('#clab-combo-row') as HTMLElement;
   const searchInput = panel.querySelector('#clab-search') as HTMLInputElement;
+  const typeBar = panel.querySelector('#clab-type-bar') as HTMLElement;
   const skillRow = panel.querySelector('#clab-skill-row') as HTMLElement;
   const recRow = panel.querySelector('#clab-rec-row') as HTMLElement;
 
@@ -255,17 +325,67 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     comboRow.appendChild(btn);
   });
 
+  const typeFilterBtns: HTMLButtonElement[] = [];
+  SKILL_TYPE_FILTERS.forEach((tf) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `clab-type-chip ${tf.id === activeFilter ? 'active' : ''}`;
+    btn.dataset.filter = tf.id;
+    btn.textContent = tf.label;
+    if (tf.color) btn.style.borderBottomColor = tf.color;
+    btn.addEventListener('click', () => {
+      activeFilter = tf.id;
+      typeFilterBtns.forEach((b) => b.classList.toggle('active', b.dataset.filter === activeFilter));
+      renderSkillButtons(searchInput.value);
+    });
+    typeFilterBtns.push(btn);
+    typeBar.appendChild(btn);
+  });
+
   const renderSkillButtons = (query = '') => {
     const q = query.trim().toLowerCase();
-    const list = q
-      ? ALL_ATTACK_MOVES.filter(
-          (sk) =>
-            sk.name.toLowerCase().includes(q) ||
-            sk.typeLabel.toLowerCase().includes(q) ||
-            sk.pokemonType.toLowerCase().includes(q) ||
-            sk.id.toLowerCase().includes(q),
-        ).slice(0, 20)
-      : FEATURED_MOVES;
+    const filterPool =
+      activeFilter === 'featured'
+        ? ALL_DEX_MOVES
+        : activeFilter === 'status'
+          ? ALL_DEX_MOVES.filter((sk) => sk.damageClass === 'status' || sk.category === 'support')
+          : ALL_DEX_MOVES.filter((sk) => sk.pokemonType === activeFilter);
+
+    let list: SurvivorSkillMeta[];
+    if (q) {
+      const terms = [q, ...(SEARCH_ALIAS_MAP[q] ?? [])];
+      const matchesQuery = (sk: SurvivorSkillMeta) => {
+        const st = resolveMoveStyleProfile3D(sk);
+        const hayName = sk.name.toLowerCase();
+        const hayType = sk.typeLabel.toLowerCase();
+        const hayPoke = sk.pokemonType.toLowerCase();
+        const hayId = sk.id.toLowerCase();
+        const hayTag = st.styleTagZh.toLowerCase();
+        return terms.some(
+          (t) =>
+            hayName.includes(t) ||
+            hayType.includes(t) ||
+            hayPoke.includes(t) ||
+            hayId.includes(t) ||
+            hayTag.includes(t),
+        );
+      };
+      const scoped = filterPool.filter(matchesQuery);
+      // Respect active type/status chip first; fall back to full 865-move dex if scoped has 0 hits
+      const poolResult = scoped.length > 0 || activeFilter === 'featured' ? scoped : ALL_DEX_MOVES.filter(matchesQuery);
+      // Prioritize direct name/id hits ahead of style-tag substring hits
+      list = poolResult
+        .sort((a, b) => {
+          const aName = terms.some((t) => a.name.toLowerCase().includes(t) || a.id.toLowerCase().includes(t)) ? 1 : 0;
+          const bName = terms.some((t) => b.name.toLowerCase().includes(t) || b.id.toLowerCase().includes(t)) ? 1 : 0;
+          return bName - aName;
+        })
+        .slice(0, 48);
+    } else if (activeFilter === 'featured') {
+      list = FEATURED_MOVES;
+    } else {
+      list = filterPool.slice(0, 96);
+    }
     visibleMoveList = list;
 
     skillRow.innerHTML = '';
@@ -283,7 +403,8 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       btn.className = `clab-btn is-skill ${sk.id === selectedSkillId ? 'active' : ''}`;
       btn.style.borderLeftColor = sk.color;
       btn.dataset.skillId = sk.id;
-      btn.title = `${sk.name}（${sk.typeLabel} · 威力 ${sk.rawPower || '-'}）${idx < 6 ? ` · 快捷键 ${idx + 1}` : ''}`;
+      const st = resolveMoveStyleProfile3D(sk);
+      btn.title = `${sk.name}（${sk.typeLabel}${st.styleTagZh ? ` · ${st.styleTagZh}` : ''} · 威力 ${sk.rawPower || '变化'}）${idx < 6 ? ` · 快捷键 ${idx + 1}` : ''}`;
 
       const ico = document.createElement('img');
       ico.src = sk.sprite;
@@ -298,7 +419,9 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       const sustainSec = getSkillPersistentDurationSec3D(sk.id);
       metaEl.textContent = sustainSec
         ? `${sk.typeLabel} · 持续${sustainSec.toFixed(1)}s`
-        : `${sk.typeLabel} · ${sk.rawPower > 0 ? sk.rawPower : sk.tag}`;
+        : st.styleTagZh
+          ? `${sk.typeLabel} · ${st.styleTagZh}`
+          : `${sk.typeLabel} · ${sk.rawPower > 0 ? sk.rawPower : sk.tag}`;
       if (sustainSec) metaEl.classList.add('is-sustain');
       textWrap.append(nameEl, metaEl);
 

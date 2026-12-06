@@ -40,6 +40,31 @@ const SIGNATURE_CASES: [SurvivorSkillId, PhysicalSkillVfxArchetype][] = [
   ['bug_buzz', 'chitin_swarm_spiral'],
   ['behemoth_blade', 'steel_blade_barrage'],
   ['giga_impact', 'sonic_shockwave_burst'],
+  // Cross-type universal signature archetypes & iconic sub-style variants:
+  ['crunch', 'fang_chomp'],
+  ['fire_fang', 'fang_chomp'],
+  ['giga_drain', 'life_siphon'],
+  ['leech_life', 'life_siphon'],
+  ['sunny_day', 'status_aura_ritual'],
+  ['rain_dance', 'status_aura_ritual'],
+  ['swords_dance', 'status_aura_ritual'],
+  ['protect_barrier', 'status_aura_ritual'],
+  ['heal_bell', 'status_aura_ritual'],
+  ['will_o_wisp', 'status_aura_ritual'],
+  ['fire_blast', 'signature_strike'],
+  ['eruption', 'signature_strike'],
+  ['make_it_rain', 'signature_strike'],
+  ['gigaton_hammer', 'signature_strike'],
+  ['explosion', 'signature_strike'],
+  ['tri_attack', 'signature_strike'],
+  ['swift_volley', 'signature_strike'],
+  ['bubble_beam', 'signature_strike'],
+  ['petal_blizzard', 'signature_strike'],
+  ['x_scissor', 'signature_strike'],
+  ['megahorn', 'signature_strike'],
+  ['boomburst', 'signature_strike'],
+  ['play_rough', 'signature_strike'],
+  ['dazzling_gleam', 'signature_strike'],
 ];
 
 describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental SFX', () => {
@@ -52,6 +77,14 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
           skillId: meta.id,
           skillType: meta.pokemonType,
           behavior: meta.behavior,
+          damageClass: meta.damageClass,
+          category: meta.category,
+          rawPower: meta.rawPower,
+          hitCount: meta.hitCount,
+          drainPct: meta.drainPct,
+          healPct: meta.healPct,
+          ailment: meta.ailment,
+          priority: meta.priority,
         }),
       ).toBe(expectedArchetype);
 
@@ -113,9 +146,9 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
           ? 116
           : skillId === 'blizzard'
             ? 82
-            : skillId === 'hurricane' || skillId === 'draco_meteor'
-              ? 60
-              : 58;
+            : skillId === 'hurricane' || skillId === 'draco_meteor' || skillId === 'explosion' || skillId === 'eruption'
+              ? 88
+              : 66;
       let skillMaxShake = 0;
       let skillMaxAbsFov = 0;
       for (let step = 0; step < totalSteps; step++) {

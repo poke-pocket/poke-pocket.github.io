@@ -516,6 +516,10 @@ export function resolveSkillLandformProfile3D(params: {
 }): { kind: CraterKind; radius: number; depth: number; spawnEjecta: boolean } | null {
   const { skillId, skillType, rawPower, areaMult, heavyImpact, soilEffectiveDamage } = params;
   const moveId = (skillId ?? '').toLowerCase();
+  // Pure status / support moves (rawPower <= 0) NEVER dig rocky craters into the ground!
+  if (rawPower <= 0 && !heavyImpact) {
+    return null;
+  }
   // Twister / Fire Spin / Magma Storm / Whirlpool are vortex domains — NEVER dig a rocky crater pit!
   if (
     moveId === 'twister' ||
@@ -526,6 +530,24 @@ export function resolveSkillLandformProfile3D(params: {
     moveId === 'whirlpool'
   ) {
     return null;
+  }
+  // Colossal overhead hammer/slam & nuclear explosion moves carve massive radial shock fractures!
+  if (
+    moveId === 'explosion' ||
+    moveId === 'self_destruct' ||
+    moveId === 'gigaton_hammer' ||
+    moveId === 'heavy_slam' ||
+    moveId === 'wood_hammer' ||
+    moveId === 'body_slam'
+  ) {
+    const area = Math.min(3.2, Math.max(0.55, areaMult));
+    const isNuke = moveId === 'explosion' || moveId === 'self_destruct';
+    return {
+      kind: isNuke ? 'impact' : 'shock_crack',
+      radius: Math.max(2.6, Math.min(15.5, (isNuke ? 4.4 : 2.9) * area)),
+      depth: Math.max(0.55, Math.min(3.4, (isNuke ? 1.55 : 0.9) * (0.72 + area * 0.28))),
+      spawnEjecta: true,
+    };
   }
   // Sand Tomb carves a real bowl-shaped quicksand funnel pit!
   if (moveId === 'sand_tomb') {
@@ -833,8 +855,8 @@ export function applySkillToWorldDestruction3D(
   const ndz = castDist > 0.05 ? castDz / castDist : -1;
 
   // 3. Paint Persistent Elemental Surface Stamp (ONLY on exposed exterior ground — NEVER onto a mountain roof overhead when attacking inside a cave!)
-  // Scale surface scar strength realistically by move power/category (weak single-target pokes leave minimal or zero ground scars!)
-  const lowPowerSkill = scaledPower < 46 && !heavyImpact;
+  // Scale surface scar strength realistically by move power/category (weak single-target pokes & pure status moves leave minimal or zero ground scars!)
+  const lowPowerSkill = (scaledPower < 46 && !heavyImpact) || rawPower <= 0;
   const stampR = (2.0 + Math.min(1.8, scaledPower * 0.013)) * effectiveScale * (lowPowerSkill ? 0.45 : 1.0);
   const stampVReach = resolveSkillVerticalReach3D(skillId, skillType, stampR);
   if (!targetUnderMountainRoof && !lowPowerSkill) {
@@ -952,7 +974,7 @@ export function applySkillToWorldDestruction3D(
     return { contact, gy, rayY, underground: false };
   };
 
-  if (tier.trailMode !== 'none' && castDist >= 2.2) {
+  if (rawPower > 0 && tier.trailMode !== 'none' && castDist >= 2.2) {
     const stepSpacing = tier.trailMode === 'water_wave' ? 2.2 : 1.65;
     const stepCount = Math.min(12, Math.max(2, Math.floor(castDist / stepSpacing)));
     let contactedSteps = 0;
@@ -1386,6 +1408,7 @@ export function applySkillToWorldDestruction3D(
 
   // Detect directional strike into a rising hillside/cliff flank along (ndx, ndz)!
   const canSlopeCarve =
+    rawPower > 0 &&
     urbanProt < 0.85 &&
     castDist >= 1.2 &&
     tier.directionalSlopeCarve;
@@ -1750,7 +1773,7 @@ export function applySkillToWorldDestruction3D(
   const propVertReach = resolveSkillVerticalReach3D(skillId, skillType, hitR);
 
   for (const prop of destructibleProps.values()) {
-    if (propDamageMult <= 0.01) break;
+    if (rawPower <= 0 || propDamageMult <= 0.01) break;
     if (!prop.rootObj.visible || prop.rootObj.userData?.destroyed) continue;
     const dx = prop.x - targetX;
     const dz = prop.z - targetZ;
@@ -1973,14 +1996,21 @@ export function applySkillToWorldDestruction3D(
     }
   }
 
-  // Grass & Fairy ecological synergy: revive damaged/felled forest trees & extinguish burning flora!
-  if ((skillType === 'grass' || skillType === 'fairy') && !targetUnderMountainRoof) {
+  // Grass, Fairy & Status-Heal ecological synergy: revive damaged/felled forest trees & extinguish burning flora!
+  const isHealStatus =
+    rawPower <= 0 &&
+    (skillId === 'heal_bell' ||
+      skillId === 'synthesis' ||
+      skillId === 'floral_healing' ||
+      skillId === 'jungle_healing' ||
+      skillId === 'rain_dance');
+  if ((skillType === 'grass' || skillType === 'fairy' || isHealStatus) && !targetUnderMountainRoof) {
     const nurRes = worldDestruction.nurtureFloraNear({
       x: targetX,
       z: targetZ,
       radius: Math.max(4.5, 4.2 * effectiveScale),
-      boost: skillType === 'grass' ? Math.min(0.85, 0.42 + scaledPower * 0.003) : 0.35,
-      extinguishOnly: skillType === 'fairy',
+      boost: skillType === 'grass' || isHealStatus ? Math.min(0.85, 0.42 + scaledPower * 0.003) : 0.35,
+      extinguishOnly: skillType === 'fairy' && !isHealStatus,
     });
     floraRevived = nurRes.revivedIds.length;
     treesExtinguished += nurRes.extinguishedIds.length;

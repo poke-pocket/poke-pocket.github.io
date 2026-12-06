@@ -2,6 +2,14 @@ import * as THREE from 'three';
 import type { PokemonType18, SurvivorSkillMeta } from '../data/survivorsTactics';
 import { PARTICLE_KIND, type PhysicalParticleField3D } from './physicalParticleField3D';
 import { tagSceneCategory3D } from './pixelStylePipeline3D';
+import { resolveMoveStyleProfile3D, type MoveSubStyleId } from './moveVisualSignature3D';
+import {
+  buildFangChompVfx,
+  buildLifeSiphonVfx,
+  buildSignatureStrikeVfx,
+  buildStatusAuraRitualVfx,
+  type SignatureVfxBuilderContext,
+} from './moveSignatureVfxBuilders3D';
 
 /**
  * Unified Cinematic Physical 3D Skill VFX Engine (`physicalSkillVfx3D`):
@@ -37,6 +45,10 @@ export type PhysicalSkillVfxArchetype =
   | 'chitin_swarm_spiral'
   | 'steel_blade_barrage'
   | 'sonic_shockwave_burst'
+  | 'fang_chomp'
+  | 'life_siphon'
+  | 'status_aura_ritual'
+  | 'signature_strike'
   | 'energy_beam';
 
 /**
@@ -196,13 +208,22 @@ export function resolveSkillWorldImpactDelaySec3D(params: {
       return 0.3;
     case 'sonic_shockwave_burst':
       return 0.28;
+    case 'fang_chomp':
+      return 0.34;
+    case 'life_siphon':
+      return 0.24;
+    case 'status_aura_ritual':
+      return 0.16;
+    case 'signature_strike':
+      return 0.32;
     default:
       return 0.18;
   }
 }
 
 export interface CastMoveVfxParams {
-  skill?: Pick<SurvivorSkillMeta, 'id' | 'pokemonType' | 'behavior' | 'hex' | 'rawPower' | 'powerMult'>;
+  skill?: Pick<SurvivorSkillMeta, 'id' | 'pokemonType' | 'behavior' | 'hex' | 'rawPower' | 'powerMult'> &
+    Partial<Pick<SurvivorSkillMeta, 'damageClass' | 'category' | 'hitCount' | 'drainPct' | 'healPct' | 'ailment' | 'priority'>>;
   skillType?: PokemonType18;
   skillId?: string;
   from: THREE.Vector3;
@@ -279,11 +300,51 @@ export function resolveSkillVfxArchetype3D(params: {
   skillId?: string;
   skillType?: PokemonType18;
   behavior?: string;
+  damageClass?: string;
+  category?: string;
+  rawPower?: number;
+  hitCount?: number;
+  drainPct?: number;
+  healPct?: number;
+  ailment?: string;
+  priority?: number;
 }): PhysicalSkillVfxArchetype {
   const id = (params.skillId ?? '').toLowerCase();
   const type = params.skillType ?? 'normal';
   const beh = params.behavior ?? '';
 
+  // 1. Check cross-type universal signature styles (Status rituals, Fang Chomp, Life Siphon) FIRST!
+  const styleProf = resolveMoveStyleProfile3D({
+    skillId: id,
+    skillType: type,
+    behavior: beh as SurvivorSkillMeta['behavior'],
+    damageClass: params.damageClass as SurvivorSkillMeta['damageClass'],
+    category: params.category as SurvivorSkillMeta['category'],
+    rawPower: params.rawPower,
+    hitCount: params.hitCount,
+    drainPct: params.drainPct,
+    healPct: params.healPct,
+    ailment: params.ailment as SurvivorSkillMeta['ailment'],
+    priority: params.priority,
+  });
+
+  if (
+    styleProf.subStyle === 'status_weather' ||
+    styleProf.subStyle === 'status_heal' ||
+    styleProf.subStyle === 'status_barrier' ||
+    styleProf.subStyle === 'status_buff' ||
+    styleProf.subStyle === 'status_hex'
+  ) {
+    return 'status_aura_ritual';
+  }
+  if (styleProf.subStyle === 'fang_chomp') {
+    return 'fang_chomp';
+  }
+  if (styleProf.subStyle === 'life_siphon') {
+    return 'life_siphon';
+  }
+
+  // 2. Preserve canonical marquee archetypes for all core physical engines!
   if (id === 'surf' || id === 'muddy_water' || id === 'liquidation' || id === 'wave_crash' || id === 'razor_shell') {
     return 'surf_wave';
   }
@@ -305,10 +366,10 @@ export function resolveSkillVfxArchetype3D(params: {
   if (id === 'ice_beam' || id === 'blizzard' || id === 'icicle_crash' || id === 'freeze_dry' || id === 'sheer_cold' || id === 'glaciate') {
     return 'ice_spears';
   }
-  if (id === 'flamethrower' || id === 'fire_blast' || id === 'heat_wave' || id === 'sacred_fire' || id === 'eruption' || id === 'ember' || id === 'overheat') {
+  if (id === 'flamethrower' || id === 'heat_wave' || id === 'sacred_fire' || id === 'ember' || id === 'blue_flare') {
     return 'fire_jet';
   }
-  if (id === 'hydro_pump' || id === 'water_pulse' || id === 'scald' || id === 'water_gun' || id === 'bubble_beam' || id === 'origin_pulse') {
+  if (id === 'hydro_pump' || id === 'water_pulse' || id === 'water_gun') {
     return 'water_jet';
   }
   if (id === 'fire_spin' || id === 'magma_storm' || id === 'whirlpool' || id === 'sand_tomb') {
@@ -329,8 +390,71 @@ export function resolveSkillVfxArchetype3D(params: {
   if (id === 'flash_cannon' || id === 'solar_beam' || id === 'hyper_beam' || id === 'steel_beam') {
     return 'energy_beam';
   }
+  if (id === 'frenzy_plant' || id === 'power_whip' || id === 'vine_whip') {
+    return 'thorn_vine_surge';
+  }
+  if (id === 'sludge_wave') {
+    return 'venom_mire_burst';
+  }
+  if (id === 'shadow_star' || id === 'shadow_ball') {
+    return 'spectral_rift_wisp';
+  }
+  if (id === 'dark_pulse' || id === 'night_daze' || id === 'fiery_wrath' || id === 'dark_ruin') {
+    return 'abyssal_void_slash';
+  }
+  if (id === 'moonblast') {
+    return 'lunar_prism_bloom';
+  }
+  if (id === 'bug_buzz') {
+    return 'chitin_swarm_spiral';
+  }
+  if (id === 'behemoth_blade' || id === 'iron_tail') {
+    return 'steel_blade_barrage';
+  }
+  if (id === 'giga_impact') {
+    return 'sonic_shockwave_burst';
+  }
 
-  // Fallback purely by authentic Pokémon type — 100% first-class coverage across ALL 18 types & 865 national moves!
+  // 3. Route bespoke iconic move sub-styles (`fire_blast`, `eruption`, `make_it_rain`, `gigaton_hammer`,
+  //    `explosion`, `tri_attack`, `swift_volley`, `bubble_beam`, `scald`, `petal_blizzard`, `leaf_storm`,
+  //    `wood_hammer`, `seed_bomb`, `gunk_shot`, `poison_jab`, `shadow_claw`, `astral_barrage`, `night_slash`,
+  //    `dazzling_gleam`, `play_rough`, `x_scissor`, `megahorn`, `boomburst`, `extreme_speed`, `flare_blitz`, etc.)!
+  const SIGNATURE_SUB_STYLES = new Set<MoveSubStyleId>([
+    'fire_blast_kanji',
+    'volcanic_eruption',
+    'comet_dash',
+    'scald_steam',
+    'bubble_stream',
+    'abyssal_pulse',
+    'petal_storm',
+    'leaf_boomerang',
+    'timber_smash',
+    'seed_barrage',
+    'gunk_boulder',
+    'toxic_stabs',
+    'acid_mist',
+    'shadow_ambush',
+    'astral_barrage',
+    'blade_cleave',
+    'prism_starburst',
+    'play_rough_tumble',
+    'melody_wave',
+    'x_scissor_cleave',
+    'drill_horn',
+    'pollen_burst',
+    'anvil_slam',
+    'gold_coin_rain',
+    'rapid_flurry',
+    'nuclear_explosion',
+    'tri_element_beam',
+    'star_volley',
+    'speed_dash',
+  ]);
+  if (SIGNATURE_SUB_STYLES.has(styleProf.subStyle)) {
+    return 'signature_strike';
+  }
+
+  // 4. Fallback purely by authentic Pokémon type — 100% first-class coverage across ALL 18 types & 865 national moves!
   switch (type) {
     case 'fire':
       return 'fire_jet';
@@ -959,10 +1083,23 @@ export function createPhysicalSkillVfx3D(
     const skill = params.skill;
     const skillType: PokemonType18 = skill?.pokemonType ?? params.skillType ?? 'normal';
     const skillId = skill?.id ?? params.skillId ?? '';
+    const styleProfile = resolveMoveStyleProfile3D({
+      ...(skill ?? {}),
+      skillId,
+      skillType,
+    });
     const archetype = resolveSkillVfxArchetype3D({
       skillId,
       skillType,
       behavior: skill?.behavior,
+      damageClass: skill?.damageClass,
+      category: skill?.category,
+      rawPower: skill?.rawPower,
+      hitCount: skill?.hitCount,
+      drainPct: skill?.drainPct,
+      healPct: skill?.healPct,
+      ailment: skill?.ailment,
+      priority: skill?.priority,
     });
 
     while (actors.length >= MAX_ACTIVE_ACTORS) {
@@ -977,13 +1114,15 @@ export function createPhysicalSkillVfx3D(
     const randSign = () => (Math.random() < 0.5 ? -1 : 1);
     const castSeed = Math.random() * 1000;
     const castSpinSign = randSign();
-    // Support wide dynamic scale multipliers (up to 2.8x for cataclysmic / charged moves!)
+    // Scale dynamically with user multiplier AND the move's authentic rawPower tier (light pokes crisp, 150+ ultimates epic!)
     const scaleBoost =
       (heavy ? 1.16 : 1.0) *
       Math.max(0.6, Math.min(2.8, params.areaMult ?? 1.0)) *
+      Math.max(0.74, Math.min(1.32, styleProfile.powerScale)) *
       rnd(0.92, 1.12);
-    const [colBright, colMid, colDeep] = TYPE_VFX_PALETTE[skillType] ?? TYPE_VFX_PALETTE.normal;
-    const accentHex = skill?.hex ?? colMid;
+    const basePalette = styleProfile.paletteOverride ?? TYPE_VFX_PALETTE[skillType] ?? TYPE_VFX_PALETTE.normal;
+    const [colBright, colMid, colDeep] = basePalette;
+    const accentHex = styleProfile.paletteOverride ? colMid : (skill?.hex ?? colMid);
 
     const castOffset = to.clone().sub(from);
     const desiredTo = to.clone();
@@ -5028,6 +5167,94 @@ export function createPhysicalSkillVfx3D(
     }
 
     // -------------------------------------------------------------------------
+    // 20B. COMPOSABLE CROSS-TYPE & SIGNATURE MOVE VARIANT ARCHETYPES
+    //      (`fang_chomp`, `life_siphon`, `status_aura_ritual`, `signature_strike`)
+    // -------------------------------------------------------------------------
+    else if (
+      archetype === 'fang_chomp' ||
+      archetype === 'life_siphon' ||
+      archetype === 'status_aura_ritual' ||
+      archetype === 'signature_strike'
+    ) {
+      let boundLightSlot = -1;
+      const sigCtx: SignatureVfxBuilderContext = {
+        group,
+        particles,
+        from,
+        to,
+        muzzle: computeMuzzlePos(0.56).clone(),
+        groundAtTo,
+        groundAtFrom: sampleGroundY(from.x, from.z),
+        dirX,
+        dirZ,
+        perpX,
+        perpZ,
+        yaw,
+        scaleBoost,
+        castSeed,
+        castSpinSign,
+        colBright,
+        colMid,
+        colDeep,
+        skillId,
+        skillType,
+        styleProfile,
+        lights,
+        sampleGroundY,
+        addShake,
+        addFovPunch,
+        claimLight: (colorHex, distance = 16) => {
+          boundLightSlot = claimLight(actor, colorHex, distance);
+          return boundLightSlot;
+        },
+        makeBasicMat,
+        makeLambertMat,
+        makeElementalStreamMat,
+        syncStreamMat,
+        orientSegmentBetween,
+        geos: {
+          unitCylGeo,
+          taperedCylGeo,
+          spikeGeo,
+          rockSlabGeo,
+          billowGeo,
+          meteorGeo,
+          waveCrestGeo,
+          windRibbonGeo,
+          openTubeGeo,
+          beamTubeGeo,
+          slashGeo,
+          shockConeGeo,
+          crookedVineGeo,
+          crescentSlashGeo,
+          clawTendrilGeo,
+          raggedBandGeo,
+        },
+      };
+      // Pre-allocate actor shell so `claimLight` binds directly to it!
+      actor = {
+        archetype,
+        group,
+        age: 0,
+        duration: 1.6,
+        materials,
+        lightIndex: -1,
+        update: () => {},
+      };
+      const built =
+        archetype === 'fang_chomp'
+          ? buildFangChompVfx(sigCtx)
+          : archetype === 'life_siphon'
+            ? buildLifeSiphonVfx(sigCtx)
+            : archetype === 'status_aura_ritual'
+              ? buildStatusAuraRitualVfx(sigCtx)
+              : buildSignatureStrikeVfx(sigCtx);
+      actor.duration = built.duration;
+      actor.lightIndex = boundLightSlot >= 0 ? boundLightSlot : built.lightIndex;
+      actor.update = built.update;
+    }
+
+    // -------------------------------------------------------------------------
     // 21. ENERGY BEAM & ELEMENTAL ORB PROJECTILES
     //     - Orb skills (`fireball`/`aura_sphere`/`moonblast`/`shadow_star`/`sludge_bomb`/`dark_ruin`/`water_pulse`):
     //       blazing spinning elemental sphere + plasma wake -> explosive shockwave burst on impact!
@@ -5518,6 +5745,31 @@ export function createPhysicalSkillVfx3D(
         if (p > 0.18 && p < 0.9) {
           addShake((0.26 + 0.48 * bell) * s);
           addFovPunch(0.56 * bell * s);
+        }
+        break;
+      case 'fang_chomp':
+        if (p > 0.3 && p < 0.72) {
+          const clampEnv = Math.sin(((p - 0.3) / 0.42) * Math.PI);
+          addShake(0.46 * clampEnv * s);
+          addFovPunch(0.38 * clampEnv * s);
+        }
+        break;
+      case 'life_siphon':
+        if (p > 0.12 && p < 0.84) {
+          addShake(0.14 * bell * s);
+          addFovPunch(-0.14 * bell * Math.min(1.3, s));
+        }
+        break;
+      case 'status_aura_ritual':
+        if (p > 0.1 && p < 0.82) {
+          addShake(0.12 * bell * s);
+          addFovPunch(0.16 * bell * s);
+        }
+        break;
+      case 'signature_strike':
+        if (p > 0.14 && p < 0.88) {
+          addShake((0.2 + 0.36 * bell) * s);
+          addFovPunch(0.36 * bell * s);
         }
         break;
       case 'tectonic_quake':

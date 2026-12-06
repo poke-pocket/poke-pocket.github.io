@@ -57,6 +57,7 @@ import {
   getSkillCastRootDurationSec3D,
   resolveSkillWorldImpactDelaySec3D,
 } from '../../../src/world3d/physicalSkillVfx3D';
+import { resolveMoveStyleProfile3D } from '../../../src/world3d/moveVisualSignature3D';
 import { createWorldSurfaceAccumulation3D } from '../../../src/world3d/worldSurfaceAccumulation3D';
 import { createTerrainTunnelManager3D } from '../../../src/world3d/terrainTunnelCarve3D';
 import {
@@ -1561,14 +1562,16 @@ export function buildCombatDestructionShowcase(opts?: {
     const fromZ = companionSprite.position.z;
     const wCtx = getWeatherCtx();
 
-    const movePower = skill.rawPower > 0 ? skill.rawPower : Math.round(skill.powerMult * 62);
-    const rawPower = Math.max(38, Math.min(115, Math.round(movePower * 0.84)));
+    const isPureStatus = skill.damageClass === 'status' || (skill.rawPower <= 0 && skill.category === 'support');
+    const movePower = isPureStatus ? 0 : (skill.rawPower > 0 ? skill.rawPower : Math.round(skill.powerMult * 62));
+    const rawPower = isPureStatus ? 0 : Math.max(38, Math.min(115, Math.round(movePower * 0.84)));
     const heavy =
-      movePower >= 85 ||
-      skill.behavior === 'quake_ring' ||
-      skill.behavior === 'meteor_drop' ||
-      skill.behavior === 'beam_pierce' ||
-      skill.behavior === 'nova_ring';
+      !isPureStatus &&
+      (movePower >= 85 ||
+        skill.behavior === 'quake_ring' ||
+        skill.behavior === 'meteor_drop' ||
+        skill.behavior === 'beam_pierce' ||
+        skill.behavior === 'nova_ring');
     const clampedCharge = Math.max(0.1, Number.isFinite(chargeMult) ? chargeMult * effectConfig.chargeMultiplier : 1.0);
     const combinedBoost = Math.max(0.1, effectConfig.scaleMultiplier * clampedCharge);
     const tier = resolveSkillScaleTier3D(skill.id, skillType);
@@ -1624,6 +1627,7 @@ export function buildCombatDestructionShowcase(opts?: {
       out.set(companionSprite.position.x, companionSprite.position.y + 0.65, companionSprite.position.z);
       return true;
     };
+    const styleProf = resolveMoveStyleProfile3D(skill);
     skillVfx.castMoveVfx({
       skill,
       from: new THREE.Vector3(fromX, fromY, fromZ),
@@ -1639,6 +1643,7 @@ export function buildCombatDestructionShowcase(opts?: {
         skillType,
         skillId: skill.id,
         behavior: skill.behavior,
+        audioVariant: styleProf.audioVariant,
         heavy,
         durationSec: skillVfx.getLastCastDurationSec(),
         strength: combinedBoost,
@@ -1713,10 +1718,10 @@ export function buildCombatDestructionShowcase(opts?: {
 
       // Direct 3D full-path / full-envelope collision hit sweep against EVERY live PracticeTarget!
       let directTargetsHit = 0;
-      const directDmg = Math.max(14, Math.round(rawPower * 0.42 * Math.min(1.65, 0.75 + combinedBoost * 0.25)));
+      const directDmg = isPureStatus ? 0 : Math.max(14, Math.round(rawPower * 0.42 * Math.min(1.65, 0.75 + combinedBoost * 0.25)));
       const vertReach = resolveSkillVerticalReach3D(skill.id, skillType, traj.hitWidthM);
       for (const t of targets) {
-        if (t.hp <= 0) continue;
+        if (isPureStatus || t.hp <= 0) continue;
         const ty = getWalkableHeightAt(t.x, t.z);
         let hit = false;
         if (traj.mode === 'fixed_line') {
@@ -1772,6 +1777,9 @@ export function buildCombatDestructionShowcase(opts?: {
       }
 
       const notes: string[] = [];
+      if (styleProf.styleTagZh) {
+        notes.push(`【${styleProf.styleTagZh}】`);
+      }
       if (traj.mode === 'fixed_line') {
         notes.push(`固定射程 ${traj.rangeM.toFixed(0)}m 穿透扫掠`);
       }

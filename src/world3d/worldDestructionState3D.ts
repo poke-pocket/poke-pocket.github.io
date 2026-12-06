@@ -885,7 +885,10 @@ export function evalSingleCraterOffset(
       const halfLen = r * (k === 0 ? 1.32 : 0.78 + ((seed * 0.17 + k * 0.29) % 0.55));
       if (Math.abs(gx) >= halfLen) continue;
       const lenEnv = 1.0 - smoothstep01(Math.abs(gx) / halfLen);
-      const curveOffset = Math.sin(gx * 0.7 + seed + k * 1.8) * r * 0.08;
+      const curveOffset =
+        k === 0
+          ? Math.sin(gx * 0.75) * Math.cos(seed * 1.37) * r * 0.085
+          : Math.sin(gx * 0.7 + seed + k * 1.8) * r * 0.08;
       const lat = Math.abs(gz - curveOffset);
       const bladeW = Math.max(0.22, r * (k === 0 ? 0.12 : 0.085 + (k % 2) * 0.025));
       if (lat < bladeW) {
@@ -896,7 +899,8 @@ export function evalSingleCraterOffset(
         if (b > burr) burr = b;
       }
     }
-    rawOffset = -depth * 0.94 * cutDepth + depth * burr;
+    const netBurr = burr * Math.max(0, 1 - cutDepth * 1.6);
+    rawOffset = -depth * 0.96 * cutDepth + depth * netBurr;
   } else if (kind === 'abyss_scar') {
     // Dark: ragged asymmetric fractured obsidian rift + crooked radiating shadow teeth
     const env = organicDomainEnvelope(dx, dz, r * 1.18, seed);
