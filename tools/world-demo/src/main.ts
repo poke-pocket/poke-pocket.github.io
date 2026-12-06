@@ -262,40 +262,66 @@ window.addEventListener('demo-env-sync',event=>{
  activeCombatLab?.setEnvWeather(detail.weather,detail.tempC);
  activeCombatLab?.setTimeMode(detail.timeMode);
 });
-// Click directly onto the 3D terrain in Combat Lab to precision-cast the selected real Pokémon skill!
-// Distinguishes a clean click (< 6px pointer travel) from camera orbit drag (>= 6px), while Shift+Click always casts!
+// Click or Hold-to-Charge directly onto the 3D terrain in Combat Lab to precision-cast the selected real Pokémon skill!
+// Short click (< 220ms, < 6px travel) fires at 1.0x; holding on ground smoothly charges 1.0x -> 2.2x with a growing pixel ring;
+// dragging (>= 6px) immediately yields to camera orbit!
 const labPickNdc=new THREE.Vector2();
-let labDownX=0,labDownY=0,labDownTracked=false;
-const tryCastLabAtPointer=(clientX:number,clientY:number)=>{
- if(current!=='combat-lab'||!activeCombatLab||!model)return;
+const labChargeRingMat=new THREE.MeshBasicMaterial({color:0xffe066,transparent:true,opacity:0.9,side:THREE.DoubleSide,depthWrite:false});
+const labChargeRing=new THREE.Mesh(new THREE.RingGeometry(0.84,1.0,28),labChargeRingMat);
+labChargeRing.rotation.x=-Math.PI/2;
+labChargeRing.visible=false;
+labChargeRing.userData.noGround=true;
+tagSceneCategory3D(labChargeRing,'vfx');
+scene.add(labChargeRing);
+let labDownX=0,labDownY=0,labDownTime=0,labDownTracked=false;
+let labChargePoint:THREE.Vector3|null=null;
+const pickLabGroundAt=(clientX:number,clientY:number):THREE.Vector3|null=>{
+ if(current!=='combat-lab'||!activeCombatLab||!model)return null;
  const rect=renderer.domElement.getBoundingClientRect();
- if(!rect.width||!rect.height)return;
+ if(!rect.width||!rect.height)return null;
  labPickNdc.set(((clientX-rect.left)/rect.width)*2-1,-((clientY-rect.top)/rect.height)*2+1);
  raycaster.setFromCamera(labPickNdc,camera);
  const hits=raycaster.intersectObjects((model.userData.groundSurfaces??[]) as THREE.Object3D[],true);
- if(hits.length>0){
-  const pt=hits[0].point;
-  activeCombatLab.castRealSkill(combatLabPanel.getSelectedSkillId(),{x:pt.x/modelScale,z:pt.z/modelScale});
- }
+ return hits.length>0?hits[0].point.clone():null;
+};
+const cancelLabCharge=()=>{
+ labDownTracked=false;
+ labChargePoint=null;
+ labChargeRing.visible=false;
 };
 renderer.domElement.addEventListener('pointerdown',event=>{
  if(current!=='combat-lab'||!activeCombatLab||!model||event.button!==0)return;
  if(event.shiftKey){
-  tryCastLabAtPointer(event.clientX,event.clientY);
-  labDownTracked=false;
+  const pt=pickLabGroundAt(event.clientX,event.clientY);
+  if(pt)activeCombatLab.castRealSkill(combatLabPanel.getSelectedSkillId(),{x:pt.x/modelScale,z:pt.z/modelScale},1.0);
+  cancelLabCharge();
   return;
  }
  if(combatLabPanel.isClickToCastEnabled()){
-  labDownX=event.clientX;labDownY=event.clientY;labDownTracked=true;
+  labDownX=event.clientX;labDownY=event.clientY;labDownTime=performance.now();
+  labChargePoint=pickLabGroundAt(event.clientX,event.clientY);
+  labDownTracked=Boolean(labChargePoint);
+ }
+});
+renderer.domElement.addEventListener('pointermove',event=>{
+ if(!labDownTracked)return;
+ if(Math.hypot(event.clientX-labDownX,event.clientY-labDownY)>=6){
+  cancelLabCharge();
  }
 });
 renderer.domElement.addEventListener('pointerup',event=>{
  if(!labDownTracked||event.button!==0)return;
- labDownTracked=false;
- if(Math.hypot(event.clientX-labDownX,event.clientY-labDownY)<6){
-  tryCastLabAtPointer(event.clientX,event.clientY);
+ const pt=labChargePoint??pickLabGroundAt(event.clientX,event.clientY);
+ const heldSec=Math.max(0,(performance.now()-labDownTime)/1000);
+ const moved=Math.hypot(event.clientX-labDownX,event.clientY-labDownY);
+ cancelLabCharge();
+ if(moved<6&&pt&&activeCombatLab){
+  const chargeMult=heldSec>0.22?Math.min(2.2,1.0+(heldSec-0.22)*0.95):1.0;
+  activeCombatLab.castRealSkill(combatLabPanel.getSelectedSkillId(),{x:pt.x/modelScale,z:pt.z/modelScale},chargeMult);
  }
 });
+renderer.domElement.addEventListener('pointercancel',cancelLabCharge);
+window.addEventListener('blur',cancelLabCharge);
 window.addEventListener('demo-credential-simulation',()=>{
  if(!model)return;
  const p=model.worldToLocal(hero.position.clone());
@@ -828,6 +854,26 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
  demo.tick(dt,model,current,direction,jumpOffset,models[current].name);
  if(activeCombatLab){
   activeCombatLab.tick(dt,now*0.001,hero.position,camera);
+  if(labDownTracked&&labChargePoint){
+   const heldSec=(now-labDownTime)/1000;
+   if(heldSec>0.22){
+    const chargeMult=Math.min(2.2,1.0+(heldSec-0.22)*0.95);
+    const lx=labChargePoint.x/modelScale,lz=labChargePoint.z/modelScale;
+    const gy=activeCombatLab.getWalkableHeightAt(lx,lz)*modelScale+0.1;
+    const pulse=1+Math.sin(now*0.016)*0.04;
+    const rad=(1.75+(chargeMult-1.0)*3.8)*activeCombatLab.getScaleMultiplier()*modelScale*pulse;
+    labChargeRing.visible=true;
+    labChargeRing.position.set(labChargePoint.x,gy,labChargePoint.z);
+    labChargeRing.scale.setScalar(rad);
+    labChargeRingMat.color.setHex(chargeMult>=2.0?0xff6b2b:chargeMult>=1.5?0xffa94d:0xffe066);
+   }else{
+    labChargeRing.visible=false;
+   }
+  }else if(labChargeRing.visible){
+   labChargeRing.visible=false;
+  }
+ }else if(labChargeRing.visible){
+  labChargeRing.visible=false;
  }
  if(!demo.isEnabled())controls.update();
  const sitting=demo.seated;

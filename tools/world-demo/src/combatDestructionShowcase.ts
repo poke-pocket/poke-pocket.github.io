@@ -34,7 +34,9 @@ import {
 import {
   applySkillToWorldDestruction3D,
   LANDFORM_KIND_LABEL_ZH,
+  resolveSkillScaleTier3D,
 } from '../../../src/world3d/worldSkillInteraction3D';
+import { createVoxelHillCarveManager3D } from '../../../src/world3d/voxelHillCarve3D';
 import {
   createPhysicalParticleField3D,
   PARTICLE_KIND,
@@ -93,6 +95,7 @@ export interface CombatLabTelemetry {
   weatherLabel: string;
   tempC: number;
   recoverySpeed: WorldDestructionRecoverySpeed;
+  scaleMultiplier: number;
   worldSeedLabel: string;
   worldBiomeLabel: string;
   lastLog: string;
@@ -123,10 +126,12 @@ export const COMBAT_LAB_FEATURED_SKILL_IDS: readonly SurvivorSkillId[] = [
   'blizzard',
   'thunderbolt',
   'hurricane',
+  'twister',
   'psychic_nova',
   'close_combat',
   'draco_meteor',
   'flash_cannon',
+  'solar_beam',
 ];
 
 const DEFAULT_SKILL_BY_TYPE: Partial<Record<PokemonType18, SurvivorSkillId>> = {
@@ -146,13 +151,15 @@ const DEFAULT_SKILL_BY_TYPE: Partial<Record<PokemonType18, SurvivorSkillId>> = {
 
 export interface CombatLabController {
   root: THREE.Group;
-  castRealSkill: (skillId: SurvivorSkillId, aimTarget?: { x: number; z: number }) => void;
+  castRealSkill: (skillId: SurvivorSkillId, aimTarget?: { x: number; z: number }, chargeMult?: number) => void;
   castSkill: (skillType: PokemonType18, aimTarget?: { x: number; z: number }, heavy?: boolean) => void;
   runCombo: (comboId: CombatLabComboId) => void;
   rerollWorld: (preferredBiome?: CombatLabBiomeChoice, explicitSeed?: { ox: number; oz: number }) => void;
   fastForwardRecovery: (seconds?: number) => void;
   resetArena: () => void;
   setRecoverySpeed: (speed: WorldDestructionRecoverySpeed) => void;
+  setScaleMultiplier: (mult: number) => void;
+  getScaleMultiplier: () => number;
   setEnvWeather: (weather: WeatherKind, tempC: number) => void;
   setTimeMode: (mode: 'day' | 'dusk' | 'night') => void;
   setParticleDensity: (density: SplatVfxDensityId) => void;
@@ -445,6 +452,7 @@ export function buildCombatDestructionShowcase(opts?: {
   let lastLog = '就绪：无限真实随机地形已加载！可自由漫游探索、无限叠加地貌/3D积雪/积水面，或点击「换一批随机地形」！';
   let activeFocusPos = { x: 0, z: 0 };
   let particleDensity: SplatVfxDensityId = 'high';
+  let scaleMultiplier = 1.0;
   let terrainVersion = 1;
   let foliageVersion = 1;
   let cameraShakeAmp = 0;
@@ -476,8 +484,9 @@ export function buildCombatDestructionShowcase(opts?: {
     return base + destruction.sampleCraterOffset(wx, wz);
   };
 
-  // Shared 1:1 cinematic physical 3D move VFX engine + separate 3D Snow/Water accumulation layers!
+  // Shared 1:1 cinematic physical 3D move VFX engine + separate 3D Snow/Water accumulation + 3D Voxel Hillside Carver!
   const skillVfx = createPhysicalSkillVfx3D(root, particles, getTerrainHeightAt);
+  const voxelHillCarve = createVoxelHillCarveManager3D(root, getTerrainHeightAt);
   const surfaceAccum = createWorldSurfaceAccumulation3D({
     root,
     particles,
@@ -1016,6 +1025,7 @@ export function buildCombatDestructionShowcase(opts?: {
     destruction.resetAll();
     particles.clearAll();
     skillVfx.clearAll();
+    voxelHillCarve.clearAll();
     surfaceAccum.clearAll();
     cameraShakeAmp = 0;
     clearDynamicWorldProps();
@@ -1288,6 +1298,7 @@ export function buildCombatDestructionShowcase(opts?: {
       weatherLabel: WEATHER_LABEL_ZH[env.weather] ?? env.weather,
       tempC: env.tempC,
       recoverySpeed: env.recoverySpeed,
+      scaleMultiplier,
       worldSeedLabel,
       worldBiomeLabel,
       lastLog,
@@ -1316,7 +1327,7 @@ export function buildCombatDestructionShowcase(opts?: {
     return { x: lastHeroPos.x, z: lastHeroPos.z - 9 };
   };
 
-  const castRealSkill: CombatLabController['castRealSkill'] = (skillId, explicitAim) => {
+  const castRealSkill: CombatLabController['castRealSkill'] = (skillId, explicitAim, chargeMult = 1.0) => {
     const skill: SurvivorSkillMeta = SURVIVOR_SKILLS[skillId] ?? SURVIVOR_SKILLS.earthquake;
     const skillType: PokemonType18 = skill.pokemonType;
     const aim = pickBestAimPoint(explicitAim);
@@ -1328,14 +1339,18 @@ export function buildCombatDestructionShowcase(opts?: {
     const wCtx = getWeatherCtx();
 
     const movePower = skill.rawPower > 0 ? skill.rawPower : Math.round(skill.powerMult * 62);
-    const rawPower = Math.max(38, Math.min(110, Math.round(movePower * 0.82)));
+    const rawPower = Math.max(38, Math.min(115, Math.round(movePower * 0.84)));
     const heavy =
       movePower >= 85 ||
       skill.behavior === 'quake_ring' ||
       skill.behavior === 'meteor_drop' ||
       skill.behavior === 'beam_pierce' ||
       skill.behavior === 'nova_ring';
-    const areaMult = heavy ? 1.28 : 1.06;
+    const clampedCharge = Math.max(0.6, Math.min(2.5, chargeMult));
+    const combinedBoost = Math.max(0.55, Math.min(3.2, scaleMultiplier * clampedCharge));
+    const tier = resolveSkillScaleTier3D(skill.id, skillType);
+    const baseAreaMult = heavy ? 1.16 : 1.0;
+    const vfxAreaMult = Math.max(0.6, Math.min(2.8, baseAreaMult * tier.rangeMult * combinedBoost));
 
     if (hasDom) {
       sound.playSkillSfx({
@@ -1350,7 +1365,7 @@ export function buildCombatDestructionShowcase(opts?: {
       from: new THREE.Vector3(fromX, fromY, fromZ),
       to: new THREE.Vector3(aim.x, targetY + 0.35, aim.z),
       heavy,
-      areaMult,
+      areaMult: vfxAreaMult,
       biome: activeBiome,
     });
 
@@ -1359,6 +1374,7 @@ export function buildCombatDestructionShowcase(opts?: {
         worldDestruction: destruction,
         physicalParticles: particles,
         surfaceAccumulation: surfaceAccum,
+        voxelHillCarve,
         destructibleProps: props,
         syncDestructiblePropVisual: syncPropVisual,
         refreshTerrainVerticesLocal: rebuildTerrainVertices,
@@ -1371,6 +1387,7 @@ export function buildCombatDestructionShowcase(opts?: {
         snowCover: wCtx.snowCover,
       },
       {
+        skillId: skill.id,
         skillType,
         fromX,
         fromY,
@@ -1379,20 +1396,31 @@ export function buildCombatDestructionShowcase(opts?: {
         targetY: targetY + 0.4,
         targetZ: aim.z,
         rawPower,
-        areaMult,
+        areaMult: baseAreaMult,
+        chargeMult: combinedBoost,
         heavyImpact: heavy,
       },
     );
 
     const notes: string[] = [];
+    if (skill.id === 'twister') {
+      notes.push('召唤持续 4.5s 强吸力【龙卷风】（吸引周围粒子与目标）');
+    } else if (skill.id === 'hurricane') {
+      notes.push('释放固定方向【暴风】走廊（顺风吹飞粒子与目标）');
+    }
     if (impactRes.protectedBlocked) {
       notes.push('营地高台受安全区保护未塌陷');
+    } else if (impactRes.hillsideCarved) {
+      notes.push('沿技能方向切开【3D体素山坡断口】');
     } else if (impactRes.craterCarved && impactRes.deformationKind) {
       const formLabel = LANDFORM_KIND_LABEL_ZH[impactRes.deformationKind] ?? '地貌形变';
       notes.push(`触发【${formLabel}】`);
     }
+    if (impactRes.trailLengthM >= 2.2) {
+      notes.push(`留下 ${impactRes.trailLengthM.toFixed(1)}m 定向地表轨迹`);
+    }
     if (impactRes.accumulatedKind === 'snow') {
-      notes.push(impactRes.frozenWater ? '冻结积水并堆积【实体3D雪层】' : '堆积【实体3D积雪层】（不抬升泥土）');
+      notes.push(impactRes.frozenWater ? '冻结积水并堆积【可走3D积雪坡】' : '堆积【可走3D积雪坡】（自动平摊）');
     } else if (impactRes.accumulatedKind === 'water') {
       notes.push('汇聚【实体3D积水面】（平地浅水/坑内平面积水）');
     }
@@ -1401,6 +1429,9 @@ export function buildCombatDestructionShowcase(opts?: {
     if (impactRes.treesExtinguished > 0) notes.push('浇灭火焰冒出蒸汽');
     if (impactRes.grabbedDebris > 0) notes.push(`抓取 ${impactRes.grabbedDebris} 颗地面碎屑发射`);
     if (impactRes.propsDestroyed > 0) notes.push(`摧毁 ${impactRes.propsDestroyed} 处障碍（碰撞已解除）`);
+    if (Math.abs(combinedBoost - 1.0) > 0.08) {
+      notes.push(`范围倍率 ${combinedBoost.toFixed(1)}×`);
+    }
     if (impactRes.sampleResistNote) {
       notes.push(impactRes.sampleResistNote);
     } else if (impactRes.propsDamaged === 0 && notes.length === 0) {
@@ -1430,8 +1461,8 @@ export function buildCombatDestructionShowcase(opts?: {
   const runCombo: CombatLabController['runCombo'] = (comboId) => {
     if (comboId === 'fire_tornado') {
       castRealSkill('flamethrower', zoneForest);
-      scheduleDemoStep(320, () => castRealSkill('hurricane', zoneForest));
-      lastLog = '🌪️🔥 连招演示：在真实密林坡地释放「喷射火焰」→「暴风」吸卷火焰涌现【火龙卷】！';
+      scheduleDemoStep(320, () => castRealSkill('twister', zoneForest));
+      lastLog = '🌪️🔥 连招演示：密林坡地先放「喷射火焰」→「龙卷风」持续 4.5s 吸卷火焰涌现【火龙卷】！';
     } else if (comboId === 'steam_burst') {
       castRealSkill('hydro_pump', zoneCenter);
       scheduleDemoStep(260, () => castRealSkill('flamethrower', zoneCenter));
@@ -1485,11 +1516,14 @@ export function buildCombatDestructionShowcase(opts?: {
     destruction.resetAll();
     particles.clearAll();
     skillVfx.clearAll();
+    voxelHillCarve.clearAll();
     surfaceAccum.clearAll();
     cameraShakeAmp = 0;
     rebuildTerrainVertices();
     for (const p of props.values()) syncPropVisual(p.id);
     for (const t of targets) {
+      t.x = t.homeX;
+      t.z = t.homeZ;
       t.hp = t.maxHp;
       t.respawnTimer = 0;
       t.sprite.visible = true;
@@ -1506,6 +1540,13 @@ export function buildCombatDestructionShowcase(opts?: {
     env.recoverySpeed = speed;
     emitTelemetry();
   };
+
+  const setScaleMultiplier = (mult: number) => {
+    scaleMultiplier = Math.max(0.6, Math.min(2.5, Math.round(mult * 10) / 10));
+    emitTelemetry();
+  };
+
+  const getScaleMultiplier = () => scaleMultiplier;
 
   const setEnvWeather = (weather: WeatherKind, tempC: number) => {
     env.weather = weather;
@@ -1583,6 +1624,8 @@ export function buildCombatDestructionShowcase(opts?: {
       if (t.hp <= 0) {
         t.respawnTimer -= dt;
         if (t.respawnTimer <= 0) {
+          t.x = t.homeX;
+          t.z = t.homeZ;
           t.hp = t.maxHp;
           t.sprite.visible = true;
           t.aura.visible = true;
@@ -1629,11 +1672,34 @@ export function buildCombatDestructionShowcase(opts?: {
       }
     }
 
+    // Apply Twister suction pull & Hurricane downwind gust impulses directly to live targets!
+    if (pRes.actorImpulses.length > 0) {
+      for (const imp of pRes.actorImpulses) {
+        const tgt = targets.find((t) => t.id === imp.enemyId);
+        if (!tgt || tgt.hp <= 0) continue;
+        const nx = tgt.x + imp.dx;
+        const nz = tgt.z + imp.dz;
+        const offX = nx - tgt.homeX;
+        const offZ = nz - tgt.homeZ;
+        const offD = Math.hypot(offX, offZ);
+        if (offD <= 22) {
+          tgt.x = nx;
+          tgt.z = nz;
+        } else if (offD > 0.01) {
+          tgt.x = tgt.homeX + (offX / offD) * 22;
+          tgt.z = tgt.homeZ + (offZ / offD) * 22;
+        }
+        const gy = getWalkableHeightAt(tgt.x, tgt.z);
+        tgt.sprite.position.set(tgt.x, gy, tgt.z);
+        tgt.aura.position.set(tgt.x, gy + 0.08, tgt.z);
+      }
+    }
+
     if (pRes.reactions.length > 0) {
       const rx = pRes.reactions[0];
       const msg =
         rx.kind === 'fire_tornado'
-          ? '🌪️🔥 元素涌现：暴风卷入火焰形成【火龙卷】！'
+          ? '🌪️🔥 元素涌现：龙卷风卷入火焰形成【火龙卷】！'
           : rx.kind === 'steam_burst'
             ? '💨 元素涌现：水火粒子碰撞触发【高温蒸汽爆裂】！'
             : rx.kind === 'flash_freeze'
@@ -1644,6 +1710,7 @@ export function buildCombatDestructionShowcase(opts?: {
     }
 
     skillVfx.tick(dt, camera);
+    voxelHillCarve.tick(dt);
     const impulse = skillVfx.consumeCameraShake();
     if (impulse > 0) {
       cameraShakeAmp = Math.min(1, Math.max(cameraShakeAmp, impulse));
@@ -1701,6 +1768,7 @@ export function buildCombatDestructionShowcase(opts?: {
     scheduledTimeouts.length = 0;
     clearDynamicWorldProps();
     skillVfx.dispose();
+    voxelHillCarve.dispose();
     surfaceAccum.dispose();
     particles.dispose();
     destruction.dispose();
@@ -1729,6 +1797,8 @@ export function buildCombatDestructionShowcase(opts?: {
     fastForwardRecovery,
     resetArena,
     setRecoverySpeed,
+    setScaleMultiplier,
+    getScaleMultiplier,
     setEnvWeather,
     setTimeMode,
     setParticleDensity,

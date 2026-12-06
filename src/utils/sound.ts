@@ -59,7 +59,7 @@ export function resolveSkillSfxKind(params: {
   const beh = params.behavior ?? '';
 
   if (id === 'draco_meteor' || id === 'meteor_mash' || beh === 'meteor_drop') return 'meteor';
-  if (id === 'hurricane' || id === 'gust' || id === 'tailwind' || id === 'whirlwind' || type === 'flying') {
+  if (id === 'hurricane' || id === 'twister' || id === 'gust' || id === 'tailwind' || id === 'whirlwind' || type === 'flying') {
     return 'wind';
   }
   if (id === 'earthquake' || id === 'fissure' || id === 'rock_slide' || id === 'stone_edge' || type === 'ground' || type === 'rock') {

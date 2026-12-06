@@ -32,7 +32,8 @@ import { createWorldDestructionManager3D, setActiveWorldDestructionManager3D, ty
 import { createPhysicalParticleField3D, PARTICLE_KIND, type ParticleEnemyTarget } from '../world3d/physicalParticleField3D';
 import { createPhysicalSkillVfx3D } from '../world3d/physicalSkillVfx3D';
 import { createWorldSurfaceAccumulation3D, setActiveWorldSurfaceAccumulation3D } from '../world3d/worldSurfaceAccumulation3D';
-import { applySkillToWorldDestruction3D } from '../world3d/worldSkillInteraction3D';
+import { applySkillToWorldDestruction3D, resolveSkillScaleTier3D } from '../world3d/worldSkillInteraction3D';
+import { createVoxelHillCarveManager3D } from '../world3d/voxelHillCarve3D';
 import { createOrganicAreaField3D, disposeOrganicAreaField3D } from '../world3d/organicAreaField3D';
 import { canAccessOpenWorldAdventure, getDevGrants, isDevCheatActive, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
 import { HERO_ROSTER, LAB_UPGRADES, computeMetaCombatBonuses, countClaimableBounties, ensureFreshMetaProgress, getHeroDef, getLabUpgradeCost, getSkinDef, getUnlockedTrainerTags, rerollBountySlot, type HeroId, type LabUpgradeId, type MetaProgressState } from '../data/metaProgression';
@@ -2521,6 +2522,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     setActiveWorldDestructionManager3D(worldDestruction);
     const physicalParticles = createPhysicalParticleField3D(scene);
     const physicalSkillVfx = createPhysicalSkillVfx3D(scene, physicalParticles, getTerrainHeight3D);
+    const voxelHillCarve = createVoxelHillCarveManager3D(scene, getTerrainHeight3D);
     const surfaceAccumulation = createWorldSurfaceAccumulation3D({
       root: scene,
       particles: physicalParticles,
@@ -3101,6 +3103,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       worldDestruction.resetAll();
       physicalParticles.clearAll();
       physicalSkillVfx.clearAll();
+      voxelHillCarve.clearAll();
       surfaceAccumulation.clearAll();
       void clearWorldDestructionForSlot(destructionSlotId, destructionWorldScope);
       clearTerrainHeightCache3D();
@@ -3648,6 +3651,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
     const onSkillWorldImpact = (impact: {
       skill?: Pick<import('../data/survivorsTactics').SurvivorSkillMeta, 'id' | 'pokemonType' | 'behavior' | 'hex' | 'rawPower' | 'powerMult'>;
+      skillId?: string;
       skillType: import('../data/survivorsTactics').PokemonType18;
       fromX: number;
       fromY: number;
@@ -3657,11 +3661,19 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       targetZ: number;
       rawPower: number;
       areaMult?: number;
+      levelScale?: number;
+      sizeScale?: number;
       ownerFollowerId?: string;
       heavyImpact?: boolean;
     }) => {
       if (disposed || activeInteriorAudioRef.current) return;
       const nowMs = performance.now();
+      const resolvedSkillId = impact.skillId ?? impact.skill?.id;
+      const tier = resolveSkillScaleTier3D(resolvedSkillId, impact.skillType);
+      const vfxAreaMult = Math.max(
+        0.65,
+        Math.min(2.6, (impact.areaMult ?? 1.0) * (impact.levelScale ?? 1.0) * (impact.sizeScale ?? 1.0) * tier.rangeMult),
+      );
       if (impact.heavyImpact || nowMs - lastPhysicalSkillVfxMs >= 210) {
         lastPhysicalSkillVfxMs = nowMs;
         physicalSkillVfx.castMoveVfx({
@@ -3670,7 +3682,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           from: new THREE.Vector3(impact.fromX, impact.fromY + 0.6, impact.fromZ),
           to: new THREE.Vector3(impact.targetX, impact.targetY + 0.35, impact.targetZ),
           heavy: impact.heavyImpact,
-          areaMult: impact.areaMult,
+          areaMult: vfxAreaMult,
           biome: selectedBiome,
         });
       }
@@ -3680,6 +3692,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           worldDestruction,
           physicalParticles,
           surfaceAccumulation,
+          voxelHillCarve,
           destructibleProps,
           syncDestructiblePropVisual,
           refreshTerrainVerticesLocal,
@@ -3690,7 +3703,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           biome: selectedBiome,
           snowCover: wCtx.snowCover,
         },
-        impact,
+        {
+          ...impact,
+          skillId: resolvedSkillId,
+        },
       );
     };
 
@@ -5480,9 +5496,24 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             lightGain: Math.max(0.55, Math.min(1.15, 0.62 + 0.42 * smoothGroundLight)),
           });
           physicalSkillVfx.tick(dt, camera);
+          voxelHillCarve.tick(dt);
           const skillVfxShake = physicalSkillVfx.consumeCameraShake();
           if (skillVfxShake > 0) {
             shakeRef.current = Math.max(shakeRef.current, skillVfxShake * 0.36);
+          }
+
+          // Apply Twister suction pull & Hurricane downwind push directly to combat enemies!
+          if (pRes.actorImpulses.length > 0) {
+            for (let ai = 0; ai < pRes.actorImpulses.length; ai++) {
+              const imp = pRes.actorImpulses[ai];
+              const en = sim.enemies.find((e) => e.id === imp.enemyId);
+              if (en && isCombatTargetableEnemy3D(en)) {
+                const resist = en.isBoss ? 0.25 : 1.0;
+                en.x += imp.dx * resist;
+                en.z += imp.dz * resist;
+                en.y = Math.max(WATER_LEVEL_3D + 0.08, getWalkableSurfaceHeight3D(en.x, en.z, en.y));
+              }
+            }
           }
 
           if (pRes.hits.length > 0) {
@@ -5533,7 +5564,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               reactionBannerCd = 4.5;
               const msg =
                 firstR.kind === 'fire_tornado'
-                  ? '🌪️🔥 物理元素涌现：暴风卷起火焰形成【火龙卷】！'
+                  ? '🌪️🔥 物理元素涌现：龙卷风卷起火焰形成【火龙卷】！'
                   : firstR.kind === 'steam_burst'
                     ? '💨 水火粒子碰撞触发【高温蒸汽爆裂】！'
                     : firstR.kind === 'flash_freeze'
@@ -5616,6 +5647,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       pixelStyleRuntime.dispose();
       pixelSplatVfx.dispose();
       physicalSkillVfx.dispose();
+      voxelHillCarve.dispose();
       surfaceAccumulation.dispose();
       physicalParticles.dispose();
       if (worldDestruction.dirtyForSave && destructionWorldScope === 'overland') {

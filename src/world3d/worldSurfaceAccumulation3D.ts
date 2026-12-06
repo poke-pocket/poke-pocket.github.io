@@ -660,8 +660,8 @@ export function createWorldSurfaceAccumulation3D(params: {
     // Volume-conserving outward spreading:
     // - Water spreads wider when poured repeatedly onto an already-wet spot.
     // - Snow also widens its footprint naturally as snowbanks pile higher (Angle-of-Repose volume spread)!
-    let finalRadius = Math.max(1.4, Math.min(11.5, radius));
-    let finalThickness = Math.max(0.14, Math.min(1.45, thickness));
+    let finalRadius = Math.max(0.95, Math.min(18.0, radius));
+    let finalThickness = Math.max(0.09, Math.min(1.65, thickness));
     if (kind === 'water') {
       let overlapCount = 0;
       for (let i = 0; i < deposits.length; i++) {
@@ -670,12 +670,12 @@ export function createWorldSurfaceAccumulation3D(params: {
           overlapCount++;
         }
       }
-      finalRadius = Math.min(15.0, finalRadius * (1 + overlapCount * 0.16));
+      finalRadius = Math.min(22.0, finalRadius * (1 + overlapCount * 0.16));
     } else if (kind === 'snow') {
       const existingSnow = sampleDepthAt(x, z).snow;
       if (existingSnow > 0.12) {
-        finalRadius = Math.min(20.0, finalRadius * (1 + Math.min(2.8, existingSnow * 0.38)));
-        finalThickness = Math.max(0.12, finalThickness / (1 + existingSnow * 0.24));
+        finalRadius = Math.min(24.0, finalRadius * (1 + Math.min(2.8, existingSnow * 0.38)));
+        finalThickness = Math.max(0.11, finalThickness / (1 + existingSnow * 0.24));
       }
     }
 

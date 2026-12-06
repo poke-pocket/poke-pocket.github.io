@@ -57,7 +57,7 @@ import { disposeOrganicAreaField3D } from '../../world3d/organicAreaField3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
-  const { activateFollowerAwakeningRef, activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onSkillWorldImpact, onUpdateMeta, pausedRef, pet, pixelSplatVfx, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx & { activateFollowerAwakeningRef?: { current: any }; onSkillWorldImpact?: (opts: { skill?: Pick<import('../../data/survivorsTactics').SurvivorSkillMeta, 'id' | 'pokemonType' | 'behavior' | 'hex' | 'rawPower' | 'powerMult'>; skillType: PokemonType18; fromX: number; fromY: number; fromZ: number; targetX: number; targetY: number; targetZ: number; rawPower: number; areaMult?: number; ownerFollowerId?: string; heavyImpact?: boolean }) => void; pixelSplatVfx?: import('../../world3d/pixelSplatVfx3D').PixelSplatVfx3D; selectedQuickItemIdRef?: { current: QuickBattleItemId }; setTactics?: (updater: (t: any) => any) => void };
+  const { activateFollowerAwakeningRef, activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onSkillWorldImpact, onUpdateMeta, pausedRef, pet, pixelSplatVfx, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx & { activateFollowerAwakeningRef?: { current: any }; onSkillWorldImpact?: (opts: { skill?: Pick<import('../../data/survivorsTactics').SurvivorSkillMeta, 'id' | 'pokemonType' | 'behavior' | 'hex' | 'rawPower' | 'powerMult'>; skillId?: string; skillType: PokemonType18; fromX: number; fromY: number; fromZ: number; targetX: number; targetY: number; targetZ: number; rawPower: number; areaMult?: number; levelScale?: number; sizeScale?: number; ownerFollowerId?: string; heavyImpact?: boolean }) => void; pixelSplatVfx?: import('../../world3d/pixelSplatVfx3D').PixelSplatVfx3D; selectedQuickItemIdRef?: { current: QuickBattleItemId }; setTactics?: (updater: (t: any) => any) => void };
     const triggerFovPunch = (deltaDeg: number) => {
       if (!fovPunchRef || !prefsRef.current.screenShake) return;
       if (Math.abs(deltaDeg) > Math.abs(fovPunchRef.current)) {
@@ -3015,8 +3015,15 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       // Unified Physical Particle Skill Manipulation & Real Destructible Terrain/Flora Impact!
       if (meta.category === 'attack' && onSkillWorldImpact && targets.length > 0) {
         const primaryT = targets[0];
+        const phys = getPokemonPhysicalMetrics(f.species, f.stage);
+        const levelScale = Math.min(1.5, 0.92 + Math.sqrt(Math.max(1, f.level)) * 0.06);
+        const sizeScale = Math.max(
+          0.9,
+          Math.min(1.5, 0.9 + Math.min(0.42, Math.sqrt(Math.max(0.2, phys.heightM)) * 0.2) + (phys.weightKg >= 200 ? 0.14 : 0)),
+        );
         onSkillWorldImpact({
           skill: meta,
+          skillId: meta.id,
           skillType: castType18,
           fromX: f.x,
           fromY: f.y,
@@ -3026,6 +3033,8 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           targetZ: primaryT.z,
           rawPower: Math.max(18, dmg * 0.65),
           areaMult: skAreaMult,
+          levelScale,
+          sizeScale,
           ownerFollowerId: f.id,
           heavyImpact: Boolean(salvoBonus || meta.powerMult >= 1.35 || activeAwakeForm),
         });

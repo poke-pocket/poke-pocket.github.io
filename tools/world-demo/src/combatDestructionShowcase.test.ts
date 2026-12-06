@@ -74,14 +74,15 @@ describe('combatDestructionShowcase', () => {
     expect(maxRockLift).toBeGreaterThan(2.0);
 
     // 3. Blizzard & Surf accumulate separate real 3D snow/water layers WITHOUT warping solid bedrock!
-    const snowSpot = { x: spawn[0] + 10, z: spawn[2] - 10 };
+    const snowSpot = { x: spawn[0] + 18, z: spawn[2] - 10 };
     const beforeSnowGroundY = lab.getTerrainHeightAt(snowSpot.x, snowSpot.z);
     const cratersBeforeSnow = lab.getTelemetry().craters;
     lab.castRealSkill('blizzard', snowSpot);
-    lab.castRealSkill('surf', { x: spawn[0] + 16, z: spawn[2] - 10 });
+    lab.castRealSkill('surf', { x: spawn[0] + 24, z: spawn[2] - 10 });
     for (let s = 0; s < 16; s++) lab.tick(0.05, 2.5 + s * 0.05, heroPos, cam);
     expect(lab.getTelemetry().craters).toBe(cratersBeforeSnow);
     expect(lab.getTerrainHeightAt(snowSpot.x, snowSpot.z)).toBeCloseTo(beforeSnowGroundY, 4);
+    expect(lab.getWalkableHeightAt(snowSpot.x, snowSpot.z)).toBeGreaterThan(beforeSnowGroundY + 0.08);
     expect(lab.getTelemetry().stamps).toBeGreaterThanOrEqual(2);
 
     lab.dispose();
@@ -161,6 +162,27 @@ describe('combatDestructionShowcase', () => {
     expect(Math.hypot(terrain.position.x - farPos.x, terrain.position.z - farPos.z)).toBeLessThan(12);
     expect(lab.getTerrainVisualState().isExcluded(farPos.x, farPos.z)).toBe(false);
     expect(lab.getTelemetry().totalTrees + lab.getTelemetry().totalRocks).toBeGreaterThan(0);
+
+    lab.dispose();
+  });
+
+  it('supports scaleMultiplier slider, chargeMult casts, Hurricane downwind gust & persistent Twister suction', () => {
+    const lab = buildCombatDestructionShowcase({ seed: { ox: 1427, oz: -883 }, biome: 'verdant_forest' });
+    const spawn = lab.getSpawnOrigin();
+    const heroPos = new THREE.Vector3(spawn[0], spawn[1], spawn[2]);
+    const cam = new THREE.PerspectiveCamera();
+
+    lab.setScaleMultiplier(2.0);
+    expect(lab.getScaleMultiplier()).toBe(2.0);
+    expect(lab.getTelemetry().scaleMultiplier).toBe(2.0);
+
+    lab.castRealSkill('hurricane', { x: spawn[0], z: spawn[2] - 10 }, 1.2);
+    expect(lab.getTelemetry().lastLog).toContain('暴风');
+
+    lab.castRealSkill('twister', { x: spawn[0] + 4, z: spawn[2] - 10 }, 1.0);
+    expect(lab.getTelemetry().lastLog).toContain('龙卷风');
+    for (let s = 0; s < 10; s++) lab.tick(0.05, 1.0 + s * 0.05, heroPos, cam);
+    expect(lab.getTelemetry().activeParticles).toBeGreaterThan(0);
 
     lab.dispose();
   });

@@ -20,7 +20,8 @@ const SIGNATURE_CASES: [SurvivorSkillId, PhysicalSkillVfxArchetype][] = [
   ['earthquake', 'tectonic_quake'],
   ['rock_slide', 'rock_slide'],
   ['stone_edge', 'stone_edge'],
-  ['hurricane', 'wind_vortex'],
+  ['hurricane', 'gale_stream'],
+  ['twister', 'wind_vortex'],
   ['draco_meteor', 'draco_meteor'],
   ['close_combat', 'kinetic_strike'],
   ['psychic_nova', 'psychic_telekinesis'],
@@ -56,6 +57,7 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
     expect(resolveSkillSfxKind({ skillId: 'hydro_pump', skillType: 'water' })).toBe('water');
     expect(resolveSkillSfxKind({ skillId: 'ice_beam', skillType: 'ice' })).toBe('ice');
     expect(resolveSkillSfxKind({ skillId: 'hurricane', skillType: 'flying' })).toBe('wind');
+    expect(resolveSkillSfxKind({ skillId: 'twister', skillType: 'dragon' })).toBe('wind');
     expect(resolveSkillSfxKind({ skillId: 'draco_meteor', skillType: 'dragon' })).toBe('meteor');
   });
 
@@ -87,10 +89,15 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
       expect(addedGroup.userData.noGround).toBe(true);
       expect(addedGroup.userData[PIXEL_STYLE_CAT_KEY]).toBe('vfx');
 
-      // Step through full animation duration (1.5s > longest move duration)
-      for (let step = 0; step < 30; step++) {
+      // Step through full animation duration (5.0s > persistent 4.5s Twister duration!)
+      const totalSteps = skillId === 'twister' ? 100 : 32;
+      for (let step = 0; step < totalSteps; step++) {
         vfx.tick(0.05);
         maxShakeObserved = Math.max(maxShakeObserved, vfx.consumeCameraShake());
+        if (skillId === 'twister' && step === 60) {
+          // Twister must still be actively spinning at t = 3.0s!
+          expect(vfx.getActiveCount()).toBe(1);
+        }
       }
       expect(vfx.getActiveCount()).toBe(0);
       expect(scene.children.length).toBe(withLightsChildren);

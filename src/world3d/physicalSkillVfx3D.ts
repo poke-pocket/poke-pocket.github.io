@@ -23,6 +23,7 @@ export type PhysicalSkillVfxArchetype =
   | 'tectonic_quake'
   | 'rock_slide'
   | 'stone_edge'
+  | 'gale_stream'
   | 'wind_vortex'
   | 'draco_meteor'
   | 'kinetic_strike'
@@ -129,8 +130,11 @@ export function resolveSkillVfxArchetype3D(params: {
   if (id === 'hydro_pump' || id === 'water_pulse' || id === 'scald' || id === 'water_gun' || id === 'bubble_beam' || id === 'origin_pulse') {
     return 'water_jet';
   }
-  if (id === 'hurricane' || id === 'air_slash' || id === 'gust' || id === 'brave_bird' || id === 'aeroblast' || id === 'twister' || id === 'whirlwind') {
+  if (id === 'twister' || id === 'whirlwind' || id === 'sparkly_swirl' || id === 'magma_storm') {
     return 'wind_vortex';
+  }
+  if (id === 'hurricane' || id === 'air_slash' || id === 'gust' || id === 'brave_bird' || id === 'aeroblast' || id === 'tailwind' || id === 'ominous_wind') {
+    return 'gale_stream';
   }
   if (id === 'close_combat' || id === 'brick_break' || id === 'mach_punch' || id === 'rock_smash' || id === 'cross_chop' || id === 'aura_sphere' || id === 'focus_blast') {
     return 'kinetic_strike';
@@ -157,7 +161,7 @@ export function resolveSkillVfxArchetype3D(params: {
     case 'rock':
       return beh === 'meteor_drop' ? 'rock_slide' : 'stone_edge';
     case 'flying':
-      return 'wind_vortex';
+      return 'gale_stream';
     case 'dragon':
       return 'draco_meteor';
     case 'fighting':
@@ -297,7 +301,8 @@ export function createPhysicalSkillVfx3D(
     const from = params.from.clone();
     const to = params.to.clone();
     const heavy = Boolean(params.heavy);
-    const scaleBoost = (heavy ? 1.18 : 1.0) * Math.max(0.85, Math.min(1.4, params.areaMult ?? 1.0));
+    // Support wide dynamic scale multipliers (up to 2.8x for cataclysmic / charged moves!)
+    const scaleBoost = (heavy ? 1.16 : 1.0) * Math.max(0.6, Math.min(2.8, params.areaMult ?? 1.0));
     const [colBright, colMid, colDeep] = TYPE_VFX_PALETTE[skillType] ?? TYPE_VFX_PALETTE.normal;
     const accentHex = skill?.hex ?? colMid;
 
@@ -1389,42 +1394,144 @@ export function createPhysicalSkillVfx3D(
     }
 
     // -------------------------------------------------------------------------
-    // 9. WIND VORTEX — Towering 7.5m helical 3D tornado funnel + orbiting debris
+    // 9A. GALE STREAM (`hurricane` / `暴风`) — Fixed-direction roaring gust corridor!
+    // -------------------------------------------------------------------------
+    else if (archetype === 'gale_stream') {
+      const duration = 0.96;
+      const ribbonCount = 18;
+      const ribbons: {
+        mesh: THREE.Mesh;
+        mat: THREE.MeshBasicMaterial;
+        delay: number;
+        travelDur: number;
+        lat: number;
+        heightOff: number;
+        len: number;
+        rad: number;
+      }[] = [];
+
+      const corridorLen = Math.max(12, horizDist + 9.5 * Math.min(1.8, scaleBoost));
+      for (let i = 0; i < ribbonCount; i++) {
+        const cHex = i % 3 === 0 ? 0xf6fcff : i % 3 === 1 ? 0xaee4ff : 0x72c8f2;
+        const mat = makeBasicMat(cHex, 0.82, i % 3 === 0);
+        const mesh = new THREE.Mesh(taperedCylGeo, mat);
+        mesh.visible = false;
+        group.add(mesh);
+        ribbons.push({
+          mesh,
+          mat,
+          delay: (i / ribbonCount) * 0.42,
+          travelDur: 0.42 + (i % 4) * 0.04,
+          lat: (((i * 73) % 19) / 18 - 0.5) * 5.6 * scaleBoost,
+          heightOff: 0.45 + ((i * 37) % 13) / 12 * 2.6 * Math.min(1.7, scaleBoost),
+          len: (2.6 + (i % 4) * 0.9) * Math.min(1.9, scaleBoost),
+          rad: (0.1 + (i % 3) * 0.05) * Math.min(1.7, scaleBoost),
+        });
+      }
+
+      let emitAcc = 0;
+      addShake(0.24);
+      actor = {
+        archetype,
+        group,
+        age: 0,
+        duration,
+        materials,
+        lightIndex: -1,
+        update: (dt, age) => {
+          emitAcc += dt;
+          if (age < 0.72 && emitAcc >= 0.045) {
+            emitAcc = 0;
+            const spreadLat = (Math.random() - 0.5) * 4.4 * scaleBoost;
+            const sx = from.x + dirX * 1.4 + perpX * spreadLat;
+            const sz = from.z + dirZ * 1.4 + perpZ * spreadLat;
+            particles.spawnBurst({
+              x: sx,
+              y: getTerrainHeight(sx, sz) + 0.55 + Math.random() * 1.4,
+              z: sz,
+              kind: PARTICLE_KIND.LEAF,
+              count: 10,
+              speedMin: 13.0,
+              speedMax: 22.0,
+              dirX,
+              dirY: 0.06,
+              dirZ,
+              upBias: 0.6,
+              spread: 0.22,
+              radiusMin: 0.09,
+              radiusMax: 0.18,
+              lifeMin: 0.65,
+              lifeMax: 1.25,
+              palette: [0xf0fbff, 0x9cd8f5, 0x69db4c, 0xd8f3ff],
+            });
+          }
+
+          for (const rb of ribbons) {
+            const lt = (age - rb.delay) / rb.travelDur;
+            if (lt < 0 || lt > 1) {
+              rb.mesh.visible = false;
+              continue;
+            }
+            rb.mesh.visible = true;
+            const d0 = lt * corridorLen;
+            const d1 = d0 + rb.len;
+            const wobble = Math.sin(age * 18 + rb.delay * 22) * 0.22;
+            const x0 = from.x + dirX * d0 + perpX * (rb.lat + wobble);
+            const z0 = from.z + dirZ * d0 + perpZ * (rb.lat + wobble);
+            const x1 = from.x + dirX * d1 + perpX * (rb.lat - wobble * 0.6);
+            const z1 = from.z + dirZ * d1 + perpZ * (rb.lat - wobble * 0.6);
+            const y0 = getTerrainHeight(x0, z0) + rb.heightOff;
+            const y1 = getTerrainHeight(x1, z1) + rb.heightOff;
+            TMP_A.set(x0, y0, z0);
+            TMP_B.set(x1, y1, z1);
+            orientSegmentBetween(rb.mesh, TMP_A, TMP_B, rb.rad * (0.65 + Math.sin(lt * Math.PI) * 0.6));
+            rb.mat.opacity = Math.max(0, Math.sin(lt * Math.PI) * 0.85);
+          }
+        },
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // 9B. WIND VORTEX (`twister` / `龙卷风`) — Persistent 4.5s wandering suction tornado!
     // -------------------------------------------------------------------------
     else if (archetype === 'wind_vortex') {
-      const duration = 1.18;
-      const bandCount = 6;
+      const duration = 4.5;
+      const bandCount = 8;
       const bands: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; heightFrac: number; baseR: number; spinSpd: number }[] = [];
       for (let i = 0; i < bandCount; i++) {
         const hf = i / (bandCount - 1);
         const cHex = i % 2 === 0 ? 0xeaf8ff : 0x9cd8f5;
-        const mat = makeBasicMat(cHex, 0.74 - hf * 0.16, false);
+        const mat = makeBasicMat(cHex, 0.78 - hf * 0.16, false);
         const mesh = new THREE.Mesh(ringArcGeo, mat);
         group.add(mesh);
         bands.push({
           mesh,
           mat,
           heightFrac: hf,
-          baseR: (0.72 + hf * 2.55) * scaleBoost,
-          spinSpd: (i % 2 === 0 ? 1 : -1) * (8.5 + (1 - hf) * 6.5),
+          baseR: (0.68 + Math.pow(hf, 1.15) * 3.1) * scaleBoost,
+          spinSpd: (i % 2 === 0 ? 1 : -1) * (9.5 + (1 - hf) * 7.5),
         });
       }
 
-      const debrisCount = 12;
+      const debrisCount = 18;
       const debrisMat = makeLambertMat(0x52a84c, 0x265c24, 0.2);
       const debrisChunks: { mesh: THREE.Mesh; phase: number; speed: number; hOff: number }[] = [];
       for (let i = 0; i < debrisCount; i++) {
         const m = new THREE.Mesh(rockSlabGeo, debrisMat);
-        m.scale.set(0.28, 0.12, 0.36);
+        m.scale.set(0.32, 0.14, 0.4);
         group.add(m);
         debrisChunks.push({
           mesh: m,
           phase: (i / debrisCount) * Math.PI * 2,
-          speed: 7.5 + (i % 4) * 2.2,
-          hOff: (i / debrisCount),
+          speed: 8.2 + (i % 5) * 2.2,
+          hOff: i / debrisCount,
         });
       }
 
+      let cx = to.x;
+      let cz = to.z;
+      const driftVx = dirX * 2.4;
+      const driftVz = dirZ * 2.4;
       let emitAcc = 0;
       actor = {
         archetype,
@@ -1434,31 +1541,36 @@ export function createPhysicalSkillVfx3D(
         materials,
         lightIndex: -1,
         update: (dt, age, p) => {
-          const env = Math.sin(Math.min(1, p) * Math.PI);
-          const travelP = easeOutCubic(Math.min(1, p * 1.15));
-          const cx = THREE.MathUtils.lerp(from.x + dirX * 1.4, to.x, travelP);
-          const cz = THREE.MathUtils.lerp(from.z + dirZ * 1.4, to.z, travelP);
+          // Smooth ramp-up over 0.35s, full suction power until 3.9s, smooth dissipation over final 0.6s
+          const fadeIn = Math.min(1, age / 0.35);
+          const fadeOut = Math.min(1, (1 - p) / 0.14);
+          const env = fadeIn * fadeOut;
+
+          // Wander slowly along the cast heading with organic sinusoidal sway!
+          const sway = Math.sin(age * 2.1) * 1.35;
+          cx += (driftVx + perpX * sway) * dt;
+          cz += (driftVz + perpZ * sway) * dt;
           const cy = getTerrainHeight(cx, cz);
 
           for (const b of bands) {
-            const wobbleX = Math.cos(age * 9 + b.heightFrac * 5) * 0.38 * b.heightFrac;
-            const wobbleZ = Math.sin(age * 8.2 + b.heightFrac * 5) * 0.38 * b.heightFrac;
-            const y = cy + 0.35 + b.heightFrac * 6.4 * scaleBoost;
-            const r = b.baseR * (0.45 + env * 0.72);
+            const wobbleX = Math.cos(age * 8.5 + b.heightFrac * 5.2) * 0.45 * b.heightFrac * scaleBoost;
+            const wobbleZ = Math.sin(age * 7.8 + b.heightFrac * 5.2) * 0.45 * b.heightFrac * scaleBoost;
+            const y = cy + 0.35 + b.heightFrac * 8.2 * Math.min(1.8, scaleBoost);
+            const r = b.baseR * (0.4 + env * 0.72);
             b.mesh.position.set(cx + wobbleX, y, cz + wobbleZ);
-            b.mesh.scale.set(r, 0.85, r * 0.84);
+            b.mesh.scale.set(r, 0.9, r * 0.85);
             b.mesh.rotation.y += dt * b.spinSpd;
-            b.mesh.rotation.z = Math.sin(age * 6 + b.heightFrac * 4) * 0.22;
-            b.mat.opacity = Math.max(0, env * (0.76 - b.heightFrac * 0.16));
+            b.mesh.rotation.z = Math.sin(age * 6 + b.heightFrac * 4) * 0.24;
+            b.mat.opacity = Math.max(0, env * (0.78 - b.heightFrac * 0.16));
           }
 
           for (const d of debrisChunks) {
-            const hFrac = (d.hOff + age * 0.72) % 1;
+            const hFrac = (d.hOff + age * 0.78) % 1;
             const ang = d.phase + age * d.speed;
-            const rr = (0.75 + hFrac * 2.65) * scaleBoost * (0.5 + env * 0.6);
+            const rr = (0.72 + hFrac * 3.15) * scaleBoost * (0.45 + env * 0.65);
             d.mesh.position.set(
               cx + Math.cos(ang) * rr,
-              cy + 0.3 + hFrac * 6.2 * scaleBoost,
+              cy + 0.3 + hFrac * 7.8 * Math.min(1.8, scaleBoost),
               cz + Math.sin(ang) * rr,
             );
             d.mesh.rotation.x += dt * 11;
@@ -1467,26 +1579,36 @@ export function createPhysicalSkillVfx3D(
           }
 
           emitAcc += dt;
-          if (p < 0.86 && emitAcc >= 0.065) {
+          if (env > 0.2 && emitAcc >= 0.075) {
             emitAcc = 0;
+            const pullAng = Math.random() * Math.PI * 2;
+            const pullR = (1.4 + Math.random() * 2.8) * scaleBoost;
+            const px = cx + Math.cos(pullAng) * pullR;
+            const pz = cz + Math.sin(pullAng) * pullR;
             particles.spawnBurst({
-              x: cx + (Math.random() - 0.5) * 1.6,
-              y: cy + 0.5,
-              z: cz + (Math.random() - 0.5) * 1.6,
+              x: px,
+              y: getTerrainHeight(px, pz) + 0.35,
+              z: pz,
               kind: PARTICLE_KIND.LEAF,
-              count: 7,
+              count: 6,
               speedMin: 2.5,
               speedMax: 5.8,
-              upBias: 4.5,
+              upBias: 4.2,
               radiusMin: 0.1,
               radiusMax: 0.18,
-              lifeMin: 0.9,
-              lifeMax: 1.7,
-              palette: [0xdcf6ff, 0x90d4f8, 0x69db4c],
+              lifeMin: 1.0,
+              lifeMax: 1.9,
+              palette: [0xdcf6ff, 0x90d4f8, 0x69db4c, 0xa89278],
             });
+          }
+
+          if (actor.lightIndex >= 0) {
+            lights[actor.lightIndex].position.set(cx, cy + 2.8, cz);
+            lights[actor.lightIndex].intensity = env * 2.2;
           }
         },
       };
+      actor.lightIndex = claimLight(actor, 0x90d8ff, 15);
     }
 
     // -------------------------------------------------------------------------

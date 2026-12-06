@@ -25,7 +25,7 @@ export interface CombatLabPanelHandle {
 type LabTabId = 'skills' | 'combos' | 'world';
 
 const COMBO_BUTTONS: readonly { id: CombatLabComboId; label: string; tip: string }[] = [
-  { id: 'fire_tornado', label: '🌪️🔥 火龙卷（喷射火焰 + 暴风）', tip: '密林坡地先放「喷射火焰」，再放「暴风」卷起火龙卷' },
+  { id: 'fire_tornado', label: '🌪️🔥 火龙卷（喷射火焰 + 龙卷风）', tip: '密林坡地先放「喷射火焰」，再放持续 4.5s 强吸力「龙卷风」卷起火龙卷' },
   { id: 'steam_burst', label: '💨 蒸汽爆裂（水炮 + 喷射火焰）', tip: '「水炮」与「喷射火焰」粒子对撞瞬间汽化' },
   { id: 'frost_shatter', label: '❄️🥊 冰脆碎岩（急冻光线 + 近身战）', tip: '先用「急冻光线」冻脆巨石，再用「近身战」触发 ×1.55 粉碎' },
   { id: 'wet_shock', label: '💧⚡ 湿地感电（水炮 + 十万伏特）', tip: '「水炮」浸湿地表，再用「十万伏特」连锁跳电' },
@@ -70,11 +70,12 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   panel.innerHTML = `
     <div class="clab-head">
       <div class="clab-head-title">
-        <strong>⚔️ 战斗试验台</strong>
+        <strong>⚔️ 试验台</strong>
         <span class="clab-active-pill" id="clab-active-pill">大地岩震</span>
+        <span class="clab-scale-pill" id="clab-scale-pill" hidden>1.0×</span>
       </div>
       <div class="clab-head-actions">
-        <button type="button" class="clab-toggle is-aim active" id="clab-aim-toggle" title="开启后左键点击 3D 地面即可定点施法（拖动仍可旋转视角）">🎯 点地施法:开</button>
+        <button type="button" class="clab-toggle is-aim active" id="clab-aim-toggle" title="开启后左键点击或长按 3D 地面即可定点蓄力施法（拖动仍可旋转视角）">🎯 点地:开</button>
         <button type="button" class="clab-toggle" id="clab-collapse" aria-expanded="true">收起</button>
       </div>
     </div>
@@ -85,7 +86,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       <button type="button" class="clab-tab" data-tab="world" role="tab" aria-selected="false">🌍 地形 & 恢复</button>
     </div>
     <div class="clab-body">
-      <div class="clab-log" id="clab-log">左键点地直接施法 · 拖动旋转视角 · 1~6/F 快捷放招！</div>
+      <div class="clab-log" id="clab-log">左键点地施法 · 长按地面蓄力放大 · 拖动转视角 · 1~6/F 放招！</div>
 
       <div class="clab-pane" data-pane="skills">
         <input type="search" class="clab-search" id="clab-search" placeholder="🔍 搜全图鉴招式/属性（地震 / 岩崩 / 暴风雪 / 冲浪）" autocomplete="off" />
@@ -97,6 +98,19 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       </div>
 
       <div class="clab-pane" data-pane="world" hidden>
+        <div class="clab-sec">
+          <div class="clab-sec-head">
+            <span class="clab-sec-title">范围 / 威力倍率（叠加长按蓄力）</span>
+            <strong class="clab-range-val" id="clab-scale-val">1.0×</strong>
+          </div>
+          <input type="range" class="clab-range" id="clab-scale-slider" min="0.6" max="2.5" step="0.1" value="1.0" aria-label="技能范围与威力倍率" />
+          <div class="clab-row" id="clab-scale-presets">
+            <button type="button" class="clab-btn is-mini" data-scale="0.8">0.8× 小</button>
+            <button type="button" class="clab-btn is-mini active" data-scale="1.0">1.0× 标准</button>
+            <button type="button" class="clab-btn is-mini" data-scale="1.6">1.6× 大型</button>
+            <button type="button" class="clab-btn is-mini" data-scale="2.2">2.2× 巨兽</button>
+          </div>
+        </div>
         <div class="clab-sec">
           <div class="clab-sec-title">无限随机地形地貌偏好（复用主游戏地形引擎）</div>
           <div class="clab-grid is-weather" id="clab-biome-row"></div>
@@ -121,6 +135,10 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   const collapseBtn = panel.querySelector('#clab-collapse') as HTMLButtonElement;
   const aimToggleBtn = panel.querySelector('#clab-aim-toggle') as HTMLButtonElement;
   const activePillEl = panel.querySelector('#clab-active-pill') as HTMLElement;
+  const scalePillEl = panel.querySelector('#clab-scale-pill') as HTMLElement;
+  const scaleSliderEl = panel.querySelector('#clab-scale-slider') as HTMLInputElement;
+  const scaleValEl = panel.querySelector('#clab-scale-val') as HTMLElement;
+  const scalePresetBtns = Array.from(panel.querySelectorAll<HTMLButtonElement>('#clab-scale-presets [data-scale]'));
   const statsEl = panel.querySelector('#clab-stats') as HTMLElement;
   const logEl = panel.querySelector('#clab-log') as HTMLElement;
   const biomeRow = panel.querySelector('#clab-biome-row') as HTMLElement;
@@ -169,7 +187,25 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   aimToggleBtn.addEventListener('click', () => {
     clickToCast = !clickToCast;
     aimToggleBtn.classList.toggle('active', clickToCast);
-    aimToggleBtn.textContent = clickToCast ? '🎯 点地施法:开' : '🎯 点地施法:关';
+    aimToggleBtn.textContent = clickToCast ? '🎯 点地:开' : '🎯 点地:关';
+  });
+
+  const applyScaleUi = (val: number, pushToController: boolean) => {
+    const clamped = Math.max(0.6, Math.min(2.5, Math.round(val * 10) / 10));
+    scaleSliderEl.value = clamped.toFixed(1);
+    scaleValEl.textContent = `${clamped.toFixed(1)}×`;
+    scalePillEl.textContent = `${clamped.toFixed(1)}×`;
+    scalePillEl.hidden = Math.abs(clamped - 1.0) < 0.05;
+    scalePresetBtns.forEach((btn) => {
+      btn.classList.toggle('active', Math.abs(Number(btn.dataset.scale) - clamped) < 0.05);
+    });
+    if (pushToController) {
+      controller?.setScaleMultiplier(clamped);
+    }
+  };
+  scaleSliderEl.addEventListener('input', () => applyScaleUi(Number(scaleSliderEl.value), true));
+  scalePresetBtns.forEach((btn) => {
+    btn.addEventListener('click', () => applyScaleUi(Number(btn.dataset.scale), true));
   });
 
   // Random procedural world biome selector & reroll button
@@ -326,7 +362,10 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     element: panel,
     attachController(next) {
       controller = next;
-      if (next) updateTelemetry(next.getTelemetry());
+      if (next) {
+        applyScaleUi(next.getScaleMultiplier(), false);
+        updateTelemetry(next.getTelemetry());
+      }
     },
     updateTelemetry,
     setVisible(visible) {

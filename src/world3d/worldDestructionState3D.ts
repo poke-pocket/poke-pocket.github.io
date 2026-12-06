@@ -40,6 +40,7 @@ export type CraterKind =
   | 'shock_crack' // Fighting: star-shaped radiating fractures + buckled turf lips
   | 'meteor_gouge' // Dragon/Steel: elongated oblique skid gouge + forward plow ridge
   | 'telekinetic_rip' // Psychic: lifted fractured soil ripples
+  | 'slope_cut' // Directional hillside shear cut + downslope landslide talus
   | 'impact' // Legacy save fallback (organic fractured depression)
   | 'fissure' // Legacy save alias -> tectonic_quake
   | 'melt'
@@ -451,6 +452,8 @@ function defaultCraterAnimDuration(kind: CraterKind): number {
       return 0.46;
     case 'telekinetic_rip':
       return 0.68;
+    case 'slope_cut':
+      return 0.56;
     default:
       return 0.44;
   }
@@ -479,9 +482,9 @@ export function evalCraterKineticFactor(
   const t = Math.max(0, Math.min(1, progress));
   const d = Math.hypot(dx, dz);
 
-  // Spatial wave propagation delay (radial outward for quakes/cracks, directional forward along lx for water/ice/meteor!)
+  // Spatial wave propagation delay (radial outward for quakes/cracks, directional forward along lx for water/ice/meteor/slope!)
   let delay = 0;
-  if (kind === 'water_trench' || kind === 'ice_glacier' || kind === 'meteor_gouge') {
+  if (kind === 'water_trench' || kind === 'ice_glacier' || kind === 'meteor_gouge' || kind === 'slope_cut') {
     const along01 = Math.max(0, Math.min(1, (lx / Math.max(0.5, r * 1.4) + 1) * 0.5));
     delay = along01 * 0.44;
   } else if (kind === 'tectonic_quake' || kind === 'fissure') {
@@ -510,7 +513,7 @@ export function evalCraterKineticFactor(
       const p = (lt - 0.72) / 0.28;
       curve = 1.0 + 0.09 * Math.exp(-p * 3.8) * Math.cos(p * Math.PI * 2.5);
     }
-  } else if (kind === 'rock_mound' || kind === 'meteor_gouge') {
+  } else if (kind === 'rock_mound' || kind === 'meteor_gouge' || kind === 'slope_cut') {
     // Heavy kinetic thrust with crisp overshoot settle (easeOutBack)
     const inv = 1 - lt;
     const c1 = 1.45;
@@ -693,6 +696,28 @@ export function evalSingleCraterOffset(c: TerrainCraterRecord, wx: number, wz: n
     const ripple = Math.sin(d * 1.55 - seed + Math.sin(ang * 3 + seed) * 1.1);
     const clod = Math.cos(dx * 0.9 + seed) * Math.sin(dz * 0.95 - seed);
     rawOffset = depth * (ripple * 0.34 + clod * 0.22) * env;
+  } else if (kind === 'slope_cut') {
+    // Directional horizontal wedge carved into a rising hillside + downslope landslide talus pile!
+    const cutU = (lx - r * 0.32) / (r * 1.08);
+    const cutV = lz / (r * 0.78);
+    const cutD = Math.hypot(cutU, cutV);
+    const jag = 1 + 0.14 * Math.sin(Math.atan2(cutV, cutU) * 5 + seed);
+    const nCutD = cutD / jag;
+    const wedgeCut = nCutD < 1 ? -depth * 1.15 * Math.pow(Math.cos(nCutD * Math.PI * 0.5), 1.55) : 0;
+
+    // Landslide rubble apron dumped slightly behind/downslope of the strike face
+    const talusU = (lx + r * 0.85) / (r * 0.76);
+    const talusV = lz / (r * 0.96);
+    const talusD = Math.hypot(talusU, talusV);
+    const talusPile = talusD < 1 ? depth * 0.42 * Math.pow(Math.cos(talusD * Math.PI * 0.5), 1.35) : 0;
+
+    // Fractured lateral rock shoulders framing the directional notch
+    const lat = Math.abs(lz);
+    const sideBank =
+      lx > -r * 0.4 && lx < r * 1.15 && lat > r * 0.62 && lat < r * 1.15
+        ? depth * 0.18 * Math.sin(((lat - r * 0.62) / (r * 0.53)) * Math.PI) * (1 - Math.abs(lx - r * 0.35) / (r * 0.9))
+        : 0;
+    rawOffset = wedgeCut + talusPile + sideBank;
   } else {
     const d = Math.hypot(dx, dz);
     const ang = Math.atan2(dz, dx);
@@ -944,7 +969,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     intensity = 0.85,
     nowMs = Date.now(),
   }) => {
-    const r = Math.max(0.8, Math.min(8.5, radius));
+    const r = Math.max(0.75, Math.min(18.0, radius));
     const clampedI = Math.max(0.1, Math.min(1.0, intensity));
 
     // Elemental cancellation on overlapping existing stamps!
@@ -975,7 +1000,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
         const s = nearby[i];
         if (s.kind !== kind) continue;
         if (Math.hypot(s.x - x, s.z - z) < Math.min(s.radius, r) * 0.52) {
-          s.radius = Math.min(8.5, Math.max(s.radius, r * 1.04));
+          s.radius = Math.min(18.0, Math.max(s.radius, r * 1.04));
           s.intensity = Math.min(1.0, Math.max(s.intensity, clampedI));
           s.updatedAtMs = nowMs;
           mgr.revision += 1;
@@ -1028,14 +1053,14 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       return { applied: false, crater: null, bounds: null };
     }
 
-    let effDepth = Math.max(0.22, Math.min(3.2, depth * (1 - prot)));
-    let effRadius = Math.max(1.35, Math.min(7.2, radius * (1 - prot * 0.4)));
+    let effDepth = Math.max(0.22, Math.min(4.8, depth * (1 - prot)));
+    let effRadius = Math.max(1.25, Math.min(18.0, radius * (1 - prot * 0.4)));
     // Volume-conserving granular repose spread when stacking rock mounds on the same spot
     // so repeated Rock Slides form broad natural scree hills instead of thin spikes!
     if (kind === 'rock_mound') {
       const existingLift = Math.max(0, sampleCraterOffset(x, z));
       if (existingLift > 0.25) {
-        effRadius = Math.min(16.0, effRadius * (1 + Math.min(2.2, existingLift * 0.22)));
+        effRadius = Math.min(20.0, effRadius * (1 + Math.min(2.2, existingLift * 0.22)));
         effDepth = Math.max(0.26, effDepth / (1 + existingLift * 0.14));
       }
     }
