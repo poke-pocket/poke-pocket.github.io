@@ -37,11 +37,14 @@ export type CraterKind =
   | 'rock_mound' // Rock: jagged multi-peak fallen rock pile rising UP out of terrain
   | 'water_trench' // Water: winding directional hydro-erosion channel + silted banks
   | 'ice_glacier' // Ice: raised frost-heave crystalline chevron ridges
-  | 'shock_crack' // Fighting: star-shaped radiating fractures + buckled turf lips
+  | 'shock_crack' // Fighting / Heavy Normal: star-shaped radiating fractures + buckled turf lips
   | 'meteor_gouge' // Dragon/Steel: elongated oblique skid gouge + forward plow ridge
-  | 'telekinetic_rip' // Psychic: lifted fractured soil ripples
+  | 'telekinetic_rip' // Psychic/Ghost: lifted fractured soil ripples
   | 'slope_cut' // Directional hillside shear cut + downslope landslide talus
   | 'beam_trench' // Flash Cannon / Solar Beam: full-line seared linear canyon furrow from caster -> target!
+  | 'root_heave' // Grass: organic twisting subterranean root ridges heaving soil UPWARD!
+  | 'slash_gouge' // Steel / Bug heavy cuts: crisp parallel V-shaped blade gashes carved into earth!
+  | 'abyss_scar' // Dark: jagged angular obsidian rift depression with raised shadow lip!
   | 'impact' // Legacy save fallback (organic fractured depression)
   | 'fissure' // Legacy save alias -> tectonic_quake
   | 'melt'
@@ -467,6 +470,12 @@ function defaultCraterAnimDuration(kind: CraterKind): number {
       return 0.56;
     case 'beam_trench':
       return 0.62;
+    case 'root_heave':
+      return 0.76;
+    case 'slash_gouge':
+      return 0.44;
+    case 'abyss_scar':
+      return 0.66;
     default:
       return 0.44;
   }
@@ -541,13 +550,15 @@ export function evalCraterKineticFactor(
     kind === 'ice_glacier' ||
     kind === 'meteor_gouge' ||
     kind === 'slope_cut' ||
-    kind === 'beam_trench'
+    kind === 'beam_trench' ||
+    kind === 'slash_gouge' ||
+    kind === 'root_heave'
   ) {
     const along01 = Math.max(0, Math.min(1, (lx / Math.max(0.5, r * (kind === 'beam_trench' ? 1.05 : 1.4)) + 1) * 0.5));
-    delay = along01 * (kind === 'beam_trench' ? 0.52 : 0.44);
+    delay = along01 * (kind === 'beam_trench' ? 0.52 : kind === 'root_heave' ? 0.48 : 0.44);
   } else if (kind === 'tectonic_quake' || kind === 'fissure') {
     delay = Math.min(0.36, (d / Math.max(0.5, r * 1.45)) * 0.36);
-  } else if (kind === 'shock_crack') {
+  } else if (kind === 'shock_crack' || kind === 'abyss_scar') {
     delay = Math.min(0.45, (d / Math.max(0.5, r * 1.25)) * 0.45);
   } else if (kind === 'rock_mound') {
     delay = Math.min(0.32, (d / Math.max(0.5, r * 1.35)) * 0.32);
@@ -579,10 +590,18 @@ export function evalCraterKineticFactor(
     // Progressive gouging sweep: initial contact -> heavy accelerating excavation -> grounded settle
     const s = lt * lt * (3 - 2 * lt);
     curve = Math.pow(s, 1.25) + Math.sin(lt * Math.PI) * 0.04;
-  } else if (kind === 'shock_crack' || kind === 'beam_trench') {
+  } else if (kind === 'shock_crack' || kind === 'beam_trench' || kind === 'slash_gouge') {
     // Smooth outward/forward fracture propagation (no abrupt frame-1 snap!)
     const s = lt * lt * (3 - 2 * lt);
     curve = Math.pow(s, 1.15);
+  } else if (kind === 'root_heave') {
+    // Organic subterranean root surge rising steadily through soil with gentle elastic settle
+    const s = lt * lt * (3 - 2 * lt);
+    curve = Math.pow(s, 1.32) + Math.sin(lt * Math.PI) * 0.045 * lt;
+  } else if (kind === 'abyss_scar') {
+    // Gravitational collapse inward before snapping into deep dark fissure
+    const s = lt * lt * (3 - 2 * lt);
+    curve = Math.pow(s, 1.42);
   } else if (kind === 'ice_glacier') {
     // Organic crystalline freeze buildup with gentle icy snap at peak
     const s = lt * lt * (3 - 2 * lt);
@@ -820,6 +839,79 @@ export function evalSingleCraterOffset(
       const ridge = Math.sin(Math.min(1, bankT) * Math.PI);
       rawOffset = depth * 0.28 * ridge * lenEnv;
     }
+  } else if (kind === 'root_heave') {
+    // Grass: organic irregular wandering subterranean root ridges (randomized count/curvatures per seed!)
+    const env = organicDomainEnvelope(dx, dz, r * 1.18, seed);
+    if (env <= 0.001) return 0;
+    const d = Math.hypot(dx, dz);
+    const ang = Math.atan2(dz, dx);
+    const rayCount = 3 + (Math.floor(seed * 7.3) % 3); // 3..5 uneven root branches
+    let rootRidge = 0;
+    for (let k = 0; k < rayCount; k++) {
+      const baseA = dir + Math.sin(seed * 1.7 + k * 2.63) * Math.PI;
+      const twist =
+        Math.sin(d * (0.95 + (k % 2) * 0.38) + seed * 1.3 + k * 2.1) * 0.34 +
+        Math.cos(d * 1.9 - seed + k) * 0.14;
+      let diff = ang - (baseA + twist);
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const perp = Math.abs(Math.sin(diff)) * d;
+      const rayReach = r * (0.82 + ((seed * 0.23 + k * 0.31) % 0.45));
+      if (d < rayReach) {
+        const lenFade = 1 - smoothstep01(d / rayReach);
+        const ridge = Math.exp(-(perp * perp) / Math.max(0.16, r * r * (0.02 + (k % 3) * 0.008))) * lenFade;
+        const hScale = 0.68 + ((seed * 0.19 + k * 0.27) % 0.36);
+        if (ridge * hScale > rootRidge) rootRidge = ridge * hScale;
+      }
+    }
+    const centerCrown = d < r * 0.44 ? Math.pow(1 - d / (r * 0.44), 1.45) * 0.62 : 0;
+    const knotNoise = Math.sin(dx * 1.4 + seed) * Math.cos(dz * 1.35 - seed * 1.2) * 0.12;
+    rawOffset = depth * (Math.max(centerCrown, rootRidge * 0.92) + knotNoise * rootRidge) * env;
+  } else if (kind === 'slash_gouge') {
+    // Steel / Heavy Bug: 2–4 chaotic crisscrossing jagged blade trenches (unique asymmetric angles & lengths per seed!)
+    const maxSpanR = r * 1.45;
+    if (Math.abs(lx) >= maxSpanR || Math.abs(lz) >= maxSpanR) return 0;
+    const gashCount = 2 + (Math.floor(seed * 5.7) % 3); // 2..4 asymmetric blade slashes
+    let cutDepth = 0;
+    let burr = 0;
+    for (let k = 0; k < gashCount; k++) {
+      const gAng = k === 0 ? 0 : Math.sin(seed * 2.1 + k * 3.17) * 0.95;
+      const ca = Math.cos(gAng);
+      const sa = Math.sin(gAng);
+      const offX = k === 0 ? 0 : Math.sin(seed * 1.3 + k * 2.4) * r * 0.32;
+      const offZ = k === 0 ? 0 : Math.cos(seed * 1.7 - k * 2.9) * r * 0.42;
+      const gx = (lx - offX) * ca - (lz - offZ) * sa;
+      const gz = (lx - offX) * sa + (lz - offZ) * ca;
+      const halfLen = r * (k === 0 ? 1.32 : 0.78 + ((seed * 0.17 + k * 0.29) % 0.55));
+      if (Math.abs(gx) >= halfLen) continue;
+      const lenEnv = 1.0 - smoothstep01(Math.abs(gx) / halfLen);
+      const curveOffset = Math.sin(gx * 0.7 + seed + k * 1.8) * r * 0.08;
+      const lat = Math.abs(gz - curveOffset);
+      const bladeW = Math.max(0.22, r * (k === 0 ? 0.12 : 0.085 + (k % 2) * 0.025));
+      if (lat < bladeW) {
+        const g = (1 - lat / bladeW) * (k === 0 ? 1.0 : 0.72) * lenEnv;
+        if (g > cutDepth) cutDepth = g;
+      } else if (lat < bladeW * 2.4) {
+        const b = Math.sin(((lat - bladeW) / (bladeW * 1.4)) * Math.PI) * 0.32 * lenEnv;
+        if (b > burr) burr = b;
+      }
+    }
+    rawOffset = -depth * 0.94 * cutDepth + depth * burr;
+  } else if (kind === 'abyss_scar') {
+    // Dark: ragged asymmetric fractured obsidian rift + crooked radiating shadow teeth
+    const env = organicDomainEnvelope(dx, dz, r * 1.18, seed);
+    if (env <= 0.001) return 0;
+    const d = Math.hypot(dx, dz);
+    const ang = Math.atan2(dz, dx);
+    const fang =
+      1 +
+      0.3 * Math.sin(ang * 3 + seed * 1.4) +
+      0.22 * Math.cos(ang * 5 - seed * 1.9) +
+      0.14 * Math.sin(ang * 8 + seed * 0.7);
+    const nd = d / Math.max(0.35, r * 0.82 * fang);
+    const voidBowl = nd < 1 ? -depth * 0.96 * Math.pow(1 - nd * nd, 1.35) : 0;
+    const rimTooth = nd >= 0.68 && nd < 1.34 ? depth * 0.36 * Math.sin(((nd - 0.68) / 0.66) * Math.PI) : 0;
+    rawOffset = (voidBowl + rimTooth) * env;
   } else {
     const d = Math.hypot(dx, dz);
     const ang = Math.atan2(dz, dx);
@@ -920,6 +1012,15 @@ export interface WorldDestructionManager3D {
     justExtinguished: boolean;
     justShattered: boolean;
   };
+  /** Revive / accelerate regrowth of damaged or felled trees & bushes and extinguish wildfires (Grass / Fairy synergy!) */
+  nurtureFloraNear: (params: {
+    x: number;
+    z: number;
+    radius: number;
+    boost?: number;
+    extinguishOnly?: boolean;
+    nowMs?: number;
+  }) => { revivedIds: string[]; extinguishedIds: string[] };
   /** Step natural weather & time recovery (works live AND retroactively on load!) */
   tickRecovery: (
     dtSec: number,
@@ -1422,6 +1523,61 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     };
   };
 
+  const nurtureFloraNear: WorldDestructionManager3D['nurtureFloraNear'] = ({
+    x,
+    z,
+    radius,
+    boost = 0.48,
+    extinguishOnly = false,
+    nowMs = Date.now(),
+  }) => {
+    const rSq = Math.max(1, radius * radius);
+    const revivedIds: string[] = [];
+    const extinguishedIds: string[] = [];
+    const effBoost = Math.max(0.15, Math.min(1.0, boost));
+    for (const [id, rec] of props) {
+      if (rec.kind !== 'tree' && rec.kind !== 'bush') continue;
+      const dx = rec.x - x;
+      const dz = rec.z - z;
+      if (dx * dx + dz * dz > rSq) continue;
+      let changed = false;
+      if (rec.status === 'burning') {
+        rec.status = rec.hp < rec.maxHp * 0.85 ? 'damaged' : 'intact';
+        rec.burnTimer = 0;
+        extinguishedIds.push(id);
+        changed = true;
+      }
+      if (!extinguishOnly) {
+        if (rec.status === 'destroyed') {
+          rec.regrowProgress = Math.min(1, rec.regrowProgress + effBoost);
+          if (rec.regrowProgress >= 1) {
+            rec.status = 'intact';
+            rec.hp = rec.maxHp;
+            if (rec.kind === 'tree') rec.leafIntegrity = 1;
+          }
+          revivedIds.push(id);
+          changed = true;
+        } else if (rec.hp < rec.maxHp || (rec.kind === 'tree' && (rec.leafIntegrity ?? 1) < 0.98)) {
+          rec.hp = Math.min(rec.maxHp, rec.hp + rec.maxHp * effBoost);
+          if (rec.kind === 'tree') {
+            rec.leafIntegrity = Math.min(1, (rec.leafIntegrity ?? 0) + effBoost);
+          }
+          if (rec.hp >= rec.maxHp * 0.92) {
+            rec.status = 'intact';
+          }
+          revivedIds.push(id);
+          changed = true;
+        }
+      }
+      if (changed) {
+        rec.updatedAtMs = nowMs;
+        mgr.revision += 1;
+        mgr.dirtyForSave = true;
+      }
+    }
+    return { revivedIds, extinguishedIds };
+  };
+
   const tickRecovery: WorldDestructionManager3D['tickRecovery'] = (
     dtSec,
     weather,
@@ -1857,6 +2013,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
     addCrater,
     addSurfaceStamp,
     damageProp,
+    nurtureFloraNear,
     tickRecovery,
     syncSurfaceMapAround,
     exportSnapshot,

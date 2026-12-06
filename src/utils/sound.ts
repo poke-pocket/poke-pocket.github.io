@@ -1801,7 +1801,25 @@ class RetroSoundEngine {
    * ZERO harsh clicks, ZERO staccato repetition, ZERO abrupt cutoff while VFX are still roaring!
    */
   private playSustainedElementalStream(
-    family: 'fire' | 'water' | 'ice' | 'electric' | 'wind' | 'beam' | 'meteor' | 'rock' | 'psychic' | 'fighting',
+    family:
+      | 'fire'
+      | 'water'
+      | 'ice'
+      | 'electric'
+      | 'wind'
+      | 'beam'
+      | 'meteor'
+      | 'rock'
+      | 'psychic'
+      | 'fighting'
+      | 'grass'
+      | 'poison'
+      | 'ghost'
+      | 'dark'
+      | 'fairy'
+      | 'bug'
+      | 'steel'
+      | 'normal',
     durationSec: number,
     strength = 1.0,
   ) {
@@ -2086,6 +2104,253 @@ class RetroSoundEngine {
       o2.start(now);
       o1.stop(end + 0.1);
       o2.stop(end + 0.1);
+    } else if (family === 'grass') {
+      // Rustling dense forest canopy wind + woody creeping root snaps & petal flutter
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 380,
+        fPeak: 1280,
+        fEnd: 290,
+        q: 1.35,
+        lfoHz: 3.4,
+        lfoDepth: 210,
+        gainPeak: 0.17,
+        attackFrac: 0.18,
+        peakFrac: 0.52,
+      });
+      spawnSparseAccents(Math.min(6, Math.max(2, Math.round(dur * 1.8))), 260, 780, 2.8, 0.062, 0.045, 0.095);
+    } else if (family === 'poison') {
+      // Viscous bubbling low-mid toxic cauldron gurgle + irregular popping acid hiss
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 190,
+        fPeak: 540,
+        fEnd: 155,
+        q: 3.2,
+        lfoHz: 5.8,
+        lfoDepth: 165,
+        gainPeak: 0.19,
+        attackFrac: 0.16,
+        peakFrac: 0.48,
+      });
+      const pops = Math.min(6, Math.max(2, Math.round(dur * 1.7)));
+      for (let i = 0; i < pops; i++) {
+        const delay = dur * (0.14 + (i / pops) * 0.68) + Math.random() * 0.1;
+        const f0 = 210 + Math.random() * 240;
+        this.tone(f0, 0.085, delay, 'sine', 0.045 * powerGain, false, f0 * 1.85);
+      }
+      spawnSparseAccents(Math.min(4, Math.max(2, Math.round(dur * 1.1))), 1400, 3100, 2.4, 0.036, 0.05, 0.11);
+    } else if (family === 'ghost') {
+      // Haunting hollow tritone/minor-third phantom choir + eerie airy spectral sweep
+      const o1 = ctx.createOscillator();
+      const o2 = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoG = ctx.createGain();
+      o1.type = 'sine';
+      o2.type = 'triangle';
+      o1.frequency.setValueAtTime(246.94, now);
+      o1.frequency.exponentialRampToValueAtTime(369.99, now + dur * 0.48);
+      o1.frequency.exponentialRampToValueAtTime(196.0, end);
+      o2.frequency.setValueAtTime(293.66, now);
+      o2.frequency.exponentialRampToValueAtTime(440.0, now + dur * 0.5);
+      o2.frequency.exponentialRampToValueAtTime(220.0, end);
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(4.8, now);
+      lfoG.gain.setValueAtTime(14, now);
+      lfo.connect(lfoG);
+      lfoG.connect(o1.frequency);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(980, now);
+      const g = ctx.createGain();
+      const pk = Math.max(0.001, 0.082 * powerGain * volScale);
+      g.gain.setValueAtTime(0.0004, now);
+      g.gain.exponentialRampToValueAtTime(pk, now + dur * 0.3);
+      g.gain.setValueAtTime(pk * 0.8, now + dur * 0.72);
+      g.gain.exponentialRampToValueAtTime(0.0001, end + 0.1);
+      o1.connect(lp);
+      o2.connect(lp);
+      lp.connect(g);
+      g.connect(ctx.destination);
+      o1.start(now);
+      o2.start(now);
+      lfo.start(now);
+      o1.stop(end + 0.14);
+      o2.stop(end + 0.14);
+      lfo.stop(end + 0.14);
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 540,
+        fPeak: 1180,
+        fEnd: 320,
+        q: 2.6,
+        lfoHz: 1.9,
+        lfoDepth: 160,
+        gainPeak: 0.11,
+        attackFrac: 0.28,
+        peakFrac: 0.56,
+      });
+    } else if (family === 'dark') {
+      // Gravitational sub-bass vacuum pull -> jagged obsidian shockwave tear
+      const sub = ctx.createOscillator();
+      sub.type = 'sawtooth';
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.Q.setValueAtTime(3.0, now);
+      lp.frequency.setValueAtTime(240, now);
+      lp.frequency.exponentialRampToValueAtTime(95, now + dur * 0.34);
+      lp.frequency.exponentialRampToValueAtTime(620, now + dur * 0.52);
+      lp.frequency.exponentialRampToValueAtTime(80, end);
+      sub.frequency.setValueAtTime(118, now);
+      sub.frequency.exponentialRampToValueAtTime(52, now + dur * 0.36);
+      sub.frequency.exponentialRampToValueAtTime(84, now + dur * 0.52);
+      sub.frequency.exponentialRampToValueAtTime(36, end);
+      const g = ctx.createGain();
+      const pk = Math.max(0.001, 0.11 * powerGain * volScale);
+      g.gain.setValueAtTime(0.0004, now);
+      g.gain.exponentialRampToValueAtTime(pk * 0.75, now + dur * 0.32);
+      g.gain.linearRampToValueAtTime(pk, now + dur * 0.48);
+      g.gain.exponentialRampToValueAtTime(0.0001, end + 0.08);
+      sub.connect(lp);
+      lp.connect(g);
+      g.connect(ctx.destination);
+      sub.start(now);
+      sub.stop(end + 0.12);
+      spawnFilteredNoise({
+        filterType: 'lowpass',
+        fStart: 160,
+        fPeak: 680,
+        fEnd: 110,
+        q: 2.1,
+        lfoHz: 2.7,
+        lfoDepth: 95,
+        gainPeak: 0.18,
+        attackFrac: 0.3,
+        peakFrac: 0.52,
+      });
+    } else if (family === 'fairy') {
+      // Shimmering warm celesta/moonlight pad + delicate non-periodic pentatonic star chimes
+      const padA = ctx.createOscillator();
+      const padB = ctx.createOscillator();
+      padA.type = 'sine';
+      padB.type = 'triangle';
+      padA.frequency.setValueAtTime(523.25, now);
+      padA.frequency.exponentialRampToValueAtTime(783.99, now + dur * 0.55);
+      padA.frequency.exponentialRampToValueAtTime(659.25, end);
+      padB.frequency.setValueAtTime(783.99, now);
+      padB.frequency.exponentialRampToValueAtTime(1046.5, now + dur * 0.55);
+      padB.frequency.exponentialRampToValueAtTime(987.77, end);
+      const g = ctx.createGain();
+      const pk = Math.max(0.001, 0.062 * powerGain * volScale);
+      g.gain.setValueAtTime(0.0004, now);
+      g.gain.exponentialRampToValueAtTime(pk, now + dur * 0.25);
+      g.gain.setValueAtTime(pk * 0.78, now + dur * 0.72);
+      g.gain.exponentialRampToValueAtTime(0.0001, end + 0.12);
+      padA.connect(g);
+      padB.connect(g);
+      g.connect(ctx.destination);
+      padA.start(now);
+      padB.start(now);
+      padA.stop(end + 0.16);
+      padB.stop(end + 0.16);
+      const scale = [1046.5, 1174.66, 1318.51, 1567.98, 1760.0, 2093.0];
+      const count = Math.min(6, Math.max(3, Math.round(dur * 1.6)));
+      for (let i = 0; i < count; i++) {
+        const delay = dur * (0.1 + (i / count) * 0.7) + Math.random() * 0.1;
+        const f = scale[(i * 2 + Math.floor(Math.random() * 2)) % scale.length];
+        this.tone(f, 0.2, delay, 'triangle', 0.032 * powerGain, false, f * 1.04);
+      }
+    } else if (family === 'bug') {
+      // Organic fluttering insect-swarm hum (modulated narrow sawtooth + airy wing whoosh)
+      const buzz = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoG = ctx.createGain();
+      buzz.type = 'sawtooth';
+      buzz.frequency.setValueAtTime(175, now);
+      buzz.frequency.exponentialRampToValueAtTime(248, now + dur * 0.48);
+      buzz.frequency.exponentialRampToValueAtTime(150, end);
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(22 + Math.random() * 5, now);
+      lfoG.gain.setValueAtTime(18, now);
+      lfo.connect(lfoG);
+      lfoG.connect(buzz.frequency);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(860, now);
+      bp.frequency.exponentialRampToValueAtTime(1550, now + dur * 0.5);
+      bp.frequency.exponentialRampToValueAtTime(640, end);
+      bp.Q.setValueAtTime(2.6, now);
+      const g = ctx.createGain();
+      const pk = Math.max(0.001, 0.072 * powerGain * volScale);
+      g.gain.setValueAtTime(0.0004, now);
+      g.gain.exponentialRampToValueAtTime(pk, now + dur * 0.2);
+      g.gain.setValueAtTime(pk * 0.85, now + dur * 0.75);
+      g.gain.exponentialRampToValueAtTime(0.0001, end + 0.08);
+      buzz.connect(bp);
+      bp.connect(g);
+      g.connect(ctx.destination);
+      buzz.start(now);
+      lfo.start(now);
+      buzz.stop(end + 0.12);
+      lfo.stop(end + 0.12);
+      spawnSparseAccents(Math.min(5, Math.max(2, Math.round(dur * 1.5))), 1600, 3200, 2.2, 0.044, 0.04, 0.085);
+    } else if (family === 'steel') {
+      // Cold resonant metallic blade ring (inharmonic overtone pair) + razor steel swoosh
+      const m1 = ctx.createOscillator();
+      const m2 = ctx.createOscillator();
+      m1.type = 'triangle';
+      m2.type = 'sine';
+      m1.frequency.setValueAtTime(680, now);
+      m1.frequency.exponentialRampToValueAtTime(1020, now + dur * 0.25);
+      m1.frequency.exponentialRampToValueAtTime(540, end);
+      m2.frequency.setValueAtTime(1515, now);
+      m2.frequency.exponentialRampToValueAtTime(2260, now + dur * 0.25);
+      m2.frequency.exponentialRampToValueAtTime(1180, end);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(420, now);
+      const g = ctx.createGain();
+      const pk = Math.max(0.001, 0.075 * powerGain * volScale);
+      g.gain.setValueAtTime(0.0004, now);
+      g.gain.exponentialRampToValueAtTime(pk, now + dur * 0.14);
+      g.gain.exponentialRampToValueAtTime(0.0001, end + 0.1);
+      m1.connect(hp);
+      m2.connect(hp);
+      hp.connect(g);
+      g.connect(ctx.destination);
+      m1.start(now);
+      m2.start(now);
+      m1.stop(end + 0.14);
+      m2.stop(end + 0.14);
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 1200,
+        fPeak: 2800,
+        fEnd: 820,
+        q: 2.4,
+        lfoHz: 4.5,
+        lfoDepth: 260,
+        gainPeak: 0.14,
+        attackFrac: 0.12,
+        peakFrac: 0.44,
+      });
+      spawnSparseAccents(Math.min(4, Math.max(2, Math.round(dur * 1.4))), 2200, 4200, 4.2, 0.055, 0.035, 0.08);
+    } else if (family === 'normal') {
+      // Rising air-compression rush -> deep supersonic Mach shockwave boom!
+      spawnFilteredNoise({
+        filterType: 'lowpass',
+        fStart: 950,
+        fPeak: 320,
+        fEnd: 95,
+        q: 1.8,
+        lfoHz: 2.5,
+        lfoDepth: 75,
+        gainPeak: 0.22,
+        attackFrac: 0.14,
+        peakFrac: 0.45,
+      });
+      this.tone(185, 0.28, dur * 0.22, 'triangle', 0.095 * powerGain, false, 42);
+      this.tone(128, 0.34, dur * 0.42, 'sine', 0.085 * powerGain, false, 34);
     } else {
       // Fighting kinetic wind-whoosh flurry + heavy finisher shockwave thud
       spawnFilteredNoise({
@@ -2151,7 +2416,15 @@ class RetroSoundEngine {
       id === 'rock_slide' ||
       id === 'stone_edge' ||
       id === 'psychic_nova' ||
-      id === 'close_combat';
+      id === 'close_combat' ||
+      type === 'grass' ||
+      type === 'poison' ||
+      type === 'ghost' ||
+      type === 'dark' ||
+      type === 'fairy' ||
+      type === 'bug' ||
+      type === 'steel' ||
+      type === 'normal';
 
     if (isHeavyOrSustained) {
       const dur = params.durationSec ?? (
@@ -2201,6 +2474,38 @@ class RetroSoundEngine {
       }
       if (type === 'fighting' || id === 'close_combat') {
         this.playSustainedElementalStream('fighting', dur, str);
+        return;
+      }
+      if (type === 'grass') {
+        this.playSustainedElementalStream('grass', dur, str);
+        return;
+      }
+      if (type === 'poison') {
+        this.playSustainedElementalStream('poison', dur, str);
+        return;
+      }
+      if (type === 'ghost') {
+        this.playSustainedElementalStream('ghost', dur, str);
+        return;
+      }
+      if (type === 'dark') {
+        this.playSustainedElementalStream('dark', dur, str);
+        return;
+      }
+      if (type === 'fairy') {
+        this.playSustainedElementalStream('fairy', dur, str);
+        return;
+      }
+      if (type === 'bug') {
+        this.playSustainedElementalStream('bug', dur, str);
+        return;
+      }
+      if (type === 'steel') {
+        this.playSustainedElementalStream('steel', dur, str);
+        return;
+      }
+      if (type === 'normal') {
+        this.playSustainedElementalStream('normal', dur, str);
         return;
       }
     }

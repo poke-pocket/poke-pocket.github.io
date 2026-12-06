@@ -35,7 +35,14 @@ export type SkillTrailMode3D =
   | 'beam_furrow'
   | 'gale_corridor'
   | 'rock_line'
-  | 'electric_trail';
+  | 'electric_trail'
+  | 'vine_path'
+  | 'sludge_trail'
+  | 'blade_line'
+  | 'shadow_trail'
+  | 'prism_trail'
+  | 'swarm_trail'
+  | 'shock_corridor';
 
 export type SkillTargetingMode3D = 'fixed_line' | 'fixed_melee' | 'clamped_aoe';
 
@@ -120,6 +127,9 @@ export interface WorldSkillImpactResult {
   accumulatedKind: SurfaceAccumulationKind | null;
   meltedSnow: boolean;
   frozenWater: boolean;
+  sludgeIgnited?: boolean;
+  sludgeCleared?: boolean;
+  floraRevived?: number;
   protectedBlocked: boolean;
   /** True when a directional skill struck a rising hillside and carved a directional slope notch into the terrain */
   hillsideCarved: boolean;
@@ -161,6 +171,9 @@ export const LANDFORM_KIND_LABEL_ZH: Record<CraterKind, string> = {
   telekinetic_rip: '念力浮土起伏涟漪',
   slope_cut: '沿方向切开山坡断口与滑坡碎石',
   beam_trench: '沿光束全线犁出灼烧深沟',
+  root_heave: '破土荆棘根系顶土隆起',
+  slash_gouge: '钢刃 / 虫镰交错斩痕深槽',
+  abyss_scar: '暗渊引力撕裂洼槽',
   impact: '不规则震裂洼地',
   fissure: '地裂断层',
   melt: '融洼',
@@ -259,8 +272,22 @@ export function resolveSkillScaleTier3D(
     case 'rock':
     case 'fighting':
     case 'dragon':
-    case 'steel':
       return { rangeMult: 1.1, trailMode: 'beam_furrow', directionalSlopeCarve: true };
+    case 'steel':
+      return { rangeMult: 1.14, trailMode: 'blade_line', directionalSlopeCarve: true };
+    case 'grass':
+      return { rangeMult: 1.24, trailMode: 'vine_path', directionalSlopeCarve: false };
+    case 'poison':
+      return { rangeMult: 1.22, trailMode: 'sludge_trail', directionalSlopeCarve: false };
+    case 'ghost':
+    case 'dark':
+      return { rangeMult: 1.18, trailMode: 'shadow_trail', directionalSlopeCarve: skillType === 'dark' };
+    case 'fairy':
+      return { rangeMult: 1.22, trailMode: 'prism_trail', directionalSlopeCarve: false };
+    case 'bug':
+      return { rangeMult: 1.16, trailMode: 'swarm_trail', directionalSlopeCarve: false };
+    case 'normal':
+      return { rangeMult: 1.18, trailMode: 'shock_corridor', directionalSlopeCarve: true };
     default:
       return { rangeMult: 1.0, trailMode: 'none', directionalSlopeCarve: false };
   }
@@ -553,14 +580,89 @@ export function resolveSkillLandformProfile3D(params: {
         spawnEjecta: true,
       };
     }
-    case 'dragon':
-    case 'steel': {
-      // Draco Meteor / Flash Cannon / Heavy Steel Slam: directional oblique skid gouge + forward plow ridge!
+    case 'dragon': {
+      // Draco Meteor / Dragon Pulse: directional oblique skid gouge + forward plow ridge!
       if (soilEffectiveDamage < 18) return null;
       return {
         kind: 'meteor_gouge',
         radius: Math.max(2.0, Math.min(14.5, (2.2 + Math.sqrt(soilEffectiveDamage) * 0.16) * area)),
         depth: Math.max(0.42, Math.min(3.1, (0.38 + soilEffectiveDamage * 0.0085) * heavyScale * depthScale)),
+        spawnEjecta: true,
+      };
+    }
+    case 'steel': {
+      // Steel blade/hammer impacts carve crisp multi-parallel V-shaped `slash_gouge` blade trenches!
+      if (moveId === 'flash_cannon' || moveId === 'steel_beam') {
+        if (soilEffectiveDamage < 18) return null;
+        return {
+          kind: 'meteor_gouge',
+          radius: Math.max(2.0, Math.min(14.5, (2.2 + Math.sqrt(soilEffectiveDamage) * 0.16) * area)),
+          depth: Math.max(0.42, Math.min(3.1, (0.38 + soilEffectiveDamage * 0.0085) * heavyScale * depthScale)),
+          spawnEjecta: true,
+        };
+      }
+      if (rawPower < 40 && !heavyImpact) return null;
+      return {
+        kind: 'slash_gouge',
+        radius: Math.max(2.2, Math.min(13.5, (2.4 + Math.sqrt(rawPower) * 0.18) * area)),
+        depth: Math.max(0.42, Math.min(2.6, (0.4 + rawPower * 0.0075) * heavyScale * depthScale)),
+        spawnEjecta: true,
+      };
+    }
+    case 'grass': {
+      // Grass (non-Solar Beam): living roots heave upward out of soil into organic `root_heave` ridges!
+      if (moveId === 'solar_beam' || (rawPower < 45 && !heavyImpact)) return null;
+      return {
+        kind: 'root_heave',
+        radius: Math.max(2.2, Math.min(13.0, (2.4 + Math.sqrt(rawPower) * 0.17) * area)),
+        depth: Math.max(0.36, Math.min(2.1, (0.34 + rawPower * 0.0055) * heavyScale * depthScale)),
+        spawnEjecta: true,
+      };
+    }
+    case 'dark': {
+      // Dark: jagged angular obsidian `abyss_scar` rift depression!
+      if (rawPower < 50 && !heavyImpact) return null;
+      return {
+        kind: 'abyss_scar',
+        radius: Math.max(2.1, Math.min(13.0, (2.3 + Math.sqrt(rawPower) * 0.16) * area)),
+        depth: Math.max(0.38, Math.min(2.5, (0.36 + rawPower * 0.0068) * heavyScale * depthScale)),
+        spawnEjecta: true,
+      };
+    }
+    case 'ghost': {
+      // Heavy Ghost rifts: eerie dimensional ground crust ripples (`telekinetic_rip`)
+      if (rawPower < 65 && !heavyImpact) return null;
+      return {
+        kind: 'telekinetic_rip',
+        radius: Math.max(2.0, Math.min(11.5, (2.1 + Math.sqrt(rawPower) * 0.15) * area)),
+        depth: Math.max(0.3, Math.min(1.6, (0.3 + rawPower * 0.0046) * heavyScale * depthScale)),
+        spawnEjecta: false,
+      };
+    }
+    case 'bug': {
+      // Heavy Bug horn/scissor slashes carve crisscross blade gashes into turf!
+      const isHeavySlashBug =
+        moveId === 'megahorn' ||
+        moveId === 'x_scissor' ||
+        moveId === 'first_impression' ||
+        moveId === 'lunge' ||
+        moveId === 'steamroller' ||
+        rawPower >= 80;
+      if (!isHeavySlashBug && !heavyImpact) return null;
+      return {
+        kind: 'slash_gouge',
+        radius: Math.max(1.9, Math.min(11.5, (2.1 + Math.sqrt(rawPower) * 0.15) * area)),
+        depth: Math.max(0.32, Math.min(1.9, (0.32 + rawPower * 0.0055) * heavyScale * depthScale)),
+        spawnEjecta: true,
+      };
+    }
+    case 'normal': {
+      // Heavy Normal supersonic impacts (`giga_impact`, `boomburst`, `explosion`, `body_slam`, `double_edge`) crack earth!
+      if (rawPower < 85 && !heavyImpact) return null;
+      return {
+        kind: 'shock_crack',
+        radius: Math.max(2.2, Math.min(14.0, (2.5 + Math.sqrt(rawPower) * 0.17) * area)),
+        depth: Math.max(0.4, Math.min(2.6, (0.38 + rawPower * 0.0072) * heavyScale * depthScale)),
         spawnEjecta: true,
       };
     }
@@ -575,8 +677,8 @@ export function resolveSkillLandformProfile3D(params: {
       };
     }
     default:
-      // Fire, Electric, Flying, Grass, Poison, Bug, Fairy, Ghost, Dark, Normal:
-      // Scorch / ignite / electrocute / scour foliage & particles rather than digging fake round craters!
+      // Fire, Electric, Flying, Poison (deposits 3D sludge!), Fairy (purifies & shimmers!):
+      // Affect surface/accumulation/foliage rather than digging fake round craters!
       return null;
   }
 }
@@ -777,6 +879,28 @@ export function applySkillToWorldDestruction3D(
         kind: 'scorch',
         intensity: isWetAtTarget ? 0.52 : 0.34,
       });
+    } else if (skillType === 'dark' || skillType === 'ghost') {
+      // Dark & Ghost leave a shadowed spectral char mark on ground!
+      worldDestruction.addSurfaceStamp({
+        x: targetX,
+        y: baseTargetY,
+        z: targetZ,
+        radius: stampR * (skillType === 'dark' ? 0.86 : 0.72),
+        verticalReach: stampVReach,
+        kind: 'scorch',
+        intensity: skillType === 'dark' ? 0.62 : 0.42,
+      });
+    } else if (skillType === 'poison') {
+      // Poison leaves slick damp corrosive sheen beneath its 3D bubbling sludge pool
+      worldDestruction.addSurfaceStamp({
+        x: targetX,
+        y: baseTargetY,
+        z: targetZ,
+        radius: stampR * 0.85,
+        verticalReach: stampVReach,
+        kind: 'wet',
+        intensity: 0.56,
+      });
     }
   } else if (targetUnderMountainRoof && !lowPowerSkill) {
     // Inside a cave: blast a subtle 3D rock pocket & emit elemental sparks RIGHT inside the cavern instead of on the roof!
@@ -794,6 +918,9 @@ export function applySkillToWorldDestruction3D(
   let trailLengthM = 0;
   let meltedSnow = false;
   let frozenWater = false;
+  let sludgeIgnited = false;
+  let sludgeCleared = false;
+  let floraRevived = 0;
   const trailWidthScale = Math.max(0.75, Math.min(2.2, Math.sqrt(effectiveScale)));
   const rayContactCeiling =
     tier.trailMode === 'water_wave' || tier.trailMode === 'gale_corridor'
@@ -990,6 +1117,127 @@ export function applySkillToWorldDestruction3D(
           lifeMax: 2.6,
           palette: [0x8b6f47, 0xa08868, 0x6f5a44],
         });
+      } else if (tier.trailMode === 'vine_path') {
+        physicalParticles.spawnBurst({
+          x: wx,
+          y: gy + 0.22,
+          z: wz,
+          kind: PARTICLE_KIND.LEAF,
+          count: Math.max(2, Math.round(4 * contact)),
+          speedMin: 2.2,
+          speedMax: 5.4,
+          upBias: 2.8,
+          spread: 0.75,
+          radiusMin: 0.09,
+          radiusMax: 0.17,
+          lifeMin: 1.4,
+          lifeMax: 2.8,
+          palette: [0x2b8a3e, 0x51cf66, 0x94d82d, 0xffe066],
+        });
+      } else if (tier.trailMode === 'sludge_trail') {
+        worldDestruction.addSurfaceStamp({
+          x: wx,
+          y: stepBaseY,
+          z: wz,
+          radius: 1.15 * trailWidthScale * (0.6 + 0.4 * contact),
+          verticalReach: stepVReach,
+          kind: 'wet',
+          intensity: 0.52 * contact,
+        });
+        if (surfaceAccumulation && terrainIntensity > 0.01 && si % 2 === 0) {
+          surfaceAccumulation.addDeposit({
+            kind: 'sludge',
+            x: wx,
+            z: wz,
+            radius: 1.25 * trailWidthScale,
+            thickness: Math.max(0.09, 0.14 * contact * Math.min(1.8, terrainIntensity)),
+            dirAngle: castDirAngle,
+          });
+        }
+      } else if (tier.trailMode === 'blade_line') {
+        physicalParticles.spawnBurst({
+          x: wx,
+          y: gy + 0.25,
+          z: wz,
+          kind: PARTICLE_KIND.ROCK,
+          count: Math.max(2, Math.round(4 * contact)),
+          speedMin: 3.4,
+          speedMax: 7.2,
+          upBias: 2.6,
+          dirX: ndx,
+          dirY: 0.22,
+          dirZ: ndz,
+          spread: 0.55,
+          radiusMin: 0.08,
+          radiusMax: 0.14,
+          lifeMin: 0.75,
+          lifeMax: 1.5,
+          palette: [0xffffff, 0xdbeafe, 0x94a3b8, 0x60a5fa],
+        });
+      } else if (tier.trailMode === 'shadow_trail') {
+        worldDestruction.addSurfaceStamp({
+          x: wx,
+          y: stepBaseY,
+          z: wz,
+          radius: 0.95 * trailWidthScale * (0.55 + 0.45 * contact),
+          verticalReach: stepVReach,
+          kind: 'scorch',
+          intensity: 0.45 * contact,
+        });
+      } else if (tier.trailMode === 'prism_trail') {
+        physicalParticles.spawnBurst({
+          x: wx,
+          y: gy + 0.35,
+          z: wz,
+          kind: PARTICLE_KIND.ENERGY,
+          count: Math.max(2, Math.round(3 * contact)),
+          speedMin: 1.4,
+          speedMax: 3.8,
+          upBias: 2.6,
+          spread: 0.9,
+          radiusMin: 0.08,
+          radiusMax: 0.15,
+          lifeMin: 0.9,
+          lifeMax: 1.8,
+          palette: [0xffdeeb, 0xf783ac, 0xfff3bf, 0xffffff],
+        });
+      } else if (tier.trailMode === 'swarm_trail') {
+        physicalParticles.spawnBurst({
+          x: wx,
+          y: gy + 0.35,
+          z: wz,
+          kind: PARTICLE_KIND.LEAF,
+          count: Math.max(2, Math.round(4 * contact)),
+          speedMin: 4.5,
+          speedMax: 9.2,
+          upBias: 1.8,
+          dirX: ndx,
+          dirY: 0.12,
+          dirZ: ndz,
+          spread: 0.72,
+          radiusMin: 0.07,
+          radiusMax: 0.13,
+          lifeMin: 0.9,
+          lifeMax: 1.7,
+          palette: [0x82c91e, 0xd8f5a2, 0xfcc419],
+        });
+      } else if (tier.trailMode === 'shock_corridor') {
+        physicalParticles.spawnBurst({
+          x: wx,
+          y: gy + 0.22,
+          z: wz,
+          kind: PARTICLE_KIND.EARTH,
+          count: Math.max(2, Math.round(4 * contact)),
+          speedMin: 4.0,
+          speedMax: 9.5,
+          upBias: 2.4,
+          spread: 0.95,
+          radiusMin: 0.08,
+          radiusMax: 0.15,
+          lifeMin: 0.8,
+          lifeMax: 1.6,
+          palette: [0xffffff, 0xe7e5e4, 0xa8a29e, 0x8b6f47],
+        });
       }
     }
     if (contactedSteps > 0) {
@@ -1031,6 +1279,14 @@ export function applySkillToWorldDestruction3D(
       const isFloodMove = idLowAccum === 'surf' || idLowAccum === 'muddy_water' || idLowAccum === 'origin_pulse';
       const waterScaleR = isFloodMove ? 1.0 : 0.62;
       const waterScaleH = isFloodMove ? 1.0 : 0.55;
+      const washRx = surfaceAccumulation.applyElementalReaction({
+        kind: 'water',
+        x: targetX,
+        z: targetZ,
+        radius: Math.min(15.0, 3.8 * effectiveScale),
+        power: scaledPower,
+      });
+      if (washRx.washedSludge > 0.02) sludgeCleared = true;
       if (terrainIntensity > 0.01) {
         surfaceAccumulation.addDeposit({
           kind: 'water',
@@ -1042,6 +1298,39 @@ export function applySkillToWorldDestruction3D(
         });
         accumulatedKind = 'water';
       }
+    } else if (skillType === 'poison') {
+      const acidRx = surfaceAccumulation.applyElementalReaction({
+        kind: 'poison',
+        x: targetX,
+        z: targetZ,
+        radius: Math.min(14.0, 3.4 * effectiveScale),
+        power: scaledPower,
+      });
+      if (acidRx.meltedSnow > 0.02) meltedSnow = true;
+      const isMireWave = idLowAccum === 'sludge_wave' || idLowAccum === 'gunk_shot' || idLowAccum === 'belch';
+      const sludgeScaleR = isMireWave ? 1.08 : 0.72;
+      const sludgeScaleH = isMireWave ? 1.05 : 0.65;
+      if (terrainIntensity > 0.01) {
+        surfaceAccumulation.addDeposit({
+          kind: 'sludge',
+          x: targetX,
+          z: targetZ,
+          radius: Math.max(1.8, (2.5 + Math.sqrt(scaledPower) * 0.2) * effectiveScale * sludgeScaleR * (0.7 + terrainIntensity * 0.3)),
+          thickness: Math.max(0.11, (0.18 + scaledPower * 0.0035) * heavyScale * sludgeScaleH * terrainIntensity),
+          dirAngle: castDirAngle,
+        });
+        accumulatedKind = 'sludge';
+      }
+    } else if (skillType === 'fairy') {
+      // Fairy moonlight purifies toxic sludge pools into shimmering rose-gold starlight!
+      const pureRx = surfaceAccumulation.applyElementalReaction({
+        kind: 'fairy',
+        x: targetX,
+        z: targetZ,
+        radius: Math.min(16.0, 4.2 * effectiveScale),
+        power: scaledPower,
+      });
+      if (pureRx.purifiedSludge > 0.02) sludgeCleared = true;
     } else if (skillType === 'fire') {
       const rx = surfaceAccumulation.applyElementalReaction({
         kind: 'fire',
@@ -1051,6 +1340,7 @@ export function applySkillToWorldDestruction3D(
         power: scaledPower,
       });
       if (rx.meltedSnow > 0.02) meltedSnow = true;
+      if (rx.ignitedSludge > 0.02) sludgeIgnited = true;
     }
   }
 
@@ -1115,8 +1405,7 @@ export function applySkillToWorldDestruction3D(
       skillId === 'solar_beam' ||
       skillId === 'hyper_beam' ||
       skillId === 'steel_beam' ||
-      skillId === 'dragon_pulse' ||
-      skillType === 'steel');
+      skillId === 'dragon_pulse');
 
   const useDirectionalSlopeCut = canSlopeCarve && slopeRise >= 1.8 && !isFullLineBeamCarve && !targetUnderMountainRoof;
 
@@ -1684,6 +1973,27 @@ export function applySkillToWorldDestruction3D(
     }
   }
 
+  // Grass & Fairy ecological synergy: revive damaged/felled forest trees & extinguish burning flora!
+  if ((skillType === 'grass' || skillType === 'fairy') && !targetUnderMountainRoof) {
+    const nurRes = worldDestruction.nurtureFloraNear({
+      x: targetX,
+      z: targetZ,
+      radius: Math.max(4.5, 4.2 * effectiveScale),
+      boost: skillType === 'grass' ? Math.min(0.85, 0.42 + scaledPower * 0.003) : 0.35,
+      extinguishOnly: skillType === 'fairy',
+    });
+    floraRevived = nurRes.revivedIds.length;
+    treesExtinguished += nurRes.extinguishedIds.length;
+    for (const rid of nurRes.revivedIds) {
+      syncDestructiblePropVisual(rid);
+      treeMeshChanged = true;
+    }
+    for (const eid of nurRes.extinguishedIds) {
+      syncDestructiblePropVisual(eid);
+      treeMeshChanged = true;
+    }
+  }
+
   if (treeMeshChanged) {
     invalidateSplatWorld?.();
   }
@@ -1695,6 +2005,9 @@ export function applySkillToWorldDestruction3D(
     accumulatedKind,
     meltedSnow,
     frozenWater,
+    sludgeIgnited,
+    sludgeCleared,
+    floraRevived,
     protectedBlocked,
     hillsideCarved,
     tunnelCarved,

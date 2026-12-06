@@ -409,4 +409,41 @@ describe('WorldDestructionState3D — Dynamic Resistance, Craters & Natural Weat
 
     mgr.dispose();
   });
+
+  it('supports root_heave, slash_gouge & abyss_scar landforms and Grass flora nurture regrowth', () => {
+    const mgr = createWorldDestructionManager3D('overland');
+
+    // Grass root_heave lifts soil UPWARD!
+    mgr.addCrater({ x: 0, z: 0, radius: 4.0, depth: 1.1, kind: 'root_heave', biome: 'verdant_forest', instant: true });
+    expect(mgr.sampleCraterOffset(0, 0)).toBeGreaterThan(0.35);
+
+    // Steel/Bug slash_gouge cuts sharp trenches DOWNWARD!
+    mgr.addCrater({ x: 14, z: 0, radius: 4.0, depth: 1.2, kind: 'slash_gouge', biome: 'verdant_forest', dirAngle: 0, instant: true });
+    expect(mgr.sampleCraterOffset(14, 0)).toBeLessThan(-0.5);
+
+    // Dark abyss_scar carves jagged void depression!
+    mgr.addCrater({ x: 28, z: 0, radius: 4.0, depth: 1.2, kind: 'abyss_scar', biome: 'verdant_forest', instant: true });
+    expect(mgr.sampleCraterOffset(28, 0)).toBeLessThan(-0.6);
+
+    // Grass nurture extinguishes burning tree & boosts regrowProgress of felled tree!
+    mgr.damageProp({
+      id: 'tree_burn',
+      kind: 'tree',
+      material: 'tree_wood',
+      x: 2,
+      z: 2,
+      scale: 1,
+      rawPower: 90,
+      skillType: 'fire',
+      weather: HOT_SUN_WEATHER,
+    });
+    expect(mgr.getPropRecord('tree_burn')?.status).toBe('burning');
+
+    const nur = mgr.nurtureFloraNear({ x: 2, z: 2, radius: 5, boost: 0.6 });
+    expect(nur.extinguishedIds).toContain('tree_burn');
+    expect(nur.revivedIds).toContain('tree_burn');
+    expect(mgr.getPropRecord('tree_burn')?.status).not.toBe('burning');
+
+    mgr.dispose();
+  });
 });

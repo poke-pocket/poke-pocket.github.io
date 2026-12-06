@@ -40,11 +40,13 @@ describe('WorldSurfaceAccumulation3D — Real 3D Snowdrifts & Physically Accurat
     });
     accum.setCenter(0, 0);
 
-    // 1. Both layers stay excluded from solid ground raycasting AND tagged 'terrain' so they never paint over characters!
+    // 1. All 3 accumulation layers stay excluded from solid ground raycasting AND tagged 'terrain' so they never paint over characters!
     expect(accum.snowMesh.userData.noGround).toBe(true);
     expect(accum.waterMesh.userData.noGround).toBe(true);
+    expect(accum.sludgeMesh.userData.noGround).toBe(true);
     expect(accum.snowMesh.userData[PIXEL_STYLE_CAT_KEY]).toBe('terrain');
     expect(accum.waterMesh.userData[PIXEL_STYLE_CAT_KEY]).toBe('terrain');
+    expect(accum.sludgeMesh.userData[PIXEL_STYLE_CAT_KEY]).toBe('terrain');
 
     // 2. Water on FLAT ground NEVER bulges into a floating dome even after 6 casts (stays realistic ankle-deep <= 0.10m!)
     for (let i = 0; i < 6; i++) {
@@ -123,6 +125,20 @@ describe('WorldSurfaceAccumulation3D — Real 3D Snowdrifts & Physically Accurat
     const beforeHotSnow = accum.sampleDepthAt(-10, 6).snow;
     for (let s = 0; s < 40; s++) accum.tick(0.25, 3 + s * 0.25, HOT_SUN, 'fast');
     expect(accum.sampleDepthAt(-10, 6).snow).toBeLessThan(beforeHotSnow);
+
+    // 8. Poison deposits real 3D toxic sludge pools that react with Fire (ignition) & Fairy (purification)!
+    accum.addDeposit({ kind: 'sludge', x: 0, z: 18, radius: 4.0, thickness: 0.55, instant: true });
+    accum.addDeposit({ kind: 'sludge', x: 18, z: 0, radius: 4.0, thickness: 0.55, instant: true });
+    expect(accum.sludgeMesh.visible).toBe(true);
+    expect(accum.sampleDepthAt(0, 18).sludge).toBeGreaterThan(0.04);
+
+    const igniteRes = accum.applyElementalReaction({ kind: 'fire', x: 0, z: 18, radius: 5.0, power: 90 });
+    expect(igniteRes.ignitedSludge).toBeGreaterThan(0.2);
+    expect(accum.sampleDepthAt(0, 18).sludge).toBe(0);
+
+    const pureRes = accum.applyElementalReaction({ kind: 'fairy', x: 18, z: 0, radius: 5.0, power: 95 });
+    expect(pureRes.purifiedSludge).toBeGreaterThan(0.2);
+    expect(accum.sampleDepthAt(18, 0).sludge).toBe(0);
 
     accum.dispose();
     particles.dispose();

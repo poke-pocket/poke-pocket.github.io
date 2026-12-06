@@ -29,7 +29,11 @@ export type SkillWeatherEffectKind =
   | 'meteor_twilight'
   | 'solar_flare'
   | 'steel_glare'
-  | 'psychic_warp';
+  | 'psychic_warp'
+  | 'toxic_miasma'
+  | 'spectral_eclipse'
+  | 'umbral_shroud'
+  | 'fairy_aurora';
 
 export interface SkillAtmosphereSnapshot3D {
   active: boolean;
@@ -478,6 +482,134 @@ const EFFECT_PRESETS: Record<SkillWeatherEffectKind, EffectPreset> = {
     hasCloudCanopy: false,
     cloudCanopyHex: 0x48246e,
   },
+  toxic_miasma: {
+    labelZh: '剧毒瘴气弥漫',
+    attackSec: 0.36,
+    holdSec: 3.1,
+    releaseSec: 2.2,
+    skyTintHex: 0x5c3670,
+    skyTintStrength: 0.48,
+    fogTintHex: 0x734a82,
+    fogTintStrength: 0.6,
+    fogRangeMult: 0.56,
+    sunIntensityMult: 0.72,
+    hemiIntensityMult: 0.85,
+    lightTintHex: 0xb8ff57,
+    lightTintStrength: 0.32,
+    snowCoverBoost: 0.0,
+    wetnessBoost: 0.25,
+    heatDryBoost: 0.0,
+    hailSpecksBoost: 0.0,
+    windSwayBoost: 0.75,
+    waterChopBoost: 0.2,
+    cloudCoverBoost: 0.52,
+    cloudDarknessBoost: 0.45,
+    tempDeltaC: 2,
+    particleColorHex: 0xb8ff57,
+    particleSize: 0.26,
+    particleFallSpeed: -1.8, // Rising corrosive spores & toxic vapors!
+    particleWindSpeed: 3.6,
+    veilHex: 0x9b4dca,
+    veilOpacity: 0.2,
+    hasCloudCanopy: false,
+    cloudCanopyHex: 0x4b245e,
+  },
+  spectral_eclipse: {
+    labelZh: '异界鬼雾降临',
+    attackSec: 0.34,
+    holdSec: 2.8,
+    releaseSec: 2.0,
+    skyTintHex: 0x261a4a,
+    skyTintStrength: 0.68,
+    fogTintHex: 0x3f2e6e,
+    fogTintStrength: 0.64,
+    fogRangeMult: 0.54,
+    sunIntensityMult: 0.48,
+    hemiIntensityMult: 0.72,
+    lightTintHex: 0x9980ff,
+    lightTintStrength: 0.56,
+    snowCoverBoost: 0.0,
+    wetnessBoost: 0.0,
+    heatDryBoost: 0.0,
+    hailSpecksBoost: 0.0,
+    windSwayBoost: 1.1,
+    waterChopBoost: 0.3,
+    cloudCoverBoost: 0.68,
+    cloudDarknessBoost: 0.72,
+    tempDeltaC: -7,
+    particleColorHex: 0x80f8ff,
+    particleSize: 0.25,
+    particleFallSpeed: -2.9, // Eerie rising ghost-fire wisps!
+    particleWindSpeed: 2.6,
+    veilHex: 0x6246a8,
+    veilOpacity: 0.18,
+    hasCloudCanopy: true,
+    cloudCanopyHex: 0x1e1338,
+  },
+  umbral_shroud: {
+    labelZh: '暗渊日蚀笼罩',
+    attackSec: 0.24,
+    holdSec: 2.5,
+    releaseSec: 1.9,
+    skyTintHex: 0x221226,
+    skyTintStrength: 0.74,
+    fogTintHex: 0x3b1b36,
+    fogTintStrength: 0.62,
+    fogRangeMult: 0.58,
+    sunIntensityMult: 0.4,
+    hemiIntensityMult: 0.62,
+    lightTintHex: 0xe64980,
+    lightTintStrength: 0.44,
+    snowCoverBoost: 0.0,
+    wetnessBoost: 0.0,
+    heatDryBoost: 0.0,
+    hailSpecksBoost: 0.0,
+    windSwayBoost: 1.45,
+    waterChopBoost: 0.42,
+    cloudCoverBoost: 0.82,
+    cloudDarknessBoost: 0.88,
+    tempDeltaC: -4,
+    particleColorHex: 0xc92a6a,
+    particleSize: 0.24,
+    particleFallSpeed: -2.2,
+    particleWindSpeed: 5.5,
+    veilHex: 0x4a1638,
+    veilOpacity: 0.2,
+    hasCloudCanopy: true,
+    cloudCanopyHex: 0x160b1c,
+  },
+  fairy_aurora: {
+    labelZh: '妖精极光星雾',
+    attackSec: 0.35,
+    holdSec: 2.8,
+    releaseSec: 2.0,
+    skyTintHex: 0xffb3d9,
+    skyTintStrength: 0.48,
+    fogTintHex: 0xffd1e8,
+    fogTintStrength: 0.46,
+    fogRangeMult: 0.76,
+    sunIntensityMult: 1.14,
+    hemiIntensityMult: 1.18,
+    lightTintHex: 0xffc8e8,
+    lightTintStrength: 0.52,
+    snowCoverBoost: 0.0,
+    wetnessBoost: 0.0,
+    heatDryBoost: 0.0,
+    hailSpecksBoost: 0.0,
+    windSwayBoost: 0.85,
+    waterChopBoost: 0.15,
+    cloudCoverBoost: 0.12,
+    cloudDarknessBoost: -0.25,
+    tempDeltaC: 1,
+    particleColorHex: 0xfff3bf,
+    particleSize: 0.26,
+    particleFallSpeed: -2.5, // Floating shimmering starlight motes!
+    particleWindSpeed: 2.4,
+    veilHex: 0xffb8dc,
+    veilOpacity: 0.16,
+    hasCloudCanopy: false,
+    cloudCanopyHex: 0xe6a8d0,
+  },
 };
 
 const ZERO_WEATHER_IMPACT_SKILLS = new Set([
@@ -517,14 +649,7 @@ const ZERO_WEATHER_IMPACT_SKILLS = new Set([
   'rock_throw',
   'mud_shot',
   'poison_sting',
-  'sludge_bomb',
-  'shadow_ball',
-  'shadow_star',
-  'dark_pulse',
-  'dark_ruin',
-  'moonblast',
   'energy_ball',
-  'dazzling_gleam',
   'fireball',
   'dragon_pulse',
   'swift_volley',
@@ -847,6 +972,149 @@ export function resolveSkillAtmosphereProfile3D(
       climateScale: 0.24,
     };
   }
+  if (id === 'sludge_wave' || id === 'gunk_shot' || id === 'belch' || id === 'malignant_chain') {
+    return {
+      kind: 'toxic_miasma',
+      tier: 'regional',
+      strength: 0.56,
+      durMult: 0.68,
+      allowWeatherBanner: true,
+      allowCloudCanopy: false,
+      particleDensity: 0.48,
+      veilDensity: 0.42,
+      climateScale: 0.5,
+    };
+  }
+  if (id === 'sludge_bomb' || id === 'venoshock' || id === 'poison_jab') {
+    return {
+      kind: 'toxic_miasma',
+      tier: 'micro',
+      strength: 0.26,
+      durMult: 0.4,
+      allowWeatherBanner: false,
+      allowCloudCanopy: false,
+      particleDensity: 0.2,
+      veilDensity: 0.0,
+      climateScale: 0.22,
+    };
+  }
+  if (id === 'shadow_force' || id === 'astral_barrage' || id === 'poltergeist' || id === 'moongeist_beam' || id === 'phantom_force') {
+    return {
+      kind: 'spectral_eclipse',
+      tier: 'regional',
+      strength: 0.62,
+      durMult: 0.66,
+      allowWeatherBanner: true,
+      allowCloudCanopy: true,
+      particleDensity: 0.52,
+      veilDensity: 0.45,
+      climateScale: 0.55,
+    };
+  }
+  if (id === 'shadow_star' || id === 'shadow_ball' || id === 'hex' || id === 'ominous_wind') {
+    return {
+      kind: 'spectral_eclipse',
+      tier: 'micro',
+      strength: 0.3,
+      durMult: 0.42,
+      allowWeatherBanner: false,
+      allowCloudCanopy: false,
+      particleDensity: 0.24,
+      veilDensity: 0.0,
+      climateScale: 0.26,
+    };
+  }
+  if (id === 'night_daze' || id === 'hyperspace_fury' || id === 'fiery_wrath' || id === 'dark_void') {
+    return {
+      kind: 'umbral_shroud',
+      tier: 'regional',
+      strength: 0.6,
+      durMult: 0.64,
+      allowWeatherBanner: true,
+      allowCloudCanopy: true,
+      particleDensity: 0.48,
+      veilDensity: 0.44,
+      climateScale: 0.54,
+    };
+  }
+  if (id === 'dark_pulse' || id === 'dark_ruin' || id === 'foul_play' || id === 'wicked_blow') {
+    return {
+      kind: 'umbral_shroud',
+      tier: 'micro',
+      strength: 0.3,
+      durMult: 0.42,
+      allowWeatherBanner: false,
+      allowCloudCanopy: false,
+      particleDensity: 0.22,
+      veilDensity: 0.0,
+      climateScale: 0.25,
+    };
+  }
+  if (id === 'light_of_ruin' || id === 'fleur_cannon' || id === 'misty_explosion' || id === 'springtide_storm' || id === 'sparkly_swirl') {
+    return {
+      kind: 'fairy_aurora',
+      tier: 'regional',
+      strength: 0.58,
+      durMult: 0.66,
+      allowWeatherBanner: true,
+      allowCloudCanopy: false,
+      particleDensity: 0.5,
+      veilDensity: 0.4,
+      climateScale: 0.52,
+    };
+  }
+  if (id === 'moonblast' || id === 'dazzling_gleam' || id === 'play_rough') {
+    return {
+      kind: 'fairy_aurora',
+      tier: 'micro',
+      strength: 0.3,
+      durMult: 0.42,
+      allowWeatherBanner: false,
+      allowCloudCanopy: false,
+      particleDensity: 0.24,
+      veilDensity: 0.0,
+      climateScale: 0.26,
+    };
+  }
+  if (id === 'frenzy_plant' || id === 'leaf_storm' || id === 'chloroblast' || id === 'petal_dance') {
+    return {
+      kind: 'tempest',
+      tier: 'micro',
+      strength: 0.3,
+      durMult: 0.42,
+      allowWeatherBanner: false,
+      allowCloudCanopy: false,
+      particleDensity: 0.24,
+      veilDensity: 0.0,
+      climateScale: 0.22,
+    };
+  }
+  if (id === 'giga_impact' || id === 'boomburst' || id === 'explosion' || id === 'self_destruct') {
+    return {
+      kind: 'dust_quake',
+      tier: 'regional',
+      strength: 0.48,
+      durMult: 0.55,
+      allowWeatherBanner: false,
+      allowCloudCanopy: false,
+      particleDensity: 0.42,
+      veilDensity: 0.26,
+      climateScale: 0.38,
+    };
+  }
+  if (id === 'behemoth_blade' || id === 'sunsteel_strike' || id === 'doom_desire' || id === 'gigaton_hammer') {
+    return {
+      kind: 'steel_glare',
+      tier: 'micro',
+      strength: 0.3,
+      durMult: 0.4,
+      allowWeatherBanner: false,
+      allowCloudCanopy: false,
+      particleDensity: 0.22,
+      veilDensity: 0.0,
+      climateScale: 0.24,
+    };
+  }
 
   // Fallback for unmapped national moves: ONLY high-power (rawPower >= 100) elemental moves stir the weather!
   if (rawPower < 100) return null;
@@ -865,7 +1133,17 @@ export function resolveSkillAtmosphereProfile3D(
                 ? 'dust_quake'
                 : skillType === 'dragon'
                   ? 'meteor_twilight'
-                  : null;
+                  : skillType === 'poison'
+                    ? 'toxic_miasma'
+                    : skillType === 'ghost'
+                      ? 'spectral_eclipse'
+                      : skillType === 'dark'
+                        ? 'umbral_shroud'
+                        : skillType === 'fairy'
+                          ? 'fairy_aurora'
+                          : skillType === 'steel'
+                            ? 'steel_glare'
+                            : null;
   if (!fallbackKind) return null;
   const highScale = rawPower >= 120 ? 0.56 : 0.3;
   return {

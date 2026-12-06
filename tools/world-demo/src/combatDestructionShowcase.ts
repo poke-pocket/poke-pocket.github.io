@@ -166,6 +166,14 @@ export const COMBAT_LAB_FEATURED_SKILL_IDS: readonly SurvivorSkillId[] = [
   'draco_meteor',
   'flash_cannon',
   'solar_beam',
+  'frenzy_plant',
+  'sludge_wave',
+  'shadow_star',
+  'dark_pulse',
+  'moonblast',
+  'bug_buzz',
+  'behemoth_blade',
+  'giga_impact',
 ];
 
 const DEFAULT_SKILL_BY_TYPE: Partial<Record<PokemonType18, SurvivorSkillId>> = {
@@ -179,8 +187,14 @@ const DEFAULT_SKILL_BY_TYPE: Partial<Record<PokemonType18, SurvivorSkillId>> = {
   psychic: 'psychic_nova',
   fighting: 'close_combat',
   dragon: 'draco_meteor',
-  steel: 'flash_cannon',
-  grass: 'solar_beam',
+  steel: 'behemoth_blade',
+  grass: 'frenzy_plant',
+  poison: 'sludge_wave',
+  ghost: 'shadow_star',
+  dark: 'dark_pulse',
+  fairy: 'moonblast',
+  bug: 'bug_buzz',
+  normal: 'giga_impact',
 };
 
 export interface CombatLabController {
@@ -1806,8 +1820,13 @@ export function buildCombatDestructionShowcase(opts?: {
         notes.push(impactRes.frozenWater ? '冻结积水并堆积【可走3D积雪坡】' : '堆积【可走3D积雪坡】（自动平摊）');
       } else if (impactRes.accumulatedKind === 'water') {
         notes.push('汇聚【实体3D积水面】（平地浅水/坑内平面积水）');
+      } else if (impactRes.accumulatedKind === 'sludge') {
+        notes.push('倾泻【实体3D剧毒沼泽池】（坑内汇聚冒泡 · 可被火引爆/水冲散/妖精净化）');
       }
       if (impactRes.meltedSnow) notes.push('融化积雪化为水流与蒸汽');
+      if (impactRes.sludgeIgnited) notes.push('引爆剧毒沼泽引发紫焰闪爆！');
+      if (impactRes.sludgeCleared) notes.push(skill.pokemonType === 'fairy' ? '月华净化剧毒沼泽！' : '冲刷稀释剧毒沼泽');
+      if ((impactRes.floraRevived ?? 0) > 0) notes.push(`催生复原 ${impactRes.floraRevived} 处林木植被`);
       if (impactRes.treesIgnited > 0) notes.push(`引燃 ${impactRes.treesIgnited} 棵树木`);
       if (impactRes.treesExtinguished > 0) notes.push('浇灭火焰冒出蒸汽');
       if (impactRes.grabbedDebris > 0) notes.push(`抓取 ${impactRes.grabbedDebris} 颗地面碎屑发射`);

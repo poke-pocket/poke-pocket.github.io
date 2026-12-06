@@ -29,6 +29,14 @@ export type PhysicalSkillVfxArchetype =
   | 'draco_meteor'
   | 'kinetic_strike'
   | 'psychic_telekinesis'
+  | 'thorn_vine_surge'
+  | 'venom_mire_burst'
+  | 'spectral_rift_wisp'
+  | 'abyssal_void_slash'
+  | 'lunar_prism_bloom'
+  | 'chitin_swarm_spiral'
+  | 'steel_blade_barrage'
+  | 'sonic_shockwave_burst'
   | 'energy_beam';
 
 /**
@@ -172,6 +180,22 @@ export function resolveSkillWorldImpactDelaySec3D(params: {
       return 0.26;
     case 'lightning_strike':
       return 0.08;
+    case 'thorn_vine_surge':
+      return 0.28;
+    case 'venom_mire_burst':
+      return 0.32;
+    case 'spectral_rift_wisp':
+      return 0.36;
+    case 'abyssal_void_slash':
+      return 0.38;
+    case 'lunar_prism_bloom':
+      return 0.4;
+    case 'chitin_swarm_spiral':
+      return 0.26;
+    case 'steel_blade_barrage':
+      return 0.3;
+    case 'sonic_shockwave_burst':
+      return 0.28;
     default:
       return 0.18;
   }
@@ -272,7 +296,7 @@ export function resolveSkillVfxArchetype3D(params: {
   if (id === 'earthquake' || id === 'fissure' || id === 'bulldoze' || id === 'magnitude' || id === 'earth_power' || id === 'precipice_blades' || id === 'high_horsepower') {
     return 'tectonic_quake';
   }
-  if (id === 'draco_meteor' || id === 'dragon_pulse' || id === 'outrage' || id === 'meteor_mash' || id === 'spacial_rend') {
+  if (id === 'draco_meteor' || id === 'dragon_pulse' || id === 'outrage' || id === 'spacial_rend') {
     return 'draco_meteor';
   }
   if (id === 'thunderbolt' || id === 'thunder' || id === 'volt_tackle' || id === 'discharge' || id === 'wild_charge' || id === 'zap_cannon' || beh === 'sky_bolt') {
@@ -287,13 +311,13 @@ export function resolveSkillVfxArchetype3D(params: {
   if (id === 'hydro_pump' || id === 'water_pulse' || id === 'scald' || id === 'water_gun' || id === 'bubble_beam' || id === 'origin_pulse') {
     return 'water_jet';
   }
-  if (id === 'fire_spin' || id === 'magma_storm' || id === 'whirlpool' || id === 'sand_tomb' || id === 'infestation') {
+  if (id === 'fire_spin' || id === 'magma_storm' || id === 'whirlpool' || id === 'sand_tomb') {
     return 'elemental_trap_vortex';
   }
-  if (id === 'twister' || id === 'whirlwind' || id === 'sparkly_swirl') {
+  if (id === 'twister' || id === 'whirlwind') {
     return 'wind_vortex';
   }
-  if (id === 'hurricane' || id === 'air_slash' || id === 'gust' || id === 'brave_bird' || id === 'aeroblast' || id === 'tailwind' || id === 'ominous_wind') {
+  if (id === 'hurricane' || id === 'air_slash' || id === 'gust' || id === 'brave_bird' || id === 'aeroblast' || id === 'tailwind') {
     return 'gale_stream';
   }
   if (id === 'close_combat' || id === 'brick_break' || id === 'mach_punch' || id === 'rock_smash' || id === 'cross_chop' || id === 'aura_sphere' || id === 'focus_blast') {
@@ -302,11 +326,11 @@ export function resolveSkillVfxArchetype3D(params: {
   if (id === 'psychic_nova' || id === 'psychic' || id === 'psyshock' || id === 'future_sight' || id === 'psystrike' || id === 'confusion') {
     return 'psychic_telekinesis';
   }
-  if (id === 'flash_cannon' || id === 'solar_beam' || id === 'hyper_beam' || id === 'moonblast' || id === 'shadow_ball' || id === 'sludge_bomb' || id === 'energy_ball') {
+  if (id === 'flash_cannon' || id === 'solar_beam' || id === 'hyper_beam' || id === 'steel_beam') {
     return 'energy_beam';
   }
 
-  // Fallback purely by authentic Pokémon type (100% coverage across all 900+ national moves!)
+  // Fallback purely by authentic Pokémon type — 100% first-class coverage across ALL 18 types & 865 national moves!
   switch (type) {
     case 'fire':
       return 'fire_jet';
@@ -328,6 +352,22 @@ export function resolveSkillVfxArchetype3D(params: {
       return 'kinetic_strike';
     case 'psychic':
       return 'psychic_telekinesis';
+    case 'grass':
+      return 'thorn_vine_surge';
+    case 'poison':
+      return 'venom_mire_burst';
+    case 'ghost':
+      return 'spectral_rift_wisp';
+    case 'dark':
+      return 'abyssal_void_slash';
+    case 'fairy':
+      return 'lunar_prism_bloom';
+    case 'bug':
+      return 'chitin_swarm_spiral';
+    case 'steel':
+      return 'steel_blade_barrage';
+    case 'normal':
+      return 'sonic_shockwave_burst';
     default:
       return 'energy_beam';
   }
@@ -525,6 +565,87 @@ function createWindRibbonGeometry(): THREE.PlaneGeometry {
   return geo;
 }
 
+/** Gnarled, S-curved tapering organic vine/root geometry (NEVER a straight vertical cylinder!) */
+function createCrookedVineGeometry(): THREE.CylinderGeometry {
+  const geo = new THREE.CylinderGeometry(0.14, 1.0, 1.0, 6, 12, false);
+  geo.translate(0, 0.5, 0);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const h = Math.max(0, Math.min(1, y));
+    // Asymmetric curling briar bend + organic knot swells along height
+    const bendX = Math.sin(h * 3.8 + 0.4) * 0.34 * Math.pow(h, 0.85) + Math.pow(h, 2.2) * 0.48;
+    const bendZ = Math.cos(h * 4.5 - 0.6) * 0.24 * Math.pow(h, 1.1);
+    const knot = 1.0 + 0.24 * Math.sin(h * 19.0 + Math.atan2(z, x) * 2.0);
+    const tipTaper = 1.0 - Math.pow(h, 2.6) * 0.68;
+    pos.setXYZ(i, x * knot * tipTaper + bendX, h, z * knot * tipTaper + bendZ);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Razor-sharp curved crescent anime slash arc (tapers to needle tips at both ends!) */
+function createCrescentSlashGeometry(): THREE.PlaneGeometry {
+  const segU = 18;
+  const segV = 4;
+  const geo = new THREE.PlaneGeometry(1.0, 1.0, segU, segV);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const u = pos.getX(i) + 0.5; // 0..1 along sweeping arc
+    const v = pos.getY(i) + 0.5; // 0=inner edge, 1=outer razor blade edge
+    const arcSpan = Math.PI * 0.78;
+    const ang = (u - 0.5) * arcSpan;
+    const bladeProfile = Math.sin(u * Math.PI);
+    const width = 0.04 + Math.pow(bladeProfile, 0.72) * 0.46;
+    const r = 1.0 + (v - 0.5) * width;
+    const twistY = Math.sin(u * Math.PI * 1.5) * 0.08 * (v - 0.5);
+    pos.setXYZ(i, Math.sin(ang) * r, twistY, Math.cos(ang) * r - 0.65);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Hooked jagged phantom shadow-claw / curving spectral tendril */
+function createClawTendrilGeometry(): THREE.CylinderGeometry {
+  const geo = new THREE.CylinderGeometry(0.05, 0.55, 1.0, 5, 10, false);
+  geo.translate(0, 0.5, 0);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const h = Math.max(0, Math.min(1, y));
+    // Sweeps upward then hooks sharply forward/inward like a menacing spectral talon!
+    const hookZ = Math.pow(h, 2.0) * 0.62 + Math.sin(h * 5.2) * 0.1;
+    const jagX = Math.sin(h * 11.3) * 0.07 * h;
+    const taper = Math.pow(1 - h, 0.85) + 0.06;
+    pos.setXYZ(i, x * taper + jagX, h - Math.pow(Math.max(0, h - 0.7), 2) * 0.35, z * taper + hookZ);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Thin asymmetric undulating shockwave skirt (paired with FBM mode 5 so it NEVER looks like a solid rubber donut!) */
+function createRaggedBandGeometry(): THREE.CylinderGeometry {
+  const geo = new THREE.CylinderGeometry(1.0, 0.78, 0.36, 28, 3, true);
+  geo.translate(0, 0.18, 0);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const ang = Math.atan2(z, x);
+    // Asymmetric multi-harmonic non-circular warp so shockwaves NEVER look mechanically round!
+    const warp = 1.0 + 0.16 * Math.sin(ang * 3.0 + 0.7) + 0.11 * Math.cos(ang * 5.0 - 1.3) + 0.07 * Math.sin(ang * 7.0 + 2.2);
+    const waveY = y * (0.65 + 0.55 * (0.5 + 0.5 * Math.sin(ang * 4.0 - 0.9)));
+    pos.setXYZ(i, x * warp, waveY, z * warp);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 const ELEMENTAL_STREAM_VERT = /* glsl */ `
 uniform float uTime;
 uniform float uWobble;
@@ -682,15 +803,45 @@ void main() {
     return;
   }
 
-  // MODE 4: Blazing helical plasma / crystalline ice / solar energy beam!
-  vec2 pCoord = vec2(u * 3.2 - v * 4.8 + uTime * 4.6 + uSeed, v * 6.5 - uTime * 6.2);
-  float nP = fbm(pCoord * 1.35);
-  float helix = 0.5 + 0.5 * sin(u * 12.56 - v * 18.0 + uTime * 22.0 + nP * 3.2 + uSeed);
-  float band = clamp(0.32 + helix * 0.42 + nP * 0.36, 0.0, 1.0);
-  float endFade = smoothstep(0.0, 0.05, v) * smoothstep(1.0, 0.94, v);
-  vec3 col = mix(uColDeep, uColMid, smoothstep(0.16, 0.56, band));
-  col = mix(col, uColCore, smoothstep(0.56, 0.88, band + (1.0 - fresnel) * 0.32));
-  gl_FragColor = vec4(col, clamp((0.58 + band * 0.42) * endFade * uOpacity, 0.0, 1.0));
+  if (uMode < 4.5) {
+    // MODE 4: Blazing helical plasma / crystalline ice / solar energy beam!
+    vec2 pCoord = vec2(u * 3.2 - v * 4.8 + uTime * 4.6 + uSeed, v * 6.5 - uTime * 6.2);
+    float nP = fbm(pCoord * 1.35);
+    float helix = 0.5 + 0.5 * sin(u * 12.56 - v * 18.0 + uTime * 22.0 + nP * 3.2 + uSeed);
+    float band = clamp(0.32 + helix * 0.42 + nP * 0.36, 0.0, 1.0);
+    float endFade = smoothstep(0.0, 0.05, v) * smoothstep(1.0, 0.94, v);
+    vec3 col = mix(uColDeep, uColMid, smoothstep(0.16, 0.56, band));
+    col = mix(col, uColCore, smoothstep(0.56, 0.88, band + (1.0 - fresnel) * 0.32));
+    gl_FragColor = vec4(col, clamp((0.58 + band * 0.42) * endFade * uOpacity, 0.0, 1.0));
+    return;
+  }
+
+  if (uMode < 5.5) {
+    // MODE 5: Ragged FBM-shattered organic shockwave / aurora / sonic arc (breaks circles into natural irregular wisps!)
+    vec2 rP = vec2(qW.x * 0.82 - qW.z * 0.67 + u * 3.6 - uTime * 2.4, v * 2.8 - uTime * 4.2) + vec2(uSeed * 2.9, uSeed * 1.3);
+    float nA = fbm(rP * 1.15);
+    float nB = fbm(rP * 2.45 + vec2(nA * 1.8, -uTime * 1.5));
+    float vEdge = smoothstep(0.0, 0.24, v) * smoothstep(1.0, 0.48 + nA * 0.32, v);
+    // Deliberately break ~50% of the circumference into organic drifting shards (ZERO solid rubber donuts!)
+    float shard = smoothstep(0.38, 0.72, nA * 0.62 + nB * 0.38) * vEdge;
+    if (shard < 0.14) discard;
+    float cel = floor(clamp(nB * 0.65 + (1.0 - v) * 0.45, 0.0, 1.0) * 3.5) / 3.0;
+    vec3 col = mix(uColDeep, uColMid, smoothstep(0.15, 0.6, cel));
+    col = mix(col, uColCore, smoothstep(0.6, 0.92, cel));
+    gl_FragColor = vec4(col, clamp(shard * uOpacity, 0.0, 0.92));
+    return;
+  }
+
+  // MODE 6: Torn abyssal / spectral smoky void matter (jagged dark core + crackling glowing rim veins!)
+  vec2 vP = vec2(qW.x * 1.1 + qW.z * 0.9 - uTime * 2.1, qW.y * 1.25 + v * 3.2 - uTime * 3.4) + vec2(uSeed * 3.7, uSeed * 2.1);
+  float nV1 = fbm(vP * 1.35);
+  float nV2 = fbm(vP * 2.75 + vec2(-nV1 * 2.0, uTime * 1.8));
+  float tear = smoothstep(0.26, 0.68, nV1 * 0.58 + nV2 * 0.42 + fresnel * 0.38);
+  if (tear < 0.16) discard;
+  float vein = smoothstep(0.62, 0.86, nV2 + fresnel * 0.42);
+  vec3 col = mix(uColDeep, uColMid, smoothstep(0.28, 0.65, nV1 + fresnel * 0.3));
+  col = mix(col, uColCore, vein);
+  gl_FragColor = vec4(col, clamp(tear * uOpacity, 0.0, 0.95));
 }
 `;
 
@@ -719,6 +870,10 @@ export function createPhysicalSkillVfx3D(
   const shockConeGeo = new THREE.ConeGeometry(1.0, 1.0, 12, 1, true);
   const tornadoTallGeo = createTornadoFunnelGeometry('tall');
   const tornadoBowlGeo = createTornadoFunnelGeometry('bowl');
+  const crookedVineGeo = createCrookedVineGeometry();
+  const crescentSlashGeo = createCrescentSlashGeometry();
+  const clawTendrilGeo = createClawTendrilGeometry();
+  const raggedBandGeo = createRaggedBandGeometry();
 
   const sharedGeos = [
     unitCylGeo,
@@ -736,6 +891,10 @@ export function createPhysicalSkillVfx3D(
     shockConeGeo,
     tornadoTallGeo,
     tornadoBowlGeo,
+    crookedVineGeo,
+    crescentSlashGeo,
+    clawTendrilGeo,
+    raggedBandGeo,
   ];
 
   // Pooled dynamic PointLights so lighting flashes NEVER trigger WebGL shader recompiles!
@@ -925,7 +1084,7 @@ export function createPhysicalSkillVfx3D(
     };
 
     const makeElementalStreamMat = (opts: {
-      mode: 0 | 1 | 2 | 3 | 4;
+      mode: 0 | 1 | 2 | 3 | 4 | 5 | 6;
       coreHex: number;
       midHex: number;
       deepHex: number;
@@ -3392,7 +3551,1484 @@ export function createPhysicalSkillVfx3D(
     }
 
     // -------------------------------------------------------------------------
-    // 13. ENERGY BEAM & ELEMENTAL ORB PROJECTILES
+    // 13. GRASS — THORN VINE SURGE (Frenzy Plant / Leaf Storm / Power Whip / Razor Leaf)
+    //     Organic gnarled, S-curved thorny briar vines erupting in irregular wandering clusters
+    //     (some crawling low, some lashing diagonally!) + fluttering asymmetric razor leaves!
+    // -------------------------------------------------------------------------
+    else if (archetype === 'thorn_vine_surge') {
+      const duration = 1.85 + Math.min(1.45, Math.max(0, scaleBoost - 1) * 0.55);
+
+      const vineMatDark = makeLambertMat(0x216b30, 0x12381c, 0.2);
+      const vineMatFresh = makeLambertMat(0x379944, 0x1b5e20, 0.28);
+      const thornMat = makeLambertMat(0x94d82d, 0x5c940d, 0.35);
+      const leafMat = makeElementalStreamMat({
+        mode: 5,
+        coreHex: 0xd8f5a2,
+        midHex: 0x51cf66,
+        deepHex: 0x2b8a3e,
+        wobble: 0.04,
+        additive: false,
+        opacity: 0.88,
+      });
+
+      // Random per-cast organic pattern: meandering crawl, asymmetrical cluster, or lashing whip!
+      const pattern = Math.floor(rnd(0, 3));
+      const clusterBiasX = rnd(-0.65, 0.65) * scaleBoost;
+      const clusterBiasZ = rnd(-0.65, 0.65) * scaleBoost;
+      const vineCount = Math.floor(rnd(10, 14));
+
+      interface VineNode {
+        pivot: THREE.Group;
+        maxH: number;
+        rad: number;
+        delay: number;
+        pitchX: number;
+        rollZ: number;
+        yawA: number;
+        swayFreq: number;
+        swayAmp: number;
+      }
+      const vines: VineNode[] = [];
+      for (let i = 0; i < vineCount; i++) {
+        const isPath = i < Math.floor(vineCount * 0.42);
+        const frac = isPath ? rnd(0.14, 0.92) : 1.0;
+        const scatterA = rnd(0, Math.PI * 2);
+        const scatterR = Math.pow(Math.random(), 0.65) * rnd(1.0, 2.75) * scaleBoost;
+        const bx = isPath
+          ? THREE.MathUtils.lerp(from.x, to.x, frac) + perpX * rnd(-1.15, 1.15) * scaleBoost
+          : to.x + clusterBiasX * 0.5 + Math.cos(scatterA) * scatterR;
+        const bz = isPath
+          ? THREE.MathUtils.lerp(from.z, to.z, frac) + perpZ * rnd(-1.15, 1.15) * scaleBoost
+          : to.z + clusterBiasZ * 0.5 + Math.sin(scatterA) * scatterR;
+        const by = sampleGroundY(bx, bz);
+
+        const pivot = new THREE.Group();
+        pivot.position.set(bx, by - 0.14, bz);
+        const stem = new THREE.Mesh(crookedVineGeo, i % 3 === 0 ? vineMatFresh : vineMatDark);
+        pivot.add(stem);
+        // Sprout 1–2 asymmetric side-thorns / leaf spurs along the gnarled bend!
+        const spurCount = Math.random() < 0.6 ? 2 : 1;
+        for (let s = 0; s < spurCount; s++) {
+          const spur = new THREE.Mesh(spikeGeo, thornMat);
+          const sh = rnd(0.32, 0.78);
+          spur.position.set(Math.sin(sh * 3.8 + 0.4) * 0.34, sh, Math.cos(sh * 4.5 - 0.6) * 0.22);
+          spur.rotation.set(rnd(-1.1, 1.1), rnd(0, Math.PI * 2), rnd(-1.1, 1.1));
+          spur.scale.set(rnd(0.35, 0.62), rnd(0.28, 0.52), rnd(0.35, 0.62));
+          pivot.add(spur);
+        }
+        group.add(pivot);
+
+        const lowCrawler = pattern === 0 ? Math.random() < 0.42 : Math.random() < 0.25;
+        vines.push({
+          pivot,
+          maxH: (lowCrawler ? rnd(1.5, 2.7) : rnd(1.9, 3.8)) * scaleBoost,
+          rad: rnd(0.16, 0.36) * scaleBoost,
+          delay: isPath ? frac * 0.26 + rnd(0, 0.06) : rnd(0.14, 0.44),
+          pitchX: lowCrawler ? rnd(0.62, 1.05) * randSign() : rnd(-0.48, 0.48),
+          rollZ: lowCrawler ? rnd(0.55, 0.95) * randSign() : rnd(-0.48, 0.48),
+          yawA: rnd(0, Math.PI * 2),
+          swayFreq: rnd(4.2, 8.6),
+          swayAmp: rnd(0.08, 0.22),
+        });
+      }
+
+      // 4–6 asymmetric razor-leaf gale ribbons whipping chaotically through the vines (NO solid ring!)
+      const leafWhipCount = Math.floor(rnd(4, 7));
+      const leafWhips: { mesh: THREE.Mesh; oy: number; rx: number; rz: number; ang: number; speed: number; delay: number; sc: number }[] = [];
+      for (let i = 0; i < leafWhipCount; i++) {
+        const lw = new THREE.Mesh(crescentSlashGeo, leafMat);
+        lw.visible = false;
+        group.add(lw);
+        leafWhips.push({
+          mesh: lw,
+          oy: rnd(0.45, 2.4) * scaleBoost,
+          rx: rnd(-0.55, 0.55),
+          rz: rnd(-0.7, 0.7),
+          ang: rnd(0, Math.PI * 2),
+          speed: rnd(3.2, 6.4) * randSign(),
+          delay: rnd(0.1, 0.38),
+          sc: rnd(0.95, 1.95) * scaleBoost,
+        });
+      }
+
+      let emitAcc = 0;
+      actor = {
+        archetype,
+        group,
+        age: 0,
+        duration,
+        materials,
+        lightIndex: -1,
+        update: (dt, age, p) => {
+          const fadeOut = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
+
+          for (let i = 0; i < vines.length; i++) {
+            const v = vines[i];
+            const lp = Math.max(0, Math.min(1, (p - v.delay) / 0.38));
+            const grow = lp * lp * (3 - 2 * lp);
+            const retract = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
+            const k = grow * retract;
+            v.pivot.visible = k > 0.02;
+            if (k > 0.02) {
+              v.pivot.scale.set(v.rad * (0.4 + 0.6 * k), v.maxH * k, v.rad * (0.4 + 0.6 * k));
+              const sway = Math.sin(age * v.swayFreq + i * 1.9) * v.swayAmp;
+              v.pivot.rotation.set(v.pitchX + sway, v.yawA + age * 0.45 * castSpinSign, v.rollZ - sway * 0.8);
+            }
+          }
+
+          syncStreamMat(leafMat, age * 1.5, fadeOut * 0.85);
+          for (const lw of leafWhips) {
+            const wp = (p - lw.delay) / 0.56;
+            if (wp >= 0 && wp <= 1) {
+              lw.mesh.visible = true;
+              const s = Math.sin(wp * Math.PI);
+              lw.mesh.position.set(
+                to.x + Math.cos(lw.ang + age * lw.speed) * 0.55 * scaleBoost,
+                groundAtTo + lw.oy + wp * 0.65,
+                to.z + Math.sin(lw.ang + age * lw.speed) * 0.55 * scaleBoost,
+              );
+              lw.mesh.rotation.set(lw.rx, lw.ang + age * lw.speed, lw.rz);
+              lw.mesh.scale.setScalar(lw.sc * (0.55 + 0.65 * s));
+            } else {
+              lw.mesh.visible = false;
+            }
+          }
+
+          emitAcc += dt;
+          if (p > 0.1 && p < 0.82 && emitAcc >= 0.06) {
+            emitAcc = 0;
+            particles.spawnBurst({
+              x: to.x + rnd(-1.8, 1.8) * scaleBoost,
+              y: groundAtTo + rnd(0.4, 1.5),
+              z: to.z + rnd(-1.8, 1.8) * scaleBoost,
+              kind: PARTICLE_KIND.LEAF,
+              count: 6,
+              speedMin: 2.0,
+              speedMax: 7.0,
+              upBias: 3.0,
+              spread: 1.5,
+              radiusMin: 0.08,
+              radiusMax: 0.19,
+              lifeMin: 1.1,
+              lifeMax: 2.3,
+              palette: [0x2b8a3e, 0x51cf66, 0x94d82d, 0xffe066],
+            });
+          }
+
+          if (actor.lightIndex >= 0) {
+            const pl = lights[actor.lightIndex];
+            pl.position.set(to.x, groundAtTo + 1.9, to.z);
+            pl.intensity = Math.sin(p * Math.PI) * 3.0 * scaleBoost;
+          }
+        },
+      };
+      actor.lightIndex = claimLight(actor, 0x69db4c, 15);
+    }
+
+    // -------------------------------------------------------------------------
+    // 14. POISON — VENOM MIRE BURST (Sludge Wave / Sludge Bomb / Gunk Shot / Poison Jab)
+    //     Irregular arcing venom globules splatter into jagged asymmetric acid splash tongues
+    //     & wildly varied popping toxic bubbles over the real 3D bubbling sludge mire!
+    // -------------------------------------------------------------------------
+    else if (archetype === 'venom_mire_burst') {
+      const duration = 1.92 + Math.min(1.45, Math.max(0, scaleBoost - 1) * 0.55);
+      const flightEnd = 0.28;
+      const launchFrom = computeMuzzlePos(0.56).clone();
+
+      const globMat = makeLambertMat(0x862e9c, 0x4a1263, 0.55);
+      const acidMat = makeLambertMat(0x82c91e, 0x4d7c0f, 0.62);
+      const splashMat = makeElementalStreamMat({
+        mode: 1,
+        coreHex: 0xa3e635,
+        midHex: 0xb932d6,
+        deepHex: 0x3b0764,
+        wobble: 0.09,
+        additive: false,
+        opacity: 0.88,
+      });
+
+      const globCount = Math.floor(rnd(5, 8));
+      const globs: { mesh: THREE.Mesh; sx: number; sz: number; arcH: number; delay: number; sxScale: number; syScale: number }[] = [];
+      for (let i = 0; i < globCount; i++) {
+        const m = new THREE.Mesh(billowGeo, i % 3 === 0 ? acidMat : globMat);
+        group.add(m);
+        globs.push({
+          mesh: m,
+          sx: rnd(-1.45, 1.45) * scaleBoost,
+          sz: rnd(-1.45, 1.45) * scaleBoost,
+          arcH: rnd(1.1, 2.9) * Math.min(1.6, scaleBoost),
+          delay: rnd(0, 0.14),
+          sxScale: rnd(0.24, 0.52),
+          syScale: rnd(0.22, 0.44),
+        });
+      }
+
+      // 5–7 jagged asymmetric liquid splash crests erupting unevenly around the splatter zone (NO uniform bowl or ring!)
+      const splashCount = Math.floor(rnd(5, 8));
+      const splashes: { mesh: THREE.Mesh; ox: number; oz: number; yawA: number; maxH: number; maxW: number; delay: number; tilt: number }[] = [];
+      for (let i = 0; i < splashCount; i++) {
+        const a = rnd(0, Math.PI * 2);
+        const rr = rnd(0.35, 1.95) * scaleBoost;
+        const sm = new THREE.Mesh(waveCrestGeo, splashMat);
+        sm.visible = false;
+        group.add(sm);
+        splashes.push({
+          mesh: sm,
+          ox: Math.cos(a) * rr,
+          oz: Math.sin(a) * rr,
+          yawA: a + rnd(-0.45, 0.45),
+          maxH: rnd(1.0, 2.35) * scaleBoost,
+          maxW: rnd(1.1, 2.45) * scaleBoost,
+          delay: flightEnd + rnd(0, 0.18),
+          tilt: rnd(-0.22, 0.28),
+        });
+      }
+
+      const bubbleCount = Math.floor(rnd(12, 17));
+      const bubbles: { mesh: THREE.Mesh; ox: number; oz: number; phase: number; speed: number; maxR: number; rise: number }[] = [];
+      for (let i = 0; i < bubbleCount; i++) {
+        const a = rnd(0, Math.PI * 2);
+        const rr = Math.pow(Math.random(), 0.7) * rnd(0.5, 2.8) * scaleBoost;
+        const bm = new THREE.Mesh(billowGeo, i % 3 === 0 ? acidMat : globMat);
+        bm.visible = false;
+        group.add(bm);
+        bubbles.push({
+          mesh: bm,
+          ox: Math.cos(a) * rr,
+          oz: Math.sin(a) * rr,
+          phase: rnd(0, 0.9),
+          speed: rnd(1.25, 2.4),
+          maxR: rnd(0.15, 0.52) * scaleBoost,
+          rise: rnd(0.55, 2.15) * scaleBoost,
+        });
+      }
+
+      let emitAcc = 0;
+      let splashed = false;
+      actor = {
+        archetype,
+        group,
+        age: 0,
+        duration,
+        materials,
+        lightIndex: -1,
+        update: (dt, age, p) => {
+          for (const g of globs) {
+            const gt = (p - g.delay) / flightEnd;
+            if (gt >= 0 && gt <= 1) {
+              g.mesh.visible = true;
+              const s = gt * gt * (3 - 2 * gt);
+              g.mesh.position.set(
+                THREE.MathUtils.lerp(launchFrom.x, to.x + g.sx, s),
+                THREE.MathUtils.lerp(launchFrom.y, groundAtTo + 0.3, s) + Math.sin(gt * Math.PI) * g.arcH,
+                THREE.MathUtils.lerp(launchFrom.z, to.z + g.sz, s),
+              );
+              const stretch = 1 + Math.sin(gt * Math.PI) * 0.35;
+              g.mesh.scale.set(g.sxScale * scaleBoost, g.syScale * stretch * scaleBoost, g.sxScale * scaleBoost);
+              g.mesh.rotation.x += dt * 7.5;
+              g.mesh.rotation.z += dt * 5.2;
+            } else {
+              g.mesh.visible = false;
+            }
+          }
+
+          if (p >= flightEnd) {
+            if (!splashed) {
+              splashed = true;
+              addShake(0.3);
+            }
+            const sp = Math.min(1, (p - flightEnd) / (1 - flightEnd));
+            const fade = sp > 0.72 ? Math.max(0, 1 - (sp - 0.72) / 0.28) : 1;
+            syncStreamMat(splashMat, age * 1.4, fade * 0.86);
+
+            for (const sl of splashes) {
+              const lp = (p - sl.delay) / 0.58;
+              if (lp >= 0 && lp <= 1) {
+                const env = Math.sin(lp * Math.PI);
+                const push = lp * lp * (3 - 2 * lp);
+                sl.mesh.visible = true;
+                sl.mesh.position.set(
+                  to.x + sl.ox * (0.55 + push * 0.75),
+                  groundAtTo + 0.04,
+                  to.z + sl.oz * (0.55 + push * 0.75),
+                );
+                sl.mesh.rotation.set(sl.tilt, sl.yawA, 0);
+                sl.mesh.scale.set(sl.maxW * (0.5 + 0.5 * push), sl.maxH * env, sl.maxW * 0.7);
+              } else {
+                sl.mesh.visible = false;
+              }
+            }
+
+            for (const b of bubbles) {
+              const bp = (sp * b.speed + b.phase) % 1;
+              b.mesh.visible = fade > 0.08 && bp < 0.86;
+              const popScale = Math.sin((bp / 0.86) * Math.PI) * b.maxR * fade;
+              b.mesh.position.set(
+                to.x + b.ox,
+                groundAtTo + 0.1 + bp * b.rise,
+                to.z + b.oz,
+              );
+              b.mesh.scale.set(popScale, popScale * 1.2, popScale * 0.92);
+            }
+
+            emitAcc += dt;
+            if (sp < 0.82 && emitAcc >= 0.065) {
+              emitAcc = 0;
+              particles.spawnBurst({
+                x: to.x + rnd(-1.8, 1.8) * scaleBoost,
+                y: groundAtTo + 0.3,
+                z: to.z + rnd(-1.8, 1.8) * scaleBoost,
+                kind: PARTICLE_KIND.POISON,
+                count: 5,
+                speedMin: 1.2,
+                speedMax: 4.2,
+                upBias: 2.9,
+                spread: 1.4,
+                radiusMin: 0.09,
+                radiusMax: 0.2,
+                lifeMin: 0.9,
+                lifeMax: 1.95,
+                palette: [0xa855f7, 0xd946ef, 0x84cc16, 0x581c87],
+              });
+            }
+          }
+
+          if (actor.lightIndex >= 0) {
+            const pl = lights[actor.lightIndex];
+            pl.position.set(to.x, groundAtTo + 1.5, to.z);
+            pl.intensity = Math.sin(p * Math.PI) * 3.2 * scaleBoost;
+          }
+        },
+      };
+      actor.lightIndex = claimLight(actor, 0xb030ff, 15);
+    }
+
+    // -------------------------------------------------------------------------
+    // 15. GHOST — SPECTRAL RIFT WISP (Shadow Ball / Shadow Force / Poltergeist / Astral Barrage)
+    //     Torn smoky shadow fissures crack open asymmetrically while hooked phantom claws lunge
+    //     out of the gloom and chaotic flickering Will-O-Wisp flames wander skyward!
+    // -------------------------------------------------------------------------
+    else if (archetype === 'spectral_rift_wisp') {
+      const duration = 2.0 + Math.min(1.45, Math.max(0, scaleBoost - 1) * 0.55);
+      const launchFrom = computeMuzzlePos(0.56).clone();
+
+      const riftSmokeMat = makeElementalStreamMat({
+        mode: 6,
+        coreHex: 0x74f9ff,
+        midHex: 0x6c42f5,
+        deepHex: 0x16072b,
+        wobble: 0.07,
+        additive: false,
+        opacity: 0.9,
+      });
+      const riftWispMat = makeElementalStreamMat({
+        mode: 5,
+        coreHex: 0x99f6ff,
+        midHex: 0x8b5cf6,
+        deepHex: 0x2e1065,
+        wobble: 0.06,
+        additive: true,
+        opacity: 0.82,
+      });
+
+      // Asymmetric jagged shadow-fissure skirts (NO solid purple rubber tire!)
+      const fissureSkirts: { mesh: THREE.Mesh; ox: number; oz: number; yawA: number; sx: number; sz: number; h: number }[] = [];
+      for (let i = 0; i < 3; i++) {
+        const mesh = new THREE.Mesh(raggedBandGeo, i === 0 ? riftSmokeMat : riftWispMat);
+        group.add(mesh);
+        fissureSkirts.push({
+          mesh,
+          ox: rnd(-0.65, 0.65) * scaleBoost,
+          oz: rnd(-0.65, 0.65) * scaleBoost,
+          yawA: rnd(0, Math.PI * 2),
+          sx: rnd(1.3, 2.6) * scaleBoost,
+          sz: rnd(0.85, 2.2) * scaleBoost,
+          h: rnd(0.7, 1.9) * scaleBoost,
+        });
+      }
+
+      // Wavering smoky ghost orb gliding along an erratic curved S-path into the rift
+      const shadowOrb = new THREE.Mesh(meteorGeo, riftSmokeMat);
+      const orbSwaySign = randSign();
+      group.add(shadowOrb);
+
+      // 5–8 hooked curved spectral phantom claws erupting from uneven positions & curl angles!
+      const clawCount = Math.floor(rnd(5, 9));
+      const claws: { mesh: THREE.Mesh; ox: number; oz: number; yawA: number; maxH: number; rad: number; delay: number; tilt: number }[] = [];
+      for (let i = 0; i < clawCount; i++) {
+        const a = rnd(0, Math.PI * 2);
+        const rr = rnd(0.55, 2.35) * scaleBoost;
+        const cm = new THREE.Mesh(clawTendrilGeo, riftSmokeMat);
+        cm.visible = false;
+        group.add(cm);
+        claws.push({
+          mesh: cm,
+          ox: Math.cos(a) * rr,
+          oz: Math.sin(a) * rr,
+          yawA: Math.atan2(-Math.cos(a), -Math.sin(a)) + rnd(-0.5, 0.5),
+          maxH: rnd(1.7, 3.65) * scaleBoost,
+          rad: rnd(0.24, 0.48) * scaleBoost,
+          delay: rnd(0.12, 0.42),
+          tilt: rnd(-0.25, 0.28),
+        });
+      }
+
+      // 8–11 chaotic drifting ghostly Will-O-Wisp flames wandering along organic curved trails!
+      const wispCoreMat = makeBasicMat(0x8cfaff, 0.94, true);
+      const wispHaloMat = makeBasicMat(0x8b5cf6, 0.52, true);
+      const wispCount = Math.floor(rnd(8, 12));
+      const wisps: {
+        holder: THREE.Group;
+        bx: number;
+        bz: number;
+        freqX: number;
+        freqZ: number;
+        phase: number;
+        riseH: number;
+        baseSc: number;
+        delay: number;
+      }[] = [];
+      for (let i = 0; i < wispCount; i++) {
+        const holder = new THREE.Group();
+        const core = new THREE.Mesh(billowGeo, wispCoreMat);
+        core.scale.setScalar(0.18);
+        const halo = new THREE.Mesh(billowGeo, wispHaloMat);
+        halo.scale.setScalar(0.38);
+        holder.add(core, halo);
+        group.add(holder);
+        const a = rnd(0, Math.PI * 2);
+        const rr = rnd(0.3, 2.4) * scaleBoost;
+        wisps.push({
+          holder,
+          bx: Math.cos(a) * rr,
+          bz: Math.sin(a) * rr,
+          freqX: rnd(2.1, 4.9),
+          freqZ: rnd(1.8, 4.4),
+          phase: rnd(0, Math.PI * 2),
+          riseH: rnd(1.8, 4.2) * scaleBoost,
+          baseSc: rnd(0.42, 0.96),
+          delay: rnd(0.05, 0.3),
+        });
+      }
+
+      let emitAcc = 0;
+      actor = {
+        archetype,
+        group,
+        age: 0,
+        duration,
+        materials,
+        lightIndex: -1,
+        update: (dt, age, p) => {
+          const openP = Math.min(1, p / 0.34);
+          const openS = openP * openP * (3 - 2 * openP);
+          const fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
+
+          syncStreamMat(riftSmokeMat, age * 1.3, fade * 0.9);
+          syncStreamMat(riftWispMat, age * 1.6, fade * 0.8);
+
+          if (p < 0.32) {
+            const ot = p / 0.32;
+            const oe = ot * ot * (3 - 2 * ot);
+            const weave = Math.sin(ot * Math.PI * 2) * 0.65 * orbSwaySign;
+            shadowOrb.visible = true;
+            shadowOrb.position.set(
+              THREE.MathUtils.lerp(launchFrom.x, to.x, oe) + perpX * weave,
+              THREE.MathUtils.lerp(launchFrom.y, groundAtTo + 0.55, oe) + Math.sin(ot * Math.PI) * 1.15,
+              THREE.MathUtils.lerp(launchFrom.z, to.z, oe) + perpZ * weave,
+            );
+            shadowOrb.scale.set(
+              (0.28 + Math.sin(ot * Math.PI) * 0.38) * scaleBoost,
+              (0.34 + Math.cos(age * 16) * 0.08) * scaleBoost,
+              (0.28 + Math.sin(ot * Math.PI) * 0.38) * scaleBoost,
+            );
+            shadowOrb.rotation.y += dt * 9;
+          } else {
+            shadowOrb.visible = false;
+          }
+
+          for (let i = 0; i < fissureSkirts.length; i++) {
+            const f = fissureSkirts[i];
+            f.mesh.visible = openS > 0.03 && fade > 0.04;
+            f.mesh.position.set(to.x + f.ox, groundAtTo + 0.05 + i * 0.14, to.z + f.oz);
+            f.mesh.rotation.y = f.yawA + age * (i % 2 === 0 ? 1.4 : -1.9);
+            const ex = 0.25 + openS * 0.95 + p * 0.35;
+            f.mesh.scale.set(f.sx * ex, f.h * Math.sin(p * Math.PI), f.sz * ex);
+          }
+
+          for (const c of claws) {
+            const lp = Math.max(0, Math.min(1, (p - c.delay) / 0.36));
+            const grow = lp * lp * (3 - 2 * lp) * fade;
+            c.mesh.visible = grow > 0.03;
+            if (grow > 0.03) {
+              c.mesh.position.set(to.x + c.ox, groundAtTo - 0.1, to.z + c.oz);
+              c.mesh.rotation.set(c.tilt + Math.sin(age * 4 + c.yawA) * 0.12, c.yawA, 0);
+              c.mesh.scale.set(c.rad * grow, c.maxH * grow, c.rad * grow);
+            }
+          }
+
+          for (const w of wisps) {
+            const wp = Math.max(0, (p - w.delay) / Math.max(0.2, 1 - w.delay));
+            w.holder.visible = wp > 0.02 && fade > 0.04;
+            if (w.holder.visible) {
+              w.holder.position.set(
+                to.x + w.bx + Math.sin(age * w.freqX + w.phase) * 0.85 * scaleBoost,
+                groundAtTo + 0.25 + Math.pow(wp, 0.88) * w.riseH,
+                to.z + w.bz + Math.cos(age * w.freqZ - w.phase) * 0.85 * scaleBoost,
+              );
+              const flicker = (0.72 + 0.34 * Math.sin(age * 15 + w.phase * 3)) * w.baseSc * scaleBoost * fade;
+              w.holder.scale.setScalar(flicker);
+            }
+          }
+          wispCoreMat.opacity = fade * 0.94;
+          wispHaloMat.opacity = fade * 0.52;
+
+          emitAcc += dt;
+          if (p > 0.14 && p < 0.84 && emitAcc >= 0.065) {
+            emitAcc = 0;
+            particles.spawnBurst({
+              x: to.x + rnd(-1.7, 1.7) * scaleBoost,
+              y: groundAtTo + rnd(0.3, 1.1),
+              z: to.z + rnd(-1.7, 1.7) * scaleBoost,
+              kind: PARTICLE_KIND.PSYCHIC,
+              count: 4,
+              speedMin: 1.2,
+              speedMax: 4.2,
+              upBias: 3.3,
+              spread: 1.4,
+              radiusMin: 0.08,
+              radiusMax: 0.18,
+              lifeMin: 1.0,
+              lifeMax: 2.1,
+              palette: [0x6c42f5, 0x9b6bff, 0x74f9ff, 0x261447],
+            });
+          }
+
+          if (actor.lightIndex >= 0) {
+            const pl = lights[actor.lightIndex];
+            pl.position.set(to.x, groundAtTo + 1.8, to.z);
+            pl.intensity = Math.sin(p * Math.PI) * 3.6 * scaleBoost;
+          }
+        },
+      };
+      actor.lightIndex = claimLight(actor, 0x7c3aed, 16);
+    }
+
+    // -------------------------------------------------------------------------
+    // 16. DARK — ABYSSAL VOID SLASH (Dark Pulse / Night Daze / Crunch / Foul Play / Wicked Blow)
+    //     Torn flickering smoky obsidian singularity contracts erratically -> detonates into
+    //     wildly asymmetric curved obsidian-crimson fang slashes & broken dark shock-shreds!
+    // -------------------------------------------------------------------------
+    else if (archetype === 'abyssal_void_slash') {
+      const duration = 1.8 + Math.min(1.35, Math.max(0, scaleBoost - 1) * 0.52);
+      const collapseEnd = 0.34;
+
+      const voidCoreMat = makeElementalStreamMat({
+        mode: 6,
+        coreHex: 0xf03e78,
+        midHex: 0x4c1045,
+        deepHex: 0x09040f,
+        wobble: 0.11,
+        additive: false,
+        opacity: 0.94,
+      });
+      const crimsonArcMat = makeElementalStreamMat({
+        mode: 5,
+        coreHex: 0xff6b9d,
+        midHex: 0xc92a6a,
+        deepHex: 0x240726,
+        wobble: 0.05,
+        additive: true,
+        opacity: 0.9,
+      });
+      const obsidianArcMat = makeElementalStreamMat({
+        mode: 5,
+        coreHex: 0x9d4edd,
+        midHex: 0x2b0a3d,
+        deepHex: 0x09030f,
+        wobble: 0.05,
+        additive: false,
+        opacity: 0.9,
+      });
+
+      const voidTear = new THREE.Mesh(meteorGeo, voidCoreMat);
+      const tearY = groundAtTo + rnd(0.95, 1.45) * Math.min(1.6, scaleBoost);
+      voidTear.position.set(to.x, tearY, to.z);
+      group.add(voidTear);
+
+      // 2 tilted, ragged FBM-shattered abyssal shock-shreds (ZERO solid circular tire!)
+      const shredBands: { mesh: THREE.Mesh; tiltX: number; tiltZ: number; delay: number; maxR: number; h: number }[] = [];
+      for (let i = 0; i < 2; i++) {
+        const mesh = new THREE.Mesh(raggedBandGeo, i === 0 ? obsidianArcMat : crimsonArcMat);
+        mesh.position.set(to.x, groundAtTo + 0.25 + i * 0.5, to.z);
+        group.add(mesh);
+        shredBands.push({
+          mesh,
+          tiltX: rnd(-0.28, 0.28),
+          tiltZ: rnd(-0.28, 0.28),
+          delay: i * 0.09,
+          maxR: rnd(2.8, 3.9) * scaleBoost,
+          h: rnd(0.9, 1.8) * scaleBoost,
+        });
+      }
+
+      // 7–10 wildly angled asymmetrical curved razor fang slashes ripping through the target!
+      const slashCount = Math.floor(rnd(7, 11));
+      const slashes: {
+        mesh: THREE.Mesh;
+        ox: number;
+        oy: number;
+        oz: number;
+        pitch: number;
+        yawA: number;
+        roll: number;
+        delay: number;
+        sc: number;
+        spinDir: number;
+      }[] = [];
+      for (let i = 0; i < slashCount; i++) {
+        const sm = new THREE.Mesh(crescentSlashGeo, i % 2 === 0 ? crimsonArcMat : obsidianArcMat);
+        sm.visible = false;
+        group.add(sm);
+        slashes.push({
+          mesh: sm,
+          ox: rnd(-1.15, 1.15) * scaleBoost,
+          oy: rnd(-0.4, 0.95) * scaleBoost,
+          oz: rnd(-1.15, 1.15) * scaleBoost,
+          pitch: rnd(-0.85, 0.85),
+          yawA: rnd(0, Math.PI * 2),
+          roll: rnd(-1.25, 1.25),
+          delay: collapseEnd + rnd(0, 0.34),
+          sc: rnd(1.3, 2.65) * scaleBoost,
+          spinDir: randSign(),
+        });
+      }
+
+      let burstFired = false;
+      let emitAcc = 0;
+      actor = {
+        archetype,
+        group,
+        age: 0,
+        duration,
+        materials,
+        lightIndex: -1,
+        update: (dt, age, p) => {
+          const fadeAll = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
+          syncStreamMat(voidCoreMat, age * 1.6, fadeAll * 0.94);
+          syncStreamMat(crimsonArcMat, age * 2.0, fadeAll * 0.9);
+          syncStreamMat(obsidianArcMat, age * 1.7, fadeAll * 0.9);
+
+          if (p < collapseEnd) {
+            const cp = p / collapseEnd;
+            const cs = cp * cp * (3 - 2 * cp);
+            const rCore = (1.35 - cs * 0.78) * scaleBoost;
+            voidTear.visible = true;
+            // Erratic asymmetric distortion while imploding (never a rigid smooth ball!)
+            voidTear.scale.set(
+              rCore * (1 + Math.sin(age * 21) * 0.18),
+              rCore * (1.2 + Math.cos(age * 17) * 0.2),
+              rCore * (0.85 + Math.sin(age * 25 + 1) * 0.18),
+            );
+            voidTear.rotation.set(age * 3.1, age * 7.5, age * 2.4);
+
+            for (const sb of shredBands) {
+              sb.mesh.visible = true;
+              const pullR = (2.9 - cs * 2.1) * scaleBoost;
+              sb.mesh.rotation.set(sb.tiltX, age * 4.5 * castSpinSign, sb.tiltZ);
+              sb.mesh.scale.set(pullR, sb.h * (0.35 + cs * 0.55), pullR * 0.82);
+            }
+          } else {
+            if (!burstFired) {
+              burstFired = true;
+              addShake(0.54);
+            }
+            const bp = Math.min(1, (p - collapseEnd) / (1 - collapseEnd));
+            const coreFade = Math.max(0, 1 - bp * 1.65);
+            voidTear.visible = coreFade > 0.04;
+            if (voidTear.visible) {
+              const expR = (0.6 + easeOutCubic(bp) * 1.75) * scaleBoost * coreFade;
+              voidTear.scale.set(expR * 1.15, expR * 0.85, expR * 1.25);
+              voidTear.rotation.y -= dt * 11;
+            }
+
+            for (const sb of shredBands) {
+              const rp = Math.max(0, Math.min(1, (bp - sb.delay) / 0.72));
+              sb.mesh.visible = rp > 0 && rp < 1;
+              const rr = (0.7 + easeOutCubic(rp) * sb.maxR);
+              sb.mesh.rotation.set(sb.tiltX, -age * 3.8 * castSpinSign, sb.tiltZ);
+              sb.mesh.scale.set(rr, sb.h * Math.sin(rp * Math.PI), rr * 0.86);
+            }
+
+            for (const sl of slashes) {
+              const sp = (p - sl.delay) / 0.34;
+              if (sp >= 0 && sp <= 1) {
+                sl.mesh.visible = true;
+                const env = Math.sin(sp * Math.PI);
+                sl.mesh.position.set(to.x + sl.ox, tearY + sl.oy, to.z + sl.oz);
+                sl.mesh.rotation.set(sl.pitch, sl.yawA + sp * 1.55 * sl.spinDir, sl.roll);
+                sl.mesh.scale.set(sl.sc * (0.65 + 0.55 * env), sl.sc * 0.9 * env, sl.sc * (0.65 + 0.55 * env));
+              } else {
+                sl.mesh.visible = false;
+              }
+            }
+
+            emitAcc += dt;
+            if (bp < 0.76 && emitAcc >= 0.06) {
+              emitAcc = 0;
+              particles.spawnBurst({
+                x: to.x + rnd(-1.1, 1.1) * scaleBoost,
+                y: tearY + rnd(-0.4, 0.5),
+                z: to.z + rnd(-1.1, 1.1) * scaleBoost,
+                kind: PARTICLE_KIND.ENERGY,
+                count: 5,
+                speedMin: 4.2,
+                speedMax: 11.2,
+                upBias: 1.8,
+                spread: 1.6,
+                radiusMin: 0.09,
+                radiusMax: 0.2,
+                lifeMin: 0.65,
+                lifeMax: 1.4,
+                palette: [0x1a1324, 0x671a52, 0xc92a6a, 0x9d4edd],
+              });
+            }
+          }
+
+          if (actor.lightIndex >= 0) {
+            const pl = lights[actor.lightIndex];
+            pl.position.set(to.x, tearY + 0.5, to.z);
+            pl.intensity = Math.sin(p * Math.PI) * 3.6 * scaleBoost;
+          }
+        },
+      };
+      actor.lightIndex = claimLight(actor, 0xc92a6a, 16);
+    }
+
+    // -------------------------------------------------------------------------
+    // 17. FAIRY — LUNAR PRISM BLOOM (Moonblast / Dazzling Gleam / Play Rough / Light of Ruin)
+    //     Luminous floating crescent/moon orb sends slanted gossamer aurora light-veils down
+    //     onto asymmetric shimmering crystal clusters & fluttering starlight motes (NO pink tire!)
+    // -------------------------------------------------------------------------
+    else if (archetype === 'lunar_prism_bloom') {
+      const duration = 2.0 + Math.min(1.4, Math.max(0, scaleBoost - 1) * 0.55);
+
+      const moonMat = makeBasicMat(0xfff6fa, 0.95, true);
+      const moonHazeMat = makeElementalStreamMat({
+        mode: 5,
+        coreHex: 0xffffff,
+        midHex: 0xffb8dc,
+        deepHex: 0xd0bfff,
+        wobble: 0.05,
+        additive: true,
+        opacity: 0.68,
+      });
+      const auroraRibbonMat = makeElementalStreamMat({
+        mode: 3,
+        coreHex: 0xfff8dc,
+        midHex: 0xffb3d9,
+        deepHex: 0xc084fc,
+        wobble: 0.06,
+        additive: true,
+        opacity: 0.62,
+      });
+
+      const moonOffsetX = rnd(-0.75, 0.75) * scaleBoost;
+      const moonOffsetZ = rnd(-0.75, 0.75) * scaleBoost;
+      const moonOrb = new THREE.Mesh(meteorGeo, moonMat);
+      const moonAura = new THREE.Mesh(raggedBandGeo, moonHazeMat);
+      group.add(moonOrb, moonAura);
+
+      // 3–4 slanted wispy aurora moonbeam curtains drifting gracefully down from the moon!
+      const veilCount = Math.floor(rnd(3, 5));
+      const moonVeils: { mesh: THREE.Mesh; ox: number; oz: number; yawA: number; slant: number; w: number; h: number }[] = [];
+      for (let i = 0; i < veilCount; i++) {
+        const mv = new THREE.Mesh(windRibbonGeo, auroraRibbonMat);
+        group.add(mv);
+        moonVeils.push({
+          mesh: mv,
+          ox: rnd(-1.1, 1.1) * scaleBoost,
+          oz: rnd(-1.1, 1.1) * scaleBoost,
+          yawA: rnd(0, Math.PI * 2),
+          slant: rnd(-0.28, 0.28),
+          w: rnd(1.5, 2.8) * scaleBoost,
+          h: rnd(2.8, 4.4) * scaleBoost,
+        });
+      }
+
+      // 7–10 scattered uneven crystal prism shards sprouting organically in natural clusters!
+      const shardCount = Math.floor(rnd(7, 11));
+      const shards: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; ox: number; oz: number; h: number; r: number; rx: number; rz: number; delay: number }[] = [];
+      const shardColors = [0xffdeeb, 0xffb3d9, 0xfff3bf, 0xe5dbff];
+      for (let i = 0; i < shardCount; i++) {
+        const a = rnd(0, Math.PI * 2);
+        const rr = Math.pow(Math.random(), 0.72) * rnd(0.45, 2.55) * scaleBoost;
+        const pm = makeBasicMat(shardColors[i % shardColors.length], 0.78, true);
+        const mesh = new THREE.Mesh(spikeGeo, pm);
+        mesh.visible = false;
+        group.add(mesh);
+        shards.push({
+          mesh,
+          mat: pm,
+          ox: Math.cos(a) * rr,
+          oz: Math.sin(a) * rr,
+          h: rnd(0.95, 2.65) * scaleBoost,
+          r: rnd(0.16, 0.36) * scaleBoost,
+          rx: rnd(-0.55, 0.55),
+          rz: rnd(-0.55, 0.55),
+          delay: rnd(0.14, 0.44),
+        });
+      }
+
+      // 12–16 twinkling asymmetric starlight motes fluttering down at uneven cadences
+      const starMat = makeBasicMat(0xfff9db, 0.94, true);
+      const starCount = Math.floor(rnd(12, 17));
+      const stars: { mesh: THREE.Mesh; ox: number; oz: number; startY: number; driftA: number; freq: number; baseSc: number; delay: number }[] = [];
+      for (let i = 0; i < starCount; i++) {
+        const sm = new THREE.Mesh(meteorGeo, starMat);
+        group.add(sm);
+        const a = rnd(0, Math.PI * 2);
+        const rr = rnd(0.35, 3.0) * scaleBoost;
+        stars.push({
+          mesh: sm,
+          ox: Math.cos(a) * rr,
+          oz: Math.sin(a) * rr,
+          startY: rnd(2.2, 4.8) * scaleBoost,
+          driftA: rnd(0, Math.PI * 2),
+          freq: rnd(8, 19),
+          baseSc: rnd(0.08, 0.2),
+          delay: rnd(0, 0.28),
+        });
+      }
+
+      // One gossamer FBM-broken rose-gold shimmer skirt (softly fractured wisps, opacity <= 0.58!)
+      const mistSkirt = new THREE.Mesh(raggedBandGeo, moonHazeMat);
+      mistSkirt.position.set(to.x, groundAtTo + 0.14, to.z);
+      group.add(mistSkirt);
+
+      let emitAcc = 0;
+      actor = {
+        archetype,
+        group,
+        age: 0,
+        duration,
+        materials,
+        lightIndex: -1,
+        update: (dt, age, p) => {
+          const riseP = Math.min(1, p / 0.36);
+          const riseS = riseP * riseP * (3 - 2 * riseP);
+          const fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
+
+          syncStreamMat(moonHazeMat, age * 1.15, fade * 0.62);
+          syncStreamMat(auroraRibbonMat, age * 1.1, fade * 0.58);
+
+          const moonY = groundAtTo + (1.2 + riseS * 2.2) * Math.min(1.8, scaleBoost);
+          moonOrb.position.set(to.x + moonOffsetX, moonY, to.z + moonOffsetZ);
+          moonOrb.scale.setScalar((0.24 + riseS * 0.66) * scaleBoost * (0.4 + 0.6 * fade));
+          moonOrb.rotation.y += dt * 2.6;
+          moonMat.opacity = fade * 0.94;
+
+          moonAura.position.set(to.x + moonOffsetX, moonY - 0.12, to.z + moonOffsetZ);
+          moonAura.rotation.set(0.32, age * 2.4 * castSpinSign, -0.22);
+          moonAura.scale.setScalar((0.55 + riseS * 1.35) * scaleBoost * fade);
+
+          for (const mv of moonVeils) {
+            mv.mesh.visible = p > 0.08 && fade > 0.04;
+            mv.mesh.position.set(to.x + mv.ox, groundAtTo + mv.h * 0.52, to.z + mv.oz);
+            mv.mesh.rotation.set(mv.slant, mv.yawA + age * 0.55 * castSpinSign, mv.slant * 0.7);
+            mv.mesh.scale.set(mv.w * (0.45 + 0.55 * riseS), mv.h * Math.sin(p * Math.PI), 1);
+          }
+
+          for (const sh of shards) {
+            const sp = Math.max(0, Math.min(1, (p - sh.delay) / 0.4));
+            const s = sp * sp * (3 - 2 * sp);
+            sh.mesh.visible = s > 0.03 && fade > 0.04;
+            if (sh.mesh.visible) {
+              sh.mesh.position.set(to.x + sh.ox, groundAtTo + 0.05, to.z + sh.oz);
+              sh.mesh.rotation.set(sh.rx, age * 0.7, sh.rz);
+              sh.mesh.scale.set(sh.r * s, sh.h * s, sh.r * s);
+              sh.mat.opacity = fade * 0.76;
+            }
+          }
+
+          const mp = Math.max(0, Math.min(1, (p - 0.18) / 0.76));
+          mistSkirt.visible = mp > 0 && mp < 1;
+          mistSkirt.rotation.y = age * 1.5 * castSpinSign;
+          mistSkirt.scale.set((0.6 + easeOutCubic(mp) * 3.1) * scaleBoost, (0.7 + Math.sin(mp * Math.PI) * 1.1) * scaleBoost, (0.55 + easeOutCubic(mp) * 2.7) * scaleBoost);
+
+          for (const st of stars) {
+            const tp = Math.max(0, (p - st.delay) / Math.max(0.2, 1 - st.delay));
+            st.mesh.visible = tp > 0.02 && fade > 0.04;
+            if (st.mesh.visible) {
+              const drift = Math.sin(age * 3.1 + st.driftA) * 0.55 * scaleBoost;
+              st.mesh.position.set(
+                to.x + st.ox + drift,
+                groundAtTo + THREE.MathUtils.lerp(st.startY, 0.25, tp * tp),
+                to.z + st.oz + Math.cos(age * 2.7 + st.driftA) * 0.55 * scaleBoost,
+              );
+              const tw = (0.55 + 0.55 * Math.sin(age * st.freq + st.driftA)) * st.baseSc * scaleBoost * fade;
+              st.mesh.scale.setScalar(tw);
+            }
+          }
+          starMat.opacity = fade * 0.94;
+
+          emitAcc += dt;
+          if (p > 0.16 && p < 0.84 && emitAcc >= 0.06) {
+            emitAcc = 0;
+            particles.spawnBurst({
+              x: to.x + rnd(-1.8, 1.8) * scaleBoost,
+              y: groundAtTo + rnd(0.8, 2.2),
+              z: to.z + rnd(-1.8, 1.8) * scaleBoost,
+              kind: PARTICLE_KIND.ENERGY,
+              count: 5,
+              speedMin: 1.4,
+              speedMax: 4.5,
+              upBias: 3.1,
+              spread: 1.6,
+              radiusMin: 0.08,
+              radiusMax: 0.17,
+              lifeMin: 0.95,
+              lifeMax: 1.95,
+              palette: [0xffdeeb, 0xf783ac, 0xfff3bf, 0xffffff],
+            });
+          }
+
+          if (actor.lightIndex >= 0) {
+            const pl = lights[actor.lightIndex];
+            pl.position.set(to.x, moonY, to.z);
+            pl.intensity = Math.sin(p * Math.PI) * 4.0 * scaleBoost;
+          }
+        },
+      };
+      actor.lightIndex = claimLight(actor, 0xffb3d9, 17);
+    }
+
+    // -------------------------------------------------------------------------
+    // 18. BUG — CHITIN SWARM SPIRAL (Bug Buzz / X-Scissor / Megahorn / Attack Order)
+    //     Chaotic darting swarm flock of iridescent insects + wispy FBM-broken crescent
+    //     sonic arcs + asymmetric curved emerald-gold scythe cleaves (NO circular donuts!)
+    // -------------------------------------------------------------------------
+    else if (archetype === 'chitin_swarm_spiral') {
+      const duration = 1.75 + Math.min(1.3, Math.max(0, scaleBoost - 1) * 0.5);
+      const launchFrom = computeMuzzlePos(0.55).clone();
+
+      const droneMatA = makeBasicMat(0x94d82d, 0.94, false);
+      const droneMatB = makeBasicMat(0xfcc419, 0.9, true);
+      const droneMatC = makeBasicMat(0x5c940d, 0.95, false);
+      const droneCount = Math.floor(rnd(18, 25));
+      const drones: {
+        mesh: THREE.Mesh;
+        phase: number;
+        ampX: number;
+        ampY: number;
+        ampZ: number;
+        f1: number;
+        f2: number;
+        lag: number;
+        sc: number;
+      }[] = [];
+      for (let i = 0; i < droneCount; i++) {
+        const dm = new THREE.Mesh(slashGeo, i % 4 === 0 ? droneMatB : i % 3 === 0 ? droneMatC : droneMatA);
+        group.add(dm);
+        drones.push({
+          mesh: dm,
+          phase: rnd(0, Math.PI * 2),
+          ampX: rnd(0.45, 2.45) * scaleBoost,
+          ampY: rnd(0.35, 1.85) * scaleBoost,
+          ampZ: rnd(0.45, 2.45) * scaleBoost,
+          f1: rnd(5.2, 12.8) * randSign(),
+          f2: rnd(7.5, 15.5),
+          lag: rnd(0, 0.24),
+          sc: rnd(0.2, 0.42),
+        });
+      }
+
+      // 4–5 razor-thin broken crescent sonic ripples sweeping toward target (ZERO solid tires!)
+      const sonicArcMat = makeElementalStreamMat({
+        mode: 5,
+        coreHex: 0xfff3bf,
+        midHex: 0xa9e34b,
+        deepHex: 0x5c940d,
+        wobble: 0.06,
+        additive: true,
+        opacity: 0.84,
+      });
+      const sonicCount = Math.floor(rnd(4, 6));
+      const sonicArcs: { mesh: THREE.Mesh; delay: number; roll: number; pitch: number; sc: number; ox: number }[] = [];
+      for (let i = 0; i < sonicCount; i++) {
+        const mesh = new THREE.Mesh(crescentSlashGeo, sonicArcMat);
+        mesh.visible = false;
+        group.add(mesh);
+        sonicArcs.push({
+          mesh,
+          delay: i * rnd(0.09, 0.14),
+          roll: rnd(-0.75, 0.75),
+          pitch: rnd(-0.28, 0.28),
+          sc: rnd(1.05, 2.15) * scaleBoost,
+          ox: rnd(-0.55, 0.55) * scaleBoost,
+        });
+      }
+
+      // 3–5 rapid asymmetric curved emerald-gold scythe slashes tearing across the target!
+      const scytheCount = Math.floor(rnd(3, 6));
+      const scythes: { mesh: THREE.Mesh; ox: number; oy: number; oz: number; pitch: number; yawA: number; roll: number; delay: number; sc: number; dir: number }[] = [];
+      for (let i = 0; i < scytheCount; i++) {
+        const sm = new THREE.Mesh(crescentSlashGeo, sonicArcMat);
+        sm.visible = false;
+        group.add(sm);
+        scythes.push({
+          mesh: sm,
+          ox: rnd(-0.85, 0.85) * scaleBoost,
+          oy: rnd(0.55, 1.65) * scaleBoost,
+          oz: rnd(-0.85, 0.85) * scaleBoost,
+          pitch: rnd(-0.65, 0.65),
+          yawA: yaw + rnd(-1.2, 1.2),
+          roll: rnd(-1.1, 1.1),
+          delay: rnd(0.28, 0.54),
+          sc: rnd(1.2, 2.25) * scaleBoost,
+          dir: randSign(),
+        });
+      }
+
+      let emitAcc = 0;
+      actor = {
+        archetype,
+        group,
+        age: 0,
+        duration,
+        materials,
+        lightIndex: -1,
+        update: (dt, age, p) => {
+          const fade = p > 0.76 ? Math.max(0, 1 - (p - 0.76) / 0.24) : 1;
+          syncStreamMat(sonicArcMat, age * 1.9, fade * 0.84);
+
+          for (const d of drones) {
+            const travel = Math.max(0, Math.min(1, (p - d.lag) * 2.1));
+            const ts = travel * travel * (3 - 2 * travel);
+            const bx = THREE.MathUtils.lerp(launchFrom.x, to.x, ts);
+            const by = THREE.MathUtils.lerp(launchFrom.y + 0.3, groundAtTo + 0.95, ts);
+            const bz = THREE.MathUtils.lerp(launchFrom.z, to.z, ts);
+            const t1 = d.phase + age * d.f1;
+            const t2 = d.phase * 1.7 + age * d.f2;
+            const env = 0.28 + 0.72 * Math.sin(p * Math.PI);
+            d.mesh.visible = fade > 0.04;
+            d.mesh.position.set(
+              bx + Math.sin(t1) * d.ampX * env,
+              by + Math.sin(t2) * d.ampY * 0.58 * env,
+              bz + Math.cos(t1 * 0.85) * d.ampZ * env,
+            );
+            d.mesh.rotation.set(Math.PI * 0.42 + Math.cos(t2) * 0.35, -t1, Math.sin(age * 30 + d.phase) * 0.5);
+            d.mesh.scale.set(d.sc * scaleBoost * fade, d.sc * 1.45 * scaleBoost * fade, d.sc * 0.65 * scaleBoost * fade);
+          }
+          droneMatA.opacity = fade * 0.94;
+          droneMatB.opacity = fade * 0.9;
+          droneMatC.opacity = fade * 0.94;
+
+          for (const sa of sonicArcs) {
+            const rp = (p - sa.delay) / 0.52;
+            if (rp >= 0 && rp <= 1) {
+              sa.mesh.visible = true;
+              sa.mesh.position.lerpVectors(launchFrom, to, rp);
+              sa.mesh.position.x += perpX * sa.ox;
+              sa.mesh.position.z += perpZ * sa.ox;
+              sa.mesh.position.y = Math.max(sa.mesh.position.y, groundAtTo + 0.65);
+              sa.mesh.rotation.set(sa.pitch, yaw, sa.roll);
+              const s = (0.45 + rp * 1.15) * sa.sc;
+              sa.mesh.scale.set(s, s * 0.55, s);
+            } else {
+              sa.mesh.visible = false;
+            }
+          }
+
+          for (const sc of scythes) {
+            const xp = (p - sc.delay) / 0.34;
+            if (xp >= 0 && xp <= 1) {
+              const env = Math.sin(xp * Math.PI);
+              sc.mesh.visible = true;
+              sc.mesh.position.set(to.x + sc.ox, groundAtTo + sc.oy, to.z + sc.oz);
+              sc.mesh.rotation.set(sc.pitch, sc.yawA + xp * 1.45 * sc.dir, sc.roll);
+              sc.mesh.scale.setScalar(sc.sc * (0.55 + 0.55 * env));
+            } else {
+              sc.mesh.visible = false;
+            }
+          }
+
+          emitAcc += dt;
+          if (p > 0.14 && p < 0.8 && emitAcc >= 0.065) {
+            emitAcc = 0;
+            particles.spawnBurst({
+              x: to.x + rnd(-1.5, 1.5) * scaleBoost,
+              y: groundAtTo + rnd(0.5, 1.3),
+              z: to.z + rnd(-1.5, 1.5) * scaleBoost,
+              kind: PARTICLE_KIND.LEAF,
+              count: 4,
+              speedMin: 3.4,
+              speedMax: 8.8,
+              upBias: 2.2,
+              spread: 1.4,
+              radiusMin: 0.07,
+              radiusMax: 0.15,
+              lifeMin: 0.8,
+              lifeMax: 1.65,
+              palette: [0x82c91e, 0xd8f5a2, 0xfcc419],
+            });
+          }
+
+          if (actor.lightIndex >= 0) {
+            const pl = lights[actor.lightIndex];
+            pl.position.set(to.x, groundAtTo + 1.6, to.z);
+            pl.intensity = Math.sin(p * Math.PI) * 3.0 * scaleBoost;
+          }
+        },
+      };
+      actor.lightIndex = claimLight(actor, 0x94d82d, 14);
+    }
+
+    // -------------------------------------------------------------------------
+    // 19. STEEL — STEEL BLADE BARRAGE (Behemoth Blade / Iron Tail / Meteor Mash / Heavy Slam)
+    //     Asymmetric jagged chrome broadsword shards plunge from wildly varied oblique angles
+    //     while dramatic curved metallic crescent energy slashes cleave the air (NO ice-blue tire!)
+    // -------------------------------------------------------------------------
+    else if (archetype === 'steel_blade_barrage') {
+      const duration = 1.72 + Math.min(1.35, Math.max(0, scaleBoost - 1) * 0.5);
+
+      const bladeMat = makeLambertMat(0xe2e8f0, 0x60a5fa, 0.55);
+      const edgeMat = makeBasicMat(0xffffff, 0.95, true);
+      const slashTrailMat = makeElementalStreamMat({
+        mode: 5,
+        coreHex: 0xffffff,
+        midHex: 0xa5d8ff,
+        deepHex: 0x3b82f6,
+        wobble: 0.03,
+        additive: true,
+        opacity: 0.92,
+      });
+
+      interface SteelBlade {
+        mesh: THREE.Mesh;
+        startX: number;
+        startY: number;
+        startZ: number;
+        endX: number;
+        endY: number;
+        endZ: number;
+        width: number;
+        len: number;
+        delay: number;
+        hitFired: boolean;
+      }
+      const blades: SteelBlade[] = [];
+      const bladeCount = Math.floor(rnd(5, 9));
+      for (let i = 0; i < bladeCount; i++) {
+        const m = new THREE.Mesh(spikeGeo, i % 3 === 0 ? edgeMat : bladeMat);
+        m.visible = false;
+        group.add(m);
+        const scatterA = rnd(0, Math.PI * 2);
+        const scatterR = Math.pow(Math.random(), 0.7) * rnd(0.5, 2.35) * scaleBoost;
+        const ex = to.x + Math.cos(scatterA) * scatterR;
+        const ez = to.z + Math.sin(scatterA) * scatterR;
+        const ey = sampleGroundY(ex, ez);
+        const approachA = yaw + Math.PI + rnd(-1.35, 1.35);
+        const approachDist = rnd(1.8, 4.2) * scaleBoost;
+        blades.push({
+          mesh: m,
+          startX: ex + Math.sin(approachA) * approachDist,
+          startY: ey + rnd(3.2, 6.2) * Math.min(1.8, scaleBoost),
+          startZ: ez + Math.cos(approachA) * approachDist,
+          endX: ex,
+          endY: ey - 0.16,
+          endZ: ez,
+          width: rnd(0.22, 0.44) * scaleBoost,
+          len: rnd(1.55, 2.95) * scaleBoost,
+          delay: rnd(0, 0.34),
+          hitFired: false,
+        });
+      }
+
+      // 4–5 dramatic curved razor chrome crescent slashes at chaotic anime diagonal angles!
+      const cleaveCount = Math.floor(rnd(4, 6));
+      const cleaves: { mesh: THREE.Mesh; ox: number; oy: number; oz: number; pitch: number; yawA: number; roll: number; delay: number; sc: number; spin: number }[] = [];
+      for (let i = 0; i < cleaveCount; i++) {
+        const mesh = new THREE.Mesh(crescentSlashGeo, slashTrailMat);
+        mesh.visible = false;
+        group.add(mesh);
+        cleaves.push({
+          mesh,
+          ox: rnd(-0.9, 0.9) * scaleBoost,
+          oy: rnd(0.55, 1.85) * scaleBoost,
+          oz: rnd(-0.9, 0.9) * scaleBoost,
+          pitch: rnd(-0.85, 0.85),
+          yawA: yaw + rnd(-1.4, 1.4),
+          roll: rnd(-1.15, 1.15),
+          delay: rnd(0.18, 0.48),
+          sc: rnd(1.45, 2.85) * scaleBoost,
+          spin: randSign(),
+        });
+      }
+
+      // One asymmetric shattered FBM metallic ground flash skirt (NO solid donut!)
+      const shatterSkirt = new THREE.Mesh(raggedBandGeo, slashTrailMat);
+      shatterSkirt.position.set(to.x, groundAtTo + 0.14, to.z);
+      shatterSkirt.visible = false;
+      group.add(shatterSkirt);
+
+      actor = {
+        archetype,
+        group,
+        age: 0,
+        duration,
+        materials,
+        lightIndex: -1,
+        update: (_dt, age, p) => {
+          const fade = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
+          syncStreamMat(slashTrailMat, age * 2.1, fade * 0.92);
+
+          for (const b of blades) {
+            const bp = (p - b.delay) / 0.44;
+            if (bp < 0) {
+              b.mesh.visible = false;
+              continue;
+            }
+            b.mesh.visible = fade > 0.04;
+            const plunge = Math.min(1, Math.max(0, (bp - 0.22) / 0.44));
+            const ps = plunge * plunge * (3 - 2 * plunge);
+            TMP_A.set(
+              THREE.MathUtils.lerp(b.startX, b.endX, ps),
+              THREE.MathUtils.lerp(b.startY, b.endY, ps),
+              THREE.MathUtils.lerp(b.startZ, b.endZ, ps),
+            );
+            TMP_B.set(b.endX, b.endY - 0.4, b.endZ);
+            TMP_DIR.subVectors(TMP_B, TMP_A).normalize();
+            TMP_QUAT.setFromUnitVectors(UP_VEC, TMP_DIR);
+            b.mesh.position.copy(TMP_A);
+            b.mesh.quaternion.copy(TMP_QUAT);
+            const formIn = Math.min(1, bp / 0.22);
+            b.mesh.scale.set(b.width * formIn * fade, b.len * formIn * (0.45 + 0.55 * fade), b.width * 0.35 * formIn * fade);
+
+            if (plunge >= 1 && !b.hitFired) {
+              b.hitFired = true;
+              addShake(0.32);
+              particles.spawnBurst({
+                x: b.endX,
+                y: b.endY + 0.35,
+                z: b.endZ,
+                kind: PARTICLE_KIND.ROCK,
+                count: 6,
+                speedMin: 4.5,
+                speedMax: 11.2,
+                upBias: 3.4,
+                spread: 1.2,
+                radiusMin: 0.07,
+                radiusMax: 0.15,
+                lifeMin: 0.55,
+                lifeMax: 1.15,
+                palette: [0xffffff, 0xdbeafe, 0x94a3b8, 0xffe066],
+              });
+            }
+          }
+
+          for (const ca of cleaves) {
+            const cp = (p - ca.delay) / 0.32;
+            if (cp >= 0 && cp <= 1) {
+              const s = Math.sin(cp * Math.PI);
+              ca.mesh.visible = true;
+              ca.mesh.position.set(to.x + ca.ox, groundAtTo + ca.oy, to.z + ca.oz);
+              ca.mesh.rotation.set(ca.pitch, ca.yawA + cp * 1.75 * ca.spin, ca.roll);
+              ca.mesh.scale.set(ca.sc * (0.6 + 0.55 * s), ca.sc * 0.8 * s, ca.sc * (0.6 + 0.55 * s));
+            } else {
+              ca.mesh.visible = false;
+            }
+          }
+
+          const sp = Math.max(0, Math.min(1, (p - 0.26) / 0.58));
+          shatterSkirt.visible = sp > 0 && sp < 1;
+          shatterSkirt.rotation.y = castSeed + age * 2.1;
+          shatterSkirt.scale.set((0.7 + easeOutCubic(sp) * 3.1) * scaleBoost, (0.6 + Math.sin(sp * Math.PI) * 1.1) * scaleBoost, (0.6 + easeOutCubic(sp) * 2.6) * scaleBoost);
+
+          if (actor.lightIndex >= 0) {
+            const pl = lights[actor.lightIndex];
+            pl.position.set(to.x, groundAtTo + 1.8, to.z);
+            pl.intensity = Math.sin(p * Math.PI) * 4.0 * scaleBoost;
+          }
+        },
+      };
+      actor.lightIndex = claimLight(actor, 0xa5d8ff, 16);
+    }
+
+    // -------------------------------------------------------------------------
+    // 20. NORMAL — SONIC SHOCKWAVE BURST (Giga Impact / Boomburst / Double-Edge / Explosion)
+    //     Torn asymmetric supersonic Mach vapor shreds + jagged FBM-shattered pressure gusts
+    //     + erratic forward-blasting kinetic speed streaks (ZERO giant solid white-yellow donut!)
+    // -------------------------------------------------------------------------
+    else if (archetype === 'sonic_shockwave_burst') {
+      const duration = 1.6 + Math.min(1.3, Math.max(0, scaleBoost - 1) * 0.5);
+      const launchFrom = computeMuzzlePos(0.52).clone();
+
+      const vaporMat = makeElementalStreamMat({
+        mode: 3,
+        coreHex: 0xffffff,
+        midHex: 0xfef3c7,
+        deepHex: 0xd6d3d1,
+        wobble: 0.08,
+        additive: true,
+        opacity: 0.78,
+      });
+      const shockShredMat = makeElementalStreamMat({
+        mode: 5,
+        coreHex: 0xffffff,
+        midHex: 0xfef08a,
+        deepHex: 0xa8a29e,
+        wobble: 0.06,
+        additive: true,
+        opacity: 0.84,
+      });
+
+      // 6–8 torn supersonic Mach vapor ribbons streaming asymmetrically forward!
+      const ribbonCount = Math.floor(rnd(6, 9));
+      const vaporRibbons: { mesh: THREE.Mesh; lat: number; hOff: number; roll: number; len: number; delay: number }[] = [];
+      for (let i = 0; i < ribbonCount; i++) {
+        const mesh = new THREE.Mesh(windRibbonGeo, vaporMat);
+        mesh.visible = false;
+        group.add(mesh);
+        vaporRibbons.push({
+          mesh,
+          lat: rnd(-1.45, 1.45) * scaleBoost,
+          hOff: rnd(0.35, 1.85) * scaleBoost,
+          roll: rnd(-1.2, 1.2),
+          len: rnd(1.8, 3.6) * scaleBoost,
+          delay: rnd(0, 0.16),
+        });
+      }
+
+      // 2 tilted, FBM-eroded wispy pressure gust skirts (50%+ broken into tattered shock-shreds!)
+      const gustSkirts: { mesh: THREE.Mesh; tiltX: number; tiltZ: number; delay: number; maxR: number; maxH: number }[] = [];
+      for (let i = 0; i < 2; i++) {
+        const mesh = new THREE.Mesh(raggedBandGeo, shockShredMat);
+        mesh.position.set(to.x + rnd(-0.35, 0.35), groundAtTo + 0.16 + i * 0.45, to.z + rnd(-0.35, 0.35));
+        mesh.visible = false;
+        group.add(mesh);
+        gustSkirts.push({
+          mesh,
+          tiltX: rnd(-0.24, 0.24),
+          tiltZ: rnd(-0.24, 0.24),
+          delay: 0.2 + i * 0.11,
+          maxR: rnd(2.8, 4.1) * scaleBoost,
+          maxH: rnd(0.85, 1.75) * scaleBoost,
+        });
+      }
+
+      // 9–13 jagged asymmetric radiating kinetic impact streaks blasting outward at uneven angles!
+      const streakCount = Math.floor(rnd(9, 14));
+      const streaks: { mesh: THREE.Mesh; ang: number; elev: number; reach: number; delay: number; len: number }[] = [];
+      const streakMat = makeBasicMat(0xfffbeb, 0.9, true);
+      for (let i = 0; i < streakCount; i++) {
+        const sm = new THREE.Mesh(slashGeo, streakMat);
+        sm.visible = false;
+        group.add(sm);
+        streaks.push({
+          mesh: sm,
+          ang: rnd(0, Math.PI * 2),
+          elev: rnd(0.15, 0.85),
+          reach: rnd(1.6, 3.85) * scaleBoost,
+          delay: rnd(0.18, 0.36),
+          len: rnd(0.95, 2.2) * scaleBoost,
+        });
+      }
+
+      let boomFired = false;
+      actor = {
+        archetype,
+        group,
+        age: 0,
+        duration,
+        materials,
+        lightIndex: -1,
+        update: (_dt, age, p) => {
+          const fadeAll = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
+          syncStreamMat(vaporMat, age * 2.0, fadeAll * 0.76);
+          syncStreamMat(shockShredMat, age * 1.9, fadeAll * 0.82);
+
+          for (const vr of vaporRibbons) {
+            const rp = (p - vr.delay) / 0.44;
+            if (rp >= 0 && rp <= 1) {
+              const s = rp * rp * (3 - 2 * rp);
+              vr.mesh.visible = true;
+              vr.mesh.position.lerpVectors(launchFrom, to, s);
+              vr.mesh.position.x += perpX * vr.lat;
+              vr.mesh.position.z += perpZ * vr.lat;
+              vr.mesh.position.y = Math.max(vr.mesh.position.y, groundAtTo + vr.hOff);
+              vr.mesh.rotation.set(0, yaw + Math.PI * 0.5, vr.roll);
+              vr.mesh.scale.set(vr.len * Math.sin(rp * Math.PI), 0.75 * scaleBoost, 1);
+            } else {
+              vr.mesh.visible = false;
+            }
+          }
+
+          if (p >= 0.22 && !boomFired) {
+            boomFired = true;
+            addShake(0.5);
+            particles.spawnBurst({
+              x: to.x,
+              y: groundAtTo + 0.45,
+              z: to.z,
+              kind: PARTICLE_KIND.EARTH,
+              count: 16,
+              speedMin: 4.5,
+              speedMax: 13.0,
+              upBias: 2.9,
+              spread: 2.0,
+              radiusMin: 0.09,
+              radiusMax: 0.21,
+              lifeMin: 0.85,
+              lifeMax: 1.8,
+              palette: [0xffffff, 0xfef3c7, 0xd6d3d1, 0x8b6f47],
+            });
+          }
+
+          for (const gs of gustSkirts) {
+            const rp = (p - gs.delay) / 0.58;
+            if (rp >= 0 && rp <= 1) {
+              gs.mesh.visible = true;
+              const rr = 0.65 + easeOutCubic(rp) * gs.maxR;
+              gs.mesh.rotation.set(gs.tiltX, castSeed + age * 2.4 * castSpinSign, gs.tiltZ);
+              gs.mesh.scale.set(rr, gs.maxH * Math.sin(rp * Math.PI), rr * 0.84);
+            } else {
+              gs.mesh.visible = false;
+            }
+          }
+
+          for (const st of streaks) {
+            const sp = (p - st.delay) / 0.46;
+            if (sp >= 0 && sp <= 1) {
+              const ss = easeOutCubic(sp);
+              const env = Math.sin(sp * Math.PI);
+              st.mesh.visible = true;
+              const rr = 0.35 + ss * st.reach;
+              st.mesh.position.set(
+                to.x + Math.cos(st.ang) * rr,
+                groundAtTo + 0.4 + ss * st.reach * st.elev * 0.55,
+                to.z + Math.sin(st.ang) * rr,
+              );
+              st.mesh.rotation.set(Math.PI * 0.45 - st.elev * 0.45, -st.ang + Math.PI * 0.5, 0);
+              st.mesh.scale.set(0.24 * scaleBoost * env, st.len * env, 0.24 * scaleBoost * env);
+            } else {
+              st.mesh.visible = false;
+            }
+          }
+          streakMat.opacity = fadeAll * 0.88;
+
+          if (actor.lightIndex >= 0) {
+            const pl = lights[actor.lightIndex];
+            pl.position.set(to.x, groundAtTo + 1.8, to.z);
+            pl.intensity = Math.sin(p * Math.PI) * 4.2 * scaleBoost;
+          }
+        },
+      };
+      actor.lightIndex = claimLight(actor, 0xfff3bf, 17);
+    }
+
+    // -------------------------------------------------------------------------
+    // 21. ENERGY BEAM & ELEMENTAL ORB PROJECTILES
     //     - Orb skills (`fireball`/`aura_sphere`/`moonblast`/`shadow_star`/`sludge_bomb`/`dark_ruin`/`water_pulse`):
     //       blazing spinning elemental sphere + plasma wake -> explosive shockwave burst on impact!
     //     - Sustained beams (`flash_cannon`/`solar_beam`/`hyper_beam`):
@@ -3817,6 +5453,71 @@ export function createPhysicalSkillVfx3D(
           const beamEnv = Math.sin(((p - 0.18) / 0.68) * Math.PI);
           addShake((0.28 + 0.44 * beamEnv) * s);
           addFovPunch((0.26 + 0.36 * beamEnv) * s);
+        }
+        break;
+      case 'thorn_vine_surge':
+        if (p > 0.08 && p < 0.88) {
+          addShake((0.14 + 0.28 * bell) * s);
+          addFovPunch(0.2 * bell * s);
+        }
+        break;
+      case 'venom_mire_burst':
+        if (p > 0.22 && p < 0.9) {
+          addShake((0.16 + 0.26 * bell) * s);
+          addFovPunch(0.18 * bell * s);
+        }
+        break;
+      case 'spectral_rift_wisp':
+        if (p < 0.38) {
+          const pull = Math.sin((p / 0.38) * Math.PI * 0.5);
+          addShake(0.12 * pull * s);
+          addFovPunch(-0.24 * pull * Math.min(1.4, s));
+        } else if (p < 0.86) {
+          const pulse = Math.sin(((p - 0.38) / 0.48) * Math.PI);
+          addShake(0.36 * pulse * s);
+          addFovPunch(0.38 * pulse * s);
+        }
+        break;
+      case 'abyssal_void_slash':
+        if (p < 0.36) {
+          // Gravitational singularity inward vacuum pull!
+          const pull = Math.sin((p / 0.36) * Math.PI * 0.5);
+          addShake(0.15 * pull * s);
+          addFovPunch(-0.28 * pull * Math.min(1.4, s));
+        } else if (p < 0.88) {
+          const burst = Math.sin(((p - 0.36) / 0.52) * Math.PI);
+          addShake((0.22 + 0.48 * burst) * s);
+          addFovPunch(0.52 * burst * s);
+        }
+        break;
+      case 'lunar_prism_bloom':
+        if (p < 0.32) {
+          const gather = Math.sin((p / 0.32) * Math.PI * 0.5);
+          addShake(0.09 * gather * s);
+          addFovPunch(-0.16 * gather * Math.min(1.3, s));
+        } else if (p < 0.88) {
+          const bloom = Math.sin(((p - 0.32) / 0.56) * Math.PI);
+          addShake(0.26 * bloom * s);
+          addFovPunch(0.34 * bloom * s);
+        }
+        break;
+      case 'chitin_swarm_spiral':
+        if (p > 0.1 && p < 0.86) {
+          const climax = p > 0.36 && p < 0.74 ? 1.35 : 0.9;
+          addShake((0.14 + 0.22 * bell) * s * climax);
+          addFovPunch(0.26 * bell * s * climax);
+        }
+        break;
+      case 'steel_blade_barrage':
+        if (p > 0.16 && p < 0.88) {
+          addShake((0.22 + 0.42 * bell) * s);
+          addFovPunch(0.44 * bell * s);
+        }
+        break;
+      case 'sonic_shockwave_burst':
+        if (p > 0.18 && p < 0.9) {
+          addShake((0.26 + 0.48 * bell) * s);
+          addFovPunch(0.56 * bell * s);
         }
         break;
       case 'tectonic_quake':

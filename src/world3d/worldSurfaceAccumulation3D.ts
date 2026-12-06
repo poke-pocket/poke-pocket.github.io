@@ -27,7 +27,7 @@ import type {
  *    while inside real craters, Earthquake fissures, or valleys it fills horizontally as a flat pond!
  */
 
-export type SurfaceAccumulationKind = 'snow' | 'water';
+export type SurfaceAccumulationKind = 'snow' | 'water' | 'sludge';
 
 export interface SurfaceAccumulationDeposit {
   id: string;
@@ -52,6 +52,7 @@ export interface WorldSurfaceAccumulation3D {
   group: THREE.Group;
   snowMesh: THREE.Mesh;
   waterMesh: THREE.Mesh;
+  sludgeMesh: THREE.Mesh;
   setCenter: (cx: number, cz: number) => void;
   addDeposit: (params: {
     kind: SurfaceAccumulationKind;
@@ -64,14 +65,21 @@ export interface WorldSurfaceAccumulation3D {
     instant?: boolean;
   }) => SurfaceAccumulationDeposit;
   applyElementalReaction: (params: {
-    kind: 'fire' | 'ice';
+    kind: 'fire' | 'ice' | 'water' | 'fairy' | 'poison';
     x: number;
     z: number;
     radius: number;
     power: number;
-  }) => { meltedSnow: number; evaporatedWater: number; frozenWater: number };
-  /** Sample real accumulated snow & water thickness (meters) at world `(wx, wz)` */
-  sampleDepthAt: (wx: number, wz: number) => { snow: number; water: number };
+  }) => {
+    meltedSnow: number;
+    evaporatedWater: number;
+    frozenWater: number;
+    ignitedSludge: number;
+    washedSludge: number;
+    purifiedSludge: number;
+  };
+  /** Sample real accumulated snow, water & toxic sludge thickness (meters) at world `(wx, wz)` */
+  sampleDepthAt: (wx: number, wz: number) => { snow: number; water: number; sludge: number };
   /** Walkable height offset above bedrock when walking on piled snowdrifts (sinks realistic ~14cm ankle-deep!) */
   sampleWalkableSnowOffset: (wx: number, wz: number) => number;
   syncToTerrain: (bounds?: TerrainDeformationRegion) => void;
@@ -223,6 +231,66 @@ void main() {
 }
 `;
 
+const TOXIC_SLUDGE_VERT = /* glsl */ `
+attribute float aDepth;
+uniform float uTime;
+
+varying float vDepth;
+varying vec3 vWorldPos;
+
+void main() {
+  vDepth = aDepth;
+  vec3 pos = position;
+  if (aDepth > 0.015) {
+    float boil = sin(pos.x * 3.1 + uTime * 2.6) * cos(pos.z * 2.9 - uTime * 2.1) * 0.022;
+    pos.y += boil * clamp(aDepth * 4.5, 0.0, 1.0);
+  }
+  vec4 wp = modelMatrix * vec4(pos, 1.0);
+  vWorldPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+
+const TOXIC_SLUDGE_FRAG = /* glsl */ `
+uniform float uTime;
+uniform float uLightScale;
+
+varying float vDepth;
+varying vec3 vWorldPos;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.5);
+  return fract(p.x * p.y);
+}
+
+void main() {
+  if (vDepth < 0.016) discard;
+
+  vec2 cell = floor(vWorldPos.xz * 4.5);
+  vec2 uvPx = cell * 0.2222;
+  float swirl = sin(uvPx.x * 2.5 + uTime * 1.9 + cos(uvPx.y * 2.2 - uTime * 1.4)) * 0.5 + 0.5;
+  float h = hash21(cell);
+  float bubblePhase = fract(uTime * (0.55 + h * 0.65) + h * 6.28);
+  float bubblePop = step(0.86, h) * smoothstep(0.15, 0.55, bubblePhase) * (1.0 - smoothstep(0.75, 0.98, bubblePhase));
+
+  vec3 darkMire = vec3(0.28, 0.08, 0.42);
+  vec3 vividVenom = vec3(0.58, 0.16, 0.78);
+  vec3 acidGlow = vec3(0.56, 0.96, 0.24);
+
+  float depthT = clamp(vDepth / 0.55, 0.0, 1.0);
+  vec3 col = mix(vividVenom, darkMire, depthT * 0.65);
+  col = mix(col, acidGlow, clamp(swirl * 0.26 + bubblePop * 0.78, 0.0, 0.92));
+
+  float rim = 1.0 - smoothstep(0.016, 0.052, vDepth);
+  col = mix(col, vec3(0.76, 0.34, 0.95), rim * 0.58);
+  col *= clamp(uLightScale, 0.55, 1.2);
+
+  float alpha = mix(0.62, 0.90, depthT) * smoothstep(0.016, 0.04, vDepth);
+  gl_FragColor = vec4(col, alpha);
+}
+`;
+
 export function createWorldSurfaceAccumulation3D(params: {
   root: THREE.Object3D;
   particles: PhysicalParticleField3D;
@@ -270,7 +338,7 @@ export function createWorldSurfaceAccumulation3D(params: {
           },
         })
       : new THREE.MeshBasicMaterial({
-          color: name.includes('Snow') ? 0xeefaff : 0x38bdf8,
+          color: name.includes('Snow') ? 0xeefaff : name.includes('Sludge') ? 0x9b30ff : 0x38bdf8,
           transparent: opts.transparent,
           opacity: opts.transparent ? 0.68 : 1.0,
         });
@@ -298,6 +366,11 @@ export function createWorldSurfaceAccumulation3D(params: {
     depthWrite: false,
     renderOrder: 2,
   });
+  const sludgeLayer = createLayerMesh('Accumulation_Sludge_Layer', TOXIC_SLUDGE_VERT, TOXIC_SLUDGE_FRAG, {
+    transparent: true,
+    depthWrite: false,
+    renderOrder: 3,
+  });
   root.add(group);
 
   const side = segs + 1;
@@ -311,9 +384,9 @@ export function createWorldSurfaceAccumulation3D(params: {
   let nextSeq = 1;
   let dirty = false;
 
-  /** Measures the real local terrain bowl (floor & lowest surrounding rim) so water pools HORIZONTALLY inside craters! */
+  /** Measures the real local terrain bowl (floor & lowest surrounding rim) so water & toxic sludge pool HORIZONTALLY inside craters! */
   const refreshDepositBasin = (d: SurfaceAccumulationDeposit) => {
-    if (d.kind !== 'water') return;
+    if (d.kind !== 'water' && d.kind !== 'sludge') return;
     let floorY = getTerrainHeight(d.x, d.z);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
@@ -345,7 +418,7 @@ export function createWorldSurfaceAccumulation3D(params: {
   ): number => {
     const deltaY = groundY - originY;
     const limit =
-      kind === 'water'
+      kind === 'water' || kind === 'sludge'
         ? deltaY > 0
           ? Math.min(2.6, Math.max(1.8, radius * 0.35))
           : Math.min(6.0, Math.max(3.6, radius * 0.65))
@@ -397,18 +470,18 @@ export function createWorldSurfaceAccumulation3D(params: {
   };
 
   /**
-   * Physically accurate liquid water evaluator at `(wx, wz)` given real bedrock height `groundY`:
-   *  - On flat / convex terrain: thin glistening puddle film capped at `<= 0.095m` (NEVER a giant floating dome!).
+   * Physically accurate liquid evaluator (water & toxic sludge) at `(wx, wz)` given real bedrock height `groundY`:
+   *  - On flat / convex terrain: thin glistening puddle/mire film capped at `<= 0.095m` (NEVER a giant floating dome!).
    *  - Inside real concave craters / fissures / valleys (`basinRimY > groundY`): fills horizontally
-   *    up to the pooled water level `min(basinRimY - 0.03, basinFloorY + volumeDepth)`!
+   *    up to the pooled level `min(basinRimY - 0.03, basinFloorY + volumeDepth)`!
    */
-  const evalWaterAtPoint = (wx: number, wz: number, groundY: number): number => {
+  const evalLiquidAtPoint = (wx: number, wz: number, groundY: number, liquidKind: 'water' | 'sludge'): number => {
     let sheetWeight = 0;
     let pondWaterY = -Infinity;
 
     for (let i = 0; i < deposits.length; i++) {
       const d = deposits[i];
-      if (d.kind !== 'water' || d.thickness <= 0.015) continue;
+      if (d.kind !== liquidKind || d.thickness <= 0.015) continue;
       const dx = wx - d.x;
       const dz = wz - d.z;
       const r = Math.max(0.5, d.radius);
@@ -416,7 +489,7 @@ export function createWorldSurfaceAccumulation3D(params: {
       if (dx * dx + dz * dz >= maxR * maxR) continue;
 
       const pRaw = Math.max(0, Math.min(1, d.animProgress));
-      // Smooth ease-in-out swelling curve so floodwaters spread organically instead of snapping on frame 1!
+      // Smooth ease-in-out swelling curve so liquid pools spread organically instead of snapping on frame 1!
       const animT = d.animProgress < 1 ? pRaw * pRaw * (3 - 2 * pRaw) : 1;
       if (animT <= 0.002) continue;
 
@@ -433,14 +506,12 @@ export function createWorldSurfaceAccumulation3D(params: {
 
       const effD = Math.hypot(lx * 0.78, lz * 1.04) / Math.max(0.4, r * warp);
       if (effD >= 1.2) continue;
-      const vAtten = evalAccumVerticalAtten(d.originY, groundY, r, 'water');
+      const vAtten = evalAccumVerticalAtten(d.originY, groundY, r, liquidKind);
       if (vAtten <= 0.001) continue;
       const mask = (1.0 - smoothstep01(effD / 1.2)) * vAtten;
 
-      // 1. Thin ground-hugging surface wet puddle film (smoothly saturates <= 0.095m on flat ground!)
       sheetWeight += d.thickness * animT * mask;
 
-      // 2. Real flat horizontal ponding if this deposit sits inside a concave crater/fissure/valley!
       const basinCap = d.basinRimY - d.basinFloorY;
       if (basinCap > 0.14) {
         const targetPondY = Math.min(d.basinRimY - 0.02, d.basinFloorY + d.thickness * 1.65 * animT);
@@ -476,8 +547,8 @@ export function createWorldSurfaceAccumulation3D(params: {
     return (d00 * (1 - fx) + d10 * fx) * (1 - fz) + (d01 * (1 - fx) + d11 * fx) * fz;
   };
 
-  const sampleDepthAt = (wx: number, wz: number): { snow: number; water: number } => {
-    if (deposits.length === 0) return { snow: 0, water: 0 };
+  const sampleDepthAt = (wx: number, wz: number): { snow: number; water: number; sludge: number } => {
+    if (deposits.length === 0) return { snow: 0, water: 0, sludge: 0 };
     const groundY = getTerrainHeight(wx, wz);
     const gridSnow = sampleRelaxedSnowGrid(wx, wz);
     let snow = gridSnow ?? 0;
@@ -489,8 +560,9 @@ export function createWorldSurfaceAccumulation3D(params: {
         }
       }
     }
-    const water = evalWaterAtPoint(wx, wz, groundY);
-    return { snow, water };
+    const water = evalLiquidAtPoint(wx, wz, groundY, 'water');
+    const sludge = evalLiquidAtPoint(wx, wz, groundY, 'sludge');
+    return { snow, water, sludge };
   };
 
   const sampleWalkableSnowOffset = (wx: number, wz: number): number => {
@@ -511,17 +583,19 @@ export function createWorldSurfaceAccumulation3D(params: {
   };
 
   const syncToTerrain = (bounds?: TerrainDeformationRegion) => {
-    // Re-measure water deposit basin rims whenever terrain changes (e.g. Earthquake carved a pit under water!)
+    // Re-measure liquid deposit basin rims whenever terrain changes (e.g. Earthquake carved a pit under water/sludge!)
     for (let i = 0; i < deposits.length; i++) {
-      if (deposits[i].kind === 'water') refreshDepositBasin(deposits[i]);
+      if (deposits[i].kind === 'water' || deposits[i].kind === 'sludge') refreshDepositBasin(deposits[i]);
     }
 
     const hasSnow = deposits.some((d) => d.kind === 'snow' && d.thickness > 0.015);
     const hasWater = deposits.some((d) => d.kind === 'water' && d.thickness > 0.015);
+    const hasSludge = deposits.some((d) => d.kind === 'sludge' && d.thickness > 0.015);
     snowLayer.mesh.visible = hasSnow;
     waterLayer.mesh.visible = hasWater;
+    sludgeLayer.mesh.visible = hasSludge;
 
-    if (!hasSnow && !hasWater) {
+    if (!hasSnow && !hasWater && !hasSludge) {
       hasRelaxedSnowGrid = false;
       dirty = false;
       return;
@@ -531,6 +605,8 @@ export function createWorldSurfaceAccumulation3D(params: {
     const sArr = sPos.array as Float32Array;
     const wPos = waterLayer.geo.attributes.position as THREE.BufferAttribute;
     const wArr = wPos.array as Float32Array;
+    const pPos = sludgeLayer.geo.attributes.position as THREE.BufferAttribute;
+    const pArr = pPos.array as Float32Array;
     const cnt = sPos.count;
 
     // Expand bounds generously when relaxing snow so slumped snow can spread outward across neighbors!
@@ -572,9 +648,13 @@ export function createWorldSurfaceAccumulation3D(params: {
         }
         snowLayer.depthArr[i] = snow;
 
-        const water = hasWater ? evalWaterAtPoint(wx, wz, groundY) : 0;
+        const water = hasWater ? evalLiquidAtPoint(wx, wz, groundY, 'water') : 0;
         waterLayer.depthArr[i] = water;
         wArr[p + 1] = water > 0.012 ? groundY + 0.02 + water : groundY - 0.35;
+
+        const sludge = hasSludge ? evalLiquidAtPoint(wx, wz, groundY, 'sludge') : 0;
+        sludgeLayer.depthArr[i] = sludge;
+        pArr[p + 1] = sludge > 0.012 ? groundY + 0.028 + sludge : groundY - 0.35;
       }
     }
 
@@ -667,6 +747,10 @@ export function createWorldSurfaceAccumulation3D(params: {
       wPos.needsUpdate = true;
       waterLayer.depthAttr.needsUpdate = true;
     }
+    if (hasSludge) {
+      pPos.needsUpdate = true;
+      sludgeLayer.depthAttr.needsUpdate = true;
+    }
     dirty = false;
   };
 
@@ -675,6 +759,7 @@ export function createWorldSurfaceAccumulation3D(params: {
     centerZ = cz;
     snowLayer.mesh.position.set(cx, 0, cz);
     waterLayer.mesh.position.set(cx, 0, cz);
+    sludgeLayer.mesh.position.set(cx, 0, cz);
     dirty = true;
     syncToTerrain();
   };
@@ -699,11 +784,11 @@ export function createWorldSurfaceAccumulation3D(params: {
     // - Snow also widens its footprint naturally as snowbanks pile higher (Angle-of-Repose volume spread)!
     let finalRadius = Math.max(0.95, Math.min(span * 0.44, Number.isFinite(radius) ? radius : 3.0));
     let finalThickness = Math.max(0.09, Number.isFinite(thickness) ? thickness : 0.3);
-    if (kind === 'water') {
+    if (kind === 'water' || kind === 'sludge') {
       let overlapCount = 0;
       for (let i = 0; i < deposits.length; i++) {
         const o = deposits[i];
-        if (o.kind === 'water' && Math.hypot(o.x - x, o.z - z) < o.radius * 0.85) {
+        if (o.kind === kind && Math.hypot(o.x - x, o.z - z) < o.radius * 0.85) {
           overlapCount++;
         }
       }
@@ -777,6 +862,23 @@ export function createWorldSurfaceAccumulation3D(params: {
         lifeMax: 2.8,
         palette: [0xffffff, 0xe8f9ff, 0xa8e6ff, 0x74d4ff],
       });
+    } else if (kind === 'sludge') {
+      particles.spawnBurst({
+        x,
+        y: gy + 0.3,
+        z,
+        kind: PARTICLE_KIND.POISON,
+        count: 24,
+        speedMin: 1.6,
+        speedMax: 4.8,
+        upBias: 2.2,
+        spread: Math.min(2.4, dep.radius * 0.52),
+        radiusMin: 0.1,
+        radiusMax: 0.2,
+        lifeMin: 1.4,
+        lifeMax: 2.8,
+        palette: [0x9b30ff, 0xc026d3, 0x84cc16, 0x581c87],
+      });
     } else {
       particles.spawnBurst({
         x,
@@ -814,6 +916,9 @@ export function createWorldSurfaceAccumulation3D(params: {
     let meltedSnow = 0;
     let evaporatedWater = 0;
     let frozenWater = 0;
+    let ignitedSludge = 0;
+    let washedSludge = 0;
+    let purifiedSludge = 0;
     const reach = Math.max(1.5, radius);
     const factor = Math.max(0.35, Math.min(1.0, power / 80));
     const reactionOriginY = getTerrainHeight(x, z);
@@ -878,6 +983,75 @@ export function createWorldSurfaceAccumulation3D(params: {
           palette: [0xf2f8ff, 0xd8ecfc, 0xffffff],
         });
         dirty = true;
+      } else if (kind === 'fire' && d.kind === 'sludge') {
+        ignitedSludge += d.thickness;
+        deposits.splice(i, 1);
+        particles.spawnBurst({
+          x: d.x,
+          y: getTerrainHeight(d.x, d.z) + 0.45,
+          z: d.z,
+          kind: PARTICLE_KIND.FIRE,
+          count: 22,
+          speedMin: 2.6,
+          speedMax: 6.4,
+          upBias: 4.8,
+          radiusMin: 0.16,
+          radiusMax: 0.3,
+          lifeMin: 0.9,
+          lifeMax: 1.8,
+          palette: [0xff6b24, 0xd946ef, 0xa3e635, 0xfff3b0],
+        });
+        dirty = true;
+      } else if (kind === 'water' && d.kind === 'sludge') {
+        const washAmt = Math.min(d.thickness, 0.55 * factor);
+        d.thickness -= washAmt;
+        washedSludge += washAmt;
+        if (d.thickness <= 0.03) {
+          deposits.splice(i, 1);
+        }
+        particles.spawnBurst({
+          x: d.x,
+          y: getTerrainHeight(d.x, d.z) + 0.35,
+          z: d.z,
+          kind: PARTICLE_KIND.STEAM,
+          count: 12,
+          speedMin: 1.2,
+          speedMax: 3.0,
+          upBias: 2.8,
+          radiusMin: 0.14,
+          radiusMax: 0.26,
+          lifeMin: 0.8,
+          lifeMax: 1.6,
+          palette: [0xd8f5ff, 0xd8b4fe, 0xffffff],
+        });
+        dirty = true;
+      } else if (kind === 'fairy' && d.kind === 'sludge') {
+        purifiedSludge += d.thickness;
+        deposits.splice(i, 1);
+        particles.spawnBurst({
+          x: d.x,
+          y: getTerrainHeight(d.x, d.z) + 0.4,
+          z: d.z,
+          kind: PARTICLE_KIND.ENERGY,
+          count: 20,
+          speedMin: 1.4,
+          speedMax: 3.8,
+          upBias: 3.6,
+          radiusMin: 0.12,
+          radiusMax: 0.24,
+          lifeMin: 1.0,
+          lifeMax: 1.9,
+          palette: [0xffdeeb, 0xf783ac, 0xfff3bf, 0xffffff],
+        });
+        dirty = true;
+      } else if (kind === 'poison' && d.kind === 'snow') {
+        const meltAmt = Math.min(d.thickness, 0.35 * factor);
+        d.thickness -= meltAmt;
+        meltedSnow += meltAmt;
+        if (d.thickness <= 0.03) {
+          deposits.splice(i, 1);
+        }
+        dirty = true;
       } else if (kind === 'ice' && d.kind === 'water') {
         d.kind = 'snow';
         d.thickness = Math.min(1.6, d.thickness * 0.85 + 0.16);
@@ -890,7 +1064,7 @@ export function createWorldSurfaceAccumulation3D(params: {
     if (dirty) {
       syncToTerrain({ minX: x - reach * 1.8, maxX: x + reach * 1.8, minZ: z - reach * 1.8, maxZ: z + reach * 1.8 });
     }
-    return { meltedSnow, evaporatedWater, frozenWater };
+    return { meltedSnow, evaporatedWater, frozenWater, ignitedSludge, washedSludge, purifiedSludge };
   };
 
   let settleEmitAcc = 0;
@@ -906,6 +1080,10 @@ export function createWorldSurfaceAccumulation3D(params: {
     if (waterLayer.mat instanceof THREE.ShaderMaterial) {
       waterLayer.mat.uniforms.uTime.value = nowSec;
       waterLayer.mat.uniforms.uLightScale.value = 1.0 - weather.wetness * 0.1;
+    }
+    if (sludgeLayer.mat instanceof THREE.ShaderMaterial) {
+      sludgeLayer.mat.uniforms.uTime.value = nowSec;
+      sludgeLayer.mat.uniforms.uLightScale.value = 1.0 - weather.wetness * 0.08;
     }
 
     let animChanged = false;
@@ -951,6 +1129,22 @@ export function createWorldSurfaceAccumulation3D(params: {
               lifeMax: 1.8,
               palette: [0xffffff, 0xe8f9ff, 0xa8e6ff],
             });
+          } else if (d.kind === 'sludge') {
+            particles.spawnBurst({
+              x: px,
+              y: py + 0.14,
+              z: pz,
+              kind: PARTICLE_KIND.POISON,
+              count: 3,
+              speedMin: 0.5,
+              speedMax: 1.8,
+              upBias: 1.6,
+              radiusMin: 0.08,
+              radiusMax: 0.16,
+              lifeMin: 0.8,
+              lifeMax: 1.6,
+              palette: [0xa855f7, 0xd946ef, 0x84cc16],
+            });
           } else {
             particles.spawnBurst({
               x: px,
@@ -980,6 +1174,9 @@ export function createWorldSurfaceAccumulation3D(params: {
             const meltBoost = 1 + Math.max(0, weather.tempC - 8) * 0.12 + weather.heatDry * 2.0;
             decayPerSec = (1 / 210) * meltBoost * speedMult;
           }
+        } else if (d.kind === 'sludge') {
+          const washBoost = 1 + weather.wetness * 2.2 + weather.heatDry * 1.1;
+          decayPerSec = (1 / 200) * washBoost * speedMult;
         } else {
           if (weather.wetness > 0.45) {
             decayPerSec = (1 / 650) * speedMult;
@@ -1014,10 +1211,13 @@ export function createWorldSurfaceAccumulation3D(params: {
     deposits.length = 0;
     snowLayer.depthArr.fill(0);
     waterLayer.depthArr.fill(0);
+    sludgeLayer.depthArr.fill(0);
     snowLayer.depthAttr.needsUpdate = true;
     waterLayer.depthAttr.needsUpdate = true;
+    sludgeLayer.depthAttr.needsUpdate = true;
     snowLayer.mesh.visible = false;
     waterLayer.mesh.visible = false;
+    sludgeLayer.mesh.visible = false;
     hasRelaxedSnowGrid = false;
     dirty = false;
   };
@@ -1032,12 +1232,15 @@ export function createWorldSurfaceAccumulation3D(params: {
     snowLayer.mat.dispose();
     waterLayer.geo.dispose();
     waterLayer.mat.dispose();
+    sludgeLayer.geo.dispose();
+    sludgeLayer.mat.dispose();
   };
 
   const api: WorldSurfaceAccumulation3D = {
     group,
     snowMesh: snowLayer.mesh,
     waterMesh: waterLayer.mesh,
+    sludgeMesh: sludgeLayer.mesh,
     setCenter,
     addDeposit,
     applyElementalReaction,

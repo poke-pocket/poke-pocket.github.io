@@ -1159,17 +1159,235 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
       return { spawned, fieldKind: 'shock_chain', grabbedDebris: 0 };
     }
 
-    // 7. GRASS / BUG / POISON / FIGHTING / STEEL / DRAGON / DARK / GHOST / FAIRY / NORMAL
-    const pKind: PhysicalParticleKind =
-      skillType === 'grass' || skillType === 'bug'
-        ? PARTICLE_KIND.LEAF
-        : skillType === 'poison'
-          ? PARTICLE_KIND.POISON
-          : skillType === 'steel' || skillType === 'fighting'
-            ? PARTICLE_KIND.ROCK
-            : PARTICLE_KIND.ENERGY;
+    // 7A. GHOST: Spectral Rift lifts nearby settled world debris into eerie glowing ectoplasm wisps!
+    if (skillType === 'ghost') {
+      let grabbedDebris = 0;
+      const grabR = 6.6 * areaMult;
+      const grabRSq = grabR * grabR;
+      const cap = Math.min(MAX_PHYSICAL_PARTICLES, lastBudget);
+      for (let i = 0; i < cap; i++) {
+        if (active[i] === 0) continue;
+        const ddx = px[i] - toX;
+        const ddz = pz[i] - toZ;
+        if (ddx * ddx + ddz * ddz <= grabRSq && Math.abs(py[i] - toY) <= 4.5) {
+          settled[i] = 0;
+          vy[i] = Math.max(vy[i], 2.4 + Math.random() * 2.2);
+          emissive[i] = Math.max(emissive[i], 0.72);
+          maxLife[i] = Math.max(maxLife[i], age[i] + 2.4);
+          grabbedDebris++;
+        }
+      }
+      const spawned = spawnBurst({
+        x: toX,
+        y: toY + 0.55,
+        z: toZ,
+        kind: PARTICLE_KIND.PSYCHIC,
+        count: Math.round(32 * Math.min(1.8, areaMult)),
+        speedMin: 2.2,
+        speedMax: 6.2,
+        upBias: 3.1,
+        spread: 1.5 * Math.min(1.6, areaMult),
+        radiusMin: 0.11,
+        radiusMax: 0.21,
+        lifeMin: 1.25,
+        lifeMax: 2.4,
+        palette: [0x6c42f5, 0x9b6bff, 0x5ef2ff, 0x261447],
+        canDamageEnemy: true,
+        damageVal: unitDmg,
+        ownerFollowerId,
+      });
+      return { spawned, grabbedDebris };
+    }
 
-    if (skillType === 'fighting' || skillType === 'dragon' || skillType === 'steel') {
+    // 7B. POISON: Heavy arcing corrosive acid globules + rising bubbling toxic fumes!
+    if (skillType === 'poison') {
+      const spawned =
+        spawnBurst({
+          x: fromX + ndx * 0.9,
+          y: fromY + 0.8,
+          z: fromZ + ndz * 0.9,
+          kind: PARTICLE_KIND.POISON,
+          count: Math.round(30 * Math.min(1.8, areaMult)),
+          speedMin: 7.5,
+          speedMax: 13.0,
+          upBias: 2.4,
+          dirX: ndx,
+          dirY: ndy + 0.14,
+          dirZ: ndz,
+          spread: 0.44 * areaMult,
+          radiusMin: 0.11,
+          radiusMax: 0.21,
+          lifeMin: 1.8,
+          lifeMax: 3.6,
+          palette: [0xa855f7, 0xd946ef, 0x84cc16, 0x581c87],
+          canDamageEnemy: true,
+          damageVal: unitDmg,
+          ownerFollowerId,
+        }) +
+        spawnBurst({
+          x: toX,
+          y: toY + 0.35,
+          z: toZ,
+          kind: PARTICLE_KIND.POISON,
+          count: Math.round(18 * Math.min(1.6, areaMult)),
+          speedMin: 1.2,
+          speedMax: 3.6,
+          upBias: 2.6,
+          spread: 1.4,
+          radiusMin: 0.12,
+          radiusMax: 0.22,
+          lifeMin: 1.4,
+          lifeMax: 2.6,
+          palette: [0xc026d3, 0x84cc16, 0x7e22ce],
+        });
+      return { spawned, grabbedDebris: 0 };
+    }
+
+    // 7C. GRASS: Razor leaf cyclone + sprouting golden pollen & upturned root soil clods!
+    if (skillType === 'grass') {
+      const spawned =
+        spawnBurst({
+          x: toX,
+          y: toY + 0.55,
+          z: toZ,
+          kind: PARTICLE_KIND.LEAF,
+          count: Math.round(34 * Math.min(1.8, areaMult)),
+          speedMin: 3.8,
+          speedMax: 9.2,
+          upBias: 3.2,
+          dirX: ndx * 0.45,
+          dirY: 0.25,
+          dirZ: ndz * 0.45,
+          spread: 1.55 * Math.min(1.6, areaMult),
+          radiusMin: 0.1,
+          radiusMax: 0.2,
+          lifeMin: 2.0,
+          lifeMax: 4.2,
+          palette: [0x2b8a3e, 0x51cf66, 0x94d82d, 0xffe066],
+          canDamageEnemy: true,
+          damageVal: unitDmg,
+          ownerFollowerId,
+        }) +
+        spawnBurst({
+          x: toX,
+          y: toY + 0.2,
+          z: toZ,
+          kind: PARTICLE_KIND.EARTH,
+          count: Math.round(12 * Math.min(1.5, areaMult)),
+          speedMin: 2.2,
+          speedMax: 5.2,
+          upBias: 3.0,
+          spread: 1.2,
+          radiusMin: 0.09,
+          radiusMax: 0.16,
+          lifeMin: 1.4,
+          lifeMax: 2.6,
+          palette: [0x6b4f35, 0x8b6f47, 0x4b773c],
+        });
+      return { spawned, grabbedDebris: 0 };
+    }
+
+    // 7D. DARK: Brief gravitational collapse -> violent obsidian-crimson shockwave burst!
+    if (skillType === 'dark') {
+      addForceField({
+        kind: 'radial_blast',
+        x: toX,
+        y: toY + 0.5,
+        z: toZ,
+        vx: 0,
+        vz: 0,
+        targetX: toX,
+        targetY: toY,
+        targetZ: toZ,
+        radius: 4.8 * areaMult,
+        verticalReach: 4.0,
+        strength: 22,
+        maxLife: 0.34,
+        ownerFollowerId,
+        damageScale: unitDmg,
+      });
+      const spawned = spawnBurst({
+        x: toX,
+        y: toY + 0.6,
+        z: toZ,
+        kind: PARTICLE_KIND.ENERGY,
+        count: Math.round(32 * Math.min(1.8, areaMult)),
+        speedMin: 4.2,
+        speedMax: 11.5,
+        upBias: 1.8,
+        spread: 1.5,
+        radiusMin: 0.11,
+        radiusMax: 0.21,
+        lifeMin: 0.9,
+        lifeMax: 1.85,
+        palette: [0x1a1324, 0x671a52, 0xc92a6a, 0x9d4edd],
+        canDamageEnemy: true,
+        damageVal: unitDmg,
+        ownerFollowerId,
+      });
+      return { spawned, fieldKind: 'radial_blast', grabbedDebris: 0 };
+    }
+
+    // 7E. FAIRY: Buoyant shimmering rose-gold starlight & moonlit prism motes!
+    if (skillType === 'fairy') {
+      const spawned = spawnBurst({
+        x: toX,
+        y: toY + 0.85,
+        z: toZ,
+        kind: PARTICLE_KIND.ENERGY,
+        count: Math.round(36 * Math.min(1.8, areaMult)),
+        speedMin: 2.0,
+        speedMax: 6.4,
+        upBias: 3.4,
+        spread: 1.8 * Math.min(1.6, areaMult),
+        radiusMin: 0.09,
+        radiusMax: 0.19,
+        lifeMin: 1.3,
+        lifeMax: 2.5,
+        palette: [0xffdeeb, 0xf783ac, 0xfff3bf, 0xe599f7, 0xffffff],
+        canDamageEnemy: true,
+        damageVal: unitDmg,
+        ownerFollowerId,
+      });
+      return { spawned, grabbedDebris: 0 };
+    }
+
+    // 7F. BUG: Swarming iridescent chartreuse wing-sparks & shredded foliage burst!
+    if (skillType === 'bug') {
+      const spawned = spawnBurst({
+        x: fromX + ndx * 1.1,
+        y: fromY + 0.75,
+        z: fromZ + ndz * 1.1,
+        kind: PARTICLE_KIND.LEAF,
+        count: Math.round(36 * Math.min(1.8, areaMult)),
+        speedMin: 8.5,
+        speedMax: 15.5,
+        upBias: 1.6,
+        dirX: ndx,
+        dirY: ndy + 0.06,
+        dirZ: ndz,
+        spread: 0.65 * areaMult,
+        radiusMin: 0.08,
+        radiusMax: 0.16,
+        lifeMin: 1.4,
+        lifeMax: 2.6,
+        palette: [0x82c91e, 0xd8f5a2, 0xfcc419, 0x5c940d],
+        canDamageEnemy: true,
+        damageVal: unitDmg,
+        ownerFollowerId,
+      });
+      return { spawned, grabbedDebris: 0 };
+    }
+
+    // 7G. FIGHTING / STEEL / DRAGON / NORMAL (with supersonic radial blast for heavy Normal impacts!)
+    const pKind: PhysicalParticleKind =
+      skillType === 'steel' || skillType === 'fighting'
+        ? PARTICLE_KIND.ROCK
+        : skillType === 'normal'
+          ? PARTICLE_KIND.EARTH
+          : PARTICLE_KIND.ENERGY;
+
+    if (skillType === 'fighting' || skillType === 'dragon' || skillType === 'steel' || skillType === 'normal') {
       addForceField({
         kind: 'radial_blast',
         x: toX,
@@ -1180,33 +1398,38 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
         targetX: toX,
         targetY: toY,
         targetZ: toZ,
-        radius: 4.2 * areaMult,
-        verticalReach: skillType === 'fighting' ? 2.6 : 3.6,
-        strength: 18,
-        maxLife: 0.26,
+        radius: (skillType === 'normal' ? 5.2 : 4.2) * areaMult,
+        verticalReach: skillType === 'fighting' ? 2.6 : 3.8,
+        strength: skillType === 'normal' ? 26 : 18,
+        maxLife: skillType === 'normal' ? 0.34 : 0.26,
         ownerFollowerId,
         damageScale: unitDmg,
       });
     }
 
     const spawned = spawnBurst({
-      x: fromX + ndx * 0.9,
-      y: fromY + 0.75,
-      z: fromZ + ndz * 0.9,
+      x: skillType === 'normal' ? toX : fromX + ndx * 0.9,
+      y: skillType === 'normal' ? toY + 0.45 : fromY + 0.75,
+      z: skillType === 'normal' ? toZ : fromZ + ndz * 0.9,
       kind: pKind,
-      count: Math.round(22 * Math.min(1.6, areaMult)),
-      speedMin: 9.0,
-      speedMax: 15.0,
-      upBias: 1.5,
-      dirX: ndx,
-      dirY: ndy + 0.05,
-      dirZ: ndz,
-      spread: 0.4 * areaMult,
+      count: Math.round((skillType === 'steel' || skillType === 'normal' ? 30 : 22) * Math.min(1.7, areaMult)),
+      speedMin: skillType === 'steel' ? 10.5 : 8.5,
+      speedMax: skillType === 'steel' ? 18.0 : 15.0,
+      upBias: skillType === 'normal' ? 2.4 : 1.5,
+      dirX: skillType === 'normal' ? 0 : ndx,
+      dirY: skillType === 'normal' ? 0.25 : ndy + 0.05,
+      dirZ: skillType === 'normal' ? 0 : ndz,
+      spread: skillType === 'normal' ? 1.8 * areaMult : 0.4 * areaMult,
       radiusMin: 0.1,
       radiusMax: 0.18,
-      lifeMin: pKind === PARTICLE_KIND.LEAF ? 2.4 : 0.85,
-      lifeMax: pKind === PARTICLE_KIND.LEAF ? 4.4 : 1.65,
-      palette: pal,
+      lifeMin: 0.85,
+      lifeMax: 1.75,
+      palette:
+        skillType === 'steel'
+          ? [0xffffff, 0xdbeafe, 0x94a3b8, 0x60a5fa]
+          : skillType === 'normal'
+            ? [0xffffff, 0xfef3c7, 0xd6d3d1, 0xa8a29e]
+            : pal,
       canDamageEnemy: true,
       damageVal: unitDmg,
       ownerFollowerId,

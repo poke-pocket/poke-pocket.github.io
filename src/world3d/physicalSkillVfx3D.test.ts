@@ -30,6 +30,16 @@ const SIGNATURE_CASES: [SurvivorSkillId, PhysicalSkillVfxArchetype][] = [
   ['close_combat', 'kinetic_strike'],
   ['psychic_nova', 'psychic_telekinesis'],
   ['flash_cannon', 'energy_beam'],
+  ['solar_beam', 'energy_beam'],
+  ['hyper_beam', 'energy_beam'],
+  ['frenzy_plant', 'thorn_vine_surge'],
+  ['sludge_wave', 'venom_mire_burst'],
+  ['shadow_star', 'spectral_rift_wisp'],
+  ['dark_pulse', 'abyssal_void_slash'],
+  ['moonblast', 'lunar_prism_bloom'],
+  ['bug_buzz', 'chitin_swarm_spiral'],
+  ['behemoth_blade', 'steel_blade_barrage'],
+  ['giga_impact', 'sonic_shockwave_burst'],
 ];
 
 describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental SFX', () => {
@@ -105,7 +115,7 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
             ? 82
             : skillId === 'hurricane' || skillId === 'draco_meteor'
               ? 60
-              : 44;
+              : 58;
       let skillMaxShake = 0;
       let skillMaxAbsFov = 0;
       for (let step = 0; step < totalSteps; step++) {
