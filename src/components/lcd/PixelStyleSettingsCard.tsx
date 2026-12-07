@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   PIXEL_STYLE_CATEGORIES,
+  PIXEL_STYLE_DEFAULT_SCHEMA_VER,
   PIXEL_STYLE_TIER_PRESETS,
   normalizePixelStylePrefs,
   resolveEffectivePixelStylePrefs,
@@ -113,6 +114,7 @@ export const PixelStyleSettingsCard: React.FC<PixelStyleSettingsCardProps> = ({
         ...next,
         targets: { ...next.targets },
         lastBenchmark: next.lastBenchmark ?? norm.lastBenchmark,
+        schemaVer: PIXEL_STYLE_DEFAULT_SCHEMA_VER,
       },
     });
   };

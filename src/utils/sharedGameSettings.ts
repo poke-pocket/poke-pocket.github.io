@@ -1,6 +1,8 @@
 import type { AppSettingsPatch } from '../components/HandheldConsole';
 import {
   DEFAULT_GAME_PREFS,
+  PIXEL_STYLE_DEFAULT_SCHEMA_VER,
+  migrateLegacyPixelStylePrefs,
   normalizePixelStylePrefs,
   type GamePrefs,
   type GameSave,
@@ -34,14 +36,17 @@ function mergePrefsDeep(
   const merged: Partial<GamePrefs> = { ...(basePrefs ?? {}), ...patchPrefs };
   if (patchPrefs.pixelStyle !== undefined) {
     const prevPs = basePrefs?.pixelStyle;
-    merged.pixelStyle = normalizePixelStylePrefs({
-      ...(prevPs ?? {}),
-      ...patchPrefs.pixelStyle,
-      targets: {
-        ...(prevPs?.targets ?? {}),
-        ...(patchPrefs.pixelStyle.targets ?? {}),
-      },
-    });
+    merged.pixelStyle = {
+      ...normalizePixelStylePrefs({
+        ...(prevPs ?? {}),
+        ...patchPrefs.pixelStyle,
+        targets: {
+          ...(prevPs?.targets ?? {}),
+          ...(patchPrefs.pixelStyle.targets ?? {}),
+        },
+      }),
+      schemaVer: PIXEL_STYLE_DEFAULT_SCHEMA_VER,
+    };
   }
   return merged;
 }
@@ -91,7 +96,7 @@ export function loadSharedSettingsPatch(): AppSettingsPatch | null {
     if (parsed.prefs?.pixelStyle) {
       parsed.prefs = {
         ...parsed.prefs,
-        pixelStyle: normalizePixelStylePrefs(parsed.prefs.pixelStyle),
+        pixelStyle: migrateLegacyPixelStylePrefs(parsed.prefs.pixelStyle),
       };
     }
     return parsed;
@@ -181,7 +186,7 @@ export function loadSharedSaveForDemo(): GameSave {
     prefs: {
       ...DEFAULT_GAME_PREFS,
       ...(merged.prefs ?? {}),
-      pixelStyle: normalizePixelStylePrefs(merged.prefs?.pixelStyle),
+      pixelStyle: migrateLegacyPixelStylePrefs(merged.prefs?.pixelStyle),
     },
   };
 }

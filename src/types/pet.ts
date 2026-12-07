@@ -526,6 +526,8 @@ export interface PixelStyleBenchmarkResult {
   profiles?: Record<PixelStyleBenchmarkProfileId, PixelStyleBenchmarkProfile>;
 }
 
+export const PIXEL_STYLE_DEFAULT_SCHEMA_VER = 2;
+
 export interface PixelStylePrefs {
   preset: PixelStylePresetId;
   pixelScale: 1 | 2 | 3 | 4;
@@ -537,6 +539,8 @@ export interface PixelStylePrefs {
   targets: PixelStyleTargets;
   /** Most recent device stress benchmark result (persisted so Auto mode can seed from it) */
   lastBenchmark?: PixelStyleBenchmarkResult;
+  /** Schema version so legacy pre-v2 default `'off'` saves migrate once to default-on without overriding explicit user `'off'` */
+  schemaVer?: number;
 }
 
 export const PIXEL_STYLE_TIER_PRESETS: Record<PixelStyleTierId, Omit<PixelStylePrefs, 'lastBenchmark'>> = {
@@ -555,6 +559,7 @@ export const PIXEL_STYLE_TIER_PRESETS: Record<PixelStyleTierId, Omit<PixelStyleP
       characters: false,
       sky: false,
     },
+    schemaVer: PIXEL_STYLE_DEFAULT_SCHEMA_VER,
   },
   light: {
     preset: 'light',
@@ -571,6 +576,7 @@ export const PIXEL_STYLE_TIER_PRESETS: Record<PixelStyleTierId, Omit<PixelStyleP
       characters: false,
       sky: false,
     },
+    schemaVer: PIXEL_STYLE_DEFAULT_SCHEMA_VER,
   },
   standard: {
     preset: 'standard',
@@ -587,6 +593,7 @@ export const PIXEL_STYLE_TIER_PRESETS: Record<PixelStyleTierId, Omit<PixelStyleP
       characters: false,
       sky: false,
     },
+    schemaVer: PIXEL_STYLE_DEFAULT_SCHEMA_VER,
   },
   ultra: {
     preset: 'ultra',
@@ -603,11 +610,12 @@ export const PIXEL_STYLE_TIER_PRESETS: Record<PixelStyleTierId, Omit<PixelStyleP
       characters: false,
       sky: true,
     },
+    schemaVer: PIXEL_STYLE_DEFAULT_SCHEMA_VER,
   },
 };
 
 export const DEFAULT_PIXEL_STYLE_PREFS: PixelStylePrefs = {
-  preset: 'off',
+  preset: 'standard',
   pixelScale: 2,
   ditherMode: 'natural',
   outlineMode: 'thin',
@@ -621,6 +629,7 @@ export const DEFAULT_PIXEL_STYLE_PREFS: PixelStylePrefs = {
     characters: false,
     sky: false,
   },
+  schemaVer: PIXEL_STYLE_DEFAULT_SCHEMA_VER,
 };
 
 /** Merge saved partial pixelStyle preferences safely against defaults & preset templates. */
@@ -697,6 +706,35 @@ export function normalizePixelStylePrefs(raw?: Partial<PixelStylePrefs> | null):
     volumetricSplatWorld,
     targets,
     lastBenchmark: raw.lastBenchmark,
+    ...(typeof raw.schemaVer === 'number' ? { schemaVer: raw.schemaVer } : {}),
+  };
+}
+
+/**
+ * Upgrade persisted saves created before 3D Pixel Style became default-on (`schemaVer < 2`).
+ * Explicit user choices (including turning Pixel Style OFF after v2) are always preserved verbatim.
+ */
+export function migrateLegacyPixelStylePrefs(raw?: Partial<PixelStylePrefs> | null): PixelStylePrefs {
+  if (!raw) {
+    return {
+      ...DEFAULT_PIXEL_STYLE_PREFS,
+      targets: { ...DEFAULT_PIXEL_STYLE_PREFS.targets },
+      schemaVer: PIXEL_STYLE_DEFAULT_SCHEMA_VER,
+    };
+  }
+  const hasCurrentSchema =
+    typeof raw.schemaVer === 'number' && raw.schemaVer >= PIXEL_STYLE_DEFAULT_SCHEMA_VER;
+  if (!hasCurrentSchema && raw.preset === 'off') {
+    return {
+      ...DEFAULT_PIXEL_STYLE_PREFS,
+      targets: { ...DEFAULT_PIXEL_STYLE_PREFS.targets },
+      lastBenchmark: raw.lastBenchmark,
+      schemaVer: PIXEL_STYLE_DEFAULT_SCHEMA_VER,
+    };
+  }
+  return {
+    ...normalizePixelStylePrefs(raw),
+    schemaVer: PIXEL_STYLE_DEFAULT_SCHEMA_VER,
   };
 }
 

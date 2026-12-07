@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createInitialSave, createPet, loadSave, SAVE_STORAGE_KEY } from './petEngine';
-import type { GameSave } from '../types/pet';
+import {
+  DEFAULT_GAME_PREFS,
+  PIXEL_STYLE_DEFAULT_SCHEMA_VER,
+  PIXEL_STYLE_TIER_PRESETS,
+  type GameSave,
+} from '../types/pet';
 import {
   applySharedSettingsToSave,
   loadSharedSaveForDemo,
@@ -134,5 +139,49 @@ describe('shared demo & game system settings', () => {
     expect(loaded.storedPets?.[0].id).toBe(save.storedPets[0].id);
     expect(loaded.meta).toEqual(save.meta);
     expect([loaded.cryEnabled, loaded.cryVolume, loaded.combatSfxEnabled]).toEqual([false, 35, false]);
+  });
+
+  it('defaults 3D Pixel Style mode to ON (standard), migrates legacy pre-v2 off saves once, and respects explicit user opt-out', () => {
+    const values = new Map<string, string>();
+    const localStorage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    };
+    vi.stubGlobal('window', { localStorage });
+
+    // 1. Fresh default must enable 3D Pixel Style mode out of the box
+    expect(DEFAULT_GAME_PREFS.pixelStyle?.preset).toBe('standard');
+    const freshDemo = loadSharedSaveForDemo();
+    expect(freshDemo.prefs?.pixelStyle?.preset).toBe('standard');
+
+    // 2. Legacy pre-v2 save with old default `preset: 'off'` (no schemaVer) upgrades cleanly to 'standard'
+    const legacySave = createInitialSave(1000);
+    legacySave.prefs = {
+      pixelStyle: {
+        preset: 'off',
+        pixelScale: 2,
+        ditherMode: 'natural',
+        outlineMode: 'thin',
+        splatVfxDensity: 'medium',
+        volumetricSplatWorld: true,
+        targets: { buildings: true, terrain: true, flora: true, vfx: true, characters: false, sky: false },
+      },
+    };
+    values.set(SAVE_STORAGE_KEY, JSON.stringify(legacySave));
+    const upgraded = loadSave();
+    expect(upgraded.prefs?.pixelStyle?.preset).toBe('standard');
+    expect(upgraded.prefs?.pixelStyle?.schemaVer).toBe(PIXEL_STYLE_DEFAULT_SCHEMA_VER);
+
+    // 3. Explicit user toggle to OFF after v2 persists as 'off' across reloads
+    expect(
+      persistDemoSettings({
+        prefs: {
+          pixelStyle: { ...PIXEL_STYLE_TIER_PRESETS.off },
+        },
+      }),
+    ).toBe(true);
+    const optedOut = loadSharedSaveForDemo();
+    expect(optedOut.prefs?.pixelStyle?.preset).toBe('off');
+    expect(optedOut.prefs?.pixelStyle?.schemaVer).toBe(PIXEL_STYLE_DEFAULT_SCHEMA_VER);
   });
 });

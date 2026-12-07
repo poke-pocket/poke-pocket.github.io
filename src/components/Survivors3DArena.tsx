@@ -78,6 +78,13 @@ import { createArenaFloraStreamer3D } from './arena3d/arenaFloraStreamer3D';
 import { renderHubDioramaFrame3D } from './arena3d/arenaHubIdleLoop3D';
 import { stepArenaTownAndWorldNodes3D } from './arena3d/arenaTownAndWorldStep3D';
 import { stepArenaCaptureCinema3D, stepArenaHudProjection3D } from './arena3d/arenaHudAndCinemaStep3D';
+/**
+ * Whether the Homepage / Hub (`phase !== 'playing'`) loads the Real-Earth live city map by default.
+ * Kept `false` while cities / Open World are not yet open to players — displays a fast-loading
+ * 3D pixel wilderness meadow diorama instead. Flip to `true` when real-time cities open!
+ */
+export const HUB_USE_LIVE_CITY_MAP = false;
+
 export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
   save,
   pet,
@@ -398,9 +405,16 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     }, 165);
   };
 
+  // Scenic wilderness clearing seed for the Homepage Hub diorama when real-time cities are not open yet
+  const [hubWildernessSeed] = useState(() => ({
+    ox: Math.round((Math.random() - 0.5) * 40000),
+    oz: Math.round((Math.random() - 0.5) * 40000),
+    preferredBiome: 'verdant_forest' as BiomeId,
+  }));
+
   // Multi-Layer Flow: Main Hub -> Map Select -> Live 3D Playing (Auto-resumes directly into Playing on F5 without double-building Hub!)
   const [initialAutoResumePayload] = useState<WorldLaunchPayload | null>(() => {
-    if (!canAccessOpenWorldAdventure()) return null;
+    if (!HUB_USE_LIVE_CITY_MAP || !canAccessOpenWorldAdventure()) return null;
     if (!wasActiveCareSessionOpen()) return null;
     const savedCp = loadWorldCheckpoint();
     if (!savedCp) return null;
@@ -2522,8 +2536,12 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     // Persistent World Destruction Engine (Dynamic Material × Type × Weather Resistance, Real Terrain Craters, Surface State Map & Natural Recovery)
     // + Unified 7,000-Particle Physical Matter & Elemental Emergence Engine!
     const destructionSlotId = getActiveWorldCheckpointSlot();
-    const destructionWorldScope =
-      adventureStyleRef.current === 'vampire_rogue' ? `rogue:${selectedBiome}:${runNonce}` : 'overland';
+    const isWildernessHub = phase !== 'playing' && !HUB_USE_LIVE_CITY_MAP;
+    const destructionWorldScope = isWildernessHub
+      ? 'hub_wilderness'
+      : adventureStyleRef.current === 'vampire_rogue'
+        ? `rogue:${selectedBiome}:${runNonce}`
+        : 'overland';
     const worldDestruction = createWorldDestructionManager3D(destructionWorldScope);
     setActiveWorldDestructionManager3D(worldDestruction);
     const physicalParticles = createPhysicalParticleField3D(scene);
@@ -2643,11 +2661,17 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     tagSceneCategory3D(horizonBackdrop, 'sky');
     scene.add(horizonBackdrop);
 
-    // Ensure Hub / non-playing scenes ALWAYS restore Real-Earth origin BEFORE terrain material & heightfield initialize!
+    // Configure Hub / non-playing scene terrain origin BEFORE terrain material & heightfield initialize:
+    // While cities are closed (`HUB_USE_LIVE_CITY_MAP = false`), render a pure sunlit wilderness meadow instead of a city!
     if (phase !== 'playing') {
-      setRogueWildernessSeed3D(null);
-      if (getActiveGeoTerrainOrigin() === null) {
-        setActiveGeoTerrainOrigin(DEFAULT_GEO_ORIGIN);
+      if (HUB_USE_LIVE_CITY_MAP) {
+        setRogueWildernessSeed3D(null);
+        if (getActiveGeoTerrainOrigin() === null) {
+          setActiveGeoTerrainOrigin(DEFAULT_GEO_ORIGIN);
+        }
+      } else {
+        setActiveGeoTerrainOrigin(null);
+        setRogueWildernessSeed3D(hubWildernessSeed);
       }
     }
     clearTerrainHeightCache3D();
@@ -2668,7 +2692,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     );
     syncTerrainGeoUniforms3D(
       terrainMat,
-      adventureStyleRef.current !== 'vampire_rogue',
+      !isWildernessHub && adventureStyleRef.current !== 'vampire_rogue',
       initAtm.snowCover,
       {
         wetness: initAtm.wetness,
@@ -2771,9 +2795,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     scene.add(townsGroup);
     const activeGeoNow = getActiveGeoTerrainOrigin();
     const isPureRogueWilderness =
-      phase === 'playing' &&
-      (adventureStyleRef.current === 'vampire_rogue' || isRogueWildernessMode3D()) &&
-      !activeGeoNow;
+      isWildernessHub ||
+      (phase === 'playing' &&
+        (adventureStyleRef.current === 'vampire_rogue' || isRogueWildernessMode3D()) &&
+        !activeGeoNow);
     let geoHighwayStreamer: ReturnType<typeof createInterCityHighwayStreamer3D> | null = null;
     if (!activeGeoNow && !isPureRogueWilderness) {
       const roadNetGroup = buildInterTownRoadNetwork3D(
@@ -2850,7 +2875,10 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     syncUpperFloors();
     const activeTownIdRef = { current: null as string | null };
     const persistState = { lastAt: 0 };
+    let hubClearingX = 0;
+    let hubClearingZ = 0;
     const isInsideAnyTownPlaza = (wx: number, wz: number, pad = 2.5) =>
+      (isWildernessHub && Math.hypot(wx - hubClearingX, wz - hubClearingZ) < 23.0) ||
       proceduralTowns.some((t) => Math.hypot(wx - t.centerX, wz - t.centerZ) < t.safeRadius + pad) ||
       urbanGroundWeight([...getUrbanRegions3D()], wx, wz) > 0.2;
 
@@ -3330,6 +3358,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         }
       }
     }
+    hubClearingX = startPx;
+    hubClearingZ = startPz;
     const startPy = Math.max(WATER_LEVEL_3D + 0.12, getWalkableSurfaceHeight3D(startPx, startPz));
     const { emoteKinds, heroEmoteSprite, petEmoteSprite, previewSprites } = setupHubWildlifeDiorama3D({
       anchorX: startPx,
@@ -5918,9 +5948,15 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
 
   useEffect(() => {
     if (phase !== 'playing') {
-      setRogueWildernessSeed3D(null);
-      if (getActiveGeoTerrainOrigin() === null) {
-        setActiveGeoTerrainOrigin(DEFAULT_GEO_ORIGIN);
+      if (HUB_USE_LIVE_CITY_MAP) {
+        setRogueWildernessSeed3D(null);
+        if (getActiveGeoTerrainOrigin() === null) {
+          setActiveGeoTerrainOrigin(DEFAULT_GEO_ORIGIN);
+        }
+      } else {
+        setActiveGeoTerrainOrigin(null);
+        setRogueWildernessSeed3D(hubWildernessSeed);
+        setSelectedBiome('verdant_forest');
       }
       setLiveOverlandCity(null);
       liveOverlandCityRef.current = null;

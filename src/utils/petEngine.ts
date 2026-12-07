@@ -19,24 +19,25 @@ import {
 } from '../data/catalog';
 import type { MetaProgressState } from '../data/metaProgression';
 import { isDevCheatActive } from './devMode';
-import type {
-  AccessoryId,
-  DiaryEntry,
-  FoodId,
-  GachaBoxId,
-  GamePrefs,
-  GameSave,
-  IvRank,
-  KeyBindings,
-  NatureId,
-  PetIVs,
-  PetMood,
-  PetRecord,
-  RoomThemeId,
-  ShellThemeId,
-  SpeciesId,
-  TalentId,
-  TrainerProfile,
+import {
+  migrateLegacyPixelStylePrefs,
+  type AccessoryId,
+  type DiaryEntry,
+  type FoodId,
+  type GachaBoxId,
+  type GamePrefs,
+  type GameSave,
+  type IvRank,
+  type KeyBindings,
+  type NatureId,
+  type PetIVs,
+  type PetMood,
+  type PetRecord,
+  type RoomThemeId,
+  type ShellThemeId,
+  type SpeciesId,
+  type TalentId,
+  type TrainerProfile,
 } from '../types/pet';
 
 export const SAVE_STORAGE_KEY = 'pocket_paw_save_v1';
@@ -823,6 +824,11 @@ export function normalizeGameSave(rawInput: unknown, now = Date.now()): GameSave
     parsed.prefs && typeof parsed.prefs === 'object' && !Array.isArray(parsed.prefs)
       ? (parsed.prefs as Partial<GamePrefs>)
       : undefined;
+  const migratedPrefs: Partial<GamePrefs> | undefined = rawPrefs
+    ? rawPrefs.pixelStyle !== undefined
+      ? { ...rawPrefs, pixelStyle: migrateLegacyPixelStylePrefs(rawPrefs.pixelStyle) }
+      : rawPrefs
+    : undefined;
   const rawTrainerProfile =
     parsed.trainerProfile &&
     typeof parsed.trainerProfile === 'object' &&
@@ -870,7 +876,7 @@ export function normalizeGameSave(rawInput: unknown, now = Date.now()): GameSave
     ...(typeof parsed.combatSfxEnabled === 'boolean'
       ? { combatSfxEnabled: parsed.combatSfxEnabled }
       : {}),
-    ...(rawPrefs ? { prefs: rawPrefs } : {}),
+    ...(migratedPrefs ? { prefs: migratedPrefs } : {}),
     ...(rawTrainerProfile ? { trainerProfile: rawTrainerProfile } : {}),
     ...(rawMeta ? { meta: rawMeta } : {}),
     keyBindings: {
