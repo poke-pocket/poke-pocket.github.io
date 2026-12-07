@@ -448,6 +448,67 @@ void main() {
     }
   }
 
+  if (uIsVfxPass == 1) {
+    // Crisp 16/32-bit Pixel-Art VFX Sprite Post-Process:
+    // Turns clusters of small 3D orbs/splats into razor-sharp, color-outlined pixel-art effects!
+    if (rawCol.a < 0.16) {
+      fragColor = vec4(0.0);
+      return;
+    }
+
+    float aL = texelFetch(tColor, clamp(p + ivec2(-1,  0), ivec2(0), mx), 0).a;
+    float aR = texelFetch(tColor, clamp(p + ivec2( 1,  0), ivec2(0), mx), 0).a;
+    float aU = texelFetch(tColor, clamp(p + ivec2( 0,  1), ivec2(0), mx), 0).a;
+    float aD = texelFetch(tColor, clamp(p + ivec2( 0, -1), ivec2(0), mx), 0).a;
+    float minNbA = min(min(aL, aR), min(aU, aD));
+
+    // Punchy stepped cel-pixel color bands for glowing VFX (retaining exact GBC/Ink/Neon when selected)
+    if (uDitherMode == 1 || uDitherMode == 2) {
+      srgb = inkwellRampQuantize(srgb, p, uDitherMode == 2 ? 5.0 : 6.0, uDitherMode == 2 ? 0.16 : 0.08, 0.24, 0.42, 1.24);
+    } else {
+      srgb = applyStylePalette(srgb, p, uDitherMode);
+    }
+
+    // 1-pixel self-colored pixel-art sprite outline around outer silhouettes & overlapping small orbs!
+    if (uOutlineMode > 0) {
+      bool isOuterEdge = rawCol.a >= 0.36 && minNbA < 0.16;
+      bool isInnerOrbSeam = false;
+      if (!isOuterEdge && rawDepth < 0.9998) {
+        float cDist = linearizeDepth(rawDepth);
+        float dL = fetchLinDepth(p + ivec2(-1,  0), mx);
+        float dR = fetchLinDepth(p + ivec2( 1,  0), mx);
+        float dU = fetchLinDepth(p + ivec2( 0,  1), mx);
+        float dD = fetchLinDepth(p + ivec2( 0, -1), mx);
+        // Only crease genuinely separated foreground/background orb clusters so beads in one flame puff fuse smoothly!
+        float jumpR = (dR - cDist) / max(cDist, 1.5);
+        float jumpD = (dD - cDist) / max(cDist, 1.5);
+        float jumpL = (dL - cDist) / max(cDist, 1.5);
+        float jumpU = (dU - cDist) / max(cDist, 1.5);
+        isInnerOrbSeam = max(max(jumpR, jumpD), max(jumpL, jumpU)) > (uOutlineMode == 2 ? 0.14 : 0.2);
+      }
+
+      if (isOuterEdge) {
+        bool litEdge = (aL < 0.16 || aU < 0.16) && !(aR < 0.16 || aD < 0.16);
+        if (litEdge && uOutlineMode == 1) {
+          srgb = clamp(srgb * 1.14 + vec3(0.05, 0.04, 0.02), 0.0, 1.0);
+        } else {
+          float inkStr = uOutlineMode == 2 ? 0.78 : 0.62;
+          vec3 deepSelf = srgb * vec3(0.32, 0.26, 0.40);
+          vec3 inkTint = mix(deepSelf, vec3(0.09, 0.06, 0.16), 0.36);
+          srgb = mix(srgb, inkTint, inkStr);
+        }
+      } else if (isInnerOrbSeam) {
+        vec3 crease = srgb * vec3(0.48, 0.44, 0.58);
+        srgb = mix(srgb, crease, uOutlineMode == 2 ? 0.44 : 0.28);
+      }
+    }
+
+    // Crisp 2-tier stepped pixel-art alpha (eliminates soft muddy Gaussian fog!)
+    float qAlpha = rawCol.a >= 0.48 ? 1.0 : 0.76;
+    fragColor = vec4(srgb, qAlpha);
+    return;
+  }
+
   srgb = applyStylePalette(srgb, p, uDitherMode);
   fragColor = vec4(srgb, rawCol.a);
 }
@@ -865,7 +926,7 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
         lookMat.uniforms.uFar.value = camera.far;
         lookMat.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse);
         lookMat.uniforms.uDitherMode.value = ditherIdx;
-        lookMat.uniforms.uOutlineMode.value = 0;
+        lookMat.uniforms.uOutlineMode.value = outlineIdx;
         lookMat.uniforms.uIsVfxPass.value = 1;
         fsQuad.material = lookMat;
         renderer.render(fsScene, fsCamera);

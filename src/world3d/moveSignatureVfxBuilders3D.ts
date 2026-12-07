@@ -60,6 +60,7 @@ export interface SignatureVfxBuilderContext {
     crescentSlashGeo: THREE.BufferGeometry;
     clawTendrilGeo: THREE.BufferGeometry;
     raggedBandGeo: THREE.BufferGeometry;
+    microOrbGeo: THREE.BufferGeometry;
   };
 }
 
@@ -87,6 +88,283 @@ function smooth01(t: number): number {
 function easeOutCubic(t: number): number {
   const u = 1 - Math.max(0, Math.min(1, t));
   return 1 - u * u * u;
+}
+
+export interface PixelOrbPaletteMats {
+  coreMat: THREE.MeshBasicMaterial;
+  midMat: THREE.MeshLambertMaterial;
+  deepMat: THREE.MeshLambertMaterial;
+  smokeMat: THREE.MeshLambertMaterial;
+  setFade: (fade: number) => void;
+}
+
+/**
+ * Shared Ink-Studio cel-lit solid small-orb materials (`depthWrite: true`, rich 3-tone dome shading)
+ * so overlapping small spheres ("小圆球") pass cleanly through the pixel-art VFX outline pass
+ * instead of turning into blurry translucent cones or smooth giant spheres!
+ */
+export function createPixelOrbPaletteMats(
+  makeBasicMat: (color: number, opacity?: number, additive?: boolean) => THREE.MeshBasicMaterial,
+  makeLambertMat: (color: number, emissive?: number, emissiveIntensity?: number, opacity?: number) => THREE.MeshLambertMaterial,
+  colBright: number,
+  colMid: number,
+  colDeep: number,
+  smokeHex = 0x2f252b,
+): PixelOrbPaletteMats {
+  const coreMat = makeBasicMat(colBright, 1.0, false);
+  const midMat = makeLambertMat(colMid, colMid, 0.58, 1.0);
+  const deepMat = makeLambertMat(colDeep, colDeep, 0.34, 1.0);
+  const smokeMat = makeLambertMat(smokeHex, colDeep, 0.14, 1.0);
+  return {
+    coreMat,
+    midMat,
+    deepMat,
+    smokeMat,
+    setFade: (fade: number) => {
+      const a = Math.max(0, Math.min(1, fade));
+      const tr = a < 0.96;
+      coreMat.transparent = tr;
+      coreMat.opacity = a;
+      midMat.transparent = tr;
+      midMat.opacity = a;
+      deepMat.transparent = tr;
+      deepMat.opacity = a;
+      smokeMat.transparent = tr;
+      smokeMat.opacity = a * 0.92;
+    },
+  };
+}
+
+export interface PixelOrbClusterHandle {
+  root: THREE.Group;
+  update: (
+    age: number,
+    scale: number,
+    tailDirX?: number,
+    tailDirY?: number,
+    tailDirZ?: number,
+    tailStretch?: number,
+  ) => void;
+}
+
+/**
+ * Builds a lively, sizzling projectile cluster made of SMALL round orbs ("小圆球") —
+ * compact blazing core bead + orbiting boiling mid-beads + tapering comet-tail micro-beads!
+ * Replaces single giant smooth `meteorGeo` beachballs everywhere!
+ */
+export function createPixelOrbCluster(
+  parent: THREE.Object3D,
+  microOrbGeo: THREE.BufferGeometry,
+  mats: PixelOrbPaletteMats,
+  opts?: { beadCount?: number; tailCount?: number; clusterRadius?: number; beadSize?: number },
+): PixelOrbClusterHandle {
+  const beadCount = opts?.beadCount ?? 7;
+  const tailCount = opts?.tailCount ?? 4;
+  const clusterR = opts?.clusterRadius ?? 0.34;
+  const beadSize = opts?.beadSize ?? 0.65;
+
+  const root = new THREE.Group();
+  const heart = new THREE.Mesh(microOrbGeo, mats.coreMat);
+  root.add(heart);
+
+  const satSpecs: {
+    mesh: THREE.Mesh;
+    az: number;
+    el: number;
+    rMul: number;
+    sc: number;
+    spd: number;
+    ph: number;
+  }[] = [];
+  for (let i = 0; i < beadCount; i++) {
+    const mat = i < 2 ? mats.coreMat : i < beadCount - 2 ? mats.midMat : mats.deepMat;
+    const m = new THREE.Mesh(microOrbGeo, mat);
+    root.add(m);
+    satSpecs.push({
+      mesh: m,
+      az: (i / beadCount) * Math.PI * 2 + rnd(-0.25, 0.25),
+      el: rnd(-0.75, 0.75),
+      rMul: rnd(0.55, 1.05),
+      sc: beadSize * rnd(0.48, 0.86),
+      spd: rnd(4.5, 9.5) * randSign(),
+      ph: rnd(0, Math.PI * 2),
+    });
+  }
+
+  const tailSpecs: {
+    mesh: THREE.Mesh;
+    step: number;
+    latX: number;
+    latY: number;
+    sc: number;
+    ph: number;
+  }[] = [];
+  for (let i = 0; i < tailCount; i++) {
+    const t = (i + 1) / (tailCount + 1);
+    const mat = i === 0 ? mats.midMat : i < tailCount - 1 ? mats.deepMat : mats.smokeMat;
+    const m = new THREE.Mesh(microOrbGeo, mat);
+    root.add(m);
+    tailSpecs.push({
+      mesh: m,
+      step: t,
+      latX: rnd(-0.22, 0.22),
+      latY: rnd(-0.2, 0.2),
+      sc: beadSize * (0.72 - t * 0.44),
+      ph: rnd(0, Math.PI * 2),
+    });
+  }
+
+  parent.add(root);
+
+  return {
+    root,
+    update: (age, scale, tailDirX = 0, tailDirY = 0, tailDirZ = 1, tailStretch = 1.1) => {
+      const s = Math.max(0.01, scale);
+      const heartPulse = beadSize * (0.88 + 0.14 * Math.sin(age * 18));
+      heart.scale.setScalar(heartPulse * s);
+
+      for (const b of satSpecs) {
+        const ang = b.az + age * b.spd;
+        const bob = Math.sin(age * 11 + b.ph) * 0.18;
+        const rr = clusterR * b.rMul * (0.85 + 0.22 * Math.cos(age * 9 + b.ph)) * s;
+        const ce = Math.cos(b.el + bob);
+        b.mesh.position.set(
+          Math.cos(ang) * ce * rr,
+          Math.sin(b.el + bob) * rr,
+          Math.sin(ang) * ce * rr,
+        );
+        const pulse = b.sc * (0.82 + 0.26 * Math.sin(age * 15 + b.ph)) * s;
+        b.mesh.scale.setScalar(pulse);
+      }
+
+      for (const tl of tailSpecs) {
+        const dist = tl.step * tailStretch * s;
+        const wig = Math.sin(age * 16 + tl.ph) * 0.14 * s;
+        tl.mesh.position.set(
+          tailDirX * dist + (tl.latX * s + wig * 0.6),
+          tailDirY * dist + (tl.latY * s + wig),
+          tailDirZ * dist + (tl.latX * s - wig * 0.5),
+        );
+        const tsc = tl.sc * (0.78 + 0.28 * Math.sin(age * 14 + tl.ph)) * s;
+        tl.mesh.scale.setScalar(Math.max(0.02, tsc));
+      }
+    },
+  };
+}
+
+export interface PixelFlameColumnHandle {
+  root: THREE.Group;
+  update: (age: number, maxH: number, baseR: number, envelope: number, spinSign: number) => void;
+}
+
+/**
+ * Builds an organic, billowing, rising column of SMALL round flame/smoke orbs ("小圆球火焰柱")!
+ * Wide roaring bright puffs at the ground base -> swirling S-curved climbing mid puffs ->
+ * tapering, separating flickering flame tips & ash beads at the top (ZERO flat chopped cones!).
+ */
+export function createPixelFlameColumn(
+  parent: THREE.Object3D,
+  microOrbGeo: THREE.BufferGeometry,
+  mats: PixelOrbPaletteMats,
+  opts?: { puffCount?: number; includeSmokeTips?: boolean; riseSpeed?: number },
+): PixelFlameColumnHandle {
+  const puffCount = opts?.puffCount ?? 18;
+  const includeSmokeTips = opts?.includeSmokeTips ?? true;
+  const riseSpeed = opts?.riseSpeed ?? 1.45;
+  const root = new THREE.Group();
+
+  const puffs: {
+    mesh: THREE.Mesh;
+    u0: number;
+    ang0: number;
+    rFrac: number;
+    scMul: number;
+    swirlSpd: number;
+    wobPh: number;
+    tier: 0 | 1 | 2 | 3; // 0=core base, 1=mid bright, 2=outer flame, 3=rising tip/smoke
+  }[] = [];
+
+  for (let i = 0; i < puffCount; i++) {
+    const frac = i / puffCount;
+    const tier: 0 | 1 | 2 | 3 =
+      frac < 0.24 ? 0 : frac < 0.58 ? 1 : frac < 0.84 ? 2 : 3;
+    const mat =
+      tier === 0
+        ? mats.coreMat
+        : tier === 1
+          ? mats.midMat
+          : tier === 2
+            ? mats.deepMat
+            : includeSmokeTips
+              ? mats.smokeMat
+              : mats.deepMat;
+    const m = new THREE.Mesh(microOrbGeo, mat);
+    root.add(m);
+    puffs.push({
+      mesh: m,
+      u0: frac,
+      ang0: i * 2.39996 + rnd(-0.2, 0.2), // Golden-angle spiral distribution so zero ring stacking!
+      rFrac: tier === 0 ? rnd(0.08, 0.55) : rnd(0.18, 0.88),
+      scMul: tier === 0 ? rnd(1.05, 1.45) : tier === 1 ? rnd(0.85, 1.25) : tier === 2 ? rnd(0.65, 1.05) : rnd(0.45, 0.85),
+      swirlSpd: rnd(2.2, 4.8),
+      wobPh: rnd(0, Math.PI * 2),
+      tier,
+    });
+  }
+
+  parent.add(root);
+
+  return {
+    root,
+    update: (age, maxH, baseR, envelope, spinSign) => {
+      const env = Math.max(0, envelope);
+      root.visible = env > 0.03;
+      if (!root.visible) return;
+      for (const pf of puffs) {
+        // Continuous upward climbing cycle so flame puffs genuinely boil & rise!
+        const u = (pf.u0 + age * riseSpeed * (0.72 + pf.tier * 0.16)) % 1;
+        // Organic taper: fat billowing base -> graceful slimming waist -> fluttering separated flame tips!
+        const widthProfile =
+          u < 0.22
+            ? 0.72 + (u / 0.22) * 0.34
+            : Math.max(0.16, 1.06 - Math.pow((u - 0.22) / 0.78, 1.18) * 0.88);
+        // Living S-curve meander so column NEVER looks like a stiff vertical ruler pipe!
+        const swayX = Math.sin(u * 4.8 - age * 5.2 + pf.wobPh * 0.35) * baseR * 0.42 * Math.pow(u, 1.2);
+        const swayZ = Math.cos(u * 4.2 - age * 4.6 + pf.wobPh * 0.45) * baseR * 0.42 * Math.pow(u, 1.2);
+        const ang = pf.ang0 + (age * pf.swirlSpd + u * 5.5) * spinSign;
+        // Top tip beads scatter outward organically like licking sparks/smoke
+        const scatter = u > 0.74 ? ((u - 0.74) / 0.26) * baseR * 0.65 : 0;
+        const rr = (baseR * widthProfile * pf.rFrac + scatter) * (0.6 + 0.4 * env);
+        const py = u * maxH * env;
+
+        // Thermal zone material assignment (zero allocation!): hot white-yellow core at base ->
+        // vivid mid flame climbing center -> deep scarlet flame tongues -> curling ash tips at top!
+        pf.mesh.material =
+          u < 0.26
+            ? mats.coreMat
+            : u < 0.62
+              ? mats.midMat
+              : u < 0.84
+                ? mats.deepMat
+                : includeSmokeTips
+                  ? mats.smokeMat
+                  : mats.deepMat;
+        pf.mesh.position.set(
+          Math.cos(ang) * rr + swayX,
+          py,
+          Math.sin(ang) * rr + swayZ,
+        );
+        // Smooth birth at ground, plump billowing body, tapering shrink to zero at top (ZERO flat top!)
+        const birth = Math.min(1, u / 0.14);
+        const tipFade = Math.max(0, 1 - Math.pow(Math.max(0, (u - 0.56) / 0.44), 1.35));
+        const sc = baseR * 1.15 * pf.scMul * birth * tipFade * (0.55 + 0.5 * env);
+        pf.mesh.visible = sc > 0.03;
+        if (pf.mesh.visible) {
+          pf.mesh.scale.set(sc, sc * (1.05 + 0.25 * u), sc);
+        }
+      }
+    },
+  };
 }
 
 function particleKindForType(t: PokemonType18): (typeof PARTICLE_KIND)[keyof typeof PARTICLE_KIND] {
@@ -432,19 +710,24 @@ export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): Built
   let emitAcc = 0;
 
   if (sub === 'status_weather') {
-    // Towering skyward atmospheric summoning beacon + swirling cloud/sun/rain/sand pillar lifting aloft!
-    const beacon = new THREE.Mesh(geos.openTubeGeo, ribbonMat);
-    beacon.position.set(anchor.x, anchorY + 0.1, anchor.z);
+    // Towering skyward atmospheric summoning beacon made of rising luminous small pixel orbs!
+    const beaconMats = createPixelOrbPaletteMats(ctx.makeBasicMat, ctx.makeLambertMat, colBright, colMid, colDeep, colMid);
+    const beaconCol = createPixelFlameColumn(group, geos.microOrbGeo, beaconMats, {
+      puffCount: 16,
+      includeSmokeTips: false,
+      riseSpeed: 1.55,
+    });
+    beaconCol.root.position.set(anchor.x, anchorY + 0.1, anchor.z);
     const skyCrown = new THREE.Mesh(geos.raggedBandGeo, ribbonMat);
     skyCrown.position.set(anchor.x, anchorY + 4.8 * Math.min(1.6, scaleBoost), anchor.z);
     const motes: { mesh: THREE.Mesh; phase: number; rad: number; speed: number }[] = [];
     const moteMat = ctx.makeBasicMat(colBright, 0.92, true);
     for (let i = 0; i < 12; i++) {
-      const m = new THREE.Mesh(geos.meteorGeo, moteMat);
+      const m = new THREE.Mesh(geos.microOrbGeo, moteMat);
       group.add(m);
       motes.push({ mesh: m, phase: rnd(0, Math.PI * 2), rad: rnd(0.9, 2.8) * scaleBoost, speed: rnd(2.2, 5.2) });
     }
-    group.add(beacon, skyCrown);
+    group.add(skyCrown);
 
     return {
       duration,
@@ -453,9 +736,15 @@ export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): Built
         const fade = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
         const env = Math.sin(p * Math.PI);
         ctx.syncStreamMat(ribbonMat, age * 1.8, fade * 0.84);
+        beaconMats.setFade(fade);
 
-        beacon.rotation.y = age * 2.2 * ctx.castSpinSign;
-        beacon.scale.set((0.9 + env * 1.4) * scaleBoost, (1.2 + smooth01(Math.min(1, p * 1.4)) * 7.5) * Math.min(1.6, scaleBoost), (0.9 + env * 1.4) * scaleBoost);
+        beaconCol.update(
+          age,
+          (1.6 + smooth01(Math.min(1, p * 1.4)) * 5.8) * Math.min(1.5, scaleBoost),
+          (0.68 + env * 0.65) * scaleBoost,
+          Math.min(1, env * 1.25) * fade,
+          ctx.castSpinSign,
+        );
 
         skyCrown.rotation.y = -age * 1.8 * ctx.castSpinSign;
         skyCrown.scale.set((1.4 + p * 3.8) * scaleBoost, (0.9 + env * 1.5) * scaleBoost, (1.4 + p * 3.8) * scaleBoost);
@@ -463,7 +752,7 @@ export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): Built
         for (const mt of motes) {
           const ang = mt.phase + age * mt.speed * ctx.castSpinSign;
           mt.mesh.position.set(anchor.x + Math.cos(ang) * mt.rad, anchorY + 0.4 + p * 6.5 * Math.min(1.5, scaleBoost), anchor.z + Math.sin(ang) * mt.rad);
-          mt.mesh.scale.setScalar(0.16 * scaleBoost * fade);
+          mt.mesh.scale.setScalar(0.42 * scaleBoost * fade);
         }
         moteMat.opacity = fade * 0.92;
 
@@ -700,31 +989,38 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
   const pKind = particleKindForType(skillType);
   const lightIndex = ctx.claimLight(colMid, 17);
 
-  // A. FIRE BLAST — Giant Blazing 5-Arm Kanji 「大」 Fire Emblem surging & erupting!
+  // A. FIRE BLAST — Giant Blazing 5-Arm Kanji 「大」 sculpted from boiling SMALL flame orbs (ZERO rigid pipes!)
   if (sub === 'fire_blast_kanji') {
     const duration = 1.9 * styleProfile.durationScale;
-    const flameMat = ctx.makeElementalStreamMat({
-      mode: 0,
-      coreHex: 0xfff8c5,
-      midHex: 0xff6b1a,
-      deepHex: 0xb91c1c,
-      wobble: 0.06,
-      additive: true,
-      opacity: 0.94,
-    });
+    const orbMats = createPixelOrbPaletteMats(ctx.makeBasicMat, ctx.makeLambertMat, 0xfff8c5, 0xff6b1a, 0xc92a2a, 0x3b1d1d);
     const kanjiGroup = new THREE.Group();
-    // 5 authentic limbs of 「大」: top crown, left/right arms, lower-left/lower-right swept legs!
     const armAngles = [0, Math.PI * 0.42, -Math.PI * 0.42, Math.PI * 0.78, -Math.PI * 0.78];
+    const strokeBeads: { mesh: THREE.Mesh; basePos: THREE.Vector3; baseR: number; ph: number }[] = [];
     for (let i = 0; i < armAngles.length; i++) {
-      const arm = new THREE.Mesh(geos.openTubeGeo, flameMat);
-      arm.rotation.z = armAngles[i];
-      arm.scale.set(0.38, i === 0 ? 1.35 : 1.75, 0.38);
-      kanjiGroup.add(arm);
+      const ang = armAngles[i];
+      const steps = i === 0 ? 4 : 5;
+      const len = i === 0 ? 1.25 : 1.72;
+      for (let k = 0; k < steps; k++) {
+        const u = k / Math.max(1, steps - 1);
+        const mat = u < 0.35 ? orbMats.coreMat : u < 0.75 ? orbMats.midMat : orbMats.deepMat;
+        const m = new THREE.Mesh(geos.microOrbGeo, mat);
+        const d = u * len;
+        const bx = -Math.sin(ang) * d;
+        const by = Math.cos(ang) * d;
+        const basePos = new THREE.Vector3(bx, by, rnd(-0.12, 0.12));
+        m.position.copy(basePos);
+        kanjiGroup.add(m);
+        strokeBeads.push({ mesh: m, basePos, baseR: (1.05 - u * 0.48) * rnd(0.88, 1.12), ph: rnd(0, Math.PI * 2) });
+      }
     }
-    const flareSkirt = new THREE.Mesh(geos.raggedBandGeo, flameMat);
-    flareSkirt.position.set(to.x, groundAtTo + 0.18, to.z);
-    flareSkirt.visible = false;
-    group.add(kanjiGroup, flareSkirt);
+    const burstPuffs: { mesh: THREE.Mesh; a: number; r: number; h: number }[] = [];
+    for (let i = 0; i < 12; i++) {
+      const m = new THREE.Mesh(geos.microOrbGeo, i % 3 === 0 ? orbMats.coreMat : i % 3 === 1 ? orbMats.midMat : orbMats.deepMat);
+      m.visible = false;
+      group.add(m);
+      burstPuffs.push({ mesh: m, a: (i / 12) * Math.PI * 2 + rnd(-0.2, 0.2), r: rnd(1.4, 3.0) * scaleBoost, h: rnd(0.4, 1.8) * scaleBoost });
+    }
+    group.add(kanjiGroup);
     let detonated = false;
     let emitAcc = 0;
 
@@ -733,15 +1029,20 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       lightIndex,
       update: (dt, age, p) => {
         const fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
-        ctx.syncStreamMat(flameMat, age * 1.9, fade * 0.94);
+        orbMats.setFade(fade);
 
         const travelP = Math.min(1, p / 0.42);
         const ts = smooth01(travelP);
         kanjiGroup.position.lerpVectors(muzzle, to, ts);
         kanjiGroup.position.y = Math.max(kanjiGroup.position.y, groundAtTo + 1.15 * scaleBoost);
         kanjiGroup.rotation.set(Math.PI * 0.22 * (1 - ts) + Math.PI * 0.46 * ts, yaw, Math.sin(age * 9) * 0.08);
-        const kSc = (0.45 + ts * 1.25 + Math.max(0, p - 0.42) * 0.85) * scaleBoost * fade;
+        const kSc = (0.45 + ts * 1.1 + Math.max(0, p - 0.42) * 0.55) * scaleBoost * fade;
         kanjiGroup.scale.setScalar(kSc);
+        for (const sb of strokeBeads) {
+          const pulse = sb.baseR * (0.85 + 0.22 * Math.sin(age * 16 + sb.ph));
+          sb.mesh.position.set(sb.basePos.x, sb.basePos.y, sb.basePos.z + Math.sin(age * 13 + sb.ph) * 0.09);
+          sb.mesh.scale.setScalar(pulse);
+        }
 
         if (travelP >= 1 && !detonated) {
           detonated = true;
@@ -766,9 +1067,13 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         }
         if (p >= 0.38) {
           const bp = Math.min(1, (p - 0.38) / 0.6);
-          flareSkirt.visible = bp < 1;
-          flareSkirt.rotation.y = age * 2.1;
-          flareSkirt.scale.set((0.8 + easeOutCubic(bp) * 3.1) * scaleBoost, (0.9 + Math.sin(bp * Math.PI) * 1.4) * scaleBoost, (0.8 + easeOutCubic(bp) * 2.8) * scaleBoost);
+          const bs = easeOutCubic(bp);
+          const env = Math.sin(bp * Math.PI);
+          for (const pf of burstPuffs) {
+            pf.mesh.visible = env > 0.05;
+            pf.mesh.position.set(to.x + Math.cos(pf.a + age * 1.2) * pf.r * bs, groundAtTo + 0.25 + pf.h * bp, to.z + Math.sin(pf.a + age * 1.2) * pf.r * bs);
+            pf.mesh.scale.setScalar(0.95 * scaleBoost * env);
+          }
         }
         emitAcc += dt;
         if (p < 0.82 && emitAcc >= 0.06) {
@@ -798,22 +1103,13 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     };
   }
 
-  // B. VOLCANIC ERUPTION (`eruption`, `lava_plume`, `overheat`) — Towering magma geyser + raining lava bombs!
+  // B. VOLCANIC ERUPTION (`eruption`, `magma_drift`) — Billowing small-orb magma geyser + raining lava bombs!
   if (sub === 'volcanic_eruption') {
     const duration = 2.2 * styleProfile.durationScale;
-    const magmaMat = ctx.makeElementalStreamMat({
-      mode: 0,
-      coreHex: 0xfff3b0,
-      midHex: 0xff5400,
-      deepHex: 0x7f1d1d,
-      wobble: 0.1,
-      additive: false,
-      opacity: 0.94,
-    });
+    const orbMats = createPixelOrbPaletteMats(ctx.makeBasicMat, ctx.makeLambertMat, 0xfff3b0, 0xff5400, 0x991b1b, 0x2f252b);
     const bombMat = ctx.makeLambertMat(0x3f1d1d, 0xff5400, 0.9);
-    const plume = new THREE.Mesh(geos.openTubeGeo, magmaMat);
-    plume.position.set(to.x, groundAtTo + 0.05, to.z);
-    group.add(plume);
+    const plume = createPixelFlameColumn(group, geos.microOrbGeo, orbMats, { puffCount: 24, includeSmokeTips: true, riseSpeed: 1.65 });
+    plume.root.position.set(to.x, groundAtTo + 0.05, to.z);
 
     const bombs: { mesh: THREE.Mesh; tx: number; tz: number; peakH: number; delay: number; sc: number; landed: boolean }[] = [];
     const bombCount = Math.floor(rnd(10, 15));
@@ -829,7 +1125,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         tz: to.z + Math.sin(a) * rr,
         peakH: rnd(4.2, 8.2) * Math.min(1.6, scaleBoost),
         delay: rnd(0.08, 0.42),
-        sc: rnd(0.28, 0.62) * scaleBoost,
+        sc: rnd(0.24, 0.48) * scaleBoost,
         landed: false,
       });
     }
@@ -840,10 +1136,8 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       update: (dt, age, p) => {
         const fade = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
         const env = Math.sin(p * Math.PI);
-        ctx.syncStreamMat(magmaMat, age * 2.0, fade * 0.94);
-
-        plume.scale.set((0.85 + env * 1.45) * scaleBoost, (0.9 + env * 5.2) * scaleBoost, (0.85 + env * 1.45) * scaleBoost);
-        plume.rotation.y += dt * 2.2 * ctx.castSpinSign;
+        orbMats.setFade(fade);
+        plume.update(age, 5.4 * Math.min(1.5, scaleBoost), 1.15 * scaleBoost, env, ctx.castSpinSign);
 
         for (const b of bombs) {
           const bp = (p - b.delay) / 0.56;
@@ -1059,37 +1353,38 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     };
   }
 
-  // E. NUCLEAR EXPLOSION (`explosion`, `self_destruct`, `mind_blown`) — Blinding flash + mushroom plume + wide shock shreds!
+  // E. NUCLEAR EXPLOSION (`explosion`, `self_destruct`, `mind_blown`) — Small-orb boiling mushroom cloud + radial ring!
   if (sub === 'nuclear_explosion') {
     const duration = 2.4 * styleProfile.durationScale;
-    const flashMat = ctx.makeBasicMat(0xffffff, 0.98, true);
-    const plumeMat = ctx.makeElementalStreamMat({
-      mode: 0,
-      coreHex: 0xfff8dc,
-      midHex: 0xff7b1c,
-      deepHex: 0x451a03,
-      wobble: 0.12,
-      additive: false,
-      opacity: 0.94,
-    });
-    const shockMat = ctx.makeElementalStreamMat({
-      mode: 5,
-      coreHex: 0xffffff,
-      midHex: 0xffd43b,
-      deepHex: 0xe8590c,
-      wobble: 0.08,
-      additive: true,
-      opacity: 0.9,
-    });
+    const orbMats = createPixelOrbPaletteMats(ctx.makeBasicMat, ctx.makeLambertMat, 0xfff8dc, 0xff7b1c, 0xb91c1c, 0x3b2a26);
+    const stem = createPixelFlameColumn(group, geos.microOrbGeo, orbMats, { puffCount: 20, includeSmokeTips: true, riseSpeed: 1.25 });
+    stem.root.position.set(to.x, groundAtTo + 0.05, to.z);
+    stem.root.visible = false;
 
-    const flashCore = new THREE.Mesh(geos.meteorGeo, flashMat);
-    flashCore.position.set(to.x, groundAtTo + 1.2, to.z);
-    const stem = new THREE.Mesh(geos.openTubeGeo, plumeMat);
-    stem.position.set(to.x, groundAtTo + 0.05, to.z);
-    const cap = new THREE.Mesh(geos.billowGeo, plumeMat);
-    const shock = new THREE.Mesh(geos.raggedBandGeo, shockMat);
-    shock.position.set(to.x, groundAtTo + 0.25, to.z);
-    group.add(flashCore, stem, cap, shock);
+    // Mushroom cap built from 14 boiling small round puffs (ZERO giant single sphere!)
+    const capPuffs: { mesh: THREE.Mesh; a: number; rMul: number; yOff: number; sc: number }[] = [];
+    for (let i = 0; i < 14; i++) {
+      const m = new THREE.Mesh(geos.microOrbGeo, i < 4 ? orbMats.coreMat : i < 9 ? orbMats.midMat : i < 12 ? orbMats.deepMat : orbMats.smokeMat);
+      m.visible = false;
+      group.add(m);
+      capPuffs.push({
+        mesh: m,
+        a: i * 2.39996,
+        rMul: i < 4 ? rnd(0.2, 0.75) : rnd(0.95, 1.85),
+        yOff: i < 4 ? rnd(0.35, 0.75) : rnd(-0.2, 0.45),
+        sc: i < 4 ? rnd(1.15, 1.55) : rnd(0.85, 1.35),
+      });
+    }
+    const coreCluster = createPixelOrbCluster(group, geos.microOrbGeo, orbMats, { beadCount: 8, tailCount: 0, clusterRadius: 0.45, beadSize: 0.9 });
+    coreCluster.root.position.set(to.x, groundAtTo + 1.15, to.z);
+
+    const shockPuffs: { mesh: THREE.Mesh; a: number; sc: number }[] = [];
+    for (let i = 0; i < 14; i++) {
+      const sm = new THREE.Mesh(geos.microOrbGeo, i % 2 === 0 ? orbMats.midMat : orbMats.smokeMat);
+      sm.visible = false;
+      group.add(sm);
+      shockPuffs.push({ mesh: sm, a: (i / 14) * Math.PI * 2 + rnd(-0.1, 0.1), sc: rnd(0.65, 1.1) });
+    }
     let boomed = false;
 
     return {
@@ -1097,16 +1392,12 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       lightIndex,
       update: (_dt, age, p) => {
         const fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
-        ctx.syncStreamMat(plumeMat, age * 1.4, fade * 0.94);
-        ctx.syncStreamMat(shockMat, age * 2.1, fade * 0.9);
+        orbMats.setFade(fade);
 
         if (p < 0.16) {
           const cp = smooth01(p / 0.16);
-          flashCore.scale.setScalar((0.35 + cp * 2.4) * scaleBoost);
-          flashMat.opacity = 0.98;
-          stem.visible = false;
-          cap.visible = false;
-          shock.visible = false;
+          coreCluster.root.visible = true;
+          coreCluster.update(age, (0.45 + cp * 1.45) * scaleBoost);
           ctx.addFovPunch(-0.22 * (1 - cp));
         } else {
           if (!boomed) {
@@ -1132,23 +1423,26 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           }
           const bp = Math.min(1, (p - 0.16) / 0.84);
           const bs = easeOutCubic(bp);
-          flashCore.visible = bp < 0.35;
-          flashCore.scale.setScalar((2.6 + bp * 3.0) * scaleBoost);
-          flashMat.opacity = Math.max(0, 1 - bp / 0.35);
+          coreCluster.root.visible = bp < 0.32;
+          if (coreCluster.root.visible) {
+            coreCluster.update(age, (1.85 + bp * 1.2) * scaleBoost * (1 - bp / 0.32));
+          }
+          const stemH = (1.6 + bs * 4.8) * Math.min(1.5, scaleBoost);
+          stem.update(age, stemH, 0.95 * scaleBoost, fade, ctx.castSpinSign);
 
-          stem.visible = fade > 0.04;
-          const stemH = (1.5 + bs * 5.8) * scaleBoost;
-          stem.scale.set((1.1 + bs * 0.9) * scaleBoost, stemH, (1.1 + bs * 0.9) * scaleBoost);
-          stem.rotation.y = age * 0.9;
-
-          cap.visible = fade > 0.04;
-          cap.position.set(to.x, groundAtTo + stemH * 0.92, to.z);
-          cap.scale.set((1.8 + bs * 3.1) * scaleBoost, (1.1 + bs * 1.4) * scaleBoost, (1.8 + bs * 3.1) * scaleBoost);
-          cap.rotation.y = -age * 0.7;
-
-          shock.visible = bp < 0.88;
-          shock.rotation.y = age * 2.3;
-          shock.scale.set((1.2 + bs * 5.8) * scaleBoost, (1.0 + Math.sin(bp * Math.PI) * 1.8) * scaleBoost, (1.1 + bs * 5.4) * scaleBoost);
+          for (const cp of capPuffs) {
+            cp.mesh.visible = fade > 0.04;
+            const ang = cp.a + age * 0.75 * ctx.castSpinSign;
+            const rr = cp.rMul * (0.75 + bs * 1.45) * scaleBoost;
+            cp.mesh.position.set(to.x + Math.cos(ang) * rr, groundAtTo + stemH * 0.86 + cp.yOff * scaleBoost, to.z + Math.sin(ang) * rr);
+            cp.mesh.scale.setScalar(cp.sc * (0.65 + bs * 0.85) * scaleBoost * fade);
+          }
+          for (const sp of shockPuffs) {
+            sp.mesh.visible = bp < 0.86;
+            const rr = (0.9 + bs * 4.8) * scaleBoost;
+            sp.mesh.position.set(to.x + Math.cos(sp.a) * rr, groundAtTo + 0.38 * scaleBoost, to.z + Math.sin(sp.a) * rr);
+            sp.mesh.scale.setScalar(sp.sc * Math.sin(Math.min(1, bp / 0.86) * Math.PI) * scaleBoost);
+          }
         }
         if (lightIndex >= 0) {
           ctx.lights[lightIndex].position.set(to.x, groundAtTo + 3.0, to.z);
@@ -1332,7 +1626,8 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     };
   }
 
-  // H. PROJECTILE VOLLEYS (`star_volley`, `bubble_stream`, `seed_barrage`, `astral_barrage`, `gunk_boulder`, `leaf_boomerang`)
+  // H. SMALL-ORB PROJECTILE VOLLEYS (`star_volley`, `bubble_stream`, `seed_barrage`, `astral_barrage`, `gunk_boulder`, `leaf_boomerang`)
+  //    Uses crisp SMALL round micro-orbs ("小圆球") & compact clusters instead of giant chunky spheres!
   if (
     sub === 'star_volley' ||
     sub === 'bubble_stream' ||
@@ -1341,18 +1636,22 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     sub === 'gunk_boulder' ||
     sub === 'leaf_boomerang'
   ) {
-    const duration = 1.72 * styleProfile.durationScale;
+    const duration = 1.68 * styleProfile.durationScale;
     const isBubble = sub === 'bubble_stream';
     const isBoulder = sub === 'gunk_boulder';
     const isLeaf = sub === 'leaf_boomerang';
-    const projCount = isBoulder ? 3 : isBubble ? 18 : Math.floor(rnd(9, 15));
-    const projGeo = isLeaf ? geos.crescentSlashGeo : isBubble || isBoulder ? geos.billowGeo : geos.meteorGeo;
-    const projMat = isBubble
-      ? ctx.makeElementalStreamMat({ mode: 4, coreHex: 0xffffff, midHex: 0xa5f3fc, deepHex: 0x38bdf8, wobble: 0.03, additive: true, opacity: 0.72 })
-      : ctx.makeLambertMat(colMid, colBright, 0.55);
+    const projCount = isBoulder ? 4 : isBubble ? 22 : Math.floor(rnd(12, 18));
+    const orbMats = createPixelOrbPaletteMats(
+      ctx.makeBasicMat,
+      ctx.makeLambertMat,
+      isBubble ? 0xffffff : colBright,
+      isBubble ? 0x99e9f2 : colMid,
+      isBubble ? 0x228be6 : colDeep,
+    );
 
     const projs: {
-      mesh: THREE.Mesh;
+      root: THREE.Object3D;
+      cluster?: PixelOrbClusterHandle;
       tx: number;
       tz: number;
       arcH: number;
@@ -1362,19 +1661,41 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       spin: number;
       popped: boolean;
     }[] = [];
+
     for (let i = 0; i < projCount; i++) {
-      const pm = new THREE.Mesh(projGeo, projMat);
-      pm.visible = false;
-      group.add(pm);
-      const scatter = isBoulder ? 1.0 : 2.3;
+      let rootObj: THREE.Object3D;
+      let cluster: PixelOrbClusterHandle | undefined;
+      if (isLeaf) {
+        const pm = new THREE.Mesh(geos.crescentSlashGeo, i % 2 === 0 ? orbMats.coreMat : orbMats.midMat);
+        pm.visible = false;
+        group.add(pm);
+        rootObj = pm;
+      } else if (isBoulder) {
+        cluster = createPixelOrbCluster(group, geos.microOrbGeo, orbMats, { beadCount: 5, tailCount: 2, clusterRadius: 0.28, beadSize: 0.62 });
+        cluster.root.visible = false;
+        rootObj = cluster.root;
+      } else {
+        // Crisp small round pixel orb ("小圆球") with optional tiny trailing tail bead!
+        const holder = new THREE.Group();
+        const lead = new THREE.Mesh(geos.microOrbGeo, i % 3 === 0 ? orbMats.coreMat : orbMats.midMat);
+        const tail = new THREE.Mesh(geos.microOrbGeo, orbMats.deepMat);
+        tail.position.set(0, 0, -0.22);
+        tail.scale.setScalar(0.55);
+        holder.add(lead, tail);
+        holder.visible = false;
+        group.add(holder);
+        rootObj = holder;
+      }
+      const scatter = isBoulder ? 1.15 : 2.1;
       projs.push({
-        mesh: pm,
+        root: rootObj,
+        cluster,
         tx: to.x + rnd(-scatter, scatter) * scaleBoost,
         tz: to.z + rnd(-scatter, scatter) * scaleBoost,
-        arcH: isBubble ? rnd(0.4, 1.5) : isBoulder ? rnd(3.0, 4.6) : rnd(0.8, 2.4) * Math.min(1.5, scaleBoost),
-        curveLat: (isLeaf ? randSign() * rnd(1.4, 2.8) : rnd(-1.3, 1.3)) * scaleBoost,
-        delay: (i / projCount) * (isBoulder ? 0.22 : 0.42),
-        sc: (isBoulder ? rnd(0.65, 1.05) : isBubble ? rnd(0.22, 0.48) : rnd(0.26, 0.52)) * scaleBoost,
+        arcH: isBubble ? rnd(0.45, 1.55) : isBoulder ? rnd(2.6, 4.1) : rnd(0.55, 1.9) * Math.min(1.4, scaleBoost),
+        curveLat: (isLeaf ? randSign() * rnd(1.4, 2.8) : rnd(-1.15, 1.15)) * scaleBoost,
+        delay: (i / projCount) * (isBoulder ? 0.24 : 0.42),
+        sc: (isBoulder ? rnd(0.75, 1.05) : isBubble ? rnd(0.36, 0.72) : isLeaf ? rnd(0.32, 0.56) : rnd(0.35, 0.68)) * scaleBoost,
         spin: rnd(8, 16) * randSign(),
         popped: false,
       });
@@ -1385,43 +1706,49 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       lightIndex,
       update: (dt, age, p) => {
         const fade = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
-        if (isBubble) ctx.syncStreamMat(projMat, age * 1.5, fade * 0.72);
-        else (projMat as THREE.MeshLambertMaterial).opacity = fade;
+        orbMats.setFade(fade);
 
         for (const pr of projs) {
-          const pp = (p - pr.delay) / 0.52;
+          const pp = (p - pr.delay) / 0.5;
           if (pp >= 0 && pp <= 1) {
             const s = smooth01(pp);
             const curve = Math.sin(pp * Math.PI) * pr.curveLat;
-            pr.mesh.visible = true;
-            pr.mesh.position.set(
-              THREE.MathUtils.lerp(muzzle.x, pr.tx, s) + perpX * curve,
-              THREE.MathUtils.lerp(muzzle.y + 0.35, ctx.sampleGroundY(pr.tx, pr.tz) + 0.45, s) + Math.sin(pp * Math.PI) * pr.arcH,
-              THREE.MathUtils.lerp(muzzle.z, pr.tz, s) + perpZ * curve,
-            );
-            pr.mesh.rotation.y += dt * pr.spin;
-            pr.mesh.rotation.x += dt * pr.spin * 0.45;
-            const pulse = isBubble ? 1 + Math.sin(age * 16 + pr.delay * 9) * 0.14 : 1;
-            pr.mesh.scale.setScalar(pr.sc * pulse);
+            const px = THREE.MathUtils.lerp(muzzle.x, pr.tx, s) + perpX * curve;
+            const py = THREE.MathUtils.lerp(muzzle.y + 0.35, ctx.sampleGroundY(pr.tx, pr.tz) + 0.45, s) + Math.sin(pp * Math.PI) * pr.arcH;
+            const pz = THREE.MathUtils.lerp(muzzle.z, pr.tz, s) + perpZ * curve;
+            pr.root.visible = true;
+            pr.root.position.set(px, py, pz);
+            if (pr.cluster) {
+              pr.cluster.update(age, pr.sc, -dirX, 0.1, -dirZ, 0.85);
+            } else {
+              if (isLeaf) {
+                pr.root.rotation.y += dt * pr.spin;
+                pr.root.rotation.x += dt * pr.spin * 0.45;
+              } else {
+                pr.root.rotation.y = yaw;
+              }
+              const pulse = isBubble ? 1 + Math.sin(age * 16 + pr.delay * 9) * 0.14 : 1;
+              pr.root.scale.setScalar(pr.sc * pulse);
+            }
           } else {
-            pr.mesh.visible = false;
+            pr.root.visible = false;
             if (pp > 1 && !pr.popped) {
               pr.popped = true;
-              ctx.addShake(isBoulder ? 0.36 : 0.18);
+              ctx.addShake(isBoulder ? 0.34 : 0.14);
               particles.spawnBurst({
                 x: pr.tx,
                 y: ctx.sampleGroundY(pr.tx, pr.tz) + 0.45,
                 z: pr.tz,
                 kind: isBubble ? PARTICLE_KIND.WATER : pKind,
-                count: isBoulder ? 14 : 5,
+                count: isBoulder ? 12 : 4,
                 speedMin: 2.2,
-                speedMax: 7.5,
-                upBias: 2.6,
-                spread: 1.2,
+                speedMax: 7.0,
+                upBias: 2.4,
+                spread: 1.1,
                 radiusMin: 0.08,
-                radiusMax: 0.18,
-                lifeMin: 0.6,
-                lifeMax: 1.35,
+                radiusMax: 0.16,
+                lifeMin: 0.55,
+                lifeMax: 1.25,
                 palette: [0xffffff, colBright, colMid, colDeep],
               });
             }
@@ -1530,35 +1857,33 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     };
   }
 
-  // J0. V-EMBLEM DIVE (`v_create`) — Giant blazing golden-crimson 3D 「V」 crest plunging down into a V-shockwave!
+  // J0. V-EMBLEM DIVE (`v_create`) — Giant blazing 「V」 sculpted from bubbling SMALL flame orbs plunging into V-shockwave!
   if (sub === 'v_emblem_dive') {
     const duration = 1.95 * styleProfile.durationScale;
-    const vMat = ctx.makeElementalStreamMat({
-      mode: 0,
-      coreHex: 0xffffff,
-      midHex: colMid,
-      deepHex: colDeep,
-      wobble: 0.05,
-      additive: true,
-      opacity: 0.96,
-    });
-    const coreMat = ctx.makeBasicMat(colBright, 0.95, true);
+    const orbMats = createPixelOrbPaletteMats(ctx.makeBasicMat, ctx.makeLambertMat, 0xffffff, colMid, colDeep, 0x3b1d1d);
     const vGroup = new THREE.Group();
-    const leftWing = new THREE.Mesh(geos.openTubeGeo, vMat);
-    leftWing.rotation.z = 0.48;
-    leftWing.scale.set(0.46, 2.55, 0.46);
-    const rightWing = new THREE.Mesh(geos.openTubeGeo, vMat);
-    rightWing.rotation.z = -0.48;
-    rightWing.scale.set(0.46, 2.55, 0.46);
-    const apex = new THREE.Mesh(geos.meteorGeo, coreMat);
-    apex.scale.setScalar(0.58);
-    vGroup.add(leftWing, rightWing, apex);
-
-    const shockL = new THREE.Mesh(geos.windRibbonGeo, vMat);
-    const shockR = new THREE.Mesh(geos.windRibbonGeo, vMat);
-    shockL.visible = false;
-    shockR.visible = false;
-    group.add(vGroup, shockL, shockR);
+    const vBeads: { mesh: THREE.Mesh; basePos: THREE.Vector3; baseR: number; ph: number }[] = [];
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 6; k++) {
+        const u = k / 5;
+        const mat = u < 0.3 ? orbMats.coreMat : u < 0.72 ? orbMats.midMat : orbMats.deepMat;
+        const m = new THREE.Mesh(geos.microOrbGeo, mat);
+        const basePos = new THREE.Vector3(side * (0.1 + u * 1.18), u * 2.15, rnd(-0.1, 0.1));
+        m.position.copy(basePos);
+        vGroup.add(m);
+        vBeads.push({ mesh: m, basePos, baseR: (1.12 - u * 0.42) * rnd(0.88, 1.14), ph: rnd(0, Math.PI * 2) });
+      }
+    }
+    const shockBeads: { mesh: THREE.Mesh; side: number; u: number }[] = [];
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 5; k++) {
+        const sm = new THREE.Mesh(geos.microOrbGeo, k < 2 ? orbMats.coreMat : k < 4 ? orbMats.midMat : orbMats.deepMat);
+        sm.visible = false;
+        group.add(sm);
+        shockBeads.push({ mesh: sm, side, u: (k + 1) / 5 });
+      }
+    }
+    group.add(vGroup);
     let impacted = false;
 
     return {
@@ -1566,24 +1891,28 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       lightIndex,
       update: (_dt, age, p) => {
         const fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
-        ctx.syncStreamMat(vMat, age * 2.2, fade * 0.96);
-        coreMat.opacity = fade * 0.95;
+        orbMats.setFade(fade);
+
+        for (const vb of vBeads) {
+          vb.mesh.scale.setScalar(vb.baseR * (0.85 + 0.22 * Math.sin(age * 16 + vb.ph)));
+          vb.mesh.position.z = vb.basePos.z + Math.sin(age * 12 + vb.ph) * 0.08;
+        }
 
         if (p < 0.28) {
           const cp = smooth01(p / 0.28);
-          vGroup.position.set(muzzle.x, muzzle.y + (1.4 + cp * 2.6) * scaleBoost, muzzle.z);
+          vGroup.position.set(muzzle.x, muzzle.y + (1.4 + cp * 2.5) * scaleBoost, muzzle.z);
           vGroup.rotation.set(-0.22, yaw, 0);
-          vGroup.scale.setScalar((0.35 + cp * 0.95) * scaleBoost);
+          vGroup.scale.setScalar((0.35 + cp * 0.9) * scaleBoost);
           ctx.addFovPunch(-0.22 * cp);
         } else if (p < 0.52) {
           const dp = smooth01((p - 0.28) / 0.24);
           vGroup.position.set(
             THREE.MathUtils.lerp(muzzle.x, to.x, dp),
-            THREE.MathUtils.lerp(muzzle.y + 4.0 * scaleBoost, groundAtTo + 0.55 * scaleBoost, dp),
+            THREE.MathUtils.lerp(muzzle.y + 3.9 * scaleBoost, groundAtTo + 0.55 * scaleBoost, dp),
             THREE.MathUtils.lerp(muzzle.z, to.z, dp),
           );
           vGroup.rotation.set(THREE.MathUtils.lerp(-0.22, 0.52, dp), yaw, 0);
-          vGroup.scale.setScalar((1.3 + dp * 0.35) * scaleBoost);
+          vGroup.scale.setScalar((1.25 + dp * 0.25) * scaleBoost);
           if (dp > 0.85 && !impacted) {
             impacted = true;
             ctx.addShake(0.82);
@@ -1607,20 +1936,19 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           }
         } else {
           const bp = Math.min(1, (p - 0.52) / 0.48);
-          vGroup.position.set(to.x, groundAtTo + (0.55 + bp * 0.55) * scaleBoost, to.z);
-          vGroup.scale.setScalar((1.65 + bp * 0.4) * scaleBoost * fade);
+          vGroup.position.set(to.x, groundAtTo + (0.55 + bp * 0.5) * scaleBoost, to.z);
+          vGroup.scale.setScalar((1.5 + bp * 0.3) * scaleBoost * fade);
           const sp = easeOutCubic(bp);
-          shockL.visible = fade > 0.05;
-          shockR.visible = fade > 0.05;
-          const armDist = (1.1 + sp * 3.4) * scaleBoost;
-          const angL = yaw + 0.52;
-          const angR = yaw - 0.52;
-          shockL.position.set(to.x + Math.sin(angL) * armDist * 0.5, groundAtTo + 0.75 * scaleBoost, to.z + Math.cos(angL) * armDist * 0.5);
-          shockL.rotation.set(0, angL + Math.PI * 0.5, 0);
-          shockL.scale.set(armDist, (0.9 + Math.sin(bp * Math.PI) * 1.1) * scaleBoost, 1);
-          shockR.position.set(to.x + Math.sin(angR) * armDist * 0.5, groundAtTo + 0.75 * scaleBoost, to.z + Math.cos(angR) * armDist * 0.5);
-          shockR.rotation.set(0, angR + Math.PI * 0.5, 0);
-          shockR.scale.set(armDist, (0.9 + Math.sin(bp * Math.PI) * 1.1) * scaleBoost, 1);
+          const env = Math.sin(bp * Math.PI);
+          for (const sb of shockBeads) {
+            sb.mesh.visible = env > 0.04;
+            const ang = yaw + sb.side * 0.55;
+            const dist = sb.u * (1.2 + sp * 3.4) * scaleBoost;
+            const sx = to.x + Math.sin(ang) * dist;
+            const sz = to.z + Math.cos(ang) * dist;
+            sb.mesh.position.set(sx, ctx.sampleGroundY(sx, sz) + (0.28 + (1 - sb.u) * 0.85 * env) * scaleBoost, sz);
+            sb.mesh.scale.setScalar((1.15 - sb.u * 0.5) * env * scaleBoost);
+          }
         }
         if (lightIndex >= 0) {
           ctx.lights[lightIndex].position.copy(vGroup.position).setY(vGroup.position.y + 1.0);
@@ -1631,39 +1959,34 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
   }
 
   // J1. SACRED FLAME / BLUE FLARE (`sacred_fire`, `blue_flare`)
-  //     Blue Flare -> colossal cobalt-cyan plasma sun orb + counter-rotating blue fire rings!
-  //     Sacred Fire -> majestic twin iridescent phoenix wings + golden-magenta sacred vortex!
+  //     Blue Flare -> sizzling cluster of SMALL cyan-cobalt flame orbs + billowing rising blue pixel flame column!
+  //     Sacred Fire -> majestic twin iridescent phoenix wings + rising golden-magenta small-orb sacred flame pillar!
   if (sub === 'sacred_flame') {
     const isBlue = ctx.skillId === 'blue_flare';
     const duration = 2.05 * styleProfile.durationScale;
-    const flameMat = ctx.makeElementalStreamMat({
-      mode: isBlue ? 4 : 0,
-      coreHex: colBright,
-      midHex: colMid,
-      deepHex: colDeep,
-      wobble: 0.08,
-      additive: true,
-      opacity: 0.95,
-    });
-    const accentMat = ctx.makeElementalStreamMat({
-      mode: 5,
-      coreHex: 0xffffff,
-      midHex: isBlue ? 0x67e8f9 : 0xfbbf24,
-      deepHex: isBlue ? 0x1e40af : 0x9c36b5,
-      wobble: 0.06,
-      additive: true,
-      opacity: 0.9,
-    });
+    const orbMats = createPixelOrbPaletteMats(
+      ctx.makeBasicMat,
+      ctx.makeLambertMat,
+      colBright,
+      colMid,
+      colDeep,
+      isBlue ? 0x172554 : 0x4c1d95,
+    );
 
     if (isBlue) {
-      const orbCore = new THREE.Mesh(geos.meteorGeo, flameMat);
-      const orbHalo = new THREE.Mesh(geos.billowGeo, accentMat);
-      const ringA = new THREE.Mesh(geos.raggedBandGeo, flameMat);
-      const ringB = new THREE.Mesh(geos.raggedBandGeo, accentMat);
-      const burstPlume = new THREE.Mesh(geos.openTubeGeo, flameMat);
-      burstPlume.position.set(to.x, groundAtTo + 0.08, to.z);
-      burstPlume.visible = false;
-      group.add(orbCore, orbHalo, ringA, ringB, burstPlume);
+      const cluster = createPixelOrbCluster(group, geos.microOrbGeo, orbMats, {
+        beadCount: 10,
+        tailCount: 5,
+        clusterRadius: 0.42,
+        beadSize: 0.72,
+      });
+      const burstCol = createPixelFlameColumn(group, geos.microOrbGeo, orbMats, {
+        puffCount: 18,
+        includeSmokeTips: false,
+        riseSpeed: 1.75,
+      });
+      burstCol.root.position.set(to.x, groundAtTo + 0.06, to.z);
+      burstCol.root.visible = false;
       let detonated = false;
       let emitAcc = 0;
 
@@ -1672,30 +1995,18 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         lightIndex,
         update: (dt, age, p) => {
           const fade = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
-          ctx.syncStreamMat(flameMat, age * 2.2, fade * 0.95);
-          ctx.syncStreamMat(accentMat, age * 2.6, fade * 0.9);
+          orbMats.setFade(fade);
 
           const travel = smooth01(Math.min(1, p / 0.45));
           const posX = THREE.MathUtils.lerp(muzzle.x, to.x, travel);
-          const posY = THREE.MathUtils.lerp(muzzle.y + 0.9 * scaleBoost, groundAtTo + 1.35 * scaleBoost, travel) + Math.sin(travel * Math.PI) * 1.15 * scaleBoost;
+          const posY = THREE.MathUtils.lerp(muzzle.y + 0.75 * scaleBoost, groundAtTo + 1.0 * scaleBoost, travel) + Math.sin(travel * Math.PI) * 1.05 * scaleBoost;
           const posZ = THREE.MathUtils.lerp(muzzle.z, to.z, travel);
 
-          const orbSc = (p < 0.45 ? 0.55 + travel * 1.25 : 1.8 + (p - 0.45) * 2.8) * scaleBoost * fade;
-          orbCore.position.set(posX, posY, posZ);
-          orbCore.rotation.set(age * 4, age * 5, 0);
-          orbCore.scale.setScalar(orbSc);
-
-          orbHalo.position.set(posX, posY, posZ);
-          orbHalo.rotation.set(-age * 3, age * 3.5, 0);
-          orbHalo.scale.setScalar(orbSc * 1.28);
-
-          ringA.position.set(posX, posY, posZ);
-          ringA.rotation.set(0.75, age * 6.5, 0.35);
-          ringA.scale.setScalar((0.9 + travel * 1.5 + Math.max(0, p - 0.45) * 3.2) * scaleBoost * fade);
-
-          ringB.position.set(posX, posY, posZ);
-          ringB.rotation.set(-0.75, -age * 5.8, -0.4);
-          ringB.scale.setScalar((0.75 + travel * 1.4 + Math.max(0, p - 0.45) * 2.8) * scaleBoost * fade);
+          cluster.root.visible = p < 0.56;
+          if (cluster.root.visible) {
+            cluster.root.position.set(posX, posY, posZ);
+            cluster.update(age, (0.65 + travel * 0.55) * scaleBoost * fade, -dirX, 0.1, -dirZ, 1.35);
+          }
 
           if (travel >= 0.96 && !detonated) {
             detonated = true;
@@ -1703,7 +2014,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
             ctx.addFovPunch(0.56);
             particles.spawnBurst({
               x: to.x,
-              y: groundAtTo + 1.1,
+              y: groundAtTo + 0.9,
               z: to.z,
               kind: PARTICLE_KIND.ENERGY,
               count: 28,
@@ -1711,26 +2022,24 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
               speedMax: 13.0,
               upBias: 4.4,
               spread: 2.0,
-              radiusMin: 0.12,
-              radiusMax: 0.24,
+              radiusMin: 0.1,
+              radiusMax: 0.22,
               lifeMin: 0.9,
               lifeMax: 1.8,
               palette: [0xffffff, 0x67e8f9, 0x38bdf8, 0x1d4ed8],
             });
           }
           if (p >= 0.42) {
-            const bp = Math.min(1, (p - 0.42) / 0.56);
-            burstPlume.visible = fade > 0.04;
-            burstPlume.rotation.y = age * 3.2;
-            burstPlume.scale.set((1.1 + easeOutCubic(bp) * 1.8) * scaleBoost, (1.4 + Math.sin(bp * Math.PI) * 4.8) * scaleBoost, (1.1 + easeOutCubic(bp) * 1.8) * scaleBoost);
+            const bp = Math.min(1, (p - 0.42) / 0.58);
+            burstCol.update(age, 4.6 * Math.min(1.45, scaleBoost), 1.05 * scaleBoost, Math.sin(bp * Math.PI), ctx.castSpinSign);
           }
           emitAcc += dt;
           if (p < 0.8 && emitAcc >= 0.06) {
             emitAcc = 0;
             particles.spawnBurst({
-              x: posX + rnd(-0.7, 0.7),
+              x: posX + rnd(-0.6, 0.6),
               y: posY,
-              z: posZ + rnd(-0.7, 0.7),
+              z: posZ + rnd(-0.6, 0.6),
               kind: PARTICLE_KIND.ENERGY,
               count: 4,
               speedMin: 1.5,
@@ -1738,7 +2047,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
               upBias: 3.4,
               spread: 1.0,
               radiusMin: 0.08,
-              radiusMax: 0.16,
+              radiusMax: 0.15,
               lifeMin: 0.65,
               lifeMax: 1.3,
               palette: [0xffffff, 0x67e8f9, 0x38bdf8],
@@ -1746,24 +2055,41 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           }
           if (lightIndex >= 0) {
             ctx.lights[lightIndex].position.set(posX, posY + 0.8, posZ);
-            ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 5.2 * scaleBoost;
+            ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 5.0 * scaleBoost;
           }
         },
       };
     }
 
-    // Sacred Fire: Twin sweeping Ho-Oh Phoenix Wings flanking target + rainbow-gold ascending sacred plume!
+    // Sacred Fire: Twin sweeping Ho-Oh Phoenix Wings flanking target + rising small-orb sacred flame column!
+    const wingFlameMat = ctx.makeElementalStreamMat({
+      mode: 0,
+      coreHex: colBright,
+      midHex: colMid,
+      deepHex: colDeep,
+      wobble: 0.08,
+      additive: true,
+      opacity: 0.92,
+    });
+    const wingAccentMat = ctx.makeElementalStreamMat({
+      mode: 5,
+      coreHex: 0xffffff,
+      midHex: 0xfbbf24,
+      deepHex: 0x9c36b5,
+      wobble: 0.06,
+      additive: true,
+      opacity: 0.88,
+    });
     const wings: { mesh: THREE.Mesh; side: number; tier: number }[] = [];
     for (const side of [-1, 1]) {
       for (let tier = 0; tier < 3; tier++) {
-        const wm = new THREE.Mesh(tier === 0 ? geos.crescentSlashGeo : geos.windRibbonGeo, tier % 2 === 0 ? flameMat : accentMat);
+        const wm = new THREE.Mesh(tier === 0 ? geos.crescentSlashGeo : geos.windRibbonGeo, tier % 2 === 0 ? wingFlameMat : wingAccentMat);
         group.add(wm);
         wings.push({ mesh: wm, side, tier });
       }
     }
-    const sacredPillar = new THREE.Mesh(geos.openTubeGeo, accentMat);
-    sacredPillar.position.set(to.x, groundAtTo + 0.08, to.z);
-    group.add(sacredPillar);
+    const sacredCol = createPixelFlameColumn(group, geos.microOrbGeo, orbMats, { puffCount: 20, includeSmokeTips: false, riseSpeed: 1.55 });
+    sacredCol.root.position.set(to.x, groundAtTo + 0.06, to.z);
     let emitAcc = 0;
 
     return {
@@ -1773,11 +2099,10 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         const fade = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
         const spread = smooth01(Math.min(1, p / 0.42));
         const flap = Math.sin(age * 11) * 0.16;
-        ctx.syncStreamMat(flameMat, age * 1.9, fade * 0.94);
-        ctx.syncStreamMat(accentMat, age * 2.2, fade * 0.9);
-
-        sacredPillar.rotation.y = age * 2.8 * ctx.castSpinSign;
-        sacredPillar.scale.set((0.8 + spread * 1.35) * scaleBoost, (1.1 + Math.sin(p * Math.PI) * 4.9) * scaleBoost, (0.8 + spread * 1.35) * scaleBoost);
+        orbMats.setFade(fade);
+        ctx.syncStreamMat(wingFlameMat, age * 1.9, fade * 0.92);
+        ctx.syncStreamMat(wingAccentMat, age * 2.2, fade * 0.88);
+        sacredCol.update(age, 4.6 * Math.min(1.45, scaleBoost), 0.95 * scaleBoost, Math.sin(p * Math.PI), ctx.castSpinSign);
 
         for (const w of wings) {
           const latDist = (1.15 + spread * (1.45 + w.tier * 0.65)) * scaleBoost * w.side;
@@ -1818,47 +2143,32 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     };
   }
 
-  // J2. THERMAL SUPERNOVA (`overheat`, `burn_up`) — Imploding white-hot core -> expanding spherical shell + 6 pressurized steam vents!
+  // J2. THERMAL SUPERNOVA (`overheat`, `burn_up`) — Boiling small-orb core -> radial expanding steam/flame bead bursts!
   if (sub === 'thermal_supernova') {
     const duration = 2.0 * styleProfile.durationScale;
-    const coreMat = ctx.makeBasicMat(colBright, 0.96, true);
-    const shellMat = ctx.makeElementalStreamMat({
-      mode: 5,
-      coreHex: colBright,
-      midHex: colMid,
-      deepHex: colDeep,
-      wobble: 0.08,
-      additive: true,
-      opacity: 0.92,
-    });
-    const ventMat = ctx.makeElementalStreamMat({
-      mode: 3,
-      coreHex: 0xffffff,
-      midHex: 0xe2e8f0,
-      deepHex: colMid,
-      wobble: 0.09,
-      additive: false,
-      opacity: 0.78,
-    });
-    const coreSphere = new THREE.Mesh(geos.meteorGeo, coreMat);
-    coreSphere.position.set(to.x, groundAtTo + 1.25 * scaleBoost, to.z);
-    const rings = [0, 1, 2].map(() => {
-      const m = new THREE.Mesh(geos.raggedBandGeo, shellMat);
-      m.position.set(to.x, groundAtTo + 1.15 * scaleBoost, to.z);
-      group.add(m);
-      return m;
-    });
-    const vents: { mesh: THREE.Mesh; ang: number }[] = [];
+    const orbMats = createPixelOrbPaletteMats(ctx.makeBasicMat, ctx.makeLambertMat, colBright, colMid, colDeep, 0xdbeafe);
+    const coreCluster = createPixelOrbCluster(group, geos.microOrbGeo, orbMats, { beadCount: 8, tailCount: 0, clusterRadius: 0.36, beadSize: 0.72 });
+    coreCluster.root.position.set(to.x, groundAtTo + 1.15 * scaleBoost, to.z);
+
+    // 6 pressurized radial vent jets made of streaming small steam/fire orbs (ZERO rigid cones!)
+    const ventBeads: { mesh: THREE.Mesh; dirX: number; dirY: number; dirZ: number; phase: number; sc: number }[] = [];
     for (let i = 0; i < 6; i++) {
-      const vm = new THREE.Mesh(geos.openTubeGeo, ventMat);
-      vm.position.set(to.x, groundAtTo + 0.95 * scaleBoost, to.z);
       const ang = (i / 6) * Math.PI * 2 + rnd(-0.15, 0.15);
-      vm.rotation.set(Math.PI * 0.36, ang, 0);
-      vm.visible = false;
-      group.add(vm);
-      vents.push({ mesh: vm, ang });
+      for (let k = 0; k < 4; k++) {
+        const mat = k === 0 ? orbMats.coreMat : k === 1 ? orbMats.midMat : orbMats.smokeMat;
+        const m = new THREE.Mesh(geos.microOrbGeo, mat);
+        m.visible = false;
+        group.add(m);
+        ventBeads.push({
+          mesh: m,
+          dirX: Math.cos(ang),
+          dirY: 0.28 + rnd(0, 0.38),
+          dirZ: Math.sin(ang),
+          phase: k * 0.18,
+          sc: (0.85 - k * 0.14) * scaleBoost,
+        });
+      }
     }
-    group.add(coreSphere);
     let blasted = false;
 
     return {
@@ -1866,14 +2176,12 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       lightIndex,
       update: (_dt, age, p) => {
         const fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
-        ctx.syncStreamMat(shellMat, age * 2.4, fade * 0.92);
-        ctx.syncStreamMat(ventMat, age * 2.0, fade * 0.76);
+        orbMats.setFade(fade);
 
         if (p < 0.24) {
           const cp = smooth01(p / 0.24);
-          coreSphere.scale.setScalar((1.65 - cp * 0.95) * scaleBoost);
-          coreMat.opacity = 0.95;
-          rings.forEach((r) => { r.visible = false; });
+          coreCluster.root.visible = true;
+          coreCluster.update(age, (1.35 - cp * 0.65) * scaleBoost);
           ctx.addFovPunch(-0.26 * cp);
         } else {
           if (!blasted) {
@@ -1899,22 +2207,25 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           }
           const bp = Math.min(1, (p - 0.24) / 0.76);
           const bs = easeOutCubic(bp);
-          coreSphere.scale.setScalar((0.75 + bs * 3.6) * scaleBoost);
-          coreMat.opacity = Math.max(0, (1 - bp * 1.25) * 0.94);
-
-          rings[0].visible = fade > 0.04;
-          rings[0].rotation.set(0, age * 3.4, 0);
-          rings[0].scale.set((1.1 + bs * 4.4) * scaleBoost, 1.3 * scaleBoost * fade, (1.1 + bs * 4.4) * scaleBoost);
-          rings[1].visible = fade > 0.04;
-          rings[1].rotation.set(Math.PI * 0.42, age * 2.8, 0.5);
-          rings[1].scale.setScalar((1.0 + bs * 3.6) * scaleBoost * fade);
-          rings[2].visible = fade > 0.04;
-          rings[2].rotation.set(-Math.PI * 0.42, -age * 2.6, -0.5);
-          rings[2].scale.setScalar((1.0 + bs * 3.4) * scaleBoost * fade);
-
-          for (const v of vents) {
-            v.mesh.visible = fade > 0.05;
-            v.mesh.scale.set((0.35 + bs * 0.55) * scaleBoost, (1.2 + bs * 3.6) * scaleBoost, (0.35 + bs * 0.55) * scaleBoost);
+          coreCluster.root.visible = bp < 0.55;
+          if (coreCluster.root.visible) {
+            coreCluster.update(age, (0.75 + bs * 1.1) * scaleBoost * (1 - bp / 0.55));
+          }
+          for (const vb of ventBeads) {
+            const vp = (bp - vb.phase * 0.35) / 0.75;
+            if (vp > 0 && vp < 1) {
+              const vs = easeOutCubic(vp);
+              const dist = (0.4 + vs * 3.8) * scaleBoost;
+              vb.mesh.visible = true;
+              vb.mesh.position.set(
+                to.x + vb.dirX * dist,
+                groundAtTo + 0.95 * scaleBoost + vb.dirY * dist,
+                to.z + vb.dirZ * dist,
+              );
+              vb.mesh.scale.setScalar(vb.sc * Math.sin(vp * Math.PI));
+            } else {
+              vb.mesh.visible = false;
+            }
           }
         }
         if (lightIndex >= 0) {
@@ -1925,34 +2236,15 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     };
   }
 
-  // J3. BLAZING ORB BOMB (`pyro_ball`, `fusion_flare`, `searing_shot`, `fireball`, `flame_burst`, & splash/orb moves!)
-  //     Spinning composite incandescent 3D elemental sphere(s) kicked/lobbed on high parabolic arcs -> radiant burst!
+  // J3. SMALL-ORB PIXEL CLUSTER BOMB (`pyro_ball`, `fusion_flare`, `searing_shot`, `fireball`, & splash/orb moves!)
+  //     Compact boiling cluster of SMALL round orbs ("小圆球") arcing forward with tapering pixel bead tail -> puff burst!
   if (sub === 'blazing_orb_bomb') {
-    const duration = 1.75 * styleProfile.durationScale;
+    const duration = 1.72 * styleProfile.durationScale;
     const count = Math.max(1, Math.min(3, styleProfile.burstWaves));
-    const coreMat = ctx.makeBasicMat(colBright, 0.96, true);
-    const shellMat = ctx.makeElementalStreamMat({
-      mode: skillType === 'fire' ? 0 : 4,
-      coreHex: colBright,
-      midHex: colMid,
-      deepHex: colDeep,
-      wobble: 0.07,
-      additive: true,
-      opacity: 0.94,
-    });
-    const blastMat = ctx.makeElementalStreamMat({
-      mode: 5,
-      coreHex: 0xffffff,
-      midHex: colBright,
-      deepHex: colDeep,
-      wobble: 0.06,
-      additive: true,
-      opacity: 0.92,
-    });
+    const orbMats = createPixelOrbPaletteMats(ctx.makeBasicMat, ctx.makeLambertMat, colBright, colMid, colDeep);
 
     const orbs: {
-      grp: THREE.Group;
-      ring: THREE.Mesh;
+      cluster: PixelOrbClusterHandle;
       tx: number;
       tz: number;
       arcH: number;
@@ -1960,36 +2252,41 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       sc: number;
       detonated: boolean;
       detAge: number;
-      blast: THREE.Mesh;
+      burstBeads: { mesh: THREE.Mesh; dx: number; dy: number; dz: number; sc: number }[];
     }[] = [];
 
     for (let i = 0; i < count; i++) {
-      const grp = new THREE.Group();
-      const inner = new THREE.Mesh(geos.meteorGeo, coreMat);
-      inner.scale.setScalar(0.62);
-      const outer = new THREE.Mesh(geos.billowGeo, shellMat);
-      outer.scale.setScalar(1.08);
-      const ring = new THREE.Mesh(geos.crescentSlashGeo, blastMat);
-      ring.scale.setScalar(1.35);
-      grp.add(inner, outer, ring);
-      grp.visible = false;
-      const blast = new THREE.Mesh(geos.raggedBandGeo, blastMat);
-      blast.visible = false;
-      group.add(grp, blast);
+      const cluster = createPixelOrbCluster(group, geos.microOrbGeo, orbMats, {
+        beadCount: count === 1 ? 8 : 6,
+        tailCount: 4,
+        clusterRadius: count === 1 ? 0.36 : 0.28,
+        beadSize: count === 1 ? 0.68 : 0.56,
+      });
+      cluster.root.visible = false;
+
+      const burstBeads: { mesh: THREE.Mesh; dx: number; dy: number; dz: number; sc: number }[] = [];
+      const bCount = count === 1 ? 10 : 6;
+      for (let b = 0; b < bCount; b++) {
+        const bm = new THREE.Mesh(geos.microOrbGeo, b < 3 ? orbMats.coreMat : b < bCount - 2 ? orbMats.midMat : orbMats.deepMat);
+        bm.visible = false;
+        group.add(bm);
+        const ba = (b / bCount) * Math.PI * 2 + rnd(-0.25, 0.25);
+        const br = rnd(0.9, 2.2) * (count === 1 ? 1.15 : 0.85) * scaleBoost;
+        burstBeads.push({ mesh: bm, dx: Math.cos(ba) * br, dy: rnd(0.4, 1.9) * scaleBoost, dz: Math.sin(ba) * br, sc: rnd(0.45, 0.88) * scaleBoost });
+      }
 
       const spreadR = count === 1 ? 0 : 1.7 * scaleBoost;
       const ang = (i / Math.max(1, count)) * Math.PI * 2 + rnd(-0.3, 0.3);
       orbs.push({
-        grp,
-        ring,
+        cluster,
         tx: to.x + Math.cos(ang) * spreadR,
         tz: to.z + Math.sin(ang) * spreadR,
-        arcH: (count === 1 ? 3.2 : rnd(2.1, 3.3)) * Math.min(1.5, scaleBoost),
+        arcH: (count === 1 ? 2.6 : rnd(1.8, 2.8)) * Math.min(1.4, scaleBoost),
         delay: i * 0.14,
-        sc: (count === 1 ? 1.15 : 0.76) * scaleBoost,
+        sc: (count === 1 ? 1.0 : 0.78) * scaleBoost,
         detonated: false,
         detAge: 0,
-        blast,
+        burstBeads,
       });
     }
     let emitAcc = 0;
@@ -1999,9 +2296,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       lightIndex,
       update: (dt, age, p) => {
         const fade = p > 0.76 ? Math.max(0, 1 - (p - 0.76) / 0.24) : 1;
-        coreMat.opacity = fade * 0.96;
-        ctx.syncStreamMat(shellMat, age * 2.4, fade * 0.94);
-        ctx.syncStreamMat(blastMat, age * 2.1, fade * 0.92);
+        orbMats.setFade(fade);
         emitAcc += dt;
 
         for (const o of orbs) {
@@ -2009,70 +2304,71 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           if (flyP >= 0 && flyP <= 1) {
             const s = smooth01(flyP);
             const gy = ctx.sampleGroundY(o.tx, o.tz);
-            o.grp.visible = true;
-            o.grp.position.set(
-              THREE.MathUtils.lerp(muzzle.x, o.tx, s),
-              THREE.MathUtils.lerp(muzzle.y + 0.5, gy + 0.75 * o.sc, s) + Math.sin(flyP * Math.PI) * o.arcH,
-              THREE.MathUtils.lerp(muzzle.z, o.tz, s),
-            );
-            o.grp.rotation.x += dt * 15;
-            o.grp.rotation.y += dt * 10;
-            o.ring.rotation.z += dt * 14;
-            o.grp.scale.setScalar(o.sc * (0.7 + 0.35 * Math.sin(flyP * Math.PI)));
+            const ox = THREE.MathUtils.lerp(muzzle.x, o.tx, s);
+            const oy = THREE.MathUtils.lerp(muzzle.y + 0.45, gy + 0.65 * o.sc, s) + Math.sin(flyP * Math.PI) * o.arcH;
+            const oz = THREE.MathUtils.lerp(muzzle.z, o.tz, s);
+            o.cluster.root.visible = true;
+            o.cluster.root.position.set(ox, oy, oz);
+            // Tangent-aware tail direction curving smoothly along the parabolic trajectory!
+            const vySlope = Math.cos(flyP * Math.PI) * 0.55;
+            o.cluster.update(age, o.sc * (0.78 + 0.28 * Math.sin(flyP * Math.PI)), -dirX, -vySlope, -dirZ, 1.35);
             if (emitAcc >= 0.055) {
               particles.spawnBurst({
-                x: o.grp.position.x,
-                y: o.grp.position.y,
-                z: o.grp.position.z,
+                x: ox,
+                y: oy,
+                z: oz,
                 kind: pKind,
                 count: 3,
                 speedMin: 1.0,
-                speedMax: 3.2,
-                upBias: 2.2,
-                spread: 0.7,
+                speedMax: 3.0,
+                upBias: 2.0,
+                spread: 0.6,
                 radiusMin: 0.08,
-                radiusMax: 0.16,
-                lifeMin: 0.45,
-                lifeMax: 0.95,
+                radiusMax: 0.15,
+                lifeMin: 0.42,
+                lifeMax: 0.9,
                 palette: [0xffffff, colBright, colMid, colDeep],
               });
             }
           } else if (flyP > 1) {
-            o.grp.visible = false;
+            o.cluster.root.visible = false;
             const gy = ctx.sampleGroundY(o.tx, o.tz);
             if (!o.detonated) {
               o.detonated = true;
-              ctx.addShake(count === 1 ? 0.62 : 0.36);
-              ctx.addFovPunch(count === 1 ? 0.46 : 0.24);
+              ctx.addShake(count === 1 ? 0.58 : 0.32);
+              ctx.addFovPunch(count === 1 ? 0.42 : 0.22);
               particles.spawnBurst({
                 x: o.tx,
-                y: gy + 0.65,
+                y: gy + 0.55,
                 z: o.tz,
                 kind: pKind,
-                count: count === 1 ? 26 : 12,
-                speedMin: 4.0,
-                speedMax: 12.0,
-                upBias: 4.2,
-                spread: 1.8,
-                radiusMin: 0.11,
-                radiusMax: 0.24,
-                lifeMin: 0.75,
-                lifeMax: 1.6,
+                count: count === 1 ? 24 : 12,
+                speedMin: 3.8,
+                speedMax: 11.5,
+                upBias: 4.0,
+                spread: 1.6,
+                radiusMin: 0.1,
+                radiusMax: 0.22,
+                lifeMin: 0.7,
+                lifeMax: 1.5,
                 palette: [0xffffff, colBright, colMid, colDeep],
               });
             }
             o.detAge += dt;
-            const bp = Math.min(1, o.detAge / 0.68);
-            o.blast.visible = bp < 1;
-            o.blast.position.set(o.tx, gy + 0.22, o.tz);
-            o.blast.rotation.y = age * 3.0;
-            o.blast.scale.set((0.8 + easeOutCubic(bp) * (count === 1 ? 3.5 : 2.3)) * scaleBoost, (0.9 + Math.sin(bp * Math.PI) * 1.5) * scaleBoost, (0.8 + easeOutCubic(bp) * (count === 1 ? 3.5 : 2.3)) * scaleBoost);
+            const bp = Math.min(1, o.detAge / 0.62);
+            const bs = easeOutCubic(bp);
+            const env = Math.sin(bp * Math.PI);
+            for (const bb of o.burstBeads) {
+              bb.mesh.visible = bp < 1 && env > 0.04;
+              bb.mesh.position.set(o.tx + bb.dx * bs, gy + 0.35 + bb.dy * Math.sin(bp * Math.PI * 0.75), o.tz + bb.dz * bs);
+              bb.mesh.scale.setScalar(bb.sc * env);
+            }
           }
         }
         if (emitAcc >= 0.055) emitAcc = 0;
         if (lightIndex >= 0) {
           const lead = orbs[0];
-          ctx.lights[lightIndex].position.set(lead.detonated ? lead.tx : lead.grp.position.x, (lead.detonated ? groundAtTo : lead.grp.position.y) + 1.2, lead.detonated ? lead.tz : lead.grp.position.z);
+          ctx.lights[lightIndex].position.set(lead.detonated ? lead.tx : lead.cluster.root.position.x, (lead.detonated ? groundAtTo : lead.cluster.root.position.y) + 1.2, lead.detonated ? lead.tz : lead.cluster.root.position.z);
           ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 4.4 * scaleBoost;
         }
       },
@@ -2271,56 +2567,59 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     };
   }
 
-  // J6. FLAME / ELEMENTAL PILLAR RING (`blast_burn`, `fire_pledge`, `inferno`, `burning_jealousy`, high-power `nova_ring`)
-  //     Glowing ground fissure ring + staggered 5–7 tall roaring elemental pillars bursting straight UP from terrain!
+  // J6. ORGANIC SMALL-ORB FLAME PILLAR RING (`blast_burn`, `fire_pledge`, `inferno`, `burning_jealousy`, high-power `nova_ring`)
+  //     5–7 organic billowing rising columns of SMALL round flame/smoke orbs (ZERO rigid upside-down flat-top cones!)
   if (sub === 'flame_pillar_ring') {
     const duration = 2.05 * styleProfile.durationScale;
     const pillarCount = Math.max(5, Math.min(7, styleProfile.burstWaves));
-    const pillarMat = ctx.makeElementalStreamMat({
-      mode: skillType === 'fire' ? 0 : 4,
-      coreHex: colBright,
-      midHex: colMid,
-      deepHex: colDeep,
-      wobble: 0.1,
-      additive: true,
-      opacity: 0.94,
-    });
-    const fissureMat = ctx.makeElementalStreamMat({
-      mode: 5,
-      coreHex: 0xffffff,
-      midHex: colMid,
-      deepHex: colDeep,
-      wobble: 0.05,
-      additive: true,
-      opacity: 0.9,
-    });
-    const baseRing = new THREE.Mesh(geos.raggedBandGeo, fissureMat);
-    baseRing.position.set(to.x, groundAtTo + 0.14, to.z);
-    group.add(baseRing);
+    const orbMats = createPixelOrbPaletteMats(ctx.makeBasicMat, ctx.makeLambertMat, colBright, colMid, colDeep, 0x2a1f24);
 
-    const pillars: { mesh: THREE.Mesh; core: THREE.Mesh; x: number; z: number; maxH: number; r: number; delay: number; fired: boolean }[] = [];
+    // Glowing ring of small churning base embers on the ground
+    const groundBeads: { mesh: THREE.Mesh; a: number; r: number; sc: number; ph: number }[] = [];
+    for (let i = 0; i < 14; i++) {
+      const m = new THREE.Mesh(geos.microOrbGeo, i % 3 === 0 ? orbMats.coreMat : orbMats.midMat);
+      group.add(m);
+      groundBeads.push({
+        mesh: m,
+        a: (i / 14) * Math.PI * 2 + rnd(-0.15, 0.15),
+        r: rnd(1.5, 2.9) * scaleBoost,
+        sc: rnd(0.45, 0.8) * scaleBoost,
+        ph: rnd(0, Math.PI * 2),
+      });
+    }
+
+    const pillars: {
+      col: PixelFlameColumnHandle;
+      x: number;
+      z: number;
+      maxH: number;
+      baseR: number;
+      delay: number;
+      spinSign: number;
+      fired: boolean;
+    }[] = [];
     for (let i = 0; i < pillarCount; i++) {
       const isCenter = i === 0;
-      const a = ((i - 1) / Math.max(1, pillarCount - 1)) * Math.PI * 2 + rnd(-0.2, 0.2);
-      const distR = isCenter ? 0 : rnd(1.8, 3.1) * scaleBoost;
+      const a = ((i - 1) / Math.max(1, pillarCount - 1)) * Math.PI * 2 + rnd(-0.22, 0.22);
+      const distR = isCenter ? 0 : rnd(1.85, 3.15) * scaleBoost;
       const px = to.x + Math.cos(a) * distR;
       const pz = to.z + Math.sin(a) * distR;
       const py = ctx.sampleGroundY(px, pz);
-      const pm = new THREE.Mesh(geos.openTubeGeo, pillarMat);
-      pm.position.set(px, py + 0.04, pz);
-      pm.visible = false;
-      const cm = new THREE.Mesh(geos.spikeGeo, fissureMat);
-      cm.position.set(px, py + 0.04, pz);
-      cm.visible = false;
-      group.add(pm, cm);
+      const col = createPixelFlameColumn(group, geos.microOrbGeo, orbMats, {
+        puffCount: isCenter ? 20 : 14,
+        includeSmokeTips: true,
+        riseSpeed: rnd(1.35, 1.85),
+      });
+      col.root.position.set(px, py + 0.04, pz);
+      col.root.visible = false;
       pillars.push({
-        mesh: pm,
-        core: cm,
+        col,
         x: px,
         z: pz,
-        maxH: (isCenter ? 6.2 : rnd(3.8, 5.2)) * Math.min(1.55, scaleBoost),
-        r: (isCenter ? 1.15 : rnd(0.62, 0.88)) * scaleBoost,
-        delay: isCenter ? 0.18 : 0.06 + (i / pillarCount) * 0.28,
+        maxH: (isCenter ? 5.2 : rnd(3.2, 4.4)) * Math.min(1.45, scaleBoost),
+        baseR: (isCenter ? 0.92 : rnd(0.56, 0.78)) * scaleBoost,
+        delay: isCenter ? 0.16 : 0.04 + (i / pillarCount) * 0.26,
+        spinSign: i % 2 === 0 ? 1 : -1,
         fired: false,
       });
     }
@@ -2328,24 +2627,24 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     return {
       duration,
       lightIndex,
-      update: (dt, age, p) => {
+      update: (_dt, age, p) => {
         const fade = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
-        ctx.syncStreamMat(pillarMat, age * 2.3, fade * 0.94);
-        ctx.syncStreamMat(fissureMat, age * 1.9, fade * 0.9);
+        orbMats.setFade(fade);
 
-        baseRing.rotation.y = age * 1.8 * ctx.castSpinSign;
-        baseRing.scale.set((1.4 + smooth01(Math.min(1, p * 1.8)) * 2.4) * scaleBoost, (0.65 + Math.sin(p * Math.PI) * 0.85) * scaleBoost, (1.4 + smooth01(Math.min(1, p * 1.8)) * 2.4) * scaleBoost);
+        const gEnv = Math.sin(p * Math.PI);
+        for (const gb of groundBeads) {
+          const ang = gb.a + age * 1.1 * ctx.castSpinSign;
+          const gx = to.x + Math.cos(ang) * gb.r * (0.45 + 0.55 * smooth01(Math.min(1, p * 2.2)));
+          const gz = to.z + Math.sin(ang) * gb.r * (0.45 + 0.55 * smooth01(Math.min(1, p * 2.2)));
+          gb.mesh.position.set(gx, ctx.sampleGroundY(gx, gz) + 0.22 * scaleBoost, gz);
+          gb.mesh.scale.setScalar(gb.sc * gEnv * (0.8 + 0.28 * Math.sin(age * 14 + gb.ph)));
+        }
 
         for (const pl of pillars) {
-          const ep = (p - pl.delay) / 0.64;
+          const ep = (p - pl.delay) / 0.66;
           if (ep >= 0 && ep <= 1) {
             const env = Math.sin(ep * Math.PI);
-            const shoot = easeOutCubic(Math.min(1, ep / 0.35));
-            pl.mesh.visible = true;
-            pl.core.visible = true;
-            pl.mesh.rotation.y += dt * 3.5 * ctx.castSpinSign;
-            pl.mesh.scale.set(pl.r * (0.65 + 0.55 * env), pl.maxH * shoot * (0.65 + 0.35 * env), pl.r * (0.65 + 0.55 * env));
-            pl.core.scale.set(pl.r * 0.85 * env, pl.maxH * 0.85 * shoot, pl.r * 0.85 * env);
+            pl.col.update(age, pl.maxH, pl.baseR, env, pl.spinSign);
             if (!pl.fired && ep > 0.14) {
               pl.fired = true;
               ctx.addShake(0.32);
@@ -2354,21 +2653,20 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
                 y: ctx.sampleGroundY(pl.x, pl.z) + 0.5,
                 z: pl.z,
                 kind: pKind,
-                count: 7,
+                count: 8,
                 speedMin: 2.0,
                 speedMax: 7.0,
                 upBias: 5.5,
                 spread: 1.0,
-                radiusMin: 0.1,
-                radiusMax: 0.22,
+                radiusMin: 0.09,
+                radiusMax: 0.2,
                 lifeMin: 0.75,
                 lifeMax: 1.5,
                 palette: [0xffffff, colBright, colMid, colDeep],
               });
             }
           } else {
-            pl.mesh.visible = false;
-            pl.core.visible = false;
+            pl.col.root.visible = false;
           }
         }
         if (lightIndex >= 0) {
@@ -2482,11 +2780,11 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       additive: true,
       opacity: 0.92,
     });
-    const orbMat = ctx.makeBasicMat(colMid, 0.95, true);
+    const orbMat = ctx.makeBasicMat(colBright, 1.0, false);
     const dancerCount = 8;
     const dancers: { orb: THREE.Mesh; wing: THREE.Mesh; phase: number; tier: number }[] = [];
     for (let i = 0; i < dancerCount; i++) {
-      const orb = new THREE.Mesh(geos.meteorGeo, orbMat);
+      const orb = new THREE.Mesh(geos.microOrbGeo, orbMat);
       const wing = new THREE.Mesh(geos.crescentSlashGeo, petalMat);
       group.add(orb, wing);
       dancers.push({ orb, wing, phase: (i / dancerCount) * Math.PI * 2, tier: i % 2 });
@@ -2544,42 +2842,36 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
   }
 
   // J9. LANDMINE TRAP DETONATE (`shell_trap`, mines & traps)
-  //     Spiked volcanic shell-mine drops onto target -> blinks 3 escalating warning flashes -> violently erupts upward!
+  //     Spiked volcanic shell-mine drops onto target -> blinks 3 warning flashes -> billowing small-orb flame column blasts UP!
   if (sub === 'landmine_trap_detonate') {
     const duration = 2.05 * styleProfile.durationScale;
     const shellMat = ctx.makeLambertMat(0x3f2421, colMid, 0.55);
-    const glowMat = ctx.makeBasicMat(colBright, 0.95, true);
-    const blastMat = ctx.makeElementalStreamMat({
-      mode: 0,
-      coreHex: 0xffffff,
-      midHex: colMid,
-      deepHex: colDeep,
-      wobble: 0.11,
-      additive: true,
-      opacity: 0.95,
-    });
+    const glowMat = ctx.makeBasicMat(colBright, 1.0, false);
+    const orbMats = createPixelOrbPaletteMats(ctx.makeBasicMat, ctx.makeLambertMat, 0xffffff, colMid, colDeep, 0x292524);
 
     const mineGrp = new THREE.Group();
     const body = new THREE.Mesh(geos.rockSlabGeo, shellMat);
-    body.scale.set(1.5, 0.72, 1.5);
+    body.scale.set(1.35, 0.65, 1.35);
     mineGrp.add(body);
-    const hornMeshes: THREE.Mesh[] = [];
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
       const horn = new THREE.Mesh(geos.spikeGeo, i % 2 === 0 ? glowMat : shellMat);
-      horn.position.set(Math.cos(a) * 0.72, 0.18, Math.sin(a) * 0.72);
+      horn.position.set(Math.cos(a) * 0.65, 0.16, Math.sin(a) * 0.65);
       horn.rotation.set(Math.sin(a) * 0.75, 0, -Math.cos(a) * 0.75);
-      horn.scale.set(0.32, 0.95, 0.32);
+      horn.scale.set(0.28, 0.85, 0.28);
       mineGrp.add(horn);
-      hornMeshes.push(horn);
     }
-    const blastCone = new THREE.Mesh(geos.openTubeGeo, blastMat);
-    blastCone.position.set(to.x, groundAtTo + 0.05, to.z);
-    blastCone.visible = false;
-    const blastRing = new THREE.Mesh(geos.raggedBandGeo, blastMat);
-    blastRing.position.set(to.x, groundAtTo + 0.2, to.z);
-    blastRing.visible = false;
-    group.add(mineGrp, blastCone, blastRing);
+    const blastCol = createPixelFlameColumn(group, geos.microOrbGeo, orbMats, { puffCount: 22, includeSmokeTips: true, riseSpeed: 1.9 });
+    blastCol.root.position.set(to.x, groundAtTo + 0.05, to.z);
+    blastCol.root.visible = false;
+    const blastRingBeads: { mesh: THREE.Mesh; a: number; sc: number }[] = [];
+    for (let i = 0; i < 12; i++) {
+      const bm = new THREE.Mesh(geos.microOrbGeo, i % 2 === 0 ? orbMats.midMat : orbMats.deepMat);
+      bm.visible = false;
+      group.add(bm);
+      blastRingBeads.push({ mesh: bm, a: (i / 12) * Math.PI * 2 + rnd(-0.12, 0.12), sc: rnd(0.55, 0.95) * scaleBoost });
+    }
+    group.add(mineGrp);
     let boomed = false;
 
     return {
@@ -2587,10 +2879,9 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       lightIndex,
       update: (_dt, age, p) => {
         const fade = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
-        ctx.syncStreamMat(blastMat, age * 2.5, fade * 0.95);
+        orbMats.setFade(fade);
 
         if (p < 0.44) {
-          // Drop & arm with 3 urgent escalating red-white warning pulses!
           const drop = smooth01(Math.min(1, p / 0.14));
           const pulse = 0.5 + 0.5 * Math.sin(p * Math.PI * 16);
           mineGrp.visible = true;
@@ -2598,7 +2889,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           mineGrp.rotation.y = age * (1.2 + p * 8);
           mineGrp.scale.setScalar((0.85 + pulse * 0.22) * scaleBoost);
           shellMat.emissiveIntensity = 0.4 + pulse * 1.4;
-          glowMat.opacity = 0.5 + pulse * 0.5;
+          glowMat.opacity = 0.55 + pulse * 0.45;
         } else {
           mineGrp.visible = false;
           if (!boomed) {
@@ -2624,12 +2915,14 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           }
           const bp = Math.min(1, (p - 0.44) / 0.56);
           const bs = easeOutCubic(bp);
-          blastCone.visible = fade > 0.04;
-          blastCone.rotation.y = age * 3.8;
-          blastCone.scale.set((1.0 + bs * 2.0) * scaleBoost, (1.5 + bs * 5.2) * scaleBoost, (1.0 + bs * 2.0) * scaleBoost);
-          blastRing.visible = fade > 0.04;
-          blastRing.rotation.y = -age * 2.6;
-          blastRing.scale.set((1.1 + bs * 4.5) * scaleBoost, (0.9 + Math.sin(bp * Math.PI) * 1.6) * scaleBoost, (1.1 + bs * 4.5) * scaleBoost);
+          const env = Math.sin(bp * Math.PI);
+          blastCol.update(age, 5.2 * Math.min(1.5, scaleBoost), 1.15 * scaleBoost, env, ctx.castSpinSign);
+          for (const rb of blastRingBeads) {
+            rb.mesh.visible = env > 0.04;
+            const rr = (0.85 + bs * 3.8) * scaleBoost;
+            rb.mesh.position.set(to.x + Math.cos(rb.a) * rr, groundAtTo + 0.36 * scaleBoost, to.z + Math.sin(rb.a) * rr);
+            rb.mesh.scale.setScalar(rb.sc * env);
+          }
         }
         if (lightIndex >= 0) {
           ctx.lights[lightIndex].position.set(to.x, groundAtTo + 1.8, to.z);

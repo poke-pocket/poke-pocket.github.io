@@ -8,6 +8,10 @@ import {
   buildLifeSiphonVfx,
   buildSignatureStrikeVfx,
   buildStatusAuraRitualVfx,
+  createPixelOrbCluster,
+  createPixelOrbPaletteMats,
+  type PixelOrbClusterHandle,
+  type PixelOrbPaletteMats,
   type SignatureVfxBuilderContext,
 } from './moveSignatureVfxBuilders3D';
 
@@ -1150,6 +1154,7 @@ export function createPhysicalSkillVfx3D(
   const rockSlabGeo = new THREE.DodecahedronGeometry(0.58, 0);
   const billowGeo = new THREE.DodecahedronGeometry(0.52, 0);
   const meteorGeo = new THREE.IcosahedronGeometry(0.72, 1);
+  const microOrbGeo = new THREE.SphereGeometry(0.28, 8, 6);
   const waveCrestGeo = createBreakingWaveGeometry();
   const windRibbonGeo = createWindRibbonGeometry();
   const openTubeGeo = new THREE.CylinderGeometry(1.0, 0.18, 1.0, 12, 10, true);
@@ -1173,6 +1178,7 @@ export function createPhysicalSkillVfx3D(
     rockSlabGeo,
     billowGeo,
     meteorGeo,
+    microOrbGeo,
     waveCrestGeo,
     windRibbonGeo,
     openTubeGeo,
@@ -1453,61 +1459,77 @@ export function createPhysicalSkillVfx3D(
     let actor: VfxActor;
 
     // -------------------------------------------------------------------------
-    // 1. FIRE JET — Volumetric roaring pixel-flame stream shader + rising thermal smoke & embers!
+    // 1. FIRE JET — Roaring stream of boiling pixel small-orbs ("小圆球火焰流") + rising ash puffs!
     // -------------------------------------------------------------------------
     if (archetype === 'fire_jet') {
       const duration = 1.95 * styleProfile.durationScale;
-      const flameOuterMat = makeElementalStreamMat({
-        mode: 0,
-        coreHex: colBright,
-        midHex: colMid,
-        deepHex: colDeep,
-        wobble: 0.14,
-        additive: false,
-        opacity: 0.94,
-      });
-      const flameCoreMat = makeElementalStreamMat({
-        mode: 0,
-        coreHex: 0xffffff,
-        midHex: colBright,
-        deepHex: colMid,
-        wobble: 0.08,
-        additive: true,
-        opacity: 0.92,
-      });
-      const flameOuter = new THREE.Mesh(openTubeGeo, flameOuterMat);
-      const flameCore = new THREE.Mesh(openTubeGeo, flameCoreMat);
-      group.add(flameOuter);
-      group.add(flameCore);
+      const jetOrbMats = createPixelOrbPaletteMats(
+        makeBasicMat,
+        makeLambertMat,
+        colBright,
+        colMid,
+        colDeep,
+        0x3b2d2a,
+      );
 
-      // Billowing dark thermal smoke & fiery licking plumes trailing above the flame jet
-      const smokeCount = 12;
+      // Blazing mouth ignition orb anchored directly at the live Pokémon muzzle (children[0])!
+      const muzzleOrb = new THREE.Mesh(microOrbGeo, jetOrbMats.coreMat);
+      muzzleOrb.visible = false;
+      group.add(muzzleOrb);
+
+      // 26 continuous streaming small round flame orbs erupting from mouth -> flaring at target -> curling into ash tips!
+      const streamCount = 26;
+      const streamOrbs: {
+        mesh: THREE.Mesh;
+        u0: number;
+        travelDur: number;
+        swirlAng: number;
+        swirlSpd: number;
+        spreadFrac: number;
+        riseMax: number;
+        baseSc: number;
+        wobPh: number;
+      }[] = [];
+      for (let i = 0; i < streamCount; i++) {
+        const mesh = new THREE.Mesh(microOrbGeo, jetOrbMats.coreMat);
+        mesh.visible = false;
+        group.add(mesh);
+        streamOrbs.push({
+          mesh,
+          u0: i / streamCount,
+          travelDur: rnd(0.42, 0.58),
+          swirlAng: i * 2.39996 + rnd(-0.25, 0.25),
+          swirlSpd: randSign() * rnd(5.0, 9.5),
+          spreadFrac: rnd(0.22, 1.0),
+          riseMax: rnd(0.55, 1.65) * Math.min(1.8, scaleBoost),
+          baseSc: rnd(0.68, 1.24) * Math.min(1.85, scaleBoost),
+          wobPh: rnd(0, Math.PI * 2),
+        });
+      }
+
+      // 10 billowing rising ember & dark thermal smoke micro-orbs curling above the impact zone
+      const smokeCount = 10;
       const smokePuffs: {
         mesh: THREE.Mesh;
-        mat: THREE.MeshBasicMaterial;
         delay: number;
         travelDur: number;
         lat: number;
         rise: number;
-        spin: number;
         baseR: number;
         isEmber: boolean;
       }[] = [];
       for (let i = 0; i < smokeCount; i++) {
         const isEmber = i % 3 === 0;
-        const mat = makeBasicMat(isEmber ? 0xff922b : i % 2 === 0 ? 0x362b29 : 0x4b3d39, isEmber ? 0.88 : 0.62, isEmber);
-        const mesh = new THREE.Mesh(billowGeo, mat);
+        const mesh = new THREE.Mesh(microOrbGeo, isEmber ? jetOrbMats.midMat : jetOrbMats.smokeMat);
         mesh.visible = false;
         group.add(mesh);
         smokePuffs.push({
           mesh,
-          mat,
-          delay: (i / smokeCount) * 0.45 + rnd(0, 0.08),
+          delay: (i / smokeCount) * 0.42 + rnd(0, 0.08),
           travelDur: rnd(0.55, 0.85),
-          lat: rnd(-0.75, 0.75) * 1.35 * scaleBoost,
-          rise: (isEmber ? rnd(0.8, 1.8) : rnd(1.8, 3.2)) * scaleBoost,
-          spin: randSign() * rnd(3.5, 8.5),
-          baseR: (isEmber ? rnd(0.28, 0.46) : rnd(0.42, 0.74)) * scaleBoost,
+          lat: rnd(-0.75, 0.75) * 1.25 * scaleBoost,
+          rise: (isEmber ? rnd(0.9, 1.8) : rnd(1.7, 3.0)) * scaleBoost,
+          baseR: (isEmber ? rnd(0.52, 0.82) : rnd(0.75, 1.25)) * Math.min(1.8, scaleBoost),
           isEmber,
         });
       }
@@ -1525,27 +1547,59 @@ export function createPhysicalSkillVfx3D(
           const streamActive = age < duration - 0.38;
           const reachT = easeOutCubic(Math.min(1, age / 0.28));
           const endFade = Math.min(1, (1 - p) / 0.22);
+          jetOrbMats.setFade(endFade);
 
-          // Orient volumetric flaring flame stream continuously from mouth muzzle (in front of Pokémon face) -> target!
+          // Continuous mouth muzzle -> target stream of crisp cel-shaded small orbs (ZERO rigid flat cone!)
           const mzl = computeMuzzlePos(0.58);
-          TMP_B.lerpVectors(mzl, to, reachT);
-          TMP_DIR.subVectors(TMP_B, mzl);
-          const curLen = Math.max(0.25, TMP_DIR.length());
-          TMP_DIR.multiplyScalar(1 / curLen);
-          TMP_QUAT.setFromUnitVectors(UP_VEC, TMP_DIR);
+          muzzleOrb.visible = streamActive && endFade > 0.04;
+          muzzleOrb.position.copy(mzl);
+          muzzleOrb.scale.setScalar((0.74 + 0.22 * Math.sin(age * 38)) * Math.min(1.6, scaleBoost) * endFade);
+          const streamStopAge = Math.max(0.25, duration - 0.38);
+          for (const so of streamOrbs) {
+            const rawPhase = age / so.travelDur + so.u0;
+            const cycleIdx = Math.floor(rawPhase);
+            const u = rawPhase - cycleIdx;
+            if (age < so.u0 * 0.26) {
+              so.mesh.visible = false;
+              continue;
+            }
+            if (!streamActive) {
+              const lastEmitCycle = Math.floor(streamStopAge / so.travelDur + so.u0);
+              if (cycleIdx > lastEmitCycle) {
+                so.mesh.visible = false;
+                continue;
+              }
+            }
+            const travelU = Math.min(1, u * 1.06);
+            const along = travelU * reachT;
+            const coneSpread = (0.09 + Math.pow(travelU, 1.15) * 0.82) * Math.min(1.9, scaleBoost) * so.spreadFrac;
+            const ang = so.swirlAng + age * so.swirlSpd + travelU * 3.8;
+            const latOff = Math.cos(ang) * coneSpread;
+            const verOff = Math.sin(ang) * coneSpread * 0.78 + Math.pow(travelU, 1.8) * so.riseMax;
+            const px = THREE.MathUtils.lerp(mzl.x, to.x, along) + perpX * latOff;
+            const pz = THREE.MathUtils.lerp(mzl.z, to.z, along) + perpZ * latOff;
+            const py = THREE.MathUtils.lerp(mzl.y, to.y + 0.28, along) + verOff;
+            so.mesh.position.set(px, py, pz);
 
-          const baseFlameR = (0.85 + 0.14 * Math.sin(age * 34)) * Math.min(2.1, scaleBoost);
-          flameOuter.visible = endFade > 0.04;
-          flameOuter.position.copy(mzl);
-          flameOuter.quaternion.copy(TMP_QUAT);
-          flameOuter.scale.set(baseFlameR, curLen, baseFlameR);
-          syncStreamMat(flameOuterMat, age, endFade * 0.94);
+            // Thermal color progression along the jet: blazing core -> orange mid -> crimson flare -> ash tip
+            so.mesh.material =
+              travelU < 0.24
+                ? jetOrbMats.coreMat
+                : travelU < 0.64
+                  ? jetOrbMats.midMat
+                  : travelU < 0.86
+                    ? jetOrbMats.deepMat
+                    : jetOrbMats.smokeMat;
 
-          flameCore.visible = endFade > 0.04;
-          flameCore.position.copy(mzl);
-          flameCore.quaternion.copy(TMP_QUAT);
-          flameCore.scale.set(baseFlameR * 0.56, curLen * 0.94, baseFlameR * 0.56);
-          syncStreamMat(flameCoreMat, age * 1.25 + 0.4, endFade * 0.9);
+            const birth = Math.min(1, travelU / 0.1);
+            const tailShrink = Math.max(0, 1 - Math.pow(Math.max(0, (travelU - 0.62) / 0.38), 1.35));
+            const pulse = 0.86 + 0.22 * Math.sin(age * 20 + so.wobPh);
+            const sc = so.baseSc * (0.48 + travelU * 0.92) * birth * tailShrink * pulse * Math.max(0.15, endFade);
+            so.mesh.visible = sc > 0.04 && endFade > 0.04;
+            if (so.mesh.visible) {
+              so.mesh.scale.setScalar(sc);
+            }
+          }
 
           emitAcc += dt;
           if (streamActive && emitAcc >= 0.05) {
@@ -1600,17 +1654,17 @@ export function createPhysicalSkillVfx3D(
               continue;
             }
             const localT = (elapsed % pf.travelDur) / pf.travelDur;
-            pf.mesh.visible = true;
-            const u = 0.22 + easeOutCubic(localT) * 0.85;
+            const u = 0.28 + easeOutCubic(localT) * 0.78;
             const px = from.x + dx * Math.min(1, u) + perpX * pf.lat * u;
             const pz = from.z + dz * Math.min(1, u) + perpZ * pf.lat * u;
-            const py = THREE.MathUtils.lerp(from.y, to.y + 0.25, Math.min(1, u)) + Math.pow(localT, 1.35) * pf.rise;
+            const py = THREE.MathUtils.lerp(from.y, to.y + 0.3, Math.min(1, u)) + Math.pow(localT, 1.35) * pf.rise;
             pf.mesh.position.set(px, py, pz);
-            const rad = pf.baseR * (0.45 + Math.sin(localT * Math.PI) * 1.15 + localT * 0.45);
-            pf.mesh.scale.set(rad, rad * 1.12, rad);
-            pf.mesh.rotation.x += dt * pf.spin;
-            pf.mesh.rotation.y += dt * pf.spin * 0.7;
-            pf.mat.opacity = Math.max(0, (1 - localT * localT) * (pf.isEmber ? 0.85 : 0.56) * endFade);
+            const envP = Math.sin(localT * Math.PI) * endFade;
+            const rad = pf.baseR * (0.35 + envP * 0.92);
+            pf.mesh.visible = rad > 0.04 && envP > 0.04;
+            if (pf.mesh.visible) {
+              pf.mesh.scale.setScalar(rad);
+            }
           }
 
           if (actor.lightIndex >= 0) {
@@ -3334,16 +3388,16 @@ export function createPhysicalSkillVfx3D(
     }
 
     // -------------------------------------------------------------------------
-    // 10. DRACO METEOR — 2.45s 6-wave oblique blazing magma meteor shower + smoke wakes
+    // 10. DRACO METEOR — 2.45s 6-wave oblique blazing pixel small-orb meteor shower!
     // -------------------------------------------------------------------------
     else if (archetype === 'draco_meteor') {
       const duration = 2.45;
       const count = 6;
       const meteors: {
-        holder: THREE.Group;
-        coreMat: THREE.MeshLambertMaterial;
-        auraMat: THREE.MeshBasicMaterial;
-        wakeMat: THREE.Material;
+        cluster: PixelOrbClusterHandle;
+        orbMats: PixelOrbPaletteMats;
+        tailDir: THREE.Vector3;
+        baseSc: number;
         impactRing: THREE.Mesh;
         impactRingMat: THREE.MeshBasicMaterial;
         start: THREE.Vector3;
@@ -3367,34 +3421,23 @@ export function createPhysicalSkillVfx3D(
         const start = new THREE.Vector3(ex - mDirX * rnd(7.5, 11.5), ey + rnd(13.5, 20.0), ez - mDirZ * rnd(7.5, 11.5));
         const end = new THREE.Vector3(ex, ey, ez);
 
-        const holder = new THREE.Group();
-        const coreMat = makeLambertMat(0x52261e, 0xff5a1f, 0.9, 1.0);
-        const auraMat = makeBasicMat(0xff922b, 0.72, true);
-        const wakeMat = makeElementalStreamMat({
-          mode: 0,
-          coreHex: 0xfff4bd,
-          midHex: 0xff6b24,
-          deepHex: 0x8a38ff,
-          wobble: 0.12,
-          additive: true,
-          opacity: 0.86,
+        const orbMats = createPixelOrbPaletteMats(
+          makeBasicMat,
+          makeLambertMat,
+          0xfff4bd,
+          0xff6b24,
+          0x8a38ff,
+          0x3c2233,
+        );
+        const cluster = createPixelOrbCluster(group, microOrbGeo, orbMats, {
+          beadCount: 8,
+          tailCount: 5,
+          clusterRadius: 0.34,
+          beadSize: 0.78,
         });
-
-        const core = new THREE.Mesh(meteorGeo, coreMat);
-        const aura = new THREE.Mesh(meteorGeo, auraMat);
-        aura.scale.setScalar(1.32);
-        const wake = new THREE.Mesh(openTubeGeo, wakeMat);
-        wake.scale.set(1.18, 4.6, 1.18);
-        // Point fiery volumetric re-entry wake directly backward along sky trajectory!
-        TMP_DIR.subVectors(start, end).normalize();
-        wake.quaternion.setFromUnitVectors(UP_VEC, TMP_DIR);
-
-        holder.add(core);
-        holder.add(aura);
-        holder.add(wake);
-        holder.scale.setScalar(rnd(0.74, 1.34) * scaleBoost);
-        holder.visible = false;
-        group.add(holder);
+        cluster.root.visible = false;
+        const tailDir = start.clone().sub(end).normalize();
+        const baseSc = rnd(0.76, 1.24) * scaleBoost;
 
         const impactRingMat = makeBasicMat(0xff7838, 0.85, true);
         const impactRing = new THREE.Mesh(ringArcGeo, impactRingMat);
@@ -3403,10 +3446,10 @@ export function createPhysicalSkillVfx3D(
         group.add(impactRing);
 
         meteors.push({
-          holder,
-          coreMat,
-          auraMat,
-          wakeMat,
+          cluster,
+          orbMats,
+          tailDir,
+          baseSc,
           impactRing,
           impactRingMat,
           start,
@@ -3438,23 +3481,22 @@ export function createPhysicalSkillVfx3D(
           for (const m of meteors) {
             const lt = age - m.delay;
             if (lt < 0) {
-              m.holder.visible = false;
+              m.cluster.root.visible = false;
               continue;
             }
             const fallP = Math.min(1, lt / m.fallDur);
             if (fallP < 1) {
-              m.holder.visible = true;
+              m.cluster.root.visible = true;
               m.impactRing.visible = false;
               const eased = fallP * fallP * 0.85 + fallP * 0.15;
-              m.holder.position.lerpVectors(m.start, m.end, eased);
-              m.holder.children[0].rotation.x += dt * 9;
-              m.holder.children[0].rotation.y += dt * 7;
-              syncStreamMat(m.wakeMat, age * 1.8 + m.delay, 0.86);
+              m.cluster.root.position.lerpVectors(m.start, m.end, eased);
+              m.orbMats.setFade(1.0);
+              m.cluster.update(age, m.baseSc, m.tailDir.x, m.tailDir.y, m.tailDir.z, 2.4);
               if (emitTrailNow) {
                 particles.spawnBurst({
-                  x: m.holder.position.x,
-                  y: m.holder.position.y,
-                  z: m.holder.position.z,
+                  x: m.cluster.root.position.x,
+                  y: m.cluster.root.position.y,
+                  z: m.cluster.root.position.z,
                   kind: PARTICLE_KIND.FIRE,
                   count: 4,
                   speedMin: 0.8,
@@ -3507,13 +3549,13 @@ export function createPhysicalSkillVfx3D(
                 });
               }
               const postT = Math.min(1, (lt - m.fallDur) / 0.42);
-              m.holder.position.copy(m.end);
-              m.holder.children[2].visible = false; // Hide tail on ground
-              const expand = 1 + postT * 0.55;
-              m.holder.children[1].scale.setScalar(expand * 1.15);
-              m.auraMat.opacity = Math.max(0, (1 - postT * postT) * 0.58);
-              m.coreMat.emissiveIntensity = Math.max(0, (1 - postT) * 1.1);
-              m.holder.visible = postT < 0.94;
+              m.cluster.root.position.copy(m.end);
+              m.cluster.root.visible = postT < 0.94;
+              if (m.cluster.root.visible) {
+                const postFade = Math.max(0, 1 - postT * postT);
+                m.orbMats.setFade(postFade);
+                m.cluster.update(age * 1.4, m.baseSc * (0.95 + postT * 0.55) * Math.max(0.05, 1 - postT), 0, 1, 0, 0);
+              }
               m.impactRing.visible = postT < 0.92;
               const rr = (0.45 + easeOutCubic(postT) * 1.85) * Math.min(1.5, scaleBoost);
               m.impactRing.scale.set(rr, 0.22, rr);
@@ -4271,10 +4313,23 @@ export function createPhysicalSkillVfx3D(
         });
       }
 
-      // Wavering smoky ghost orb gliding along an erratic curved S-path into the rift
-      const shadowOrb = new THREE.Mesh(meteorGeo, riftSmokeMat);
+      // Wavering smoky ghost small-orb cluster gliding along an erratic curved S-path into the rift
+      const shadowOrbMats = createPixelOrbPaletteMats(
+        makeBasicMat,
+        makeLambertMat,
+        0x9cfaff,
+        0x8b5cf6,
+        0x2a144a,
+        0x160a28,
+      );
+      const shadowOrbCluster = createPixelOrbCluster(group, microOrbGeo, shadowOrbMats, {
+        beadCount: 7,
+        tailCount: 4,
+        clusterRadius: 0.3,
+        beadSize: 0.62,
+      });
       const orbSwaySign = randSign();
-      group.add(shadowOrb);
+      const shadowTailDir = launchFrom.clone().sub(to).normalize();
 
       // 5–8 hooked curved spectral phantom claws erupting from uneven positions & curl angles!
       const clawCount = Math.floor(rnd(5, 9));
@@ -4314,10 +4369,10 @@ export function createPhysicalSkillVfx3D(
       }[] = [];
       for (let i = 0; i < wispCount; i++) {
         const holder = new THREE.Group();
-        const core = new THREE.Mesh(billowGeo, wispCoreMat);
-        core.scale.setScalar(0.18);
-        const halo = new THREE.Mesh(billowGeo, wispHaloMat);
-        halo.scale.setScalar(0.38);
+        const core = new THREE.Mesh(microOrbGeo, wispCoreMat);
+        core.scale.setScalar(0.36);
+        const halo = new THREE.Mesh(microOrbGeo, wispHaloMat);
+        halo.scale.setScalar(0.68);
         holder.add(core, halo);
         group.add(holder);
         const a = rnd(0, Math.PI * 2);
@@ -4355,20 +4410,23 @@ export function createPhysicalSkillVfx3D(
             const ot = p / 0.32;
             const oe = ot * ot * (3 - 2 * ot);
             const weave = Math.sin(ot * Math.PI * 2) * 0.65 * orbSwaySign;
-            shadowOrb.visible = true;
-            shadowOrb.position.set(
+            shadowOrbCluster.root.visible = true;
+            shadowOrbCluster.root.position.set(
               THREE.MathUtils.lerp(launchFrom.x, to.x, oe) + perpX * weave,
               THREE.MathUtils.lerp(launchFrom.y, groundAtTo + 0.55, oe) + Math.sin(ot * Math.PI) * 1.15,
               THREE.MathUtils.lerp(launchFrom.z, to.z, oe) + perpZ * weave,
             );
-            shadowOrb.scale.set(
-              (0.28 + Math.sin(ot * Math.PI) * 0.38) * scaleBoost,
-              (0.34 + Math.cos(age * 16) * 0.08) * scaleBoost,
-              (0.28 + Math.sin(ot * Math.PI) * 0.38) * scaleBoost,
+            shadowOrbMats.setFade(1.0);
+            shadowOrbCluster.update(
+              age,
+              (0.62 + Math.sin(ot * Math.PI) * 0.42) * scaleBoost,
+              shadowTailDir.x,
+              shadowTailDir.y,
+              shadowTailDir.z,
+              1.4,
             );
-            shadowOrb.rotation.y += dt * 9;
           } else {
-            shadowOrb.visible = false;
+            shadowOrbCluster.root.visible = false;
           }
 
           for (let i = 0; i < fissureSkirts.length; i++) {
@@ -4637,7 +4695,14 @@ export function createPhysicalSkillVfx3D(
     else if (archetype === 'lunar_prism_bloom') {
       const duration = 2.0 + Math.min(1.4, Math.max(0, scaleBoost - 1) * 0.55);
 
-      const moonMat = makeBasicMat(0xfff6fa, 0.95, true);
+      const moonOrbMats = createPixelOrbPaletteMats(
+        makeBasicMat,
+        makeLambertMat,
+        0xfff9db,
+        0xffb8e0,
+        0xd0a6ff,
+        0x9e7bd6,
+      );
       const moonHazeMat = makeElementalStreamMat({
         mode: 5,
         coreHex: 0xffffff,
@@ -4659,9 +4724,14 @@ export function createPhysicalSkillVfx3D(
 
       const moonOffsetX = rnd(-0.75, 0.75) * scaleBoost;
       const moonOffsetZ = rnd(-0.75, 0.75) * scaleBoost;
-      const moonOrb = new THREE.Mesh(meteorGeo, moonMat);
+      const moonCluster = createPixelOrbCluster(group, microOrbGeo, moonOrbMats, {
+        beadCount: 7,
+        tailCount: 0,
+        clusterRadius: 0.34,
+        beadSize: 0.7,
+      });
       const moonAura = new THREE.Mesh(raggedBandGeo, moonHazeMat);
-      group.add(moonOrb, moonAura);
+      group.add(moonAura);
 
       // 3–4 slanted wispy aurora moonbeam curtains drifting gracefully down from the moon!
       const veilCount = Math.floor(rnd(3, 5));
@@ -4709,7 +4779,7 @@ export function createPhysicalSkillVfx3D(
       const starCount = Math.floor(rnd(12, 17));
       const stars: { mesh: THREE.Mesh; ox: number; oz: number; startY: number; driftA: number; freq: number; baseSc: number; delay: number }[] = [];
       for (let i = 0; i < starCount; i++) {
-        const sm = new THREE.Mesh(meteorGeo, starMat);
+        const sm = new THREE.Mesh(microOrbGeo, starMat);
         group.add(sm);
         const a = rnd(0, Math.PI * 2);
         const rr = rnd(0.35, 3.0) * scaleBoost;
@@ -4720,7 +4790,7 @@ export function createPhysicalSkillVfx3D(
           startY: rnd(2.2, 4.8) * scaleBoost,
           driftA: rnd(0, Math.PI * 2),
           freq: rnd(8, 19),
-          baseSc: rnd(0.08, 0.2),
+          baseSc: rnd(0.22, 0.48),
           delay: rnd(0, 0.28),
         });
       }
@@ -4747,10 +4817,9 @@ export function createPhysicalSkillVfx3D(
           syncStreamMat(auroraRibbonMat, age * 1.1, fade * 0.58);
 
           const moonY = groundAtTo + (1.2 + riseS * 2.2) * Math.min(1.8, scaleBoost);
-          moonOrb.position.set(to.x + moonOffsetX, moonY, to.z + moonOffsetZ);
-          moonOrb.scale.setScalar((0.24 + riseS * 0.66) * scaleBoost * (0.4 + 0.6 * fade));
-          moonOrb.rotation.y += dt * 2.6;
-          moonMat.opacity = fade * 0.94;
+          moonCluster.root.position.set(to.x + moonOffsetX, moonY, to.z + moonOffsetZ);
+          moonOrbMats.setFade(fade);
+          moonCluster.update(age, (0.48 + riseS * 0.72) * scaleBoost * (0.4 + 0.6 * fade), 0, 1, 0, 0);
 
           moonAura.position.set(to.x + moonOffsetX, moonY - 0.12, to.z + moonOffsetZ);
           moonAura.rotation.set(0.32, age * 2.4 * castSpinSign, -0.22);
@@ -5404,6 +5473,7 @@ export function createPhysicalSkillVfx3D(
           rockSlabGeo,
           billowGeo,
           meteorGeo,
+          microOrbGeo,
           waveCrestGeo,
           windRibbonGeo,
           openTubeGeo,
@@ -5464,25 +5534,51 @@ export function createPhysicalSkillVfx3D(
       if (isOrbSkill) {
         const duration = 1.05;
         const travelDur = 0.42;
-        const orbCoreMat = makeBasicMat(colBright, 0.98, true);
-        const orbShellMat = makeElementalStreamMat({
-          mode: 4,
-          coreHex: colBright,
-          midHex: accentHex || colMid,
-          deepHex: colDeep,
-          wobble: 0.04,
-          additive: true,
-          opacity: 0.88,
+        const orbMats = createPixelOrbPaletteMats(
+          makeBasicMat,
+          makeLambertMat,
+          colBright,
+          accentHex || colMid,
+          colDeep,
+        );
+        const orbCluster = createPixelOrbCluster(group, microOrbGeo, orbMats, {
+          beadCount: 8,
+          tailCount: 5,
+          clusterRadius: 0.34,
+          beadSize: 0.68,
         });
-        const orbCore = new THREE.Mesh(meteorGeo, orbCoreMat);
-        const orbShell = new THREE.Mesh(meteorGeo, orbShellMat);
-        const orbTail = new THREE.Mesh(openTubeGeo, orbShellMat);
+
+        // 10 crisp small round scatter orbs bursting out cleanly on impact!
+        const impactBeads: {
+          mesh: THREE.Mesh;
+          vx: number;
+          vy: number;
+          vz: number;
+          baseSc: number;
+        }[] = [];
+        for (let i = 0; i < 10; i++) {
+          const ang = (i / 10) * Math.PI * 2 + rnd(-0.22, 0.22);
+          const spd = rnd(1.5, 3.6) * scaleBoost;
+          const mat = i % 3 === 0 ? orbMats.coreMat : i % 3 === 1 ? orbMats.midMat : orbMats.deepMat;
+          const m = new THREE.Mesh(microOrbGeo, mat);
+          m.visible = false;
+          group.add(m);
+          impactBeads.push({
+            mesh: m,
+            vx: Math.cos(ang) * spd,
+            vy: rnd(0.8, 2.4) * scaleBoost,
+            vz: Math.sin(ang) * spd,
+            baseSc: rnd(0.45, 0.92) * scaleBoost,
+          });
+        }
+
         const burstRingMat = makeBasicMat(colBright, 0.9, true);
         const burstRing = new THREE.Mesh(ringArcGeo, burstRingMat);
         burstRing.visible = false;
-        group.add(orbCore, orbShell, orbTail, burstRing);
+        group.add(burstRing);
 
         const launchFrom = computeMuzzlePos(0.58).clone();
+        const tailDir = launchFrom.clone().sub(to).normalize();
         let detonated = false;
         let trailAcc = 0;
 
@@ -5500,22 +5596,11 @@ export function createPhysicalSkillVfx3D(
               const arcY = Math.sin(t * Math.PI) * 0.45;
               TMP_A.lerpVectors(launchFrom, to, eased);
               TMP_A.y += arcY;
-              const r = (0.34 + Math.sin(age * 30) * 0.05) * scaleBoost;
-              orbCore.visible = true;
-              orbShell.visible = true;
-              orbTail.visible = true;
-              orbCore.position.copy(TMP_A);
-              orbCore.scale.setScalar(r * 0.72);
-              orbShell.position.copy(TMP_A);
-              orbShell.scale.setScalar(r * 1.18);
-              orbShell.rotation.x += dt * 12;
-              orbShell.rotation.y += dt * 10;
-              TMP_DIR.subVectors(launchFrom, to).normalize();
-              TMP_QUAT.setFromUnitVectors(UP_VEC, TMP_DIR);
-              orbTail.position.copy(TMP_A);
-              orbTail.quaternion.copy(TMP_QUAT);
-              orbTail.scale.set(r * 0.95, 2.2 * scaleBoost, r * 0.95);
-              syncStreamMat(orbShellMat, age * 2.2, 0.88);
+              const sc = (0.72 + Math.sin(age * 28) * 0.08) * scaleBoost;
+              orbCluster.root.visible = true;
+              orbCluster.root.position.copy(TMP_A);
+              orbMats.setFade(1.0);
+              orbCluster.update(age, sc, tailDir.x, tailDir.y, tailDir.z, 1.8);
               trailAcc += dt;
               if (trailAcc >= 0.045) {
                 trailAcc = 0;
@@ -5557,16 +5642,27 @@ export function createPhysicalSkillVfx3D(
                 });
               }
               const bt = Math.min(1, (age - travelDur) / (duration - travelDur));
-              orbTail.visible = false;
-              orbCore.position.copy(to);
-              orbShell.position.copy(to);
-              const exp = (0.4 + easeOutCubic(bt) * 1.45) * scaleBoost;
-              orbCore.scale.setScalar(exp * 0.6);
-              orbShell.scale.setScalar(exp);
-              orbCoreMat.opacity = Math.max(0, (1 - bt) * 0.95);
-              syncStreamMat(orbShellMat, age * 2.4, Math.max(0, (1 - bt * bt) * 0.82));
-              orbCore.visible = bt < 0.94;
-              orbShell.visible = bt < 0.94;
+              const postFade = Math.max(0, 1 - bt * bt);
+              orbMats.setFade(postFade);
+              orbCluster.root.position.copy(to);
+              orbCluster.root.visible = bt < 0.72;
+              if (orbCluster.root.visible) {
+                const cFade = Math.max(0.05, 1 - bt / 0.72);
+                orbCluster.update(age * 1.5, (0.85 + bt * 0.55) * cFade * scaleBoost, 0, 1, 0, 0);
+              }
+              for (const ib of impactBeads) {
+                const bEnv = Math.max(0, 1 - bt * 1.08);
+                ib.mesh.visible = bEnv > 0.04;
+                if (ib.mesh.visible) {
+                  const spreadT = easeOutCubic(bt);
+                  ib.mesh.position.set(
+                    to.x + ib.vx * spreadT,
+                    to.y + 0.28 + ib.vy * spreadT - bt * bt * 0.65 * scaleBoost,
+                    to.z + ib.vz * spreadT,
+                  );
+                  ib.mesh.scale.setScalar(ib.baseSc * (0.35 + 0.85 * bEnv));
+                }
+              }
               burstRing.visible = bt < 0.95;
               burstRing.position.set(to.x, sampleGroundY(to.x, to.z) + 0.18, to.z);
               const br = (0.55 + easeOutCubic(bt) * 2.9) * scaleBoost;
@@ -5575,7 +5671,7 @@ export function createPhysicalSkillVfx3D(
             }
             if (actor.lightIndex >= 0) {
               const pl = lights[actor.lightIndex];
-              pl.position.copy(age < travelDur ? orbCore.position : to).add(new THREE.Vector3(0, 1.0, 0));
+              pl.position.copy(age < travelDur ? orbCluster.root.position : to).add(new THREE.Vector3(0, 1.0, 0));
               pl.intensity = Math.max(0, (1 - p) * 4.4 * scaleBoost);
             }
           },
@@ -5584,10 +5680,20 @@ export function createPhysicalSkillVfx3D(
       } else {
         const duration = 1.85;
         const chargeColor = isSolarBeam ? 0xfff8a6 : colBright;
-        const chargeMat = makeBasicMat(chargeColor, 0.95, true);
-        const chargeOrb = new THREE.Mesh(meteorGeo, chargeMat);
-        chargeOrb.position.copy(from);
-        group.add(chargeOrb);
+        const chargeOrbMats = createPixelOrbPaletteMats(
+          makeBasicMat,
+          makeLambertMat,
+          chargeColor,
+          isSolarBeam ? 0xa6ff4d : accentHex || colMid,
+          isSolarBeam ? 0x2b8a3e : colDeep,
+        );
+        const chargeCluster = createPixelOrbCluster(group, microOrbGeo, chargeOrbMats, {
+          beadCount: 6,
+          tailCount: 0,
+          clusterRadius: 0.28,
+          beadSize: 0.56,
+        });
+        chargeCluster.root.position.copy(from);
 
         const solarCoronaMat = makeBasicMat(0xffe866, 0.72, true);
         const solarCorona = new THREE.Mesh(ringArcGeo, solarCoronaMat);
@@ -5638,7 +5744,7 @@ export function createPhysicalSkillVfx3D(
           update: (dt, age, p) => {
             syncTrackedCaster(dt, 'rigid');
             const mzlB = computeMuzzlePos(0.58);
-            chargeOrb.position.copy(mzlB);
+            chargeCluster.root.position.copy(mzlB);
             beamDir.subVectors(to, mzlB);
             const curBeamLen = beamDir.length();
             if (curBeamLen > 0.01) {
@@ -5647,9 +5753,9 @@ export function createPhysicalSkillVfx3D(
             }
             if (age < 0.32) {
               const cp = age / 0.32;
-              chargeOrb.visible = true;
-              chargeOrb.scale.setScalar((0.25 + cp * 0.78) * scaleBoost);
-              chargeOrb.rotation.y += dt * 14;
+              chargeCluster.root.visible = true;
+              chargeOrbMats.setFade(1.0);
+              chargeCluster.update(age * 1.4, (0.45 + cp * 0.82) * scaleBoost, 0, 1, 0, 0);
               coreBeam.visible = false;
               haloBeam.visible = false;
               if (isSolarBeam) {
@@ -5687,8 +5793,9 @@ export function createPhysicalSkillVfx3D(
               const bp = Math.min(1, (age - 0.32) / (duration - 0.32));
               const fade = Math.max(0, 1 - Math.pow(Math.max(0, (bp - 0.72) / 0.28), 1.6));
               const widthPulse = (0.85 + 0.25 * Math.sin(age * 38)) * (1 - bp * 0.28);
-              chargeOrb.scale.setScalar(Math.max(0.05, 0.78 * fade * scaleBoost));
-              chargeMat.opacity = fade * 0.92;
+              chargeCluster.root.visible = fade > 0.04;
+              chargeOrbMats.setFade(fade);
+              chargeCluster.update(age * 1.6, Math.max(0.05, 0.95 * fade * scaleBoost), 0, 1, 0, 0);
 
               coreBeam.visible = fade > 0.04;
               haloBeam.visible = fade > 0.04;
