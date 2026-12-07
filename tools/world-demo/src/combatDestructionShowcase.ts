@@ -113,6 +113,8 @@ export const COMBAT_LAB_BIOME_OPTIONS: readonly { id: CombatLabBiomeChoice; labe
   { id: 'storm_coast', label: '🌊 海岸' },
 ];
 
+export const DEFAULT_COMBAT_LAB_SEED = { ox: 1427, oz: -883 } as const;
+
 export interface CombatLabTelemetry {
   craters: number;
   stamps: number;
@@ -126,6 +128,7 @@ export interface CombatLabTelemetry {
   tempC: number;
   recoverySpeed: WorldDestructionRecoverySpeed;
   scaleMultiplier: number;
+  worldSeed: { ox: number; oz: number };
   worldSeedLabel: string;
   worldBiomeLabel: string;
   lastLog: string;
@@ -218,6 +221,7 @@ export interface CombatLabController {
   getFloraGroup: () => THREE.Group;
   getSpawnOrigin: () => readonly [number, number, number];
   getDeckCenter: () => { x: number; z: number };
+  getWorldSeed: () => { ox: number; oz: number };
   getWaypoints: () => readonly (readonly [string, number, number, number])[];
   getTerrainVisualState: () => {
     biome: BiomeId;
@@ -497,7 +501,7 @@ export function buildCombatDestructionShowcase(opts?: {
 
   let preferredBiomeChoice: CombatLabBiomeChoice = opts?.biome ?? 'auto';
   let activeBiome: BiomeId = preferredBiomeChoice === 'auto' ? 'verdant_forest' : preferredBiomeChoice;
-  let currentSeed = opts?.seed ?? { ox: 1427, oz: -883 };
+  let currentSeed = opts?.seed ? { ox: opts.seed.ox, oz: opts.seed.oz } : { ...DEFAULT_COMBAT_LAB_SEED };
   let rogueWorld: RogueWorldMap | null = null;
 
   // Initial scenic camp anchor vs sliding live terrain clipmap center (follows Red infinitely!)
@@ -1527,6 +1531,7 @@ export function buildCombatDestructionShowcase(opts?: {
       tempC: env.tempC + skillAtm.tempDeltaC,
       recoverySpeed: env.recoverySpeed,
       scaleMultiplier,
+      worldSeed: { ox: currentSeed.ox, oz: currentSeed.oz },
       worldSeedLabel,
       worldBiomeLabel,
       lastLog,
@@ -2555,6 +2560,7 @@ export function buildCombatDestructionShowcase(opts?: {
     getFloraGroup,
     getSpawnOrigin,
     getDeckCenter,
+    getWorldSeed: () => ({ ox: currentSeed.ox, oz: currentSeed.oz }),
     getWaypoints,
     getTerrainVisualState,
     getTelemetry,

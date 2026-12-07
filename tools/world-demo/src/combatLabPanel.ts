@@ -14,6 +14,7 @@ import { resolveMoveStyleProfile3D } from '../../../src/world3d/moveVisualSignat
 import {
   COMBAT_LAB_BIOME_OPTIONS,
   COMBAT_LAB_FEATURED_SKILL_IDS,
+  DEFAULT_COMBAT_LAB_SEED,
   type CombatLabBiomeChoice,
   type CombatLabComboId,
   type CombatLabController,
@@ -27,6 +28,7 @@ export interface CombatLabPanelHandle {
   setVisible: (visible: boolean) => void;
   getSelectedSkillId: () => SurvivorSkillId;
   isClickToCastEnabled: () => boolean;
+  getWorldOptions: () => { biome: CombatLabBiomeChoice; seed: { ox: number; oz: number } | null };
 }
 
 type LabTabId = 'skills' | 'combos' | 'world';
@@ -120,21 +122,234 @@ const FEATURED_MOVES: SurvivorSkillMeta[] = COMBAT_LAB_FEATURED_SKILL_IDS
   .map((id) => SURVIVOR_SKILLS[id])
   .filter((s): s is SurvivorSkillMeta => Boolean(s));
 
+const VALID_TABS = new Set<LabTabId>(['skills', 'combos', 'world']);
+const VALID_FILTERS = new Set<SkillFilterId>(SKILL_TYPE_FILTERS.map((f) => f.id));
+const VALID_BIOMES = new Set<CombatLabBiomeChoice>(COMBAT_LAB_BIOME_OPTIONS.map((b) => b.id));
+const VALID_RECOVERY = new Set<WorldDestructionRecoverySpeed>(RECOVERY_MODES.map((r) => r.id));
+
+const INTENSITY_URL_KEYS: readonly {
+  param: string;
+  key: keyof SkillEffectIntensityConfig3D;
+  min: number;
+}[] = [
+  { param: 'terrain', key: 'terrainIntensity', min: 0 },
+  { param: 'scale', key: 'scaleMultiplier', min: 0.1 },
+  { param: 'particle', key: 'particleIntensity', min: 0 },
+  { param: 'weather', key: 'weatherIntensity', min: 0 },
+  { param: 'prop', key: 'propDamageMultiplier', min: 0 },
+  { param: 'charge', key: 'chargeMultiplier', min: 0.1 },
+];
+
+const COMBAT_LAB_URL_PARAM_KEYS = [
+  'skill',
+  'filter',
+  'q',
+  'tab',
+  'aim',
+  'collapsed',
+  'drawer',
+  'biome',
+  'seed',
+  'rec',
+  ...INTENSITY_URL_KEYS.map((e) => e.param),
+] as const;
+
+export interface CombatLabUrlState {
+  skill: SurvivorSkillId;
+  filter: SkillFilterId;
+  q: string;
+  tab: LabTabId;
+  aim: boolean;
+  collapsed: boolean;
+  drawer: boolean;
+  biome: CombatLabBiomeChoice;
+  seed: { ox: number; oz: number } | null;
+  rec: WorldDestructionRecoverySpeed;
+  effectConfig: SkillEffectIntensityConfig3D;
+}
+
+function formatCompactNumber(v: number): string {
+  const rounded = Math.round(v * 100) / 100;
+  return String(rounded);
+}
+
+function isDefaultSeed(seed: { ox: number; oz: number } | null): boolean {
+  return !seed || (seed.ox === DEFAULT_COMBAT_LAB_SEED.ox && seed.oz === DEFAULT_COMBAT_LAB_SEED.oz);
+}
+
+export function parseCombatLabUrlState(search: string | URLSearchParams): CombatLabUrlState {
+  const params = typeof search === 'string' ? new URLSearchParams(search) : search;
+
+  const rawSkill = params.get('skill');
+  const skill: SurvivorSkillId =
+    rawSkill && Object.prototype.hasOwnProperty.call(SURVIVOR_SKILLS, rawSkill)
+      ? (rawSkill as SurvivorSkillId)
+      : 'earthquake';
+
+  const rawFilter = params.get('filter') as SkillFilterId | null;
+  const filter: SkillFilterId = rawFilter && VALID_FILTERS.has(rawFilter) ? rawFilter : 'featured';
+
+  const q = (params.get('q') ?? '').slice(0, 64);
+
+  const rawTab = params.get('tab') as LabTabId | null;
+  const tab: LabTabId = rawTab && VALID_TABS.has(rawTab) ? rawTab : 'skills';
+
+  const rawAim = params.get('aim');
+  const aim = rawAim !== '0' && rawAim !== 'false';
+
+  const rawCollapsed = params.get('collapsed');
+  const collapsed = rawCollapsed === '1' || rawCollapsed === 'true';
+
+  const rawDrawer = params.get('drawer');
+  const drawer = rawDrawer !== '0' && rawDrawer !== 'false';
+
+  const rawBiome = params.get('biome') as CombatLabBiomeChoice | null;
+  const biome: CombatLabBiomeChoice = rawBiome && VALID_BIOMES.has(rawBiome) ? rawBiome : 'auto';
+
+  let seed: { ox: number; oz: number } | null = null;
+  const rawSeed = params.get('seed');
+  if (rawSeed) {
+    const parts = rawSeed.split(',');
+    if (parts.length === 2) {
+      const ox = Number(parts[0]);
+      const oz = Number(parts[1]);
+      if (Number.isFinite(ox) && Number.isFinite(oz) && Math.abs(ox) < 1000000 && Math.abs(oz) < 1000000) {
+        seed = { ox: Math.trunc(ox), oz: Math.trunc(oz) };
+      }
+    }
+  }
+
+  const rawRec = params.get('rec') as WorldDestructionRecoverySpeed | null;
+  const rec: WorldDestructionRecoverySpeed = rawRec && VALID_RECOVERY.has(rawRec) ? rawRec : 'normal';
+
+  const effectConfig: SkillEffectIntensityConfig3D = { ...DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D };
+  for (const entry of INTENSITY_URL_KEYS) {
+    const raw = params.get(entry.param);
+    if (raw === null || raw === '') continue;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= entry.min) {
+      effectConfig[entry.key] = Math.round(parsed * 100) / 100;
+    }
+  }
+
+  return {
+    skill,
+    filter,
+    q,
+    tab,
+    aim,
+    collapsed,
+    drawer,
+    biome,
+    seed,
+    rec,
+    effectConfig,
+  };
+}
+
+export function applyCombatLabUrlStateToParams(params: URLSearchParams, state: CombatLabUrlState): void {
+  const setOrDelete = (key: string, value: string | null) => {
+    if (value === null || value === '') params.delete(key);
+    else params.set(key, value);
+  };
+
+  setOrDelete('skill', state.skill !== 'earthquake' ? state.skill : null);
+  setOrDelete('filter', state.filter !== 'featured' ? state.filter : null);
+  const trimmedQ = state.q.trim();
+  setOrDelete('q', trimmedQ ? trimmedQ : null);
+  setOrDelete('tab', state.tab !== 'skills' ? state.tab : null);
+  setOrDelete('aim', !state.aim ? '0' : null);
+  setOrDelete('collapsed', state.collapsed ? '1' : null);
+  setOrDelete('drawer', !state.drawer ? '0' : null);
+  setOrDelete('biome', state.biome !== 'auto' ? state.biome : null);
+  setOrDelete('seed', !isDefaultSeed(state.seed) && state.seed ? `${state.seed.ox},${state.seed.oz}` : null);
+  setOrDelete('rec', state.rec !== 'normal' ? state.rec : null);
+
+  for (const entry of INTENSITY_URL_KEYS) {
+    const val = state.effectConfig[entry.key];
+    const defVal = DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D[entry.key];
+    setOrDelete(entry.param, Math.abs(val - defVal) >= 0.005 ? formatCompactNumber(val) : null);
+  }
+}
+
+export function clearCombatLabUrlParams(params: URLSearchParams): void {
+  for (const key of COMBAT_LAB_URL_PARAM_KEYS) {
+    params.delete(key);
+  }
+}
+
 /**
  * Compact bottom-left GBA pixel-art Combat & Terrain Destruction Deck (`tools/world-demo/?scene=combat-lab`).
  * Features zero-scroll 3-tab navigation (`招式` / `连招` / `地形`), direct Click-on-Ground casting,
- * `1`–`6` & `F` hotkeys while walking with `WASD`, and a 1-click utility footer!
+ * `1`–`6` & `F` hotkeys while walking with `WASD`, full URL query persistence, and a 1-click utility footer!
  */
 export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandle {
+  const initialState = parseCombatLabUrlState(typeof window !== 'undefined' ? window.location.search : '');
+
   let controller: CombatLabController | null = null;
-  let collapsed = false;
-  let activeTab: LabTabId = 'skills';
-  let selectedSkillId: SurvivorSkillId = 'earthquake';
-  let activeFilter: SkillFilterId = 'featured';
-  let selectedBiome: CombatLabBiomeChoice = 'auto';
-  let clickToCast = true;
+  let collapsed = initialState.collapsed;
+  let activeTab: LabTabId = initialState.tab;
+  let selectedSkillId: SurvivorSkillId = initialState.skill;
+  let activeFilter: SkillFilterId = initialState.filter;
+  let searchQuery = initialState.q;
+  let selectedBiome: CombatLabBiomeChoice = initialState.biome;
+  let currentWorldSeed: { ox: number; oz: number } | null = initialState.seed;
+  let selectedRecoverySpeed: WorldDestructionRecoverySpeed = initialState.rec;
+  let clickToCast = initialState.aim;
+  let drawerOpen = initialState.drawer;
+  let currentConfig: SkillEffectIntensityConfig3D = { ...initialState.effectConfig };
   let visibleMoveList: SurvivorSkillMeta[] = FEATURED_MOVES;
   let panelVisible = false;
+  let pendingUrlSyncTimer: number | null = null;
+
+  const getUrlStateSnapshot = (): CombatLabUrlState => ({
+    skill: selectedSkillId,
+    filter: activeFilter,
+    q: searchQuery,
+    tab: activeTab,
+    aim: clickToCast,
+    collapsed,
+    drawer: drawerOpen,
+    biome: selectedBiome,
+    seed: currentWorldSeed,
+    rec: selectedRecoverySpeed,
+    effectConfig: currentConfig,
+  });
+
+  const writeUrlNow = () => {
+    if (pendingUrlSyncTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(pendingUrlSyncTimer);
+      pendingUrlSyncTimer = null;
+    }
+    if (!panelVisible || typeof window === 'undefined' || !window.history?.replaceState) return;
+    const url = new URL(window.location.href);
+    const before = url.searchParams.toString();
+    applyCombatLabUrlStateToParams(url.searchParams, getUrlStateSnapshot());
+    if (url.searchParams.toString() !== before) {
+      window.history.replaceState(window.history.state, '', url);
+    }
+  };
+
+  const scheduleUrlSync = (immediate = true) => {
+    if (!panelVisible || typeof window === 'undefined') return;
+    if (immediate) {
+      writeUrlNow();
+      return;
+    }
+    if (pendingUrlSyncTimer !== null) window.clearTimeout(pendingUrlSyncTimer);
+    pendingUrlSyncTimer = window.setTimeout(() => {
+      pendingUrlSyncTimer = null;
+      writeUrlNow();
+    }, 120);
+  };
+
+  if (typeof window !== 'undefined') {
+    const flushPendingSync = () => {
+      if (pendingUrlSyncTimer !== null) writeUrlNow();
+    };
+    window.addEventListener('pagehide', flushPendingSync);
+    window.addEventListener('beforeunload', flushPendingSync);
+  }
 
   const dock = document.createElement('div');
   dock.className = 'combat-lab-dock';
@@ -234,7 +449,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     });
   };
 
-  const setActiveTab = (tab: LabTabId) => {
+  const setActiveTab = (tab: LabTabId, syncUrl = true) => {
     activeTab = tab;
     panel.querySelectorAll<HTMLButtonElement>('.clab-tab').forEach((btn) => {
       const on = btn.dataset.tab === activeTab;
@@ -244,32 +459,43 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     panel.querySelectorAll<HTMLElement>('.clab-pane').forEach((pane) => {
       pane.hidden = pane.dataset.pane !== activeTab;
     });
+    if (syncUrl) scheduleUrlSync(true);
   };
 
   panel.querySelectorAll<HTMLButtonElement>('.clab-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       const next = btn.dataset.tab as LabTabId | undefined;
-      if (next) setActiveTab(next);
+      if (next) setActiveTab(next, true);
     });
   });
 
-  collapseBtn.addEventListener('click', () => {
-    collapsed = !collapsed;
+  const applyCollapsedUi = () => {
     bodyEl.hidden = collapsed;
     tabsEl.hidden = collapsed;
     footerEl.hidden = collapsed;
     panel.classList.toggle('is-collapsed', collapsed);
     collapseBtn.textContent = collapsed ? '展开' : '收起';
     collapseBtn.setAttribute('aria-expanded', String(!collapsed));
+  };
+
+  collapseBtn.addEventListener('click', () => {
+    collapsed = !collapsed;
+    applyCollapsedUi();
+    scheduleUrlSync(true);
   });
+
+  const applyAimUi = () => {
+    aimToggleBtn.classList.toggle('active', clickToCast);
+    aimToggleBtn.textContent = clickToCast ? '🎯 点地:开' : '🎯 点地:关';
+  };
 
   aimToggleBtn.addEventListener('click', () => {
     clickToCast = !clickToCast;
-    aimToggleBtn.classList.toggle('active', clickToCast);
-    aimToggleBtn.textContent = clickToCast ? '🎯 点地:开' : '🎯 点地:关';
+    applyAimUi();
+    scheduleUrlSync(true);
   });
 
-  const applyScaleUi = (val: number, pushToController: boolean) => {
+  const applyScaleUi = (val: number, pushToController: boolean, urlSyncMode: 'none' | 'debounced' | 'immediate' = 'none') => {
     const clean = Number.isFinite(val) ? Math.max(0.1, Math.round(val * 100) / 100) : 1.0;
     const sliderMax = Math.max(2.5, Math.ceil(clean * 1.25));
     scaleSliderEl.max = String(sliderMax);
@@ -284,11 +510,12 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       controller?.setScaleMultiplier(clean);
     }
     syncRightScaleFromLeft?.(clean);
+    if (urlSyncMode !== 'none') scheduleUrlSync(urlSyncMode === 'immediate');
   };
   let syncRightScaleFromLeft: ((v: number) => void) | null = null;
-  scaleSliderEl.addEventListener('input', () => applyScaleUi(Number(scaleSliderEl.value), true));
+  scaleSliderEl.addEventListener('input', () => applyScaleUi(Number(scaleSliderEl.value), true, 'debounced'));
   scalePresetBtns.forEach((btn) => {
-    btn.addEventListener('click', () => applyScaleUi(Number(btn.dataset.scale), true));
+    btn.addEventListener('click', () => applyScaleUi(Number(btn.dataset.scale), true, 'immediate'));
   });
 
   // Random procedural world biome selector & reroll button
@@ -303,12 +530,16 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       selectedBiome = b.id;
       biomeButtons.forEach((el) => el.classList.toggle('active', el.dataset.biome === selectedBiome));
       controller?.rerollWorld(selectedBiome);
+      scheduleUrlSync(true);
     });
     biomeButtons.push(btn);
     biomeRow.appendChild(btn);
   });
 
-  const triggerReroll = () => controller?.rerollWorld(selectedBiome);
+  const triggerReroll = () => {
+    controller?.rerollWorld(selectedBiome);
+    scheduleUrlSync(true);
+  };
   (panel.querySelector('#clab-reroll') as HTMLButtonElement).addEventListener('click', triggerReroll);
   (panel.querySelector('#clab-quick-reroll') as HTMLButtonElement).addEventListener('click', triggerReroll);
 
@@ -337,6 +568,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       activeFilter = tf.id;
       typeFilterBtns.forEach((b) => b.classList.toggle('active', b.dataset.filter === activeFilter));
       renderSkillButtons(searchInput.value);
+      scheduleUrlSync(true);
     });
     typeFilterBtns.push(btn);
     typeBar.appendChild(btn);
@@ -436,27 +668,40 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       btn.addEventListener('click', () => {
         selectedSkillId = sk.id;
         syncSelectedSkillPill();
+        scheduleUrlSync(true);
         controller?.castRealSkill(sk.id);
       });
       skillRow.appendChild(btn);
     });
   };
 
-  renderSkillButtons();
-  searchInput.addEventListener('input', () => renderSkillButtons(searchInput.value));
+  searchInput.value = searchQuery;
+  renderSkillButtons(searchQuery);
+  syncSelectedSkillPill();
+  setActiveTab(activeTab, false);
+  applyCollapsedUi();
+  applyAimUi();
+
+  searchInput.addEventListener('input', () => {
+    searchQuery = searchInput.value;
+    renderSkillButtons(searchQuery);
+    scheduleUrlSync(false);
+  });
 
   // Recovery speed buttons
   const recButtons: HTMLButtonElement[] = [];
   RECOVERY_MODES.forEach((rm) => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `clab-btn is-mini ${rm.id === 'normal' ? 'active' : ''}`;
+    btn.className = `clab-btn is-mini ${rm.id === selectedRecoverySpeed ? 'active' : ''}`;
     btn.dataset.rec = rm.id;
     btn.textContent = rm.label;
     btn.addEventListener('click', () => {
+      selectedRecoverySpeed = rm.id;
       recButtons.forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       controller?.setRecoverySpeed(rm.id);
+      scheduleUrlSync(true);
     });
     recButtons.push(btn);
     recRow.appendChild(btn);
@@ -483,6 +728,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
         event.preventDefault();
         selectedSkillId = move.id;
         syncSelectedSkillPill();
+        scheduleUrlSync(true);
         controller.castRealSkill(move.id);
       }
     } else if (key === 'f') {
@@ -494,8 +740,6 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   dock.appendChild(panel);
 
   // Horizontal side drawer attached directly to the RIGHT edge of `试验台` — expands & collapses rightward, with UNBOUNDED intensity inputs!
-  let drawerOpen = true;
-  let currentConfig: SkillEffectIntensityConfig3D = { ...DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D };
   const drawerWrap = document.createElement('div');
   drawerWrap.className = 'combat-lab-drawer';
 
@@ -589,7 +833,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   const intPresetsRow = intensityPanel.querySelector('#clab-int-presets') as HTMLElement;
   const intSlidersCol = intensityPanel.querySelector('#clab-int-sliders') as HTMLElement;
 
-  const setDrawerOpen = (open: boolean) => {
+  const setDrawerOpen = (open: boolean, syncUrl = true) => {
     drawerOpen = open;
     intensityPanel.hidden = !drawerOpen;
     drawerWrap.classList.toggle('is-open', drawerOpen);
@@ -597,6 +841,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     drawerTabBtn.setAttribute('aria-expanded', String(drawerOpen));
     const arrowEl = drawerTabBtn.querySelector('.clab-drawer-tab-arrow');
     if (arrowEl) arrowEl.textContent = drawerOpen ? '◀' : '▶';
+    if (syncUrl) scheduleUrlSync(true);
   };
 
   const presetBtns: { id: string; cfg: SkillEffectIntensityConfig3D; btn: HTMLButtonElement }[] = [];
@@ -605,7 +850,12 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     { rangeInput: HTMLInputElement; numInput: HTMLInputElement; defaultSliderMax: number; zeroLabel?: string }
   >();
 
-  const syncIntensityUi = (cfg: SkillEffectIntensityConfig3D, pushToController: boolean, skipNumKey?: keyof SkillEffectIntensityConfig3D) => {
+  const syncIntensityUi = (
+    cfg: SkillEffectIntensityConfig3D,
+    pushToController: boolean,
+    skipNumKey?: keyof SkillEffectIntensityConfig3D,
+    urlSyncMode: 'none' | 'debounced' | 'immediate' = 'none',
+  ) => {
     currentConfig = { ...cfg };
     for (const [key, entry] of sliderMap) {
       const v = currentConfig[key];
@@ -621,10 +871,11 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       const match = SLIDER_SPECS.every((sp) => Math.abs(currentConfig[sp.key] - p.cfg[sp.key]) < 0.05);
       p.btn.classList.toggle('active', match);
     }
-    applyScaleUi(currentConfig.scaleMultiplier, false);
+    applyScaleUi(currentConfig.scaleMultiplier, false, 'none');
     if (pushToController) {
       controller?.setEffectConfig(currentConfig);
     }
+    if (urlSyncMode !== 'none') scheduleUrlSync(urlSyncMode === 'immediate');
   };
 
   syncRightScaleFromLeft = (nextScale: number) => {
@@ -648,7 +899,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     btn.className = `clab-btn is-mini ${pr.id === 'standard' ? 'active' : ''}`;
     btn.dataset.preset = pr.id;
     btn.textContent = pr.label;
-    btn.addEventListener('click', () => syncIntensityUi(pr.cfg, true));
+    btn.addEventListener('click', () => syncIntensityUi(pr.cfg, true, undefined, 'immediate'));
     presetBtns.push({ id: pr.id, cfg: pr.cfg, btn });
     intPresetsRow.appendChild(btn);
   });
@@ -689,19 +940,19 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
 
     rangeInput.addEventListener('input', () => {
       const next = { ...currentConfig, [sp.key]: Math.max(sp.min, Number(rangeInput.value) || 0) };
-      syncIntensityUi(next, true);
+      syncIntensityUi(next, true, undefined, 'debounced');
     });
     numInput.addEventListener('input', () => {
       const parsed = Number(numInput.value);
       if (!Number.isFinite(parsed) || parsed < sp.min) return;
       const next = { ...currentConfig, [sp.key]: parsed };
-      syncIntensityUi(next, true, sp.key);
+      syncIntensityUi(next, true, sp.key, 'debounced');
     });
     numInput.addEventListener('blur', () => {
       const parsed = Number(numInput.value);
       const valid = Number.isFinite(parsed) ? Math.max(sp.min, parsed) : currentConfig[sp.key];
       const next = { ...currentConfig, [sp.key]: valid };
-      syncIntensityUi(next, true);
+      syncIntensityUi(next, true, undefined, 'immediate');
     });
 
     wrap.append(head, rangeInput);
@@ -711,20 +962,28 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
 
   intResetBtn.addEventListener('click', () => {
     controller?.resetEffectConfig();
-    syncIntensityUi(DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D, false);
+    syncIntensityUi(DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D, false, undefined, 'immediate');
   });
 
-  intCollapseBtn.addEventListener('click', () => setDrawerOpen(false));
-  drawerTabBtn.addEventListener('click', () => setDrawerOpen(!drawerOpen));
+  intCollapseBtn.addEventListener('click', () => setDrawerOpen(false, true));
+  drawerTabBtn.addEventListener('click', () => setDrawerOpen(!drawerOpen, true));
 
   drawerWrap.append(intensityPanel, drawerTabBtn);
-  setDrawerOpen(true);
+  setDrawerOpen(drawerOpen, false);
+  syncIntensityUi(currentConfig, false, undefined, 'none');
   dock.appendChild(drawerWrap);
   viewport.appendChild(dock);
 
   const updateTelemetry = (t: CombatLabTelemetry) => {
     statsEl.textContent = `${t.worldBiomeLabel} ${t.worldSeedLabel} · 形变 ${t.craters} · 树 ${t.intactTrees}/${t.totalTrees} · 石 ${t.intactRocks}/${t.totalRocks} · 粒子 ${t.activeParticles} · ${t.weatherLabel} ${t.tempC}°C`;
     logEl.textContent = t.lastLog;
+    if (
+      t.worldSeed &&
+      (!currentWorldSeed || currentWorldSeed.ox !== t.worldSeed.ox || currentWorldSeed.oz !== t.worldSeed.oz)
+    ) {
+      currentWorldSeed = { ox: t.worldSeed.ox, oz: t.worldSeed.oz };
+      scheduleUrlSync(true);
+    }
   };
 
   return {
@@ -732,20 +991,48 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     attachController(next) {
       controller = next;
       if (next) {
-        syncIntensityUi(next.getEffectConfig(), false);
+        next.setRecoverySpeed(selectedRecoverySpeed);
+        next.setEffectConfig(currentConfig);
+        currentWorldSeed = next.getWorldSeed();
+        syncIntensityUi(next.getEffectConfig(), false, undefined, 'none');
         updateTelemetry(next.getTelemetry());
       }
     },
     updateTelemetry,
     setVisible(visible) {
+      const wasVisible = panelVisible;
       panelVisible = visible;
       dock.hidden = !visible;
+      if (visible) {
+        scheduleUrlSync(true);
+        const activeBtn = skillRow.querySelector<HTMLElement>('.is-skill.active');
+        if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+          activeBtn.scrollIntoView({ block: 'nearest' });
+        }
+      } else if (wasVisible && typeof window !== 'undefined' && window.history?.replaceState) {
+        if (pendingUrlSyncTimer !== null) {
+          window.clearTimeout(pendingUrlSyncTimer);
+          pendingUrlSyncTimer = null;
+        }
+        const url = new URL(window.location.href);
+        const before = url.searchParams.toString();
+        clearCombatLabUrlParams(url.searchParams);
+        if (url.searchParams.toString() !== before) {
+          window.history.replaceState(window.history.state, '', url);
+        }
+      }
     },
     getSelectedSkillId() {
       return selectedSkillId;
     },
     isClickToCastEnabled() {
       return clickToCast;
+    },
+    getWorldOptions() {
+      return {
+        biome: selectedBiome,
+        seed: currentWorldSeed ? { ox: currentWorldSeed.ox, oz: currentWorldSeed.oz } : null,
+      };
     },
   };
 }

@@ -620,7 +620,10 @@ async function updateVehicle(jump=false){
 
 const buildingScenes: Record<string, () => THREE.Group> = {
  'combat-lab': () => {
+  const initialWorld = combatLabPanel.getWorldOptions();
   const lab = buildCombatDestructionShowcase({
+   biome: initialWorld.biome,
+   seed: initialWorld.seed ?? undefined,
    onTelemetry: (t) => combatLabPanel.updateTelemetry(t),
    onBanner: (msg) => demo.announce(msg),
    onWorldRegenerated: (spawn, waypoints, label) => {
