@@ -384,6 +384,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       </div>
       <div class="clab-head-actions">
         <button type="button" class="clab-toggle is-aim active" id="clab-aim-toggle" title="开启后左键点击或长按 3D 地面即可定点蓄力施法（拖动仍可旋转视角）">🎯 点地:开</button>
+        <button type="button" class="clab-toggle" id="clab-open-drawer" title="展开技能强度面板" hidden>🎚️</button>
         <button type="button" class="clab-toggle" id="clab-collapse" aria-expanded="true">收起</button>
       </div>
     </div>
@@ -439,6 +440,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   const tabsEl = panel.querySelector('.clab-tabs') as HTMLElement;
   const footerEl = panel.querySelector('#clab-footer') as HTMLElement;
   const collapseBtn = panel.querySelector('#clab-collapse') as HTMLButtonElement;
+  const openDrawerBtn = panel.querySelector('#clab-open-drawer') as HTMLButtonElement;
   const aimToggleBtn = panel.querySelector('#clab-aim-toggle') as HTMLButtonElement;
   const activePillEl = panel.querySelector('#clab-active-pill') as HTMLElement;
   const scalePillEl = panel.querySelector('#clab-scale-pill') as HTMLElement;
@@ -480,6 +482,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     });
   });
 
+  let syncDrawerVisibility: (() => void) | null = null;
   const applyCollapsedUi = () => {
     bodyEl.hidden = collapsed;
     tabsEl.hidden = collapsed;
@@ -488,6 +491,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     dock.classList.toggle('is-panel-collapsed', collapsed);
     collapseBtn.textContent = collapsed ? '展开' : '收起';
     collapseBtn.setAttribute('aria-expanded', String(!collapsed));
+    syncDrawerVisibility?.();
   };
 
   collapseBtn.addEventListener('click', () => {
@@ -834,14 +838,6 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     </div>
   `;
 
-  const drawerTabBtn = document.createElement('button');
-  drawerTabBtn.type = 'button';
-  drawerTabBtn.className = 'clab-drawer-tab';
-  drawerTabBtn.id = 'clab-drawer-tab';
-  drawerTabBtn.setAttribute('aria-expanded', 'true');
-  drawerTabBtn.title = '向右展开或折叠技能效果强度面板';
-  drawerTabBtn.innerHTML = '<span class="clab-drawer-tab-icon">🎚️</span><span>强度</span><span class="clab-drawer-tab-arrow">◀</span>';
-
   const statsEl = intensityPanel.querySelector('#clab-stats') as HTMLElement;
   const logEl = intensityPanel.querySelector('#clab-log') as HTMLElement;
   const intCollapseBtn = intensityPanel.querySelector('#clab-int-collapse') as HTMLButtonElement;
@@ -849,16 +845,21 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   const intPresetsRow = intensityPanel.querySelector('#clab-int-presets') as HTMLElement;
   const intSlidersCol = intensityPanel.querySelector('#clab-int-sliders') as HTMLElement;
 
+  syncDrawerVisibility = () => {
+    const showDrawer = !collapsed && drawerOpen;
+    drawerWrap.hidden = !showDrawer;
+    intensityPanel.hidden = !showDrawer;
+    drawerWrap.classList.toggle('is-open', showDrawer);
+    intCollapseBtn.setAttribute('aria-expanded', String(showDrawer));
+    openDrawerBtn.hidden = collapsed || drawerOpen;
+  };
+
   const setDrawerOpen = (open: boolean, syncUrl = true) => {
     drawerOpen = open;
-    intensityPanel.hidden = !drawerOpen;
-    drawerWrap.classList.toggle('is-open', drawerOpen);
-    intCollapseBtn.setAttribute('aria-expanded', String(drawerOpen));
-    drawerTabBtn.setAttribute('aria-expanded', String(drawerOpen));
-    const arrowEl = drawerTabBtn.querySelector('.clab-drawer-tab-arrow');
-    if (arrowEl) arrowEl.textContent = drawerOpen ? '◀' : '▶';
+    syncDrawerVisibility?.();
     if (syncUrl) scheduleUrlSync(true);
   };
+  openDrawerBtn.addEventListener('click', () => setDrawerOpen(true, true));
 
   const presetBtns: { id: string; cfg: SkillEffectIntensityConfig3D; btn: HTMLButtonElement }[] = [];
   const sliderMap = new Map<
@@ -1047,9 +1048,8 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   });
 
   intCollapseBtn.addEventListener('click', () => setDrawerOpen(false, true));
-  drawerTabBtn.addEventListener('click', () => setDrawerOpen(!drawerOpen, true));
 
-  drawerWrap.append(intensityPanel, drawerTabBtn);
+  drawerWrap.append(intensityPanel);
   setDrawerOpen(drawerOpen, false);
   syncIntensityUi(currentConfig, false, undefined, 'none');
   dock.appendChild(drawerWrap);
