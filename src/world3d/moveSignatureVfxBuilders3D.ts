@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { PokemonType18 } from '../data/survivorsTactics';
 import { PARTICLE_KIND, type PhysicalParticleField3D } from './physicalParticleField3D';
-import type { MoveVisualStyleProfile3D } from './moveVisualSignature3D';
+import type { ElectricArcSpec3D, MoveVisualStyleProfile3D, MoveZoneAnchorMode3D } from './moveVisualSignature3D';
 
 export interface SignatureVfxBuilderContext {
   group: THREE.Group;
@@ -25,6 +25,10 @@ export interface SignatureVfxBuilderContext {
   skillId: string;
   skillType: PokemonType18;
   styleProfile: MoveVisualStyleProfile3D;
+  anchorMode: MoveZoneAnchorMode3D;
+  getCasterPos?: (out: THREE.Vector3) => boolean;
+  allocBoltGeo: (pointCount: number, radialSegs?: number) => THREE.BufferGeometry;
+  updateBoltGeo: (geo: THREE.BufferGeometry, pts: THREE.Vector3[], radii: number[], radialSegs?: number) => void;
   lights: THREE.PointLight[];
   sampleGroundY: (wx: number, wz: number) => number;
   addShake: (amount: number) => void;
@@ -74,6 +78,191 @@ const UP_VEC = new THREE.Vector3(0, 1, 0);
 const TMP_A = new THREE.Vector3();
 const TMP_B = new THREE.Vector3();
 const TMP_DIR = new THREE.Vector3();
+const ARC_AXIS = new THREE.Vector3();
+const ARC_SIDE1 = new THREE.Vector3();
+const ARC_SIDE2 = new THREE.Vector3();
+
+function writeJaggedArc(
+  pts: THREE.Vector3[],
+  coreR: number[],
+  haloR: number[],
+  start: THREE.Vector3,
+  end: THREE.Vector3,
+  seedVal: number,
+  baseCoreRadius: number,
+  haloRatio: number,
+  jaggedAmp: number,
+  taperMode: 'sky_down' | 'outward' | 'filament' | 'rising_up',
+): void {
+  const n = pts.length;
+  if (n < 2) return;
+  ARC_AXIS.subVectors(end, start);
+  const len = Math.max(0.25, ARC_AXIS.length());
+  ARC_AXIS.multiplyScalar(1 / len);
+  if (Math.abs(ARC_AXIS.y) < 0.9) ARC_SIDE1.crossVectors(ARC_AXIS, UP_VEC).normalize();
+  else ARC_SIDE1.set(1, 0, 0);
+  ARC_SIDE2.crossVectors(ARC_AXIS, ARC_SIDE1).normalize();
+
+  const maxJit = Math.min(len * 0.2, jaggedAmp);
+  for (let i = 0; i < n; i++) {
+    const f = i / (n - 1);
+    const env = i === 0 || i === n - 1 ? 0 : Math.sin(f * Math.PI);
+    const j1 = (Math.sin(seedVal * 13.7 + i * 3.9) * 0.66 + Math.cos(seedVal * 7.3 + i * 8.1) * 0.34) * maxJit * env;
+    const j2 = (Math.cos(seedVal * 17.1 + i * 4.5) * 0.64 + Math.sin(seedVal * 11.3 + i * 7.7) * 0.36) * maxJit * 0.74 * env;
+    pts[i]
+      .lerpVectors(start, end, f)
+      .addScaledVector(ARC_SIDE1, j1)
+      .addScaledVector(ARC_SIDE2, j2);
+
+    let taper = 1.0;
+    if (taperMode === 'sky_down') {
+      taper = THREE.MathUtils.lerp(1.65, 0.58, Math.pow(f, 0.8));
+    } else if (taperMode === 'outward') {
+      taper = Math.max(0.08, Math.pow(1 - f, 0.92) * 1.25);
+    } else if (taperMode === 'rising_up') {
+      taper = THREE.MathUtils.lerp(1.55, 0.24, Math.pow(f, 0.9));
+    } else {
+      taper = 0.75 + 0.35 * Math.sin(f * Math.PI);
+    }
+    const wave = 1 + 0.2 * Math.sin(f * Math.PI * 2.5 + seedVal * 0.7) * Math.sin(f * Math.PI);
+    const rc = Math.max(0.004, baseCoreRadius * taper * wave);
+    coreR[i] = rc;
+    haloR[i] = Math.max(0.009, rc * haloRatio);
+  }
+}
+
+/**
+ * Overlays live crackling 3D jagged electric arcs onto ANY Electric-type signature VFX (dashes, fists,
+ * fangs, beams, stomps, orbits, hexes) using that specific move's bespoke thickness, colors & jaggedness!
+ */
+export function attachElectricAuraOverlay(
+  ctx: SignatureVfxBuilderContext,
+  built: BuiltSignatureVfx,
+): BuiltSignatureVfx {
+  const spec: ElectricArcSpec3D | undefined = ctx.styleProfile.electricArc;
+  if (ctx.skillType !== 'electric' || !spec || spec.motif !== 'aura_crackle') {
+    return built;
+  }
+
+  const { group, from, to, groundAtTo, scaleBoost, allocBoltGeo, updateBoltGeo, styleProfile } = ctx;
+  const sub = styleProfile.subStyle;
+  const isLineMove =
+    sub === 'comet_dash' ||
+    sub === 'speed_dash' ||
+    sub === 'drill_horn' ||
+    sub === 'artillery_cannon' ||
+    sub === 'life_siphon';
+  const arcCount = Math.max(4, Math.min(8, Math.round(4 + spec.thickness * 2.4)));
+  const verts = isLineMove ? 10 : 8;
+  const radialSegs = 5;
+
+  const coreMat = ctx.makeBasicMat(spec.coreHex, 0.96, true);
+  const haloMat = ctx.makeBasicMat(spec.haloHex, 0.56, true);
+  const accentMat = ctx.makeBasicMat(spec.accentHex, 0.44, true);
+
+  const arcs: {
+    coreGeo: THREE.BufferGeometry;
+    haloGeo: THREE.BufferGeometry;
+    coreMesh: THREE.Mesh;
+    haloMesh: THREE.Mesh;
+    pts: THREE.Vector3[];
+    coreR: number[];
+    haloR: number[];
+    ang: number;
+    elev: number;
+    reach: number;
+    phase: number;
+  }[] = [];
+
+  for (let i = 0; i < arcCount; i++) {
+    const cg = allocBoltGeo(verts, radialSegs);
+    const hg = allocBoltGeo(verts, radialSegs);
+    const cm = new THREE.Mesh(cg, coreMat);
+    const hm = new THREE.Mesh(hg, i % 3 === 2 ? accentMat : haloMat);
+    cm.frustumCulled = false;
+    hm.frustumCulled = false;
+    group.add(cm, hm);
+    arcs.push({
+      coreGeo: cg,
+      haloGeo: hg,
+      coreMesh: cm,
+      haloMesh: hm,
+      pts: Array.from({ length: verts }, () => new THREE.Vector3()),
+      coreR: new Array(verts).fill(0.04),
+      haloR: new Array(verts).fill(0.09),
+      ang: (i / arcCount) * Math.PI * 2 + rnd(-0.22, 0.22),
+      elev: rnd(-0.35, 0.85),
+      reach: rnd(1.15, 2.35) * Math.min(1.9, scaleBoost),
+      phase: rnd(0, 10),
+    });
+  }
+
+  let lastTickBucket = -1;
+  const startV = new THREE.Vector3();
+  const endV = new THREE.Vector3();
+  const clampedScale = Math.min(1.9, scaleBoost);
+
+  return {
+    duration: built.duration,
+    lightIndex: built.lightIndex,
+    update: (dt, age, p) => {
+      built.update(dt, age, p);
+      const env = p < 0.08 ? p / 0.08 : p > 0.76 ? Math.max(0, 1 - (p - 0.76) / 0.24) : 1;
+      const flicker = 0.74 + 0.26 * Math.sin(age * spec.flickerHz * 4.2 + ctx.castSeed * 9);
+      coreMat.opacity = env * 0.96 * flicker;
+      haloMat.opacity = env * 0.54 * flicker;
+      accentMat.opacity = env * 0.42 * flicker;
+
+      const bucket = Math.floor(age * spec.flickerHz);
+      const needsRebuild = bucket !== lastTickBucket;
+      if (needsRebuild) lastTickBucket = bucket;
+
+      const baseR = 0.068 * spec.thickness * clampedScale;
+      const jagAmp = 0.44 * spec.jaggedness * clampedScale;
+
+      for (let i = 0; i < arcs.length; i++) {
+        const a = arcs[i];
+        const visible = env > 0.04;
+        a.coreMesh.visible = visible;
+        a.haloMesh.visible = visible;
+        if (!visible || !needsRebuild) continue;
+
+        const seed = bucket * 1.91 + a.phase + i * 3.7;
+        if (isLineMove) {
+          const headT = Math.min(1, p * 1.65);
+          const tailT = Math.max(0, headT - 0.65);
+          const spinA = a.ang + age * 4.8 * ctx.castSpinSign;
+          const offR = (0.35 + (i % 3) * 0.26) * clampedScale;
+          startV.lerpVectors(from, to, tailT);
+          startV.x += Math.cos(spinA) * offR;
+          startV.y += 0.35 + Math.sin(spinA) * offR * 0.55;
+          startV.z += Math.sin(spinA) * offR;
+
+          endV.lerpVectors(from, to, headT);
+          endV.x += Math.cos(spinA + 1.1) * offR * 0.85;
+          endV.y += 0.32 + Math.sin(spinA + 1.1) * offR * 0.48;
+          endV.z += Math.sin(spinA + 1.1) * offR * 0.85;
+          writeJaggedArc(a.pts, a.coreR, a.haloR, startV, endV, seed, baseR, spec.haloRatio, jagAmp, 'filament');
+        } else {
+          const cx = to.x;
+          const cy = groundAtTo + 0.55;
+          const cz = to.z;
+          const spinA = a.ang + bucket * 0.42;
+          const rOut = a.reach * (0.45 + 0.65 * Math.min(1, p * 2.2));
+          startV.set(cx + Math.cos(spinA) * 0.18, cy + (i % 2) * 0.24, cz + Math.sin(spinA) * 0.18);
+          endV.set(
+            cx + Math.cos(spinA) * rOut,
+            Math.max(groundAtTo + 0.12, cy + Math.sin(a.elev + bucket * 0.6) * rOut * 0.58),
+            cz + Math.sin(spinA) * rOut,
+          );
+          writeJaggedArc(a.pts, a.coreR, a.haloR, startV, endV, seed, baseR, spec.haloRatio, jagAmp, 'outward');
+        }
+        updateBoltGeo(a.coreGeo, a.pts, a.coreR, radialSegs);
+        updateBoltGeo(a.haloGeo, a.pts, a.haloR, radialSegs);
+      }
+    },
+  };
+}
 
 function rnd(min: number, max: number): number {
   return min + Math.random() * (max - min);
@@ -989,6 +1178,1099 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
   const pKind = particleKindForType(skillType);
   const lightIndex = ctx.claimLight(colMid, 17);
 
+  // A0. AUTHENTIC SKY LIGHTNING STRIKE (`bolt_strike` 雷击, `m_10_000_000_volt_thunderbolt` 千万伏特, `gigavolt_havoc`)
+  //     True straight-down sky-to-ground jagged multi-fork lightning bolts (ZERO giant "V", ZERO melee run!)
+  if (sub === 'sky_lightning_strike') {
+    const spec = styleProfile.electricArc ?? {
+      thickness: 1.5,
+      haloRatio: 2.45,
+      jaggedness: 1.15,
+      coreHex: 0xffffff,
+      haloHex: 0x38bdf8,
+      accentHex: 0x1e1b4b,
+      flickerHz: 12,
+      motif: 'sky_bolt_heavy' as const,
+    };
+    const isRainbow = spec.motif === 'sky_bolt_rainbow';
+    const isHeavyDark = spec.motif === 'sky_bolt_heavy';
+    const duration = (isRainbow ? 1.95 : 1.58) * styleProfile.durationScale;
+    const clampedScale = Math.min(2.0, scaleBoost);
+    const radialSegs = 6;
+    const boltVerts = 15;
+    const forkVerts = 7;
+
+    // Storm clouds gathering high overhead
+    const cloudMat = ctx.makeLambertMat(isHeavyDark ? 0x181b2e : 0x2a334a, spec.haloHex, 0.24, 0.9);
+    const clouds: THREE.Mesh[] = [];
+    for (let ci = 0; ci < 5; ci++) {
+      const ca = (ci / 5) * Math.PI * 2;
+      const cr = ci === 0 ? 0 : 2.4 * clampedScale;
+      const cm = new THREE.Mesh(geos.billowGeo, cloudMat);
+      cm.position.set(to.x + Math.cos(ca) * cr, groundAtTo + 15.2 + (ci % 2) * 0.85, to.z + Math.sin(ca) * cr);
+      cm.scale.set(3.0 * clampedScale, 1.15 * clampedScale, 2.7 * clampedScale);
+      group.add(cm);
+      clouds.push(cm);
+    }
+
+    const coreMat = ctx.makeBasicMat(spec.coreHex, 0.98, true);
+    const haloMat = ctx.makeBasicMat(spec.haloHex, 0.62, true);
+    const accentMat = ctx.makeBasicMat(spec.accentHex, isHeavyDark ? 0.56 : 0.48, !isHeavyDark);
+    const rainbowPalette = [0xff4d4f, 0xff922b, 0xffe438, 0x51cf66, 0x22d3ee, 0x3b82f6, 0xec4899];
+
+    const boltCount = isRainbow ? 7 : isHeavyDark ? 1 : 4;
+    const bolts: {
+      coreGeo: THREE.BufferGeometry;
+      haloGeo: THREE.BufferGeometry;
+      outerGeo: THREE.BufferGeometry | null;
+      coreMesh: THREE.Mesh;
+      haloMesh: THREE.Mesh;
+      outerMesh: THREE.Mesh | null;
+      hMat: THREE.MeshBasicMaterial;
+      pts: THREE.Vector3[];
+      coreR: number[];
+      haloR: number[];
+      outerR: number[];
+      offX: number;
+      offZ: number;
+      skyTiltX: number;
+      skyTiltZ: number;
+      delay: number;
+      thickMul: number;
+    }[] = [];
+
+    for (let bi = 0; bi < boltCount; bi++) {
+      const cg = ctx.allocBoltGeo(boltVerts, radialSegs);
+      const hg = ctx.allocBoltGeo(boltVerts, radialSegs);
+      const og = isHeavyDark ? ctx.allocBoltGeo(boltVerts, radialSegs) : null;
+      const hMat = isRainbow ? ctx.makeBasicMat(rainbowPalette[bi % rainbowPalette.length], 0.68, true) : haloMat;
+      const cm = new THREE.Mesh(cg, coreMat);
+      const hm = new THREE.Mesh(hg, hMat);
+      cm.frustumCulled = false;
+      hm.frustumCulled = false;
+      group.add(cm, hm);
+      let om: THREE.Mesh | null = null;
+      if (og) {
+        om = new THREE.Mesh(og, accentMat);
+        om.frustumCulled = false;
+        group.add(om);
+      }
+      const ang = (bi / Math.max(1, boltCount - 1)) * Math.PI * 2 + ctx.castSeed;
+      const rad = bi === 0 ? 0 : (isRainbow ? 1.85 : 1.35) * clampedScale;
+      bolts.push({
+        coreGeo: cg,
+        haloGeo: hg,
+        outerGeo: og,
+        coreMesh: cm,
+        haloMesh: hm,
+        outerMesh: om,
+        hMat,
+        pts: Array.from({ length: boltVerts }, () => new THREE.Vector3()),
+        coreR: new Array(boltVerts).fill(0.1),
+        haloR: new Array(boltVerts).fill(0.24),
+        outerR: new Array(boltVerts).fill(0.36),
+        offX: Math.cos(ang) * rad,
+        offZ: Math.sin(ang) * rad,
+        skyTiltX: rnd(-1.9, 1.9),
+        skyTiltZ: rnd(-1.9, 1.9),
+        delay: isRainbow ? bi * 0.055 : bi === 0 ? 0 : 0.04 + bi * 0.025,
+        thickMul: bi === 0 ? 1.0 : isRainbow ? 0.85 : 0.56,
+      });
+    }
+
+    // 5 jagged branching side-forks off the primary trunk + 6 radial ground shock arcs!
+    const forks: {
+      geo: THREE.BufferGeometry;
+      mesh: THREE.Mesh;
+      pts: THREE.Vector3[];
+      radii: number[];
+      dummy: number[];
+      ang: number;
+      anchorF: number;
+    }[] = [];
+    for (let fi = 0; fi < 5; fi++) {
+      const fg = ctx.allocBoltGeo(forkVerts, 5);
+      const fm = new THREE.Mesh(fg, fi % 2 === 0 ? haloMat : coreMat);
+      fm.frustumCulled = false;
+      group.add(fm);
+      forks.push({
+        geo: fg,
+        mesh: fm,
+        pts: Array.from({ length: forkVerts }, () => new THREE.Vector3()),
+        radii: new Array(forkVerts).fill(0.05),
+        dummy: new Array(forkVerts).fill(0.1),
+        ang: (fi / 5) * Math.PI * 2 + rnd(-0.3, 0.3),
+        anchorF: 0.2 + fi * 0.14,
+      });
+    }
+
+    const groundArcs: {
+      geo: THREE.BufferGeometry;
+      mesh: THREE.Mesh;
+      pts: THREE.Vector3[];
+      radii: number[];
+      dummy: number[];
+      ang: number;
+      len: number;
+    }[] = [];
+    for (let gi = 0; gi < 6; gi++) {
+      const gg = ctx.allocBoltGeo(7, 5);
+      const gm = new THREE.Mesh(gg, gi % 2 === 0 ? haloMat : isHeavyDark ? accentMat : coreMat);
+      gm.frustumCulled = false;
+      group.add(gm);
+      groundArcs.push({
+        geo: gg,
+        mesh: gm,
+        pts: Array.from({ length: 7 }, () => new THREE.Vector3()),
+        radii: new Array(7).fill(0.05),
+        dummy: new Array(7).fill(0.1),
+        ang: (gi / 6) * Math.PI * 2 + rnd(-0.2, 0.2),
+        len: rnd(2.2, 3.8) * clampedScale,
+      });
+    }
+
+    const flashMat = ctx.makeBasicMat(spec.coreHex, 0.94, true);
+    const impactFlash = new THREE.Mesh(geos.microOrbGeo, flashMat);
+    impactFlash.position.set(to.x, groundAtTo + 0.45, to.z);
+    const shockMat = ctx.makeElementalStreamMat({
+      mode: 5,
+      coreHex: spec.coreHex,
+      midHex: spec.haloHex,
+      deepHex: spec.accentHex,
+      wobble: 0.08,
+      additive: true,
+      opacity: 0.85,
+    });
+    const shockSkirt = new THREE.Mesh(geos.raggedBandGeo, shockMat);
+    shockSkirt.position.set(to.x, groundAtTo + 0.16, to.z);
+    shockSkirt.visible = false;
+    group.add(impactFlash, shockSkirt);
+
+    let impactFired = false;
+    let lastBucket = -1;
+    const sPt = new THREE.Vector3();
+    const ePt = new THREE.Vector3();
+
+    return {
+      duration,
+      lightIndex,
+      update: (_dt, age, p) => {
+        const fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
+        cloudMat.opacity = Math.min(1, p / 0.12) * fade * 0.88;
+        const strikeStart = 0.12;
+        const active = p >= strikeStart;
+        const strikeP = active ? Math.min(1, (p - strikeStart) / (1 - strikeStart)) : 0;
+        const flick = 0.72 + 0.28 * Math.sin(age * spec.flickerHz * 4.5 + ctx.castSeed * 11);
+
+        coreMat.opacity = active ? fade * 0.98 * flick : 0;
+        haloMat.opacity = active ? fade * 0.62 * flick : 0;
+        accentMat.opacity = active ? fade * (isHeavyDark ? 0.56 : 0.45) * flick : 0;
+        flashMat.opacity = active ? Math.sin(Math.min(1, strikeP * 1.4) * Math.PI) * 0.92 : 0;
+        impactFlash.visible = active && strikeP < 0.72;
+        impactFlash.scale.setScalar((0.8 + Math.sin(strikeP * Math.PI) * 1.65) * clampedScale);
+        ctx.syncStreamMat(shockMat, age * 2.4, active ? fade * 0.84 : 0);
+
+        if (active && !impactFired) {
+          impactFired = true;
+          ctx.addShake(isHeavyDark || isRainbow ? 0.85 : 0.72);
+          ctx.addFovPunch(0.55);
+          particles.spawnBurst({
+            x: to.x,
+            y: groundAtTo + 0.4,
+            z: to.z,
+            kind: PARTICLE_KIND.ELECTRIC,
+            count: isRainbow ? 34 : 28,
+            speedMin: 5.5,
+            speedMax: 15.0,
+            upBias: 4.2,
+            spread: 2.2,
+            radiusMin: 0.08,
+            radiusMax: 0.18,
+            lifeMin: 0.55,
+            lifeMax: 1.35,
+            palette: isRainbow ? rainbowPalette : [spec.coreHex, spec.haloHex, spec.accentHex],
+          });
+        }
+
+        const bucket = Math.floor(age * spec.flickerHz);
+        const rebuild = bucket !== lastBucket;
+        if (rebuild) lastBucket = bucket;
+
+        for (let bi = 0; bi < bolts.length; bi++) {
+          const b = bolts[bi];
+          const bp = (p - (strikeStart + b.delay)) / 0.76;
+          const show = bp >= 0 && bp <= 1;
+          b.coreMesh.visible = show;
+          b.haloMesh.visible = show;
+          if (b.outerMesh) b.outerMesh.visible = show;
+          if (isRainbow) b.hMat.opacity = show ? Math.sin(bp * Math.PI) * 0.74 * flick : 0;
+          if (!show || !rebuild) continue;
+
+          const tx = to.x + b.offX;
+          const tz = to.z + b.offZ;
+          const ty = ctx.sampleGroundY(tx, tz) + 0.12;
+          const dropFrac = Math.min(1, bp / 0.14);
+          sPt.set(tx + b.skyTiltX, ty + 15.2, tz + b.skyTiltZ);
+          ePt.set(tx, THREE.MathUtils.lerp(ty + 14.5, ty, dropFrac), tz);
+
+          const baseCoreR = 0.125 * spec.thickness * b.thickMul * clampedScale;
+          const jagAmp = 1.18 * spec.jaggedness * clampedScale;
+          writeJaggedArc(b.pts, b.coreR, b.haloR, sPt, ePt, bucket * 2.3 + bi * 5.1 + ctx.castSeed, baseCoreR, spec.haloRatio, jagAmp, 'sky_down');
+          ctx.updateBoltGeo(b.coreGeo, b.pts, b.coreR, radialSegs);
+          ctx.updateBoltGeo(b.haloGeo, b.pts, b.haloR, radialSegs);
+          if (b.outerGeo) {
+            for (let k = 0; k < boltVerts; k++) b.outerR[k] = b.haloR[k] * 1.48;
+            ctx.updateBoltGeo(b.outerGeo, b.pts, b.outerR, radialSegs);
+          }
+        }
+
+        const primaryPts = bolts[0].pts;
+        for (let fi = 0; fi < forks.length; fi++) {
+          const f = forks[fi];
+          f.mesh.visible = active && strikeP > 0.08 && fade > 0.05;
+          if (!f.mesh.visible || !rebuild) continue;
+          const idx = Math.min(boltVerts - 3, Math.max(2, Math.floor(f.anchorF * (boltVerts - 1))));
+          sPt.copy(primaryPts[idx]);
+          const fAng = f.ang + bucket * 0.65;
+          const fLen = (2.3 + (fi % 3) * 0.65) * clampedScale;
+          ePt.set(sPt.x + Math.cos(fAng) * fLen * 0.78, Math.max(groundAtTo + 0.15, sPt.y - fLen * 0.85), sPt.z + Math.sin(fAng) * fLen * 0.78);
+          writeJaggedArc(f.pts, f.radii, f.dummy, sPt, ePt, bucket * 3.1 + fi * 4.3, 0.075 * spec.thickness * clampedScale, 1.8, 0.55 * spec.jaggedness * clampedScale, 'outward');
+          ctx.updateBoltGeo(f.geo, f.pts, f.radii, 5);
+        }
+
+        for (let gi = 0; gi < groundArcs.length; gi++) {
+          const g = groundArcs[gi];
+          g.mesh.visible = active && strikeP > 0.12 && fade > 0.05;
+          if (!g.mesh.visible || !rebuild) continue;
+          const ga = g.ang + bucket * 0.45;
+          const reach = g.len * Math.min(1, strikeP * 2.2);
+          sPt.set(to.x, groundAtTo + 0.2, to.z);
+          const gx = to.x + Math.cos(ga) * reach;
+          const gz = to.z + Math.sin(ga) * reach;
+          ePt.set(gx, ctx.sampleGroundY(gx, gz) + 0.16, gz);
+          writeJaggedArc(g.pts, g.radii, g.dummy, sPt, ePt, bucket * 2.7 + gi * 3.9, 0.058 * spec.thickness * clampedScale, 1.9, 0.42 * spec.jaggedness * clampedScale, 'outward');
+          ctx.updateBoltGeo(g.geo, g.pts, g.radii, 5);
+        }
+
+        shockSkirt.visible = active && strikeP < 0.85;
+        if (shockSkirt.visible) {
+          const sp = easeOutCubic(Math.min(1, strikeP / 0.85));
+          shockSkirt.rotation.y = age * 2.6;
+          shockSkirt.scale.set((0.8 + sp * 4.2) * clampedScale, (0.9 + Math.sin(sp * Math.PI) * 1.4) * clampedScale, (0.8 + sp * 3.9) * clampedScale);
+        }
+        if (lightIndex >= 0) {
+          ctx.lights[lightIndex].position.set(to.x, groundAtTo + 2.8, to.z);
+          ctx.lights[lightIndex].intensity = active ? fade * (4.2 + flick * 2.6) * clampedScale : 0;
+        }
+      },
+    };
+  }
+
+  // A1. AUTHENTIC ELECTRIC ARC NOVA (`discharge` 放电 [follows caster!], `thunder_cage` 雷电囚笼,
+  //     `rising_voltage` 电力上升, `wildbolt_storm` 鸣雷风暴) — REAL jagged 3D lightning formations!
+  if (sub === 'electric_arc_nova') {
+    const spec = styleProfile.electricArc ?? {
+      thickness: 0.92,
+      haloRatio: 2.2,
+      jaggedness: 1.3,
+      coreHex: 0xffffff,
+      haloHex: 0xffe438,
+      accentHex: 0x38bdf8,
+      flickerHz: 16,
+      motif: 'radial_discharge' as const,
+    };
+    const isRadial = spec.motif === 'radial_discharge';
+    const isCage = spec.motif === 'cage_pillars';
+    const isRising = spec.motif === 'rising_ground_arcs';
+    const duration = (isCage ? 2.45 : isRadial ? 1.65 : 1.78) * styleProfile.durationScale;
+    const clampedScale = Math.min(2.0, scaleBoost);
+    const radialSegs = 5;
+
+    const coreMat = ctx.makeBasicMat(spec.coreHex, 0.96, true);
+    const haloMat = ctx.makeBasicMat(spec.haloHex, 0.58, true);
+    const accentMat = ctx.makeBasicMat(spec.accentHex, 0.48, true);
+
+    const primaryCount = isRadial ? 14 : isCage ? 6 : isRising ? 7 : 8;
+    const segVerts = isCage || isRising ? 11 : 9;
+    const primaryArcs: {
+      coreGeo: THREE.BufferGeometry;
+      haloGeo: THREE.BufferGeometry;
+      coreMesh: THREE.Mesh;
+      haloMesh: THREE.Mesh;
+      pts: THREE.Vector3[];
+      coreR: number[];
+      haloR: number[];
+      ang: number;
+      elev: number;
+      reach: number;
+      delay: number;
+    }[] = [];
+
+    for (let i = 0; i < primaryCount; i++) {
+      const cg = ctx.allocBoltGeo(segVerts, radialSegs);
+      const hg = ctx.allocBoltGeo(segVerts, radialSegs);
+      const cm = new THREE.Mesh(cg, coreMat);
+      const hm = new THREE.Mesh(hg, i % 3 === 2 ? accentMat : haloMat);
+      cm.frustumCulled = false;
+      hm.frustumCulled = false;
+      group.add(cm, hm);
+      primaryArcs.push({
+        coreGeo: cg,
+        haloGeo: hg,
+        coreMesh: cm,
+        haloMesh: hm,
+        pts: Array.from({ length: segVerts }, () => new THREE.Vector3()),
+        coreR: new Array(segVerts).fill(0.06),
+        haloR: new Array(segVerts).fill(0.14),
+        ang: (i / primaryCount) * Math.PI * 2 + (isRadial ? rnd(-0.14, 0.14) : 0),
+        elev: isRadial ? (i % 3 === 0 ? 0.05 : rnd(0.15, 0.72)) : 0,
+        reach: isRadial ? rnd(3.2, 5.2) * clampedScale : (isCage ? 2.6 : 2.3) * clampedScale,
+        delay: isRadial ? 0.1 : (i / primaryCount) * 0.16,
+      });
+    }
+
+    // Horizontal cage fence bars for `thunder_cage` (12 criss-crossing electric rails!)
+    const cageBars: {
+      geo: THREE.BufferGeometry;
+      mesh: THREE.Mesh;
+      pts: THREE.Vector3[];
+      radii: number[];
+      dummy: number[];
+      pA: number;
+      pB: number;
+      tierH: number;
+    }[] = [];
+    if (isCage) {
+      for (let tier = 0; tier < 2; tier++) {
+        for (let i = 0; i < 6; i++) {
+          const bg = ctx.allocBoltGeo(7, 4);
+          const bm = new THREE.Mesh(bg, tier === 0 ? haloMat : accentMat);
+          bm.frustumCulled = false;
+          group.add(bm);
+          cageBars.push({
+            geo: bg,
+            mesh: bm,
+            pts: Array.from({ length: 7 }, () => new THREE.Vector3()),
+            radii: new Array(7).fill(0.04),
+            dummy: new Array(7).fill(0.08),
+            pA: i,
+            pB: (i + 1) % 6,
+            tierH: tier === 0 ? 1.35 : 3.2,
+          });
+        }
+      }
+    }
+
+    const centerOrb = new THREE.Mesh(geos.microOrbGeo, coreMat);
+    centerOrb.position.set(to.x, groundAtTo + 0.7, to.z);
+    centerOrb.visible = isRadial;
+    const shockMat = ctx.makeElementalStreamMat({
+      mode: 5,
+      coreHex: spec.coreHex,
+      midHex: spec.haloHex,
+      deepHex: spec.accentHex,
+      wobble: 0.07,
+      additive: true,
+      opacity: 0.78,
+    });
+    const shockRing = new THREE.Mesh(geos.raggedBandGeo, shockMat);
+    shockRing.position.set(to.x, groundAtTo + 0.16, to.z);
+    group.add(centerOrb, shockRing);
+
+    let burstFired = false;
+    let lastBucket = -1;
+    const sPt = new THREE.Vector3();
+    const ePt = new THREE.Vector3();
+
+    return {
+      duration,
+      lightIndex,
+      update: (_dt, age, p) => {
+        const fade = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
+        const flick = 0.72 + 0.28 * Math.sin(age * spec.flickerHz * 4.2 + ctx.castSeed * 7);
+        coreMat.opacity = fade * 0.96 * flick;
+        haloMat.opacity = fade * 0.58 * flick;
+        accentMat.opacity = fade * 0.48 * flick;
+        ctx.syncStreamMat(shockMat, age * 2.2, fade * 0.72);
+
+        if (p >= 0.14 && !burstFired) {
+          burstFired = true;
+          ctx.addShake(isRadial ? 0.54 : 0.48);
+          particles.spawnBurst({
+            x: to.x,
+            y: groundAtTo + 0.65,
+            z: to.z,
+            kind: PARTICLE_KIND.ELECTRIC,
+            count: 24,
+            speedMin: 4.0,
+            speedMax: 12.0,
+            upBias: 3.4,
+            spread: 2.0,
+            radiusMin: 0.07,
+            radiusMax: 0.15,
+            lifeMin: 0.5,
+            lifeMax: 1.25,
+            palette: [spec.coreHex, spec.haloHex, spec.accentHex],
+          });
+        }
+
+        if (isRadial) {
+          const ch = p < 0.16 ? smooth01(p / 0.16) : Math.max(0, 1 - (p - 0.16) / 0.35);
+          centerOrb.visible = ch > 0.04;
+          centerOrb.scale.setScalar((0.55 + ch * 1.35) * clampedScale);
+        }
+
+        const bucket = Math.floor(age * spec.flickerHz);
+        const rebuild = bucket !== lastBucket;
+        if (rebuild) lastBucket = bucket;
+
+        const baseCoreR = 0.088 * spec.thickness * clampedScale;
+        const jagAmp = 0.62 * spec.jaggedness * clampedScale;
+
+        for (let i = 0; i < primaryArcs.length; i++) {
+          const a = primaryArcs[i];
+          const ap = (p - a.delay) / 0.82;
+          const show = ap >= 0 && ap <= 1 && fade > 0.04;
+          a.coreMesh.visible = show;
+          a.haloMesh.visible = show;
+          if (!show || !rebuild) continue;
+
+          const seed = bucket * 2.13 + i * 4.3 + ctx.castSeed;
+          if (isRadial) {
+            const grow = easeOutCubic(Math.min(1, ap * 2.4));
+            const ang = a.ang + Math.sin(bucket * 0.7 + i) * 0.22;
+            const r = a.reach * grow;
+            sPt.set(to.x, groundAtTo + 0.65, to.z);
+            const gx = to.x + Math.cos(ang) * r;
+            const gz = to.z + Math.sin(ang) * r;
+            const gy = a.elev < 0.1 ? ctx.sampleGroundY(gx, gz) + 0.15 : groundAtTo + 0.55 + Math.sin(a.elev) * r * 0.72;
+            ePt.set(gx, gy, gz);
+            writeJaggedArc(a.pts, a.coreR, a.haloR, sPt, ePt, seed, baseCoreR, spec.haloRatio, jagAmp, 'outward');
+          } else if (isCage) {
+            const r = a.reach;
+            const px = to.x + Math.cos(a.ang) * r;
+            const pz = to.z + Math.sin(a.ang) * r;
+            const py = ctx.sampleGroundY(px, pz) + 0.08;
+            const h = 4.8 * clampedScale * Math.min(1, ap * 3.2);
+            sPt.set(px, py, pz);
+            ePt.set(px, py + h, pz);
+            writeJaggedArc(a.pts, a.coreR, a.haloR, sPt, ePt, seed, baseCoreR, spec.haloRatio, jagAmp * 0.6, 'filament');
+          } else if (isRising) {
+            const r = i === 0 ? 0.1 : (1.1 + (i % 3) * 0.85) * clampedScale;
+            const px = to.x + Math.cos(a.ang) * r;
+            const pz = to.z + Math.sin(a.ang) * r;
+            const py = ctx.sampleGroundY(px, pz) + 0.05;
+            const surgeH = (7.2 + (i % 2) * 2.4) * clampedScale * easeOutCubic(Math.min(1, ap * 2.6));
+            sPt.set(px, py, pz);
+            ePt.set(px + Math.cos(a.ang) * 0.65, py + surgeH, pz + Math.sin(a.ang) * 0.65);
+            writeJaggedArc(a.pts, a.coreR, a.haloR, sPt, ePt, seed, baseCoreR, spec.haloRatio, jagAmp * 0.9, 'rising_up');
+          } else {
+            // `storm_curtain` (`wildbolt_storm`): wind-slanted storm curtain sweeping across target!
+            const sweepT = smooth01(Math.min(1, ap * 1.45));
+            const lane = (i / Math.max(1, primaryArcs.length - 1) - 0.5) * 6.4 * clampedScale;
+            const fwd = (sweepT - 0.45) * 6.5 * clampedScale;
+            const gx = to.x + dirX * fwd + perpX * lane;
+            const gz = to.z + dirZ * fwd + perpZ * lane;
+            const gy = ctx.sampleGroundY(gx, gz) + 0.12;
+            sPt.set(gx - dirX * 2.4, gy + 9.8 * clampedScale, gz - dirZ * 2.4);
+            ePt.set(gx, gy, gz);
+            writeJaggedArc(a.pts, a.coreR, a.haloR, sPt, ePt, seed, baseCoreR, spec.haloRatio, jagAmp * 1.15, 'sky_down');
+          }
+          ctx.updateBoltGeo(a.coreGeo, a.pts, a.coreR, radialSegs);
+          ctx.updateBoltGeo(a.haloGeo, a.pts, a.haloR, radialSegs);
+        }
+
+        if (isCage && rebuild) {
+          const cageR = 2.6 * clampedScale;
+          for (let ci = 0; ci < cageBars.length; ci++) {
+            const cb = cageBars[ci];
+            cb.mesh.visible = p > 0.12 && fade > 0.05;
+            if (!cb.mesh.visible) continue;
+            const a1 = (cb.pA / 6) * Math.PI * 2;
+            const a2 = (cb.pB / 6) * Math.PI * 2;
+            const x1 = to.x + Math.cos(a1) * cageR;
+            const z1 = to.z + Math.sin(a1) * cageR;
+            const x2 = to.x + Math.cos(a2) * cageR;
+            const z2 = to.z + Math.sin(a2) * cageR;
+            const hOff = cb.tierH * clampedScale;
+            sPt.set(x1, ctx.sampleGroundY(x1, z1) + hOff, z1);
+            ePt.set(x2, ctx.sampleGroundY(x2, z2) + hOff, z2);
+            writeJaggedArc(cb.pts, cb.radii, cb.dummy, sPt, ePt, bucket * 2.9 + ci * 3.1, baseCoreR * 0.68, 1.8, jagAmp * 0.52, 'filament');
+            ctx.updateBoltGeo(cb.geo, cb.pts, cb.radii, 4);
+          }
+        }
+
+        const ringP = easeOutCubic(Math.min(1, p / 0.72));
+        shockRing.visible = p < 0.85;
+        shockRing.rotation.y = age * 2.4 * ctx.castSpinSign;
+        shockRing.scale.set((0.8 + ringP * 4.4) * clampedScale, (0.55 + Math.sin(ringP * Math.PI) * 0.9) * clampedScale, (0.8 + ringP * 4.2) * clampedScale);
+
+        if (lightIndex >= 0) {
+          ctx.lights[lightIndex].position.set(to.x, groundAtTo + 1.8, to.z);
+          ctx.lights[lightIndex].intensity = fade * (3.6 + flick * 1.8) * clampedScale;
+        }
+      },
+    };
+  }
+
+  // A2. LIVING ELECTRIC WEB / FIELD (`electroweb` 电网 [wandering particle-like arcs following caster!],
+  //     `electric_terrain` 电气场地 [fixed ground hexagonal electric circuit grid!])
+  if (sub === 'electric_web_field') {
+    const spec = styleProfile.electricArc ?? {
+      thickness: 0.44,
+      haloRatio: 1.85,
+      jaggedness: 1.42,
+      coreHex: 0xe0fbff,
+      haloHex: 0x67e8f9,
+      accentHex: 0xffe066,
+      flickerHz: 20,
+      motif: 'wandering_web' as const,
+    };
+    const isTerrainGrid = spec.motif === 'terrain_grid';
+    const duration = (isTerrainGrid ? 4.2 : 3.6) * styleProfile.durationScale;
+    const clampedScale = Math.min(1.9, scaleBoost);
+
+    const coreMat = ctx.makeBasicMat(spec.coreHex, 0.96, true);
+    const haloMat = ctx.makeBasicMat(spec.haloHex, 0.56, true);
+    const accentMat = ctx.makeBasicMat(spec.accentHex, 0.62, true);
+
+    const nodeCount = isTerrainGrid ? 13 : 12;
+    const nodes: {
+      mesh: THREE.Mesh;
+      pos: THREE.Vector3;
+      vel: THREE.Vector3;
+      orbitR: number;
+      baseH: number;
+      seed: number;
+    }[] = [];
+
+    const maxFieldR = (isTerrainGrid ? 5.0 : 4.2) * clampedScale;
+    for (let i = 0; i < nodeCount; i++) {
+      const m = new THREE.Mesh(geos.microOrbGeo, i % 3 === 0 ? coreMat : i % 3 === 1 ? accentMat : haloMat);
+      group.add(m);
+      let nx = to.x;
+      let ny = groundAtTo + 0.35;
+      let nz = to.z;
+      let r = 0;
+      if (isTerrainGrid) {
+        if (i > 0) {
+          const ring = i <= 6 ? 0 : 1;
+          const idx = ring === 0 ? i - 1 : i - 7;
+          const ang = (idx / 6) * Math.PI * 2 + (ring === 1 ? Math.PI / 6 : 0);
+          r = (ring === 0 ? 0.52 : 1.0) * maxFieldR;
+          nx = to.x + Math.cos(ang) * r;
+          nz = to.z + Math.sin(ang) * r;
+        }
+        ny = ctx.sampleGroundY(nx, nz) + 0.22;
+      } else {
+        const ang = (i / nodeCount) * Math.PI * 2 + rnd(-0.3, 0.3);
+        r = rnd(1.0, maxFieldR * 0.92);
+        nx = to.x + Math.cos(ang) * r;
+        nz = to.z + Math.sin(ang) * r;
+        ny = groundAtTo + rnd(0.32, 1.95) * clampedScale;
+      }
+      nodes.push({
+        mesh: m,
+        pos: new THREE.Vector3(nx, ny, nz),
+        vel: new THREE.Vector3(rnd(-2.8, 2.8), rnd(-1.1, 1.1), rnd(-2.8, 2.8)),
+        orbitR: r,
+        baseH: ny - groundAtTo,
+        seed: rnd(0, 100),
+      });
+    }
+
+    const arcCount = isTerrainGrid ? 18 : 15;
+    const arcVerts = 7;
+    const arcs: {
+      coreGeo: THREE.BufferGeometry;
+      haloGeo: THREE.BufferGeometry;
+      coreMesh: THREE.Mesh;
+      haloMesh: THREE.Mesh;
+      pts: THREE.Vector3[];
+      coreR: number[];
+      haloR: number[];
+      nodeA: number;
+      nodeB: number;
+    }[] = [];
+
+    for (let i = 0; i < arcCount; i++) {
+      const cg = ctx.allocBoltGeo(arcVerts, 4);
+      const hg = ctx.allocBoltGeo(arcVerts, 4);
+      const cm = new THREE.Mesh(cg, coreMat);
+      const hm = new THREE.Mesh(hg, i % 2 === 0 ? haloMat : accentMat);
+      cm.frustumCulled = false;
+      hm.frustumCulled = false;
+      group.add(cm, hm);
+      let nA = i % nodeCount;
+      let nB = (i + 1) % nodeCount;
+      if (isTerrainGrid) {
+        if (i < 6) {
+          nA = 0;
+          nB = i + 1;
+        } else if (i < 12) {
+          nA = (i - 6) + 1;
+          nB = ((i - 6 + 1) % 6) + 1;
+        } else {
+          nA = (i - 12) + 7;
+          nB = ((i - 12 + 1) % 6) + 7;
+        }
+      }
+      arcs.push({
+        coreGeo: cg,
+        haloGeo: hg,
+        coreMesh: cm,
+        haloMesh: hm,
+        pts: Array.from({ length: arcVerts }, () => new THREE.Vector3()),
+        coreR: new Array(arcVerts).fill(0.03),
+        haloR: new Array(arcVerts).fill(0.06),
+        nodeA: nA,
+        nodeB: nB,
+      });
+    }
+
+    let lastArcBucket = -1;
+    let lastRewireBucket = -1;
+    let emitAcc = 0;
+    const casterCenter = new THREE.Vector3(to.x, groundAtTo + 0.65, to.z);
+
+    return {
+      duration,
+      lightIndex,
+      update: (dt, age, p) => {
+        const intro = Math.min(1, p / 0.1);
+        const fade = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
+        const env = intro * fade;
+        const flick = 0.7 + 0.3 * Math.sin(age * spec.flickerHz * 3.8 + ctx.castSeed * 13);
+        coreMat.opacity = env * 0.96 * flick;
+        haloMat.opacity = env * 0.56 * flick;
+        accentMat.opacity = env * 0.6 * flick;
+
+        if (!isTerrainGrid) {
+          // Organic wandering particle-like motion for each electric arc node around the caster!
+          const stepDt = Math.min(0.05, Math.max(0.001, dt));
+          for (let i = 0; i < nodes.length; i++) {
+            const nd = nodes[i];
+            // Smooth curl/Brownian acceleration so each spark node darts unpredictably like an electric particle
+            const ax = Math.sin(age * 4.3 + nd.seed) * 6.5 + Math.cos(age * 7.1 + i * 2.1) * 4.2;
+            const az = Math.cos(age * 3.9 + nd.seed * 1.3) * 6.5 + Math.sin(age * 6.7 + i * 1.9) * 4.2;
+            const ay = Math.sin(age * 5.2 + nd.seed * 0.7) * 3.2;
+
+            // Gentle spring keeping nodes inside the electric web radius around `(to.x, groundAtTo, to.z)`
+            const dx = nd.pos.x - to.x;
+            const dz = nd.pos.z - to.z;
+            const dist = Math.hypot(dx, dz);
+            let pullX = 0;
+            let pullZ = 0;
+            if (dist > maxFieldR) {
+              const over = (dist - maxFieldR) / Math.max(0.1, dist);
+              pullX = -dx * over * 14.0;
+              pullZ = -dz * over * 14.0;
+            } else if (dist < 0.75 * clampedScale && dist > 0.01) {
+              pullX = (dx / dist) * 5.0;
+              pullZ = (dz / dist) * 5.0;
+            }
+
+            nd.vel.x = (nd.vel.x + (ax + pullX) * stepDt) * 0.94;
+            nd.vel.y = (nd.vel.y + ay * stepDt) * 0.91;
+            nd.vel.z = (nd.vel.z + (az + pullZ) * stepDt) * 0.94;
+            nd.pos.addScaledVector(nd.vel, stepDt);
+            const minY = groundAtTo + 0.22;
+            const maxY = groundAtTo + 2.25 * clampedScale;
+            if (nd.pos.y < minY) {
+              nd.pos.y = minY;
+              nd.vel.y = Math.abs(nd.vel.y) * 0.7;
+            } else if (nd.pos.y > maxY) {
+              nd.pos.y = maxY;
+              nd.vel.y = -Math.abs(nd.vel.y) * 0.7;
+            }
+            nd.mesh.position.copy(nd.pos);
+            nd.mesh.scale.setScalar((0.2 + 0.14 * Math.sin(age * 16 + i)) * clampedScale * env);
+          }
+        } else {
+          for (let i = 0; i < nodes.length; i++) {
+            const nd = nodes[i];
+            nd.mesh.position.set(nd.pos.x, nd.pos.y + Math.sin(age * 5.5 + i) * 0.08, nd.pos.z);
+            nd.mesh.scale.setScalar((0.24 + 0.1 * Math.sin(age * 10 + i)) * clampedScale * env);
+          }
+        }
+
+        const rewireBucket = Math.floor(age * 6.5);
+        if (!isTerrainGrid && rewireBucket !== lastRewireBucket) {
+          lastRewireBucket = rewireBucket;
+          // Re-link arcs dynamically between nearest wandering nodes + occasional arcs from caster center!
+          for (let i = 0; i < arcs.length; i++) {
+            if (i < 3) {
+              arcs[i].nodeA = -1; // -1 = caster center -> wandering node!
+              arcs[i].nodeB = (rewireBucket + i * 4) % nodeCount;
+            } else {
+              const aIdx = (i - 3) % nodeCount;
+              let bestB = (aIdx + 1) % nodeCount;
+              let bestD = Infinity;
+              for (let j = 0; j < nodeCount; j++) {
+                if (j === aIdx) continue;
+                const d = nodes[aIdx].pos.distanceToSquared(nodes[j].pos);
+                const jitterBias = 0.75 + 0.5 * Math.abs(Math.sin(rewireBucket * 3.1 + aIdx * 1.7 + j * 2.9));
+                if (d * jitterBias < bestD) {
+                  bestD = d * jitterBias;
+                  bestB = j;
+                }
+              }
+              arcs[i].nodeA = aIdx;
+              arcs[i].nodeB = bestB;
+            }
+          }
+        }
+
+        const arcBucket = Math.floor(age * spec.flickerHz);
+        if (arcBucket !== lastArcBucket) {
+          lastArcBucket = arcBucket;
+          const baseCoreR = 0.072 * spec.thickness * clampedScale;
+          const jagAmp = 0.36 * spec.jaggedness * clampedScale;
+          casterCenter.set(to.x, groundAtTo + 0.65, to.z);
+          for (let i = 0; i < arcs.length; i++) {
+            const ar = arcs[i];
+            const show = env > 0.05;
+            ar.coreMesh.visible = show;
+            ar.haloMesh.visible = show;
+            if (!show) continue;
+            const pStart = ar.nodeA < 0 ? casterCenter : nodes[ar.nodeA].pos;
+            const pEnd = nodes[ar.nodeB].pos;
+            writeJaggedArc(ar.pts, ar.coreR, ar.haloR, pStart, pEnd, arcBucket * 2.3 + i * 3.7, baseCoreR, spec.haloRatio, jagAmp, 'filament');
+            ctx.updateBoltGeo(ar.coreGeo, ar.pts, ar.coreR, 4);
+            ctx.updateBoltGeo(ar.haloGeo, ar.pts, ar.haloR, 4);
+          }
+        }
+
+        emitAcc += dt;
+        if (p < 0.85 && emitAcc >= 0.09) {
+          emitAcc = 0;
+          const pick = nodes[Math.floor(Math.random() * nodes.length)];
+          particles.spawnBurst({
+            x: pick.pos.x + group.position.x,
+            y: pick.pos.y + group.position.y,
+            z: pick.pos.z + group.position.z,
+            kind: PARTICLE_KIND.ELECTRIC,
+            count: 3,
+            speedMin: 1.8,
+            speedMax: 5.5,
+            upBias: 1.6,
+            spread: 1.4,
+            radiusMin: 0.05,
+            radiusMax: 0.1,
+            lifeMin: 0.3,
+            lifeMax: 0.7,
+            palette: [spec.coreHex, spec.haloHex, spec.accentHex],
+          });
+        }
+
+        if (lightIndex >= 0) {
+          ctx.lights[lightIndex].position.set(to.x + group.position.x, groundAtTo + group.position.y + 1.4, to.z + group.position.z);
+          ctx.lights[lightIndex].intensity = env * (2.6 + flick * 1.4) * clampedScale;
+        }
+      },
+    };
+  }
+
+  // A3. ELECTRIC PLASMA BALL WITH SNAPPING LIGHTNING ARCS (`zap_cannon`, `electro_ball`, `fusion_bolt`)
+  if (sub === 'electric_ball_arc') {
+    const spec = styleProfile.electricArc ?? {
+      thickness: 0.95,
+      haloRatio: 2.2,
+      jaggedness: 1.25,
+      coreHex: 0xffffff,
+      haloHex: 0xffe438,
+      accentHex: 0x1c7ed6,
+      flickerHz: 16,
+      motif: 'ball_corona' as const,
+    };
+    const isSmallFast = spec.thickness < 0.8;
+    const duration = (isSmallFast ? 1.15 : 1.62) * styleProfile.durationScale;
+    const flightEnd = isSmallFast ? 0.42 : 0.56;
+    const clampedScale = Math.min(2.0, scaleBoost);
+
+    const orbMats = createPixelOrbPaletteMats(ctx.makeBasicMat, ctx.makeLambertMat, spec.coreHex, spec.haloHex, spec.accentHex, 0x1e293b);
+    const orbCluster = createPixelOrbCluster(group, geos.microOrbGeo, orbMats, {
+      beadCount: isSmallFast ? 6 : 10,
+      tailCount: isSmallFast ? 4 : 6,
+      clusterRadius: isSmallFast ? 0.28 : 0.46,
+      beadSize: isSmallFast ? 0.52 : 0.82,
+    });
+    const coreMat = ctx.makeBasicMat(spec.coreHex, 0.98, true);
+    const haloMat = ctx.makeBasicMat(spec.haloHex, 0.6, true);
+    const accentMat = ctx.makeBasicMat(spec.accentHex, 0.52, true);
+
+    const coronaArcCount = isSmallFast ? 5 : 8;
+    const coronaArcs: {
+      coreGeo: THREE.BufferGeometry;
+      haloGeo: THREE.BufferGeometry;
+      coreMesh: THREE.Mesh;
+      haloMesh: THREE.Mesh;
+      pts: THREE.Vector3[];
+      coreR: number[];
+      haloR: number[];
+      ang: number;
+      elev: number;
+    }[] = [];
+    for (let i = 0; i < coronaArcCount; i++) {
+      const cg = ctx.allocBoltGeo(8, 5);
+      const hg = ctx.allocBoltGeo(8, 5);
+      const cm = new THREE.Mesh(cg, coreMat);
+      const hm = new THREE.Mesh(hg, i % 2 === 0 ? haloMat : accentMat);
+      cm.frustumCulled = false;
+      hm.frustumCulled = false;
+      group.add(cm, hm);
+      coronaArcs.push({
+        coreGeo: cg,
+        haloGeo: hg,
+        coreMesh: cm,
+        haloMesh: hm,
+        pts: Array.from({ length: 8 }, () => new THREE.Vector3()),
+        coreR: new Array(8).fill(0.05),
+        haloR: new Array(8).fill(0.11),
+        ang: (i / coronaArcCount) * Math.PI * 2,
+        elev: rnd(-0.6, 0.7),
+      });
+    }
+
+    let boomFired = false;
+    let lastBucket = -1;
+    const curPos = new THREE.Vector3();
+    const sPt = new THREE.Vector3();
+    const ePt = new THREE.Vector3();
+
+    return {
+      duration,
+      lightIndex,
+      update: (_dt, age, p) => {
+        const fade = p > 0.76 ? Math.max(0, 1 - (p - 0.76) / 0.24) : 1;
+        const flick = 0.74 + 0.26 * Math.sin(age * spec.flickerHz * 4.0);
+        orbMats.setFade(p < flightEnd + 0.08 ? 1 : fade);
+        coreMat.opacity = fade * 0.96 * flick;
+        haloMat.opacity = fade * 0.6 * flick;
+        accentMat.opacity = fade * 0.52 * flick;
+
+        const inFlight = p < flightEnd;
+        const fp = Math.min(1, p / flightEnd);
+        curPos.lerpVectors(muzzle, to, smooth01(fp));
+        if (inFlight) {
+          curPos.y += Math.sin(fp * Math.PI) * (isSmallFast ? 0.65 : 1.15) * clampedScale;
+        } else {
+          curPos.set(to.x, groundAtTo + 0.7, to.z);
+        }
+
+        const ballScale = (isSmallFast ? 0.72 : 1.25) * clampedScale * (inFlight ? 0.7 + fp * 0.45 : Math.max(0.15, (1 - (p - flightEnd) / (1 - flightEnd)) * 1.45));
+        orbCluster.root.position.copy(curPos);
+        orbCluster.root.visible = p < flightEnd + 0.24;
+        orbCluster.update(age * 2.2, ballScale, -dirX, 0, -dirZ, inFlight ? 1.8 : 0.2);
+
+        if (!inFlight && !boomFired) {
+          boomFired = true;
+          ctx.addShake(isSmallFast ? 0.36 : 0.72);
+          ctx.addFovPunch(isSmallFast ? 0.22 : 0.48);
+          particles.spawnBurst({
+            x: to.x,
+            y: groundAtTo + 0.55,
+            z: to.z,
+            kind: PARTICLE_KIND.ELECTRIC,
+            count: isSmallFast ? 16 : 30,
+            speedMin: 4.5,
+            speedMax: 13.5,
+            upBias: 3.8,
+            spread: 2.0,
+            radiusMin: 0.07,
+            radiusMax: 0.16,
+            lifeMin: 0.45,
+            lifeMax: 1.15,
+            palette: [spec.coreHex, spec.haloHex, spec.accentHex],
+          });
+        }
+
+        const bucket = Math.floor(age * spec.flickerHz);
+        if (bucket !== lastBucket) {
+          lastBucket = bucket;
+          const baseCoreR = 0.078 * spec.thickness * clampedScale;
+          const jagAmp = 0.52 * spec.jaggedness * clampedScale;
+          for (let i = 0; i < coronaArcs.length; i++) {
+            const ca = coronaArcs[i];
+            ca.coreMesh.visible = fade > 0.04;
+            ca.haloMesh.visible = fade > 0.04;
+            if (!ca.coreMesh.visible) continue;
+            const ang = ca.ang + bucket * 0.55;
+            sPt.copy(curPos);
+            if (inFlight && i < 2) {
+              // Ground-skittering lightning whip snapping downward from the flying electric orb!
+              const gx = curPos.x + Math.cos(ang) * 1.15 * clampedScale;
+              const gz = curPos.z + Math.sin(ang) * 1.15 * clampedScale;
+              ePt.set(gx, ctx.sampleGroundY(gx, gz) + 0.12, gz);
+            } else {
+              const reach = (inFlight ? (isSmallFast ? 1.1 : 1.75) : (isSmallFast ? 2.4 : 4.2) * easeOutCubic(Math.min(1, (p - flightEnd) * 3.0))) * clampedScale;
+              ePt.set(
+                curPos.x + Math.cos(ang) * reach,
+                Math.max(groundAtTo + 0.14, curPos.y + Math.sin(ca.elev + bucket * 0.4) * reach * (inFlight ? 0.6 : 0.42)),
+                curPos.z + Math.sin(ang) * reach,
+              );
+            }
+            writeJaggedArc(ca.pts, ca.coreR, ca.haloR, sPt, ePt, bucket * 2.5 + i * 3.7, baseCoreR, spec.haloRatio, jagAmp, 'outward');
+            ctx.updateBoltGeo(ca.coreGeo, ca.pts, ca.coreR, 5);
+            ctx.updateBoltGeo(ca.haloGeo, ca.pts, ca.haloR, 5);
+          }
+        }
+
+        if (lightIndex >= 0) {
+          ctx.lights[lightIndex].position.copy(curPos);
+          ctx.lights[lightIndex].intensity = fade * (3.4 + flick * 1.8) * clampedScale;
+        }
+      },
+    };
+  }
+
+  // A4. HAMMER-FREE CRUSHING SEISMIC STOMP / BODY SLAM / ICICLE CRASH (`bulldoze` 重踏, `body_slam` 泰山压顶,
+  //     `high_horsepower` 十万马力, `headlong_rush` 突飞猛扑, `supercell_slam` 闪电强袭, `icicle_crash` 冰柱坠击...)
+  if (sub === 'seismic_stomp') {
+    const duration = 1.48 * styleProfile.durationScale;
+    const isIcicle = ctx.skillId.toLowerCase() === 'icicle_crash';
+    const clampedScale = Math.min(2.0, scaleBoost);
+
+    const dustMat = ctx.makeElementalStreamMat({
+      mode: 5,
+      coreHex: 0xffffff,
+      midHex: colBright,
+      deepHex: colDeep,
+      wobble: 0.075,
+      additive: true,
+      opacity: 0.88,
+    });
+    const innerRingMat = ctx.makeBasicMat(colBright, 0.85, true);
+    const debrisMat = ctx.makeLambertMat(colMid, colBright, 0.32, 0.96);
+
+    const outerSkirt = new THREE.Mesh(geos.raggedBandGeo, dustMat);
+    outerSkirt.position.set(to.x, groundAtTo + 0.14, to.z);
+    outerSkirt.visible = false;
+
+    const innerSkirt = new THREE.Mesh(geos.raggedBandGeo, innerRingMat);
+    innerSkirt.position.set(to.x, groundAtTo + 0.22, to.z);
+    innerSkirt.visible = false;
+
+    // 3 downward kinetic compression rings (or 3 falling ice stalactites for `icicle_crash`!)
+    const dropMeshes: { mesh: THREE.Mesh; ox: number; oz: number; h0: number; sc: number }[] = [];
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE.Mesh(isIcicle ? geos.spikeGeo : geos.raggedBandGeo, isIcicle ? debrisMat : innerRingMat);
+      if (isIcicle) m.rotation.x = Math.PI;
+      m.visible = false;
+      group.add(m);
+      const a = (i / 3) * Math.PI * 2 + ctx.castSeed;
+      const r = i === 0 ? 0 : 0.85 * clampedScale;
+      dropMeshes.push({
+        mesh: m,
+        ox: Math.cos(a) * r,
+        oz: Math.sin(a) * r,
+        h0: (4.4 + i * 0.9) * clampedScale,
+        sc: (i === 0 ? 1.15 : 0.82) * clampedScale,
+      });
+    }
+
+    // 8 radial erupting ground-shock spikes bursting outward on stomp impact!
+    const radialSpikes: { mesh: THREE.Mesh; ang: number; reach: number; sc: number }[] = [];
+    for (let i = 0; i < 8; i++) {
+      const sm = new THREE.Mesh(geos.rockSlabGeo, debrisMat);
+      sm.visible = false;
+      group.add(sm);
+      radialSpikes.push({
+        mesh: sm,
+        ang: (i / 8) * Math.PI * 2 + rnd(-0.18, 0.18),
+        reach: rnd(1.8, 3.6) * clampedScale,
+        sc: rnd(0.42, 0.78) * clampedScale,
+      });
+    }
+
+    group.add(outerSkirt, innerSkirt);
+    let slammed = false;
+
+    return {
+      duration,
+      lightIndex,
+      update: (_dt, age, p) => {
+        const fade = p > 0.68 ? Math.max(0, 1 - (p - 0.68) / 0.32) : 1;
+        ctx.syncStreamMat(dustMat, age * 2.1, fade * 0.88);
+        innerRingMat.opacity = fade * 0.82;
+        debrisMat.opacity = fade * 0.95;
+
+        if (p < 0.28) {
+          const dp = smooth01(p / 0.28);
+          for (let i = 0; i < dropMeshes.length; i++) {
+            const d = dropMeshes[i];
+            d.mesh.visible = true;
+            d.mesh.position.set(to.x + d.ox, THREE.MathUtils.lerp(groundAtTo + d.h0, groundAtTo + 0.55, dp), to.z + d.oz);
+            if (isIcicle) {
+              d.mesh.scale.set(0.45 * d.sc, 1.85 * d.sc, 0.45 * d.sc);
+            } else {
+              const r = (1.6 - dp * 0.75) * d.sc;
+              d.mesh.scale.set(r, 0.45 * d.sc, r);
+            }
+          }
+          ctx.addFovPunch(-0.14 * dp);
+        } else {
+          if (!slammed) {
+            slammed = true;
+            ctx.addShake(0.72);
+            ctx.addFovPunch(0.56);
+            particles.spawnBurst({
+              x: to.x,
+              y: groundAtTo + 0.42,
+              z: to.z,
+              kind: isIcicle ? PARTICLE_KIND.ICE : pKind,
+              count: 26,
+              speedMin: 4.8,
+              speedMax: 13.5,
+              upBias: 3.6,
+              spread: 2.0,
+              radiusMin: 0.09,
+              radiusMax: 0.2,
+              lifeMin: 0.7,
+              lifeMax: 1.65,
+              palette: [0xffffff, colBright, colMid, colDeep],
+            });
+          }
+
+          const bp = Math.min(1, (p - 0.28) / 0.7);
+          const ep = easeOutCubic(bp);
+          for (const d of dropMeshes) {
+            d.mesh.visible = isIcicle && bp < 0.52;
+            if (d.mesh.visible) {
+              d.mesh.position.set(to.x + d.ox, groundAtTo + 0.45, to.z + d.oz);
+              d.mesh.scale.setScalar(d.sc * (1 - bp * 1.4));
+            }
+          }
+
+          outerSkirt.visible = bp < 1;
+          outerSkirt.rotation.y = yaw + age * 1.8;
+          outerSkirt.scale.set((0.85 + ep * 4.2) * clampedScale, (0.75 + Math.sin(bp * Math.PI) * 1.35) * clampedScale, (0.85 + ep * 3.9) * clampedScale);
+
+          innerSkirt.visible = bp < 0.72;
+          const ip = easeOutCubic(Math.min(1, bp / 0.72));
+          innerSkirt.rotation.y = yaw - age * 2.6;
+          innerSkirt.scale.set((0.6 + ip * 2.8) * clampedScale, (0.55 + Math.sin(ip * Math.PI) * 0.95) * clampedScale, (0.6 + ip * 2.8) * clampedScale);
+
+          for (let i = 0; i < radialSpikes.length; i++) {
+            const rs = radialSpikes[i];
+            const show = bp < 0.85;
+            rs.mesh.visible = show;
+            if (!show) continue;
+            const r = 0.45 + ep * rs.reach;
+            const lift = Math.sin(Math.min(1, bp / 0.85) * Math.PI) * 0.95 * clampedScale;
+            rs.mesh.position.set(to.x + Math.cos(rs.ang) * r, groundAtTo + 0.12 + lift * 0.45, to.z + Math.sin(rs.ang) * r);
+            rs.mesh.rotation.set(0.45, -rs.ang, 0.32);
+            rs.mesh.scale.set(rs.sc * 0.75, rs.sc * (0.45 + lift * 0.8), rs.sc * 0.65);
+          }
+        }
+
+        if (lightIndex >= 0) {
+          ctx.lights[lightIndex].position.set(to.x, groundAtTo + 1.8, to.z);
+          ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 3.9 * clampedScale;
+        }
+      },
+    };
+  }
+
   // A. FIRE BLAST — Giant Blazing 5-Arm Kanji 「大」 sculpted from boiling SMALL flame orbs (ZERO rigid pipes!)
   if (sub === 'fire_blast_kanji') {
     const duration = 1.9 * styleProfile.durationScale;
@@ -1262,12 +2544,17 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     };
   }
 
-  // D. OVERHEAD ANVIL / TIMBER SLAM (`gigaton_hammer`, `heavy_slam`, `wood_hammer`, `iron_head`, `body_slam`, `meteor_mash`)
+  // D. OVERHEAD ANVIL / TIMBER SLAM — STRICTLY genuine hammer / club moves (`gigaton_hammer`, `ice_hammer`, `crabhammer`, `dragon_hammer`, `hammer_arm`, `bone_club`, `shadow_bone`, `wood_hammer`, `ivy_cudgel`)
   if (sub === 'anvil_slam' || sub === 'timber_smash') {
-    const duration = 1.62 * styleProfile.durationScale;
+    const duration = 1.56 * styleProfile.durationScale;
     const isTimber = sub === 'timber_smash';
-    const headMat = ctx.makeLambertMat(isTimber ? 0x6b4f35 : 0xcbd5e1, isTimber ? 0x2b8a3e : colMid, 0.42);
-    const handleMat = ctx.makeLambertMat(isTimber ? 0x379944 : 0x475569, 0x000000, 0);
+    const isBone = ctx.skillId.toLowerCase() === 'bone_club' || ctx.skillId.toLowerCase() === 'shadow_bone';
+    const headMat = ctx.makeLambertMat(
+      isTimber ? 0x7c5c44 : isBone ? 0xf5efe6 : colMid,
+      isTimber ? 0x2b8a3e : colBright,
+      0.38,
+    );
+    const handleMat = ctx.makeLambertMat(isTimber ? 0x379944 : isBone ? 0xd6ccc2 : 0x7c5c44, 0x1e293b, 0.14);
     const dustMat = ctx.makeElementalStreamMat({
       mode: 5,
       coreHex: 0xffffff,
@@ -1280,11 +2567,11 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
 
     const slamGroup = new THREE.Group();
     const headMesh = new THREE.Mesh(isTimber ? geos.taperedCylGeo : geos.rockSlabGeo, headMat);
-    headMesh.scale.set(isTimber ? 0.85 : 1.45, isTimber ? 2.4 : 1.15, isTimber ? 0.85 : 1.05);
+    headMesh.scale.set(isTimber ? 0.72 : isBone ? 0.65 : 1.15, isTimber ? 1.85 : isBone ? 1.55 : 0.82, isTimber ? 0.72 : isBone ? 0.65 : 0.85);
     if (isTimber) headMesh.rotation.z = Math.PI * 0.5;
     const shaft = new THREE.Mesh(geos.unitCylGeo, handleMat);
-    shaft.position.y = 1.2;
-    shaft.scale.set(0.22, 2.2, 0.22);
+    shaft.position.y = 0.88;
+    shaft.scale.set(0.14, 1.45, 0.14);
     slamGroup.add(headMesh, shaft);
     const impactSkirt = new THREE.Mesh(geos.raggedBandGeo, dustMat);
     impactSkirt.position.set(to.x, groundAtTo + 0.16, to.z);

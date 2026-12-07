@@ -8,6 +8,7 @@ import {
   createSculptedCrystalSpireGeometry,
 } from './destructibleSkillConstructs3D';
 import {
+  attachElectricAuraOverlay,
   buildFangChompVfx,
   buildLifeSiphonVfx,
   buildSignatureStrikeVfx,
@@ -529,8 +530,13 @@ export function resolveSkillVfxArchetype3D(params: {
     'drill_horn',
     'pollen_burst',
     'anvil_slam',
+    'seismic_stomp',
     'gold_coin_rain',
     'rapid_flurry',
+    'sky_lightning_strike',
+    'electric_arc_nova',
+    'electric_web_field',
+    'electric_ball_arc',
     'nuclear_explosion',
     'tri_element_beam',
     'star_volley',
@@ -673,9 +679,16 @@ export function resolveSkillCameraStyle3D(input: {
       case 'flame_pillar_ring':
         return power >= 120 ? 'seismic_rumble' : 'none';
       case 'anvil_slam':
+      case 'seismic_stomp':
       case 'timber_smash':
       case 'v_emblem_dive':
         return 'vertical_slam';
+      case 'sky_lightning_strike':
+      case 'electric_arc_nova':
+      case 'electric_ball_arc':
+        return 'electric_snap';
+      case 'electric_web_field':
+        return 'none';
       case 'fire_blast_kanji':
       case 'sacred_flame':
         return 'beam_recoil';
@@ -2481,6 +2494,13 @@ export function createPhysicalSkillVfx3D(
     else if (archetype === 'lightning_strike') {
       const idLow = skillId.toLowerCase();
       const isSkyBolt = idLow === 'thunder';
+      const elecSpec = styleProfile.electricArc;
+      const arcThickMul = elecSpec?.thickness ?? (isSkyBolt ? 1.45 : 1.0);
+      const arcHaloRatio = elecSpec?.haloRatio ?? 2.25;
+      const arcJagMul = elecSpec?.jaggedness ?? 1.0;
+      const arcCoreHex = elecSpec?.coreHex ?? 0xffffff;
+      const arcHaloHex = elecSpec?.haloHex ?? 0xffe135;
+      const arcAccentHex = elecSpec?.accentHex ?? 0x66e8ff;
       const duration = 1.35;
       const trunkVerts = isSkyBolt ? 15 : 19;
       const forkVerts = 5;
@@ -2495,11 +2515,11 @@ export function createPhysicalSkillVfx3D(
         return g;
       };
 
-      const coreMat = makeBasicMat(0xffffff, 1.0, false);
+      const coreMat = makeBasicMat(arcCoreHex, 1.0, false);
       coreMat.side = THREE.DoubleSide;
-      const haloMat = makeBasicMat(0xffe135, 0.84, true);
+      const haloMat = makeBasicMat(arcHaloHex, 0.84, true);
       haloMat.side = THREE.DoubleSide;
-      const cyanMat = makeBasicMat(0x66e8ff, 0.72, true);
+      const cyanMat = makeBasicMat(arcAccentHex, 0.72, true);
       cyanMat.side = THREE.DoubleSide;
 
       // Primary continuous smoothly-tapered lightning trunk (core + outer plasma halo)
@@ -2655,8 +2675,8 @@ export function createPhysicalSkillVfx3D(
         else boltSide1.set(1, 0, 0);
         boltSide2.crossVectors(boltAxis, boltSide1).normalize();
 
-        const baseCore = (isSkyBolt ? 0.15 : 0.125) * clampedScale;
-        const maxJit = Math.min(boltLen * 0.11, (isSkyBolt ? 1.45 : 0.95) * clampedScale);
+        const baseCore = (isSkyBolt ? 0.145 : 0.125) * arcThickMul * clampedScale;
+        const maxJit = Math.min(boltLen * 0.13, (isSkyBolt ? 1.4 : 0.95) * arcJagMul * clampedScale);
 
         for (let i = 0; i < trunkVerts; i++) {
           const f = i / (trunkVerts - 1);
@@ -2675,7 +2695,7 @@ export function createPhysicalSkillVfx3D(
           const plasmaWave = 1 + 0.22 * Math.sin(f * Math.PI * 2.4 + seedVal * 0.65) * Math.sin(f * Math.PI);
           const rCore = baseCore * smoothTaper * plasmaWave;
           trunkCoreR[i] = rCore;
-          trunkHaloR[i] = rCore * 2.25;
+          trunkHaloR[i] = rCore * arcHaloRatio;
         }
         updateTaperedBoltGeometry(trunkCoreGeo, trunkPts, trunkCoreR, radialSegs);
         updateTaperedBoltGeometry(trunkHaloGeo, trunkPts, trunkHaloR, radialSegs);
@@ -6025,14 +6045,22 @@ export function createPhysicalSkillVfx3D(
       archetype === 'signature_strike'
     ) {
       let boundLightSlot = -1;
+      const disposableSigGeos: THREE.BufferGeometry[] = [];
+      const anchorMode = styleProfile.anchorMode ?? 'target';
+      const isCasterZone = anchorMode === 'caster_follow' || anchorMode === 'caster_fixed';
+      const groundAtFrom = sampleGroundY(from.x, from.z);
+      const initFrom = from.clone();
+      const sigTo = isCasterZone ? new THREE.Vector3(from.x, groundAtFrom + 0.65, from.z) : to;
+      const sigGroundAtTo = isCasterZone ? groundAtFrom : groundAtTo;
+
       const sigCtx: SignatureVfxBuilderContext = {
         group,
         particles,
         from,
-        to,
+        to: sigTo,
         muzzle: computeMuzzlePos(0.56).clone(),
-        groundAtTo,
-        groundAtFrom: sampleGroundY(from.x, from.z),
+        groundAtTo: sigGroundAtTo,
+        groundAtFrom,
         dirX,
         dirZ,
         perpX,
@@ -6047,6 +6075,14 @@ export function createPhysicalSkillVfx3D(
         skillId,
         skillType,
         styleProfile,
+        anchorMode,
+        getCasterPos: params.getCasterPos,
+        allocBoltGeo: (pointCount, radialSegs = 5) => {
+          const g = createTaperedBoltGeometry(pointCount, radialSegs);
+          disposableSigGeos.push(g);
+          return g;
+        },
+        updateBoltGeo: updateTaperedBoltGeometry,
         lights,
         sampleGroundY,
         addShake,
@@ -6087,11 +6123,12 @@ export function createPhysicalSkillVfx3D(
         age: 0,
         duration: 1.6,
         materials,
+        geometries: disposableSigGeos,
         lightIndex: -1,
         cameraStyle,
         update: () => {},
       };
-      const built =
+      const rawBuilt =
         archetype === 'fang_chomp'
           ? buildFangChompVfx(sigCtx)
           : archetype === 'life_siphon'
@@ -6099,9 +6136,20 @@ export function createPhysicalSkillVfx3D(
             : archetype === 'status_aura_ritual'
               ? buildStatusAuraRitualVfx(sigCtx)
               : buildSignatureStrikeVfx(sigCtx);
+      const built = attachElectricAuraOverlay(sigCtx, rawBuilt);
       actor.duration = built.duration;
       actor.lightIndex = boundLightSlot >= 0 ? boundLightSlot : built.lightIndex;
-      actor.update = built.update;
+      const liveFollowTmp = new THREE.Vector3();
+      actor.update = (dt, age, p) => {
+        if (anchorMode === 'caster_follow' && params.getCasterPos && params.getCasterPos(liveFollowTmp)) {
+          group.position.set(
+            liveFollowTmp.x - initFrom.x,
+            liveFollowTmp.y - initFrom.y,
+            liveFollowTmp.z - initFrom.z,
+          );
+        }
+        built.update(dt, age, p);
+      };
     }
 
     // -------------------------------------------------------------------------

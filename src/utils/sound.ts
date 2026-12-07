@@ -1793,6 +1793,8 @@ class RetroSoundEngine {
     }
   }
 
+  private lastStreamByFamily = new Map<string, number>();
+
   /**
    * Continuous, non-repetitive Web Audio elemental stream synthesizer for ALL sustained / heavy skills
    * (fire jet/vortex, water torrent/surf, blizzard/ice beam, rolling thunder, wind/twister howl,
@@ -1830,9 +1832,24 @@ class RetroSoundEngine {
       | 'coin_rain'
       | 'explosion'
       | 'melody'
-      | 'steam',
+      | 'steam'
+      | 'spear_volley'
+      | 'blade_slash'
+      | 'heavy_slam'
+      | 'comet_dash'
+      | 'speed_zip'
+      | 'drill_pierce'
+      | 'fist_barrage'
+      | 'spin_wheel'
+      | 'whip_crack'
+      | 'orb_bomb'
+      | 'pillar_erupt'
+      | 'prism_pulse'
+      | 'bubble_pop'
+      | 'heat_sweep',
     durationSec: number,
     strength = 1.0,
+    meta?: { skillId?: string; skillType?: string; burstWaves?: number },
   ) {
     if (this.isSilenceActive() || !this.combatSfxEnabled) return;
     const volScale = (this.sfxVolume / 100) * (this.masterVolume / 100);
@@ -1840,10 +1857,50 @@ class RetroSoundEngine {
     const ctx = this.getCtx(true);
     if (!ctx) return;
 
-    const dur = Math.max(0.65, Math.min(8.0, Number.isFinite(durationSec) ? durationSec : 1.8));
+    // Gentle 80ms per-family dedupe so multi-follower salvos in the main game stay crisp without phase clipping!
+    const famKey = `${family}:${meta?.skillType ?? ''}`;
+    const prevAt = this.lastStreamByFamily.get(famKey) ?? -99;
+    if (ctx.currentTime - prevAt < 0.08) return;
+    this.lastStreamByFamily.set(famKey, ctx.currentTime);
+
+    const dur = Math.max(0.55, Math.min(8.0, Number.isFinite(durationSec) ? durationSec : 1.65));
     const powerGain = Math.max(0.6, Math.min(1.45, 0.78 + Math.log1p(Math.max(0, strength)) * 0.26));
     const now = ctx.currentTime + 0.01;
     const end = now + dur;
+
+    // Elemental register + deterministic per-move harmonic ratio + subtle organic per-cast micro-variation
+    // so every move within the same type sounds distinctly sculpted and alive (never copy-pasted!).
+    const TYPE_PITCH: Record<string, number> = {
+      ice: 1.28,
+      fairy: 1.34,
+      electric: 1.22,
+      psychic: 1.18,
+      steel: 1.15,
+      bug: 1.12,
+      flying: 1.1,
+      poison: 1.06,
+      water: 1.04,
+      grass: 1.02,
+      normal: 1.0,
+      fighting: 0.94,
+      fire: 0.91,
+      ghost: 0.88,
+      dragon: 0.85,
+      dark: 0.82,
+      rock: 0.78,
+      ground: 0.75,
+    };
+    const mType = (meta?.skillType ?? '').toLowerCase();
+    const mId = (meta?.skillId ?? '').toLowerCase();
+    let idHash = 0;
+    for (let ci = 0; ci < mId.length; ci++) {
+      idHash = (idHash * 31 + mId.charCodeAt(ci)) | 0;
+    }
+    const idNorm = (Math.abs(idHash) % 1000) / 1000; // 0..1 deterministic per move
+    const idRatio = 0.89 + idNorm * 0.24; // ±12% unique musical interval per move
+    const castJitter = 0.965 + Math.random() * 0.07; // organic live micro-detune per cast
+    const pitch = Math.max(0.65, Math.min(1.58, (TYPE_PITCH[mType] ?? 1.0) * idRatio * castJitter));
+    const waves = Math.max(1, Math.min(7, meta?.burstWaves ?? 3));
 
     const spawnFilteredNoise = (opts: {
       filterType: BiquadFilterType;
@@ -1864,9 +1921,9 @@ class RetroSoundEngine {
       const flt = ctx.createBiquadFilter();
       flt.type = opts.filterType;
       flt.Q.setValueAtTime(opts.q, now);
-      flt.frequency.setValueAtTime(Math.max(40, opts.fStart), now);
-      flt.frequency.exponentialRampToValueAtTime(Math.max(50, opts.fPeak), now + dur * (opts.peakFrac ?? 0.55));
-      flt.frequency.exponentialRampToValueAtTime(Math.max(40, opts.fEnd), end);
+      flt.frequency.setValueAtTime(Math.max(40, Math.min(9000, opts.fStart * pitch)), now);
+      flt.frequency.exponentialRampToValueAtTime(Math.max(50, Math.min(9500, opts.fPeak * pitch)), now + dur * (opts.peakFrac ?? 0.55));
+      flt.frequency.exponentialRampToValueAtTime(Math.max(40, Math.min(9000, opts.fEnd * pitch)), end);
 
       const lfo = ctx.createOscillator();
       const lfoG = ctx.createGain();
@@ -2565,6 +2622,266 @@ class RetroSoundEngine {
         attackFrac: 0.18,
         peakFrac: 0.5,
       });
+    } else if (family === 'spear_volley') {
+      // Rapid rhythmic high-velocity piercing spears/icicles/arrows/needles ("zip-zip-zip-zip-zip!")
+      const shots = Math.max(4, Math.min(8, waves + 2));
+      const span = Math.min(dur * 0.68, 0.92);
+      for (let i = 0; i < shots; i++) {
+        const d = (i / shots) * span + Math.random() * 0.025;
+        const fHi = (1280 + i * 75 + Math.random() * 140) * pitch;
+        const fLo = (360 + i * 24) * pitch;
+        this.tone(fHi, 0.085, d, mType === 'electric' ? 'sawtooth' : 'triangle', 0.052 * powerGain, false, fLo);
+        // Crisp crystalline / metallic impact ping shortly after each spear lands
+        const pingF = (mType === 'ice' ? 1960 : mType === 'steel' ? 1680 : 1120) * pitch * (0.94 + Math.random() * 0.14);
+        this.tone(pingF, 0.09, d + 0.09, 'sine', 0.032 * powerGain, false, pingF * 1.15);
+      }
+      spawnSparseAccents(shots, 1200 * pitch, 3100 * pitch, 2.8, 0.045, 0.028, 0.055);
+    } else if (family === 'blade_slash') {
+      // Razor-sharp metallic / wind / energy crescent blade slashes ("SHING-SHING!")
+      const cuts = Math.max(2, Math.min(4, waves));
+      for (let i = 0; i < cuts; i++) {
+        const d = i * 0.15 + Math.random() * 0.02;
+        const fStart = (1650 + i * 180) * pitch;
+        this.tone(fStart, 0.13, d, 'sawtooth', 0.048 * powerGain, false, 320 * pitch);
+        this.tone(fStart * 1.45, 0.16, d + 0.015, 'triangle', 0.035 * powerGain, false, fStart * 0.72);
+      }
+      spawnFilteredNoise({
+        filterType: 'highpass',
+        fStart: 1500,
+        fPeak: 3400,
+        fEnd: 900,
+        q: 2.2,
+        lfoHz: 7.5,
+        lfoDepth: 340,
+        gainPeak: 0.13,
+        attackFrac: 0.06,
+        peakFrac: 0.25,
+      });
+    } else if (family === 'heavy_slam') {
+      // Rising leap whoosh -> colossal sub-bass overhead slam THUD + ground fracture crack!
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 420,
+        fPeak: 180,
+        fEnd: 65,
+        q: 1.5,
+        lfoHz: 2.2,
+        lfoDepth: 50,
+        gainPeak: 0.2,
+        attackFrac: 0.25,
+        peakFrac: 0.45,
+      });
+      const hitAt = Math.min(0.42, dur * 0.34);
+      this.tone(360 * pitch, hitAt * 0.85, 0.0, 'sine', 0.035 * powerGain, false, 120 * pitch);
+      this.tone(138 * pitch, 0.34, hitAt, 'triangle', 0.14 * powerGain, false, 32);
+      this.tone(72, 0.42, hitAt + 0.015, 'sine', 0.13 * powerGain, false, 24);
+      spawnSparseAccents(3, 520, 1650, 2.2, 0.072, 0.04, 0.09);
+    } else if (family === 'comet_dash') {
+      // Accelerating Doppler jet whoosh -> blazing high-momentum crash burst!
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 240,
+        fPeak: 1480,
+        fEnd: 220,
+        q: 2.1,
+        lfoHz: 6.2,
+        lfoDepth: 190,
+        gainPeak: 0.19,
+        attackFrac: 0.12,
+        peakFrac: 0.42,
+      });
+      this.tone(240 * pitch, 0.28, 0.02, 'sawtooth', 0.045 * powerGain, false, 780 * pitch);
+      const crashAt = Math.min(0.46, dur * 0.4);
+      this.tone(165 * pitch, 0.28, crashAt, 'triangle', 0.115 * powerGain, false, 40);
+      if (mType === 'electric') {
+        this.tone(1820 * pitch, 0.09, crashAt, 'sawtooth', 0.055 * powerGain, false, 310);
+      }
+    } else if (family === 'speed_zip') {
+      // Snappy supersonic flash-step zip + crisp impact snap!
+      this.tone(620 * pitch, 0.11, 0.0, 'triangle', 0.068 * powerGain, false, 1880 * pitch);
+      this.tone(1420 * pitch, 0.09, 0.1, 'sawtooth', 0.052 * powerGain, false, 260 * pitch);
+      spawnFilteredNoise({
+        filterType: 'highpass',
+        fStart: 1800,
+        fPeak: 3800,
+        fEnd: 1100,
+        q: 1.8,
+        lfoHz: 9.0,
+        lfoDepth: 260,
+        gainPeak: 0.12,
+        attackFrac: 0.05,
+        peakFrac: 0.2,
+      });
+    } else if (family === 'drill_pierce') {
+      // Revving helical FM spiral drill whine plunging into an armor-piercing crunch!
+      const osc = ctx.createOscillator();
+      const mod = ctx.createOscillator();
+      const modG = ctx.createGain();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      mod.type = 'sine';
+      osc.frequency.setValueAtTime(190 * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(520 * pitch, now + dur * 0.48);
+      osc.frequency.exponentialRampToValueAtTime(135 * pitch, end);
+      mod.frequency.setValueAtTime(24, now);
+      mod.frequency.exponentialRampToValueAtTime(58, now + dur * 0.5);
+      modG.gain.setValueAtTime(75 * pitch, now);
+      const pk = Math.max(0.001, 0.082 * powerGain * volScale);
+      g.gain.setValueAtTime(0.0004, now);
+      g.gain.exponentialRampToValueAtTime(pk, now + dur * 0.16);
+      g.gain.setValueAtTime(pk * 0.85, now + dur * 0.7);
+      g.gain.exponentialRampToValueAtTime(0.0001, end + 0.05);
+      mod.connect(modG);
+      modG.connect(osc.frequency);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      mod.start(now);
+      osc.stop(end + 0.08);
+      mod.stop(end + 0.08);
+      this.tone(130 * pitch, 0.2, dur * 0.45, 'triangle', 0.095 * powerGain, false, 42);
+    } else if (family === 'fist_barrage') {
+      // Rapid rhythmic combo punches ("BAM-BAM-BAM-KABAM!") ascending into a finisher!
+      const hits = Math.max(3, Math.min(6, waves + 1));
+      const span = Math.min(dur * 0.65, 0.78);
+      for (let i = 0; i < hits; i++) {
+        const d = (i / hits) * span;
+        const isLast = i === hits - 1;
+        const fBase = (isLast ? 165 : 132 + i * 16) * pitch;
+        this.tone(fBase, isLast ? 0.24 : 0.11, d, 'triangle', (isLast ? 0.13 : 0.085) * powerGain, false, isLast ? 34 : 52);
+        this.tone(fBase * 3.2, 0.045, d, 'square', 0.026 * powerGain, false, fBase * 1.4);
+      }
+      spawnSparseAccents(hits, 600, 1850, 1.8, 0.055, 0.03, 0.065);
+    } else if (family === 'spin_wheel') {
+      // Rhythmic whirring rotary buzz / spinning wheel Doppler!
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 360,
+        fPeak: 980,
+        fEnd: 280,
+        q: 3.2,
+        lfoHz: 11.5,
+        lfoDepth: 290,
+        gainPeak: 0.17,
+        attackFrac: 0.12,
+        peakFrac: 0.45,
+      });
+      const turns = 5;
+      for (let i = 0; i < turns; i++) {
+        const d = (i / turns) * Math.min(0.85, dur * 0.72);
+        this.tone((280 + i * 32) * pitch, 0.12, d, 'triangle', 0.048 * powerGain, false, (420 + i * 38) * pitch);
+      }
+    } else if (family === 'whip_crack') {
+      // Flexible air-swoop culminating in a razor-sharp supersonic whip CRACK!
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 320,
+        fPeak: 2400,
+        fEnd: 650,
+        q: 2.0,
+        lfoHz: 5.0,
+        lfoDepth: 140,
+        gainPeak: 0.14,
+        attackFrac: 0.14,
+        peakFrac: 0.35,
+      });
+      const crackAt = Math.min(0.32, dur * 0.32);
+      this.tone(2200 * pitch, 0.065, crackAt, 'sawtooth', 0.09 * powerGain, false, 180 * pitch);
+      spawnSparseAccents(2, 1800, 4200, 1.6, 0.095, 0.025, 0.055);
+    } else if (family === 'orb_bomb') {
+      // Lobbed whistling parabolic energy/boulder arc -> deep resonant detonation boom!
+      const detAt = Math.min(0.46, dur * 0.38);
+      this.tone(680 * pitch, detAt * 0.9, 0.0, 'sine', 0.042 * powerGain, false, 310 * pitch);
+      this.tone(145 * pitch, 0.36, detAt, 'triangle', 0.13 * powerGain, false, 34);
+      spawnFilteredNoise({
+        filterType: 'lowpass',
+        fStart: 220,
+        fPeak: 780,
+        fEnd: 95,
+        q: 1.8,
+        lfoHz: 3.1,
+        lfoDepth: 80,
+        gainPeak: 0.2,
+        attackFrac: 0.32,
+        peakFrac: 0.45,
+      });
+    } else if (family === 'pillar_erupt') {
+      // Staggered sequential elemental pillars erupting around the arena ("BOOM-BOOM-BOOM-BOOM!")
+      const cols = Math.max(4, Math.min(6, waves));
+      const span = Math.min(dur * 0.64, 0.96);
+      for (let i = 0; i < cols; i++) {
+        const d = (i / cols) * span;
+        const fCol = (120 + i * 28) * pitch;
+        this.tone(fCol, 0.24, d, 'triangle', 0.095 * powerGain, false, 42);
+        this.tone(fCol * 2.5, 0.16, d + 0.02, 'sawtooth', 0.032 * powerGain, false, fCol * 4.2);
+      }
+      spawnFilteredNoise({
+        filterType: 'lowpass',
+        fStart: 260,
+        fPeak: 820,
+        fEnd: 130,
+        q: 1.7,
+        lfoHz: 5.2,
+        lfoDepth: 140,
+        gainPeak: 0.19,
+        attackFrac: 0.14,
+        peakFrac: 0.56,
+      });
+    } else if (family === 'prism_pulse') {
+      // Radiant crystalline harmonic chord swell + phase-modulated pulse rings!
+      const chord = [523.25, 659.25, 783.99, 1046.5];
+      for (let i = 0; i < chord.length; i++) {
+        const f = chord[i] * pitch * 0.85;
+        this.tone(f, Math.min(0.62, dur * 0.52), i * 0.055, i % 2 === 0 ? 'triangle' : 'sine', 0.042 * powerGain, false, f * 1.18);
+      }
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 950,
+        fPeak: 2450,
+        fEnd: 780,
+        q: 2.6,
+        lfoHz: 4.6,
+        lfoDepth: 320,
+        gainPeak: 0.11,
+        attackFrac: 0.18,
+        peakFrac: 0.45,
+      });
+    } else if (family === 'bubble_pop') {
+      // Playful cascade of bouncy pitch-bent liquid bubble bloop-pops!
+      const pops = 8;
+      const span = Math.min(dur * 0.72, 0.95);
+      for (let i = 0; i < pops; i++) {
+        const d = (i / pops) * span + Math.random() * 0.04;
+        const f0 = (340 + Math.random() * 380) * pitch;
+        this.tone(f0, 0.085, d, 'sine', 0.062 * powerGain, false, f0 * 2.15);
+      }
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 420,
+        fPeak: 1120,
+        fEnd: 320,
+        q: 1.4,
+        lfoHz: 4.8,
+        lfoDepth: 150,
+        gainPeak: 0.11,
+        attackFrac: 0.16,
+        peakFrac: 0.5,
+      });
+    } else if (family === 'heat_sweep') {
+      // Wide sweeping atmospheric wave curtain + fluttering elemental sparks/petals!
+      spawnFilteredNoise({
+        filterType: 'bandpass',
+        fStart: 280,
+        fPeak: 1380,
+        fEnd: 240,
+        q: 1.5,
+        lfoHz: 2.9,
+        lfoDepth: 240,
+        gainPeak: 0.19,
+        attackFrac: 0.18,
+        peakFrac: 0.48,
+      });
+      spawnSparseAccents(5, 900 * pitch, 2400 * pitch, 2.4, 0.048, 0.045, 0.11);
     } else {
       // Fighting kinetic wind-whoosh flurry + heavy finisher shockwave thud
       spawnFilteredNoise({
@@ -2579,7 +2896,7 @@ class RetroSoundEngine {
         attackFrac: 0.1,
         peakFrac: 0.55,
       });
-      this.tone(145, 0.22, dur * 0.58, 'triangle', 0.095 * powerGain, false, 44);
+      this.tone(145 * pitch, 0.22, dur * 0.58, 'triangle', 0.095 * powerGain, false, 44);
     }
   }
 
@@ -2589,6 +2906,8 @@ class RetroSoundEngine {
     skillId?: string;
     behavior?: string;
     audioVariant?: string;
+    subStyle?: string;
+    burstWaves?: number;
     heavy?: boolean;
     durationSec?: number;
     strength?: number;
@@ -2599,17 +2918,19 @@ class RetroSoundEngine {
     const type = (params.skillType ?? '').toLowerCase();
     const behavior = (params.behavior ?? '').toLowerCase();
     const audioVariant = (params.audioVariant ?? '').toLowerCase();
+    const subStyle = (params.subStyle ?? '').toLowerCase();
     const str = params.strength ?? 1.0;
+    const sfxMeta = { skillId: id, skillType: type, burstWaves: params.burstWaves };
 
     // Tectonic rifting moves hand off directly to `playSustainedTerrainShift` for one unbroken continuous roar —
     // play only a subtle crisp trigger thud here so there is ZERO double-triggered or repetitive audio!
-    if (id === 'earthquake' || id === 'fissure' || id === 'precipice_blades') {
+    if (id === 'earthquake' || id === 'fissure') {
       this.tone(112, 0.14, 0, 'triangle', 0.065, false, 48);
       return;
     }
 
-    // Route dedicated cross-type move audio variants FIRST (chomp, siphon, coin rain, explosion, melody, steam, status rituals!)
-    const variantDur = params.durationSec ?? 1.65;
+    // 1. Route dedicated cross-type move audio variants FIRST (chomp, siphon, coin rain, explosion, melody, steam, status rituals!)
+    const variantDur = params.durationSec ?? 1.55;
     if (
       audioVariant === 'chomp' ||
       audioVariant === 'siphon' ||
@@ -2623,11 +2944,88 @@ class RetroSoundEngine {
       audioVariant === 'melody' ||
       audioVariant === 'steam'
     ) {
-      this.playSustainedElementalStream(audioVariant, variantDur, str);
+      this.playSustainedElementalStream(audioVariant, variantDur, str, sfxMeta);
       return;
     }
 
-    // Route sustained / heavy elemental archetypes to ONE unbroken continuous Web Audio stream matched to VFX duration!
+    // 2. Route move-action `subStyle` to its distinct physical/acoustic instrument family (layered with elemental pitch/timbre!)
+    //    So e.g. Ice Spear vs Ice Hammer vs Ice Spinner vs Ice Punch vs Freeze-Dry vs Blizzard ALL sound unmistakably different!
+    if (subStyle && subStyle !== 'default') {
+      if (subStyle === 'star_volley' || subStyle === 'seed_barrage' || subStyle === 'astral_barrage') {
+        this.playSustainedElementalStream('spear_volley', variantDur, str, sfxMeta);
+        return;
+      }
+      if (subStyle === 'blade_cleave' || subStyle === 'x_scissor_cleave' || subStyle === 'toxic_stabs' || subStyle === 'leaf_boomerang') {
+        this.playSustainedElementalStream('blade_slash', variantDur, str, sfxMeta);
+        return;
+      }
+      if (subStyle === 'anvil_slam' || subStyle === 'seismic_stomp' || subStyle === 'timber_smash') {
+        this.playSustainedElementalStream('heavy_slam', variantDur, str, sfxMeta);
+        return;
+      }
+      if (subStyle === 'sky_lightning_strike' || subStyle === 'electric_arc_nova') {
+        this.playSustainedElementalStream('electric', variantDur, str * 1.15, sfxMeta);
+        return;
+      }
+      if (subStyle === 'electric_web_field') {
+        this.playSustainedElementalStream('electric', Math.min(2.6, variantDur), str * 0.85, sfxMeta);
+        return;
+      }
+      if (subStyle === 'electric_ball_arc') {
+        this.playSustainedElementalStream('orb_bomb', variantDur, str, sfxMeta);
+        return;
+      }
+      if (subStyle === 'comet_dash' || subStyle === 'v_emblem_dive' || subStyle === 'sacred_flame') {
+        this.playSustainedElementalStream('comet_dash', variantDur, str, sfxMeta);
+        return;
+      }
+      if (subStyle === 'speed_dash' || subStyle === 'shadow_ambush') {
+        this.playSustainedElementalStream('speed_zip', variantDur, str, sfxMeta);
+        return;
+      }
+      if (subStyle === 'drill_horn') {
+        this.playSustainedElementalStream('drill_pierce', variantDur, str, sfxMeta);
+        return;
+      }
+      if (subStyle === 'elemental_fist_barrage' || subStyle === 'rapid_flurry') {
+        this.playSustainedElementalStream('fist_barrage', variantDur, str, sfxMeta);
+        return;
+      }
+      if (subStyle === 'flame_wheel_roll' || subStyle === 'play_rough_tumble') {
+        this.playSustainedElementalStream('spin_wheel', variantDur, str, sfxMeta);
+        return;
+      }
+      if (subStyle === 'whip_lash') {
+        this.playSustainedElementalStream('whip_crack', variantDur, str, sfxMeta);
+        return;
+      }
+      if (subStyle === 'blazing_orb_bomb' || subStyle === 'gunk_boulder' || subStyle === 'landmine_trap_detonate' || subStyle === 'fire_blast_kanji') {
+        this.playSustainedElementalStream('orb_bomb', variantDur, str, sfxMeta);
+        return;
+      }
+      if (subStyle === 'flame_pillar_ring' || subStyle === 'volcanic_eruption') {
+        this.playSustainedElementalStream('pillar_erupt', variantDur, str, sfxMeta);
+        return;
+      }
+      if (subStyle === 'prism_starburst' || subStyle === 'abyssal_pulse' || subStyle === 'fiery_orbit_dance' || subStyle === 'thermal_supernova') {
+        this.playSustainedElementalStream('prism_pulse', variantDur, str, sfxMeta);
+        return;
+      }
+      if (subStyle === 'bubble_stream') {
+        this.playSustainedElementalStream('bubble_pop', variantDur, str, sfxMeta);
+        return;
+      }
+      if (subStyle === 'artillery_cannon' || subStyle === 'tri_element_beam') {
+        this.playSustainedElementalStream('beam', variantDur, str, sfxMeta);
+        return;
+      }
+      if (subStyle === 'elemental_heat_sweep' || subStyle === 'petal_storm' || subStyle === 'pollen_burst' || subStyle === 'acid_mist') {
+        this.playSustainedElementalStream('heat_sweep', variantDur, str, sfxMeta);
+        return;
+      }
+    }
+
+    // 3. Route canonical marquee sustained / heavy elemental archetypes with move-specific pitch/timbre coloration!
     const isHeavyOrSustained =
       Boolean(params.heavy) ||
       (params.durationSec ?? 0) >= 1.1 ||
@@ -2672,75 +3070,75 @@ class RetroSoundEngine {
               : 1.75
       );
       if (id === 'draco_meteor' || behavior === 'meteor_drop') {
-        this.playSustainedElementalStream('meteor', dur, str);
+        this.playSustainedElementalStream('meteor', dur, str, sfxMeta);
         return;
       }
       if (id === 'flash_cannon' || id === 'solar_beam' || id === 'hyper_beam' || id === 'steel_beam' || behavior === 'beam_pierce') {
-        this.playSustainedElementalStream('beam', dur, str);
+        this.playSustainedElementalStream('beam', dur, str, sfxMeta);
         return;
       }
       if (id === 'twister' || id === 'hurricane' || id === 'sand_tomb' || type === 'flying') {
-        this.playSustainedElementalStream('wind', dur, str);
+        this.playSustainedElementalStream('wind', dur, str, sfxMeta);
         return;
       }
       if (type === 'fire' || id === 'fire_spin' || id === 'magma_storm' || id === 'flamethrower') {
-        this.playSustainedElementalStream('fire', dur, str);
+        this.playSustainedElementalStream('fire', dur, str, sfxMeta);
         return;
       }
       if (type === 'water' || id === 'hydro_pump' || id === 'surf' || id === 'whirlpool') {
-        this.playSustainedElementalStream('water', dur, str);
+        this.playSustainedElementalStream('water', dur, str, sfxMeta);
         return;
       }
       if (type === 'ice' || id === 'ice_beam' || id === 'blizzard') {
-        this.playSustainedElementalStream('ice', dur, str);
+        this.playSustainedElementalStream('ice', dur, str, sfxMeta);
         return;
       }
       if (type === 'electric' || id === 'thunderbolt' || id === 'thunder') {
-        this.playSustainedElementalStream('electric', Math.max(1.45, dur), str);
+        this.playSustainedElementalStream('electric', Math.max(1.45, dur), str, sfxMeta);
         return;
       }
       if (type === 'rock' || id === 'rock_slide' || id === 'stone_edge') {
-        this.playSustainedElementalStream('rock', dur, str);
+        this.playSustainedElementalStream('rock', dur, str, sfxMeta);
         return;
       }
       if (type === 'psychic' || id === 'psychic_nova') {
-        this.playSustainedElementalStream('psychic', dur, str);
+        this.playSustainedElementalStream('psychic', dur, str, sfxMeta);
         return;
       }
       if (type === 'fighting' || id === 'close_combat') {
-        this.playSustainedElementalStream('fighting', dur, str);
+        this.playSustainedElementalStream('fighting', dur, str, sfxMeta);
         return;
       }
       if (type === 'grass') {
-        this.playSustainedElementalStream('grass', dur, str);
+        this.playSustainedElementalStream('grass', dur, str, sfxMeta);
         return;
       }
       if (type === 'poison') {
-        this.playSustainedElementalStream('poison', dur, str);
+        this.playSustainedElementalStream('poison', dur, str, sfxMeta);
         return;
       }
       if (type === 'ghost') {
-        this.playSustainedElementalStream('ghost', dur, str);
+        this.playSustainedElementalStream('ghost', dur, str, sfxMeta);
         return;
       }
       if (type === 'dark') {
-        this.playSustainedElementalStream('dark', dur, str);
+        this.playSustainedElementalStream('dark', dur, str, sfxMeta);
         return;
       }
       if (type === 'fairy') {
-        this.playSustainedElementalStream('fairy', dur, str);
+        this.playSustainedElementalStream('fairy', dur, str, sfxMeta);
         return;
       }
       if (type === 'bug') {
-        this.playSustainedElementalStream('bug', dur, str);
+        this.playSustainedElementalStream('bug', dur, str, sfxMeta);
         return;
       }
       if (type === 'steel') {
-        this.playSustainedElementalStream('steel', dur, str);
+        this.playSustainedElementalStream('steel', dur, str, sfxMeta);
         return;
       }
       if (type === 'normal') {
-        this.playSustainedElementalStream('normal', dur, str);
+        this.playSustainedElementalStream('normal', dur, str, sfxMeta);
         return;
       }
     }

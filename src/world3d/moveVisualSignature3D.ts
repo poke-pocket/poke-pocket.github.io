@@ -63,13 +63,53 @@ export type MoveSubStyleId =
   | 'pollen_burst'
   // Steel / Heavy physical sub-styles
   | 'anvil_slam'
+  | 'seismic_stomp'
   | 'gold_coin_rain'
   | 'rapid_flurry'
+  // Electric authentic jagged-arc sub-styles
+  | 'sky_lightning_strike'
+  | 'electric_arc_nova'
+  | 'electric_web_field'
+  | 'electric_ball_arc'
   // Normal / Special iconic sub-styles
   | 'nuclear_explosion'
   | 'tri_element_beam'
   | 'star_volley'
   | 'speed_dash';
+
+export type MoveZoneAnchorMode3D = 'target' | 'caster_fixed' | 'caster_follow';
+
+export type ElectricArcMotif3D =
+  | 'sky_bolt_heavy'
+  | 'sky_bolt_rainbow'
+  | 'sky_bolt_golden'
+  | 'radial_discharge'
+  | 'cage_pillars'
+  | 'rising_ground_arcs'
+  | 'storm_curtain'
+  | 'wandering_web'
+  | 'terrain_grid'
+  | 'ball_corona'
+  | 'aura_crackle';
+
+export interface ElectricArcSpec3D {
+  /** Core filament radius multiplier (0.36 = fine spark hair, 1.0 = Thunderbolt standard, 1.75 = colossal Bolt Strike) */
+  thickness: number;
+  /** Plasma halo radius relative to core (1.7 = tight razor arc, 2.6 = roaring thick corona) */
+  haloRatio: number;
+  /** Lateral jagged zig-zag amplitude multiplier (0.6 = tight coherent rail, 1.0 = classic bolt, 1.5 = wild static) */
+  jaggedness: number;
+  /** Inner blazing core filament hex */
+  coreHex: number;
+  /** Outer electric plasma halo hex */
+  haloHex: number;
+  /** Secondary storm/accent rim hex */
+  accentHex: number;
+  /** Re-jitter flicker frequency in Hz */
+  flickerHz: number;
+  /** Structural arc formation motif */
+  motif: ElectricArcMotif3D;
+}
 
 export type MoveAudioVariantId =
   | 'default'
@@ -123,6 +163,10 @@ export interface MoveVisualStyleProfile3D {
   audioVariant: MoveAudioVariantId;
   /** Short Chinese flavor label shown in Combat Lab telemetry logs */
   styleTagZh: string;
+  /** Spatial zone anchor: `'target'` (default projected hit), `'caster_fixed'` (stays at release ground spot), or `'caster_follow'` (follows the casting Pokémon as it moves!) */
+  anchorMode?: MoveZoneAnchorMode3D;
+  /** Per-move parameterized jagged electric arc tuning (varying thickness, colors, jaggedness & motif!) */
+  electricArc?: ElectricArcSpec3D;
 }
 
 export type MoveStyleInput = Partial<
@@ -294,8 +338,20 @@ const CORE_HANDCRAFTED_ARCHETYPE_IDS = new Set([
   'giga_impact',
 ]);
 
+// Strictly genuine hammer / club / cudgel moves that visually summon an overhead hammer/club!
 const ANVIL_SLAM_MOVE_IDS = new Set([
   'gigaton_hammer',
+  'hammer_arm',
+  'ice_hammer',
+  'crabhammer',
+  'dragon_hammer',
+  'bone_club',
+  'shadow_bone',
+]);
+
+// Heavy stomps, body slams, headbutts, plunges & throws — hammer-FREE crushing shockwave impacts!
+const SEISMIC_STOMP_MOVE_IDS = new Set([
+  'bulldoze',
   'heavy_slam',
   'iron_head',
   'hard_press',
@@ -308,12 +364,7 @@ const ANVIL_SLAM_MOVE_IDS = new Set([
   'headlong_rush',
   'heat_crash',
   'body_press',
-  'hammer_arm',
-  'ice_hammer',
-  'crabhammer',
-  'dragon_hammer',
   'grav_apple',
-  'shadow_bone',
   'head_smash',
   'rock_smash',
   'sky_drop',
@@ -325,8 +376,6 @@ const ANVIL_SLAM_MOVE_IDS = new Set([
   'superpower',
   'flying_press',
   'supercell_slam',
-  'bone_club',
-  'bulldoze',
   'icicle_crash',
   'fly',
   'bounce',
@@ -336,6 +385,20 @@ const ANVIL_SLAM_MOVE_IDS = new Set([
   'raging_bull',
   'rock_climb',
   'malicious_moonsault',
+  'searing_sunraze_smash',
+]);
+
+const FIXED_GROUND_FIELD_IDS = new Set([
+  'electric_terrain',
+  'grassy_terrain',
+  'misty_terrain',
+  'psychic_terrain',
+  'spikes',
+  'toxic_spikes',
+  'stealth_rock',
+  'sticky_web',
+  'mud_sport',
+  'rototiller',
 ]);
 
 function hasWordToken(id: string, ...words: string[]): boolean {
@@ -370,6 +433,28 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
 
   // 1. Cross-Type Universal Signatures: Status / Weather / Heal / Barrier / Buff / Hex (all 270 Status moves!)
   if (damageClass === 'status' || input.category === 'support') {
+    if (id === 'electric_terrain') {
+      return {
+        subStyle: 'electric_web_field',
+        paletteOverride: [0xfff9db, 0xffe066, 0x22d3ee],
+        powerScale: 1.18,
+        durationScale: 1.32,
+        burstWaves: 1,
+        audioVariant: 'status_weather',
+        styleTagZh: '固定电气场地网格',
+        anchorMode: 'caster_fixed',
+        electricArc: {
+          thickness: 0.54,
+          haloRatio: 1.95,
+          jaggedness: 0.88,
+          coreHex: 0xfff9db,
+          haloHex: 0xffe066,
+          accentHex: 0x22d3ee,
+          flickerHz: 14,
+          motif: 'terrain_grid',
+        },
+      };
+    }
     if (WEATHER_MOVE_IDS.has(id)) {
       const wPal: readonly [number, number, number] =
         id === 'sunny_day'
@@ -387,17 +472,19 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
         burstWaves: 1,
         audioVariant: 'status_weather',
         styleTagZh: '天象召唤仪式',
+        anchorMode: 'caster_fixed',
       };
     }
     if (HEAL_MOVE_IDS.has(id) || behavior === 'team_heal' || (input.healPct ?? 0) > 0) {
       return {
         subStyle: 'status_heal',
-        paletteOverride: [0xffffff, 0x69db7c, 0x2b8a3e],
+        paletteOverride: id === 'shore_up' ? [0xfff3bf, 0xe9c46a, 0xa47148] : [0xffffff, 0x69db7c, 0x2b8a3e],
         powerScale: 1.05,
         durationScale: 1.05,
         burstWaves: 1,
         audioVariant: 'status_heal',
-        styleTagZh: '生命治愈光环',
+        styleTagZh: id === 'shore_up' ? '聚沙成丘治愈' : '生命治愈光环',
+        anchorMode: 'caster_follow',
       };
     }
     if (BARRIER_MOVE_IDS.has(id) || behavior === 'team_def_screen' || behavior === 'orbit_guard' || behavior === 'taunt_guard') {
@@ -416,6 +503,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
         burstWaves: 1,
         audioVariant: 'status_barrier',
         styleTagZh: id === 'burning_bulwark' ? '烈焰守护晶盾' : '晶盾防护结界',
+        anchorMode: 'caster_follow',
       };
     }
     if (
@@ -444,7 +532,26 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
         durationScale: 1.0,
         burstWaves: 1,
         audioVariant: 'status_hex',
-        styleTagZh: '异常咒印迷雾',
+        styleTagZh:
+        id === 'thunder_wave'
+          ? '细丝麻痹电磁波'
+          : id === 'sand_attack'
+            ? '飞沙迷目扬尘'
+            : '异常咒印迷雾',
+        anchorMode: FIXED_GROUND_FIELD_IDS.has(id) ? 'caster_fixed' : 'target',
+        electricArc:
+          type === 'electric'
+            ? {
+                thickness: id === 'thunder_wave' ? 0.42 : 0.5,
+                haloRatio: 1.85,
+                jaggedness: 1.35,
+                coreHex: 0xfff9db,
+                haloHex: 0xffd43b,
+                accentHex: 0xf08c00,
+                flickerHz: 20,
+                motif: 'aura_crackle',
+              }
+            : undefined,
       };
     }
     return {
@@ -454,12 +561,35 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
           ? [0xfff3bf, 0xff922b, 0xe8590c]
           : id === 'calm_mind' || id === 'nasty_plot'
             ? [0xf3d9fa, 0xda77f2, 0x7950f2]
-            : [0xe7f5ff, 0x66d9e8, 0x15aabf],
+            : id === 'mud_sport' || id === 'rototiller'
+              ? [0xd6ccc2, 0x8d6e63, 0x4e342e]
+              : [0xe7f5ff, 0x66d9e8, 0x15aabf],
       powerScale: 1.08,
       durationScale: 1.05,
       burstWaves: 1,
       audioVariant: 'status_buff',
-      styleTagZh: '战意蓄能觉醒',
+      styleTagZh:
+        id === 'mud_sport'
+          ? '泥浆护体湿地'
+          : id === 'rototiller'
+            ? '翻土耕地沃壤'
+            : type === 'electric'
+              ? '高压蓄电充能'
+              : '战意蓄能觉醒',
+      anchorMode: FIXED_GROUND_FIELD_IDS.has(id) ? 'caster_fixed' : 'caster_follow',
+      electricArc:
+        type === 'electric'
+          ? {
+              thickness: 0.48,
+              haloRatio: 1.9,
+              jaggedness: 1.25,
+              coreHex: 0xffffff,
+              haloHex: 0xffe438,
+              accentHex: 0x38bdf8,
+              flickerHz: 18,
+              motif: 'aura_crackle',
+            }
+          : undefined,
     };
   }
 
@@ -471,7 +601,20 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       durationScale: Math.max(0.85, durationScale * 0.92),
       burstWaves: 1,
       audioVariant: 'chomp',
-      styleTagZh: '巨颚元素啃咬',
+      styleTagZh: id === 'thunder_fang' ? '带电巨颚啃咬' : '巨颚元素啃咬',
+      electricArc:
+        type === 'electric'
+          ? {
+              thickness: 0.64,
+              haloRatio: 1.95,
+              jaggedness: 1.32,
+              coreHex: 0xffffff,
+              haloHex: 0xffe438,
+              accentHex: 0xf59f00,
+              flickerHz: 19,
+              motif: 'aura_crackle',
+            }
+          : undefined,
     };
   }
   if (SIPHON_MOVE_IDS.has(id) || behavior === 'drain_siphon' || (input.drainPct ?? 0) > 0) {
@@ -481,7 +624,21 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       durationScale: Math.max(1.0, durationScale * 1.06),
       burstWaves: 1,
       audioVariant: 'siphon',
-      styleTagZh: '反向生命虹吸',
+      styleTagZh: id === 'parabolic_charge' ? '弧线电弧汲能' : '反向生命虹吸',
+      anchorMode: id === 'parabolic_charge' ? 'caster_follow' : 'target',
+      electricArc:
+        type === 'electric'
+          ? {
+              thickness: 0.68,
+              haloRatio: 2.05,
+              jaggedness: 1.24,
+              coreHex: 0xe0fbff,
+              haloHex: 0xffe066,
+              accentHex: 0x22d3ee,
+              flickerHz: 17,
+              motif: 'aura_crackle',
+            }
+          : undefined,
     };
   }
 
@@ -600,9 +757,247 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       burstWaves: 1,
       audioVariant: 'default',
       styleTagZh: isElecRail ? '蓄能电轨光束' : '赤金重炮光束',
+      electricArc: isElecRail
+        ? {
+            thickness: 0.78,
+            haloRatio: 2.0,
+            jaggedness: 0.65,
+            coreHex: 0xffffff,
+            haloHex: 0x38bdf8,
+            accentHex: 0xfcc419,
+            flickerHz: 16,
+            motif: 'aura_crackle',
+          }
+        : undefined,
     };
   }
-  // 3b. Electric Iconic Sub-Styles — give every marquee Electric move unmistakable silhouette & color!
+  // 3b. Electric Iconic Sub-Styles — real jagged 3D electric arcs with per-move thickness, color, jaggedness & zone anchor!
+  if (id === 'bolt_strike') {
+    return {
+      subStyle: 'sky_lightning_strike',
+      paletteOverride: [0xe6f8ff, 0x38bdf8, 0x1e1b4b],
+      powerScale: Math.max(1.26, powerScale),
+      durationScale: 1.16,
+      burstWaves: 1,
+      audioVariant: 'explosion',
+      styleTagZh: '黑雷天降巨劈',
+      anchorMode: 'target',
+      electricArc: {
+        thickness: 1.72,
+        haloRatio: 2.55,
+        jaggedness: 1.14,
+        coreHex: 0xe6f8ff,
+        haloHex: 0x38bdf8,
+        accentHex: 0x1e1b4b,
+        flickerHz: 11,
+        motif: 'sky_bolt_heavy',
+      },
+    };
+  }
+  if (id === 'm_10_000_000_volt_thunderbolt') {
+    return {
+      subStyle: 'sky_lightning_strike',
+      paletteOverride: [0xffffff, 0xffe438, 0xec4899],
+      powerScale: Math.max(1.34, powerScale),
+      durationScale: 1.24,
+      burstWaves: 7,
+      audioVariant: 'explosion',
+      styleTagZh: '七彩千万伏特天雷',
+      anchorMode: 'target',
+      electricArc: {
+        thickness: 1.16,
+        haloRatio: 2.32,
+        jaggedness: 1.24,
+        coreHex: 0xffffff,
+        haloHex: 0xffe438,
+        accentHex: 0xec4899,
+        flickerHz: 15,
+        motif: 'sky_bolt_rainbow',
+      },
+    };
+  }
+  if (id === 'gigavolt_havoc') {
+    return {
+      subStyle: 'sky_lightning_strike',
+      paletteOverride: [0xffffff, 0xffd43b, 0xf97316],
+      powerScale: Math.max(1.32, powerScale),
+      durationScale: 1.22,
+      burstWaves: 1,
+      audioVariant: 'explosion',
+      styleTagZh: '终极狂雷天降',
+      anchorMode: 'target',
+      electricArc: {
+        thickness: 1.85,
+        haloRatio: 2.65,
+        jaggedness: 1.06,
+        coreHex: 0xffffff,
+        haloHex: 0xffd43b,
+        accentHex: 0xf97316,
+        flickerHz: 10,
+        motif: 'sky_bolt_golden',
+      },
+    };
+  }
+  if (id === 'electroweb') {
+    return {
+      subStyle: 'electric_web_field',
+      paletteOverride: [0xe0fbff, 0x67e8f9, 0xffe066],
+      powerScale: Math.max(1.02, powerScale),
+      durationScale: 1.38,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '游走粒子电网',
+      anchorMode: 'caster_follow',
+      electricArc: {
+        thickness: 0.42,
+        haloRatio: 1.82,
+        jaggedness: 1.48,
+        coreHex: 0xe0fbff,
+        haloHex: 0x67e8f9,
+        accentHex: 0xffe066,
+        flickerHz: 22,
+        motif: 'wandering_web',
+      },
+    };
+  }
+  if (id === 'discharge') {
+    return {
+      subStyle: 'electric_arc_nova',
+      paletteOverride: [0xffffff, 0xffe438, 0x38bdf8],
+      powerScale: Math.max(1.12, powerScale),
+      durationScale: 1.12,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '全向过载电弧',
+      anchorMode: 'caster_follow',
+      electricArc: {
+        thickness: 0.92,
+        haloRatio: 2.24,
+        jaggedness: 1.34,
+        coreHex: 0xffffff,
+        haloHex: 0xffe438,
+        accentHex: 0x38bdf8,
+        flickerHz: 17,
+        motif: 'radial_discharge',
+      },
+    };
+  }
+  if (id === 'thunder_cage') {
+    return {
+      subStyle: 'electric_arc_nova',
+      paletteOverride: [0xe0fbff, 0x38bdf8, 0x2563eb],
+      powerScale: Math.max(1.12, powerScale),
+      durationScale: 1.32,
+      burstWaves: 6,
+      audioVariant: 'default',
+      styleTagZh: '高压雷电囚笼',
+      anchorMode: 'target',
+      electricArc: {
+        thickness: 0.74,
+        haloRatio: 2.0,
+        jaggedness: 0.86,
+        coreHex: 0xe0fbff,
+        haloHex: 0x38bdf8,
+        accentHex: 0x2563eb,
+        flickerHz: 14,
+        motif: 'cage_pillars',
+      },
+    };
+  }
+  if (id === 'rising_voltage') {
+    return {
+      subStyle: 'electric_arc_nova',
+      paletteOverride: [0xfff9db, 0xfcc419, 0x15aabf],
+      powerScale: Math.max(1.12, powerScale),
+      durationScale: 1.1,
+      burstWaves: 5,
+      audioVariant: 'default',
+      styleTagZh: '大地飙升电柱',
+      anchorMode: 'target',
+      electricArc: {
+        thickness: 1.16,
+        haloRatio: 2.34,
+        jaggedness: 1.18,
+        coreHex: 0xfff9db,
+        haloHex: 0xfcc419,
+        accentHex: 0x15aabf,
+        flickerHz: 15,
+        motif: 'rising_ground_arcs',
+      },
+    };
+  }
+  if (id === 'wildbolt_storm') {
+    return {
+      subStyle: 'electric_arc_nova',
+      paletteOverride: [0xf3e8ff, 0xa855f7, 0xffe066],
+      powerScale: Math.max(1.18, powerScale),
+      durationScale: 1.16,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '紫金鸣雷风暴',
+      anchorMode: 'target',
+      electricArc: {
+        thickness: 0.84,
+        haloRatio: 2.2,
+        jaggedness: 1.42,
+        coreHex: 0xf3e8ff,
+        haloHex: 0xa855f7,
+        accentHex: 0xffe066,
+        flickerHz: 18,
+        motif: 'storm_curtain',
+      },
+    };
+  }
+  if (id === 'zap_cannon' || id === 'electro_ball' || id === 'fusion_bolt') {
+    const isCannon = id === 'zap_cannon';
+    const isFusion = id === 'fusion_bolt';
+    return {
+      subStyle: 'electric_ball_arc',
+      paletteOverride: isCannon
+        ? [0xffffff, 0xffe066, 0x1c7ed6]
+        : isFusion
+          ? [0xffffff, 0x67e8f9, 0xffe438]
+          : [0xffffff, 0xffe438, 0xf59f00],
+      powerScale: Math.max(isCannon || isFusion ? 1.18 : 0.96, powerScale),
+      durationScale: isCannon ? 1.14 : isFusion ? 1.1 : 0.92,
+      burstWaves: 1,
+      audioVariant: isCannon ? 'explosion' : 'default',
+      styleTagZh: isCannon ? '电磁高压巨炮球' : isFusion ? '交错闪电等离子核' : '疾速跳动电球',
+      anchorMode: 'target',
+      electricArc: isCannon
+        ? {
+            thickness: 1.28,
+            haloRatio: 2.4,
+            jaggedness: 1.22,
+            coreHex: 0xffffff,
+            haloHex: 0xffe066,
+            accentHex: 0x1c7ed6,
+            flickerHz: 12,
+            motif: 'ball_corona',
+          }
+        : isFusion
+          ? {
+              thickness: 1.4,
+              haloRatio: 2.48,
+              jaggedness: 1.16,
+              coreHex: 0xffffff,
+              haloHex: 0x67e8f9,
+              accentHex: 0xffe438,
+              flickerHz: 14,
+              motif: 'ball_corona',
+            }
+          : {
+              thickness: 0.62,
+              haloRatio: 1.95,
+              jaggedness: 1.44,
+              coreHex: 0xffffff,
+              haloHex: 0xffe438,
+              accentHex: 0xf59f00,
+              flickerHz: 20,
+              motif: 'ball_corona',
+            },
+    };
+  }
   if (id === 'electro_drift') {
     return {
       subStyle: 'comet_dash',
@@ -612,84 +1007,37 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       burstWaves: 1,
       audioVariant: 'default',
       styleTagZh: '高速电弧漂移突进',
+      electricArc: {
+        thickness: 0.72,
+        haloRatio: 2.0,
+        jaggedness: 1.1,
+        coreHex: 0xffffff,
+        haloHex: 0x67e8f9,
+        accentHex: 0x7c3aed,
+        flickerHz: 18,
+        motif: 'aura_crackle',
+      },
     };
   }
-  if (id === 'catastropika' || id === 'bolt_strike') {
-    const isZekrom = id === 'bolt_strike';
+  if (id === 'catastropika') {
     return {
-      subStyle: 'v_emblem_dive',
-      paletteOverride: isZekrom ? [0xe0fbff, 0x38bdf8, 0x1e1b4b] : [0xffffff, 0xffe438, 0xf59f00],
-      powerScale: Math.max(1.24, powerScale),
-      durationScale: 1.14,
-      burstWaves: 1,
-      audioVariant: 'explosion',
-      styleTagZh: isZekrom ? '黑雷巨电俯冲' : '超载皮卡雷电俯冲',
-    };
-  }
-  if (id === 'zap_cannon') {
-    return {
-      subStyle: 'blazing_orb_bomb',
-      paletteOverride: [0xffffff, 0xffe066, 0x1c7ed6],
-      powerScale: Math.max(1.2, powerScale),
-      durationScale: 1.1,
-      burstWaves: 1,
-      audioVariant: 'explosion',
-      styleTagZh: '电磁高压巨炮球',
-    };
-  }
-  if (id === 'fusion_bolt') {
-    return {
-      subStyle: 'thermal_supernova',
-      paletteOverride: [0xffffff, 0xffe438, 0x22d3ee],
-      powerScale: Math.max(1.14, powerScale),
+      subStyle: 'comet_dash',
+      paletteOverride: [0xffffff, 0xffe438, 0xf59f00],
+      powerScale: Math.max(1.26, powerScale),
       durationScale: 1.08,
       burstWaves: 1,
-      audioVariant: 'default',
-      styleTagZh: '交错雷电超新星',
-    };
-  }
-  if (id === 'discharge' || id === 'thunder_cage' || id === 'rising_voltage') {
-    const pal: readonly [number, number, number] =
-      id === 'thunder_cage'
-        ? [0xffffff, 0x67e8f9, 0x2563eb]
-        : id === 'rising_voltage'
-          ? [0xfff9db, 0xffd43b, 0x15aabf]
-          : [0xffffff, 0xffe438, 0x38bdf8];
-    return {
-      subStyle: 'flame_pillar_ring',
-      paletteOverride: pal,
-      powerScale: Math.max(1.06, powerScale),
-      durationScale: id === 'thunder_cage' ? 1.24 : 1.06,
-      burstWaves: id === 'thunder_cage' ? 7 : 5,
-      audioVariant: 'default',
-      styleTagZh:
-        id === 'thunder_cage'
-          ? '高压雷电囚笼'
-          : id === 'rising_voltage'
-            ? '大地飙升电柱'
-            : '全向过载放电环',
-    };
-  }
-  if (id === 'wildbolt_storm') {
-    return {
-      subStyle: 'elemental_heat_sweep',
-      paletteOverride: [0xffffff, 0xffe066, 0x3b82f6],
-      powerScale: Math.max(1.16, powerScale),
-      durationScale: 1.12,
-      burstWaves: 1,
-      audioVariant: 'default',
-      styleTagZh: '鸣雷风暴横扫',
-    };
-  }
-  if (id === 'm_10_000_000_volt_thunderbolt') {
-    return {
-      subStyle: 'prism_starburst',
-      paletteOverride: [0xffffff, 0xffe438, 0xec4899],
-      powerScale: Math.max(1.32, powerScale),
-      durationScale: 1.22,
-      burstWaves: 3,
       audioVariant: 'explosion',
-      styleTagZh: '七彩千万伏特星爆',
+      styleTagZh: '超载金雷突进冲锋',
+      electricArc: {
+        thickness: 1.36,
+        haloRatio: 2.45,
+        jaggedness: 1.32,
+        coreHex: 0xffffff,
+        haloHex: 0xffe438,
+        accentHex: 0xf59f00,
+        flickerHz: 15,
+        motif: 'aura_crackle',
+      },
     };
   }
   if (id === 'stoked_sparksurfer') {
@@ -701,6 +1049,16 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       burstWaves: 1,
       audioVariant: 'default',
       styleTagZh: '雷电冲浪极速突进',
+      electricArc: {
+        thickness: 0.96,
+        haloRatio: 2.15,
+        jaggedness: 1.05,
+        coreHex: 0xffffff,
+        haloHex: 0xffe066,
+        accentHex: 0x22d3ee,
+        flickerHz: 16,
+        motif: 'aura_crackle',
+      },
     };
   }
   if (id === 'bolt_beak' || id === 'zing_zap') {
@@ -712,17 +1070,37 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       burstWaves: 1,
       audioVariant: 'default',
       styleTagZh: id === 'bolt_beak' ? '高压电喙突刺' : '带电棘刺钻冲',
+      electricArc: {
+        thickness: id === 'bolt_beak' ? 0.88 : 0.64,
+        haloRatio: 2.05,
+        jaggedness: 1.28,
+        coreHex: 0xffffff,
+        haloHex: 0xffe438,
+        accentHex: 0xf59f00,
+        flickerHz: 18,
+        motif: 'aura_crackle',
+      },
     };
   }
-  if (id === 'spark') {
+  if (id === 'spark' || id === 'zippy_zap') {
     return {
       subStyle: 'speed_dash',
       paletteOverride: [0xffffff, 0xffe438, 0x62e6ff],
-      powerScale: 0.92,
+      powerScale: id === 'zippy_zap' ? 1.0 : 0.92,
       durationScale: 0.86,
       burstWaves: 1,
       audioVariant: 'default',
-      styleTagZh: '电光疾驰闪袭',
+      styleTagZh: id === 'zippy_zap' ? '麻麻疾电闪袭' : '电光疾驰闪袭',
+      electricArc: {
+        thickness: id === 'zippy_zap' ? 0.58 : 0.46,
+        haloRatio: 1.85,
+        jaggedness: 1.38,
+        coreHex: 0xffffff,
+        haloHex: 0x7ce8ff,
+        accentHex: 0xffe438,
+        flickerHz: 21,
+        motif: 'aura_crackle',
+      },
     };
   }
   if (id === 'nuzzle') {
@@ -734,6 +1112,16 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       burstWaves: 2,
       audioVariant: 'default',
       styleTagZh: '萌电贴贴蹭脸',
+      electricArc: {
+        thickness: 0.34,
+        haloRatio: 1.75,
+        jaggedness: 1.45,
+        coreHex: 0xfff9db,
+        haloHex: 0xffe066,
+        accentHex: 0xff8787,
+        flickerHz: 22,
+        motif: 'aura_crackle',
+      },
     };
   }
   if (id === 'buzzy_buzz') {
@@ -741,10 +1129,21 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       subStyle: 'fiery_orbit_dance',
       paletteOverride: [0xffffff, 0xffe438, 0x38bdf8],
       powerScale,
-      durationScale: 1.02,
+      durationScale: 1.06,
       burstWaves: 2,
       audioVariant: 'default',
       styleTagZh: '环绕麻痹电舞',
+      anchorMode: 'caster_follow',
+      electricArc: {
+        thickness: 0.56,
+        haloRatio: 1.95,
+        jaggedness: 1.32,
+        coreHex: 0xffffff,
+        haloHex: 0xffe438,
+        accentHex: 0x38bdf8,
+        flickerHz: 19,
+        motif: 'aura_crackle',
+      },
     };
   }
   if (id === 'double_shock') {
@@ -756,6 +1155,16 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       burstWaves: 4,
       audioVariant: 'default',
       styleTagZh: '双段超载电击连打',
+      electricArc: {
+        thickness: 0.98,
+        haloRatio: 2.25,
+        jaggedness: 1.36,
+        coreHex: 0xffffff,
+        haloHex: 0xffe438,
+        accentHex: 0x62e6ff,
+        flickerHz: 18,
+        motif: 'aura_crackle',
+      },
     };
   }
   if (id === 'splintered_stormshards') {
@@ -1357,15 +1766,26 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '神鸟圣光双翼俯冲',
     };
   }
-  if (id === 'dragon_ascent' || id === 'searing_sunraze_smash') {
+  if (id === 'dragon_ascent') {
     return {
-      subStyle: 'v_emblem_dive',
-      paletteOverride: id === 'dragon_ascent' ? [0xffffff, 0x51cf66, 0xffe066] : [0xffffff, 0xffb703, 0xe8590c],
+      subStyle: 'comet_dash',
+      paletteOverride: [0xffffff, 0x51cf66, 0xffe066],
       powerScale: Math.max(1.28, powerScale),
-      durationScale: 1.16,
+      durationScale: 1.12,
       burstWaves: 1,
       audioVariant: 'explosion',
-      styleTagZh: id === 'dragon_ascent' ? '裂空画龙点睛俯冲' : '炽日回旋俯冲',
+      styleTagZh: '裂空画龙点睛俯冲',
+    };
+  }
+  if (id === 'searing_sunraze_smash') {
+    return {
+      subStyle: 'seismic_stomp',
+      paletteOverride: [0xffffff, 0xffb703, 0xe8590c],
+      powerScale: Math.max(1.28, powerScale),
+      durationScale: 1.14,
+      burstWaves: 1,
+      audioVariant: 'explosion',
+      styleTagZh: '炽日俯冲震击',
     };
   }
   if (id === 'water_spout') {
@@ -1549,9 +1969,10 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       burstWaves: 2,
       audioVariant: 'default',
       styleTagZh: isMystic ? '紫魅魔导火阵' : '金红蝶翼火舞',
+      anchorMode: 'caster_follow',
     };
   }
-  if (id === 'heat_wave' || id === 'incinerate' || id === 'icy_wind' || id === 'electroweb') {
+  if (id === 'heat_wave' || id === 'incinerate' || id === 'icy_wind') {
     const pal: readonly [number, number, number] | undefined =
       id === 'incinerate'
         ? [0xffd43b, 0xe8590c, 0x292524]
@@ -1678,13 +2099,47 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
     id === 'counter' ||
     id === 'reversal'
   ) {
+    const isPlasma = id === 'plasma_fists';
     return {
       subStyle: 'elemental_fist_barrage',
+      paletteOverride: isPlasma ? [0xe0fbff, 0x22d3ee, 0x2563eb] : undefined,
       powerScale,
       durationScale: 0.96,
       burstWaves: id === 'raging_fury' || id === 'beat_up' ? 4 : 3,
       audioVariant: 'default',
-      styleTagZh: id === 'raging_fury' ? '狂怒赤焰连拳' : type === 'fire' ? '炽焰重拳轰击' : '元素重拳连打',
+      styleTagZh: isPlasma
+        ? '等离子电拳轰击'
+        : id === 'thunder_punch'
+          ? '金雷重拳连打'
+          : id === 'raging_fury'
+            ? '狂怒赤焰连拳'
+            : type === 'fire'
+              ? '炽焰重拳轰击'
+              : '元素重拳连打',
+      electricArc:
+        type === 'electric'
+          ? isPlasma
+            ? {
+                thickness: 0.92,
+                haloRatio: 2.25,
+                jaggedness: 1.18,
+                coreHex: 0xe0fbff,
+                haloHex: 0x22d3ee,
+                accentHex: 0x2563eb,
+                flickerHz: 18,
+                motif: 'aura_crackle',
+              }
+            : {
+                thickness: 0.72,
+                haloRatio: 2.0,
+                jaggedness: 1.24,
+                coreHex: 0xffffff,
+                haloHex: 0xffe438,
+                accentHex: 0xf59f00,
+                flickerHz: 17,
+                motif: 'aura_crackle',
+              }
+          : undefined,
     };
   }
   if (id === 'flame_charge') {
@@ -1724,6 +2179,30 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
           : id === 'wild_charge'
             ? '狂野电弧撞击'
             : '元素彗星突进',
+      electricArc:
+        id === 'volt_tackle'
+          ? {
+              thickness: 1.14,
+              haloRatio: 2.32,
+              jaggedness: 1.18,
+              coreHex: 0xfff9db,
+              haloHex: 0xffe438,
+              accentHex: 0xf59f00,
+              flickerHz: 15,
+              motif: 'aura_crackle',
+            }
+          : id === 'wild_charge'
+            ? {
+                thickness: 0.86,
+                haloRatio: 2.1,
+                jaggedness: 1.46,
+                coreHex: 0xffffff,
+                haloHex: 0xffd43b,
+                accentHex: 0x38bdf8,
+                flickerHz: 20,
+                motif: 'aura_crackle',
+              }
+            : undefined,
     };
   }
 
@@ -1805,6 +2284,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       burstWaves: 2,
       audioVariant: 'default',
       styleTagZh: '落英花瓣旋风',
+      anchorMode: id === 'petal_dance' ? 'caster_follow' : 'target',
     };
   }
   if (LEAF_BLADE_MOVE_IDS.has(id) || id.includes('leaf')) {
@@ -1997,7 +2477,26 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       durationScale: 1.12,
       burstWaves: 3,
       audioVariant: 'melody',
-      styleTagZh: id === 'drum_beating' ? '震地鼓点声波' : '谐振声波扩散',
+      styleTagZh:
+        id === 'drum_beating'
+          ? '震地鼓点声波'
+          : id === 'overdrive'
+            ? '电吉他破音电波'
+            : '谐振声波扩散',
+      anchorMode: id === 'overdrive' ? 'caster_follow' : 'target',
+      electricArc:
+        type === 'electric'
+          ? {
+              thickness: 0.78,
+              haloRatio: 2.15,
+              jaggedness: 1.38,
+              coreHex: 0xf3e8ff,
+              haloHex: 0xffe438,
+              accentHex: 0xa855f7,
+              flickerHz: 19,
+              motif: 'aura_crackle',
+            }
+          : undefined,
     };
   }
 
@@ -2076,14 +2575,54 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '黄金金币狂潮',
     };
   }
-  if (ANVIL_SLAM_MOVE_IDS.has(id) || id.includes('hammer') || id.includes('slam')) {
+  if (ANVIL_SLAM_MOVE_IDS.has(id) || hasWordToken(id, 'hammer')) {
     return {
       subStyle: 'anvil_slam',
       powerScale: Math.max(1.1, powerScale),
       durationScale: 1.02,
       burstWaves: 1,
       audioVariant: 'default',
-      styleTagZh: '千钧重锤天降',
+      styleTagZh: id === 'bone_club' || id === 'shadow_bone' ? '巨骨重棒挥砸' : '千钧重锤天降',
+    };
+  }
+  if (SEISMIC_STOMP_MOVE_IDS.has(id) || hasWordToken(id, 'slam')) {
+    const isSupercell = id === 'supercell_slam';
+    const isIcicle = id === 'icicle_crash';
+    return {
+      subStyle: 'seismic_stomp',
+      paletteOverride: isSupercell
+        ? [0xe0fbff, 0xffe066, 0x2563eb]
+        : isIcicle
+          ? [0xffffff, 0x74e8ff, 0x1d4ed8]
+          : undefined,
+      powerScale: Math.max(1.06, powerScale),
+      durationScale: 0.98,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: isSupercell
+        ? '雷暴俯冲震击'
+        : isIcicle
+          ? '冰柱坠击重砸'
+          : id === 'bulldoze' || id === 'stomp'
+            ? '重踏震地冲击'
+            : id === 'high_horsepower' || id === 'headlong_rush'
+              ? '狂奔猛扑震地'
+              : id === 'fly' || id === 'bounce' || id === 'sky_drop'
+                ? '高空俯冲重压'
+                : '泰山压顶震击',
+      electricArc:
+        type === 'electric'
+          ? {
+              thickness: 1.15,
+              haloRatio: 2.3,
+              jaggedness: 1.24,
+              coreHex: 0xe0fbff,
+              haloHex: 0xffe066,
+              accentHex: 0x2563eb,
+              flickerHz: 15,
+              motif: 'aura_crackle',
+            }
+          : undefined,
     };
   }
 
@@ -2150,6 +2689,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       burstWaves: 1,
       audioVariant: 'default',
       styleTagZh: '',
+      electricArc: type === 'electric' ? resolveDefaultElectricArcSpec3D(id, rawPower) : undefined,
     };
   }
 
@@ -2293,6 +2833,124 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
     burstWaves: 1,
     audioVariant: 'default',
     styleTagZh: '',
+    electricArc: type === 'electric' ? resolveDefaultElectricArcSpec3D(id, rawPower) : undefined,
+  };
+}
+
+/**
+ * Per-move parameterized electric arc profile for core & fallback Electric moves so NO two Electric skills
+ * share identical bolt thickness, color palette, or jaggedness!
+ */
+export function resolveDefaultElectricArcSpec3D(skillId: string, rawPower = 80): ElectricArcSpec3D {
+  const id = skillId.toLowerCase();
+  if (id === 'thunder') {
+    return {
+      thickness: 1.48,
+      haloRatio: 2.5,
+      jaggedness: 1.15,
+      coreHex: 0xffffff,
+      haloHex: 0x7ce8ff,
+      accentHex: 0xffe066,
+      flickerHz: 11,
+      motif: 'sky_bolt_golden',
+    };
+  }
+  if (id === 'thunderbolt') {
+    return {
+      thickness: 1.0,
+      haloRatio: 2.25,
+      jaggedness: 1.0,
+      coreHex: 0xffffff,
+      haloHex: 0xffe438,
+      accentHex: 0xf59f00,
+      flickerHz: 14,
+      motif: 'aura_crackle',
+    };
+  }
+  if (id === 'thunder_shock') {
+    return {
+      thickness: 0.5,
+      haloRatio: 1.85,
+      jaggedness: 1.28,
+      coreHex: 0xffffff,
+      haloHex: 0xfff066,
+      accentHex: 0x7ce8ff,
+      flickerHz: 20,
+      motif: 'aura_crackle',
+    };
+  }
+  if (id === 'shock_wave') {
+    return {
+      thickness: 0.68,
+      haloRatio: 2.05,
+      jaggedness: 1.12,
+      coreHex: 0xe0fbff,
+      haloHex: 0x38bdf8,
+      accentHex: 0xffe438,
+      flickerHz: 18,
+      motif: 'aura_crackle',
+    };
+  }
+  if (id === 'volt_switch') {
+    return {
+      thickness: 0.62,
+      haloRatio: 1.9,
+      jaggedness: 0.82,
+      coreHex: 0xffffff,
+      haloHex: 0x22d3ee,
+      accentHex: 0xffe066,
+      flickerHz: 19,
+      motif: 'aura_crackle',
+    };
+  }
+  if (id === 'charge_beam') {
+    return {
+      thickness: 0.58,
+      haloRatio: 1.88,
+      jaggedness: 0.72,
+      coreHex: 0xfff9db,
+      haloHex: 0xfcc419,
+      accentHex: 0xf97316,
+      flickerHz: 16,
+      motif: 'aura_crackle',
+    };
+  }
+  if (id === 'pika_papow') {
+    return {
+      thickness: 1.12,
+      haloRatio: 2.35,
+      jaggedness: 1.18,
+      coreHex: 0xffffff,
+      haloHex: 0xffb703,
+      accentHex: 0xff6b24,
+      flickerHz: 15,
+      motif: 'aura_crackle',
+    };
+  }
+  // Deterministic move-power & ID-hashed variation for all remaining Electric moves
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const palettes: readonly (readonly [number, number, number])[] = [
+    [0xffffff, 0xffe438, 0xf59f00],
+    [0xe0fbff, 0x38bdf8, 0x1d4ed8],
+    [0xfff9db, 0xffb703, 0x22d3ee],
+    [0xf3e8ff, 0xa855f7, 0xffe066],
+    [0xe6fcf5, 0x20c997, 0xffe438],
+  ];
+  const pal = palettes[Math.abs(h) % palettes.length];
+  const pwrT = Math.max(0, Math.min(1, (rawPower - 35) / 105));
+  return {
+    thickness: Number((0.48 + pwrT * 0.85 + ((Math.abs(h >> 4) % 10) / 10) * 0.16).toFixed(2)),
+    haloRatio: Number((1.85 + pwrT * 0.55).toFixed(2)),
+    jaggedness: Number((0.88 + ((Math.abs(h >> 8) % 10) / 10) * 0.52).toFixed(2)),
+    coreHex: pal[0],
+    haloHex: pal[1],
+    accentHex: pal[2],
+    flickerHz: Math.round(12 + (1 - pwrT) * 9),
+    motif: 'aura_crackle',
   };
 }
 
@@ -2323,7 +2981,6 @@ const MELEE_CORE_IDS = new Set([
   'liquidation',
   'razor_shell',
   'catastropika',
-  'bolt_strike',
   'stoked_sparksurfer',
   'supercell_slam',
   'trop_kick',
@@ -2352,6 +3009,7 @@ export function resolveMoveCasterMotion3D(input: MoveStyleInput): MoveCasterMoti
     case 'drill_horn':
       return 'dash_through';
     case 'anvil_slam':
+    case 'seismic_stomp':
     case 'timber_smash':
       return 'leap_slam';
     case 'flame_wheel_roll':
@@ -2367,6 +3025,10 @@ export function resolveMoveCasterMotion3D(input: MoveStyleInput): MoveCasterMoti
       return 'melee_rush';
     case 'rapid_flurry':
       return damageClass === 'physical' ? 'melee_rush' : 'none';
+    case 'sky_lightning_strike':
+    case 'electric_arc_nova':
+    case 'electric_web_field':
+    case 'electric_ball_arc':
     case 'flame_pillar_ring':
     case 'volcanic_eruption':
     case 'thermal_supernova':
@@ -2491,6 +3153,8 @@ export function resolveMoveImpactImpulse3D(input: MoveStyleInput): MoveImpactImp
     prof.subStyle === 'prism_starburst' ||
     prof.subStyle === 'v_emblem_dive' ||
     prof.subStyle === 'melody_wave' ||
+    prof.subStyle === 'sky_lightning_strike' ||
+    prof.subStyle === 'electric_arc_nova' ||
     id === 'draco_meteor' ||
     id === 'giga_impact' ||
     id === 'discharge' ||
@@ -2512,6 +3176,7 @@ export function resolveMoveImpactImpulse3D(input: MoveStyleInput): MoveImpactImp
   // Tectonic quakes / heavy overhead slams / ground eruptions -> toss entities & orbs up and out!
   if (
     prof.subStyle === 'anvil_slam' ||
+    prof.subStyle === 'seismic_stomp' ||
     prof.subStyle === 'timber_smash' ||
     prof.subStyle === 'flame_pillar_ring' ||
     id === 'earthquake' ||

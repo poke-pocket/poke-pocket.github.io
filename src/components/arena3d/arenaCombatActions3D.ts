@@ -59,7 +59,7 @@ import {
 import { createAwakeningCrown3D, disposeAwakeningCrown3D } from '../../data/awakeningVfx3D';
 import { evaluateAwakeningSynergies } from '../../data/awakeningSynergies';
 import { disposeOrganicAreaField3D } from '../../world3d/organicAreaField3D';
-import { resolveMoveCasterMotion3D } from '../../world3d/moveVisualSignature3D';
+import { resolveMoveCasterMotion3D, resolveMoveStyleProfile3D } from '../../world3d/moveVisualSignature3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
@@ -4086,6 +4086,19 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const tv = pickTypeVfx(meta.pokemonType, meta.damageClass);
         const charged = tac.castMode === 'charged';
         const beh = meta.behavior;
+        const moveSfxStyle = resolveMoveStyleProfile3D(meta);
+        const playMoveSfx = () => {
+          sound.playSkillSfx({
+            skillId: meta.id,
+            skillType: meta.pokemonType,
+            behavior: meta.behavior,
+            audioVariant: moveSfxStyle.audioVariant,
+            subStyle: moveSfxStyle.subStyle,
+            burstWaves: moveSfxStyle.burstWaves,
+            durationSec: 0.92,
+            strength: 0.72,
+          });
+        };
 
         if (beh === 'sky_strike') {
           const isElecSky = meta.pokemonType === 'electric';
@@ -4145,7 +4158,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             if (i === 0) runSkyBeat();
             else scheduleCombatBeat(i * 0.09, runSkyBeat);
           }
-          sound.play(tv.sfx);
+          playMoveSfx();
           return;
         }
         if (beh === 'nova_ring' || beh === 'orbit_guard') {
@@ -4193,7 +4206,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
               });
             }
           }
-          sound.play(tv.sfx);
+          playMoveSfx();
           return;
         }
         if (beh === 'dash_strike') {
@@ -4250,7 +4263,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
               lifestealPct: meta.drainPct,
             });
           }
-          sound.play(tv.sfx);
+          playMoveSfx();
           return;
         }
         if (beh === 'multi_hit_burst' || beh === 'fan_cone') {
@@ -4287,7 +4300,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             }
           }
           spawnGlowFlash(f.x, f.y, f.z, meta.hex, 1.8, 0.22);
-          sound.play(tv.sfx);
+          playMoveSfx();
           return;
         }
         // piercing_beam / drain_siphon / splash_bomb / homing_orb

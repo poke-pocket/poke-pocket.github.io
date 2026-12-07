@@ -130,6 +130,8 @@ export interface WorldSkillImpactResult {
   frozenWater: boolean;
   sludgeIgnited?: boolean;
   sludgeCleared?: boolean;
+  mudFromSand?: boolean;
+  driedMud?: boolean;
   floraRevived?: number;
   protectedBlocked: boolean;
   /** True when a directional skill struck a rising hillside and carved a directional slope notch into the terrain */
@@ -568,6 +570,25 @@ export function resolveSkillLandformProfile3D(params: {
   const area = Math.min(3.2, Math.max(0.55, areaMult));
   const depthScale = Math.min(2.15, Math.max(0.65, 0.72 + area * 0.28));
 
+  // Sand & Mud biome-transforming moves reshape the surface into real walkable 3D sand dunes or glistening 3D mud bogs
+  // via `worldSurfaceAccumulation3D` — NEVER cracking bedrock like generic Earthquake!
+  if (
+    moveId === 'sandstorm' ||
+    moveId === 'sand_tomb' ||
+    moveId === 'sandsear_storm' ||
+    moveId === 'scorching_sands' ||
+    moveId === 'sand_attack' ||
+    moveId === 'shore_up' ||
+    moveId === 'mud_bomb' ||
+    moveId === 'mud_shot' ||
+    moveId === 'mud_slap' ||
+    moveId === 'mud_sport' ||
+    moveId === 'muddy_water' ||
+    moveId === 'rototiller'
+  ) {
+    return null;
+  }
+
   // Style-authentic terrain landform routing BEFORE falling back to elemental type!
   // Prevents non-quake Ground moves (`千箭齐发`, `断崖之剑`, `热沙风暴`, `千波激荡`, `泥巴射击`, `掷泥`, `骨棒`)
   // or non-meteor Dragon/Rock/Grass/Steel moves from all carving identical Earthquake canyons or mounds!
@@ -585,7 +606,9 @@ export function resolveSkillLandformProfile3D(params: {
           spawnEjecta: true,
         };
       case 'anvil_slam':
+      case 'seismic_stomp':
       case 'timber_smash':
+        if (skillType === 'ice' || skillType === 'water') return null;
         if (rawPower < 45 && !heavyImpact) return null;
         return {
           kind: 'shock_crack',
@@ -655,6 +678,10 @@ export function resolveSkillLandformProfile3D(params: {
           };
         }
         return null;
+      case 'sky_lightning_strike':
+      case 'electric_arc_nova':
+      case 'electric_web_field':
+      case 'electric_ball_arc':
       case 'elemental_heat_sweep':
       case 'petal_storm':
       case 'leaf_boomerang':
@@ -1382,55 +1409,136 @@ export function applySkillToWorldDestruction3D(
     }
   }
 
-  // 3B. Real Non-Bedrock 3D Surface Accumulation Layers (ONLY on exposed surface — scaled authentically by move tier!)
+  // 3B. Real Non-Bedrock 3D Surface Accumulation Layers (Snow, Sand Dunes, Water, Mud Bogs, Toxic Sludge!)
   let accumulatedKind: SurfaceAccumulationKind | null = null;
-  if (surfaceAccumulation && !targetUnderMountainRoof && !lowPowerSkill) {
+  let mudFromSand = false;
+  let driedMud = false;
+  const idLowAccum = (skillId ?? '').toLowerCase();
+  const isSandMove =
+    idLowAccum === 'sandstorm' ||
+    idLowAccum === 'sand_tomb' ||
+    idLowAccum === 'sandsear_storm' ||
+    idLowAccum === 'scorching_sands' ||
+    idLowAccum === 'sand_attack' ||
+    idLowAccum === 'shore_up' ||
+    idLowAccum === 'dig';
+  const isMudMove =
+    idLowAccum === 'mud_bomb' ||
+    idLowAccum === 'mud_shot' ||
+    idLowAccum === 'mud_slap' ||
+    idLowAccum === 'mud_sport' ||
+    idLowAccum === 'muddy_water' ||
+    idLowAccum === 'rototiller';
+  const isSurfaceWeatherStatus =
+    idLowAccum === 'hail' ||
+    idLowAccum === 'snowscape' ||
+    idLowAccum === 'rain_dance' ||
+    idLowAccum === 'sandstorm' ||
+    idLowAccum === 'sand_attack' ||
+    idLowAccum === 'shore_up' ||
+    idLowAccum === 'mud_sport' ||
+    idLowAccum === 'rototiller';
+
+  if (surfaceAccumulation && !targetUnderMountainRoof && (!lowPowerSkill || isSurfaceWeatherStatus || isSandMove || isMudMove)) {
     const heavyScale = heavyImpact ? 1.24 : 1.0;
-    const idLowAccum = (skillId ?? '').toLowerCase();
-    if (skillType === 'ice') {
+    const isCasterSurfaceAnchor =
+      idLowAccum === 'sandstorm' ||
+      idLowAccum === 'shore_up' ||
+      idLowAccum === 'mud_sport' ||
+      idLowAccum === 'rototiller' ||
+      idLowAccum === 'hail' ||
+      idLowAccum === 'snowscape' ||
+      idLowAccum === 'rain_dance';
+    const depX = isCasterSurfaceAnchor ? fromX : targetX;
+    const depZ = isCasterSurfaceAnchor ? fromZ : targetZ;
+    const effectiveSurfacePower = Math.max(55, scaledPower);
+
+    if (isMudMove) {
+      if (terrainIntensity > 0.01) {
+        const isBroadMud = idLowAccum === 'muddy_water' || idLowAccum === 'mud_sport' || idLowAccum === 'rototiller';
+        const mudScaleR = isBroadMud ? 1.15 : idLowAccum === 'mud_slap' ? 0.62 : 0.85;
+        const mudScaleH = isBroadMud ? 1.1 : idLowAccum === 'mud_slap' ? 0.65 : 0.88;
+        surfaceAccumulation.addDeposit({
+          kind: 'mud',
+          x: depX,
+          z: depZ,
+          radius: Math.max(1.8, (2.6 + Math.sqrt(effectiveSurfacePower) * 0.22) * effectiveScale * mudScaleR * (0.7 + terrainIntensity * 0.3)),
+          thickness: Math.max(0.14, (0.2 + effectiveSurfacePower * 0.0036) * heavyScale * mudScaleH * terrainIntensity),
+          dirAngle: castDirAngle,
+        });
+        accumulatedKind = 'mud';
+      }
+      if (skillType === 'water') {
+        const washRx = surfaceAccumulation.applyElementalReaction({
+          kind: 'water',
+          x: depX,
+          z: depZ,
+          radius: Math.min(15.0, 3.8 * effectiveScale),
+          power: effectiveSurfacePower,
+        });
+        if (washRx.washedSludge > 0.02) sludgeCleared = true;
+        if (washRx.mudFromSand > 0.02) mudFromSand = true;
+      }
+    } else if (isSandMove) {
+      if (terrainIntensity > 0.01) {
+        const isDuneStorm = idLowAccum === 'sandstorm' || idLowAccum === 'sandsear_storm' || idLowAccum === 'sand_tomb';
+        const sandScaleR = isDuneStorm ? 1.18 : idLowAccum === 'sand_attack' ? 0.68 : 0.86;
+        const sandScaleH = isDuneStorm ? 1.05 : idLowAccum === 'dig' ? 0.82 : 0.62;
+        surfaceAccumulation.addDeposit({
+          kind: 'sand',
+          x: depX,
+          z: depZ,
+          radius: Math.max(1.9, (2.7 + Math.sqrt(effectiveSurfacePower) * 0.22) * effectiveScale * sandScaleR * (0.7 + terrainIntensity * 0.3)),
+          thickness: Math.max(0.16, (0.22 + effectiveSurfacePower * 0.0042) * heavyScale * sandScaleH * terrainIntensity),
+          dirAngle: castDirAngle,
+        });
+        accumulatedKind = 'sand';
+      }
+    } else if (skillType === 'ice') {
       const rx = surfaceAccumulation.applyElementalReaction({
         kind: 'ice',
-        x: targetX,
-        z: targetZ,
+        x: depX,
+        z: depZ,
         radius: Math.min(14.5, 3.4 * effectiveScale),
-        power: scaledPower,
+        power: effectiveSurfacePower,
       });
       if (rx.frozenWater > 0.02) frozenWater = true;
       const coldBoost = weather.tempC <= 4 ? 1.22 : 1.0;
-      const isSnowstormMove = idLowAccum === 'blizzard' || idLowAccum === 'sheer_cold' || idLowAccum === 'hail';
+      const isSnowstormMove = idLowAccum === 'blizzard' || idLowAccum === 'sheer_cold' || idLowAccum === 'hail' || idLowAccum === 'snowscape';
       const iceScaleR = isSnowstormMove ? 1.0 : 0.56;
       const iceScaleH = isSnowstormMove ? 1.0 : 0.46;
       if (terrainIntensity > 0.01) {
         surfaceAccumulation.addDeposit({
           kind: 'snow',
-          x: targetX,
-          z: targetZ,
-          radius: Math.max(1.6, (2.4 + Math.sqrt(scaledPower) * 0.19) * effectiveScale * iceScaleR * (0.7 + terrainIntensity * 0.3)),
-          thickness: Math.max(0.11, (0.2 + scaledPower * 0.0044) * heavyScale * coldBoost * iceScaleH * terrainIntensity),
+          x: depX,
+          z: depZ,
+          radius: Math.max(1.6, (2.4 + Math.sqrt(effectiveSurfacePower) * 0.19) * effectiveScale * iceScaleR * (0.7 + terrainIntensity * 0.3)),
+          thickness: Math.max(0.11, (0.2 + effectiveSurfacePower * 0.0044) * heavyScale * coldBoost * iceScaleH * terrainIntensity),
           dirAngle: castDirAngle,
         });
         accumulatedKind = 'snow';
       }
     } else if (skillType === 'water') {
       const wetBoost = 1 + weather.wetness * 0.28;
-      const isFloodMove = idLowAccum === 'surf' || idLowAccum === 'muddy_water' || idLowAccum === 'origin_pulse';
+      const isFloodMove = idLowAccum === 'surf' || idLowAccum === 'origin_pulse' || idLowAccum === 'rain_dance';
       const waterScaleR = isFloodMove ? 1.0 : 0.62;
       const waterScaleH = isFloodMove ? 1.0 : 0.55;
       const washRx = surfaceAccumulation.applyElementalReaction({
         kind: 'water',
-        x: targetX,
-        z: targetZ,
+        x: depX,
+        z: depZ,
         radius: Math.min(15.0, 3.8 * effectiveScale),
-        power: scaledPower,
+        power: effectiveSurfacePower,
       });
       if (washRx.washedSludge > 0.02) sludgeCleared = true;
+      if (washRx.mudFromSand > 0.02) mudFromSand = true;
       if (terrainIntensity > 0.01) {
         surfaceAccumulation.addDeposit({
           kind: 'water',
-          x: targetX,
-          z: targetZ,
-          radius: Math.max(1.8, (2.7 + Math.sqrt(scaledPower) * 0.21) * effectiveScale * waterScaleR * (0.7 + terrainIntensity * 0.3)),
-          thickness: Math.max(0.1, (0.16 + scaledPower * 0.0036) * heavyScale * wetBoost * waterScaleH * terrainIntensity),
+          x: depX,
+          z: depZ,
+          radius: Math.max(1.8, (2.7 + Math.sqrt(effectiveSurfacePower) * 0.21) * effectiveScale * waterScaleR * (0.7 + terrainIntensity * 0.3)),
+          thickness: Math.max(0.1, (0.16 + effectiveSurfacePower * 0.0036) * heavyScale * wetBoost * waterScaleH * terrainIntensity),
           dirAngle: castDirAngle,
         });
         accumulatedKind = 'water';
@@ -1478,6 +1586,7 @@ export function applySkillToWorldDestruction3D(
       });
       if (rx.meltedSnow > 0.02) meltedSnow = true;
       if (rx.ignitedSludge > 0.02) sludgeIgnited = true;
+      if (rx.driedMud > 0.02) driedMud = true;
     }
   }
 
@@ -2152,6 +2261,8 @@ export function applySkillToWorldDestruction3D(
     frozenWater,
     sludgeIgnited,
     sludgeCleared,
+    mudFromSand,
+    driedMud,
     floraRevived,
     protectedBlocked,
     hillsideCarved,

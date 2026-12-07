@@ -1992,6 +1992,8 @@ export function buildCombatDestructionShowcase(opts?: {
         skillId: skill.id,
         behavior: skill.behavior,
         audioVariant: styleProf.audioVariant,
+        subStyle: styleProf.subStyle,
+        burstWaves: styleProf.burstWaves,
         heavy,
         durationSec: skillVfx.getLastCastDurationSec(),
         strength: combinedBoost,
@@ -2026,8 +2028,22 @@ export function buildCombatDestructionShowcase(opts?: {
         : translateTargetWithCaster
           ? liveFromZ
           : fromZ;
-      const impactEndX = overrideHit ? overrideHit.x : translateTargetWithCaster ? traj.endX + (liveFromX - fromX) : traj.endX;
-      const impactEndZ = overrideHit ? overrideHit.z : translateTargetWithCaster ? traj.endZ + (liveFromZ - fromZ) : traj.endZ;
+      const isCasterZoneImpact =
+        !overrideHit && (styleProf.anchorMode === 'caster_follow' || styleProf.anchorMode === 'caster_fixed');
+      const impactEndX = overrideHit
+        ? overrideHit.x
+        : isCasterZoneImpact
+          ? liveFromX
+          : translateTargetWithCaster
+            ? traj.endX + (liveFromX - fromX)
+            : traj.endX;
+      const impactEndZ = overrideHit
+        ? overrideHit.z
+        : isCasterZoneImpact
+          ? liveFromZ
+          : translateTargetWithCaster
+            ? traj.endZ + (liveFromZ - fromZ)
+            : traj.endZ;
       const liveInCave = terrainTunnels.isActorInsideTunnel(liveFromX, liveFromZ, companionSprite.position.y);
       const liveTargetY = overrideHit
         ? overrideHit.y
@@ -2289,11 +2305,17 @@ export function buildCombatDestructionShowcase(opts?: {
       }
       if (impactRes.accumulatedKind === 'snow') {
         notes.push(impactRes.frozenWater ? '冻结积水并堆积【可走3D积雪坡】' : '堆积【可走3D积雪坡】（自动平摊）');
+      } else if (impactRes.accumulatedKind === 'sand') {
+        notes.push('铺开【可走3D流沙沙丘】（改变地貌 · 遇水化泥）');
+      } else if (impactRes.accumulatedKind === 'mud') {
+        notes.push('铺开【实体3D湿润泥浆塘】（坑内汇聚 · 遇火蒸干）');
       } else if (impactRes.accumulatedKind === 'water') {
         notes.push('汇聚【实体3D积水面】（平地浅水/坑内平面积水）');
       } else if (impactRes.accumulatedKind === 'sludge') {
         notes.push('倾泻【实体3D剧毒沼泽池】（坑内汇聚冒泡 · 可被火引爆/水冲散/妖精净化）');
       }
+      if (impactRes.mudFromSand) notes.push('沙地遇水化为【泥泞沼泽】！');
+      if (impactRes.driedMud) notes.push('烈焰烘干泥浆蒸腾白雾');
       if (impactRes.meltedSnow) notes.push('融化积雪化为水流与蒸汽');
       if (impactRes.sludgeIgnited) notes.push('引爆剧毒沼泽引发紫焰闪爆！');
       if (impactRes.sludgeCleared) notes.push(skill.pokemonType === 'fairy' ? '月华净化剧毒沼泽！' : '冲刷稀释剧毒沼泽');

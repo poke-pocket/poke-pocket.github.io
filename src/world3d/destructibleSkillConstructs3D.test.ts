@@ -8,8 +8,10 @@ import {
   createSculptedCrystalSpireGeometry,
   resolveSkillConstructSpec3D,
 } from './destructibleSkillConstructs3D';
-import { resolveMoveStyleProfile3D } from './moveVisualSignature3D';
-import { resolveSkillLandformProfile3D } from './worldSkillInteraction3D';
+import { resolveMoveCasterMotion3D, resolveMoveStyleProfile3D } from './moveVisualSignature3D';
+import { applySkillToWorldDestruction3D, resolveSkillLandformProfile3D } from './worldSkillInteraction3D';
+import { createWorldSurfaceAccumulation3D } from './worldSurfaceAccumulation3D';
+import { createWorldDestructionManager3D } from './worldDestructionState3D';
 
 describe('DestructibleSkillConstructs3D & 18-Type Authentic Projectile/Landform Routing', () => {
   it('builds rich multi-ring vertex-colored sculpted crystal & craggy rock meshes (not primitive cones)', () => {
@@ -146,5 +148,148 @@ describe('DestructibleSkillConstructs3D & 18-Type Authentic Projectile/Landform 
       weather: clearWeather,
     });
     expect(eqLandform?.kind).toBe('tectonic_quake');
+  });
+
+  it('strictly separates hammer moves vs hammer-free stomps, V-Create vs Bolt Strike, and parameterized Electric arcs & caster zones', () => {
+    // Non-hammer stomps/slams MUST NOT use giant hammer (`anvil_slam`)
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.bulldoze).subStyle).toBe('seismic_stomp');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.body_slam).subStyle).toBe('seismic_stomp');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.high_horsepower).subStyle).toBe('seismic_stomp');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.headlong_rush).subStyle).toBe('seismic_stomp');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.supercell_slam).subStyle).toBe('seismic_stomp');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.icicle_crash).subStyle).toBe('seismic_stomp');
+    // Only true hammer/club moves keep `anvil_slam`
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.gigaton_hammer).subStyle).toBe('anvil_slam');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.ice_hammer).subStyle).toBe('anvil_slam');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.bone_club).subStyle).toBe('anvil_slam');
+
+    // ONLY `v_create` uses the literal "V" emblem!
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.v_create).subStyle).toBe('v_emblem_dive');
+    const boltStrike = resolveMoveStyleProfile3D(SURVIVOR_SKILLS.bolt_strike);
+    expect(boltStrike.subStyle).toBe('sky_lightning_strike');
+    expect(resolveMoveCasterMotion3D(SURVIVOR_SKILLS.bolt_strike)).toBe('none');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.catastropika).subStyle).toBe('comet_dash');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.dragon_ascent).subStyle).toBe('comet_dash');
+
+    // Caster-anchored / following Electric zones & distinct per-move arc thickness/colors
+    const electroweb = resolveMoveStyleProfile3D(SURVIVOR_SKILLS.electroweb);
+    const discharge = resolveMoveStyleProfile3D(SURVIVOR_SKILLS.discharge);
+    const electricTerrain = resolveMoveStyleProfile3D(SURVIVOR_SKILLS.electric_terrain);
+    const thunderShock = resolveMoveStyleProfile3D(SURVIVOR_SKILLS.thunder_shock);
+    const thunderbolt = resolveMoveStyleProfile3D(SURVIVOR_SKILLS.thunderbolt);
+
+    expect(electroweb.subStyle).toBe('electric_web_field');
+    expect(electroweb.anchorMode).toBe('caster_follow');
+    expect(discharge.subStyle).toBe('electric_arc_nova');
+    expect(discharge.anchorMode).toBe('caster_follow');
+    expect(electricTerrain.subStyle).toBe('electric_web_field');
+    expect(electricTerrain.anchorMode).toBe('caster_fixed');
+
+    // Per-move arc thickness & colors MUST vary authentically by move personality
+    expect(electroweb.electricArc!.thickness).toBeLessThan(thunderShock.electricArc!.thickness);
+    expect(thunderShock.electricArc!.thickness).toBeLessThan(discharge.electricArc!.thickness);
+    expect(discharge.electricArc!.thickness).toBeLessThan(boltStrike.electricArc!.thickness);
+    expect(thunderbolt.electricArc!.haloHex).not.toBe(boltStrike.electricArc!.haloHex);
+    expect(electroweb.electricArc!.haloHex).not.toBe(thunderbolt.electricArc!.haloHex);
+  });
+
+  it('deposits walkable 3D sand dunes & glossy 3D mud bogs from Ground moves and converts sand+water into mud', () => {
+    const scene = new THREE.Scene();
+    const particles = createPhysicalParticleField3D(scene);
+    const accum = createWorldSurfaceAccumulation3D({
+      root: scene,
+      particles,
+      getTerrainHeight: () => 0,
+      span: 40,
+      segs: 40,
+    });
+    const destr = createWorldDestructionManager3D();
+    const weather = { weatherKind: 'clear' as const, wetness: 0, snowCover: 0, heatDry: 0.2, tempC: 24 };
+
+    const impactCtx = {
+      worldDestruction: destr,
+      physicalParticles: particles,
+      surfaceAccumulation: accum,
+      destructibleProps: new Map(),
+      syncDestructiblePropVisual: () => {},
+      refreshTerrainVerticesLocal: () => {},
+      isInsideAnyTownPlaza: () => false,
+      getTerrainHeight: () => 0,
+      getBaseTerrainHeight: () => 0,
+      getUrbanProtection: () => 0,
+      clearHeightCache: () => {},
+      weather,
+      biome: 'verdant_forest' as const,
+      snowCover: 0,
+    };
+
+    // Sand moves deposit real 3D walkable golden sand dunes (NO Earthquake fissures!)
+    const sandRes = applySkillToWorldDestruction3D(impactCtx, {
+      skillId: 'sandsear_storm',
+      skillType: 'ground',
+      fromX: 0,
+      fromY: 0.6,
+      fromZ: 6,
+      targetX: 0,
+      targetY: 0,
+      targetZ: 0,
+      rawPower: 100,
+    });
+    expect(sandRes.accumulatedKind).toBe('sand');
+    expect(sandRes.craterCarved).toBe(false);
+    // Advance accumulation animation so the sand dune settles
+    for (let i = 0; i < 20; i++) accum.tick(0.1, i * 0.1, weather, 'permanent');
+    expect(accum.sampleDepthAt(0, 0).sand).toBeGreaterThan(0.1);
+    expect(accum.sampleWalkableSnowOffset(0, 0)).toBeGreaterThan(0.05);
+
+    // Water hitting the sand dune converts sand into a real 3D mud bog!
+    const wetRes = applySkillToWorldDestruction3D(impactCtx, {
+      skillId: 'water_gun',
+      skillType: 'water',
+      fromX: 0,
+      fromY: 0.6,
+      fromZ: 6,
+      targetX: 0,
+      targetY: 0,
+      targetZ: 0,
+      rawPower: 60,
+    });
+    expect(wetRes.mudFromSand).toBe(true);
+    for (let i = 0; i < 20; i++) accum.tick(0.1, 2 + i * 0.1, weather, 'permanent');
+    expect(accum.sampleDepthAt(0, 0).mud).toBeGreaterThan(0.02);
+
+    // Direct Mud moves (`mud_bomb`, `mud_sport`) deposit glistening 3D mud bogs without cracking earth!
+    const mudRes = applySkillToWorldDestruction3D(impactCtx, {
+      skillId: 'mud_bomb',
+      skillType: 'ground',
+      fromX: 8,
+      fromY: 0.6,
+      fromZ: 8,
+      targetX: 8,
+      targetY: 0,
+      targetZ: 4,
+      rawPower: 65,
+    });
+    expect(mudRes.accumulatedKind).toBe('mud');
+    expect(mudRes.craterCarved).toBe(false);
+    for (let i = 0; i < 20; i++) accum.tick(0.1, 4 + i * 0.1, weather, 'permanent');
+    expect(accum.sampleDepthAt(8, 4).mud).toBeGreaterThan(0.03);
+
+    // Fire hitting mud steams & dries it!
+    const dryRes = applySkillToWorldDestruction3D(impactCtx, {
+      skillId: 'flamethrower',
+      skillType: 'fire',
+      fromX: 8,
+      fromY: 0.6,
+      fromZ: 8,
+      targetX: 8,
+      targetY: 0,
+      targetZ: 4,
+      rawPower: 90,
+    });
+    expect(dryRes.driedMud).toBe(true);
+
+    accum.dispose();
+    particles.dispose();
   });
 });

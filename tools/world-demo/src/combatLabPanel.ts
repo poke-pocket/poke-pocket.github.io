@@ -384,7 +384,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       </div>
       <div class="clab-head-actions">
         <button type="button" class="clab-toggle is-aim active" id="clab-aim-toggle" title="开启后左键点击或长按 3D 地面即可定点蓄力施法（拖动仍可旋转视角）">🎯 点地:开</button>
-        <button type="button" class="clab-toggle" id="clab-open-drawer" title="展开技能强度面板" hidden>🎚️</button>
+        <button type="button" class="clab-toggle" id="clab-open-drawer" title="展开技能强度面板" hidden>强度</button>
         <button type="button" class="clab-toggle" id="clab-collapse" aria-expanded="true">收起</button>
       </div>
     </div>
