@@ -17,12 +17,25 @@ import {
   createChibiTrainerModel3D,
   type ProceduralCartoonCharacterAsset,
 } from '../../../src/world3d/cartoonChibiModels3D';
+import {
+  createJpSummerCharacter3D,
+  JP_HAIR_COLORS,
+  JP_OUTFIT_THEMES,
+  JP_SUMMER_PRESETS,
+  type JpFaceExpressionId,
+  type JpHairStyleId,
+  type JpHatStyleId,
+  type JpOutfitStyleId,
+  type JpSummerCharacterConfig,
+  type JpSummerCharacterInstance,
+} from '../../../src/world3d/jpSummerCharacters3D';
 import { createVoxelTree3D } from '../../../src/world3d/voxelTree3D';
 
 export type CharacterModelId =
+  | 'jp_summer'
+  | 'anime_vrm'
   | 'kenney_male'
   | 'kenney_female'
-  | 'anime_vrm'
   | 'hvgirl'
   | 'xbot'
   | 'chibi_trainer'
@@ -73,28 +86,15 @@ export interface CharacterModelPreset {
 
 export const CHARACTER_MODEL_PRESETS: readonly CharacterModelPreset[] = [
   {
-    id: 'kenney_male',
-    label: '🧍 Kenney男素体',
-    roleTag: '现成 CC0 卡通Q版素体（239KB · 12套动作 · 分头/身网格）',
-    url: '/models/characters-demo/kenney_male.glb',
+    id: 'jp_summer',
+    label: '🌻 日系夏日定制',
+    roleTag: '全年龄日系夏日可配置角色（5发型 × 5夏装 × 4表情 × 5头饰 × 头身/身高/肩宽滑块）',
     isNativeChibi: true,
-    targetHeight: 2.05,
+    targetHeight: 2.08,
     maxSpan: 1.9,
-    defaultClip: 'walk',
+    defaultClip: 'Walk',
     surfaceStyle: 'fur',
-    splatDiamRatio: 0.04,
-  },
-  {
-    id: 'kenney_female',
-    label: '🧍‍♀️ Kenney女素体',
-    roleTag: '现成 CC0 卡通Q版素体（252KB · 12套动作 · 分头/身网格）',
-    url: '/models/characters-demo/kenney_female.glb',
-    isNativeChibi: true,
-    targetHeight: 2.05,
-    maxSpan: 1.9,
-    defaultClip: 'walk',
-    surfaceStyle: 'fur',
-    splatDiamRatio: 0.04,
+    splatDiamRatio: 0.039,
   },
   {
     id: 'anime_vrm',
@@ -109,8 +109,32 @@ export const CHARACTER_MODEL_PRESETS: readonly CharacterModelPreset[] = [
     splatDiamRatio: 0.036,
   },
   {
+    id: 'kenney_male',
+    label: '🧍 Kenney男',
+    roleTag: '现成 CC0 卡通Q版素体（239KB · 12套动作 · 分头/身网格）',
+    url: '/models/characters-demo/kenney_male.glb',
+    isNativeChibi: true,
+    targetHeight: 2.05,
+    maxSpan: 1.9,
+    defaultClip: 'walk',
+    surfaceStyle: 'fur',
+    splatDiamRatio: 0.04,
+  },
+  {
+    id: 'kenney_female',
+    label: '🧍‍♀️ Kenney女',
+    roleTag: '现成 CC0 卡通Q版素体（252KB · 12套动作 · 分头/身网格）',
+    url: '/models/characters-demo/kenney_female.glb',
+    isNativeChibi: true,
+    targetHeight: 2.05,
+    maxSpan: 1.9,
+    defaultClip: 'walk',
+    surfaceStyle: 'fur',
+    splatDiamRatio: 0.04,
+  },
+  {
     id: 'hvgirl',
-    label: '👧 卡通少女素体',
+    label: '👧 卡通少女',
     roleTag: '现成卡通骨骼少女（11个独立可换色材质槽 + 实时Q版大头）',
     url: '/models/characters-demo/hvgirl.glb',
     targetHeight: 2.15,
@@ -121,7 +145,7 @@ export const CHARACTER_MODEL_PRESETS: readonly CharacterModelPreset[] = [
   },
   {
     id: 'xbot',
-    label: '🤖 通用人偶素体',
+    label: '🤖 通用人偶',
     roleTag: 'Mixamo 标准人形素体（身体/关节双通道换色 + 7套动作）',
     url: '/models/characters-demo/xbot.glb',
     targetHeight: 2.15,
@@ -156,7 +180,7 @@ export const CHARACTER_MODEL_PRESETS: readonly CharacterModelPreset[] = [
   },
   {
     id: 'fox',
-    label: '🦊 狐狸精灵',
+    label: '🦊 狐狸',
     roleTag: '四足精灵 GLB（支持实时 Q版大头化）',
     url: '/models/characters-demo/fox.glb',
     targetHeight: 1.55,
@@ -167,7 +191,7 @@ export const CHARACTER_MODEL_PRESETS: readonly CharacterModelPreset[] = [
   },
   {
     id: 'parrot',
-    label: '🦜 彩羽飞鸟',
+    label: '🦜 飞鸟',
     roleTag: '飞行精灵 GLB（真实拍翼形变）',
     url: '/models/characters-demo/parrot.glb',
     targetHeight: 1.65,
@@ -177,13 +201,6 @@ export const CHARACTER_MODEL_PRESETS: readonly CharacterModelPreset[] = [
     splatDiamRatio: 0.045,
     hoverY: 0.72,
   },
-];
-
-const ENSEMBLE_CAST_IDS: readonly CharacterModelId[] = [
-  'kenney_male',
-  'kenney_female',
-  'anime_vrm',
-  'hvgirl',
 ];
 
 export const CHARACTER_LAB_SCENE_SPEC = {
@@ -215,6 +232,7 @@ interface StageActorEntry {
   activeAction: THREE.AnimationAction | null;
   splats: DynamicModelPixelSplats3D | null;
   chibiRig: ChibiRigController3D | null;
+  jpInstance?: JpSummerCharacterInstance | null;
   isVrmPose?: boolean;
   vrmBones?: { lArm?: THREE.Object3D; rArm?: THREE.Object3D; head?: THREE.Object3D };
   style: CharacterRenderStyleId;
@@ -230,6 +248,8 @@ export interface CharacterPixelLabController {
   setLayout: (layout: CharacterLabLayout) => void;
   setEnsembleStyle: (style: CharacterRenderStyleId) => void;
   setPaletteId: (paletteId: string) => void;
+  setJpConfig: (patch: Partial<JpSummerCharacterConfig>, liveOnly?: boolean) => void;
+  applyJpPreset: (presetId: string) => void;
   setClipName: (name: string) => void;
   setSteppedFps: (fps: number) => void;
   setAutoSpin: (spin: boolean) => void;
@@ -242,6 +262,8 @@ export interface CharacterPixelLabController {
     layout: CharacterLabLayout;
     ensembleStyle: CharacterRenderStyleId;
     paletteId: string;
+    jpPresetId: string;
+    jpConfig: JpSummerCharacterConfig;
     clipNames: string[];
     activeClip: string;
     steppedFps: number;
@@ -376,11 +398,13 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
   const assetCache = new Map<CharacterModelId, LoadedGltfAsset>();
   const pendingLoads = new Map<CharacterModelId, Promise<LoadedGltfAsset>>();
 
-  let activeModel: CharacterModelId = 'kenney_male';
-  let layout: CharacterLabLayout = 'compare_4';
+  let activeModel: CharacterModelId = 'jp_summer';
+  let layout: CharacterLabLayout = 'ensemble';
   let ensembleStyle: CharacterRenderStyleId = 'pixel_toon';
   let paletteId = 'default';
-  let activeClip = 'walk';
+  let jpPresetId = JP_SUMMER_PRESETS[0].id;
+  let jpConfig: JpSummerCharacterConfig = { ...JP_SUMMER_PRESETS[0].config };
+  let activeClip = 'Walk';
   let steppedFps = 10;
   let autoSpin = true;
   let chibiMode = true;
@@ -473,6 +497,10 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
   };
 
   const loadAsset = (id: CharacterModelId): Promise<LoadedGltfAsset> => {
+    if (id === 'jp_summer') {
+      const built = createJpSummerCharacter3D(jpConfig);
+      return Promise.resolve({ scene: built.scene, animations: built.animations });
+    }
     const cached = assetCache.get(id);
     if (cached) return Promise.resolve(cached);
     const inflight = pendingLoads.get(id);
@@ -508,6 +536,7 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
     accent: string;
     preset: CharacterModelPreset;
     asset: LoadedGltfAsset;
+    jpOverrideConfig?: JpSummerCharacterConfig;
     style: CharacterRenderStyleId;
     clipPreference?: string;
     phaseOffset: number;
@@ -547,12 +576,21 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
     turntable.position.y = 0.27 + (opts.preset.hoverY ?? 0);
     pedGroup.add(turntable);
 
-    const cloned = opts.preset.proceduralBuilder
-      ? opts.preset.proceduralBuilder().scene
-      : SkeletonUtils.clone(opts.asset.scene);
+    let jpInstance: JpSummerCharacterInstance | null = null;
+    let cloned: THREE.Object3D;
+    let clips = opts.asset.animations;
+    if (opts.preset.id === 'jp_summer' || opts.jpOverrideConfig) {
+      jpInstance = createJpSummerCharacter3D(opts.jpOverrideConfig ?? jpConfig);
+      cloned = jpInstance.scene;
+      clips = jpInstance.animations;
+    } else if (opts.preset.proceduralBuilder) {
+      cloned = opts.preset.proceduralBuilder().scene;
+    } else {
+      cloned = SkeletonUtils.clone(opts.asset.scene);
+    }
     const activePalette =
       AVATAR_PALETTE_PRESETS.find((p) => p.id === paletteId) ?? AVATAR_PALETTE_PRESETS[0];
-    if (opts.style !== 'native' || layout === 'ensemble') {
+    if (!jpInstance && (opts.style !== 'native' || layout === 'ensemble')) {
       applyAvatarPaletteToClone(cloned, activePalette);
     }
     const vrmBones = opts.preset.isVrmPose ? findVrmIdleBones(cloned) : undefined;
@@ -567,14 +605,15 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
       opts.preset.faceOffsetY ?? 0,
       opts.preset.maxSpan,
     );
-    const chibiRig = createChibiRigController3D(normalized, {
-      isNativeChibi: opts.preset.isNativeChibi,
-    });
+    const chibiRig = jpInstance
+      ? null
+      : createChibiRigController3D(normalized, {
+          isNativeChibi: opts.preset.isNativeChibi,
+        });
     const useChibiNow = chibiMode && opts.style !== 'native';
 
     let mixer: THREE.AnimationMixer | null = null;
     let activeAction: THREE.AnimationAction | null = null;
-    const clips = opts.asset.animations;
 
     if (opts.style === 'voxel') {
       // Pose briefly into the selected clip frame so the voxelized model shows an active stance!
@@ -588,7 +627,7 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
         act.play();
         tmpMix.update(0.35);
       }
-      if (useChibiNow) {
+      if (useChibiNow && chibiRig) {
         chibiRig.applyPostMixer(1.0);
       }
       normalized.updateMatrixWorld(true);
@@ -634,7 +673,7 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
       activeAction.play();
       mixer.update(0.12);
     }
-    chibiRig.applyPostMixer(useChibiNow ? 1.0 : 0.0);
+    chibiRig?.applyPostMixer(useChibiNow ? 1.0 : 0.0);
 
     let splats: DynamicModelPixelSplats3D | null = null;
     if (opts.style === 'native') {
@@ -648,7 +687,8 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
     } else if (opts.style === 'pixel_toon') {
       applySteppedToonPixelStyle3D(normalized, 'buildings', {
         cartoonStrength: cartoonMode ? 1.0 : 0.2,
-        outlineThickness: cartoonMode ? 0.018 : 0.0,
+        outlineThickness: cartoonMode ? (jpInstance ? 0.015 : 0.018) : 0.0,
+        outlineColor: jpInstance ? 0x3b273c : 0x1e1529,
       });
     } else if (opts.style === 'splat_cloud') {
       // Sample live deforming GPU point-cloud fur/feather/pixel tufts directly from the animated skeleton!
@@ -675,6 +715,7 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
       activeAction,
       splats,
       chibiRig,
+      jpInstance,
       isVrmPose: opts.preset.isVrmPose,
       vrmBones,
       style: opts.style,
@@ -723,17 +764,16 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
           });
         });
       } else {
-        const ensemblePresets = ENSEMBLE_CAST_IDS.map(
-          (id) => CHARACTER_MODEL_PRESETS.find((p) => p.id === id) ?? CHARACTER_MODEL_PRESETS[0],
-        );
-        const assets = await Promise.all(ensemblePresets.map((p) => loadAsset(p.id)));
+        // Default Japanese Summer 4-Character Comparison Showcase (4 distinct silhouettes & ratios side-by-side!)
+        const jpBasePreset = CHARACTER_MODEL_PRESETS[0];
+        const dummyAsset: LoadedGltfAsset = { scene: new THREE.Group(), animations: [] };
         if (disposed || gen !== rebuildGen) return;
         clearActors();
         const styleTag =
           ensembleStyle === 'native'
             ? '原版 3D'
             : ensembleStyle === 'pixel_toon'
-              ? '卡通像素 + 动漫墨线'
+              ? '日系柔彩像素'
               : ensembleStyle === 'splat_cloud'
                 ? '骨骼毛绒点云'
                 : '3D 实时体素';
@@ -741,22 +781,26 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
           ensembleStyle === 'native'
             ? '#94a3b8'
             : ensembleStyle === 'pixel_toon'
-              ? '#38bdf8'
+              ? '#f472b6'
               : ensembleStyle === 'splat_cloud'
                 ? '#4ade80'
                 : '#fbbf24';
         const xs = [-5.1, -1.7, 1.7, 5.1];
-        ensemblePresets.forEach((preset, idx) => {
+        JP_SUMMER_PRESETS.forEach((jpPreset, idx) => {
           buildSinglePedestal({
             x: xs[idx],
             z: -1.6,
-            title: preset.label,
+            title: jpPreset.label,
             subtitle: styleTag,
             accent: styleColor,
-            preset,
-            asset: assets[idx],
+            preset: {
+              ...jpBasePreset,
+              targetHeight: jpPreset.config.heightScale > 1.1 ? 2.28 : 1.98,
+            },
+            asset: dummyAsset,
+            jpOverrideConfig: jpPreset.config,
             style: ensembleStyle,
-            clipPreference: preset.defaultClip,
+            clipPreference: idx === 1 ? 'Wave' : 'Walk',
             phaseOffset: idx * 1.1,
           });
         });
@@ -869,6 +913,34 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
       paletteId = nextId;
       void rebuildStage();
     },
+    setJpConfig: (patch, liveOnly = false) => {
+      jpConfig = { ...jpConfig, ...patch };
+      jpPresetId = 'custom';
+      activeModel = 'jp_summer';
+      if (liveOnly && layout === 'compare_4') {
+        let updatedAny = false;
+        for (const a of stageActors) {
+          if (a.jpInstance) {
+            a.jpInstance.applyProportions(jpConfig);
+            updatedAny = true;
+          }
+        }
+        if (updatedAny) {
+          notify();
+          return;
+        }
+      }
+      layout = 'compare_4';
+      void rebuildStage();
+    },
+    applyJpPreset: (presetId) => {
+      const found = JP_SUMMER_PRESETS.find((p) => p.id === presetId) ?? JP_SUMMER_PRESETS[0];
+      jpPresetId = found.id;
+      jpConfig = { ...found.config };
+      activeModel = 'jp_summer';
+      layout = 'compare_4';
+      void rebuildStage();
+    },
     setClipName: (name) => {
       activeClip = name;
       for (const a of stageActors) {
@@ -919,7 +991,14 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
         layout,
         ensembleStyle,
         paletteId,
-        clipNames: cached ? cached.animations.map((c) => c.name) : [],
+        jpPresetId,
+        jpConfig: { ...jpConfig },
+        clipNames:
+          activeModel === 'jp_summer'
+            ? ['Walk', 'Wave', 'Idle']
+            : cached
+              ? cached.animations.map((c) => c.name)
+              : [],
         activeClip,
         steppedFps,
         autoSpin,
@@ -985,9 +1064,19 @@ export function createCharacterLabPanel(
     </div>
     <div class="clab-stats" id="charlab-stats">正在加载现成可配置 3D 素体…</div>
     <div class="clab-body" id="charlab-body">
-      <div class="clab-log" id="charlab-tip">已接入 Kenney CC0 / Pixiv VRM 1.0 / 卡通少女 / Mixamo 四套现成可配置素体：点下方配色实时换装！</div>
+      <div class="clab-log" id="charlab-tip">点「🌟 日系四款选型」对比 2.2~3.8 头身夏日角色，点「🌻 日系夏日定制」可细调发型、服装、表情、头饰与比例！</div>
       <div class="clab-type-bar" id="charlab-models"></div>
       <div class="clab-type-bar" id="charlab-modes"></div>
+      <div class="clab-type-bar" id="charlab-jp-presets"></div>
+      <div class="clab-type-bar" id="charlab-jp-hair"></div>
+      <div class="clab-type-bar" id="charlab-jp-outfit"></div>
+      <div class="clab-type-bar" id="charlab-jp-face"></div>
+      <div class="clab-type-bar" id="charlab-jp-colors"></div>
+      <div class="clab-slider-row" id="charlab-jp-sliders" hidden>
+        <label><span>头身比</span><input type="range" id="charlab-jp-head" min="0.68" max="1.32" step="0.02" value="1.12" /></label>
+        <label><span>身高</span><input type="range" id="charlab-jp-height" min="0.80" max="1.26" step="0.02" value="0.94" /></label>
+        <label><span>肩宽</span><input type="range" id="charlab-jp-width" min="0.84" max="1.18" step="0.02" value="0.96" /></label>
+      </div>
       <div class="clab-type-bar" id="charlab-palettes"></div>
       <div class="clab-type-bar" id="charlab-style"></div>
       <div class="clab-type-bar" id="charlab-views"></div>
@@ -1007,6 +1096,15 @@ export function createCharacterLabPanel(
   const bodyEl = panel.querySelector('#charlab-body') as HTMLElement;
   const modelsBar = panel.querySelector('#charlab-models') as HTMLElement;
   const modesBar = panel.querySelector('#charlab-modes') as HTMLElement;
+  const jpPresetsBar = panel.querySelector('#charlab-jp-presets') as HTMLElement;
+  const jpHairBar = panel.querySelector('#charlab-jp-hair') as HTMLElement;
+  const jpOutfitBar = panel.querySelector('#charlab-jp-outfit') as HTMLElement;
+  const jpFaceBar = panel.querySelector('#charlab-jp-face') as HTMLElement;
+  const jpColorsBar = panel.querySelector('#charlab-jp-colors') as HTMLElement;
+  const jpSlidersRow = panel.querySelector('#charlab-jp-sliders') as HTMLElement;
+  const jpHeadInput = panel.querySelector('#charlab-jp-head') as HTMLInputElement;
+  const jpHeightInput = panel.querySelector('#charlab-jp-height') as HTMLInputElement;
+  const jpWidthInput = panel.querySelector('#charlab-jp-width') as HTMLInputElement;
   const palettesBar = panel.querySelector('#charlab-palettes') as HTMLElement;
   const styleBar = panel.querySelector('#charlab-style') as HTMLElement;
   const viewsBar = panel.querySelector('#charlab-views') as HTMLElement;
@@ -1028,15 +1126,31 @@ export function createCharacterLabPanel(
   });
   densityInput.addEventListener('input', () => controller?.setSplatDensity(Number(densityInput.value)));
   sizeInput.addEventListener('input', () => controller?.setSplatSize(Number(sizeInput.value)));
+  jpHeadInput.addEventListener('input', () =>
+    controller?.setJpConfig({ headScale: Number(jpHeadInput.value) }, true),
+  );
+  jpHeightInput.addEventListener('input', () =>
+    controller?.setJpConfig({ heightScale: Number(jpHeightInput.value) }, true),
+  );
+  jpWidthInput.addEventListener('input', () =>
+    controller?.setJpConfig({ shoulderWidth: Number(jpWidthInput.value) }, true),
+  );
 
   const renderControls = () => {
     if (!controller) return;
     const st = controller.getState();
     spinBtn.textContent = st.autoSpin ? '🔄 自转' : '⏸ 暂停';
     spinBtn.classList.toggle('active', st.autoSpin);
-    pillEl.textContent = st.layout === 'compare_4' ? '四模式对比' : '四大素体同台';
+    pillEl.textContent = st.layout === 'compare_4' ? '四模式对比' : '日系四款选型';
 
     modelsBar.innerHTML = '';
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = `clab-type-chip ${st.layout === 'ensemble' ? 'active' : ''}`;
+    allBtn.textContent = '🌟 日系四款选型';
+    allBtn.addEventListener('click', () => controller?.setLayout('ensemble'));
+    modelsBar.appendChild(allBtn);
+
     for (const p of CHARACTER_MODEL_PRESETS) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -1046,18 +1160,12 @@ export function createCharacterLabPanel(
       btn.addEventListener('click', () => controller?.setActiveModel(p.id));
       modelsBar.appendChild(btn);
     }
-    const allBtn = document.createElement('button');
-    allBtn.type = 'button';
-    allBtn.className = `clab-type-chip ${st.layout === 'ensemble' ? 'active' : ''}`;
-    allBtn.textContent = '🌟 四大素体同台';
-    allBtn.addEventListener('click', () => controller?.setLayout('ensemble'));
-    modelsBar.appendChild(allBtn);
 
     modesBar.innerHTML = '';
     if (st.layout === 'ensemble') {
       const styleItems: { id: CharacterRenderStyleId; label: string }[] = [
         { id: 'native', label: '全员 · 原版3D' },
-        { id: 'pixel_toon', label: '全员 · 卡通像素' },
+        { id: 'pixel_toon', label: '全员 · 日系柔彩像素' },
         { id: 'splat_cloud', label: '全员 · 骨骼点云' },
         { id: 'voxel', label: '全员 · 3D体素' },
       ];
@@ -1074,18 +1182,152 @@ export function createCharacterLabPanel(
       modesBar.hidden = true;
     }
 
+    const showJpDetail = st.layout === 'compare_4' && st.activeModel === 'jp_summer';
+    jpPresetsBar.hidden = !showJpDetail;
+    jpHairBar.hidden = !showJpDetail;
+    jpOutfitBar.hidden = !showJpDetail;
+    jpFaceBar.hidden = !showJpDetail;
+    jpColorsBar.hidden = !showJpDetail;
+    jpSlidersRow.hidden = !showJpDetail;
+
+    if (showJpDetail) {
+      const jc = st.jpConfig;
+      jpHeadInput.value = jc.headScale.toFixed(2);
+      jpHeightInput.value = jc.heightScale.toFixed(2);
+      jpWidthInput.value = jc.shoulderWidth.toFixed(2);
+
+      const addChipRow = (
+        container: HTMLElement,
+        labelText: string,
+        items: { label: string; active: boolean; onClick: () => void }[],
+      ) => {
+        container.innerHTML = '';
+        const l = document.createElement('span');
+        l.className = 'clab-chip-label';
+        l.textContent = labelText;
+        container.appendChild(l);
+        for (const it of items) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `clab-type-chip ${it.active ? 'active' : ''}`;
+          b.textContent = it.label;
+          b.addEventListener('click', it.onClick);
+          container.appendChild(b);
+        }
+      };
+
+      addChipRow(
+        jpPresetsBar,
+        '模板:',
+        JP_SUMMER_PRESETS.map((pr) => ({
+          label: pr.label.replace(/^.+·\s*/, ''),
+          active: st.jpPresetId === pr.id,
+          onClick: () => controller?.applyJpPreset(pr.id),
+        })),
+      );
+
+      const hairOpts: { id: JpHairStyleId; label: string }[] = [
+        { id: 'bob', label: '波波头' },
+        { id: 'ponytail', label: '高马尾' },
+        { id: 'twintails', label: '双马尾' },
+        { id: 'long', label: '长直发' },
+        { id: 'short', label: '短发' },
+      ];
+      addChipRow(
+        jpHairBar,
+        '发型:',
+        hairOpts.map((h) => ({
+          label: h.label,
+          active: jc.hairStyle === h.id,
+          onClick: () => controller?.setJpConfig({ hairStyle: h.id }),
+        })),
+      );
+
+      const outfitOpts: { id: JpOutfitStyleId; label: string }[] = [
+        { id: 'sailor', label: '水手服' },
+        { id: 'sundress', label: '连衣裙' },
+        { id: 'yukata', label: '夏祭浴衣' },
+        { id: 'summer_tee', label: '白T短裤' },
+        { id: 'overalls', label: '背带装' },
+      ];
+      addChipRow(
+        jpOutfitBar,
+        '服装:',
+        outfitOpts.map((o) => ({
+          label: o.label,
+          active: jc.outfitStyle === o.id,
+          onClick: () => controller?.setJpConfig({ outfitStyle: o.id }),
+        })),
+      );
+
+      const exprOpts: { id: JpFaceExpressionId; label: string }[] = [
+        { id: 'smile', label: '😊微笑' },
+        { id: 'happy', label: '😄开心' },
+        { id: 'wink', label: '😌眯眼' },
+        { id: 'surprised', label: '😮惊讶' },
+      ];
+      const hatOpts: { id: JpHatStyleId; label: string }[] = [
+        { id: 'straw_hat', label: '👒草帽' },
+        { id: 'ribbon', label: '🎀发带' },
+        { id: 'cap', label: '🧢鸭舌帽' },
+        { id: 'hairpin', label: '⭐发卡' },
+        { id: 'none', label: '无头饰' },
+      ];
+      addChipRow(jpFaceBar, '神态/饰:', [
+        ...exprOpts.map((e) => ({
+          label: e.label,
+          active: jc.expression === e.id,
+          onClick: () => controller?.setJpConfig({ expression: e.id }),
+        })),
+        ...hatOpts.map((h) => ({
+          label: h.label,
+          active: jc.hatStyle === h.id,
+          onClick: () => controller?.setJpConfig({ hatStyle: h.id }),
+        })),
+        {
+          label: jc.hasBackpack ? '🎒背包:开' : '🎒背包:关',
+          active: jc.hasBackpack,
+          onClick: () => controller?.setJpConfig({ hasBackpack: !jc.hasBackpack }),
+        },
+      ]);
+
+      addChipRow(jpColorsBar, '发色/配色:', [
+        ...JP_HAIR_COLORS.map((hc) => ({
+          label: hc.label,
+          active: jc.hairColor === hc.hex,
+          onClick: () => controller?.setJpConfig({ hairColor: hc.hex }),
+        })),
+        ...JP_OUTFIT_THEMES.map((th) => ({
+          label: th.label,
+          active: jc.bottomColor === th.bottom && jc.accentColor === th.accent,
+          onClick: () =>
+            controller?.setJpConfig({
+              topColor: th.top,
+              bottomColor: th.bottom,
+              accentColor: th.accent,
+              eyeColor: th.eye,
+            }),
+        })),
+      ]);
+    }
+
     palettesBar.innerHTML = '';
-    const pLbl = document.createElement('span');
-    pLbl.className = 'clab-chip-label';
-    pLbl.textContent = '换装:';
-    palettesBar.appendChild(pLbl);
-    for (const pal of AVATAR_PALETTE_PRESETS) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = `clab-type-chip ${st.paletteId === pal.id ? 'active' : ''}`;
-      b.textContent = pal.label;
-      b.addEventListener('click', () => controller?.setPaletteId(pal.id));
-      palettesBar.appendChild(b);
+    if (!showJpDetail && st.layout === 'compare_4') {
+      const pLbl = document.createElement('span');
+      pLbl.className = 'clab-chip-label';
+      pLbl.textContent = '换装:';
+      palettesBar.appendChild(pLbl);
+      for (const pal of AVATAR_PALETTE_PRESETS) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `clab-type-chip ${st.paletteId === pal.id ? 'active' : ''}`;
+        b.textContent = pal.label;
+        b.addEventListener('click', () => controller?.setPaletteId(pal.id));
+        palettesBar.appendChild(b);
+      }
+      palettesBar.hidden = false;
+    } else {
+      palettesBar.hidden = true;
     }
 
     styleBar.innerHTML = '';

@@ -10,6 +10,10 @@ import {
   createChibiStarterPetModel3D,
   createChibiTrainerModel3D,
 } from './cartoonChibiModels3D';
+import {
+  createJpSummerCharacter3D,
+  JP_SUMMER_PRESETS,
+} from './jpSummerCharacters3D';
 import { PIXEL_STYLE_CAT_KEY } from './pixelStylePipeline3D';
 
 function createSampleCreatureGroup(): THREE.Group {
@@ -79,6 +83,14 @@ describe('skinnedModelPixelSplat3D', () => {
     expect(trainer.animations.map((a) => a.name)).toEqual(['Walk', 'Wave', 'Cheer', 'Idle']);
     const pet = createChibiStarterPetModel3D();
     expect(pet.animations.map((a) => a.name)).toEqual(['Hop', 'Happy', 'Idle']);
+
+    // Wholesome configurable Japanese Summer SD/anime presets & proportion updater
+    for (const preset of JP_SUMMER_PRESETS) {
+      const inst = createJpSummerCharacter3D(preset.config);
+      expect(inst.animations.map((a) => a.name)).toEqual(['Walk', 'Wave', 'Idle']);
+      inst.applyProportions({ headScale: 1.25, heightScale: 1.15, shoulderWidth: 1.05 });
+      expect(inst.scene.children.length).toBeGreaterThan(0);
+    }
   });
 
   it('applySteppedToonPixelStyle3D handles normal-less and vertex-colored GLB meshes (fox/parrot) without turning black', () => {

@@ -180,6 +180,6 @@
 .clab-btn.is-reset{text-align:center;background:#2b8a3e;color:#fff;padding:5px 9px}
 .clab-btn.is-reset:hover{background:#37b24d}
 .clab-chip-label{font-size:10px;font-weight:800;color:#adb5bd;align-self:center;padding:0 2px}
-.clab-slider-row{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px 6px;background:#121524;border:2px solid #12101a}
+.clab-slider-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:6px;padding:4px 6px;background:#121524;border:2px solid #12101a}
 .clab-slider-row label{display:flex;flex-direction:column;gap:2px;font-size:10px;font-weight:700;color:#dee2e6}
 .clab-slider-row input[type="range"]{width:100%;accent-color:#ffe066;margin:0}
