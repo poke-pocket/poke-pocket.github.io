@@ -98,6 +98,24 @@ describe('skinnedModelPixelSplat3D', () => {
     expect(thigh.scale.x).toBeCloseTo(1.0, 3);
   });
 
+  it('createChibiRigController3D matches Blender .L/.R, Maya _JNT, and Bip001 rigs', () => {
+    const rig = new THREE.Group();
+    const head = new THREE.Bone();
+    head.name = 'head_JNT';
+    const thigh = new THREE.Bone();
+    thigh.name = 'thigh.L';
+    const calf = new THREE.Bone();
+    calf.name = 'Bip001 R Calf';
+    const hand = new THREE.Bone();
+    hand.name = 'hand.L';
+    rig.add(head, thigh, calf, hand);
+
+    const ctrl = createChibiRigController3D(rig);
+    expect(ctrl.headBoneCount).toBe(1);
+    expect(ctrl.legBoneCount).toBe(2);
+    expect(ctrl.handBoneCount).toBe(1);
+  });
+
   it('applySteppedToonPixelStyle3D handles normal-less and vertex-colored GLB meshes (fox/parrot) without turning black', () => {
     const geom = new THREE.BoxGeometry(1, 1, 1);
     geom.deleteAttribute('normal');

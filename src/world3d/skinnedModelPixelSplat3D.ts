@@ -403,17 +403,24 @@ export function createChibiRigController3D(
     const raw = (node.name || '').trim();
     if (!raw) return;
     const low = raw.toLowerCase();
-    // Strip common rig prefixes so `mixamorig:Head`, `Bip01 L Thigh`, `J_Bip_L_UpperLeg`, and `Head` all match cleanly
-    const clean = low
+    // Strip common rig prefixes/suffixes so Mixamo (`mixamorig:Head`), Rocketbox/Vivian (`Bip01`/`Bip001`),
+    // VRM (`J_Bip_L_UpperLeg`), Blender Rigify (`thigh.L`), and Maya (`head_JNT`, `l_arm_JNT`) all match cleanly
+    let clean = low
       .replace(/^mixamorig\d*[:_.\s-]?/, '')
-      .replace(/^bip01[:_.\s-]?/, '')
+      .replace(/^bip0*1[:_.\s-]?/, '')
       .replace(/^j_bip_c_/, '')
       .replace(/^j_bip_([lr])_/, '$1_')
       .replace(/^wolf3d_/, '')
+      .replace(/([._\s-])(jnt|joint|bone|def)$/i, '')
       .trim();
-    if (/end|top|tip|nub|eye|hair|hat|cap|brow|cheek|mouth|visor|mesh|twist|roll/.test(clean)) return;
+    // Normalize Blender `.l` / `.r` / `_l` / `_r` side suffixes into leading `l_` / `r_`
+    const sideSuffix = clean.match(/^(.+?)[._\s-]([lr])$/);
+    if (sideSuffix) {
+      clean = `${sideSuffix[2]}_${sideSuffix[1]}`;
+    }
+    if (/end|top|tip|nub|eye|hair|hat|cap|brow|cheek|mouth|visor|mesh|twist|roll|shake|fix|adv|robo/.test(clean)) return;
 
-    if (/(^|[:_.\s-])head(joint)?(_?\d+)?$/i.test(clean)) {
+    if (/(^|[:_.\s-])head(joint)?(\s*\d+)?$/i.test(clean)) {
       headBones.push(node);
       seen.add(node);
       return;
@@ -435,7 +442,7 @@ export function createChibiRigController3D(
       return;
     }
     if (
-      /(^|[:_.\s-])(left|right|l|r)[._\s-]?(up(per)?leg|thigh|lowerleg|calf|shin|leg)(_?\d+)?$/i.test(clean)
+      /(^|[:_.\s-])(left|right|l|r)[._\s-]?(up(per)?[._\s-]?leg|thigh|lower[._\s-]?leg|calf|shin|leg)(_?\d+)?$/i.test(clean)
     ) {
       legEntries.push({
         bone: node,
@@ -446,7 +453,7 @@ export function createChibiRigController3D(
       return;
     }
     if (
-      /(^|[:_.\s-])(left|right|l|r)[._\s-]?(up(per)?arm|forearm|lowerarm|arm)(_?\d+)?$/i.test(clean)
+      /(^|[:_.\s-])(left|right|l|r)[._\s-]?(up(per)?[._\s-]?arm|fore[._\s-]?arm|lower[._\s-]?arm|arm)(_?\d+)?$/i.test(clean)
     ) {
       armEntries.push({
         bone: node,

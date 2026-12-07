@@ -52,7 +52,7 @@ const assetCache = new Map<string, LoadedAsset>();
 const inflightCache = new Map<string, Promise<LoadedAsset>>();
 const snapshotCache = new Map<string, string>(); // key = `${id}|${mode}|${chibi}`
 
-let activeCategory: GalleryCategoryId = 'q_human';
+let activeCategory: GalleryCategoryId = 'jp_q_human';
 let globalMode: RenderMode = 'native';
 let globalChibi = 0.85;
 let searchQuery = '';
@@ -101,8 +101,8 @@ function relaxVrmArms(root: THREE.Object3D, version?: 'vrm0' | 'vrm1', isChibi =
   let rArm: THREE.Object3D | undefined;
   root.traverse((obj) => {
     const n = (obj.name || '').toLowerCase();
-    if (!lArm && /l_upperarm|leftupperarm|leftarm/.test(n)) lArm = obj;
-    if (!rArm && /r_upperarm|rightupperarm|rightarm/.test(n)) rArm = obj;
+    if (!lArm && /l_upperarm|leftupperarm|leftarm|upper_arm\.l|bip0*1[\s_]+l[\s_]+upperarm/.test(n)) lArm = obj;
+    if (!rArm && /r_upperarm|rightupperarm|rightarm|upper_arm\.r|bip0*1[\s_]+r[\s_]+upperarm/.test(n)) rArm = obj;
   });
   if (lArm) lArm.rotation.z = lSign * angle;
   if (rArm) rArm.rotation.z = rSign * angle;
