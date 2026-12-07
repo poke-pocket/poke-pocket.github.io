@@ -38,6 +38,7 @@ import {
 import { createWorldSurfaceAccumulation3D, setActiveWorldSurfaceAccumulation3D } from '../world3d/worldSurfaceAccumulation3D';
 import { createTerrainTunnelManager3D, setActiveTerrainTunnelManager3D } from '../world3d/terrainTunnelCarve3D';
 import { applySkillToWorldDestruction3D, resolveSkillScaleTier3D } from '../world3d/worldSkillInteraction3D';
+import { resolveMoveImpactImpulse3D } from '../world3d/moveVisualSignature3D';
 import { createOrganicAreaField3D, disposeOrganicAreaField3D } from '../world3d/organicAreaField3D';
 import { canAccessOpenWorldAdventure, getDevGrants, isDevCheatActive, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
 import { HERO_ROSTER, LAB_UPGRADES, computeMetaCombatBonuses, countClaimableBounties, ensureFreshMetaProgress, getHeroDef, getLabUpgradeCost, getSkinDef, getUnlockedTrainerTags, rerollBountySlot, type HeroId, type LabUpgradeId, type MetaProgressState } from '../data/metaProgression';
@@ -3948,6 +3949,105 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             skillId: resolvedSkillId,
           },
         );
+        // Apply authentic physical shockwave & knockback impulses to nearby particles, dropped orbs, wild Pokémon & NPCs!
+        const impProf = resolveMoveImpactImpulse3D(
+          impact.skill ?? {
+            skillId: resolvedSkillId,
+            skillType: impact.skillType,
+            rawPower: impact.rawPower,
+          },
+        );
+        if (impProf.mode !== 'none') {
+          const castDx = impact.targetX - impact.fromX;
+          const castDz = impact.targetZ - impact.fromZ;
+          const castLen = Math.hypot(castDx, castDz);
+          const dirX = castLen > 0.05 ? castDx / castLen : 0;
+          const dirZ = castLen > 0.05 ? castDz / castLen : -1;
+          const areaBoost = Math.max(0.7, Math.min(2.2, impact.areaMult ?? 1.0));
+          const rad = Math.max(3.4, impProf.radius * areaBoost);
+          const str = impProf.strength * Math.min(1.8, 0.75 + areaBoost * 0.35);
+          if (impProf.affectsOrbs) {
+            physicalParticles.applyImpulse({
+              x: impact.targetX,
+              y: impact.targetY,
+              z: impact.targetZ,
+              radius: rad * 1.15,
+              strength: str,
+              lift: impProf.lift,
+              dirX,
+              dirZ,
+              mode: impProf.mode,
+            });
+            pixelSplatVfx.applyImpulse({
+              x: impact.targetX,
+              y: impact.targetY,
+              z: impact.targetZ,
+              radius: rad * 1.1,
+              strength: str * 0.9,
+              lift: impProf.lift * 0.85,
+              dirX,
+              dirZ,
+              mode: impProf.mode,
+            });
+            const liveSim = simRef.current;
+            if (liveSim) {
+              for (let li = 0; li < liveSim.loots.length; li++) {
+                const lt = liveSim.loots[li];
+                const ldx = lt.x - impact.targetX;
+                const ldz = lt.z - impact.targetZ;
+                const ld = Math.hypot(ldx, ldz);
+                if (ld > rad) continue;
+                const falloff = Math.max(0.2, 1 - ld / rad);
+                const rx = ld > 0.08 ? ldx / ld : dirX;
+                const rz = ld > 0.08 ? ldz / ld : dirZ;
+                if (impProf.mode === 'vortex_pull') {
+                  lt.vx = (lt.vx ?? 0) + (-rz * str * 0.7 - rx * str * 0.45) * falloff;
+                  lt.vz = (lt.vz ?? 0) + (rx * str * 0.7 - rz * str * 0.45) * falloff;
+                } else if (impProf.mode === 'directional_push') {
+                  lt.vx = (lt.vx ?? 0) + (dirX * 0.8 + rx * 0.3) * str * 0.85 * falloff;
+                  lt.vz = (lt.vz ?? 0) + (dirZ * 0.8 + rz * 0.3) * str * 0.85 * falloff;
+                } else {
+                  lt.vx = (lt.vx ?? 0) + rx * str * 0.85 * falloff;
+                  lt.vz = (lt.vz ?? 0) + rz * str * 0.85 * falloff;
+                }
+                lt.vy = Math.max(lt.vy ?? 0, (impProf.lift + 1.8) * 0.65 * falloff);
+              }
+            }
+          }
+          if (impProf.affectsActors && !impact.ownerEnemyId) {
+            const liveSim = simRef.current;
+            if (liveSim) {
+              for (let ei = 0; ei < liveSim.enemies.length; ei++) {
+                const en = liveSim.enemies[ei];
+                if (en.hp <= 0 || en.knockedOut || en.beingCaptured || en.isBoss) continue;
+                const edx = en.x - impact.targetX;
+                const edz = en.z - impact.targetZ;
+                const ed = Math.hypot(edx, edz);
+                if (ed > rad + en.radius) continue;
+                const falloff = Math.max(0.2, 1 - ed / (rad + en.radius));
+                const rx = ed > 0.08 ? edx / ed : dirX;
+                const rz = ed > 0.08 ? edz / ed : dirZ;
+                // Invulnerable NPC Trainers still feel gentle shockwave stagger without taking damage!
+                const actorMul = en.isTrainer ? 0.52 : 0.92;
+                let kvx = 0;
+                let kvz = 0;
+                if (impProf.mode === 'vortex_pull') {
+                  kvx = (-rz * str * 0.7 - rx * str * 0.45) * falloff * actorMul;
+                  kvz = (rx * str * 0.7 - rz * str * 0.45) * falloff * actorMul;
+                } else if (impProf.mode === 'directional_push') {
+                  kvx = (dirX * 0.82 + rx * 0.25) * str * falloff * actorMul;
+                  kvz = (dirZ * 0.82 + rz * 0.25) * str * falloff * actorMul;
+                } else {
+                  kvx = rx * str * falloff * actorMul;
+                  kvz = rz * str * falloff * actorMul;
+                }
+                en.kbVx = Math.max(-22, Math.min(22, (en.kbVx ?? 0) + kvx));
+                en.kbVz = Math.max(-22, Math.min(22, (en.kbVz ?? 0) + kvz));
+                en.hitRecoilTilt = (rx >= 0 ? -1 : 1) * Math.min(0.32, 0.14 + falloff * 0.18);
+              }
+            }
+          }
+        }
       };
       const delaySec = resolveSkillWorldImpactDelaySec3D({
         skillId: resolvedSkillId,

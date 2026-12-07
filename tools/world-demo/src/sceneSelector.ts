@@ -9,7 +9,18 @@ export function createSceneSelector(viewport: HTMLElement, list: HTMLElement) {
   selector.setAttribute('aria-label', '选择场景');
   const options = document.createElement('div');
   options.id = 'demo-scene-options'; options.className = 'demo-scene-options';
-  const title = document.createElement('strong'); title.textContent = '切换场景'; options.appendChild(title);
+  const head = document.createElement('div'); head.className = 'demo-scene-head';
+  const title = document.createElement('strong'); title.textContent = '切换场景';
+  const collapseBtn = document.createElement('button');
+  collapseBtn.type = 'button';
+  collapseBtn.className = 'demo-scene-collapse';
+  collapseBtn.textContent = '收起';
+  collapseBtn.setAttribute('aria-expanded', 'true');
+  head.append(title, collapseBtn);
+  options.appendChild(head);
+  const optionsBody = document.createElement('div');
+  optionsBody.className = 'demo-scene-options-body';
+  options.appendChild(optionsBody);
   function group(label:string){
     const section=document.createElement('div');section.className='demo-scene-group';
     const heading=document.createElement('span');heading.className='demo-scene-group-title';
@@ -32,11 +43,34 @@ export function createSceneSelector(viewport: HTMLElement, list: HTMLElement) {
     button.innerHTML=`<span>${icon}</span><span><strong>${title}</strong><small>${detail}</small></span>`;
     buildings.appendChild(button);
   }
-  if(combat.querySelector('button'))options.appendChild(combat);
-  options.append(roads,buildings);
-  if(transit.querySelector('button'))options.appendChild(transit);
+  if(combat.querySelector('button'))optionsBody.appendChild(combat);
+  optionsBody.append(roads,buildings);
+  if(transit.querySelector('button'))optionsBody.appendChild(transit);
+  const COLLAPSE_STORAGE_KEY = 'pixel-world-scene-selector-collapsed';
+  let scenePanelCollapsed = false;
+  try {
+    scenePanelCollapsed = window.localStorage.getItem(COLLAPSE_STORAGE_KEY) === '1';
+  } catch {
+    scenePanelCollapsed = false;
+  }
+  const applyScenePanelCollapsed = (next: boolean) => {
+    scenePanelCollapsed = next;
+    options.classList.toggle('is-collapsed', scenePanelCollapsed);
+    optionsBody.hidden = scenePanelCollapsed;
+    collapseBtn.textContent = scenePanelCollapsed ? '展开' : '收起';
+    collapseBtn.setAttribute('aria-expanded', String(!scenePanelCollapsed));
+    try {
+      window.localStorage.setItem(COLLAPSE_STORAGE_KEY, scenePanelCollapsed ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+    window.dispatchEvent(new Event('demo-scene-layout-change'));
+  };
+  collapseBtn.addEventListener('click', () => applyScenePanelCollapsed(!scenePanelCollapsed));
+  applyScenePanelCollapsed(scenePanelCollapsed);
   selector.appendChild(options);
   const settings=document.createElement('details');settings.className='demo-scene-config';
+  settings.addEventListener('toggle', () => window.dispatchEvent(new Event('demo-scene-layout-change')));
   const summary=document.createElement('summary');summary.textContent='当前场景配置';settings.appendChild(summary);
   const body=document.createElement('div');body.className='demo-scene-config-body';settings.appendChild(body);
   const buildingSettings=createBuildingOptionsControl();buildingSettings.prepend(createTreeControl());body.appendChild(buildingSettings);

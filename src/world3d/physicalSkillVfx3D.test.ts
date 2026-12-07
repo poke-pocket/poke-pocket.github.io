@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { SURVIVOR_SKILLS, type SurvivorSkillId } from '../data/survivorsTactics';
-import { resolveMoveStyleProfile3D } from './moveVisualSignature3D';
+import {
+  resolveMoveCasterMotion3D,
+  resolveMoveImpactImpulse3D,
+  resolveMoveStyleProfile3D,
+} from './moveVisualSignature3D';
 import {
   resolveEnemyCombatProfile3D,
   resolveEnemySkillVfxSpec3D,
@@ -492,6 +496,126 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
       expect(vfx.getActiveCount()).toBe(0);
       expect(scene.children.length).toBe(baseChildren);
     }
+
+    vfx.dispose();
+    particles.dispose();
+  });
+
+  it('enforces max orb budget cap, accelerates decay when crowded, applies particle impulses, and preserves move diversity & caster motion', () => {
+    // 1. Electric & cross-type move diversity + zero archetype shadowing
+    const electricAtks = Object.values(SURVIVOR_SKILLS).filter(
+      (m) => m.pokemonType === 'electric' && m.damageClass !== 'status',
+    );
+    const elecBuckets = new Map<string, number>();
+    for (const m of electricAtks) {
+      const arch = resolveSkillVfxArchetype3D({
+        skillId: m.id,
+        skillType: m.pokemonType,
+        behavior: m.behavior,
+        damageClass: m.damageClass,
+        category: m.category,
+        rawPower: m.rawPower,
+        hitCount: m.hitCount,
+        drainPct: m.drainPct,
+        healPct: m.healPct,
+        ailment: m.ailment,
+        priority: m.priority,
+      });
+      const prof = resolveMoveStyleProfile3D(m);
+      const k = `${arch}:${prof.subStyle}`;
+      elecBuckets.set(k, (elecBuckets.get(k) ?? 0) + 1);
+    }
+    expect(elecBuckets.size).toBeGreaterThanOrEqual(15);
+    expect(Math.max(...elecBuckets.values())).toBeLessThanOrEqual(8);
+
+    // Iconic moves resolve to distinct archetypes, caster motion & knockback impulse profiles
+    expect(resolveSkillVfxArchetype3D({ ...SURVIVOR_SKILLS.volt_tackle, skillId: 'volt_tackle', skillType: 'electric' })).toBe('signature_strike');
+    expect(resolveSkillVfxArchetype3D({ ...SURVIVOR_SKILLS.electro_drift, skillId: 'electro_drift', skillType: 'electric' })).toBe('signature_strike');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.electro_drift).subStyle).toBe('comet_dash');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.trop_kick).subStyle).toBe('blade_cleave');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.wood_hammer).subStyle).toBe('timber_smash');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.splintered_stormshards).subStyle).toBe('flame_pillar_ring');
+
+    expect(resolveMoveCasterMotion3D(SURVIVOR_SKILLS.electro_drift)).toBe('dash_through');
+    expect(resolveMoveCasterMotion3D(SURVIVOR_SKILLS.volt_tackle)).toBe('dash_through');
+    expect(resolveMoveCasterMotion3D(SURVIVOR_SKILLS.wood_hammer)).toBe('leap_slam');
+    expect(resolveMoveCasterMotion3D(SURVIVOR_SKILLS.trop_kick)).toBe('melee_rush');
+    expect(resolveMoveCasterMotion3D(SURVIVOR_SKILLS.flame_wheel)).toBe('spin_roll');
+    expect(resolveMoveCasterMotion3D(SURVIVOR_SKILLS.thunderbolt)).toBe('none');
+
+    expect(resolveMoveImpactImpulse3D(SURVIVOR_SKILLS.explosion).mode).toBe('radial_blast');
+    expect(resolveMoveImpactImpulse3D(SURVIVOR_SKILLS.surf).mode).toBe('directional_push');
+    expect(resolveMoveImpactImpulse3D(SURVIVOR_SKILLS.twister).mode).toBe('vortex_pull');
+    expect(resolveMoveImpactImpulse3D(SURVIVOR_SKILLS.wood_hammer).mode).toBe('quake_toss');
+
+    // 2. Orb cap eviction & crowd-accelerated decay
+    const scene = new THREE.Scene();
+    const particles = createPhysicalParticleField3D(scene);
+    const vfx = createPhysicalSkillVfx3D(scene, particles, () => 0);
+    const baseChildren = scene.children.length;
+
+    vfx.setMaxOrbBudget(95);
+    expect(vfx.getMaxOrbBudget()).toBe(95);
+    for (let i = 0; i < 6; i++) {
+      vfx.castMoveVfx({
+        skill: SURVIVOR_SKILLS.fire_blast,
+        from: new THREE.Vector3(0, 1, 6),
+        to: new THREE.Vector3(i * 1.5 - 3, 0.5, -2),
+        heavy: true,
+        areaMult: 1.0,
+      });
+    }
+    expect(vfx.getActiveOrbCount()).toBeLessThanOrEqual(95);
+
+    // Raise cap moderately so 4 orb actors coexist above 30% load and trigger accelerated decay!
+    vfx.clearAll();
+    vfx.setMaxOrbBudget(200);
+    for (let i = 0; i < 4; i++) {
+      vfx.castMoveVfx({
+        skill: SURVIVOR_SKILLS.pyro_ball,
+        from: new THREE.Vector3(0, 1, 6),
+        to: new THREE.Vector3(i - 1.5, 0.5, -2),
+        heavy: true,
+        areaMult: 1.0,
+      });
+    }
+    vfx.tick(0.05);
+    expect(vfx.getCurrentDecayRate()).toBeGreaterThan(1.1);
+    for (let step = 0; step < 65; step++) {
+      vfx.tick(0.05);
+    }
+    expect(vfx.getActiveCount()).toBe(0);
+    expect(vfx.getActiveOrbCount()).toBe(0);
+    expect(scene.children.length).toBe(baseChildren);
+
+    // 3. PhysicalParticleField3D impulse knocks & lifts nearby particles/orbs!
+    particles.setMaxParticles(180);
+    expect(particles.getMaxParticles()).toBe(180);
+    particles.spawnBurst({
+      x: 0,
+      y: 0.4,
+      z: 0,
+      kind: 1,
+      count: 40,
+      speedMin: 0.2,
+      speedMax: 0.6,
+      upBias: 0.1,
+      lifeMin: 2.5,
+      lifeMax: 3.5,
+    });
+    particles.tick({ dt: 0.05, density: 'high', windX: 0, windZ: 0, getHeight: () => 0 });
+    const kicked = particles.applyImpulse({
+      x: 0,
+      y: 0.3,
+      z: 0,
+      radius: 6.5,
+      strength: 12,
+      lift: 5,
+      dirX: 1,
+      dirZ: 0,
+      mode: 'radial_blast',
+    });
+    expect(kicked).toBeGreaterThanOrEqual(20);
 
     vfx.dispose();
     particles.dispose();

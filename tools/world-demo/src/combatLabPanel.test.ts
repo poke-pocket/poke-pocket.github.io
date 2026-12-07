@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D } from '../../../src/world3d/worldSkillInteraction3D';
+import { DEFAULT_MAX_VFX_ORBS } from '../../../src/world3d/physicalSkillVfx3D';
 import { DEFAULT_COMBAT_LAB_SEED } from './combatDestructionShowcase';
 import {
   applyCombatLabUrlStateToParams,
@@ -21,6 +22,7 @@ describe('Combat Lab panel URL query persistence', () => {
     expect(defaults.biome).toBe('auto');
     expect(defaults.seed).toBeNull();
     expect(defaults.rec).toBe('normal');
+    expect(defaults.maxOrbs).toBe(DEFAULT_MAX_VFX_ORBS);
     expect(defaults.effectConfig).toEqual(DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D);
 
     const params = new URLSearchParams('scene=combat-lab');
@@ -43,6 +45,7 @@ describe('Combat Lab panel URL query persistence', () => {
       biome: 'cinnabar_isle',
       seed: { ox: 2040, oz: -1374 },
       rec: 'fast',
+      maxOrbs: 420,
       effectConfig: {
         terrainIntensity: 0,
         scaleMultiplier: 1.8,
@@ -67,6 +70,7 @@ describe('Combat Lab panel URL query persistence', () => {
     expect(params.get('biome')).toBe('cinnabar_isle');
     expect(params.get('seed')).toBe('2040,-1374');
     expect(params.get('rec')).toBe('fast');
+    expect(params.get('maxOrbs')).toBe('420');
     expect(params.get('terrain')).toBe('0');
     expect(params.get('scale')).toBe('1.8');
     expect(params.get('particle')).toBe('2.5');
@@ -83,7 +87,7 @@ describe('Combat Lab panel URL query persistence', () => {
 
   it('safely falls back to defaults for invalid or malformed query values', () => {
     const restored = parseCombatLabUrlState(
-      '?scene=combat-lab&skill=not_a_move&filter=invalid&tab=bogus&biome=mars&seed=abc,def&rec=warp&scale=-5&terrain=NaN',
+      '?scene=combat-lab&skill=not_a_move&filter=invalid&tab=bogus&biome=mars&seed=abc,def&rec=warp&maxOrbs=5&scale=-5&terrain=NaN',
     );
     expect(restored.skill).toBe('earthquake');
     expect(restored.filter).toBe('featured');
@@ -91,6 +95,7 @@ describe('Combat Lab panel URL query persistence', () => {
     expect(restored.biome).toBe('auto');
     expect(restored.seed).toBeNull();
     expect(restored.rec).toBe('normal');
+    expect(restored.maxOrbs).toBe(DEFAULT_MAX_VFX_ORBS);
     expect(restored.effectConfig).toEqual(DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D);
   });
 });

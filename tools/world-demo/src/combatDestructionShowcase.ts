@@ -54,10 +54,16 @@ import {
 } from '../../../src/world3d/physicalParticleField3D';
 import {
   createPhysicalSkillVfx3D,
+  DEFAULT_MAX_VFX_ORBS,
   getSkillCastRootDurationSec3D,
   resolveSkillWorldImpactDelaySec3D,
 } from '../../../src/world3d/physicalSkillVfx3D';
-import { resolveMoveStyleProfile3D } from '../../../src/world3d/moveVisualSignature3D';
+import {
+  resolveMoveCasterMotion3D,
+  resolveMoveImpactImpulse3D,
+  resolveMoveStyleProfile3D,
+  type MoveCasterMotionKind3D,
+} from '../../../src/world3d/moveVisualSignature3D';
 import { createWorldSurfaceAccumulation3D } from '../../../src/world3d/worldSurfaceAccumulation3D';
 import { createTerrainTunnelManager3D } from '../../../src/world3d/terrainTunnelCarve3D';
 import {
@@ -124,6 +130,9 @@ export interface CombatLabTelemetry {
   totalRocks: number;
   activeParticles: number;
   settledDebris: number;
+  activeOrbs: number;
+  maxOrbBudget: number;
+  orbDecayRate: number;
   weatherLabel: string;
   tempC: number;
   recoverySpeed: WorldDestructionRecoverySpeed;
@@ -215,6 +224,8 @@ export interface CombatLabController {
   setEffectConfig: (patch: Partial<SkillEffectIntensityConfig3D>) => void;
   getEffectConfig: () => SkillEffectIntensityConfig3D;
   resetEffectConfig: () => void;
+  setMaxOrbBudget: (limit: number) => void;
+  getMaxOrbBudget: () => number;
   setEnvWeather: (weather: WeatherKind, tempC: number) => void;
   setTimeMode: (mode: 'day' | 'dusk' | 'night') => void;
   setParticleDensity: (density: SplatVfxDensityId) => void;
@@ -258,6 +269,12 @@ interface PracticeTarget {
   dexId: string;
   x: number;
   z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  airY: number;
+  tumbleTilt: number;
+  stunTimer: number;
   prevX: number;
   prevZ: number;
   faceX: number;
@@ -275,6 +292,51 @@ interface PracticeTarget {
   shadow: THREE.Mesh;
   aura: THREE.Group;
   pmdSheet?: Pmd8DirSheet3D;
+}
+
+interface ArenaBystanderNpc {
+  name: string;
+  x: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  airY: number;
+  tumbleTilt: number;
+  stunTimer: number;
+  homeX: number;
+  homeZ: number;
+  radius: number;
+  sprite: THREE.Mesh;
+  shadow: THREE.Mesh;
+}
+
+interface ArenaPhysicsBall {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  homeX: number;
+  homeZ: number;
+  radius: number;
+  mesh: THREE.Mesh;
+  shadow: THREE.Mesh;
+}
+
+interface CompCasterMotionState {
+  kind: MoveCasterMotionKind3D;
+  age: number;
+  duration: number;
+  startX: number;
+  startZ: number;
+  targetX: number;
+  targetZ: number;
+  peakY: number;
+  spinDir: number;
+  trailAcc: number;
+  accentHex: number;
 }
 
 interface StreamedFloraChunk {
@@ -670,6 +732,17 @@ export function buildCombatDestructionShowcase(opts?: {
 
   const zoneAuras: THREE.Group[] = [];
   const targets: PracticeTarget[] = [];
+  const arenaNpcs: ArenaBystanderNpc[] = [];
+  const arenaBalls: ArenaPhysicsBall[] = [];
+  const ballGeo = new THREE.IcosahedronGeometry(1, 1);
+  const ballShadowGeo = new THREE.CircleGeometry(1, 12);
+  ballShadowGeo.rotateX(-Math.PI / 2);
+  const ballShadowMat = new THREE.MeshBasicMaterial({
+    color: 0x0b1018,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+  });
   const targetGeo = new THREE.PlaneGeometry(1, 1);
   targetGeo.translate(0, 0.5, 0);
 
@@ -695,7 +768,18 @@ export function buildCombatDestructionShowcase(opts?: {
   companionShadow.userData.noGround = true;
   root.add(companionShadow);
 
-  const compAnim = {
+  const compAnim: {
+    prevX: number;
+    prevZ: number;
+    faceX: number;
+    faceZ: number;
+    animTime: number;
+    castTimer: number;
+    rootTimer: number;
+    castDirX: number;
+    castDirZ: number;
+    motion: CompCasterMotionState | null;
+  } = {
     prevX: 2.0,
     prevZ: 13.4,
     faceX: 0,
@@ -705,7 +789,9 @@ export function buildCombatDestructionShowcase(opts?: {
     rootTimer: 0,
     castDirX: 0,
     castDirZ: -1,
+    motion: null,
   };
+  let maxOrbBudget = DEFAULT_MAX_VFX_ORBS;
   const tmpCamFwd = new THREE.Vector3();
   const tmpCamRight = new THREE.Vector3();
   const tmpFogMix = new THREE.Color();
@@ -1225,6 +1311,19 @@ export function buildCombatDestructionShowcase(opts?: {
       disposeOrganicAreaField3D(t.aura);
     }
     targets.length = 0;
+    for (const npc of arenaNpcs) {
+      root.remove(npc.sprite);
+      root.remove(npc.shadow);
+      (npc.sprite.material as THREE.Material).dispose();
+      disposeDynamicSpriteShadowMesh(npc.shadow);
+    }
+    arenaNpcs.length = 0;
+    for (const b of arenaBalls) {
+      root.remove(b.mesh);
+      root.remove(b.shadow);
+      (b.mesh.material as THREE.Material).dispose();
+    }
+    arenaBalls.length = 0;
   };
 
   const buildProceduralWorldFromSeed = (
@@ -1244,6 +1343,8 @@ export function buildCombatDestructionShowcase(opts?: {
     cameraShakeAmp = 0;
     cameraFovPunch = 0;
     vfxCamPose = { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0 };
+    compAnim.motion = null;
+    compAnim.rootTimer = 0;
     clearDynamicWorldProps();
 
     setRogueWildernessSeed3D({
@@ -1447,6 +1548,12 @@ export function buildCombatDestructionShowcase(opts?: {
         dexId,
         x: pt.x,
         z: pt.z,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        airY: 0,
+        tumbleTilt: 0,
+        stunTimer: 0,
         prevX: pt.x,
         prevZ: pt.z,
         faceX: 0,
@@ -1468,6 +1575,88 @@ export function buildCombatDestructionShowcase(opts?: {
     });
     root.userData.combatTargetMeshes = targets.map((t) => t.sprite);
 
+    // Spawn 2 friendly bystander NPCs near the training arena so knockback & shockwave physics visibly stagger NPCs!
+    const npcSpecs: readonly [string, string, { x: number; z: number }][] = [
+      ['露营少年 NPC', '/sprites/people/camper.png', findDryNear(zoneCenter.x - 5.2, zoneCenter.z + 3.4)],
+      ['精英训练家 NPC', '/sprites/people/cooltrainer_f.png', findDryNear(zoneCenter.x + 5.6, zoneCenter.z + 2.8)],
+    ];
+    for (const [npcName, spriteUrl, pt] of npcSpecs) {
+      const tex = hasDom ? new THREE.TextureLoader().load(spriteUrl) : null;
+      if (tex) {
+        tex.magFilter = THREE.NearestFilter;
+        tex.minFilter = THREE.NearestFilter;
+        tex.colorSpace = THREE.SRGBColorSpace;
+      }
+      const nMat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: false,
+        alphaTest: 0.35,
+        depthWrite: true,
+        side: THREE.DoubleSide,
+      });
+      const nSp = new THREE.Mesh(targetGeo, nMat);
+      nSp.scale.set(1.9, 1.9, 1);
+      nSp.position.set(pt.x, getTerrainHeightAt(pt.x, pt.z), pt.z);
+      nSp.rotation.order = 'YXZ';
+      nSp.userData.noGround = true;
+      tagSceneCategory3D(nSp, 'characters');
+      root.add(nSp);
+      const nShadow = createDynamicSpriteShadowMesh(nMat);
+      nShadow.userData.noGround = true;
+      root.add(nShadow);
+      arenaNpcs.push({
+        name: npcName,
+        x: pt.x,
+        z: pt.z,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        airY: 0,
+        tumbleTilt: 0,
+        stunTimer: 0,
+        homeX: pt.x,
+        homeZ: pt.z,
+        radius: 0.72,
+        sprite: nSp,
+        shadow: nShadow,
+      });
+    }
+
+    // Spawn 6 lightweight bouncy pixel-art physics spheres around the clearing to showcase blast/push/vortex forces!
+    const ballPalette = [0xff6b6b, 0xffd43b, 0x4dabf7, 0x69db7c, 0xda77f2, 0xff922b];
+    for (let bi = 0; bi < ballPalette.length; bi++) {
+      const ang = (bi / ballPalette.length) * Math.PI * 2 + 0.35;
+      const dist = 3.2 + (bi % 2) * 1.9;
+      const pt = findDryNear(zoneCenter.x + Math.cos(ang) * dist, zoneCenter.z + Math.sin(ang) * dist);
+      const rad = 0.42 + (bi % 3) * 0.06;
+      const bMat = new THREE.MeshLambertMaterial({ color: ballPalette[bi], flatShading: true });
+      const bMesh = new THREE.Mesh(ballGeo, bMat);
+      bMesh.scale.setScalar(rad);
+      const gy = getTerrainHeightAt(pt.x, pt.z);
+      bMesh.position.set(pt.x, gy + rad, pt.z);
+      bMesh.userData.noGround = true;
+      tagSceneCategory3D(bMesh, 'vfx');
+      root.add(bMesh);
+      const bSh = new THREE.Mesh(ballShadowGeo, ballShadowMat);
+      bSh.scale.setScalar(rad * 1.1);
+      bSh.position.set(pt.x, gy + 0.04, pt.z);
+      bSh.userData.noGround = true;
+      root.add(bSh);
+      arenaBalls.push({
+        x: pt.x,
+        y: gy + rad,
+        z: pt.z,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        homeX: pt.x,
+        homeZ: pt.z,
+        radius: rad,
+        mesh: bMesh,
+        shadow: bSh,
+      });
+    }
+
     activeFocusPos = { x: zoneCenter.x, z: zoneCenter.z };
     const spawnOrigin = getSpawnOrigin();
     lastHeroPos.set(spawnOrigin[0], spawnOrigin[1], spawnOrigin[2]);
@@ -1476,6 +1665,7 @@ export function buildCombatDestructionShowcase(opts?: {
     compAnim.prevZ = deckZ - 0.6;
     compAnim.castTimer = 0;
     compAnim.rootTimer = 0;
+    compAnim.motion = null;
 
     foliageVersion++;
     terrainVersion++;
@@ -1532,6 +1722,9 @@ export function buildCombatDestructionShowcase(opts?: {
       totalRocks,
       activeParticles: particles.getActiveCount(),
       settledDebris: particles.getSettledDebrisCount(),
+      activeOrbs: skillVfx.getActiveOrbCount(),
+      maxOrbBudget,
+      orbDecayRate: Math.max(skillVfx.getCurrentDecayRate(), particles.getCurrentDecayRate()),
       weatherLabel: skillAtm.labelZh ?? WEATHER_LABEL_ZH[env.weather] ?? env.weather,
       tempC: env.tempC + skillAtm.tempDeltaC,
       recoverySpeed: env.recoverySpeed,
@@ -1626,14 +1819,52 @@ export function buildCombatDestructionShowcase(opts?: {
     activeFocusPos = { x: traj.endX, z: traj.endZ };
 
     // Turn companion Pikachu to face the cast direction with crisp main-game cast anticipation lunge & squash-stretch!
-    // Heavy channeled/seismic/beam skills root Pikachu firmly in place until cast finishes (even if Red moves away!).
+    // Melee/Dash/Leap/Spin moves physically propel Pikachu straight into the target instead of standing frozen!
     compAnim.faceX = traj.dirX;
     compAnim.faceZ = traj.dirZ;
     compAnim.castDirX = traj.dirX;
     compAnim.castDirZ = traj.dirZ;
     compAnim.castTimer = 0.44;
-    const rootSec = getSkillCastRootDurationSec3D(skill.id, skillType);
-    compAnim.rootTimer = Math.max(compAnim.rootTimer, rootSec);
+    const casterMotion = resolveMoveCasterMotion3D(skill);
+    if (casterMotion !== 'none') {
+      const mDx = traj.endX - fromX;
+      const mDz = traj.endZ - fromZ;
+      const mDist = Math.hypot(mDx, mDz);
+      const clampedDist = Math.min(18.0, Math.max(2.2, mDist));
+      const nx = mDist > 1e-4 ? mDx / mDist : traj.dirX;
+      const nz = mDist > 1e-4 ? mDz / mDist : traj.dirZ;
+      const reachDist =
+        casterMotion === 'melee_rush'
+          ? Math.max(1.2, clampedDist - 1.25)
+          : casterMotion === 'dash_through'
+            ? clampedDist + 1.35
+            : clampedDist;
+      const dur =
+        casterMotion === 'leap_slam'
+          ? 0.92
+          : casterMotion === 'dash_through'
+            ? 0.78
+            : casterMotion === 'spin_roll'
+              ? 0.84
+              : 0.86;
+      compAnim.motion = {
+        kind: casterMotion,
+        age: 0,
+        duration: dur,
+        startX: compAnim.prevX,
+        startZ: compAnim.prevZ,
+        targetX: compAnim.prevX + nx * reachDist,
+        targetZ: compAnim.prevZ + nz * reachDist,
+        peakY: casterMotion === 'leap_slam' ? Math.min(5.2, 3.2 + clampedDist * 0.14) : casterMotion === 'dash_through' ? 0.65 : 0.42,
+        spinDir: Math.random() < 0.5 ? -1 : 1,
+        trailAcc: 0,
+        accentHex: skill.hex ?? 0xffe066,
+      };
+      compAnim.rootTimer = Math.max(compAnim.rootTimer, dur);
+    } else {
+      const rootSec = getSkillCastRootDurationSec3D(skill.id, skillType);
+      compAnim.rootTimer = Math.max(compAnim.rootTimer, rootSec);
+    }
 
     // Trigger authentic skill-driven atmospheric weather transformation (scaled or silenced by `effectConfig.weatherIntensity`!)
     if (effectConfig.weatherIntensity > 0.01) {
@@ -1821,7 +2052,81 @@ export function buildCombatDestructionShowcase(opts?: {
         },
       );
 
-      // Direct 3D full-path / full-envelope collision hit sweep against EVERY live PracticeTarget!
+      // Direct 3D full-path / full-envelope collision hit sweep against EVERY live PracticeTarget + physical knockback impulse on Pokémon, NPCs & small orbs!
+      const impulseProf = resolveMoveImpactImpulse3D(skill);
+      const impBoost = Math.min(2.4, Math.max(0.55, 0.7 + combinedBoost * 0.42));
+      const impRadius = Math.max(3.5, impulseProf.radius * Math.min(2.1, 0.75 + combinedBoost * 0.35));
+      const impStrength = impulseProf.strength * impBoost;
+      const impLift = impulseProf.lift * Math.min(1.85, impBoost);
+      let pushedOrbs = 0;
+      let pushedNpcs = 0;
+
+      if (impulseProf.mode !== 'none' && impulseProf.affectsOrbs) {
+        pushedOrbs += particles.applyImpulse({
+          x: impactEndX,
+          y: liveTargetY,
+          z: impactEndZ,
+          radius: impRadius * 1.15,
+          strength: impStrength * 1.1,
+          lift: impLift,
+          dirX: traj.dirX,
+          dirZ: traj.dirZ,
+          mode: impulseProf.mode,
+        });
+        for (const b of arenaBalls) {
+          const bdx = b.x - impactEndX;
+          const bdz = b.z - impactEndZ;
+          const bd = Math.hypot(bdx, bdz);
+          if (bd > impRadius * 1.18) continue;
+          const falloff = Math.max(0.2, 1 - bd / (impRadius * 1.18));
+          const rx = bd > 0.08 ? bdx / bd : traj.dirX;
+          const rz = bd > 0.08 ? bdz / bd : traj.dirZ;
+          if (impulseProf.mode === 'vortex_pull') {
+            b.vx += (-rz * impStrength * 0.9 - rx * impStrength * 0.55) * falloff;
+            b.vz += (rx * impStrength * 0.9 - rz * impStrength * 0.55) * falloff;
+            b.vy = Math.max(b.vy, (impLift + 2.4) * falloff);
+          } else if (impulseProf.mode === 'directional_push') {
+            b.vx += (traj.dirX * 0.8 + rx * 0.3) * impStrength * 1.25 * falloff;
+            b.vz += (traj.dirZ * 0.8 + rz * 0.3) * impStrength * 1.25 * falloff;
+            b.vy = Math.max(b.vy, (impLift + 1.8) * falloff);
+          } else {
+            b.vx += rx * impStrength * 1.25 * falloff;
+            b.vz += rz * impStrength * 1.25 * falloff;
+            b.vy = Math.max(b.vy, (impLift + 2.6) * falloff);
+          }
+          pushedOrbs++;
+        }
+      }
+
+      if (impulseProf.mode !== 'none' && impulseProf.affectsActors) {
+        for (const npc of arenaNpcs) {
+          const ndx = npc.x - impactEndX;
+          const ndz = npc.z - impactEndZ;
+          const nd = Math.hypot(ndx, ndz);
+          if (nd > impRadius) continue;
+          const falloff = Math.max(0.2, 1 - nd / impRadius);
+          const rx = nd > 0.08 ? ndx / nd : traj.dirX;
+          const rz = nd > 0.08 ? ndz / nd : traj.dirZ;
+          const npcScale = 0.72;
+          if (impulseProf.mode === 'vortex_pull') {
+            npc.vx += (-rz * impStrength * 0.65 - rx * impStrength * 0.45) * falloff * npcScale;
+            npc.vz += (rx * impStrength * 0.65 - rz * impStrength * 0.45) * falloff * npcScale;
+            npc.vy = Math.max(npc.vy, impLift * 0.58 * falloff);
+          } else if (impulseProf.mode === 'directional_push') {
+            npc.vx += (traj.dirX * 0.82 + rx * 0.25) * impStrength * falloff * npcScale;
+            npc.vz += (traj.dirZ * 0.82 + rz * 0.25) * impStrength * falloff * npcScale;
+            npc.vy = Math.max(npc.vy, impLift * 0.55 * falloff);
+          } else {
+            npc.vx += rx * impStrength * falloff * npcScale;
+            npc.vz += rz * impStrength * falloff * npcScale;
+            npc.vy = Math.max(npc.vy, impLift * 0.65 * falloff);
+          }
+          npc.tumbleTilt = (rx >= 0 ? -1 : 1) * Math.min(0.45, 0.22 + falloff * 0.24);
+          npc.stunTimer = Math.max(npc.stunTimer, 0.75);
+          pushedNpcs++;
+        }
+      }
+
       let directTargetsHit = 0;
       const directDmg = isPureStatus ? 0 : Math.max(14, Math.round(rawPower * 0.42 * Math.min(1.65, 0.75 + combinedBoost * 0.25)));
       const vertReach = resolveSkillVerticalReach3D(skill.id, skillType, traj.hitWidthM);
@@ -1843,7 +2148,7 @@ export function buildCombatDestructionShowcase(opts?: {
           }
         } else {
           const hDist = Math.hypot(t.x - impactEndX, t.z - impactEndZ);
-          const aoeR = Math.max(traj.hitWidthM, (heavy ? 4.2 : 3.0) * tier.rangeMult * combinedBoost);
+          const aoeR = Math.max(traj.hitWidthM, impRadius, (heavy ? 4.2 : 3.0) * tier.rangeMult * combinedBoost);
           if (hDist <= aoeR + t.radius && Math.abs(ty - liveTargetY) <= vertReach) {
             hit = true;
           }
@@ -1852,12 +2157,27 @@ export function buildCombatDestructionShowcase(opts?: {
           directTargetsHit++;
           t.hp = Math.max(0, t.hp - directDmg);
           t.hitFlash = 1.0;
-          // Push hit target back cleanly along the strike direction
-          const kb = traj.mode === 'fixed_line' ? 1.45 : 0.85;
-          const kx = traj.mode === 'fixed_line' ? traj.dirX : (t.x - impactEndX) / Math.max(0.2, Math.hypot(t.x - impactEndX, t.z - impactEndZ));
-          const kz = traj.mode === 'fixed_line' ? traj.dirZ : (t.z - impactEndZ) / Math.max(0.2, Math.hypot(t.x - impactEndX, t.z - impactEndZ));
-          t.x += kx * kb;
-          t.z += kz * kb;
+          // Apply authentic velocity-based knockback + air launch + recoil tilt!
+          const tdx = t.x - impactEndX;
+          const tdz = t.z - impactEndZ;
+          const td = Math.hypot(tdx, tdz);
+          const rx = td > 0.12 ? tdx / td : traj.dirX;
+          const rz = td > 0.12 ? tdz / td : traj.dirZ;
+          const kbSpd = impulseProf.mode !== 'none' ? Math.max(4.2, impStrength * 0.92) : 4.5;
+          const kbLift = impulseProf.mode !== 'none' ? Math.max(1.8, impLift * 0.72) : 2.0;
+          if (impulseProf.mode === 'vortex_pull') {
+            t.vx += (-rz * kbSpd * 0.75 - rx * kbSpd * 0.45);
+            t.vz += (rx * kbSpd * 0.75 - rz * kbSpd * 0.45);
+          } else if (impulseProf.mode === 'directional_push' || traj.mode === 'fixed_line') {
+            t.vx += (traj.dirX * 0.85 + rx * 0.25) * kbSpd;
+            t.vz += (traj.dirZ * 0.85 + rz * 0.25) * kbSpd;
+          } else {
+            t.vx += rx * kbSpd;
+            t.vz += rz * kbSpd;
+          }
+          t.vy = Math.max(t.vy, kbLift);
+          t.tumbleTilt = (rx >= 0 ? -1 : 1) * Math.min(0.46, 0.2 + kbSpd * 0.02);
+          t.stunTimer = Math.max(t.stunTimer, 0.65);
           particles.spawnBurst({
             x: t.x,
             y: ty + 0.85,
@@ -1884,6 +2204,13 @@ export function buildCombatDestructionShowcase(opts?: {
       const notes: string[] = [];
       if (styleProf.styleTagZh) {
         notes.push(`【${styleProf.styleTagZh}】`);
+      }
+      if (pushedOrbs > 0 || pushedNpcs > 0 || (directTargetsHit > 0 && impulseProf.mode !== 'none')) {
+        const parts: string[] = [];
+        if (directTargetsHit > 0) parts.push(`击退 ${directTargetsHit} 精灵`);
+        if (pushedNpcs > 0) parts.push(`震退 ${pushedNpcs} NPC`);
+        if (pushedOrbs > 0) parts.push(`吹飞 ${pushedOrbs} 颗圆球/粒子`);
+        if (parts.length > 0) notes.push(`冲击波：${parts.join(' · ')}`);
       }
       if (traj.mode === 'fixed_line') {
         notes.push(`固定射程 ${traj.rangeM.toFixed(0)}m 穿透扫掠`);
@@ -2074,17 +2401,45 @@ export function buildCombatDestructionShowcase(opts?: {
     cameraShakeAmp = 0;
     cameraFovPunch = 0;
     vfxCamPose = { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0 };
+    compAnim.motion = null;
+    compAnim.rootTimer = 0;
     rebuildTerrainVertices();
     terrainVersion++;
     for (const p of props.values()) syncPropVisual(p.id);
     for (const t of targets) {
       t.x = t.homeX;
       t.z = t.homeZ;
+      t.vx = 0;
+      t.vy = 0;
+      t.vz = 0;
+      t.airY = 0;
+      t.tumbleTilt = 0;
+      t.stunTimer = 0;
       t.hp = t.maxHp;
       t.respawnTimer = 0;
       t.sprite.visible = true;
       t.aura.visible = true;
       t.sprite.position.set(t.homeX, getTerrainHeightAt(t.homeX, t.homeZ), t.homeZ);
+    }
+    for (const npc of arenaNpcs) {
+      npc.x = npc.homeX;
+      npc.z = npc.homeZ;
+      npc.vx = 0;
+      npc.vy = 0;
+      npc.vz = 0;
+      npc.airY = 0;
+      npc.tumbleTilt = 0;
+      npc.stunTimer = 0;
+      npc.sprite.position.set(npc.homeX, getTerrainHeightAt(npc.homeX, npc.homeZ), npc.homeZ);
+    }
+    for (const b of arenaBalls) {
+      b.x = b.homeX;
+      b.z = b.homeZ;
+      b.vx = 0;
+      b.vy = 0;
+      b.vz = 0;
+      b.y = getTerrainHeightAt(b.homeX, b.homeZ) + b.radius;
+      b.mesh.position.set(b.x, b.y, b.z);
     }
     syncTerrainUniforms(typeof performance !== 'undefined' ? performance.now() * 0.001 : 0);
     if (terrainMat instanceof THREE.ShaderMaterial) {
@@ -2138,6 +2493,16 @@ export function buildCombatDestructionShowcase(opts?: {
     scaleMultiplier = effectConfig.scaleMultiplier;
     emitTelemetry();
   };
+
+  const setMaxOrbBudget = (limit: number) => {
+    const clean = Number.isFinite(limit) ? Math.max(40, Math.min(2000, Math.round(limit))) : DEFAULT_MAX_VFX_ORBS;
+    maxOrbBudget = clean;
+    skillVfx.setMaxOrbBudget(clean);
+    particles.setMaxParticles(Math.max(120, Math.min(7000, clean * 3)));
+    emitTelemetry();
+  };
+
+  const getMaxOrbBudget = () => maxOrbBudget;
 
   const setEnvWeather = (weather: WeatherKind, tempC: number) => {
     env.weather = weather;
@@ -2216,19 +2581,139 @@ export function buildCombatDestructionShowcase(opts?: {
     const camPitch = Math.asin(Math.max(-0.98, Math.min(0.98, tmpCamFwd.y)));
     const bbTiltX = camPitch * 0.45;
 
-    // Follow Red smoothly with companion Pikachu using true 8-dir PMD animation, obstacle avoidance, cast lunge & dynamic silhouette shadow!
-    // When channeling a rooted heavy move (`compAnim.rootTimer > 0`), Pikachu plants its feet in place even if Red walks away!
+    // Follow Red smoothly with companion Pikachu using true 8-dir PMD animation, obstacle avoidance, physical dash/leap/melee motion & dynamic silhouette shadow!
     if (compAnim.rootTimer > 0) {
       compAnim.rootTimer = Math.max(0, compAnim.rootTimer - dt);
     }
-    const isRootedCasting = compAnim.rootTimer > 0;
+    const activeMotion = compAnim.motion;
+    const isRootedCasting = compAnim.rootTimer > 0 || activeMotion !== null;
     const heroInTunnel = terrainTunnels.isActorInsideTunnel(heroPos.x, heroPos.z, heroPos.y);
     const compHintY = heroInTunnel ? heroPos.y : companionSprite.position.y;
     const compPrevX = compAnim.prevX;
     const compPrevZ = compAnim.prevZ;
     const compPos = { x: compPrevX, z: compPrevZ };
+    let motionAirY = 0;
+    let motionRollZ = 0;
+    let motionStretchX = 1.0;
+    let motionStretchY = 1.0;
 
-    if (!isRootedCasting) {
+    if (activeMotion) {
+      activeMotion.age += dt;
+      const u = Math.min(1, activeMotion.age / Math.max(0.12, activeMotion.duration));
+      let interp = 0;
+      if (activeMotion.kind === 'dash_through') {
+        if (u < 0.14) {
+          // Anticipation crouch
+          const c = u / 0.14;
+          interp = -0.06 * Math.sin(c * Math.PI);
+          motionStretchX = 1 + c * 0.22;
+          motionStretchY = 1 - c * 0.2;
+        } else if (u < 0.54) {
+          // High-speed dash into & past target!
+          const d = (u - 0.14) / 0.4;
+          interp = 1 - Math.pow(1 - d, 2.6);
+          motionAirY = Math.sin(d * Math.PI) * activeMotion.peakY;
+          motionStretchX = 1.24;
+          motionStretchY = 0.84;
+          motionRollZ = -0.24 * activeMotion.spinDir;
+          activeMotion.trailAcc += dt;
+          if (activeMotion.trailAcc >= 0.032) {
+            activeMotion.trailAcc = 0;
+            particles.spawnBurst({
+              x: compPos.x,
+              y: getWalkableHeightAt(compPos.x, compPos.z, compHintY) + motionAirY + 0.55,
+              z: compPos.z,
+              kind: PARTICLE_KIND.ENERGY,
+              count: 3,
+              speedMin: 1.0,
+              speedMax: 3.4,
+              upBias: 0.9,
+              radiusMin: 0.07,
+              radiusMax: 0.13,
+              lifeMin: 0.18,
+              lifeMax: 0.36,
+              palette: [0xffffff, activeMotion.accentHex, 0x74e8ff],
+            });
+          }
+        } else if (u < 0.7) {
+          interp = 1.0;
+          motionStretchX = 1.08;
+          motionStretchY = 0.94;
+        } else {
+          // Agile hop back to escort position
+          const b = (u - 0.7) / 0.3;
+          interp = 1 - (b * b * (3 - 2 * b));
+          motionAirY = Math.sin(b * Math.PI) * 0.85;
+        }
+      } else if (activeMotion.kind === 'leap_slam') {
+        if (u < 0.14) {
+          const c = u / 0.14;
+          interp = 0;
+          motionStretchX = 1 + c * 0.26;
+          motionStretchY = 1 - c * 0.24;
+        } else if (u < 0.58) {
+          // High vault over target -> rapid downward slam!
+          const l = (u - 0.14) / 0.44;
+          interp = l * l * (3 - 2 * l);
+          motionAirY = Math.sin(Math.pow(l, 0.82) * Math.PI) * activeMotion.peakY;
+          motionStretchX = l > 0.7 ? 0.84 : 0.92;
+          motionStretchY = l > 0.7 ? 1.24 : 1.16;
+        } else if (u < 0.74) {
+          // Ground slam squash hold
+          const s = (u - 0.58) / 0.16;
+          interp = 1.0;
+          motionStretchX = 1.32 - s * 0.28;
+          motionStretchY = 0.72 + s * 0.26;
+        } else {
+          const b = (u - 0.74) / 0.26;
+          interp = 1 - (b * b * (3 - 2 * b));
+          motionAirY = Math.sin(b * Math.PI) * 1.1;
+        }
+      } else if (activeMotion.kind === 'spin_roll') {
+        if (u < 0.62) {
+          const r = u / 0.62;
+          interp = Math.sin(r * Math.PI * 0.5);
+          motionAirY = Math.sin(r * Math.PI) * 0.75;
+          motionRollZ = r * Math.PI * 6 * activeMotion.spinDir;
+          motionStretchX = 1.12;
+          motionStretchY = 0.88;
+        } else {
+          const b = (u - 0.62) / 0.38;
+          interp = 1 - (b * b * (3 - 2 * b));
+          motionAirY = Math.sin(b * Math.PI) * 0.65;
+          motionRollZ = (1 - b) * Math.PI * 2 * activeMotion.spinDir;
+        }
+      } else {
+        // melee_rush: sprint right up to target, rapid flurry strikes, spring cleanly back!
+        if (u < 0.32) {
+          const a = u / 0.32;
+          interp = 1 - Math.pow(1 - a, 2.2);
+          motionAirY = Math.sin(a * Math.PI) * 0.45;
+          motionStretchX = 1.14;
+          motionStretchY = 0.92;
+        } else if (u < 0.72) {
+          const f = (u - 0.32) / 0.4;
+          const jab = Math.sin(f * Math.PI * 4);
+          interp = 1.0 + jab * 0.08;
+          motionAirY = Math.abs(jab) * 0.28;
+          motionStretchX = 1 + Math.abs(jab) * 0.18;
+          motionStretchY = 1 - Math.abs(jab) * 0.12;
+        } else {
+          const b = (u - 0.72) / 0.28;
+          interp = 1 - (b * b * (3 - 2 * b));
+          motionAirY = Math.sin(b * Math.PI) * 0.65;
+        }
+      }
+      compPos.x = activeMotion.startX + (activeMotion.targetX - activeMotion.startX) * interp;
+      compPos.z = activeMotion.startZ + (activeMotion.targetZ - activeMotion.startZ) * interp;
+      resolveActorCollisions(compPos, 0.58, compHintY);
+      compAnim.faceX = compAnim.castDirX;
+      compAnim.faceZ = compAnim.castDirZ;
+      compAnim.animTime += dt * 2.4;
+      if (u >= 1) {
+        compAnim.motion = null;
+      }
+    } else if (!isRootedCasting) {
       // Smart obstacle-aware companion slot selection so Pikachu walks AROUND boulders/trees onto Red's clear side instead of clipping!
       const candidateOffsets: readonly [number, number][] = heroInTunnel
         ? [
@@ -2309,28 +2794,32 @@ export function buildCombatDestructionShowcase(opts?: {
     }
 
     const castPhase = compAnim.castTimer > 0 ? 1 - compAnim.castTimer / 0.44 : 0;
-    const castLungeEnv = compAnim.castTimer > 0 ? Math.sin(castPhase * Math.PI) : 0;
+    const castLungeEnv = compAnim.castTimer > 0 && !activeMotion ? Math.sin(castPhase * Math.PI) : 0;
     const lungeOffX = compAnim.castDirX * castLungeEnv * (isRootedCasting ? 0.22 : 0.42);
     const lungeOffZ = compAnim.castDirZ * castLungeEnv * (isRootedCasting ? 0.22 : 0.42);
     // Resolve cast-lunge visual position against solid props too so casting beside a rock NEVER clips Pikachu into it!
     const compVisPos = { x: compPos.x + lungeOffX, z: compPos.z + lungeOffZ };
     resolveActorCollisions(compVisPos, 0.58, nextCompY);
     const compStepBob = compWalking ? Math.abs(Math.sin(compAnim.animTime * 9.0)) * 0.14 : 0;
-    const compCastJump = isRootedCasting ? castLungeEnv * 0.12 : castLungeEnv * 0.24;
-    const rootBracePulse = isRootedCasting ? Math.sin(nowSec * 28) * 0.035 : 0;
+    const compCastJump = motionAirY + (isRootedCasting ? castLungeEnv * 0.12 : castLungeEnv * 0.24);
+    const rootBracePulse = isRootedCasting && !activeMotion ? Math.sin(nowSec * 28) * 0.035 : 0;
     const compStretchX =
-      compAnim.castTimer > 0
-        ? 1 + Math.sin(castPhase * Math.PI * 2) * 0.12 + castLungeEnv * 0.06
-        : 1.0 + rootBracePulse;
+      activeMotion
+        ? motionStretchX
+        : compAnim.castTimer > 0
+          ? 1 + Math.sin(castPhase * Math.PI * 2) * 0.12 + castLungeEnv * 0.06
+          : 1.0 + rootBracePulse;
     const compStretchY =
-      compAnim.castTimer > 0
-        ? 1 - Math.sin(castPhase * Math.PI * 2) * 0.09 + castLungeEnv * 0.14
-        : isRootedCasting
-          ? 0.96 - rootBracePulse * 0.8
-          : 1.0 + Math.sin(nowSec * 3.1) * 0.018;
+      activeMotion
+        ? motionStretchY
+        : compAnim.castTimer > 0
+          ? 1 - Math.sin(castPhase * Math.PI * 2) * 0.09 + castLungeEnv * 0.14
+          : isRootedCasting
+            ? 0.96 - rootBracePulse * 0.8
+            : 1.0 + Math.sin(nowSec * 3.1) * 0.018;
 
     companionSprite.position.set(compVisPos.x, nextCompY + compStepBob + compCastJump + 0.02, compVisPos.z);
-    companionSprite.rotation.set(bbTiltX, camYaw, 0, 'YXZ');
+    companionSprite.rotation.set(bbTiltX, camYaw, motionRollZ, 'YXZ');
     companionSprite.scale.set(1.75 * compStretchX, 1.75 * compStretchY, 1);
     if (pikaSheet?.ready) {
       const relFwd = compAnim.faceX * camFwdX + compAnim.faceZ * camFwdZ;
@@ -2365,6 +2854,46 @@ export function buildCombatDestructionShowcase(opts?: {
         }
         continue;
       }
+      // Step velocity-based knockback slide, parabolic air launch & ground bounce, plus gentle walk-back to home zone!
+      if (t.stunTimer > 0) t.stunTimer = Math.max(0, t.stunTimer - dt);
+      if (Math.abs(t.vx) > 0.04 || Math.abs(t.vz) > 0.04 || t.airY > 0.01 || t.vy > 0.01) {
+        t.x += t.vx * dt;
+        t.z += t.vz * dt;
+        const drag = Math.exp(-(t.airY > 0.05 ? 2.1 : 6.2) * dt);
+        t.vx *= drag;
+        t.vz *= drag;
+        t.airY += t.vy * dt;
+        t.vy -= 20.5 * dt;
+        if (t.airY <= 0) {
+          t.airY = 0;
+          if (t.vy < -2.4) {
+            t.vy = -t.vy * 0.34;
+          } else {
+            t.vy = 0;
+          }
+        }
+        // Keep knocked-back targets inside a 24m tether around their home zone
+        const hox = t.x - t.homeX;
+        const hoz = t.z - t.homeZ;
+        const hod = Math.hypot(hox, hoz);
+        if (hod > 24) {
+          t.x = t.homeX + (hox / hod) * 24;
+          t.z = t.homeZ + (hoz / hod) * 24;
+          t.vx *= -0.25;
+          t.vz *= -0.25;
+        }
+      } else if (t.stunTimer <= 0) {
+        const rxHome = t.homeX - t.x;
+        const rzHome = t.homeZ - t.z;
+        const rdHome = Math.hypot(rxHome, rzHome);
+        if (rdHome > 0.65) {
+          const walkStep = Math.min(rdHome, 2.3 * dt);
+          t.x += (rxHome / rdHome) * walkStep;
+          t.z += (rzHome / rdHome) * walkStep;
+        }
+      }
+      t.tumbleTilt *= Math.exp(-7.5 * dt);
+
       // Prevent practice Pokémon targets from ever clipping into boulders, tree trunks, or tunnel walls (including after knockback)!
       const tPos = { x: t.x, z: t.z };
       const preGy = getWalkableHeightAt(tPos.x, tPos.z);
@@ -2393,8 +2922,8 @@ export function buildCombatDestructionShowcase(opts?: {
       }
       const isAirTarget = (t.flyAlt ?? 0) > 0.25;
       const hoverLift = isAirTarget ? (t.flyAlt ?? 0) + Math.sin(nowSec * 3.4 + ti * 1.7) * 0.42 : 0;
-      const tBob = !isAirTarget && tMoving ? Math.abs(Math.sin(t.animTime * 8.5)) * 0.14 : 0;
-      const tRecoilY = t.hitFlash > 0 ? Math.sin(t.hitFlash * Math.PI) * 0.28 : 0;
+      const tBob = !isAirTarget && tMoving && t.airY <= 0.02 ? Math.abs(Math.sin(t.animTime * 8.5)) * 0.14 : 0;
+      const tRecoilY = t.airY + (t.hitFlash > 0 ? Math.sin(t.hitFlash * Math.PI) * 0.28 : 0);
       const tStretchX = t.hitFlash > 0 ? 1 + Math.sin(t.hitFlash * Math.PI) * 0.16 : 1.0;
       const tStretchY =
         t.hitFlash > 0
@@ -2402,7 +2931,7 @@ export function buildCombatDestructionShowcase(opts?: {
           : 1.0 + Math.sin(nowSec * 2.4 + ti * 1.3) * 0.022;
 
       t.sprite.position.set(t.x, gy + hoverLift + tBob + tRecoilY + 0.02, t.z);
-      t.sprite.rotation.set(bbTiltX, camYaw, 0, 'YXZ');
+      t.sprite.rotation.set(bbTiltX, camYaw, t.tumbleTilt, 'YXZ');
       t.sprite.scale.set(2.35 * tStretchX, 2.35 * tStretchY, 1);
       t.aura.position.set(t.x, gy + 0.08, t.z);
       if (t.pmdSheet?.ready) {
@@ -2425,6 +2954,109 @@ export function buildCombatDestructionShowcase(opts?: {
         indoor: false,
       });
       enemyList.push({ id: t.id, x: t.x, y: gy + hoverLift, z: t.z, radius: t.radius });
+    }
+
+    // Step friendly bystander NPCs (shockwave push, stumble hop & calm walk-back!)
+    for (let ni = 0; ni < arenaNpcs.length; ni++) {
+      const npc = arenaNpcs[ni];
+      if (npc.stunTimer > 0) npc.stunTimer = Math.max(0, npc.stunTimer - dt);
+      const movingFast = Math.hypot(npc.vx, npc.vz) > 0.06 || npc.airY > 0.01 || npc.vy > 0.01;
+      if (movingFast) {
+        npc.x += npc.vx * dt;
+        npc.z += npc.vz * dt;
+        const drag = Math.exp(-(npc.airY > 0.04 ? 2.4 : 6.8) * dt);
+        npc.vx *= drag;
+        npc.vz *= drag;
+        npc.airY += npc.vy * dt;
+        npc.vy -= 21.0 * dt;
+        if (npc.airY <= 0) {
+          npc.airY = 0;
+          npc.vy = npc.vy < -2.2 ? -npc.vy * 0.28 : 0;
+        }
+      } else if (npc.stunTimer <= 0) {
+        const hx = npc.homeX - npc.x;
+        const hz = npc.homeZ - npc.z;
+        const hd = Math.hypot(hx, hz);
+        if (hd > 0.45) {
+          const step = Math.min(hd, 2.2 * dt);
+          npc.x += (hx / hd) * step;
+          npc.z += (hz / hd) * step;
+        }
+      }
+      npc.tumbleTilt *= Math.exp(-8.0 * dt);
+      const nPos = { x: npc.x, z: npc.z };
+      const preNy = getWalkableHeightAt(nPos.x, nPos.z);
+      resolveActorCollisions(nPos, npc.radius, preNy);
+      npc.x = nPos.x;
+      npc.z = nPos.z;
+      const ny = getWalkableHeightAt(npc.x, npc.z);
+      const nIdleBob = npc.airY <= 0.01 && Math.hypot(npc.homeX - npc.x, npc.homeZ - npc.z) > 0.5 ? Math.abs(Math.sin(nowSec * 9 + ni)) * 0.1 : 0;
+      npc.sprite.position.set(npc.x, ny + npc.airY + nIdleBob + 0.02, npc.z);
+      npc.sprite.rotation.set(bbTiltX, camYaw, npc.tumbleTilt, 'YXZ');
+      updateDynamicSpriteShadow3D(npc.shadow, npc.sprite, {
+        worldX: npc.x,
+        worldY: ny,
+        worldZ: npc.z,
+        airHeight: npc.airY + nIdleBob,
+        indoor: false,
+      });
+    }
+
+    // Step bouncy small physics orbs (gravity, terrain slope rolling, elastic bounce, obstacle bounce & home return if blown far away!)
+    for (let bi = 0; bi < arenaBalls.length; bi++) {
+      const b = arenaBalls[bi];
+      const gy = getWalkableHeightAt(b.x, b.z);
+      const onGround = b.y <= gy + b.radius + 0.04;
+      if (onGround) {
+        // Sample terrain slope so balls roll downhill into freshly carved craters!
+        const hpx = getWalkableHeightAt(b.x + 0.5, b.z);
+        const hmx = getWalkableHeightAt(b.x - 0.5, b.z);
+        const hpz = getWalkableHeightAt(b.x, b.z + 0.5);
+        const hmz = getWalkableHeightAt(b.x, b.z - 0.5);
+        b.vx += -(hpx - hmx) * 6.5 * dt;
+        b.vz += -(hpz - hmz) * 6.5 * dt;
+      }
+      b.vy -= 19.5 * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.z += b.vz * dt;
+      const drag = Math.exp(-(onGround ? 1.85 : 0.45) * dt);
+      b.vx *= drag;
+      b.vz *= drag;
+
+      const bPos = { x: b.x, z: b.z };
+      if (resolveActorCollisions(bPos, b.radius, b.y)) {
+        b.x = bPos.x;
+        b.z = bPos.z;
+        b.vx *= -0.55;
+        b.vz *= -0.55;
+      }
+      const nextGy = getWalkableHeightAt(b.x, b.z);
+      if (b.y < nextGy + b.radius) {
+        b.y = nextGy + b.radius;
+        if (b.vy < -1.8) {
+          b.vy = -b.vy * 0.56;
+        } else {
+          b.vy = 0;
+        }
+      }
+      // Keep balls within 32m of center so they stay fun to knock around
+      const bDist = Math.hypot(b.x - b.homeX, b.z - b.homeZ);
+      if (bDist > 32) {
+        b.x = b.homeX;
+        b.z = b.homeZ;
+        b.y = getWalkableHeightAt(b.homeX, b.homeZ) + b.radius + 1.2;
+        b.vx = 0;
+        b.vy = 0;
+        b.vz = 0;
+      }
+      b.mesh.position.set(b.x, b.y, b.z);
+      b.mesh.rotation.x += b.vz * dt * 1.4;
+      b.mesh.rotation.z -= b.vx * dt * 1.4;
+      const airH = Math.max(0, b.y - b.radius - nextGy);
+      const shScale = b.radius * Math.max(0.45, 1.15 - airH * 0.12);
+      b.shadow.position.set(b.x, nextGy + 0.04, b.z);
+      b.shadow.scale.setScalar(shScale);
     }
 
     // Flush pending skill world impacts BEFORE particles.tick() so newly spawned ejecta & fields step on the exact impact frame!
@@ -2632,6 +3264,9 @@ export function buildCombatDestructionShowcase(opts?: {
     postGeo.dispose();
     postMat.dispose();
     targetGeo.dispose();
+    ballGeo.dispose();
+    ballShadowGeo.dispose();
+    ballShadowMat.dispose();
     pikaMat.dispose();
     root.remove(companionShadow);
     disposeDynamicSpriteShadowMesh(companionShadow);
@@ -2654,6 +3289,8 @@ export function buildCombatDestructionShowcase(opts?: {
     setEffectConfig,
     getEffectConfig,
     resetEffectConfig,
+    setMaxOrbBudget,
+    getMaxOrbBudget,
     setEnvWeather,
     setTimeMode,
     setParticleDensity,

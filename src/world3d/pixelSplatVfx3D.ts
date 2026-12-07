@@ -124,6 +124,17 @@ export interface PixelSplatVfx3D {
     scale?: number,
   ) => void;
   spawnImpactSplat: (x: number, y: number, z: number, accentHex: number, count?: number) => void;
+  applyImpulse: (opts: {
+    x: number;
+    y: number;
+    z: number;
+    radius: number;
+    strength: number;
+    lift?: number;
+    dirX?: number;
+    dirZ?: number;
+    mode: 'radial_blast' | 'directional_push' | 'upward_launch' | 'vortex_pull' | 'quake_toss';
+  }) => number;
   tick: (dt: number, density: SplatVfxDensityId) => void;
   getActiveCount: () => number;
   dispose: () => void;
@@ -363,6 +374,44 @@ export function createPixelSplatVfx3D(scene: THREE.Scene): PixelSplatVfx3D {
     }
   };
 
+  const applyImpulse: PixelSplatVfx3D['applyImpulse'] = (opts) => {
+    const r = Math.max(0.5, opts.radius);
+    const rSq = r * r;
+    const str = Math.max(0, opts.strength);
+    const lift = opts.lift ?? 2.4;
+    const dLen = Math.hypot(opts.dirX ?? 0, opts.dirZ ?? 0);
+    const fdx = dLen > 1e-4 ? (opts.dirX ?? 0) / dLen : 0;
+    const fdz = dLen > 1e-4 ? (opts.dirZ ?? 0) / dLen : -1;
+    let hit = 0;
+    for (let i = 0; i < currentBudget; i++) {
+      const p = particles[i];
+      if (!p.active || p.mode !== 0) continue;
+      const dx = p.x - opts.x;
+      const dz = p.z - opts.z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq > rSq) continue;
+      const dist = Math.max(0.2, Math.sqrt(distSq));
+      const falloff = Math.max(0.15, 1 - dist / r);
+      const rx = dx / dist;
+      const rz = dz / dist;
+      if (opts.mode === 'vortex_pull') {
+        p.vx += (-rz * str * 0.8 - rx * str * 0.45) * falloff;
+        p.vz += (rx * str * 0.8 - rz * str * 0.45) * falloff;
+        p.vy += lift * falloff;
+      } else if (opts.mode === 'directional_push') {
+        p.vx += (fdx * 0.78 + rx * 0.3) * str * falloff;
+        p.vz += (fdz * 0.78 + rz * 0.3) * str * falloff;
+        p.vy += lift * falloff;
+      } else {
+        p.vx += rx * str * falloff;
+        p.vz += rz * str * falloff;
+        p.vy += (lift + str * 0.25) * falloff;
+      }
+      hit++;
+    }
+    return hit;
+  };
+
   const tick = (dt: number, density: SplatVfxDensityId): void => {
     currentBudget = SPLAT_DENSITY_BUDGET[density] ?? 0;
     if (currentBudget <= 0) {
@@ -376,12 +425,15 @@ export function createPixelSplatVfx3D(scene: THREE.Scene): PixelSplatVfx3D {
     }
 
     const clampedDt = Math.min(0.05, Math.max(0.001, dt));
+    const crowdLoad = currentBudget > 0 ? activeCount / currentBudget : 0;
+    const crowdPressure = crowdLoad > 0.30 ? Math.min(1.5, (crowdLoad - 0.30) / 0.70) : 0;
+    const decayMult = 1.0 + crowdPressure * crowdPressure * 2.4;
     let writeIdx = 0;
 
     for (let i = 0; i < currentBudget; i++) {
       const p = particles[i];
       if (!p.active) continue;
-      p.age += clampedDt;
+      p.age += clampedDt * decayMult;
       if (p.age >= p.life) {
         p.active = false;
         continue;
@@ -458,6 +510,7 @@ export function createPixelSplatVfx3D(scene: THREE.Scene): PixelSplatVfx3D {
     spawnCaptureVortex,
     spawnKoShatter,
     spawnImpactSplat,
+    applyImpulse,
     tick,
     getActiveCount: () => activeCount,
     dispose,

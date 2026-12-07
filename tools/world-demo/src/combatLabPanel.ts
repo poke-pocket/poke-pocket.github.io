@@ -9,7 +9,10 @@ import {
   DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D,
   type SkillEffectIntensityConfig3D,
 } from '../../../src/world3d/worldSkillInteraction3D';
-import { getSkillPersistentDurationSec3D } from '../../../src/world3d/physicalSkillVfx3D';
+import {
+  DEFAULT_MAX_VFX_ORBS,
+  getSkillPersistentDurationSec3D,
+} from '../../../src/world3d/physicalSkillVfx3D';
 import { resolveMoveStyleProfile3D } from '../../../src/world3d/moveVisualSignature3D';
 import {
   COMBAT_LAB_BIOME_OPTIONS,
@@ -151,6 +154,7 @@ const COMBAT_LAB_URL_PARAM_KEYS = [
   'biome',
   'seed',
   'rec',
+  'maxOrbs',
   ...INTENSITY_URL_KEYS.map((e) => e.param),
 ] as const;
 
@@ -165,6 +169,7 @@ export interface CombatLabUrlState {
   biome: CombatLabBiomeChoice;
   seed: { ox: number; oz: number } | null;
   rec: WorldDestructionRecoverySpeed;
+  maxOrbs: number;
   effectConfig: SkillEffectIntensityConfig3D;
 }
 
@@ -222,6 +227,13 @@ export function parseCombatLabUrlState(search: string | URLSearchParams): Combat
   const rawRec = params.get('rec') as WorldDestructionRecoverySpeed | null;
   const rec: WorldDestructionRecoverySpeed = rawRec && VALID_RECOVERY.has(rawRec) ? rawRec : 'normal';
 
+  const rawMaxOrbs = params.get('maxOrbs');
+  const parsedMaxOrbs = rawMaxOrbs !== null && rawMaxOrbs !== '' ? Number(rawMaxOrbs) : NaN;
+  const maxOrbs =
+    Number.isFinite(parsedMaxOrbs) && parsedMaxOrbs >= 40 && parsedMaxOrbs <= 2000
+      ? Math.round(parsedMaxOrbs)
+      : DEFAULT_MAX_VFX_ORBS;
+
   const effectConfig: SkillEffectIntensityConfig3D = { ...DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D };
   for (const entry of INTENSITY_URL_KEYS) {
     const raw = params.get(entry.param);
@@ -243,6 +255,7 @@ export function parseCombatLabUrlState(search: string | URLSearchParams): Combat
     biome,
     seed,
     rec,
+    maxOrbs,
     effectConfig,
   };
 }
@@ -264,6 +277,7 @@ export function applyCombatLabUrlStateToParams(params: URLSearchParams, state: C
   setOrDelete('biome', state.biome !== 'auto' ? state.biome : null);
   setOrDelete('seed', !isDefaultSeed(state.seed) && state.seed ? `${state.seed.ox},${state.seed.oz}` : null);
   setOrDelete('rec', state.rec !== 'normal' ? state.rec : null);
+  setOrDelete('maxOrbs', state.maxOrbs !== DEFAULT_MAX_VFX_ORBS ? String(Math.round(state.maxOrbs)) : null);
 
   for (const entry of INTENSITY_URL_KEYS) {
     const val = state.effectConfig[entry.key];
@@ -297,6 +311,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   let selectedRecoverySpeed: WorldDestructionRecoverySpeed = initialState.rec;
   let clickToCast = initialState.aim;
   let drawerOpen = initialState.drawer;
+  let maxOrbBudget = initialState.maxOrbs;
   let currentConfig: SkillEffectIntensityConfig3D = { ...initialState.effectConfig };
   let visibleMoveList: SurvivorSkillMeta[] = FEATURED_MOVES;
   let panelVisible = false;
@@ -313,6 +328,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     biome: selectedBiome,
     seed: currentWorldSeed,
     rec: selectedRecoverySpeed,
+    maxOrbs: maxOrbBudget,
     effectConfig: currentConfig,
   });
 
@@ -352,7 +368,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   }
 
   const dock = document.createElement('div');
-  dock.className = 'combat-lab-dock';
+  dock.className = 'combat-lab-dock is-fill-left';
   dock.hidden = true;
 
   const panel = document.createElement('aside');
@@ -371,15 +387,12 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
         <button type="button" class="clab-toggle" id="clab-collapse" aria-expanded="true">收起</button>
       </div>
     </div>
-    <div class="clab-stats" id="clab-stats">无限随机地形 · 形变 0 · 粒子 0 · 晴朗 24°C</div>
     <div class="clab-tabs" role="tablist">
       <button type="button" class="clab-tab active" data-tab="skills" role="tab" aria-selected="true">⚔️ 招式 (1-6/F)</button>
       <button type="button" class="clab-tab" data-tab="combos" role="tab" aria-selected="false">⚡ 元素连招</button>
       <button type="button" class="clab-tab" data-tab="world" role="tab" aria-selected="false">🌍 地形 & 恢复</button>
     </div>
     <div class="clab-body">
-      <div class="clab-log" id="clab-log">左键点地施法 · 长按地面蓄力放大 · 拖动转视角 · 1~6/F 放招！</div>
-
       <div class="clab-pane" data-pane="skills">
         <input type="search" class="clab-search" id="clab-search" placeholder="🔍 搜全图鉴 865 招式（大字爆炎 / 咬碎 / 淘金潮 / 求雨）" autocomplete="off" />
         <div class="clab-type-bar" id="clab-type-bar" role="group" aria-label="按属性筛选招式"></div>
@@ -432,8 +445,6 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   const scaleSliderEl = panel.querySelector('#clab-scale-slider') as HTMLInputElement;
   const scaleValEl = panel.querySelector('#clab-scale-val') as HTMLElement;
   const scalePresetBtns = Array.from(panel.querySelectorAll<HTMLButtonElement>('#clab-scale-presets [data-scale]'));
-  const statsEl = panel.querySelector('#clab-stats') as HTMLElement;
-  const logEl = panel.querySelector('#clab-log') as HTMLElement;
   const biomeRow = panel.querySelector('#clab-biome-row') as HTMLElement;
   const comboRow = panel.querySelector('#clab-combo-row') as HTMLElement;
   const searchInput = panel.querySelector('#clab-search') as HTMLInputElement;
@@ -474,6 +485,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     tabsEl.hidden = collapsed;
     footerEl.hidden = collapsed;
     panel.classList.toggle('is-collapsed', collapsed);
+    dock.classList.toggle('is-panel-collapsed', collapsed);
     collapseBtn.textContent = collapsed ? '展开' : '收起';
     collapseBtn.setAttribute('aria-expanded', String(!collapsed));
   };
@@ -814,7 +826,9 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
         <button type="button" class="clab-toggle" id="clab-int-collapse" aria-expanded="true" title="向左折叠强度抽屉">◀ 折叠</button>
       </div>
     </div>
+    <div class="clab-stats is-single-line" id="clab-stats" title="实时战场状态">无限随机地形 · 形变 0 · 球 0/240 · 晴朗 24°C</div>
     <div class="clab-int-body" id="clab-int-body">
+      <div class="clab-log" id="clab-log">左键点地施法 · 长按地面蓄力放大 · 拖动转视角 · 1~6/F 放招！</div>
       <div class="clab-row" id="clab-int-presets"></div>
       <div class="clab-col" id="clab-int-sliders"></div>
     </div>
@@ -828,6 +842,8 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   drawerTabBtn.title = '向右展开或折叠技能效果强度面板';
   drawerTabBtn.innerHTML = '<span class="clab-drawer-tab-icon">🎚️</span><span>强度</span><span class="clab-drawer-tab-arrow">◀</span>';
 
+  const statsEl = intensityPanel.querySelector('#clab-stats') as HTMLElement;
+  const logEl = intensityPanel.querySelector('#clab-log') as HTMLElement;
   const intCollapseBtn = intensityPanel.querySelector('#clab-int-collapse') as HTMLButtonElement;
   const intResetBtn = intensityPanel.querySelector('#clab-int-reset') as HTMLButtonElement;
   const intPresetsRow = intensityPanel.querySelector('#clab-int-presets') as HTMLElement;
@@ -960,8 +976,73 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     sliderMap.set(sp.key, { rangeInput, numInput, defaultSliderMax: sp.defaultSliderMax, zeroLabel: sp.zeroLabel });
   });
 
+  // Dedicated Max Orb Cap & Crowd-Accelerated Decay control inside `技能强度` drawer!
+  const orbWrap = document.createElement('div');
+  orbWrap.className = 'clab-int-item';
+  const orbHead = document.createElement('div');
+  orbHead.className = 'clab-sec-head';
+  const orbLblWrap = document.createElement('span');
+  orbLblWrap.className = 'clab-sec-title';
+  orbLblWrap.textContent = '最大球体上限';
+  const orbLiveTag = document.createElement('span');
+  orbLiveTag.className = 'clab-orb-live';
+  orbLiveTag.id = 'clab-orb-live';
+  orbLiveTag.textContent = `0/${maxOrbBudget}`;
+  const orbNumWrap = document.createElement('label');
+  orbNumWrap.className = 'clab-num-wrap';
+  const orbNumInput = document.createElement('input');
+  orbNumInput.type = 'number';
+  orbNumInput.className = 'clab-num-input';
+  orbNumInput.min = '40';
+  orbNumInput.max = '2000';
+  orbNumInput.step = '20';
+  orbNumInput.value = String(maxOrbBudget);
+  orbNumInput.setAttribute('aria-label', '最大球体上限数值');
+  const orbUnit = document.createElement('span');
+  orbUnit.className = 'clab-num-unit';
+  orbUnit.textContent = '球';
+  orbNumWrap.append(orbNumInput, orbUnit);
+  orbHead.append(orbLblWrap, orbLiveTag, orbNumWrap);
+
+  const orbRangeInput = document.createElement('input');
+  orbRangeInput.type = 'range';
+  orbRangeInput.className = 'clab-range';
+  orbRangeInput.min = '60';
+  orbRangeInput.max = '800';
+  orbRangeInput.step = '20';
+  orbRangeInput.value = String(maxOrbBudget);
+  orbRangeInput.setAttribute('aria-label', '最大球体上限');
+  orbWrap.append(orbHead, orbRangeInput);
+  intSlidersCol.appendChild(orbWrap);
+
+  const applyMaxOrbUi = (
+    val: number,
+    pushToController: boolean,
+    skipNum = false,
+    urlSyncMode: 'none' | 'debounced' | 'immediate' = 'none',
+  ) => {
+    const clean = Number.isFinite(val) ? Math.max(40, Math.min(2000, Math.round(val))) : DEFAULT_MAX_VFX_ORBS;
+    maxOrbBudget = clean;
+    orbRangeInput.max = String(Math.max(800, Math.ceil(clean * 1.2)));
+    orbRangeInput.value = String(clean);
+    if (!skipNum) orbNumInput.value = String(clean);
+    if (pushToController) controller?.setMaxOrbBudget(clean);
+    if (urlSyncMode !== 'none') scheduleUrlSync(urlSyncMode === 'immediate');
+  };
+  orbRangeInput.addEventListener('input', () => applyMaxOrbUi(Number(orbRangeInput.value), true, false, 'debounced'));
+  orbNumInput.addEventListener('input', () => {
+    const parsed = Number(orbNumInput.value);
+    if (!Number.isFinite(parsed) || parsed < 40) return;
+    applyMaxOrbUi(parsed, true, true, 'debounced');
+  });
+  orbNumInput.addEventListener('blur', () => {
+    const parsed = Number(orbNumInput.value);
+    applyMaxOrbUi(Number.isFinite(parsed) ? parsed : maxOrbBudget, true, false, 'immediate');
+  });
+
   intResetBtn.addEventListener('click', () => {
     controller?.resetEffectConfig();
+    applyMaxOrbUi(DEFAULT_MAX_VFX_ORBS, true, false, 'none');
     syncIntensityUi(DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D, false, undefined, 'immediate');
   });
 
@@ -974,8 +1055,40 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   dock.appendChild(drawerWrap);
   viewport.appendChild(dock);
 
+  // Dynamically anchor top of left Combat Lab panel directly below `#demo-scene-options` so it naturally fills all blank space!
+  const syncDockTopGap = () => {
+    if (typeof window === 'undefined') return;
+    const selectorEl = viewport.querySelector('.demo-scene-selector') as HTMLElement | null;
+    if (!selectorEl) {
+      dock.style.setProperty('--clab-top', '14px');
+      return;
+    }
+    const vpRect = viewport.getBoundingClientRect();
+    const selRect = selectorEl.getBoundingClientRect();
+    const relBottom = Math.round(selRect.bottom - vpRect.top + 10);
+    const maxTop = Math.max(14, Math.round(vpRect.height - 230));
+    const clampedTop = Math.max(14, Math.min(maxTop, relBottom));
+    dock.style.setProperty('--clab-top', `${clampedTop}px`);
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', syncDockTopGap);
+    window.addEventListener('demo-scene-layout-change', syncDockTopGap);
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(syncDockTopGap);
+      const sel = viewport.querySelector('.demo-scene-selector');
+      if (sel) ro.observe(sel);
+      ro.observe(viewport);
+    }
+    window.requestAnimationFrame(syncDockTopGap);
+  }
+
   const updateTelemetry = (t: CombatLabTelemetry) => {
-    statsEl.textContent = `${t.worldBiomeLabel} ${t.worldSeedLabel} · 形变 ${t.craters} · 树 ${t.intactTrees}/${t.totalTrees} · 石 ${t.intactRocks}/${t.totalRocks} · 粒子 ${t.activeParticles} · ${t.weatherLabel} ${t.tempC}°C`;
+    const decaySuffix = t.orbDecayRate > 1.15 ? ` ×${t.orbDecayRate.toFixed(1)}速` : '';
+    const fullText = `${t.worldBiomeLabel} ${t.worldSeedLabel} · 形变 ${t.craters} · 树 ${t.intactTrees}/${t.totalTrees} · 石 ${t.intactRocks}/${t.totalRocks} · 球 ${t.activeOrbs}/${t.maxOrbBudget}${decaySuffix} · 粒子 ${t.activeParticles} · ${t.weatherLabel} ${t.tempC}°C`;
+    statsEl.textContent = `${t.worldBiomeLabel} · 坑${t.craters} · 树${t.intactTrees} · 石${t.intactRocks} · 球${t.activeOrbs}/${t.maxOrbBudget}${decaySuffix} · ${t.weatherLabel}${t.tempC}°C`;
+    statsEl.title = fullText;
+    orbLiveTag.textContent = `${t.activeOrbs}/${t.maxOrbBudget}${decaySuffix}`;
+    orbLiveTag.classList.toggle('is-crowded', t.orbDecayRate > 1.15);
     logEl.textContent = t.lastLog;
     if (
       t.worldSeed &&
@@ -993,8 +1106,10 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       if (next) {
         next.setRecoverySpeed(selectedRecoverySpeed);
         next.setEffectConfig(currentConfig);
+        next.setMaxOrbBudget(maxOrbBudget);
         currentWorldSeed = next.getWorldSeed();
         syncIntensityUi(next.getEffectConfig(), false, undefined, 'none');
+        applyMaxOrbUi(next.getMaxOrbBudget(), false, false, 'none');
         updateTelemetry(next.getTelemetry());
       }
     },
@@ -1004,6 +1119,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
       panelVisible = visible;
       dock.hidden = !visible;
       if (visible) {
+        syncDockTopGap();
         scheduleUrlSync(true);
         const activeBtn = skillRow.querySelector<HTMLElement>('.is-skill.active');
         if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {

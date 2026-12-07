@@ -136,6 +136,18 @@ export interface ActiveFollower {
   lastCalloutAt?: number;
   castLungeX?: number;
   castLungeZ?: number;
+  /** Real physical dash/leap/spin/melee-rush choreography triggered by melee & charge moves */
+  skillMotion?: {
+    kind: import('../../world3d/moveVisualSignature3D').MoveCasterMotionKind3D;
+    age: number;
+    duration: number;
+    startX: number;
+    startZ: number;
+    targetX: number;
+    targetZ: number;
+    peakY: number;
+    spinDir: number;
+  };
   animTime: number;
   animSheet?: AnimatedSpriteSheet3D;
   backAnimSheet?: AnimatedSpriteSheet3D;
@@ -451,6 +463,10 @@ export interface Projectile3D {
 export interface Loot3D {
   x: number;
   z: number;
+  vx?: number;
+  vy?: number;
+  vz?: number;
+  airY?: number;
   kind: 'xp' | 'coin' | 'berry' | 'magnet';
   value: number;
   phase: number;

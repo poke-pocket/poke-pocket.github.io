@@ -59,6 +59,7 @@ import {
 import { createAwakeningCrown3D, disposeAwakeningCrown3D } from '../../data/awakeningVfx3D';
 import { evaluateAwakeningSynergies } from '../../data/awakeningSynergies';
 import { disposeOrganicAreaField3D } from '../../world3d/organicAreaField3D';
+import { resolveMoveCasterMotion3D } from '../../world3d/moveVisualSignature3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
@@ -4020,7 +4021,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
 
       if (targets.length === 0) return;
 
-      // Face primary target & trigger directional cast lunge + lively bounce!
+      // Face primary target & trigger directional cast lunge + real physical dash/leap/melee motion!
       f.facingLeft = targets[0].x < f.x;
       {
         const ldx = targets[0].x - f.x;
@@ -4028,6 +4029,39 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const ld = Math.hypot(ldx, ldz) || 1;
         f.castLungeX = (ldx / ld) * 0.46;
         f.castLungeZ = (ldz / ld) * 0.46;
+        const motionKind = resolveMoveCasterMotion3D(meta);
+        if (motionKind !== 'none' && ld > 0.6 && ld <= 16.5 && (f.dashTimer ?? 0) <= 0) {
+          const clampedD = Math.min(12.5, Math.max(1.4, ld));
+          const nx = ldx / ld;
+          const nz = ldz / ld;
+          const reachD =
+            motionKind === 'melee_rush'
+              ? Math.max(0.9, clampedD - 1.15)
+              : motionKind === 'dash_through'
+                ? clampedD + 1.1
+                : clampedD;
+          const dur =
+            motionKind === 'leap_slam'
+              ? 0.78
+              : motionKind === 'dash_through'
+                ? 0.66
+                : motionKind === 'spin_roll'
+                  ? 0.72
+                  : 0.74;
+          f.skillMotion = {
+            kind: motionKind,
+            age: 0,
+            duration: dur,
+            startX: f.x,
+            startZ: f.z,
+            targetX: f.x + nx * reachD,
+            targetZ: f.z + nz * reachD,
+            peakY: motionKind === 'leap_slam' ? Math.min(4.4, 2.6 + clampedD * 0.14) : motionKind === 'dash_through' ? 0.55 : 0.36,
+            spinDir: Math.random() < 0.5 ? -1 : 1,
+          };
+          f.faceX = nx;
+          f.faceZ = nz;
+        }
       }
       f.castAnim = 0.24;
       f.casts += 1;

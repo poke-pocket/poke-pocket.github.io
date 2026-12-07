@@ -1482,7 +1482,87 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               }
             }
 
-            if ((f.dashTimer ?? 0) > 0) {
+            let skillMotionAirY = 0;
+            let skillMotionRollZ = 0;
+            if (f.skillMotion && (f.dashTimer ?? 0) <= 0) {
+              const sm = f.skillMotion;
+              sm.age += dt;
+              const u = Math.min(1, sm.age / Math.max(0.12, sm.duration));
+              let interp = 0;
+              if (sm.kind === 'dash_through') {
+                if (u < 0.14) {
+                  interp = -0.05 * Math.sin((u / 0.14) * Math.PI);
+                } else if (u < 0.56) {
+                  const d = (u - 0.14) / 0.42;
+                  interp = 1 - Math.pow(1 - d, 2.5);
+                  skillMotionAirY = Math.sin(d * Math.PI) * sm.peakY;
+                  skillMotionRollZ = -0.22 * sm.spinDir;
+                } else if (u < 0.72) {
+                  interp = 1.0;
+                } else {
+                  const b = (u - 0.72) / 0.28;
+                  interp = 1 - (b * b * (3 - 2 * b));
+                  skillMotionAirY = Math.sin(b * Math.PI) * 0.65;
+                }
+              } else if (sm.kind === 'leap_slam') {
+                if (u < 0.14) {
+                  interp = 0;
+                } else if (u < 0.58) {
+                  const l = (u - 0.14) / 0.44;
+                  interp = l * l * (3 - 2 * l);
+                  skillMotionAirY = Math.sin(Math.pow(l, 0.82) * Math.PI) * sm.peakY;
+                } else if (u < 0.74) {
+                  interp = 1.0;
+                } else {
+                  const b = (u - 0.74) / 0.26;
+                  interp = 1 - (b * b * (3 - 2 * b));
+                  skillMotionAirY = Math.sin(b * Math.PI) * 0.85;
+                }
+              } else if (sm.kind === 'spin_roll') {
+                if (u < 0.62) {
+                  const r = u / 0.62;
+                  interp = Math.sin(r * Math.PI * 0.5);
+                  skillMotionAirY = Math.sin(r * Math.PI) * 0.6;
+                  skillMotionRollZ = r * Math.PI * 6 * sm.spinDir;
+                } else {
+                  const b = (u - 0.62) / 0.38;
+                  interp = 1 - (b * b * (3 - 2 * b));
+                  skillMotionAirY = Math.sin(b * Math.PI) * 0.5;
+                }
+              } else {
+                // melee_rush
+                if (u < 0.32) {
+                  const a = u / 0.32;
+                  interp = 1 - Math.pow(1 - a, 2.2);
+                  skillMotionAirY = Math.sin(a * Math.PI) * 0.36;
+                } else if (u < 0.72) {
+                  const fl = (u - 0.32) / 0.4;
+                  const jab = Math.sin(fl * Math.PI * 4);
+                  interp = 1.0 + jab * 0.08;
+                  skillMotionAirY = Math.abs(jab) * 0.24;
+                } else {
+                  const b = (u - 0.72) / 0.28;
+                  interp = 1 - (b * b * (3 - 2 * b));
+                  skillMotionAirY = Math.sin(b * Math.PI) * 0.5;
+                }
+              }
+              const nextFx = sm.startX + (sm.targetX - sm.startX) * interp;
+              const nextFz = sm.startZ + (sm.targetZ - sm.startZ) * interp;
+              f.vx = dt > 1e-4 ? (nextFx - f.x) / dt : 0;
+              f.vz = dt > 1e-4 ? (nextFz - f.z) / dt : 0;
+              f.x = nextFx;
+              f.z = nextFz;
+              if (activeTownNow) {
+                const fPos = { x: f.x, z: f.z };
+                resolveTownWallCollisions(fPos, 0.72, activeTownNow.colliders, f.y);
+                f.x = fPos.x;
+                f.z = fPos.z;
+              }
+              f.y = getWalkableSurfaceHeight3D(f.x, f.z, f.y);
+              if (u >= 1) {
+                f.skillMotion = undefined;
+              }
+            } else if ((f.dashTimer ?? 0) > 0) {
               // Active physical contact tackle/charge straight through enemies!
               f.dashTimer = Math.max(0, (f.dashTimer ?? 0) - dt);
               f.vx = f.dashVx ?? 0;
@@ -1778,8 +1858,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               f.faceZ = f.vz / spdNow;
             }
             const castPhase = f.castAnim > 0 ? Math.min(1, f.castAnim / 0.26) : 0;
-            const castLungeEnv = Math.sin(castPhase * Math.PI);
-            const castJump = castLungeEnv * 0.44;
+            const castLungeEnv = f.skillMotion ? 0 : Math.sin(castPhase * Math.PI);
+            const castJump = skillMotionAirY + castLungeEnv * 0.44;
             const lungeOffX = castLungeEnv * (f.castLungeX ?? 0);
             const lungeOffZ = castLungeEnv * (f.castLungeZ ?? 0);
             if (f.castAnim <= 0 && (f.castLungeX || f.castLungeZ)) {
@@ -1838,7 +1918,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               const stretchY = f.castAnim > 0 ? 1 - Math.sin(castPhase * Math.PI * 2) * 0.09 + castLungeEnv * 0.15 : 1.0;
               const rawFScale = getPokemonWorldScale3D(f.species, f.stage, alphaScaleMult) * awakeScaleMult;
               const fScale = activeInteriorNow ? Math.min(3.4, rawFScale) : Math.min(4.65, rawFScale);
-              const flightBank = isFlightForm ? Math.max(-0.14, Math.min(0.14, -fRelRight * 0.12)) : 0;
+              const flightBank = (isFlightForm ? Math.max(-0.14, Math.min(0.14, -fRelRight * 0.12)) : 0) + skillMotionRollZ;
               f.sprite.position.set(f.x + lungeOffX, f.y + stepBob + castJump + 0.02, f.z + lungeOffZ);
               f.sprite.rotation.set(bbTiltX * 0.45, camYawNow, flightBank, 'YXZ');
               const awakeImg = f.awakeningTex?.image as HTMLImageElement | undefined;
@@ -4623,11 +4703,24 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
           }
 
-          // 6. Magnetic Loot
+          // 6. Magnetic Loot (plus physical knockback/bounce scatter when hit by nearby skill shockwaves!)
           const effPickupRadius = sim.pickupRadius + (isDevCheatActive('superSpeed') ? 40 : 0);
           for (let i = sim.loots.length - 1; i >= 0; i--) {
             const g = sim.loots[i];
             g.phase += dt * 4;
+            if ((g.vx && Math.abs(g.vx) > 0.05) || (g.vz && Math.abs(g.vz) > 0.05) || (g.airY && g.airY > 0.01) || (g.vy && g.vy > 0.01)) {
+              g.x += (g.vx ?? 0) * dt;
+              g.z += (g.vz ?? 0) * dt;
+              const lDrag = Math.exp(-((g.airY ?? 0) > 0.05 ? 1.8 : 5.4) * dt);
+              g.vx = (g.vx ?? 0) * lDrag;
+              g.vz = (g.vz ?? 0) * lDrag;
+              g.airY = (g.airY ?? 0) + (g.vy ?? 0) * dt;
+              g.vy = (g.vy ?? 0) - 18.5 * dt;
+              if (g.airY <= 0) {
+                g.airY = 0;
+                g.vy = g.vy < -2.0 ? -g.vy * 0.46 : 0;
+              }
+            }
             const dx = sim.px - g.x;
             const dz = sim.pz - g.z;
             const dist = Math.hypot(dx, dz) || 1;
@@ -4636,7 +4729,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               g.x += (dx / dist) * pullSpd * dt;
               g.z += (dz / dist) * pullSpd * dt;
             }
-            g.mesh.position.set(g.x, getTerrainHeight3D(g.x, g.z) + 0.48 + Math.sin(g.phase) * 0.14, g.z);
+            g.mesh.position.set(g.x, getTerrainHeight3D(g.x, g.z) + 0.48 + (g.airY ?? 0) + Math.sin(g.phase) * 0.14, g.z);
             g.mesh.rotation.y += dt * 3.5;
 
             if (dist < 1.1) {

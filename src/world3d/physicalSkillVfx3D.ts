@@ -294,15 +294,22 @@ export interface PhysicalSkillVfx3D {
   /** Returns the exact duration (seconds) of the most recently spawned VFX actor so audio syncs 1:1 */
   getLastCastDurationSec: () => number;
   getActiveCount: () => number;
+  getActiveOrbCount: () => number;
+  getMaxOrbBudget: () => number;
+  setMaxOrbBudget: (limit: number) => void;
+  getCurrentDecayRate: () => number;
   clearAll: () => void;
   dispose: () => void;
 }
+
+export const DEFAULT_MAX_VFX_ORBS = 240;
 
 interface VfxActor {
   archetype: PhysicalSkillVfxArchetype;
   group: THREE.Group;
   age: number;
   duration: number;
+  orbCount?: number;
   materials: THREE.Material[];
   /** Optional per-actor dynamic geometries (e.g. tapered lightning tubes) disposed cleanly on actor end */
   geometries?: THREE.BufferGeometry[];
@@ -407,32 +414,34 @@ export function resolveSkillVfxArchetype3D(params: {
     return 'life_siphon';
   }
 
-  // 2. Preserve canonical marquee archetypes for all core physical engines!
-  if (id === 'surf' || id === 'muddy_water' || id === 'liquidation' || id === 'wave_crash' || id === 'razor_shell') {
+  // 2. Preserve canonical marquee archetypes for core handcrafted physical engines ONLY —
+  //    NEVER shadow moves that have their own bespoke `signature_strike` style (e.g. `volt_tackle`, `wild_charge`,
+  //    `zap_cannon`, `electro_drift`, `discharge`, `brave_bird`, `water_pulse`, `aura_sphere`, `power_whip`, `iron_tail`, `outrage`)!
+  if (id === 'surf' || id === 'muddy_water') {
     return 'surf_wave';
   }
-  if (id === 'stone_edge' || id === 'rock_wrecker' || id === 'diamond_storm' || id === 'accelerock') {
+  if (id === 'stone_edge' || id === 'rock_wrecker' || id === 'diamond_storm') {
     return 'stone_edge';
   }
-  if (id === 'rock_slide' || id === 'rock_throw' || id === 'rock_blast' || id === 'ancient_power') {
+  if (id === 'rock_slide' || id === 'rock_throw' || id === 'ancient_power') {
     return 'rock_slide';
   }
-  if (id === 'earthquake' || id === 'fissure' || id === 'bulldoze' || id === 'magnitude' || id === 'earth_power' || id === 'precipice_blades' || id === 'high_horsepower') {
+  if (id === 'earthquake' || id === 'fissure' || id === 'bulldoze' || id === 'magnitude' || id === 'earth_power' || id === 'precipice_blades') {
     return 'tectonic_quake';
   }
-  if (id === 'draco_meteor' || id === 'dragon_pulse' || id === 'outrage' || id === 'spacial_rend') {
+  if (id === 'draco_meteor' || id === 'dragon_pulse' || id === 'spacial_rend') {
     return 'draco_meteor';
   }
-  if (id === 'thunderbolt' || id === 'thunder' || id === 'volt_tackle' || id === 'discharge' || id === 'wild_charge' || id === 'zap_cannon' || beh === 'sky_bolt') {
+  if (id === 'thunderbolt' || id === 'thunder' || beh === 'sky_bolt') {
     return 'lightning_strike';
   }
-  if (id === 'ice_beam' || id === 'blizzard' || id === 'icicle_crash' || id === 'freeze_dry' || id === 'sheer_cold' || id === 'glaciate') {
+  if (id === 'ice_beam' || id === 'blizzard' || id === 'icicle_crash' || id === 'freeze_dry' || id === 'sheer_cold') {
     return 'ice_spears';
   }
   if (id === 'flamethrower') {
     return 'fire_jet';
   }
-  if (id === 'hydro_pump' || id === 'water_pulse' || id === 'water_gun') {
+  if (id === 'hydro_pump' || id === 'water_gun') {
     return 'water_jet';
   }
   if (id === 'fire_spin' || id === 'magma_storm' || id === 'whirlpool' || id === 'sand_tomb') {
@@ -441,10 +450,10 @@ export function resolveSkillVfxArchetype3D(params: {
   if (id === 'twister' || id === 'whirlwind') {
     return 'wind_vortex';
   }
-  if (id === 'hurricane' || id === 'air_slash' || id === 'gust' || id === 'brave_bird' || id === 'aeroblast' || id === 'tailwind') {
+  if (id === 'hurricane' || id === 'gust' || id === 'aeroblast' || id === 'tailwind') {
     return 'gale_stream';
   }
-  if (id === 'close_combat' || id === 'brick_break' || id === 'mach_punch' || id === 'rock_smash' || id === 'cross_chop' || id === 'aura_sphere' || id === 'focus_blast') {
+  if (id === 'close_combat') {
     return 'kinetic_strike';
   }
   if (id === 'psychic_nova' || id === 'psychic' || id === 'psyshock' || id === 'future_sight' || id === 'psystrike' || id === 'confusion') {
@@ -453,7 +462,7 @@ export function resolveSkillVfxArchetype3D(params: {
   if (id === 'flash_cannon' || id === 'solar_beam' || id === 'hyper_beam' || id === 'steel_beam' || styleProf.subStyle === 'artillery_cannon') {
     return 'energy_beam';
   }
-  if (id === 'frenzy_plant' || id === 'power_whip' || id === 'vine_whip') {
+  if (id === 'frenzy_plant') {
     return 'thorn_vine_surge';
   }
   if (id === 'sludge_wave') {
@@ -462,7 +471,7 @@ export function resolveSkillVfxArchetype3D(params: {
   if (id === 'shadow_star' || id === 'shadow_ball') {
     return 'spectral_rift_wisp';
   }
-  if (id === 'dark_pulse' || id === 'night_daze' || id === 'fiery_wrath' || id === 'dark_ruin') {
+  if (id === 'dark_pulse' || id === 'dark_ruin') {
     return 'abyssal_void_slash';
   }
   if (id === 'moonblast') {
@@ -471,7 +480,7 @@ export function resolveSkillVfxArchetype3D(params: {
   if (id === 'bug_buzz') {
     return 'chitin_swarm_spiral';
   }
-  if (id === 'behemoth_blade' || id === 'iron_tail') {
+  if (id === 'behemoth_blade') {
     return 'steel_blade_barrage';
   }
   if (id === 'giga_impact') {
@@ -1335,7 +1344,56 @@ export function createPhysicalSkillVfx3D(
   let activeUpdatingActor: VfxActor | null = null;
   let ctorBeatStrength = 0;
   let lastCastDurationSec = 1.6;
+  let maxOrbBudget = DEFAULT_MAX_VFX_ORBS;
+  let totalActiveOrbs = 0;
+  let currentDecayRate = 1.0;
   const actors: VfxActor[] = [];
+
+  const countGroupOrbs = (grp: THREE.Object3D): number => {
+    let count = 0;
+    grp.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const g = obj.geometry;
+        if (
+          g === microOrbGeo ||
+          g === billowGeo ||
+          g === meteorGeo ||
+          g instanceof THREE.SphereGeometry ||
+          g instanceof THREE.IcosahedronGeometry ||
+          g instanceof THREE.DodecahedronGeometry
+        ) {
+          count++;
+        }
+      }
+    });
+    return count;
+  };
+
+  const computeCrowdDecayBase = (): number => {
+    const orbLoad = totalActiveOrbs / Math.max(1, maxOrbBudget);
+    const actorLoad = actors.length / MAX_ACTIVE_ACTORS;
+    if (actors.length <= 1 && orbLoad <= 0.85) return 1.0;
+    const crowd = Math.max(orbLoad, actorLoad);
+    if (crowd <= 0.25) return 1.0;
+    const pressure = Math.min(1.6, (crowd - 0.25) / 0.75);
+    return 1.0 + pressure * pressure * 2.4;
+  };
+
+  const enforceOrbBudget = (keepNewest = true) => {
+    const minKeep = keepNewest ? 1 : 0;
+    while (actors.length > minKeep && totalActiveOrbs > maxOrbBudget) {
+      let victimIdx = -1;
+      const limit = keepNewest ? actors.length - 1 : actors.length;
+      for (let i = 0; i < limit; i++) {
+        if ((actors[i].orbCount ?? 0) > 0) {
+          victimIdx = i;
+          break;
+        }
+      }
+      if (victimIdx < 0) break;
+      destroyActorAt(victimIdx);
+    }
+  };
 
   const addShake = (amount: number) => {
     if (activeUpdatingActor) {
@@ -1377,6 +1435,7 @@ export function createPhysicalSkillVfx3D(
   const destroyActorAt = (idx: number) => {
     const a = actors[idx];
     if (!a) return;
+    totalActiveOrbs = Math.max(0, totalActiveOrbs - (a.orbCount ?? 0));
     releaseLight(a);
     root.remove(a.group);
     for (const m of a.materials) m.dispose();
@@ -6400,11 +6459,15 @@ export function createPhysicalSkillVfx3D(
         : 0;
     actor.beatAge = ctorBeatStrength > 0 ? 0 : 99;
     actor.syntheticBeatFired = false;
+    actor.orbCount = countGroupOrbs(group);
+    totalActiveOrbs += actor.orbCount;
     ctorBeatStrength = 0;
     lastCastDurationSec = actor.duration;
     markNoGroundAndTag(group);
     root.add(group);
     actors.push(actor);
+    enforceOrbBudget(true);
+    currentDecayRate = computeCrowdDecayBase();
     // Run an initial 0-step pose sync so Frame #0 already displays properly positioned meshes!
     activeUpdatingActor = actor;
     actor.update(0, 0, 0);
@@ -6684,19 +6747,36 @@ export function createPhysicalSkillVfx3D(
     pendingShake = 0;
     pendingFovPunch = 0;
     pendingPose = { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0, style: 'none' };
+    const baseDecay = computeCrowdDecayBase();
+    currentDecayRate = baseDecay;
+    const totalActors = actors.length;
+    const extraPressure = Math.max(0, baseDecay - 1.0);
     for (let i = actors.length - 1; i >= 0; i--) {
       const a = actors[i];
-      a.age += safeDt;
+      // Older crowded actors decay even faster so newest casts stay crisp while sphere clutter clears rapidly!
+      const ageRank = totalActors > 1 ? 1 - i / (totalActors - 1) : 0;
+      const actorDecayMult =
+        extraPressure > 0.01 && ((a.orbCount ?? 0) > 0 || totalActors > 4)
+          ? Math.min(5.5, baseDecay + extraPressure * ageRank * 0.95)
+          : 1.0;
+      const effDt = safeDt * actorDecayMult;
+      a.age += effDt;
       const p = Math.min(1, a.age / Math.max(0.01, a.duration));
       a.frameBeat = 0;
       a.frameFovHint = 0;
       activeUpdatingActor = a;
-      a.update(safeDt, a.age, p);
+      a.update(effDt, a.age, p);
       activeUpdatingActor = null;
       applyArchetypeCameraFeel(a, p, safeDt);
       if (a.age >= a.duration) {
         destroyActorAt(i);
       }
+    }
+    if (actors.length === 0) {
+      totalActiveOrbs = 0;
+      currentDecayRate = 1.0;
+    } else {
+      currentDecayRate = computeCrowdDecayBase();
     }
   };
 
@@ -6722,10 +6802,25 @@ export function createPhysicalSkillVfx3D(
 
   const getActiveCount = () => actors.length;
 
+  const getActiveOrbCount = () => totalActiveOrbs;
+
+  const getMaxOrbBudget = () => maxOrbBudget;
+
+  const setMaxOrbBudget = (limit: number) => {
+    const clean = Number.isFinite(limit) ? Math.max(40, Math.min(2000, Math.round(limit))) : DEFAULT_MAX_VFX_ORBS;
+    maxOrbBudget = clean;
+    enforceOrbBudget(true);
+    currentDecayRate = computeCrowdDecayBase();
+  };
+
+  const getCurrentDecayRate = () => currentDecayRate;
+
   const clearAll = () => {
     while (actors.length > 0) {
       destroyActorAt(actors.length - 1);
     }
+    totalActiveOrbs = 0;
+    currentDecayRate = 1.0;
     pendingShake = 0;
     pendingFovPunch = 0;
     pendingPose = { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0, style: 'none' };
@@ -6747,6 +6842,10 @@ export function createPhysicalSkillVfx3D(
     consumeCameraPose,
     getLastCastDurationSec,
     getActiveCount,
+    getActiveOrbCount,
+    getMaxOrbBudget,
+    setMaxOrbBudget,
+    getCurrentDecayRate,
     clearAll,
     dispose,
   };

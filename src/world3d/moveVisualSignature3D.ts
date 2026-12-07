@@ -85,6 +85,30 @@ export type MoveAudioVariantId =
   | 'melody'
   | 'steam';
 
+export type MoveCasterMotionKind3D = 'none' | 'dash_through' | 'leap_slam' | 'melee_rush' | 'spin_roll';
+
+export type MoveImpactImpulseMode3D =
+  | 'none'
+  | 'radial_blast'
+  | 'directional_push'
+  | 'upward_launch'
+  | 'vortex_pull'
+  | 'quake_toss';
+
+export interface MoveImpactImpulseProfile3D {
+  mode: MoveImpactImpulseMode3D;
+  /** Horizontal / radial knockback speed impulse (m/s base before scale boost) */
+  strength: number;
+  /** Vertical launch impulse (m/s base) */
+  lift: number;
+  /** Physical blast / shockwave reach in meters */
+  radius: number;
+  /** Whether physical particles & small orbs are pushed/swirled */
+  affectsOrbs: boolean;
+  /** Whether Pokémon / NPCs feel knockback or stagger */
+  affectsActors: boolean;
+}
+
 export interface MoveVisualStyleProfile3D {
   subStyle: MoveSubStyleId;
   /** Optional 3-tone [coreHex, midHex, deepHex] accent override for signature moves (e.g. sakura petals, sacred blue fire, golden coins!) */
@@ -214,8 +238,64 @@ const MELODY_MOVE_IDS = new Set([
 
 const PETAL_MOVE_IDS = new Set(['petal_dance', 'petal_blizzard', 'flower_trick', 'magical_leaf', 'chloroblast', 'seed_flare']);
 const LEAF_BLADE_MOVE_IDS = new Set(['leaf_storm', 'razor_leaf', 'leaf_blade', 'solar_blade', 'leaf_tornado', 'leafage', 'trailblaze']);
-const TIMBER_MOVE_IDS = new Set(['wood_hammer', 'ivy_cudgel', 'drum_beating', 'branch_poke', 'grav_apple', 'trop_kick']);
-const SEED_MOVE_IDS = new Set(['seed_bomb', 'bullet_seed', 'energy_ball', 'worry_seed', 'sappy_seed', 'apple_acid']);
+const TIMBER_MOVE_IDS = new Set(['wood_hammer', 'ivy_cudgel']);
+const SEED_MOVE_IDS = new Set(['seed_bomb', 'bullet_seed', 'worry_seed', 'sappy_seed', 'apple_acid']);
+
+/**
+ * Core handcrafted moves whose dedicated 3D archetype (`fire_jet`, `water_jet`, `ice_spears`,
+ * `lightning_strike`, `rock_slide`, `stone_edge`, `tectonic_quake`, `draco_meteor`, `energy_beam`,
+ * `psychic_telekinesis`, `spectral_rift_wisp`, `lunar_prism_bloom`, `venom_mire_burst`, `gale_stream`,
+ * `wind_vortex`, `elemental_trap_vortex`, `kinetic_strike`, `steel_blade_barrage`, `thorn_vine_surge`)
+ * must NEVER be hijacked by generic keyword/behavior fallbacks!
+ */
+const CORE_HANDCRAFTED_ARCHETYPE_IDS = new Set([
+  'flamethrower',
+  'hydro_pump',
+  'water_gun',
+  'surf',
+  'ice_beam',
+  'blizzard',
+  'sheer_cold',
+  'freeze_dry',
+  'thunderbolt',
+  'thunder',
+  'thunder_shock',
+  'shock_wave',
+  'volt_switch',
+  'pika_papow',
+  'earthquake',
+  'fissure',
+  'earth_power',
+  'rock_slide',
+  'rock_throw',
+  'stone_edge',
+  'rock_wrecker',
+  'hurricane',
+  'twister',
+  'gust',
+  'fire_spin',
+  'magma_storm',
+  'whirlpool',
+  'sand_tomb',
+  'draco_meteor',
+  'dragon_pulse',
+  'flash_cannon',
+  'solar_beam',
+  'hyper_beam',
+  'frenzy_plant',
+  'sludge_wave',
+  'shadow_star',
+  'dark_pulse',
+  'moonblast',
+  'bug_buzz',
+  'behemoth_blade',
+  'close_combat',
+  'psychic_nova',
+  'psychic',
+  'confusion',
+  'psyshock',
+  'giga_impact',
+]);
 
 const ANVIL_SLAM_MOVE_IDS = new Set([
   'gigaton_hammer',
@@ -223,10 +303,13 @@ const ANVIL_SLAM_MOVE_IDS = new Set([
   'iron_head',
   'meteor_mash',
   'steel_roller',
+  'behemoth_bash',
+  'hard_press',
   'body_slam',
   'double_edge',
   'skull_bash',
-  'mega_kick',
+  'stomp',
+  'strength',
   'high_horsepower',
   'headlong_rush',
   'heat_crash',
@@ -235,7 +318,25 @@ const ANVIL_SLAM_MOVE_IDS = new Set([
   'ice_hammer',
   'crabhammer',
   'dragon_hammer',
+  'grav_apple',
+  'shadow_bone',
+  'head_smash',
+  'rock_smash',
+  'sky_drop',
+  'seismic_toss',
+  'vital_throw',
+  'submission',
+  'circle_throw',
+  'storm_throw',
+  'superpower',
+  'flying_press',
+  'supercell_slam',
 ]);
+
+function hasWordToken(id: string, ...words: string[]): boolean {
+  const parts = id.split('_');
+  return words.some((w) => parts.includes(w));
+}
 
 /**
  * Resolves a rich, deterministic, move-specific visual & audio style profile for ANY of the 865 moves.
@@ -484,15 +585,194 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '爆裂棘壳地雷',
     };
   }
-  if (id === 'armor_cannon') {
+  if (id === 'armor_cannon' || id === 'electro_shot') {
+    const isElecRail = id === 'electro_shot';
     return {
       subStyle: 'artillery_cannon',
-      paletteOverride: [0xfff8c5, 0xff4d24, 0x991b1b],
+      paletteOverride: isElecRail ? [0xffffff, 0x38bdf8, 0xfcc419] : [0xfff8c5, 0xff4d24, 0x991b1b],
       powerScale: Math.max(1.2, powerScale),
       durationScale: 1.12,
       burstWaves: 1,
       audioVariant: 'default',
-      styleTagZh: '赤金重炮光束',
+      styleTagZh: isElecRail ? '蓄能电轨光束' : '赤金重炮光束',
+    };
+  }
+  // 3b. Electric Iconic Sub-Styles — give every marquee Electric move unmistakable silhouette & color!
+  if (id === 'electro_drift') {
+    return {
+      subStyle: 'comet_dash',
+      paletteOverride: [0xffffff, 0x67e8f9, 0x7c3aed],
+      powerScale: Math.max(1.16, powerScale),
+      durationScale: 0.96,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '高速电弧漂移突进',
+    };
+  }
+  if (id === 'catastropika' || id === 'bolt_strike') {
+    const isZekrom = id === 'bolt_strike';
+    return {
+      subStyle: 'v_emblem_dive',
+      paletteOverride: isZekrom ? [0xe0fbff, 0x38bdf8, 0x1e1b4b] : [0xffffff, 0xffe438, 0xf59f00],
+      powerScale: Math.max(1.24, powerScale),
+      durationScale: 1.14,
+      burstWaves: 1,
+      audioVariant: 'explosion',
+      styleTagZh: isZekrom ? '黑雷巨电俯冲' : '超载皮卡雷电俯冲',
+    };
+  }
+  if (id === 'zap_cannon') {
+    return {
+      subStyle: 'blazing_orb_bomb',
+      paletteOverride: [0xffffff, 0xffe066, 0x1c7ed6],
+      powerScale: Math.max(1.2, powerScale),
+      durationScale: 1.1,
+      burstWaves: 1,
+      audioVariant: 'explosion',
+      styleTagZh: '电磁高压巨炮球',
+    };
+  }
+  if (id === 'fusion_bolt') {
+    return {
+      subStyle: 'thermal_supernova',
+      paletteOverride: [0xffffff, 0xffe438, 0x22d3ee],
+      powerScale: Math.max(1.14, powerScale),
+      durationScale: 1.08,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '交错雷电超新星',
+    };
+  }
+  if (id === 'discharge' || id === 'thunder_cage' || id === 'rising_voltage') {
+    const pal: readonly [number, number, number] =
+      id === 'thunder_cage'
+        ? [0xffffff, 0x67e8f9, 0x2563eb]
+        : id === 'rising_voltage'
+          ? [0xfff9db, 0xffd43b, 0x15aabf]
+          : [0xffffff, 0xffe438, 0x38bdf8];
+    return {
+      subStyle: 'flame_pillar_ring',
+      paletteOverride: pal,
+      powerScale: Math.max(1.06, powerScale),
+      durationScale: id === 'thunder_cage' ? 1.24 : 1.06,
+      burstWaves: id === 'thunder_cage' ? 7 : 5,
+      audioVariant: 'default',
+      styleTagZh:
+        id === 'thunder_cage'
+          ? '高压雷电囚笼'
+          : id === 'rising_voltage'
+            ? '大地飙升电柱'
+            : '全向过载放电环',
+    };
+  }
+  if (id === 'wildbolt_storm') {
+    return {
+      subStyle: 'elemental_heat_sweep',
+      paletteOverride: [0xffffff, 0xffe066, 0x3b82f6],
+      powerScale: Math.max(1.16, powerScale),
+      durationScale: 1.12,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '鸣雷风暴横扫',
+    };
+  }
+  if (id === 'm_10_000_000_volt_thunderbolt') {
+    return {
+      subStyle: 'prism_starburst',
+      paletteOverride: [0xffffff, 0xffe438, 0xec4899],
+      powerScale: Math.max(1.32, powerScale),
+      durationScale: 1.22,
+      burstWaves: 3,
+      audioVariant: 'explosion',
+      styleTagZh: '七彩千万伏特星爆',
+    };
+  }
+  if (id === 'stoked_sparksurfer') {
+    return {
+      subStyle: 'comet_dash',
+      paletteOverride: [0xffffff, 0xffe066, 0x22d3ee],
+      powerScale: Math.max(1.22, powerScale),
+      durationScale: 1.04,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '雷电冲浪极速突进',
+    };
+  }
+  if (id === 'bolt_beak' || id === 'zing_zap') {
+    return {
+      subStyle: 'drill_horn',
+      paletteOverride: [0xffffff, 0xffe438, 0xf59f00],
+      powerScale: Math.max(1.04, powerScale),
+      durationScale: 0.92,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: id === 'bolt_beak' ? '高压电喙突刺' : '带电棘刺钻冲',
+    };
+  }
+  if (id === 'spark') {
+    return {
+      subStyle: 'speed_dash',
+      paletteOverride: [0xffffff, 0xffe438, 0x62e6ff],
+      powerScale: 0.92,
+      durationScale: 0.86,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '电光疾驰闪袭',
+    };
+  }
+  if (id === 'nuzzle') {
+    return {
+      subStyle: 'play_rough_tumble',
+      paletteOverride: [0xfff9db, 0xffe066, 0xff8787],
+      powerScale: 0.78,
+      durationScale: 0.88,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh: '萌电贴贴蹭脸',
+    };
+  }
+  if (id === 'buzzy_buzz') {
+    return {
+      subStyle: 'fiery_orbit_dance',
+      paletteOverride: [0xffffff, 0xffe438, 0x38bdf8],
+      powerScale,
+      durationScale: 1.02,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh: '环绕麻痹电舞',
+    };
+  }
+  if (id === 'double_shock') {
+    return {
+      subStyle: 'rapid_flurry',
+      paletteOverride: [0xffffff, 0xffe438, 0x62e6ff],
+      powerScale: Math.max(1.12, powerScale),
+      durationScale: 0.96,
+      burstWaves: 4,
+      audioVariant: 'default',
+      styleTagZh: '双段超载电击连打',
+    };
+  }
+  if (id === 'splintered_stormshards') {
+    return {
+      subStyle: 'flame_pillar_ring',
+      paletteOverride: [0xfef3c7, 0xb08968, 0x5c4033],
+      powerScale: Math.max(1.28, powerScale),
+      durationScale: 1.18,
+      burstWaves: 7,
+      audioVariant: 'explosion',
+      styleTagZh: '岩牙裂石狂潮',
+    };
+  }
+  if (id === 'outrage') {
+    return {
+      subStyle: 'elemental_fist_barrage',
+      paletteOverride: [0xffd080, 0xff4d24, 0x7c3aed],
+      powerScale: Math.max(1.18, powerScale),
+      durationScale: 1.08,
+      burstWaves: 4,
+      audioVariant: 'default',
+      styleTagZh: '龙怒狂暴连打',
     };
   }
   if (id === 'pyro_ball' || id === 'fusion_flare' || id === 'searing_shot' || id === 'fireball' || id === 'flame_burst') {
@@ -563,17 +843,41 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '轻巧火星速射',
     };
   }
-  if (id === 'flame_wheel' || id === 'blazing_torque' || id === 'sizzly_slide' || id === 'rollout' || id === 'steamroller' || id === 'gyro_ball' || id === 'ice_ball' || id === 'spin_out') {
+  if (
+    id === 'flame_wheel' ||
+    id === 'blazing_torque' ||
+    id === 'sizzly_slide' ||
+    id === 'rollout' ||
+    id === 'steamroller' ||
+    id === 'gyro_ball' ||
+    id === 'ice_ball' ||
+    id === 'spin_out' ||
+    id === 'mortal_spin' ||
+    id === 'noxious_torque' ||
+    id === 'darkest_lariat' ||
+    id === 'rapid_spin'
+  ) {
     return {
       subStyle: 'flame_wheel_roll',
       powerScale,
       durationScale: 0.98,
       burstWaves: 1,
       audioVariant: 'default',
-      styleTagZh: type === 'fire' ? '高速烈焰火轮' : '高速旋轮碾压',
+      styleTagZh: type === 'fire' ? '高速烈焰火轮' : type === 'poison' ? '高速剧毒旋轮' : '高速旋轮碾压',
     };
   }
-  if (id === 'fire_lash' || id === 'power_whip' || id === 'vine_whip' || id === 'brutal_swing' || id === 'aqua_tail' || id === 'dragon_tail' || id === 'iron_tail' || id === 'poison_tail' || id === 'breaking_swipe') {
+  if (
+    id === 'fire_lash' ||
+    id === 'power_whip' ||
+    id === 'vine_whip' ||
+    id === 'brutal_swing' ||
+    id === 'lash_out' ||
+    id === 'aqua_tail' ||
+    id === 'dragon_tail' ||
+    id === 'iron_tail' ||
+    id === 'poison_tail' ||
+    id === 'breaking_swipe'
+  ) {
     return {
       subStyle: 'whip_lash',
       powerScale,
@@ -583,14 +887,26 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: type === 'fire' ? '爆裂烈焰长鞭' : '柔韧甩鞭抽击',
     };
   }
-  if (id === 'blaze_kick' || id === 'triple_axel' || id === 'high_jump_kick' || id === 'low_kick' || id === 'rolling_kick' || id === 'mega_kick' || id === 'axe_kick' || id === 'thunderous_kick') {
+  if (
+    id === 'blaze_kick' ||
+    id === 'trop_kick' ||
+    id === 'triple_axel' ||
+    id === 'high_jump_kick' ||
+    id === 'low_kick' ||
+    id === 'rolling_kick' ||
+    id === 'mega_kick' ||
+    id === 'axe_kick' ||
+    id === 'thunderous_kick' ||
+    id === 'jump_kick' ||
+    id === 'double_kick'
+  ) {
     return {
       subStyle: 'blade_cleave',
       powerScale,
       durationScale: 0.92,
       burstWaves: id === 'triple_axel' ? 3 : 2,
       audioVariant: 'default',
-      styleTagZh: type === 'fire' ? '烈焰回旋踢弧' : '回旋劲踢斩弧',
+      styleTagZh: id === 'trop_kick' ? '热带回旋劲踢' : type === 'fire' ? '烈焰回旋踢弧' : '回旋劲踢斩弧',
     };
   }
   if (
@@ -606,15 +922,26 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
     id === 'raging_fury' ||
     id === 'temper_flare' ||
     id === 'rage_fist' ||
+    id === 'shadow_punch' ||
     id === 'plasma_fists' ||
     id === 'jet_punch' ||
-    id === 'wicked_blow'
+    id === 'wicked_blow' ||
+    id === 'sucker_punch' ||
+    id === 'knock_off' ||
+    id === 'beat_up' ||
+    id === 'payback' ||
+    id === 'punishment' ||
+    id === 'brick_break' ||
+    id === 'wake_up_slap' ||
+    id === 'revenge' ||
+    id === 'counter' ||
+    id === 'reversal'
   ) {
     return {
       subStyle: 'elemental_fist_barrage',
       powerScale,
       durationScale: 0.96,
-      burstWaves: id === 'raging_fury' ? 4 : 3,
+      burstWaves: id === 'raging_fury' || id === 'beat_up' ? 4 : 3,
       audioVariant: 'default',
       styleTagZh: id === 'raging_fury' ? '狂怒赤焰连拳' : type === 'fire' ? '炽焰重拳轰击' : '元素重拳连打',
     };
@@ -640,11 +967,22 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
   ) {
     return {
       subStyle: 'comet_dash',
+      paletteOverride:
+        id === 'volt_tackle'
+          ? [0xffffff, 0xffe438, 0xf59f00]
+          : id === 'wild_charge'
+            ? [0xfff9db, 0xffd43b, 0x38bdf8]
+            : undefined,
       powerScale,
       durationScale: 0.94,
       burstWaves: 1,
       audioVariant: 'default',
-      styleTagZh: '元素彗星突进',
+      styleTagZh:
+        id === 'volt_tackle'
+          ? '金电彗星猛冲'
+          : id === 'wild_charge'
+            ? '狂野电弧撞击'
+            : '元素彗星突进',
     };
   }
 
@@ -671,7 +1009,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '虹彩泡沫连弹',
     };
   }
-  if (id === 'muddy_water' || id === 'mud_bomb' || id === 'mud_shot') {
+  if (id === 'muddy_water') {
     return {
       subStyle: 'muddy_surge',
       paletteOverride: [0xd6ccc2, 0x8d6e63, 0x4e342e],
@@ -680,6 +1018,28 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       burstWaves: 1,
       audioVariant: 'default',
       styleTagZh: '浑浊泥流奔涌',
+    };
+  }
+  if (id === 'mud_bomb' || id === 'mud_shot') {
+    return {
+      subStyle: 'gunk_boulder',
+      paletteOverride: [0xd6ccc2, 0x8d6e63, 0x4e342e],
+      powerScale,
+      durationScale: 1.0,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '厚重泥团抛砸',
+    };
+  }
+  if (id === 'razor_shell') {
+    return {
+      subStyle: 'blade_cleave',
+      paletteOverride: [0xe0fbff, 0x38bdf8, 0x1d4ed8],
+      powerScale,
+      durationScale: 0.92,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh: '水刃贝壳斩击',
     };
   }
   if (id === 'origin_pulse' || id === 'water_pulse') {
@@ -752,7 +1112,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '巨型污泥抛砸',
     };
   }
-  if (id === 'poison_jab' || id === 'cross_poison' || id === 'dire_claw' || id === 'poison_tail' || id === 'poison_sting' || (type === 'poison' && damageClass === 'physical')) {
+  if (id === 'poison_jab' || id === 'cross_poison' || id === 'dire_claw' || id === 'poison_sting' || id === 'barb_barrage') {
     return {
       subStyle: 'toxic_stabs',
       paletteOverride: [0xd946ef, 0x84cc16, 0x4c1d95],
@@ -775,8 +1135,8 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
     };
   }
 
-  // 7. Ghost Iconic Sub-Styles
-  if (id === 'shadow_force' || id === 'phantom_force' || id === 'shadow_claw' || id === 'shadow_sneak' || id === 'spectral_thief' || id === 'shadow_punch' || (type === 'ghost' && damageClass === 'physical')) {
+  // 7. Ghost Iconic Sub-Styles (strict move-authentic split — NO blanket physical-ghost catch-all!)
+  if (id === 'shadow_force' || id === 'phantom_force' || id === 'shadow_claw' || id === 'shadow_sneak' || id === 'spectral_thief') {
     return {
       subStyle: 'shadow_ambush',
       paletteOverride: [0x99f6ff, 0x6c42f5, 0x16072b],
@@ -787,7 +1147,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '潜影鬼爪奇袭',
     };
   }
-  if (id === 'astral_barrage' || id === 'poltergeist' || id === 'hex' || id === 'ominous_wind' || id === 'spirit_shackle') {
+  if (id === 'astral_barrage' || id === 'poltergeist' || id === 'hex' || id === 'ominous_wind' || id === 'spirit_shackle' || id === 'last_respects') {
     return {
       subStyle: 'astral_barrage',
       paletteOverride: [0xc4b5fd, 0x7c3aed, 0x1e1b4b],
@@ -795,38 +1155,75 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       durationScale: 1.15,
       burstWaves: 3,
       audioVariant: 'default',
-      styleTagZh: '星碎灵潮齐射',
+      styleTagZh: id === 'spirit_shackle' ? '缝影灵箭齐射' : '星碎灵潮齐射',
     };
   }
 
-  // 8. Dark Iconic Sub-Styles
+  // 8. Dark, Flying, Rock, Steel & Fighting Blade / Cleave Moves (NO blanket physical-dark catch-all!)
   if (
     id === 'night_slash' ||
     id === 'kowtow_cleave' ||
     id === 'throat_chop' ||
-    id === 'wicked_blow' ||
-    id === 'sucker_punch' ||
-    id === 'knock_off' ||
-    id === 'foul_play' ||
-    id === 'darkest_lariat' ||
-    (type === 'dark' && damageClass === 'physical')
+    id === 'ceaseless_edge' ||
+    id === 'sacred_sword' ||
+    id === 'secret_sword' ||
+    id === 'aerial_ace' ||
+    id === 'wing_attack' ||
+    id === 'air_cutter' ||
+    id === 'dual_wingbeat' ||
+    id === 'stone_axe' ||
+    id === 'mighty_cleave' ||
+    id === 'steel_wing' ||
+    id === 'scratch' ||
+    id === 'slash' ||
+    id === 'crush_claw' ||
+    id === 'cut' ||
+    id === 'false_swipe' ||
+    id === 'razor_wind'
   ) {
     return {
       subStyle: 'blade_cleave',
-      paletteOverride: [0xff6b9d, 0x9d174d, 0x09040f],
+      paletteOverride: type === 'dark' ? [0xff6b9d, 0x9d174d, 0x09040f] : undefined,
       powerScale,
       durationScale: 0.9,
       burstWaves: 2,
       audioVariant: 'default',
-      styleTagZh: '暗影疾刃交叉斩',
+      styleTagZh:
+        type === 'dark'
+          ? '暗影疾刃交叉斩'
+          : type === 'flying'
+            ? '疾风翼刃斜斩'
+            : type === 'rock'
+              ? '岩斧重劈裂斩'
+              : '利刃斜掠劈斩',
+    };
+  }
+  if (id === 'thief' || id === 'pursuit' || id === 'feint_attack' || id === 'foul_play' || id === 'false_surrender') {
+    return {
+      subStyle: 'shadow_ambush',
+      paletteOverride: [0xf06595, 0x702459, 0x11051c],
+      powerScale,
+      durationScale: 0.9,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '暗影奇袭突刺',
     };
   }
 
-  // 9. Fairy Iconic Sub-Styles
-  if (id === 'dazzling_gleam' || id === 'light_of_ruin' || id === 'misty_explosion' || id === 'fleur_cannon') {
+  // 9. Fairy / Psychic / Steel Prism Starburst & Play Rough
+  if (
+    id === 'dazzling_gleam' ||
+    id === 'light_of_ruin' ||
+    id === 'misty_explosion' ||
+    id === 'fleur_cannon' ||
+    id === 'expanding_force' ||
+    id === 'mirror_coat' ||
+    id === 'glitzy_glow' ||
+    id === 'metal_burst'
+  ) {
     return {
       subStyle: 'prism_starburst',
-      paletteOverride: [0xffffff, 0xffb3d9, 0x9775fa],
+      paletteOverride: type === 'fairy' ? [0xffffff, 0xffb3d9, 0x9775fa] : undefined,
       powerScale: Math.max(1.08, powerScale),
       durationScale: 1.08,
       burstWaves: 2,
@@ -834,7 +1231,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '棱镜星爆闪耀',
     };
   }
-  if (id === 'play_rough' || id === 'spirit_break' || (type === 'fairy' && damageClass === 'physical')) {
+  if (id === 'play_rough' || id === 'spirit_break' || id === 'lets_snuggle_forever') {
     return {
       subStyle: 'play_rough_tumble',
       paletteOverride: [0xfff3bf, 0xff85c0, 0xda77f2],
@@ -846,19 +1243,24 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
     };
   }
 
-  // 10. Sonic / Voice / Melody Moves (across Normal, Fairy, Dragon, Electric, Water, Dark!)
-  if (MELODY_MOVE_IDS.has(id) || id.includes('voice') || id.includes('song')) {
+  // 10. Sonic / Voice / Melody / Drum Moves (across Normal, Fairy, Grass, Psychic, Dragon, Electric, Water, Dark!)
+  if (
+    MELODY_MOVE_IDS.has(id) ||
+    id === 'drum_beating' ||
+    id === 'psychic_noise' ||
+    hasWordToken(id, 'voice', 'song', 'noise')
+  ) {
     return {
       subStyle: 'melody_wave',
       powerScale,
       durationScale: 1.12,
       burstWaves: 3,
       audioVariant: 'melody',
-      styleTagZh: '谐振声波扩散',
+      styleTagZh: id === 'drum_beating' ? '震地鼓点声波' : '谐振声波扩散',
     };
   }
 
-  // 11. Bug Iconic Sub-Styles
+  // 11. Bug & Piercing Horn / Beak / Branch Moves
   if (id === 'x_scissor' || id === 'fury_cutter' || id === 'skitter_smack' || id === 'fell_stinger') {
     return {
       subStyle: 'x_scissor_cleave',
@@ -870,14 +1272,32 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '十字虫镰交叉剪',
     };
   }
-  if (id === 'megahorn' || id === 'lunge' || id === 'first_impression' || id === 'u_turn' || id === 'smart_strike' || id === 'drill_run' || id === 'horn_attack') {
+  if (
+    id === 'megahorn' ||
+    id === 'lunge' ||
+    id === 'first_impression' ||
+    id === 'u_turn' ||
+    id === 'smart_strike' ||
+    id === 'drill_run' ||
+    id === 'drill_peck' ||
+    id === 'peck' ||
+    id === 'pluck' ||
+    id === 'branch_poke' ||
+    id === 'horn_attack' ||
+    id === 'horn_drill'
+  ) {
     return {
       subStyle: 'drill_horn',
       powerScale: Math.max(1.05, powerScale),
       durationScale: 0.92,
       burstWaves: 1,
       audioVariant: 'default',
-      styleTagZh: '螺旋巨角贯穿',
+      styleTagZh:
+        type === 'flying'
+          ? '高速啄钻突刺'
+          : id === 'branch_poke'
+            ? '锐枝突刺穿击'
+            : '螺旋巨角贯穿',
     };
   }
   if (id === 'pollen_puff' || id === 'silver_wind' || id === 'signal_beam') {
@@ -889,6 +1309,17 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       burstWaves: 2,
       audioVariant: 'default',
       styleTagZh: '金光花粉爆散',
+    };
+  }
+  if (id === 'beak_blast') {
+    return {
+      subStyle: 'artillery_cannon',
+      paletteOverride: [0xfff3bf, 0xff7b1c, 0xb91c1c],
+      powerScale: Math.max(1.12, powerScale),
+      durationScale: 1.08,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '炙热鸟嘴加农',
     };
   }
 
@@ -969,8 +1400,20 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
     };
   }
 
-  // 14. Rich Keyword + Behavior-Driven Diversity across ALL remaining 800+ national moves!
-  // Prevents same-type moves from collapsing into 1 identical fallback visual!
+  // 14. Core Handcrafted Archetype Guard — keep iconic moves on their own bespoke 3D archetype!
+  if (CORE_HANDCRAFTED_ARCHETYPE_IDS.has(id)) {
+    return {
+      subStyle: 'default',
+      powerScale,
+      durationScale,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '',
+    };
+  }
+
+  // 15. Strict Word-Token + Behavior Diversity across ALL remaining national moves!
+  // Uses exact word tokens (`hasWordToken`) so e.g. `flash_cannon` or `splishy_splash` NEVER falsely matches `lash`!
   if (hitCount >= 2 || behavior === 'multi_hit_burst') {
     return {
       subStyle: 'rapid_flurry',
@@ -981,7 +1424,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: `${Math.max(2, hitCount)}段连续猛攻`,
     };
   }
-  if (id.includes('punch') || id.includes('fist') || id.includes('palm') || id.includes('chop')) {
+  if (hasWordToken(id, 'punch', 'fist', 'fists', 'palm', 'chop', 'slap')) {
     return {
       subStyle: 'elemental_fist_barrage',
       powerScale,
@@ -991,7 +1434,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '元素重拳连打',
     };
   }
-  if (id.includes('whip') || id.includes('lash') || id.includes('tail')) {
+  if (hasWordToken(id, 'whip', 'lash', 'tail')) {
     return {
       subStyle: 'whip_lash',
       powerScale,
@@ -1001,7 +1444,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '柔韧甩鞭抽击',
     };
   }
-  if (id.includes('slash') || id.includes('claw') || id.includes('cut') || id.includes('blade') || id.includes('kick')) {
+  if (hasWordToken(id, 'slash', 'claw', 'cut', 'blade', 'kick', 'axe', 'cleave', 'cutter')) {
     return {
       subStyle: 'blade_cleave',
       powerScale,
@@ -1011,7 +1454,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '利刃斜掠劈斩',
     };
   }
-  if (id.includes('cannon') || id.includes('beam') || id.includes('laser')) {
+  if (hasWordToken(id, 'cannon', 'beam', 'laser')) {
     return {
       subStyle: 'artillery_cannon',
       powerScale: Math.max(1.05, powerScale),
@@ -1021,7 +1464,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '蓄能重炮光束',
     };
   }
-  if (id.includes('ball') || id.includes('bomb') || id.includes('shot') || id.includes('orb') || id.includes('sphere')) {
+  if (hasWordToken(id, 'ball', 'bomb', 'shot', 'orb', 'sphere')) {
     return {
       subStyle: 'blazing_orb_bomb',
       powerScale,
@@ -1031,7 +1474,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '元素能量球爆破',
     };
   }
-  if (id.includes('trap') || id.includes('mine')) {
+  if (hasWordToken(id, 'trap', 'mine')) {
     return {
       subStyle: 'landmine_trap_detonate',
       powerScale,
@@ -1041,7 +1484,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '陷阱爆裂引爆',
     };
   }
-  if (id.includes('dance')) {
+  if (hasWordToken(id, 'dance')) {
     return {
       subStyle: 'fiery_orbit_dance',
       powerScale,
@@ -1061,7 +1504,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '突进冲锋猛撞',
     };
   }
-  if (behavior === 'splash_bomb' || behavior === 'homing_orb') {
+  if ((behavior === 'splash_bomb' || behavior === 'homing_orb') && type !== 'electric' && type !== 'rock') {
     return {
       subStyle: 'blazing_orb_bomb',
       powerScale,
@@ -1071,7 +1514,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: behavior === 'homing_orb' ? '追踪元素光弹' : '抛物线爆裂弹',
     };
   }
-  if (behavior === 'nova_ring' && rawPower >= 95 && type !== 'ground' && type !== 'water') {
+  if (behavior === 'nova_ring' && rawPower >= 95 && type !== 'ground' && type !== 'water' && type !== 'ice' && type !== 'rock' && type !== 'poison') {
     return {
       subStyle: 'flame_pillar_ring',
       powerScale,
@@ -1081,7 +1524,7 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       styleTagZh: '连环元素柱喷涌',
     };
   }
-  if (behavior === 'nova_ring' && rawPower > 0 && type !== 'ground' && type !== 'water') {
+  if (behavior === 'nova_ring' && rawPower > 0 && type !== 'ground' && type !== 'water' && type !== 'rock') {
     return {
       subStyle: 'elemental_heat_sweep',
       powerScale,
@@ -1109,5 +1552,305 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
     burstWaves: 1,
     audioVariant: 'default',
     styleTagZh: '',
+  };
+}
+
+const MELEE_CORE_IDS = new Set([
+  'close_combat',
+  'behemoth_blade',
+  'giga_impact',
+  'tackle',
+  'take_down',
+  'thrash',
+  'double_edge',
+  'endeavor',
+  'retaliate',
+  'headbutt',
+  'horn_attack',
+  'brick_break',
+  'cross_chop',
+  'iron_tail',
+  'aqua_tail',
+  'dragon_tail',
+  'outrage',
+  'flare_blitz',
+  'volt_tackle',
+  'wild_charge',
+  'electro_drift',
+  'brave_bird',
+  'wave_crash',
+  'liquidation',
+  'razor_shell',
+  'catastropika',
+  'bolt_strike',
+  'stoked_sparksurfer',
+  'supercell_slam',
+  'trop_kick',
+  'blaze_kick',
+]);
+
+/**
+ * Classifies how the casting Pokémon itself should physically move in 3D when executing a move:
+ * - `'dash_through'`: high-speed charge / drift / dive straight into & past the target (`伏特攻击`, `闪电猛冲`, `勇鸟猛攻`, `闪焰冲锋`, `电光一闪`...)
+ * - `'leap_slam'`: vault high into the air and slam straight down onto the target (`木槌`, `巨力锤`, `闪电强袭`, `重磅冲撞`, `十万马力`...)
+ * - `'spin_roll'`: rapid spinning roll / tumble charge (`火焰轮`, `滚动`, `气场轮`, `嬉闹`, `蹭蹭脸颊`...)
+ * - `'melee_rush'`: agile dash up to close quarters, perform melee strike, then spring back (`近身战`, `雷电拳`, `咬碎`, `暗袭要害`, `热带踢`, `十字剪`...)
+ * - `'none'`: ranged beams, projectiles, sky calls, weather & status rituals
+ */
+export function resolveMoveCasterMotion3D(input: MoveStyleInput): MoveCasterMotionKind3D {
+  const id = (input.id ?? input.skillId ?? '').toLowerCase();
+  const damageClass: SkillDamageClass = input.damageClass ?? (input.category === 'support' ? 'status' : 'special');
+  const behavior: SkillBehavior3D | string = input.behavior ?? '';
+  if (damageClass === 'status' || input.category === 'support') return 'none';
+
+  const prof = resolveMoveStyleProfile3D(input);
+  switch (prof.subStyle) {
+    case 'comet_dash':
+    case 'speed_dash':
+    case 'v_emblem_dive':
+    case 'drill_horn':
+      return 'dash_through';
+    case 'anvil_slam':
+    case 'timber_smash':
+      return 'leap_slam';
+    case 'flame_wheel_roll':
+    case 'play_rough_tumble':
+      return 'spin_roll';
+    case 'fang_chomp':
+    case 'elemental_fist_barrage':
+    case 'blade_cleave':
+    case 'x_scissor_cleave':
+    case 'toxic_stabs':
+    case 'shadow_ambush':
+    case 'whip_lash':
+      return 'melee_rush';
+    case 'rapid_flurry':
+      return damageClass === 'physical' ? 'melee_rush' : 'none';
+    case 'flame_pillar_ring':
+    case 'volcanic_eruption':
+    case 'thermal_supernova':
+    case 'nuclear_explosion':
+    case 'prism_starburst':
+    case 'melody_wave':
+    case 'abyssal_pulse':
+    case 'blazing_orb_bomb':
+    case 'artillery_cannon':
+    case 'tri_element_beam':
+    case 'star_volley':
+    case 'bubble_stream':
+    case 'seed_barrage':
+    case 'astral_barrage':
+    case 'gunk_boulder':
+    case 'leaf_boomerang':
+    case 'petal_storm':
+    case 'pollen_burst':
+    case 'acid_mist':
+    case 'scald_steam':
+    case 'elemental_heat_sweep':
+    case 'fiery_orbit_dance':
+    case 'landmine_trap_detonate':
+    case 'gold_coin_rain':
+    case 'sacred_flame':
+    case 'fire_blast_kanji':
+    case 'muddy_surge':
+      return 'none';
+    default:
+      break;
+  }
+
+  if (id === 'giga_impact' || id === 'electro_drift' || id === 'stoked_sparksurfer') {
+    return 'dash_through';
+  }
+  if (id === 'close_combat' || id === 'behemoth_blade' || MELEE_CORE_IDS.has(id)) {
+    return 'melee_rush';
+  }
+  if (damageClass === 'physical' && behavior === 'dash_strike') {
+    return 'dash_through';
+  }
+  if (
+    damageClass === 'physical' &&
+    behavior !== 'homing_orb' &&
+    behavior !== 'piercing_beam' &&
+    behavior !== 'sky_strike' &&
+    behavior !== 'meteor_drop' &&
+    behavior !== 'quake_ring' &&
+    behavior !== 'nova_ring' &&
+    behavior !== 'splash_bomb' &&
+    !hasWordToken(id, 'rock', 'stone', 'seed', 'shot', 'bomb', 'throw', 'slide', 'edge', 'icicle', 'shard', 'arrow', 'shackle', 'darts')
+  ) {
+    return 'melee_rush';
+  }
+  return 'none';
+}
+
+/**
+ * Classifies the physical shockwave / knockback impulse a skill imparts onto nearby Pokémon, NPCs,
+ * and physical orbs/particles (`PhysicalParticleField3D` + dynamic arena balls/pickups).
+ */
+export function resolveMoveImpactImpulse3D(input: MoveStyleInput): MoveImpactImpulseProfile3D {
+  const id = (input.id ?? input.skillId ?? '').toLowerCase();
+  const type: PokemonType18 = input.pokemonType ?? input.skillType ?? 'normal';
+  const damageClass: SkillDamageClass = input.damageClass ?? (input.category === 'support' ? 'status' : 'special');
+  const behavior: SkillBehavior3D | string = input.behavior ?? '';
+  const rawPower = input.rawPower ?? (damageClass === 'status' ? 0 : 80);
+  const pwrFactor = Math.max(0.55, Math.min(1.55, 0.52 + rawPower / 110));
+  const prof = resolveMoveStyleProfile3D(input);
+
+  // Status moves generally don't knock back actors, except weather & barrier gusts gently scattering small orbs!
+  if (damageClass === 'status' || input.category === 'support') {
+    if (prof.subStyle === 'status_weather' || id === 'whirlwind' || id === 'roar' || id === 'tailwind') {
+      const pushActors = id === 'whirlwind' || id === 'roar';
+      return {
+        mode: pushActors ? 'directional_push' : 'radial_blast',
+        strength: pushActors ? 11.5 : 4.2,
+        lift: pushActors ? 3.2 : 1.8,
+        radius: pushActors ? 9.5 : 8.0,
+        affectsOrbs: true,
+        affectsActors: pushActors,
+      };
+    }
+    if (prof.subStyle === 'status_barrier') {
+      return {
+        mode: 'radial_blast',
+        strength: 3.2,
+        lift: 1.2,
+        radius: 4.5,
+        affectsOrbs: true,
+        affectsActors: false,
+      };
+    }
+    return { mode: 'none', strength: 0, lift: 0, radius: 0, affectsOrbs: false, affectsActors: false };
+  }
+
+  // Vortex / Suction / Telekinesis pull skills
+  if (
+    id === 'twister' ||
+    id === 'whirlpool' ||
+    id === 'fire_spin' ||
+    id === 'sand_tomb' ||
+    id === 'magma_storm' ||
+    prof.subStyle === 'life_siphon'
+  ) {
+    return {
+      mode: 'vortex_pull',
+      strength: 8.5 * pwrFactor,
+      lift: 3.6,
+      radius: 8.8,
+      affectsOrbs: true,
+      affectsActors: id !== 'giga_drain' && id !== 'absorb',
+    };
+  }
+
+  // Heavy radial explosions / supernovas / meteors / full-ring discharges
+  if (
+    prof.subStyle === 'nuclear_explosion' ||
+    prof.subStyle === 'thermal_supernova' ||
+    prof.subStyle === 'volcanic_eruption' ||
+    prof.subStyle === 'landmine_trap_detonate' ||
+    prof.subStyle === 'prism_starburst' ||
+    prof.subStyle === 'v_emblem_dive' ||
+    prof.subStyle === 'melody_wave' ||
+    id === 'draco_meteor' ||
+    id === 'giga_impact' ||
+    id === 'discharge' ||
+    id === 'hyper_beam' ||
+    id === 'boomburst' ||
+    (behavior === 'nova_ring' && id !== 'surf' && id !== 'muddy_water' && id !== 'heat_wave' && prof.subStyle !== 'elemental_heat_sweep')
+  ) {
+    const isNuke = prof.subStyle === 'nuclear_explosion' || id === 'draco_meteor' || id === 'giga_impact';
+    return {
+      mode: 'radial_blast',
+      strength: (isNuke ? 14.5 : 9.4) * pwrFactor,
+      lift: (isNuke ? 7.8 : 4.6) * pwrFactor,
+      radius: isNuke ? 11.5 : 7.8,
+      affectsOrbs: true,
+      affectsActors: true,
+    };
+  }
+
+  // Tectonic quakes / heavy overhead slams / ground eruptions -> toss entities & orbs up and out!
+  if (
+    prof.subStyle === 'anvil_slam' ||
+    prof.subStyle === 'timber_smash' ||
+    prof.subStyle === 'flame_pillar_ring' ||
+    id === 'earthquake' ||
+    id === 'bulldoze' ||
+    id === 'magnitude' ||
+    id === 'fissure' ||
+    id === 'earth_power' ||
+    id === 'stone_edge' ||
+    id === 'rock_slide' ||
+    id === 'sky_uppercut' ||
+    behavior === 'quake_ring' ||
+    behavior === 'meteor_drop'
+  ) {
+    return {
+      mode: 'quake_toss',
+      strength: 8.8 * pwrFactor,
+      lift: 6.8 * pwrFactor,
+      radius: id === 'earthquake' ? 11.2 : 7.2,
+      affectsOrbs: true,
+      affectsActors: true,
+    };
+  }
+
+  // Strong directional knockback: surf, hurricane, hydro pump, comet dash, melee strikes, throws, heat wave, whip/tail slams!
+  if (
+    prof.subStyle === 'comet_dash' ||
+    prof.subStyle === 'speed_dash' ||
+    prof.subStyle === 'drill_horn' ||
+    prof.subStyle === 'flame_wheel_roll' ||
+    prof.subStyle === 'elemental_fist_barrage' ||
+    prof.subStyle === 'elemental_heat_sweep' ||
+    prof.subStyle === 'blade_cleave' ||
+    prof.subStyle === 'whip_lash' ||
+    prof.subStyle === 'blazing_orb_bomb' ||
+    prof.subStyle === 'gunk_boulder' ||
+    prof.subStyle === 'artillery_cannon' ||
+    prof.subStyle === 'muddy_surge' ||
+    id === 'surf' ||
+    id === 'hydro_pump' ||
+    id === 'hurricane' ||
+    id === 'gust' ||
+    id === 'close_combat' ||
+    id === 'dragon_tail' ||
+    id === 'circle_throw' ||
+    id === 'seismic_toss' ||
+    id === 'behemoth_blade' ||
+    id === 'flash_cannon' ||
+    id === 'solar_beam' ||
+    id === 'flamethrower' ||
+    type === 'fighting' ||
+    type === 'flying' ||
+    type === 'water' ||
+    damageClass === 'physical'
+  ) {
+    const isHugePush =
+      id === 'surf' ||
+      id === 'hurricane' ||
+      id === 'hydro_pump' ||
+      id === 'dragon_tail' ||
+      id === 'circle_throw' ||
+      id === 'close_combat' ||
+      prof.subStyle === 'comet_dash' ||
+      prof.subStyle === 'elemental_heat_sweep';
+    return {
+      mode: 'directional_push',
+      strength: (isHugePush ? 11.6 : 7.4) * pwrFactor,
+      lift: (isHugePush ? 4.4 : 2.6) * pwrFactor,
+      radius: isHugePush ? 8.2 : 5.8,
+      affectsOrbs: true,
+      affectsActors: true,
+    };
+  }
+
+  // Default elemental impact: crisp localized radial pop for orbs & nearby targets
+  return {
+    mode: 'radial_blast',
+    strength: 5.4 * pwrFactor,
+    lift: 2.2 * pwrFactor,
+    radius: 5.2,
+    affectsOrbs: true,
+    affectsActors: rawPower >= 60,
   };
 }

@@ -197,6 +197,22 @@ export interface PhysicalParticleField3D {
   }) => { spawned: number; fieldKind?: ParticleForceFieldKind; grabbedDebris: number };
   /** Add a custom force field directly */
   addForceField: (field: Omit<ActiveForceField, 'id' | 'age' | 'absorbedFire' | 'absorbedIceWater' | 'absorbedDebris'>) => ActiveForceField;
+  /** Apply an immediate physical shockwave / knockback / vortex impulse to all nearby live & settled orbs/particles */
+  applyImpulse: (opts: {
+    x: number;
+    y: number;
+    z: number;
+    radius: number;
+    strength: number;
+    lift?: number;
+    dirX?: number;
+    dirZ?: number;
+    mode: 'radial_blast' | 'directional_push' | 'upward_launch' | 'vortex_pull' | 'quake_toss';
+  }) => number;
+  /** Override max active particle/orb cap (pass `null` to restore density default) */
+  setMaxParticles: (limit: number | null) => void;
+  getMaxParticles: () => number;
+  getCurrentDecayRate: () => number;
   /** Step physics, terrain bouncing, force fields, elemental reactions & spatial-hash enemy hits */
   tick: (params: {
     dt: number;
@@ -424,6 +440,82 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
   let activeCount = 0;
   let settledDebrisCount = 0;
   let lastBudget = MAX_PHYSICAL_PARTICLES;
+  let customMaxParticles: number | null = null;
+  let currentDecayRate = 1.0;
+
+  const getEffectiveBudget = (density?: SplatVfxDensityId): number => {
+    const densityCap = density ? (BUDGET_BY_DENSITY[density] ?? 4800) : lastBudget;
+    return customMaxParticles !== null
+      ? Math.max(60, Math.min(MAX_PHYSICAL_PARTICLES, customMaxParticles))
+      : Math.max(60, Math.min(MAX_PHYSICAL_PARTICLES, densityCap));
+  };
+
+  const setMaxParticles: PhysicalParticleField3D['setMaxParticles'] = (limit) => {
+    if (limit === null || !Number.isFinite(limit)) {
+      customMaxParticles = null;
+      return;
+    }
+    const clean = Math.max(60, Math.min(MAX_PHYSICAL_PARTICLES, Math.round(limit)));
+    customMaxParticles = clean;
+    lastBudget = clean;
+    for (let i = clean; i < MAX_PHYSICAL_PARTICLES; i++) {
+      if (active[i] !== 0) {
+        active[i] = 0;
+        settled[i] = 0;
+      }
+    }
+    cursor = cursor % clean;
+  };
+
+  const applyImpulse: PhysicalParticleField3D['applyImpulse'] = (opts) => {
+    const r = Math.max(0.5, opts.radius);
+    const rSq = r * r;
+    const str = Math.max(0, opts.strength);
+    const lift = opts.lift ?? 2.8;
+    const dLen = Math.hypot(opts.dirX ?? 0, opts.dirZ ?? 0);
+    const fdxUnit = dLen > 1e-4 ? (opts.dirX ?? 0) / dLen : 0;
+    const fdzUnit = dLen > 1e-4 ? (opts.dirZ ?? 0) / dLen : -1;
+    const cap = getEffectiveBudget();
+    let affected = 0;
+
+    for (let i = 0; i < cap; i++) {
+      if (active[i] === 0) continue;
+      const dx = px[i] - opts.x;
+      const dy = py[i] - opts.y;
+      const dz = pz[i] - opts.z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq > rSq || Math.abs(dy) > Math.max(4.5, r * 0.85)) continue;
+      const dist = Math.max(0.2, Math.sqrt(distSq));
+      const falloff = Math.max(0.12, 1 - dist / r);
+      const rx = dx / dist;
+      const rz = dz / dist;
+
+      settled[i] = 0;
+      if (opts.mode === 'vortex_pull') {
+        const tx = -rz;
+        const tz = rx;
+        vx[i] += (tx * str * 0.85 - rx * str * 0.55) * falloff;
+        vz[i] += (tz * str * 0.85 - rz * str * 0.55) * falloff;
+        vy[i] += (lift + str * 0.25) * falloff;
+      } else if (opts.mode === 'directional_push') {
+        vx[i] += (fdxUnit * 0.78 + rx * 0.32) * str * falloff;
+        vz[i] += (fdzUnit * 0.78 + rz * 0.32) * str * falloff;
+        vy[i] += (lift + str * 0.16) * falloff;
+      } else if (opts.mode === 'quake_toss' || opts.mode === 'upward_launch') {
+        vx[i] += rx * str * 0.65 * falloff;
+        vz[i] += rz * str * 0.65 * falloff;
+        vy[i] += (lift + str * 0.45) * falloff;
+      } else {
+        vx[i] += rx * str * falloff;
+        vz[i] += rz * str * falloff;
+        vy[i] += (lift + str * 0.28) * falloff;
+      }
+      // Refresh spin so kicked rocks/orbs tumble visibly
+      spinVel[i] = (Math.random() - 0.5) * 14;
+      affected++;
+    }
+    return affected;
+  };
 
   // Lightweight per-enemy hit cooldown map so multi-particle clouds feel crisp without melting bosses in 1 frame
   const enemyHitCd = new Map<number, number>();
@@ -1447,8 +1539,13 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
     lightGain = 1.0,
   }) => {
     const safeDt = Math.min(0.05, Math.max(0.001, dt));
-    lastBudget = BUDGET_BY_DENSITY[density] ?? 4800;
+    lastBudget = getEffectiveBudget(density);
     const cap = Math.min(MAX_PHYSICAL_PARTICLES, lastBudget);
+    const crowdLoad = cap > 0 ? activeCount / cap : 0;
+    const crowdPressure = crowdLoad > 0.28 ? Math.min(1.5, (crowdLoad - 0.28) / 0.72) : 0;
+    const liveDecayMult = 1.0 + crowdPressure * crowdPressure * 2.6;
+    const settledDecayMult = 1.0 + crowdPressure * crowdPressure * 4.2;
+    currentDecayRate = liveDecayMult;
 
     const hits: ParticleEnemyHit[] = [];
     const reactions: EmergentReactionEvent[] = [];
@@ -1611,7 +1708,8 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
     for (let i = 0; i < cap; i++) {
       if (active[i] === 0) continue;
 
-      const a = age[i] + safeDt;
+      const decayMul = settled[i] === 1 ? settledDecayMult : liveDecayMult;
+      const a = age[i] + safeDt * decayMul;
       const life = maxLife[i];
       if (a >= life) {
         active[i] = 0;
@@ -1988,6 +2086,10 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
     spawnCraterEjecta,
     castSkillParticleOperator,
     addForceField,
+    applyImpulse,
+    setMaxParticles,
+    getMaxParticles: () => getEffectiveBudget(),
+    getCurrentDecayRate: () => currentDecayRate,
     tick,
     getActiveCount: () => activeCount,
     getSettledDebrisCount: () => settledDebrisCount,
