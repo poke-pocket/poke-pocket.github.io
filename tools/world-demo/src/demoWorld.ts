@@ -139,6 +139,7 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
  const failedDoors=new Set<string>();
  const accessVolumes:THREE.Object3D[]=[];
  let mode:SharedCameraMode='hd2d',yaw=0,pitch=SHARED_CAMERA_MODES.hd2d.pitch,zoom=1,smoothedDist=SHARED_CAMERA_MODES.hd2d.dist,smoothedPitch=pitch,dragging=false,lastX=0,lastY=0;
+ let cameraFocusOverride:THREE.Vector3|null=null;
  let ride:{spec:DemoLift;from:number;to:number}|null=null;
  let seated:{seat:DemoSeat;landing:THREE.Vector3}|undefined;
  const cabinFocus=new THREE.Vector3(),exteriorFov=opts.camera.fov;
@@ -280,7 +281,7 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
   // Architectural scenes already have their own residents and staff. A
   // sample spawned beside a restored player could appear inside the villa.
   const hasVenueInteractions=Array.isArray(model.userData.demoInteractables) || !!model.userData.mapAreas?.length;
-  if(id!=='architecture'&&!hasVenueInteractions){
+  if(id!=='architecture'&&id!=='character-lab'&&!hasVenueInteractions){
    const npc=createNpcBillboard('/sprites/people/youngster.png',ix,iy,iz,2.45);npc.name='Demo_NPC';tagSceneCategory3D(npc,'characters');content.add(npc);
    items.push({id:'demo-npc',type:'npc.interact',label:'与示例 NPC 交谈',position:new THREE.Vector3(ix,iy,iz),radius:2.4,detail:{npcId:'demo-npc'}});
   }
@@ -317,7 +318,7 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
       radius:(control==='hall'?2.5:spec.cabinRadius)*currentScale,lift:{spec,from,control,marker}});
    }
   }
-  pivot.set(p.x,p.y+1.52,p.z);dispatch('scene.ready');
+  if(cameraFocusOverride)pivot.copy(cameraFocusOverride);else pivot.set(p.x,p.y+1.52,p.z);dispatch('scene.ready');
  };
  const interact=()=>{
   if(!enabled.checked)return;
@@ -524,7 +525,9 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
   button.disabled=!nearest;prompt.textContent=Date.now()<messageUntil?message:nearest?'按 E：'+nearest.label:'靠近 NPC 或标记，按 E 交互';
   const inZone=items.some(item=>item.id==='demo-zone'&&Math.hypot(p.x-item.position.x,p.z-item.position.z)<1.15);
   if(inZone&&!insideZone)dispatch('zone.enter',{id:'demo-zone'});insideZone=inZone;
-  pivot.lerp(new THREE.Vector3(p.x,p.y+1.52,p.z),Math.min(1,dt*14));
+  if(cameraFocusOverride&&Math.hypot(move.x,move.z)>.05)cameraFocusOverride=null;
+  const focusGoal=cameraFocusOverride?cameraFocusOverride:new THREE.Vector3(p.x,p.y+1.52,p.z);
+  pivot.lerp(focusGoal,Math.min(1,dt*14));
   const lifts=model?.userData.demoLifts as DemoLift[]|undefined;
   let cabinWeight=0,activeLift:DemoLift|undefined;
   for(const lift of lifts??[]){
@@ -622,5 +625,17 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
    : buildWeatherInfo(weather,baseTemp,0,'fallback','Demo 世界');
   hud.update({weather:wInfo,solar,musicOn:audioEnabled,track:BGM_TRACK_LABELS[trackSelect.value as BgmTrackId]});
  };
- return {tick,movement,reset,navigator,standUp,setEnvironmentPreset,getEnvironmentState,getRenderPrefs,setWeatherHudOverride,get seated(){return computer.pose??seated},get usingComputer(){return computer.active},clearSeat:()=>{computer.reset();seated=undefined},announce:(text:string)=>interaction.speak(text,opts.hero.position),emit:dispatch,rotate:(delta:number)=>{yaw+=delta},isEnabled:()=>enabled.checked,isClimbing:()=>Boolean(climb||ride)};
+ const setCameraView=(view:{zoom?:number;yaw?:number;pitch?:number;focus?:THREE.Vector3|null;snap?:boolean})=>{
+  if(view.focus!==undefined)cameraFocusOverride=view.focus?view.focus.clone():null;
+  if(view.zoom!==undefined)zoom=Math.max(0.26,Math.min(2.4,view.zoom));
+  if(view.yaw!==undefined)yaw=view.yaw;
+  if(view.pitch!==undefined)pitch=Math.max(0.14,Math.min(1.15,view.pitch));
+  if(view.snap){
+   if(cameraFocusOverride)pivot.copy(cameraFocusOverride);
+   smoothedDist=SHARED_CAMERA_MODES[mode].dist*zoom;
+   smoothedPitch=pitch;
+   exterior.reset(yaw);
+  }
+ };
+ return {tick,movement,reset,navigator,standUp,setEnvironmentPreset,getEnvironmentState,getRenderPrefs,setWeatherHudOverride,setCameraView,get seated(){return computer.pose??seated},get usingComputer(){return computer.active},clearSeat:()=>{computer.reset();seated=undefined},announce:(text:string)=>interaction.speak(text,opts.hero.position),emit:dispatch,rotate:(delta:number)=>{yaw+=delta},isEnabled:()=>enabled.checked,isClimbing:()=>Boolean(climb||ride)};
 }

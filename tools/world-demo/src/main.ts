@@ -28,6 +28,13 @@ import {readDemoBuildingOptions, type DemoBuildingOptions} from './buildingSetti
 import {advanceGroundJump,GAME_JUMP_VELOCITY} from '../../../src/utils/cameraRigShared3D';
 import {COMBAT_LAB_SCENE_SPEC,buildCombatDestructionShowcase,type CombatLabController} from './combatDestructionShowcase';
 import {createCombatLabPanel} from './combatLabPanel';
+import {
+ CHARACTER_LAB_SCENE_SPEC,
+ buildCharacterPixelLabShowcase,
+ createCharacterLabPanel,
+ type CharacterLabCameraView,
+ type CharacterPixelLabController,
+} from './characterPixelLab';
 import type {WeatherKind} from '../../../src/utils/weatherSystem';
 import {PIXEL_STYLE_CAT_KEY,tagSceneCategory3D} from '../../../src/world3d/pixelStylePipeline3D';
 import {createPixelStyleRuntime3D} from '../../../src/world3d/pixelStyleRuntime3D';
@@ -117,6 +124,7 @@ type SceneSpec = {
 };
 const models:Record<string,SceneSpec>={
  'combat-lab':COMBAT_LAB_SCENE_SPEC,
+ 'character-lab':CHARACTER_LAB_SCENE_SPEC,
  'rail-station':railStationScene,
  'metro-station':metroStationScene,
  rural:{name:'乡村风车村',subtitle:'乡间坡屋顶住宅、门廊与风车。',label:'原创街区 · 可进入住宅',origin:[-17,0,22],points:[['住宅门口',-17,0,11],['风车',19,0,12]]},
@@ -186,6 +194,13 @@ function removeCurrentModel(replacement?:THREE.Object3D){
    combatLabPanel.attachController(null);
   }
  }
+ if(model.userData.characterLab){
+  (model.userData.characterLab as CharacterPixelLabController).dispose();
+  if(activeCharacterLab===model.userData.characterLab){
+   activeCharacterLab=null;
+   characterLabPanel.attachController(null);
+  }
+ }
  if(!model.userData.disposePreview)disposePlantedTrees(model);
  if(model.userData.disposePreview){
   model.userData.disposePreview();
@@ -214,6 +229,7 @@ let cityPaths:any=null, mergeStart=performance.now(), carScale=1;
 let activeRoadGraph:any=null;
 let activeComplexConfig:any=null;
 let activeCombatLab:CombatLabController|null=null;
+let activeCharacterLab:CharacterPixelLabController|null=null;
 const vehicleSpecs=[{id:'sneznyj/Voxel_Taxi',label:'出租车',height:3.85,length:12.4335},{id:'external/city-bus-voxel',label:'公交车',height:6.6105,length:24.3735},{id:'external/touring-coach-voxel',label:'大巴',height:7.3335,length:25.8195},{id:'external/box-truck-voxel',label:'卡车',height:7.23,length:17.5575}];
 let taxiWidth=6.085,vehicleWidths=[6.085,5.268,5.268,5.268];
 
@@ -267,6 +283,19 @@ window.addEventListener('demo-render-prefs',event=>{
  pixelStyleRuntime.invalidateCaches();
 });
 const combatLabPanel=createCombatLabPanel(document.querySelector('.viewport') as HTMLElement);
+const focusCharacterLabView=(view:CharacterLabCameraView)=>{
+ const s=modelScale;
+ if(view==='overview'){
+  demo.setCameraView({focus:new THREE.Vector3(-1.35*s,0.62*s,-1.6*s),zoom:1.05,yaw:0,pitch:0.44,snap:true});
+ }else if(view==='pixel_toon'){
+  demo.setCameraView({focus:new THREE.Vector3(-2.05*s,0.58*s,-1.6*s),zoom:0.35,yaw:0,pitch:0.26,snap:true});
+ }else if(view==='splat_cloud'){
+  demo.setCameraView({focus:new THREE.Vector3(1.35*s,0.58*s,-1.6*s),zoom:0.35,yaw:0,pitch:0.26,snap:true});
+ }else if(view==='voxel'){
+  demo.setCameraView({focus:new THREE.Vector3(4.75*s,0.58*s,-1.6*s),zoom:0.35,yaw:0,pitch:0.26,snap:true});
+ }
+};
+const characterLabPanel=createCharacterLabPanel(document.querySelector('.viewport') as HTMLElement,focusCharacterLabView);
 window.addEventListener('demo-env-sync',event=>{
  const detail=(event as CustomEvent<{weather:WeatherKind;tempC:number;timeMode:'day'|'dusk'|'night'}>).detail;
  if(!detail)return;
@@ -345,7 +374,14 @@ window.addEventListener('demo-credential-simulation',()=>{
 function setButtons(spec:Pick<SceneSpec,'points'>){const jump=$('#jump-list');jump.innerHTML='';for(const [name,x,y,z] of spec.points){const button=document.createElement('button');button.textContent=name;button.addEventListener('click',()=>{
  const denied=model?.userData.checkPreviewJump?.(x,y,z) || (model&&restrictedCredentialFloor(model,x,y,z)?'需要该区域的员工卡。':undefined);
  if(denied){demo.announce(denied);return}
- positionHero(x,y,z);if(name==='全网总览'){controls.target.set(0,0,0);camera.position.set(210,240,250);controls.update()}if(['道路隧道','地下通道','地下车库'].includes(name)){const p=hero.position;controls.target.set(p.x+(name==='地下车库'?2:0)*modelScale,p.y+1.2*modelScale,p.z+(name==='地下车库'?3:0)*modelScale);camera.position.set(p.x+(name==='地下车库'?-8:0)*modelScale,p.y+(name==='地下车库'?2.8:1.5)*modelScale,p.z+9*modelScale);controls.update()}if(name==='汇入口'){const center=new THREE.Vector3(0,0,(2*laneWidth+.65)*modelScale);controls.target.copy(center);camera.position.copy(center).add(new THREE.Vector3(30,32,38).multiplyScalar(modelScale));controls.update()}});jump.appendChild(button)}}
+ positionHero(x,y,z);
+ if(current==='character-lab'){
+  if(name==='四模式对比台'){controls.target.set(0,1.35*modelScale,-1.6*modelScale);camera.position.set(0,3.25*modelScale,8.8*modelScale);controls.update();}
+  else if(name==='像素描边近景'){controls.target.set(-1.7*modelScale,1.28*modelScale,-1.6*modelScale);camera.position.set(-1.7*modelScale,1.88*modelScale,1.75*modelScale);controls.update();}
+  else if(name==='骨骼点云近景'){controls.target.set(1.7*modelScale,1.28*modelScale,-1.6*modelScale);camera.position.set(1.7*modelScale,1.88*modelScale,1.75*modelScale);controls.update();}
+  else if(name==='全景林荫舞台'){controls.target.set(0,1.55*modelScale,-1.6*modelScale);camera.position.set(0,5.0*modelScale,13.4*modelScale);controls.update();}
+ }
+ if(name==='全网总览'){controls.target.set(0,0,0);camera.position.set(210,240,250);controls.update()}if(['道路隧道','地下通道','地下车库'].includes(name)){const p=hero.position;controls.target.set(p.x+(name==='地下车库'?2:0)*modelScale,p.y+1.2*modelScale,p.z+(name==='地下车库'?3:0)*modelScale);camera.position.set(p.x+(name==='地下车库'?-8:0)*modelScale,p.y+(name==='地下车库'?2.8:1.5)*modelScale,p.z+9*modelScale);controls.update()}if(name==='汇入口'){const center=new THREE.Vector3(0,0,(2*laneWidth+.65)*modelScale);controls.target.copy(center);camera.position.copy(center).add(new THREE.Vector3(30,32,38).multiplyScalar(modelScale));controls.update()}});jump.appendChild(button)}}
 // Subtle quantized world-space grain and paving joints: visual layer only.
 function applyPixelSurface(root: THREE.Object3D){
  root.traverse(obj=>{
@@ -598,6 +634,10 @@ const buildingScenes: Record<string, () => THREE.Group> = {
   });
   return lab.root;
  },
+ 'character-lab': () => {
+  const lab = buildCharacterPixelLabShowcase();
+  return lab.root;
+ },
  tower:()=>buildGlassTower(buildingOptions.tower),
  'rail-station':()=>buildRailStation(treeSettings),
  'metro-station':buildMetroStation,
@@ -649,9 +689,10 @@ async function selectScene(key:string){
     towerRoad.traverse(o=>{if(o.name.toLowerCase().includes('street_lights'))o.visible=false});
     (root.userData.groundSurfaces??=[]).push(towerRoad);root.add(towerRoad);
    }
-   if(key!=='rail-station'&&key!=='metro-station'&&key!=='combat-lab')refreshBuildingParking(root,key);
+   if(key!=='rail-station'&&key!=='metro-station'&&key!=='combat-lab'&&key!=='character-lab')refreshBuildingParking(root,key);
    removeCurrentModel(root);
-   field.visible=key!=='sunken-plaza'&&key!=='metro-station'&&key!=='combat-lab';
+   field.visible=key!=='sunken-plaza'&&key!=='metro-station'&&key!=='combat-lab'&&key!=='character-lab';
+   controls.minDistance=key==='character-lab'?2.0:5;
    activeComplexConfig=null;activeRoadGraph=null;parametricRoot=null;
    vehicle=null;overlay=null;cityPaths=null;sidewalkMaterials=[];
    model=root;root.scale.setScalar(modelScale);tagDemoSceneCategories(root,key);scene.add(root);root.updateMatrixWorld(true);
@@ -663,8 +704,15 @@ async function selectScene(key:string){
     activeCombatLab?.setTimeMode(envNow.timeMode);
     combatLabPanel.attachController(activeCombatLab);
     combatLabPanel.setVisible(true);
+    characterLabPanel.setVisible(false);
+   }else if(key==='character-lab'){
+    activeCharacterLab=(root.userData.characterLab as CharacterPixelLabController|undefined)??null;
+    combatLabPanel.setVisible(false);
+    characterLabPanel.attachController(activeCharacterLab);
+    characterLabPanel.setVisible(true);
    }else{
     combatLabPanel.setVisible(false);
+    characterLabPanel.setVisible(false);
    }
    if(towerRoad){applyPixelSurface(towerRoad);setJunctionVisibility();updateRoadside();void updateVehicle(false)}
    if(key==='combat-lab'&&activeCombatLab){
@@ -677,9 +725,17 @@ async function selectScene(key:string){
     showBuildingLocations(key,root);positionHero(...spec.origin);
    }
    finishScenePosition(key);
+   if(key==='character-lab'){
+    focusCharacterLabView('overview');
+   }else{
+    demo.setCameraView({focus:null,zoom:1});
+   }
    firstSceneLoad=false;$('#loading').classList.add('hidden');return;
   }
+  controls.minDistance=5;
+  demo.setCameraView({focus:null,zoom:1});
   combatLabPanel.setVisible(false);
+  characterLabPanel.setVisible(false);
   if(key==='parametric'){
    activeRoadGraph=null;const c=paramConfig(),root=new THREE.Group();parametricRoot=buildParametricRoad(c);root.add(parametricRoot);
    removeCurrentModel(root);field.visible=true;activeComplexConfig=null;vehicle=null;overlay=null;cityPaths=null;sidewalkMaterials=[];model=root;applyPixelSurface(root);tagDemoSceneCategories(root,key);root.scale.setScalar(modelScale);scene.add(root);root.updateMatrixWorld(true);pixelStyleRuntime.invalidateCaches();updateRoadside();firstSceneLoad=false;void updateVehicle(false);
@@ -863,6 +919,10 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
  const jumpStep=advanceGroundJump(jumpOffset,jumpVelocity,dt);hero.position.y+=jumpStep.height-jumpOffset;jumpOffset=jumpStep.height;jumpVelocity=jumpStep.velocity;
  if(falling){const floor=surface(hero.position.x,hero.position.z,hero.position.y-1)+.02;fallVelocity-=23*dt;const next=hero.position.y+fallVelocity*dt;if(next<=floor){hero.position.y=floor;falling=false;fallVelocity=0}else hero.position.y=next}
  demo.tick(dt,model,current,direction,jumpOffset,models[current].name);
+ if(activeCharacterLab){
+  activeCharacterLab.tick(dt,now*0.001,camera);
+  characterLabPanel.tickStats(dt);
+ }
  if(activeCombatLab){
   activeCombatLab.tick(dt,now*0.001,hero.position,camera);
   if(labDownTracked&&labChargePoint){
