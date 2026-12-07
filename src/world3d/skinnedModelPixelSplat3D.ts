@@ -196,6 +196,7 @@ export function applySteppedToonPixelStyle3D(
       }
     }
     const mat = new THREE.MeshToonMaterial({
+      name: src.name,
       color: baseColor,
       map: clonedMap,
       vertexColors: Boolean(src.vertexColors || hasVertexColors),
@@ -281,14 +282,17 @@ export function applySteppedToonPixelStyle3D(
       obj.geometry = obj.geometry.clone();
       obj.geometry.computeVertexNormals();
     }
-    const origMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    const origMats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    const hasFacialOrAlphaMat = origMats.some((m) => {
+      const std = m as THREE.MeshStandardMaterial | undefined;
+      if (!std) return false;
+      if (std.transparent || (std.alphaTest ?? 0) > 0.05) return true;
+      return /eye|brow|lash|mouth|highlight|extra/i.test(`${std.name || ''} ${obj.name || ''}`);
+    });
     const skipOutline =
       !sharedOutlineMat ||
       Boolean(obj.userData.noCartoonOutline) ||
-      Boolean(
-        (origMat as THREE.MeshStandardMaterial | undefined)?.transparent &&
-          ((origMat as THREE.MeshStandardMaterial).opacity ?? 1) < 0.85,
-      );
+      hasFacialOrAlphaMat;
 
     if (Array.isArray(obj.material)) {
       obj.material = obj.material.map((m) => convertMat(m, hasVertexColors));

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D 模型批量渲染选型墙 · POKé POCKET</title>
+  <link rel="stylesheet" href="./gallery.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>🖼️ 3D 模型批量渲染选型墙</h1>
+      <span class="sub">直连开源库流式渲染 · 0 硬盘占用 · 点卡片 360° 放大细看</span>
+    </div>
+    <div class="top-actions">
+      <label class="btn is-accent" for="local-file-input">📂 拖入/导入本地 .glb / .vrm</label>
+      <input id="local-file-input" type="file" accept=".glb,.gltf,.vrm" multiple hidden />
+      <button type="button" id="btn-render-all" class="btn is-gold">⚡ 批量渲染当前分类</button>
+      <button type="button" id="btn-copy-favs" class="btn is-pink">❤️ 复制已选 (<span id="fav-count">0</span>)</button>
+      <a href="/tools/world-demo/?scene=character-lab" class="btn">← 返回 Demo 世界</a>
+    </div>
+  </header>
+
+  <section class="toolbar">
+    <div class="tabs" id="category-tabs"></div>
+    <div class="controls-right">
+      <div class="seg" id="render-mode-seg" aria-label="全局渲染模式">
+        <button type="button" data-mode="native" class="active">原版 3D</button>
+        <button type="button" data-mode="pixel_toon">像素描边</button>
+        <button type="button" data-mode="splat_cloud">骨骼点云</button>
+        <button type="button" data-mode="voxel">3D 体素</button>
+      </div>
+      <label class="chibi-ctl" title="把模型头部骨骼实时放大为 Q版头身比">
+        <span>Q版大头</span>
+        <input id="global-chibi" type="range" min="0" max="1.2" step="0.1" value="0" />
+        <output id="global-chibi-val">0%</output>
+      </label>
+      <input id="search-input" class="search" type="search" placeholder="搜索模型名称/标签…" />
+    </div>
+  </section>
+
+  <div class="status-strip" id="status-strip">
+    <span id="status-text">滚动浏览即可自动批量渲染，也可以把任意本地 .glb / .vrm 拖到页面里。</span>
+    <span id="progress-text"></span>
+  </div>
+
+  <main class="grid" id="gallery-grid"></main>
+
+  <div class="drop-overlay" id="drop-overlay" hidden>
+    <div class="drop-box">📂 松开鼠标，立即批量渲染你拖入的 .glb / .vrm 模型</div>
+  </div>
+
+  <div class="modal" id="inspect-modal" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <strong id="modal-title">模型名称</strong>
+          <small id="modal-meta"></small>
+        </div>
+        <div class="modal-head-btns">
+          <button type="button" id="modal-fav-btn" class="btn is-pink">🤍 收藏</button>
+          <a id="modal-dl-link" class="btn" target="_blank" rel="noreferrer">⬇ 原文件</a>
+          <button type="button" id="modal-close" class="btn">✕ 关闭</button>
+        </div>
+      </div>
+      <div class="modal-stage" id="modal-stage"></div>
+      <div class="modal-bar">
+        <div class="seg" id="modal-mode-seg">
+          <button type="button" data-mode="native">原版 3D</button>
+          <button type="button" data-mode="pixel_toon">像素描边</button>
+          <button type="button" data-mode="splat_cloud">骨骼点云</button>
+          <button type="button" data-mode="voxel">3D 体素</button>
+        </div>
+        <label class="chibi-ctl">
+          <span>Q版头身</span>
+          <input id="modal-chibi" type="range" min="0" max="1.25" step="0.05" value="0" />
+        </label>
+        <div class="modal-clips" id="modal-clips"></div>
+        <button type="button" id="modal-spin" class="btn active">🔄 自动旋转</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>

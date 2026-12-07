@@ -41,5 +41,13 @@ function worldDemoAssets(): Plugin {
 
 export default defineConfig({
   plugins: [react(), worldDemoAssets()],
-  build: { rollupOptions: { input: { game: resolve('index.html'), worldDemo: resolve('tools/world-demo/index.html') } } },
+  build: {
+    rollupOptions: {
+      input: {
+        game: resolve('index.html'),
+        worldDemo: resolve('tools/world-demo/index.html'),
+        modelGallery: resolve('tools/model-gallery/index.html'),
+      },
+    },
+  },
 })
