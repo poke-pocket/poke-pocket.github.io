@@ -334,13 +334,56 @@ export function applySteppedToonPixelStyle3D(
 export interface ChibiRigController3D {
   headBoneCount: number;
   handBoneCount: number;
+  legBoneCount: number;
   /** Call right after `mixer.update()` each tick (`0` = original proportions, `1` = cute Q-version big-head chibi!) */
   applyPostMixer: (chibiStrength: number) => void;
 }
 
+interface AxisBoneEntry {
+  bone: THREE.Object3D;
+  baseScale: THREE.Vector3;
+  /** Dominant length axis index inferred from first child bone offset (0=x, 1=y, 2=z) */
+  lengthAxis: 0 | 1 | 2;
+}
+
+function detectBoneLengthAxis(bone: THREE.Object3D): 0 | 1 | 2 {
+  let bestAxis: 0 | 1 | 2 = 1;
+  let bestLen = 0;
+  for (const child of bone.children) {
+    if (!((child as THREE.Bone).isBone || child.children.length > 0)) continue;
+    const ax = Math.abs(child.position.x);
+    const ay = Math.abs(child.position.y);
+    const az = Math.abs(child.position.z);
+    const maxC = Math.max(ax, ay, az);
+    if (maxC > bestLen && maxC > 1e-4) {
+      bestLen = maxC;
+      bestAxis = ax >= ay && ax >= az ? 0 : az >= ay && az >= ax ? 2 : 1;
+    }
+  }
+  return bestAxis;
+}
+
+function applyBoneAxisScale(
+  entry: AxisBoneEntry,
+  lenMul: number,
+  thickMul: number,
+): void {
+  const bx = entry.baseScale.x;
+  const by = entry.baseScale.y;
+  const bz = entry.baseScale.z;
+  if (entry.lengthAxis === 0) {
+    entry.bone.scale.set(bx * lenMul, by * thickMul, bz * thickMul);
+  } else if (entry.lengthAxis === 2) {
+    entry.bone.scale.set(bx * thickMul, by * thickMul, bz * lenMul);
+  } else {
+    entry.bone.scale.set(bx * thickMul, by * lenMul, bz * thickMul);
+  }
+}
+
 /**
- * Automatically locates Head & Hand bones/joints on ANY rigged `.glb` (`SkinnedMesh`) or
- * articulated 3D character so it can transform into adorable 2.5–3-head Q-version chibi proportions in real time!
+ * Automatically locates Head, Leg, Arm, Foot & Hand bones/joints on ANY rigged `.glb` (`SkinnedMesh`)
+ * — including Mixamo (`mixamorig:*`), Ready Player Me (`Wolf3D`), Microsoft Rocketbox (`Bip01_*`), and VRM —
+ * so realistic or anime humans can transform into adorable ~3-head Q-version proportions in real time!
  */
 export function createChibiRigController3D(
   modelRoot: THREE.Object3D,
@@ -349,6 +392,9 @@ export function createChibiRigController3D(
   const isNativeChibi = Boolean(opts?.isNativeChibi);
   const headBones: THREE.Object3D[] = [];
   const handBones: THREE.Object3D[] = [];
+  const footBones: THREE.Object3D[] = [];
+  const legEntries: AxisBoneEntry[] = [];
+  const armEntries: AxisBoneEntry[] = [];
   const seen = new Set<THREE.Object3D>();
   const baseRootScale = modelRoot.scale.clone();
 
@@ -357,17 +403,56 @@ export function createChibiRigController3D(
     const raw = (node.name || '').trim();
     if (!raw) return;
     const low = raw.toLowerCase();
-    if (/end|top|tip|eye|hair|hat|cap|brow|cheek|mouth|visor|mesh/.test(low)) return;
-    if (/(^|[:_.\s-])head(joint)?(_?\d+)?$/i.test(low)) {
+    // Strip common rig prefixes so `mixamorig:Head`, `Bip01 L Thigh`, `J_Bip_L_UpperLeg`, and `Head` all match cleanly
+    const clean = low
+      .replace(/^mixamorig\d*[:_.\s-]?/, '')
+      .replace(/^bip01[:_.\s-]?/, '')
+      .replace(/^j_bip_c_/, '')
+      .replace(/^j_bip_([lr])_/, '$1_')
+      .replace(/^wolf3d_/, '')
+      .trim();
+    if (/end|top|tip|nub|eye|hair|hat|cap|brow|cheek|mouth|visor|mesh|twist|roll/.test(clean)) return;
+
+    if (/(^|[:_.\s-])head(joint)?(_?\d+)?$/i.test(clean)) {
       headBones.push(node);
       seen.add(node);
       return;
     }
     if (
-      !/thumb|index|middle|ring|pinky|finger/.test(low) &&
-      /(^|[:_.\s-])(left|right|l|r)?[._-]?hand(_?\d+)?$/i.test(low)
+      !/thumb|index|middle|ring|pinky|finger|toe/.test(clean) &&
+      /(^|[:_.\s-])(left|right|l|r)?[._\s-]?hand(_?\d+)?$/i.test(clean)
     ) {
       handBones.push(node);
+      seen.add(node);
+      return;
+    }
+    if (
+      !/toe|ball|heel/.test(clean) &&
+      /(^|[:_.\s-])(left|right|l|r)?[._\s-]?foot(_?\d+)?$/i.test(clean)
+    ) {
+      footBones.push(node);
+      seen.add(node);
+      return;
+    }
+    if (
+      /(^|[:_.\s-])(left|right|l|r)[._\s-]?(up(per)?leg|thigh|lowerleg|calf|shin|leg)(_?\d+)?$/i.test(clean)
+    ) {
+      legEntries.push({
+        bone: node,
+        baseScale: node.scale.clone(),
+        lengthAxis: detectBoneLengthAxis(node),
+      });
+      seen.add(node);
+      return;
+    }
+    if (
+      /(^|[:_.\s-])(left|right|l|r)[._\s-]?(up(per)?arm|forearm|lowerarm|arm)(_?\d+)?$/i.test(clean)
+    ) {
+      armEntries.push({
+        bone: node,
+        baseScale: node.scale.clone(),
+        lengthAxis: detectBoneLengthAxis(node),
+      });
       seen.add(node);
     }
   };
@@ -391,9 +476,10 @@ export function createChibiRigController3D(
 
   const headBaseScales = headBones.map((b) => b.scale.clone());
   const handBaseScales = handBones.map((b) => b.scale.clone());
+  const footBaseScales = footBones.map((b) => b.scale.clone());
 
   const applyPostMixer = (chibiStrength: number) => {
-    const s = Math.max(0, Math.min(1.35, chibiStrength));
+    const s = Math.max(0, Math.min(1.4, chibiStrength));
     if (isNativeChibi) {
       const headMul = 0.86 + 0.18 * s;
       for (let i = 0; i < headBones.length; i++) {
@@ -407,24 +493,42 @@ export function createChibiRigController3D(
       return;
     }
 
-    const headMul = 1.0 + 0.62 * s;
-    const handMul = 1.0 + 0.16 * s;
+    // Authentic ~3-head Q-version realistic human proportions:
+    // Big clear head + shorter sturdy legs + matching shorter arms + chunky cute shoes/hands!
+    const headMul = 1.0 + 0.78 * s;
+    const handMul = 1.0 + 0.18 * s;
+    const footMul = 1.0 + 0.14 * s;
+    const legLenMul = Math.max(0.58, 1.0 - 0.24 * s);
+    const legThickMul = 1.0 + 0.05 * s;
+    const armLenMul = Math.max(0.72, 1.0 - 0.14 * s);
+    const armThickMul = 1.0 + 0.03 * s;
+
     for (let i = 0; i < headBones.length; i++) {
       headBones[i].scale.copy(headBaseScales[i]).multiplyScalar(headMul);
     }
     for (let i = 0; i < handBones.length; i++) {
       handBones[i].scale.copy(handBaseScales[i]).multiplyScalar(handMul);
     }
+    for (let i = 0; i < footBones.length; i++) {
+      footBones[i].scale.copy(footBaseScales[i]).multiplyScalar(footMul);
+    }
+    for (let i = 0; i < legEntries.length; i++) {
+      applyBoneAxisScale(legEntries[i], legLenMul, legThickMul);
+    }
+    for (let i = 0; i < armEntries.length; i++) {
+      applyBoneAxisScale(armEntries[i], armLenMul, armThickMul);
+    }
     modelRoot.scale.set(
-      baseRootScale.x * (1.0 + 0.09 * s),
-      baseRootScale.y * (1.0 - 0.11 * s),
-      baseRootScale.z * (1.0 + 0.09 * s),
+      baseRootScale.x * (1.0 + 0.06 * s),
+      baseRootScale.y * (1.0 - 0.09 * s),
+      baseRootScale.z * (1.0 + 0.06 * s),
     );
   };
 
   return {
     headBoneCount: headBones.length,
     handBoneCount: handBones.length,
+    legBoneCount: legEntries.length,
     applyPostMixer,
   };
 }

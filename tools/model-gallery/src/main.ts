@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {
   applySteppedToonPixelStyle3D,
@@ -46,13 +47,14 @@ function saveFavs(favs: Set<string>) {
 const catalog: GalleryModelEntry[] = [...INITIAL_GALLERY_CATALOG];
 const favs = loadFavs();
 const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
 const assetCache = new Map<string, LoadedAsset>();
 const inflightCache = new Map<string, Promise<LoadedAsset>>();
 const snapshotCache = new Map<string, string>(); // key = `${id}|${mode}|${chibi}`
 
-let activeCategory: GalleryCategoryId = 'all';
+let activeCategory: GalleryCategoryId = 'q_human';
 let globalMode: RenderMode = 'native';
-let globalChibi = 0;
+let globalChibi = 0.85;
 let searchQuery = '';
 
 // Single shared offscreen WebGL2 renderer for fast batch snapshots (zero WebGL context exhaustion!)
@@ -156,7 +158,18 @@ function prepareNormalizedModel(
   }
 
   const chibiRig = createChibiRigController3D(wrapper, { isNativeChibi: entry.isNativeChibi });
-  if (chibi > 0.01) chibiRig.applyPostMixer(chibi);
+  const effectiveChibi = chibi * (entry.chibiScale ?? 1.0);
+  if (effectiveChibi > 0.01) {
+    chibiRig.applyPostMixer(effectiveChibi);
+    wrapper.updateMatrixWorld(true);
+    // Re-ground feet flush onto y=0 after leg shortening / big-head deformation!
+    const postBox = computeActualWorldBounds3D(wrapper);
+    const postC = new THREE.Vector3();
+    postBox.getCenter(postC);
+    cloned.position.x -= postC.x;
+    cloned.position.z -= postC.z;
+    cloned.position.y -= postBox.min.y;
+  }
   wrapper.updateMatrixWorld(true);
 
   let splats: DynamicModelPixelSplats3D | null = null;
@@ -242,9 +255,9 @@ async function renderEntrySnapshot(entry: GalleryModelEntry, mode: RenderMode, c
   const center = new THREE.Vector3();
   box.getSize(size);
   box.getCenter(center);
-  const maxDim = Math.max(0.6, size.y, size.x * 1.15, size.z * 1.15);
-  const dist = maxDim * 2.18;
-  snapCam.position.set(dist * 0.24, center.y + maxDim * 0.14, dist * 0.97);
+  const maxDim = Math.max(0.6, size.y * 1.05, size.x * 0.85, size.z * 0.95);
+  const dist = maxDim * 2.12;
+  snapCam.position.set(dist * 0.22, center.y + maxDim * 0.14, dist * 0.97);
   snapCam.lookAt(center.x, center.y, center.z);
   snapCam.updateMatrixWorld(true);
 
@@ -607,7 +620,8 @@ function openInspectModal(entry: GalleryModelEntry) {
     if (modalBuilt) {
       if (modalSpin) modalBuilt.root.rotation.y += dt * 0.55;
       modalBuilt.mixer?.update(dt);
-      modalBuilt.chibiRig?.applyPostMixer(modalChibi);
+      const effModalChibi = modalChibi * (modalEntry?.chibiScale ?? 1.0);
+      modalBuilt.chibiRig?.applyPostMixer(effModalChibi);
       if (modalBuilt.splats && modalCam) {
         modalBuilt.splats.syncFromModel({
           cameraPos: modalCam.position,
@@ -659,6 +673,10 @@ modalSpinBtn.addEventListener('click', () => {
 });
 modalChibiInput.addEventListener('input', () => {
   modalChibi = Number(modalChibiInput.value);
+});
+modalChibiInput.addEventListener('change', () => {
+  modalChibi = Number(modalChibiInput.value);
+  void rebuildModalModel();
 });
 document.querySelectorAll('#modal-mode-seg button').forEach((btn) => {
   btn.addEventListener('click', () => {

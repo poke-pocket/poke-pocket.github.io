@@ -72,6 +72,32 @@ describe('skinnedModelPixelSplat3D', () => {
     expect(headBone.scale.x).toBeCloseTo(1.0, 3);
   });
 
+  it('createChibiRigController3D shortens Rocketbox Bip01 legs along their actual bone axis', () => {
+    const rig = new THREE.Group();
+    const head = new THREE.Bone();
+    head.name = 'Bip01 Head';
+    const thigh = new THREE.Bone();
+    thigh.name = 'Bip01 L Thigh';
+    const calf = new THREE.Bone();
+    calf.name = 'Bip01 L Calf';
+    // 3ds Max Biped bones extend along local X axis
+    calf.position.set(0.42, 0, 0);
+    thigh.add(calf);
+    rig.add(head, thigh);
+
+    const ctrl = createChibiRigController3D(rig);
+    expect(ctrl.headBoneCount).toBe(1);
+    expect(ctrl.legBoneCount).toBe(2);
+
+    ctrl.applyPostMixer(1.0);
+    expect(head.scale.x).toBeGreaterThan(1.7);
+    expect(thigh.scale.x).toBeLessThan(0.82); // length axis shortened
+    expect(thigh.scale.y).toBeGreaterThanOrEqual(1.0); // thickness kept sturdy!
+
+    ctrl.applyPostMixer(0.0);
+    expect(thigh.scale.x).toBeCloseTo(1.0, 3);
+  });
+
   it('applySteppedToonPixelStyle3D handles normal-less and vertex-colored GLB meshes (fox/parrot) without turning black', () => {
     const geom = new THREE.BoxGeometry(1, 1, 1);
     geom.deleteAttribute('normal');
