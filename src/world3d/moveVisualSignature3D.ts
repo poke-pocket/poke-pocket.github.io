@@ -253,10 +253,9 @@ const CORE_HANDCRAFTED_ARCHETYPE_IDS = new Set([
   'hydro_pump',
   'water_gun',
   'surf',
+  'splishy_splash',
   'ice_beam',
   'blizzard',
-  'sheer_cold',
-  'freeze_dry',
   'thunderbolt',
   'thunder',
   'thunder_shock',
@@ -265,11 +264,10 @@ const CORE_HANDCRAFTED_ARCHETYPE_IDS = new Set([
   'pika_papow',
   'earthquake',
   'fissure',
-  'earth_power',
+  'magnitude',
   'rock_slide',
   'rock_throw',
   'stone_edge',
-  'rock_wrecker',
   'hurricane',
   'twister',
   'gust',
@@ -278,7 +276,6 @@ const CORE_HANDCRAFTED_ARCHETYPE_IDS = new Set([
   'whirlpool',
   'sand_tomb',
   'draco_meteor',
-  'dragon_pulse',
   'flash_cannon',
   'solar_beam',
   'hyper_beam',
@@ -301,9 +298,6 @@ const ANVIL_SLAM_MOVE_IDS = new Set([
   'gigaton_hammer',
   'heavy_slam',
   'iron_head',
-  'meteor_mash',
-  'steel_roller',
-  'behemoth_bash',
   'hard_press',
   'body_slam',
   'double_edge',
@@ -331,6 +325,17 @@ const ANVIL_SLAM_MOVE_IDS = new Set([
   'superpower',
   'flying_press',
   'supercell_slam',
+  'bone_club',
+  'bulldoze',
+  'icicle_crash',
+  'fly',
+  'bounce',
+  'headbutt',
+  'head_charge',
+  'pulverizing_pancake',
+  'raging_bull',
+  'rock_climb',
+  'malicious_moonsault',
 ]);
 
 function hasWordToken(id: string, ...words: string[]): boolean {
@@ -773,6 +778,742 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       burstWaves: 4,
       audioVariant: 'default',
       styleTagZh: '龙怒狂暴连打',
+    };
+  }
+
+  // 3c. Ground Iconic Sub-Styles — end the "all Ground moves = Earthquake" monotony!
+  if (id === 'thousand_arrows') {
+    return {
+      subStyle: 'star_volley',
+      paletteOverride: [0xe6fcf5, 0x20c997, 0x0b7285],
+      powerScale: Math.max(1.12, powerScale),
+      durationScale: 1.08,
+      burstWaves: 4,
+      audioVariant: 'default',
+      styleTagZh: '翡翠千箭齐射',
+    };
+  }
+  if (id === 'thousand_waves') {
+    return {
+      subStyle: 'abyssal_pulse',
+      paletteOverride: [0xd3f9d8, 0x38d9a9, 0x087f5b],
+      powerScale: Math.max(1.1, powerScale),
+      durationScale: 1.12,
+      burstWaves: 3,
+      audioVariant: 'default',
+      styleTagZh: '翡翠千波震荡环',
+    };
+  }
+  if (id === 'precipice_blades') {
+    return {
+      subStyle: 'blade_cleave',
+      paletteOverride: [0xfff3bf, 0xff5400, 0x5c2b1a],
+      powerScale: Math.max(1.26, powerScale),
+      durationScale: 1.04,
+      burstWaves: 3,
+      audioVariant: 'explosion',
+      styleTagZh: '赤岩断崖巨刃斩',
+    };
+  }
+  if (id === 'sandsear_storm') {
+    return {
+      subStyle: 'elemental_heat_sweep',
+      paletteOverride: [0xfff3bf, 0xf59f00, 0x8d5524],
+      powerScale: Math.max(1.14, powerScale),
+      durationScale: 1.12,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '炽热热沙风暴',
+    };
+  }
+  if (id === 'earth_power' || id === 'lands_wrath') {
+    const isWrath = id === 'lands_wrath';
+    return {
+      subStyle: 'flame_pillar_ring',
+      paletteOverride: isWrath ? [0xd8f5a2, 0x51cf66, 0x5c4228] : [0xfff3bf, 0xe8892b, 0x6b3e1b],
+      powerScale: Math.max(1.1, powerScale),
+      durationScale: 1.08,
+      burstWaves: 5,
+      audioVariant: 'default',
+      styleTagZh: isWrath ? '大地神力矩阵柱' : '大地熔能喷柱',
+    };
+  }
+  if (id === 'mud_slap') {
+    return {
+      subStyle: 'gunk_boulder',
+      paletteOverride: [0xd6ccc2, 0x8d6e63, 0x4e342e],
+      powerScale: 0.72,
+      durationScale: 0.88,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '泥浆飞溅抛射',
+    };
+  }
+  if (id === 'dig') {
+    return {
+      subStyle: 'shadow_ambush',
+      paletteOverride: [0xffe8b6, 0xb07d4b, 0x4a3219],
+      powerScale,
+      durationScale: 0.96,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '潜地破土奇袭',
+    };
+  }
+
+  // 3d. Ice Iconic Sub-Styles — distinct glacial lance, cold flames, mountain boulders, frost mist & freeze starburst!
+  if (id === 'glacial_lance') {
+    return {
+      subStyle: 'drill_horn',
+      paletteOverride: [0xffffff, 0x74e8ff, 0x1d4ed8],
+      powerScale: Math.max(1.24, powerScale),
+      durationScale: 0.98,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '巨型寒冰雪矛突刺',
+    };
+  }
+  if (id === 'ice_burn') {
+    return {
+      subStyle: 'sacred_flame',
+      paletteOverride: [0xffffff, 0x67e8f9, 0x1e40af],
+      powerScale: Math.max(1.26, powerScale),
+      durationScale: 1.16,
+      burstWaves: 1,
+      audioVariant: 'steam',
+      styleTagZh: '极寒苍焰爆燃',
+    };
+  }
+  if (id === 'freeze_shock' || id === 'sheer_cold') {
+    const isShock = id === 'freeze_shock';
+    return {
+      subStyle: 'thermal_supernova',
+      paletteOverride: isShock ? [0xffffff, 0x7ce8ff, 0xffe066] : [0xffffff, 0x38bdf8, 0x0b2545],
+      powerScale: Math.max(1.24, powerScale),
+      durationScale: 1.16,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: isShock ? '极寒雷冰超新星' : '绝对零度冰封爆',
+    };
+  }
+  if (id === 'mountain_gale') {
+    return {
+      subStyle: 'gunk_boulder',
+      paletteOverride: [0xffffff, 0xa5f3fc, 0x1d4ed8],
+      powerScale: Math.max(1.16, powerScale),
+      durationScale: 1.02,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '巨型冰山块抛砸',
+    };
+  }
+  if (id === 'avalanche') {
+    return {
+      subStyle: 'volcanic_eruption',
+      paletteOverride: [0xffffff, 0xc5f6fa, 0x3b8fd8],
+      powerScale: Math.max(1.06, powerScale),
+      durationScale: 1.12,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '崩塌巨雪滑坡',
+    };
+  }
+  if (id === 'frost_breath') {
+    return {
+      subStyle: 'acid_mist',
+      paletteOverride: [0xffffff, 0xa5f3fc, 0x22b8cf],
+      powerScale,
+      durationScale: 1.04,
+      burstWaves: 1,
+      audioVariant: 'steam',
+      styleTagZh: '极寒霜息喷吐',
+    };
+  }
+  if (id === 'freeze_dry') {
+    return {
+      subStyle: 'prism_starburst',
+      paletteOverride: [0xffffff, 0xa5f3fc, 0x15aabf],
+      powerScale,
+      durationScale: 1.02,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh: '速冻冰晶星爆',
+    };
+  }
+  if (id === 'powder_snow') {
+    return {
+      subStyle: 'petal_storm',
+      paletteOverride: [0xffffff, 0xd0ebff, 0x74c0fc],
+      powerScale: 0.82,
+      durationScale: 0.96,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh: '纷飞细雪旋风',
+    };
+  }
+  // Multi-hit ranged piercing spear / needle / arrow / dart / boulder / boomerang barrages!
+  // Prevents ranged projectile moves (`icicle_spear`, `rock_blast`, `pin_missile`, `water_shuriken`, `dragon_darts`, `scale_shot`, `bonemerang`)
+  // from wrongly falling into melee `rapid_flurry` slashes!
+  if (
+    id === 'icicle_spear' ||
+    id === 'pin_missile' ||
+    id === 'twineedle' ||
+    id === 'spike_cannon' ||
+    id === 'dragon_darts' ||
+    id === 'scale_shot' ||
+    id === 'water_shuriken'
+  ) {
+    const pal: readonly [number, number, number] | undefined =
+      id === 'icicle_spear'
+        ? [0xffffff, 0x74e8ff, 0x1c7ed6]
+        : id === 'water_shuriken'
+          ? [0xffffff, 0x38bdf8, 0x1d4ed8]
+          : id === 'dragon_darts'
+            ? [0xd3f9d8, 0x38d9a9, 0x7c3aed]
+            : id === 'pin_missile' || id === 'twineedle'
+              ? [0xf2ffa8, 0x94d82d, 0x2b8a3e]
+              : undefined;
+    return {
+      subStyle: 'star_volley',
+      paletteOverride: pal,
+      powerScale: Math.max(0.92, powerScale),
+      durationScale: Math.max(1.04, durationScale),
+      burstWaves: Math.max(3, hitCount),
+      audioVariant: 'default',
+      styleTagZh:
+        id === 'icicle_spear'
+          ? '五连寒冰锥齐射'
+          : id === 'water_shuriken'
+            ? '飞水手里剑连射'
+            : id === 'dragon_darts'
+              ? '双发幽灵龙箭'
+              : id === 'scale_shot'
+                ? '五连龙鳞飞射'
+                : '锐刺连发齐射',
+    };
+  }
+  if (id === 'rock_blast' || id === 'barrage') {
+    return {
+      subStyle: 'gunk_boulder',
+      paletteOverride: id === 'rock_blast' ? [0xe5d5c0, 0x8d7e70, 0x4a3f35] : undefined,
+      powerScale: Math.max(0.96, powerScale),
+      durationScale: 1.08,
+      burstWaves: Math.max(3, hitCount),
+      audioVariant: 'default',
+      styleTagZh: id === 'rock_blast' ? '五连巨岩连射' : '连环爆弹投掷',
+    };
+  }
+  if (id === 'bonemerang' || id === 'gear_grind') {
+    return {
+      subStyle: 'leaf_boomerang',
+      paletteOverride: id === 'bonemerang' ? [0xfffdf5, 0xd8ad6e, 0x6e4f32] : [0xf4f9ff, 0x94a3b8, 0x334155],
+      powerScale: Math.max(0.96, powerScale),
+      durationScale: 1.04,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh: id === 'bonemerang' ? '双段骨镖回旋' : '双段钢齿回旋盘',
+    };
+  }
+  if (id === 'twin_beam') {
+    return {
+      subStyle: 'artillery_cannon',
+      paletteOverride: [0xffdbff, 0xda77f2, 0x5f3dc4],
+      powerScale,
+      durationScale: 1.06,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh: '双联念力光束',
+    };
+  }
+  if (id === 'tachyon_cutter' || id === 'triple_kick') {
+    return {
+      subStyle: 'blade_cleave',
+      paletteOverride: id === 'tachyon_cutter' ? [0xffffff, 0x74e8ff, 0x64748b] : undefined,
+      powerScale,
+      durationScale: 0.96,
+      burstWaves: id === 'triple_kick' ? 3 : 2,
+      audioVariant: 'default',
+      styleTagZh: id === 'tachyon_cutter' ? '双段迅子光刃斩' : '三连旋风劲踢',
+    };
+  }
+  if (id === 'comet_punch' || id === 'arm_thrust' || id === 'double_iron_bash' || id === 'dual_chop') {
+    return {
+      subStyle: 'elemental_fist_barrage',
+      powerScale,
+      durationScale: 0.98,
+      burstWaves: Math.max(2, hitCount),
+      audioVariant: 'default',
+      styleTagZh: id === 'double_iron_bash' ? '钢拳重锤双击' : '高速连拳猛打',
+    };
+  }
+  if (id === 'tail_slap') {
+    return {
+      subStyle: 'whip_lash',
+      powerScale,
+      durationScale: 0.96,
+      burstWaves: 3,
+      audioVariant: 'default',
+      styleTagZh: '五连扫尾拍击',
+    };
+  }
+  if (id === 'triple_dive') {
+    return {
+      subStyle: 'drill_horn',
+      paletteOverride: [0xe0fbff, 0x38bdf8, 0x1d4ed8],
+      powerScale,
+      durationScale: 1.0,
+      burstWaves: 3,
+      audioVariant: 'default',
+      styleTagZh: '水箭三连钻刺',
+    };
+  }
+
+  // 3e. Psychic Iconic Sub-Styles
+  if (id === 'psybeam') {
+    return {
+      subStyle: 'tri_element_beam',
+      paletteOverride: [0xffffff, 0xf06595, 0x74e8ff],
+      powerScale,
+      durationScale: 1.04,
+      burstWaves: 3,
+      audioVariant: 'default',
+      styleTagZh: '彩虹幻象光束',
+    };
+  }
+  if (id === 'psywave' || id === 'eerie_spell') {
+    return {
+      subStyle: 'melody_wave',
+      paletteOverride: [0xffdbff, 0xda77f2, 0x5f3dc4],
+      powerScale,
+      durationScale: 1.06,
+      burstWaves: 3,
+      audioVariant: 'melody',
+      styleTagZh: id === 'eerie_spell' ? '诡异精神咒音' : '奇异精神谐波',
+    };
+  }
+  if (id === 'future_sight' || id === 'lumina_crash' || id === 'luster_purge') {
+    return {
+      subStyle: 'prism_starburst',
+      paletteOverride: id === 'luster_purge' ? [0xffffff, 0xfff3bf, 0x74c0fc] : [0xffffff, 0xf783ac, 0x7c3aed],
+      powerScale: Math.max(1.12, powerScale),
+      durationScale: 1.1,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh: id === 'future_sight' ? '预知星穹天降爆' : id === 'luster_purge' ? '圣洁白光星爆' : '琉光棱镜爆裂',
+    };
+  }
+  if (id === 'psycho_boost') {
+    return {
+      subStyle: 'thermal_supernova',
+      paletteOverride: [0xffffff, 0xf06595, 0x22d3ee],
+      powerScale: Math.max(1.24, powerScale),
+      durationScale: 1.12,
+      burstWaves: 1,
+      audioVariant: 'explosion',
+      styleTagZh: '代欧奇希斯超能新星',
+    };
+  }
+  if (id === 'psystrike') {
+    return {
+      subStyle: 'blazing_orb_bomb',
+      paletteOverride: [0xffffff, 0xe599f7, 0x6741d9],
+      powerScale: Math.max(1.18, powerScale),
+      durationScale: 1.06,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '超梦具现念力巨球',
+    };
+  }
+  if (id === 'hyperspace_hole') {
+    return {
+      subStyle: 'shadow_ambush',
+      paletteOverride: [0xffe066, 0xc084fc, 0x3b0764],
+      powerScale: Math.max(1.06, powerScale),
+      durationScale: 0.96,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '异次元空间奇袭',
+    };
+  }
+  if (id === 'genesis_supernova' || id === 'light_that_burns_the_sky' || id === 'doom_desire') {
+    const pal: readonly [number, number, number] =
+      id === 'light_that_burns_the_sky'
+        ? [0xffffff, 0xffe438, 0xff6b24]
+        : id === 'doom_desire'
+          ? [0xffffff, 0xcbd5e1, 0x38bdf8]
+          : [0xffffff, 0xf783ac, 0x7c3aed];
+    return {
+      subStyle: 'nuclear_explosion',
+      paletteOverride: pal,
+      powerScale: Math.max(1.3, powerScale),
+      durationScale: 1.24,
+      burstWaves: 1,
+      audioVariant: 'explosion',
+      styleTagZh:
+        id === 'light_that_burns_the_sky'
+          ? '焚天炽光终极核爆'
+          : id === 'doom_desire'
+            ? '破灭星光天降爆'
+            : '起源超新星核爆',
+    };
+  }
+  if (id === 'photon_geyser') {
+    return {
+      subStyle: 'flame_pillar_ring',
+      paletteOverride: [0xffffff, 0xffe066, 0x38bdf8],
+      powerScale: Math.max(1.18, powerScale),
+      durationScale: 1.12,
+      burstWaves: 6,
+      audioVariant: 'default',
+      styleTagZh: '璀璨光子喷柱',
+    };
+  }
+  if (id === 'freezing_glare' || id === 'roar_of_time' || id === 'eternabeam' || id === 'aeroblast' || id === 'techno_blast' || id === 'menacing_moonraze_maelstrom') {
+    const pal: readonly [number, number, number] =
+      id === 'roar_of_time'
+        ? [0xffffff, 0x38bdf8, 0x312e81]
+        : id === 'eternabeam'
+          ? [0xffd0ff, 0xe03131, 0x4c1d95]
+          : id === 'aeroblast'
+            ? [0xffffff, 0x74e8ff, 0x1c7ed6]
+            : id === 'menacing_moonraze_maelstrom'
+              ? [0xfff9db, 0x818cf8, 0x1e1b4b]
+              : [0xe0fbff, 0xc084fc, 0x3b0764];
+    return {
+      subStyle: 'artillery_cannon',
+      paletteOverride: pal,
+      powerScale: Math.max(1.18, powerScale),
+      durationScale: 1.14,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh:
+        id === 'roar_of_time'
+          ? '时空扭曲咆哮巨炮'
+          : id === 'eternabeam'
+            ? '无极汰那巨型射线'
+            : id === 'aeroblast'
+              ? '洛奇亚气旋光炮'
+              : id === 'techno_blast'
+                ? '高科技属性光炮'
+                : id === 'menacing_moonraze_maelstrom'
+                  ? '露奈雅拉月华射线'
+                  : '寒冽念力凝视射线',
+    };
+  }
+  if (id === 'esper_wing' || id === 'spacial_rend') {
+    return {
+      subStyle: 'blade_cleave',
+      paletteOverride: id === 'spacial_rend' ? [0xffffff, 0xf783ac, 0x5f3dc4] : [0xffdbff, 0xd0bfff, 0x7c3aed],
+      powerScale: Math.max(1.12, powerScale),
+      durationScale: 0.96,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh: id === 'spacial_rend' ? '亚空间次元裂斩' : '念力翼刃斩击',
+    };
+  }
+  if (id === 'extrasensory' || id === 'stored_power' || id === 'ancient_power' || id === 'secret_power' || id === 'hidden_power' || id === 'trump_card' || id === 'aqua_step' || id === 'sparkly_swirl') {
+    return {
+      subStyle: 'fiery_orbit_dance',
+      paletteOverride:
+        id === 'ancient_power'
+          ? [0xfff3bf, 0xd4a373, 0x6b4f35]
+          : id === 'aqua_step'
+            ? [0xe0fbff, 0x38bdf8, 0x1d4ed8]
+            : id === 'sparkly_swirl'
+              ? [0xfff0f6, 0xff85c0, 0x74e8ff]
+              : undefined,
+      powerScale,
+      durationScale: 1.06,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh:
+        id === 'ancient_power'
+          ? '原始灵岩环阵'
+          : id === 'aqua_step'
+            ? '流水旋步舞踏'
+            : id === 'sparkly_swirl'
+              ? '星尘亮亮旋风'
+              : '念能星环共鸣',
+    };
+  }
+
+  // 3f. Rock, Dragon, Flying, Water, Steel, Fairy, Fighting, Grass, Dark & Normal Iconic Sub-Styles!
+  if (id === 'power_gem' || id === 'judgment' || id === 'tera_blast') {
+    return {
+      subStyle: 'prism_starburst',
+      paletteOverride:
+        id === 'power_gem'
+          ? [0xffffff, 0xff6b8b, 0xf59f00]
+          : id === 'judgment'
+            ? [0xffffff, 0xffe438, 0x67e8f9]
+            : [0xffffff, 0x74e8ff, 0xf783ac],
+      powerScale: Math.max(1.12, powerScale),
+      durationScale: 1.08,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh: id === 'power_gem' ? '璀璨宝石星爆' : id === 'judgment' ? '阿尔宙斯制裁星爆' : '太晶棱镜光爆',
+    };
+  }
+  if (id === 'diamond_storm' || id === 'fairy_wind') {
+    return {
+      subStyle: 'petal_storm',
+      paletteOverride: id === 'diamond_storm' ? [0xffffff, 0xfcc2d7, 0x74e8ff] : [0xfff0fa, 0xff8cd6, 0xc084fc],
+      powerScale: Math.max(id === 'diamond_storm' ? 1.18 : 0.85, powerScale),
+      durationScale: 1.08,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh: id === 'diamond_storm' ? '万千钻石风暴' : '妖精粉风旋舞',
+    };
+  }
+  if (id === 'rock_tomb' || id === 'water_pledge' || id === 'grass_pledge') {
+    return {
+      subStyle: 'flame_pillar_ring',
+      paletteOverride:
+        id === 'rock_tomb'
+          ? [0xe5d5c0, 0x8d7e70, 0x3e352f]
+          : id === 'water_pledge'
+            ? [0xe0fbff, 0x38bdf8, 0x1d4ed8]
+            : [0xd8f5a2, 0x51cf66, 0x2b8a3e],
+      powerScale,
+      durationScale: 1.06,
+      burstWaves: 5,
+      audioVariant: 'default',
+      styleTagZh: id === 'rock_tomb' ? '巨岩柱封锁牢笼' : id === 'water_pledge' ? '誓约连环水柱' : '誓约翠绿草柱',
+    };
+  }
+  if (id === 'rock_wrecker' || id === 'focus_blast' || id === 'present' || id === 'natural_gift') {
+    return {
+      subStyle: 'blazing_orb_bomb',
+      paletteOverride:
+        id === 'rock_wrecker'
+          ? [0xffe8cc, 0x9c6644, 0x3e2723]
+          : id === 'focus_blast'
+            ? [0xffffff, 0x74e8ff, 0xff7b36]
+            : undefined,
+      powerScale: Math.max(id === 'rock_wrecker' || id === 'focus_blast' ? 1.24 : 0.94, powerScale),
+      durationScale: 1.08,
+      burstWaves: 1,
+      audioVariant: id === 'rock_wrecker' ? 'explosion' : 'default',
+      styleTagZh:
+        id === 'rock_wrecker'
+          ? '超巨型岩石加农炮'
+          : id === 'focus_blast'
+            ? '超高压真气巨弹'
+            : '惊喜能量爆弹',
+    };
+  }
+  if (id === 'smack_down' || id === 'fling') {
+    return {
+      subStyle: 'gunk_boulder',
+      paletteOverride: id === 'smack_down' ? [0xe5d5c0, 0x8d7e70, 0x4a3f35] : undefined,
+      powerScale,
+      durationScale: 0.95,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: id === 'smack_down' ? '精准飞石击落' : '蓄力重物投掷',
+    };
+  }
+  if (id === 'salt_cure') {
+    return {
+      subStyle: 'pollen_burst',
+      paletteOverride: [0xffffff, 0xf1f5f9, 0x94a3b8],
+      powerScale: 0.9,
+      durationScale: 1.04,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh: '晶盐结晶喷洒',
+    };
+  }
+  if (id === 'dragon_breath') {
+    return {
+      subStyle: 'acid_mist',
+      paletteOverride: [0xd3f9d8, 0x20c997, 0x1e3a8a],
+      powerScale,
+      durationScale: 1.04,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '灼翠龙息吐息',
+    };
+  }
+  if (id === 'dragon_pulse' || id === 'terrain_pulse') {
+    return {
+      subStyle: 'abyssal_pulse',
+      paletteOverride: id === 'dragon_pulse' ? [0xf3d9fa, 0x845ef7, 0x3b0764] : undefined,
+      powerScale: Math.max(1.06, powerScale),
+      durationScale: 1.06,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh: id === 'dragon_pulse' ? '苍紫龙之脉冲波' : '地形能量脉冲波',
+    };
+  }
+  if (id === 'sky_attack') {
+    return {
+      subStyle: 'sacred_flame',
+      paletteOverride: [0xffffff, 0xffe066, 0x38bdf8],
+      powerScale: Math.max(1.24, powerScale),
+      durationScale: 1.14,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '神鸟圣光双翼俯冲',
+    };
+  }
+  if (id === 'dragon_ascent' || id === 'searing_sunraze_smash') {
+    return {
+      subStyle: 'v_emblem_dive',
+      paletteOverride: id === 'dragon_ascent' ? [0xffffff, 0x51cf66, 0xffe066] : [0xffffff, 0xffb703, 0xe8590c],
+      powerScale: Math.max(1.28, powerScale),
+      durationScale: 1.16,
+      burstWaves: 1,
+      audioVariant: 'explosion',
+      styleTagZh: id === 'dragon_ascent' ? '裂空画龙点睛俯冲' : '炽日回旋俯冲',
+    };
+  }
+  if (id === 'water_spout') {
+    return {
+      subStyle: 'volcanic_eruption',
+      paletteOverride: [0xffffff, 0x38bdf8, 0x1d4ed8],
+      powerScale: Math.max(1.24, powerScale),
+      durationScale: 1.18,
+      burstWaves: 1,
+      audioVariant: 'steam',
+      styleTagZh: '鲸涌冲天喷水泉',
+    };
+  }
+  if (id === 'oceanic_operetta' || id === 'snore' || id === 'sonic_boom') {
+    return {
+      subStyle: 'melody_wave',
+      paletteOverride: id === 'oceanic_operetta' ? [0xffffff, 0x67e8f9, 0x3b82f6] : undefined,
+      powerScale: Math.max(id === 'oceanic_operetta' ? 1.24 : 0.9, powerScale),
+      durationScale: 1.12,
+      burstWaves: 3,
+      audioVariant: 'melody',
+      styleTagZh: id === 'oceanic_operetta' ? '海神交响曲水波' : id === 'sonic_boom' ? '超音速冲击波' : '震耳鼾声波',
+    };
+  }
+  if (id === 'clamp' || id === 'vice_grip' || id === 'guillotine' || id === 'crush_grip') {
+    return {
+      subStyle: 'fang_chomp',
+      powerScale: Math.max(id === 'guillotine' ? 1.2 : 0.95, powerScale),
+      durationScale: 0.94,
+      burstWaves: 1,
+      audioVariant: 'chomp',
+      styleTagZh: id === 'clamp' ? '巨壳钳咬夹击' : id === 'guillotine' ? '必杀断头巨钳' : '巨钳力压夹击',
+    };
+  }
+  if (id === 'flip_turn' || id === 'grassy_glide' || id === 'tackle' || id === 'return' || id === 'frustration' || id === 'endeavor' || id === 'covet') {
+    return {
+      subStyle: 'speed_dash',
+      powerScale,
+      durationScale: 0.86,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: id === 'flip_turn' ? '浪影折返闪击' : id === 'grassy_glide' ? '青草极速滑袭' : '疾速冲撞突袭',
+    };
+  }
+  if (id === 'hydro_steam' || id === 'brine') {
+    return {
+      subStyle: 'scald_steam',
+      paletteOverride: [0xffffff, 0x74c0fc, 0x1c7ed6],
+      powerScale,
+      durationScale: 1.04,
+      burstWaves: 1,
+      audioVariant: 'steam',
+      styleTagZh: id === 'hydro_steam' ? '沸腾水蒸气喷柱' : '高压咸水喷溅',
+    };
+  }
+  if (id === 'chilling_water') {
+    return {
+      subStyle: 'elemental_heat_sweep',
+      paletteOverride: [0xe0fbff, 0x38bdf8, 0x1e40af],
+      powerScale: 0.9,
+      durationScale: 0.98,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '冰冷冷水泼扫',
+    };
+  }
+  if (id === 'tera_starstorm') {
+    return {
+      subStyle: 'star_volley',
+      paletteOverride: [0xffffff, 0x74e8ff, 0xf783ac],
+      powerScale: Math.max(1.22, powerScale),
+      durationScale: 1.12,
+      burstWaves: 4,
+      audioVariant: 'default',
+      styleTagZh: '太晶晶光星群',
+    };
+  }
+  if (id === 'blood_moon') {
+    return {
+      subStyle: 'thermal_supernova',
+      paletteOverride: [0xfff0f0, 0xe03131, 0x450a0a],
+      powerScale: Math.max(1.28, powerScale),
+      durationScale: 1.18,
+      burstWaves: 1,
+      audioVariant: 'explosion',
+      styleTagZh: '赫月猩红血月爆',
+    };
+  }
+  if (id === 'bind' || id === 'wrap' || id === 'constrict' || id === 'lick' || id === 'grass_knot') {
+    return {
+      subStyle: 'whip_lash',
+      powerScale: Math.max(0.84, powerScale),
+      durationScale: 0.92,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: id === 'lick' ? '幽灵长舌突袭' : id === 'grass_knot' ? '地面草结绊摔' : '紧束缠绕抽击',
+    };
+  }
+  if (id === 'pound' || id === 'facade' || id === 'smelling_salts' || id === 'chip_away' || id === 'retaliate' || id === 'hold_back' || id === 'meteor_mash') {
+    return {
+      subStyle: 'elemental_fist_barrage',
+      powerScale,
+      durationScale: 0.94,
+      burstWaves: id === 'meteor_mash' ? 3 : 2,
+      audioVariant: 'default',
+      styleTagZh: id === 'meteor_mash' ? '流星彗星重拳' : '近身猛拍连击',
+    };
+  }
+  if (id === 'rage' || id === 'flail' || id === 'struggle' || id === 'thrash' || id === 'veevee_volley') {
+    return {
+      subStyle: 'play_rough_tumble',
+      powerScale,
+      durationScale: 0.96,
+      burstWaves: 3,
+      audioVariant: 'default',
+      styleTagZh: '狂暴乱撞猛攻',
+    };
+  }
+  if (id === 'hyper_drill' || id === 'meteor_assault') {
+    return {
+      subStyle: 'drill_horn',
+      powerScale: Math.max(1.16, powerScale),
+      durationScale: 0.98,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: id === 'meteor_assault' ? '流星巨枪贯刺' : '超高速强力钻冲',
+    };
+  }
+  if (id === 'behemoth_bash') {
+    return {
+      subStyle: 'comet_dash',
+      paletteOverride: [0xffffff, 0x94a3b8, 0xe03131],
+      powerScale: Math.max(1.2, powerScale),
+      durationScale: 0.98,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '藏玛然特巨盾猛冲',
+    };
+  }
+  if (id === 'hyperspace_fury') {
+    return {
+      subStyle: 'rapid_flurry',
+      paletteOverride: [0xffe066, 0x9d174d, 0x11051c],
+      powerScale: Math.max(1.18, powerScale),
+      durationScale: 1.04,
+      burstWaves: 5,
+      audioVariant: 'default',
+      styleTagZh: '六臂异次元狂袭',
     };
   }
   if (id === 'pyro_ball' || id === 'fusion_flare' || id === 'searing_shot' || id === 'fireball' || id === 'flame_burst') {

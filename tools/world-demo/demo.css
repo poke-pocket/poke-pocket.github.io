@@ -97,20 +97,24 @@
 .demo-object-hotspot.is-handle .demo-object-hotspot-key{pointer-events:none;left:12px}
 .demo-object-hotspot-key{position:absolute;left:22px;bottom:-5px;padding:0 3px;border:1px solid #171923;background:#ffe477;color:#171923;font-size:10px;line-height:14px;font-weight:bold}
 
-/* Combat & Terrain Destruction Demo Lab Panel (Strict GBA Pixel Aesthetic — Full-Height Left Deck + Side Intensity Drawer) */
+/* Combat & Terrain Destruction Demo Lab Panel (Strict GBA Pixel Aesthetic — Full-Height Left Deck + Matched-Height Side Drawer) */
 .combat-lab-dock{position:absolute;left:14px;bottom:14px;right:auto;top:auto;z-index:26;display:flex;align-items:flex-end;gap:0;pointer-events:none}
-.combat-lab-dock.is-fill-left{top:var(--clab-top,14px);bottom:14px;align-items:stretch}
+.combat-lab-dock.is-fill-left{left:var(--clab-left,16px);top:var(--clab-top,14px);bottom:14px;align-items:stretch}
 .combat-lab-dock.is-fill-left.is-panel-collapsed{top:auto;bottom:14px;align-items:flex-end}
 .combat-lab-dock[hidden]{display:none !important}
-.combat-lab-panel{position:relative;width:322px;max-height:min(42dvh,368px);display:flex;flex-direction:column;background:rgba(18,20,32,.94);color:#f4f7fb;border:2px solid #12101a;box-shadow:4px 4px 0 rgba(9,8,15,.92);font-size:12px;pointer-events:auto;user-select:none}
-.combat-lab-dock.is-fill-left .combat-lab-panel{height:100%;max-height:100%}
+.combat-lab-panel{position:relative;width:322px;max-height:min(42dvh,368px);display:flex;flex-direction:column;box-sizing:border-box;background:rgba(18,20,32,.94);color:#f4f7fb;border:2px solid #12101a;box-shadow:4px 4px 0 rgba(9,8,15,.92);font-size:12px;pointer-events:auto;user-select:none}
+.combat-lab-dock.is-fill-left .combat-lab-panel{width:var(--clab-width,min(300px,calc(100vw - 34px)));height:100%;max-height:100%}
 .combat-lab-dock.is-fill-left .combat-lab-panel.is-collapsed{height:auto;max-height:none}
 .combat-lab-panel.is-collapsed{max-height:none}
 .combat-lab-panel[hidden]{display:none !important}
 .combat-lab-drawer{display:flex;align-items:flex-end;align-self:flex-end;max-height:100%;pointer-events:auto;user-select:none}
-.combat-lab-intensity-panel{width:296px;max-height:min(68dvh,520px);display:flex;flex-direction:column;background:rgba(18,20,32,.94);color:#f4f7fb;border:2px solid #12101a;border-left:0;box-shadow:4px 4px 0 rgba(9,8,15,.92);font-size:12px}
-.combat-lab-dock.is-fill-left .combat-lab-intensity-panel{max-height:100%}
+.combat-lab-dock.is-fill-left .combat-lab-drawer{align-self:stretch;height:100%;align-items:stretch}
+.combat-lab-dock.is-fill-left.is-panel-collapsed .combat-lab-drawer{align-self:flex-end;height:auto;align-items:flex-end}
+.combat-lab-intensity-panel{width:296px;max-height:min(68dvh,520px);display:flex;flex-direction:column;box-sizing:border-box;background:rgba(18,20,32,.94);color:#f4f7fb;border:2px solid #12101a;border-left:0;box-shadow:4px 4px 0 rgba(9,8,15,.92);font-size:12px}
+.combat-lab-dock.is-fill-left .combat-lab-intensity-panel{height:100%;max-height:100%}
+.combat-lab-dock.is-fill-left.is-panel-collapsed .combat-lab-intensity-panel{height:auto;max-height:min(68dvh,520px)}
 .combat-lab-intensity-panel[hidden]{display:none !important}
+.combat-lab-dock.is-fill-left .clab-drawer-tab{align-self:flex-end}
 .clab-orb-live{margin-left:auto;margin-right:4px;padding:1px 4px;background:#121524;border:1px solid #495057;color:#99e9f2;font-size:9.5px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 .clab-orb-live.is-crowded{border-color:#ff922b;color:#ffd43b;background:#2b1c10}
 .clab-drawer-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 5px;background:#242842;color:#ffe066;border:2px solid #12101a;border-left:0;box-shadow:4px 4px 0 rgba(9,8,15,.92);font-size:10.5px;font-weight:800;line-height:1.15;cursor:pointer;writing-mode:vertical-rl;letter-spacing:.08em}

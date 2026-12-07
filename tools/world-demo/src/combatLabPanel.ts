@@ -1055,20 +1055,27 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   dock.appendChild(drawerWrap);
   viewport.appendChild(dock);
 
-  // Dynamically anchor top of left Combat Lab panel directly below `#demo-scene-options` so it naturally fills all blank space!
+  // Dynamically align left Combat Lab panel top, left edge & exact width directly to `#demo-scene-options` above it!
   const syncDockTopGap = () => {
     if (typeof window === 'undefined') return;
     const selectorEl = viewport.querySelector('.demo-scene-selector') as HTMLElement | null;
     if (!selectorEl) {
       dock.style.setProperty('--clab-top', '14px');
+      dock.style.setProperty('--clab-left', '16px');
       return;
     }
     const vpRect = viewport.getBoundingClientRect();
     const selRect = selectorEl.getBoundingClientRect();
+    const optEl = (selectorEl.querySelector('#demo-scene-options') as HTMLElement | null) ?? selectorEl;
+    const optRect = optEl.getBoundingClientRect();
     const relBottom = Math.round(selRect.bottom - vpRect.top + 10);
     const maxTop = Math.max(14, Math.round(vpRect.height - 230));
     const clampedTop = Math.max(14, Math.min(maxTop, relBottom));
     dock.style.setProperty('--clab-top', `${clampedTop}px`);
+    if (optRect.width >= 200) {
+      dock.style.setProperty('--clab-left', `${Math.max(8, Math.round(optRect.left - vpRect.left))}px`);
+      dock.style.setProperty('--clab-width', `${Math.round(optRect.width)}px`);
+    }
   };
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', syncDockTopGap);

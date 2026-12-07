@@ -1640,7 +1640,18 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     const isBubble = sub === 'bubble_stream';
     const isBoulder = sub === 'gunk_boulder';
     const isLeaf = sub === 'leaf_boomerang';
-    const projCount = isBoulder ? 4 : isBubble ? 22 : Math.floor(rnd(12, 18));
+    const idLow = (ctx.skillId ?? '').toLowerCase();
+    const isPiercingSpear =
+      sub === 'star_volley' &&
+      (idLow === 'icicle_spear' ||
+        idLow === 'thousand_arrows' ||
+        idLow === 'pin_missile' ||
+        idLow === 'twineedle' ||
+        idLow === 'spike_cannon' ||
+        idLow === 'dragon_darts' ||
+        idLow === 'scale_shot' ||
+        idLow === 'water_shuriken');
+    const projCount = isBoulder ? 5 : isBubble ? 22 : isPiercingSpear ? Math.max(9, styleProfile.burstWaves * 2 + 4) : Math.floor(rnd(12, 18));
     const orbMats = createPixelOrbPaletteMats(
       ctx.makeBasicMat,
       ctx.makeLambertMat,
@@ -1660,6 +1671,9 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       sc: number;
       spin: number;
       popped: boolean;
+      prevX: number;
+      prevY: number;
+      prevZ: number;
     }[] = [];
 
     for (let i = 0; i < projCount; i++) {
@@ -1670,10 +1684,29 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         pm.visible = false;
         group.add(pm);
         rootObj = pm;
+      } else if (isPiercingSpear) {
+        // Real sculpted flying icicle / arrow / dart crystal spear oriented nose-first!
+        const holder = new THREE.Group();
+        const spearMesh = new THREE.Mesh(geos.spikeGeo, i % 2 === 0 ? orbMats.midMat : orbMats.coreMat);
+        // Rotate +Y tip to point forward along +Z so lookAt aims the sharp crystalline point directly at the target!
+        spearMesh.rotation.x = Math.PI * 0.5;
+        spearMesh.scale.set(0.42, 1.55, 0.42);
+        spearMesh.position.z = -0.55;
+        const glowTail = new THREE.Mesh(geos.microOrbGeo, orbMats.coreMat);
+        glowTail.position.set(0, 0, -0.7);
+        glowTail.scale.setScalar(0.32);
+        holder.add(spearMesh, glowTail);
+        holder.visible = false;
+        group.add(holder);
+        rootObj = holder;
       } else if (isBoulder) {
-        cluster = createPixelOrbCluster(group, geos.microOrbGeo, orbMats, { beadCount: 5, tailCount: 2, clusterRadius: 0.28, beadSize: 0.62 });
-        cluster.root.visible = false;
-        rootObj = cluster.root;
+        const bHolder = new THREE.Group();
+        const rockMesh = new THREE.Mesh(geos.rockSlabGeo, i % 2 === 0 ? orbMats.midMat : orbMats.deepMat);
+        rockMesh.scale.set(0.85, 0.95, 0.85);
+        bHolder.add(rockMesh);
+        bHolder.visible = false;
+        group.add(bHolder);
+        rootObj = bHolder;
       } else {
         // Crisp small round pixel orb ("小圆球") with optional tiny trailing tail bead!
         const holder = new THREE.Group();
@@ -1686,18 +1719,21 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         group.add(holder);
         rootObj = holder;
       }
-      const scatter = isBoulder ? 1.15 : 2.1;
+      const scatter = isBoulder ? 1.35 : isPiercingSpear ? 1.6 : 2.1;
       projs.push({
         root: rootObj,
         cluster,
         tx: to.x + rnd(-scatter, scatter) * scaleBoost,
         tz: to.z + rnd(-scatter, scatter) * scaleBoost,
-        arcH: isBubble ? rnd(0.45, 1.55) : isBoulder ? rnd(2.6, 4.1) : rnd(0.55, 1.9) * Math.min(1.4, scaleBoost),
-        curveLat: (isLeaf ? randSign() * rnd(1.4, 2.8) : rnd(-1.15, 1.15)) * scaleBoost,
-        delay: (i / projCount) * (isBoulder ? 0.24 : 0.42),
-        sc: (isBoulder ? rnd(0.75, 1.05) : isBubble ? rnd(0.36, 0.72) : isLeaf ? rnd(0.32, 0.56) : rnd(0.35, 0.68)) * scaleBoost,
+        arcH: isBubble ? rnd(0.45, 1.55) : isBoulder ? rnd(2.6, 4.1) : isPiercingSpear ? rnd(0.35, 1.15) : rnd(0.55, 1.9) * Math.min(1.4, scaleBoost),
+        curveLat: (isLeaf ? randSign() * rnd(1.4, 2.8) : isPiercingSpear ? rnd(-0.65, 0.65) : rnd(-1.15, 1.15)) * scaleBoost,
+        delay: (i / projCount) * (isBoulder ? 0.3 : isPiercingSpear ? 0.44 : 0.42),
+        sc: (isBoulder ? rnd(0.62, 0.96) : isPiercingSpear ? rnd(0.68, 1.05) : isBubble ? rnd(0.36, 0.72) : isLeaf ? rnd(0.32, 0.56) : rnd(0.35, 0.68)) * scaleBoost,
         spin: rnd(8, 16) * randSign(),
         popped: false,
+        prevX: muzzle.x,
+        prevY: muzzle.y + 0.35,
+        prevZ: muzzle.z,
       });
     }
 
@@ -1709,17 +1745,30 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         orbMats.setFade(fade);
 
         for (const pr of projs) {
-          const pp = (p - pr.delay) / 0.5;
+          const pp = (p - pr.delay) / 0.46;
           if (pp >= 0 && pp <= 1) {
-            const s = smooth01(pp);
+            const s = isPiercingSpear ? pp : smooth01(pp);
             const curve = Math.sin(pp * Math.PI) * pr.curveLat;
             const px = THREE.MathUtils.lerp(muzzle.x, pr.tx, s) + perpX * curve;
-            const py = THREE.MathUtils.lerp(muzzle.y + 0.35, ctx.sampleGroundY(pr.tx, pr.tz) + 0.45, s) + Math.sin(pp * Math.PI) * pr.arcH;
+            const py = THREE.MathUtils.lerp(muzzle.y + 0.45, ctx.sampleGroundY(pr.tx, pr.tz) + 0.45, s) + Math.sin(pp * Math.PI) * pr.arcH;
             const pz = THREE.MathUtils.lerp(muzzle.z, pr.tz, s) + perpZ * curve;
             pr.root.visible = true;
             pr.root.position.set(px, py, pz);
             if (pr.cluster) {
               pr.cluster.update(age, pr.sc, -dirX, 0.1, -dirZ, 0.85);
+            } else if (isPiercingSpear) {
+              // Orient sculpted spear/arrow point cleanly along instantaneous 3D flight velocity!
+              const lookDist = Math.hypot(px - pr.prevX, py - pr.prevY, pz - pr.prevZ);
+              if (lookDist > 0.01) {
+                pr.root.lookAt(px + (px - pr.prevX), py + (py - pr.prevY), pz + (pz - pr.prevZ));
+              } else {
+                pr.root.lookAt(pr.tx, ctx.sampleGroundY(pr.tx, pr.tz) + 0.45, pr.tz);
+              }
+              pr.root.scale.setScalar(pr.sc);
+            } else if (isBoulder) {
+              pr.root.rotation.x += dt * pr.spin * 0.65;
+              pr.root.rotation.z += dt * pr.spin * 0.45;
+              pr.root.scale.setScalar(pr.sc);
             } else {
               if (isLeaf) {
                 pr.root.rotation.y += dt * pr.spin;
@@ -1730,6 +1779,9 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
               const pulse = isBubble ? 1 + Math.sin(age * 16 + pr.delay * 9) * 0.14 : 1;
               pr.root.scale.setScalar(pr.sc * pulse);
             }
+            pr.prevX = px;
+            pr.prevY = py;
+            pr.prevZ = pz;
           } else {
             pr.root.visible = false;
             if (pp > 1 && !pr.popped) {

@@ -12,6 +12,7 @@ import {
   PARTICLE_KIND,
   type PhysicalParticleField3D,
 } from './physicalParticleField3D';
+import { resolveMoveStyleProfile3D } from './moveVisualSignature3D';
 import {
   evaluateObjectDestruction3D,
   resolveSoilMaterialForBiome,
@@ -567,9 +568,121 @@ export function resolveSkillLandformProfile3D(params: {
   const area = Math.min(3.2, Math.max(0.55, areaMult));
   const depthScale = Math.min(2.15, Math.max(0.65, 0.72 + area * 0.28));
 
+  // Style-authentic terrain landform routing BEFORE falling back to elemental type!
+  // Prevents non-quake Ground moves (`千箭齐发`, `断崖之剑`, `热沙风暴`, `千波激荡`, `泥巴射击`, `掷泥`, `骨棒`)
+  // or non-meteor Dragon/Rock/Grass/Steel moves from all carving identical Earthquake canyons or mounds!
+  const styleProf = resolveMoveStyleProfile3D({ skillId: moveId, skillType, rawPower });
+  if (styleProf.subStyle !== 'default') {
+    switch (styleProf.subStyle) {
+      case 'blade_cleave':
+      case 'x_scissor_cleave':
+      case 'drill_horn':
+        if (rawPower < 55 && !heavyImpact) return null;
+        return {
+          kind: 'slash_gouge',
+          radius: Math.max(2.0, Math.min(13.0, (2.2 + Math.sqrt(rawPower) * 0.16) * area)),
+          depth: Math.max(0.36, Math.min(2.4, (0.36 + rawPower * 0.0065) * heavyScale * depthScale)),
+          spawnEjecta: true,
+        };
+      case 'anvil_slam':
+      case 'timber_smash':
+        if (rawPower < 45 && !heavyImpact) return null;
+        return {
+          kind: 'shock_crack',
+          radius: Math.max(2.1, Math.min(13.5, (2.3 + Math.sqrt(rawPower) * 0.16) * area)),
+          depth: Math.max(0.4, Math.min(2.6, (0.38 + rawPower * 0.0072) * heavyScale * depthScale)),
+          spawnEjecta: true,
+        };
+      case 'nuclear_explosion':
+      case 'volcanic_eruption':
+      case 'thermal_supernova':
+      case 'v_emblem_dive':
+        if (skillType === 'ice' || skillType === 'water') return null;
+        return {
+          kind: 'meteor_gouge',
+          radius: Math.max(2.4, Math.min(15.0, (2.6 + Math.sqrt(Math.max(40, rawPower)) * 0.17) * area)),
+          depth: Math.max(0.45, Math.min(3.2, (0.42 + rawPower * 0.0082) * heavyScale * depthScale)),
+          spawnEjecta: true,
+        };
+      case 'artillery_cannon':
+        if (rawPower < 50 && !heavyImpact) return null;
+        return {
+          kind: 'beam_trench',
+          radius: Math.max(1.9, Math.min(12.5, (2.0 + Math.sqrt(rawPower) * 0.14) * area)),
+          depth: Math.max(0.38, Math.min(2.4, (0.36 + rawPower * 0.0062) * heavyScale * depthScale)),
+          spawnEjecta: true,
+        };
+      case 'flame_pillar_ring':
+        if (skillType === 'rock') {
+          return {
+            kind: 'rock_mound',
+            radius: Math.max(2.1, Math.min(13.5, (2.3 + Math.sqrt(rawPower) * 0.17) * area)),
+            depth: Math.max(0.45, Math.min(2.6, (0.42 + rawPower * 0.0075) * heavyScale * depthScale)),
+            spawnEjecta: true,
+          };
+        }
+        if (skillType === 'ground') {
+          return {
+            kind: 'impact',
+            radius: Math.max(2.2, Math.min(12.5, (2.4 + Math.sqrt(rawPower) * 0.16) * area)),
+            depth: Math.max(0.42, Math.min(2.2, (0.38 + rawPower * 0.0062) * heavyScale * depthScale)),
+            spawnEjecta: true,
+          };
+        }
+        return null;
+      case 'star_volley':
+      case 'seed_barrage':
+      case 'gunk_boulder':
+      case 'blazing_orb_bomb':
+        if (rawPower < 70 && !heavyImpact) return null;
+        if (skillType === 'water' || skillType === 'ice') return null;
+        return {
+          kind: 'impact',
+          radius: Math.max(1.8, Math.min(10.5, (2.0 + Math.sqrt(rawPower) * 0.13) * area)),
+          depth: Math.max(0.3, Math.min(1.8, (0.28 + rawPower * 0.0052) * heavyScale * depthScale)),
+          spawnEjecta: true,
+        };
+      case 'abyssal_pulse':
+      case 'melody_wave':
+      case 'prism_starburst':
+      case 'fiery_orbit_dance':
+        if (skillType === 'psychic' || skillType === 'ground' || skillType === 'dragon') {
+          return {
+            kind: 'telekinetic_rip',
+            radius: Math.max(1.9, Math.min(11.5, (2.1 + Math.sqrt(rawPower) * 0.14) * area)),
+            depth: Math.max(0.26, Math.min(1.4, (0.26 + rawPower * 0.0042) * heavyScale * depthScale)),
+            spawnEjecta: false,
+          };
+        }
+        return null;
+      case 'elemental_heat_sweep':
+      case 'petal_storm':
+      case 'leaf_boomerang':
+      case 'pollen_burst':
+      case 'acid_mist':
+      case 'bubble_stream':
+      case 'scald_steam':
+      case 'gold_coin_rain':
+      case 'life_siphon':
+      case 'fang_chomp':
+      case 'whip_lash':
+      case 'speed_dash':
+      case 'play_rough_tumble':
+      case 'toxic_stabs':
+      case 'status_weather':
+      case 'status_heal':
+      case 'status_barrier':
+      case 'status_buff':
+      case 'status_hex':
+        return null;
+      default:
+        break;
+    }
+  }
+
   switch (skillType) {
     case 'ground': {
-      // Earthquake: wide multi-plate tectonic heave/subsidence + jagged fault fissure
+      // Only genuine Earthquake / Fissure / Magnitude moves tear open wide multi-plate tectonic chasms!
       if (soilEffectiveDamage < 14) return null;
       return {
         kind: 'tectonic_quake',

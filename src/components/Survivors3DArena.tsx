@@ -39,6 +39,7 @@ import { createWorldSurfaceAccumulation3D, setActiveWorldSurfaceAccumulation3D }
 import { createTerrainTunnelManager3D, setActiveTerrainTunnelManager3D } from '../world3d/terrainTunnelCarve3D';
 import { applySkillToWorldDestruction3D, resolveSkillScaleTier3D } from '../world3d/worldSkillInteraction3D';
 import { resolveMoveImpactImpulse3D } from '../world3d/moveVisualSignature3D';
+import { createDestructibleSkillConstructManager3D } from '../world3d/destructibleSkillConstructs3D';
 import { createOrganicAreaField3D, disposeOrganicAreaField3D } from '../world3d/organicAreaField3D';
 import { canAccessOpenWorldAdventure, getDevGrants, isDevCheatActive, isDevModeEnabled, isDevVirtualPetId } from '../utils/devMode';
 import { HERO_ROSTER, LAB_UPGRADES, computeMetaCombatBonuses, countClaimableBounties, ensureFreshMetaProgress, getHeroDef, getLabUpgradeCost, getSkinDef, getUnlockedTrainerTags, rerollBountySlot, type HeroId, type LabUpgradeId, type MetaProgressState } from '../data/metaProgression';
@@ -2566,6 +2567,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     setActiveWorldDestructionManager3D(worldDestruction);
     const physicalParticles = createPhysicalParticleField3D(scene);
     const physicalSkillVfx = createPhysicalSkillVfx3D(scene, physicalParticles, getTerrainHeight3D);
+    const skillConstructs = createDestructibleSkillConstructManager3D(scene, physicalParticles);
     const skillAtmosphere = createSkillAtmosphereController3D(scene);
     const terrainTunnels = createTerrainTunnelManager3D({
       root: scene,
@@ -3167,6 +3169,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       worldDestruction.resetAll();
       physicalParticles.clearAll();
       physicalSkillVfx.clearAll();
+      skillConstructs.clearAll();
       skillAtmosphere.clearAll();
       pendingSkillWorldImpacts.length = 0;
       terrainTunnels.clearAll();
@@ -3949,6 +3952,30 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             skillId: resolvedSkillId,
           },
         );
+        // Apply skill shatter damage against existing fragile ice/stone barriers, then erupt new sculpted colliding constructs!
+        skillConstructs.applySkillDamage({
+          x: impact.targetX,
+          z: impact.targetZ,
+          radius: Math.max(3.2, (impact.areaMult ?? 1.0) * 3.8),
+          damage: Math.max(28, impact.rawPower * 0.65),
+          skillType: impact.skillType,
+          dirX: impact.targetX - impact.fromX,
+          dirZ: impact.targetZ - impact.fromZ,
+        });
+        if (!impact.ownerEnemyId) {
+          skillConstructs.spawnForSkill({
+            skillId: resolvedSkillId,
+            skillType: impact.skillType,
+            rawPower: impact.rawPower,
+            fromX: impact.fromX,
+            fromZ: impact.fromZ,
+            targetX: impact.targetX,
+            targetZ: impact.targetZ,
+            scaleBoost: impact.areaMult ?? 1.0,
+            getGroundY: (wx, wz) => getWalkableSurfaceHeight3D(wx, wz),
+            isBlocked: isInsideAnyTownPlaza,
+          });
+        }
         // Apply authentic physical shockwave & knockback impulses to nearby particles, dropped orbs, wild Pokémon & NPCs!
         const impProf = resolveMoveImpactImpulse3D(
           impact.skill ?? {
@@ -5803,11 +5830,16 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             }
             for (let ei = 0; ei < sim.enemies.length; ei++) {
               const en = sim.enemies[ei];
-              if (en.hp <= 0 || en.isBoss) continue;
+              if (en.hp <= 0) continue;
               tmpCol.x = en.x;
               tmpCol.z = en.z;
               const enColR = Math.min(1.05, Math.max(0.56, en.radius * 0.78));
-              if (resolveWorldFloraCollisions(tmpCol, enColR, en.y)) {
+              const hitFlora = !en.isBoss && resolveWorldFloraCollisions(tmpCol, enColR, en.y);
+              const hitSpire = skillConstructs.resolveCollisions(tmpCol, enColR, en.y, {
+                damageOnBump: en.isBoss ? 48 : 14,
+                impactSpeed: Math.hypot(en.kbVx ?? 0, en.kbVz ?? 0),
+              }).hit;
+              if (hitFlora || hitSpire) {
                 en.x = tmpCol.x;
                 en.z = tmpCol.z;
                 if (en.sprite) {
@@ -5909,6 +5941,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             lightGain: Math.max(0.55, Math.min(1.15, 0.62 + 0.42 * smoothGroundLight)),
           });
           physicalSkillVfx.tick(dt, camera);
+          skillConstructs.tick(dt, (wx, wz) => getWalkableSurfaceHeight3D(wx, wz), liveWeatherRef.current.tempC);
           skillAtmosphere.tick(dt, now * 0.001, { x: sim.px, y: sim.py, z: sim.pz });
           terrainTunnels.tick(dt, now * 0.001, { x: sim.px, y: sim.py, z: sim.pz }, smoothGroundLight, camera.position);
           const pPos = { x: sim.px, z: sim.pz };
@@ -6089,6 +6122,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       pixelSplatVfx.dispose();
       pendingSkillWorldImpacts.length = 0;
       physicalSkillVfx.dispose();
+      skillConstructs.dispose();
       skillAtmosphere.dispose();
       terrainTunnels.dispose();
       surfaceAccumulation.dispose();

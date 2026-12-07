@@ -64,6 +64,7 @@ import {
   resolveMoveStyleProfile3D,
   type MoveCasterMotionKind3D,
 } from '../../../src/world3d/moveVisualSignature3D';
+import { createDestructibleSkillConstructManager3D } from '../../../src/world3d/destructibleSkillConstructs3D';
 import { createWorldSurfaceAccumulation3D } from '../../../src/world3d/worldSurfaceAccumulation3D';
 import { createTerrainTunnelManager3D } from '../../../src/world3d/terrainTunnelCarve3D';
 import {
@@ -626,8 +627,9 @@ export function buildCombatDestructionShowcase(opts?: {
     return base + destruction.sampleCraterOffset(wx, wz, base);
   };
 
-  // Shared 1:1 cinematic physical 3D move VFX + skill-driven weather atmosphere + 3D snow/water + real 3D mountain tunnels!
+  // Shared 1:1 cinematic physical 3D move VFX + destructible ice/stone constructs + skill-driven weather atmosphere + 3D snow/water + real 3D mountain tunnels!
   const skillVfx = createPhysicalSkillVfx3D(root, particles, getTerrainHeightAt);
+  const skillConstructs = createDestructibleSkillConstructManager3D(root, particles);
   const skillAtmosphere = createSkillAtmosphereController3D(root);
   const terrainTunnels = createTerrainTunnelManager3D({
     root,
@@ -1337,6 +1339,7 @@ export function buildCombatDestructionShowcase(opts?: {
     destruction.resetAll();
     particles.clearAll();
     skillVfx.clearAll();
+    skillConstructs.clearAll();
     skillAtmosphere.clearAll();
     terrainTunnels.clearAll();
     surfaceAccum.clearAll();
@@ -2205,6 +2208,34 @@ export function buildCombatDestructionShowcase(opts?: {
       if (styleProf.styleTagZh) {
         notes.push(`【${styleProf.styleTagZh}】`);
       }
+      // Shatter existing fragile ice/stone barriers in blast area, then erupt any new sculpted colliding constructs!
+      const shatteredConstructs = skillConstructs.applySkillDamage({
+        x: impactEndX,
+        z: impactEndZ,
+        radius: Math.max(3.2, impRadius),
+        damage: Math.max(30, rawPower * 0.65),
+        skillType,
+        dirX: traj.dirX,
+        dirZ: traj.dirZ,
+      });
+      const spawnedConstructs = skillConstructs.spawnForSkill({
+        skillId: skill.id,
+        skillType,
+        rawPower,
+        fromX: impactFromX,
+        fromZ: impactFromZ,
+        targetX: impactEndX,
+        targetZ: impactEndZ,
+        scaleBoost: combinedBoost,
+        getGroundY: getWalkableHeightAt,
+        isBlocked: isOnProtectedDeck,
+      });
+      if (spawnedConstructs > 0) {
+        notes.push(`凝结 ${spawnedConstructs} 座可破坏${skillType === 'ice' ? '冰凌' : '石刺'}屏障`);
+      }
+      if (shatteredConstructs > 0) {
+        notes.push(`击碎 ${shatteredConstructs} 座屏障`);
+      }
       if (pushedOrbs > 0 || pushedNpcs > 0 || (directTargetsHit > 0 && impulseProf.mode !== 'none')) {
         const parts: string[] = [];
         if (directTargetsHit > 0) parts.push(`击退 ${directTargetsHit} 精灵`);
@@ -2395,6 +2426,7 @@ export function buildCombatDestructionShowcase(opts?: {
     destruction.resetAll();
     particles.clearAll();
     skillVfx.clearAll();
+    skillConstructs.clearAll();
     skillAtmosphere.clearAll();
     terrainTunnels.clearAll();
     surfaceAccum.clearAll();
@@ -2548,10 +2580,16 @@ export function buildCombatDestructionShowcase(opts?: {
     };
   };
 
-  const resolveActorCollisions = (pos: { x: number; z: number }, radius: number, y: number): boolean => {
+  const resolveActorCollisions = (
+    pos: { x: number; z: number },
+    radius: number,
+    y: number,
+    bumpOpts?: { damageOnBump?: number; impactSpeed?: number },
+  ): boolean => {
     const hitProp = resolveFloraPropCollisions3D(pos, radius, y, props.values());
     const hitTunnelWall = terrainTunnels.resolveTunnelWallCollisions(pos, radius, y);
-    return hitProp || hitTunnelWall;
+    const hitConstruct = skillConstructs.resolveCollisions(pos, radius, y, bumpOpts ?? { damageOnBump: 12 }).hit;
+    return hitProp || hitTunnelWall || hitConstruct;
   };
 
   let burningEmitAcc = 0;
@@ -2894,11 +2932,15 @@ export function buildCombatDestructionShowcase(opts?: {
       }
       t.tumbleTilt *= Math.exp(-7.5 * dt);
 
-      // Prevent practice Pokémon targets from ever clipping into boulders, tree trunks, or tunnel walls (including after knockback)!
+      // Prevent practice Pokémon targets from ever clipping into boulders, tree trunks, tunnel walls, or sculpted ice/stone spires!
+      // Bumping or getting knocked into fragile spires cracks & shatters them so enemies never get permanently stuck!
       const tPos = { x: t.x, z: t.z };
       const preGy = getWalkableHeightAt(tPos.x, tPos.z);
       const tColR = Math.max(0.62, t.radius * 0.72);
-      resolveActorCollisions(tPos, tColR, preGy);
+      resolveActorCollisions(tPos, tColR, preGy, {
+        damageOnBump: 16,
+        impactSpeed: Math.hypot(t.vx, t.vz),
+      });
       t.x = tPos.x;
       t.z = tPos.z;
       const gy = getWalkableHeightAt(t.x, t.z);
@@ -3025,7 +3067,7 @@ export function buildCombatDestructionShowcase(opts?: {
       b.vz *= drag;
 
       const bPos = { x: b.x, z: b.z };
-      if (resolveActorCollisions(bPos, b.radius, b.y)) {
+      if (resolveActorCollisions(bPos, b.radius, b.y, { damageOnBump: 8, impactSpeed: Math.hypot(b.vx, b.vz) })) {
         b.x = bPos.x;
         b.z = bPos.z;
         b.vx *= -0.55;
@@ -3133,6 +3175,7 @@ export function buildCombatDestructionShowcase(opts?: {
     }
 
     skillVfx.tick(dt, camera);
+    skillConstructs.tick(dt, getWalkableHeightAt, env.tempC);
     skillAtmosphere.tick(dt, nowSec, lastHeroPos);
     const vfxPose = skillVfx.consumeCameraPose();
     // Clear legacy scalar channels each frame so nothing accumulates
@@ -3249,6 +3292,7 @@ export function buildCombatDestructionShowcase(opts?: {
     pendingWorldImpacts.length = 0;
     clearDynamicWorldProps();
     skillVfx.dispose();
+    skillConstructs.dispose();
     skillAtmosphere.dispose();
     terrainTunnels.dispose();
     surfaceAccum.dispose();

@@ -4,6 +4,10 @@ import { PARTICLE_KIND, type PhysicalParticleField3D } from './physicalParticleF
 import { tagSceneCategory3D } from './pixelStylePipeline3D';
 import { resolveMoveStyleProfile3D, type MoveSubStyleId } from './moveVisualSignature3D';
 import {
+  createSculptedCraggyRockGeometry,
+  createSculptedCrystalSpireGeometry,
+} from './destructibleSkillConstructs3D';
+import {
   buildFangChompVfx,
   buildLifeSiphonVfx,
   buildSignatureStrikeVfx,
@@ -415,27 +419,26 @@ export function resolveSkillVfxArchetype3D(params: {
   }
 
   // 2. Preserve canonical marquee archetypes for core handcrafted physical engines ONLY —
-  //    NEVER shadow moves that have their own bespoke `signature_strike` style (e.g. `volt_tackle`, `wild_charge`,
-  //    `zap_cannon`, `electro_drift`, `discharge`, `brave_bird`, `water_pulse`, `aura_sphere`, `power_whip`, `iron_tail`, `outrage`)!
-  if (id === 'surf' || id === 'muddy_water') {
+  //    NEVER shadow moves that have their own bespoke `signature_strike` style!
+  if (id === 'surf' || id === 'muddy_water' || id === 'splishy_splash') {
     return 'surf_wave';
   }
-  if (id === 'stone_edge' || id === 'rock_wrecker' || id === 'diamond_storm') {
+  if (id === 'stone_edge') {
     return 'stone_edge';
   }
-  if (id === 'rock_slide' || id === 'rock_throw' || id === 'ancient_power') {
+  if (id === 'rock_slide' || id === 'rock_throw') {
     return 'rock_slide';
   }
-  if (id === 'earthquake' || id === 'fissure' || id === 'bulldoze' || id === 'magnitude' || id === 'earth_power' || id === 'precipice_blades') {
+  if (id === 'earthquake' || id === 'fissure' || id === 'magnitude') {
     return 'tectonic_quake';
   }
-  if (id === 'draco_meteor' || id === 'dragon_pulse' || id === 'spacial_rend') {
+  if (id === 'draco_meteor') {
     return 'draco_meteor';
   }
   if (id === 'thunderbolt' || id === 'thunder' || beh === 'sky_bolt') {
     return 'lightning_strike';
   }
-  if (id === 'ice_beam' || id === 'blizzard' || id === 'icicle_crash' || id === 'freeze_dry' || id === 'sheer_cold') {
+  if (id === 'ice_beam' || id === 'blizzard') {
     return 'ice_spears';
   }
   if (id === 'flamethrower') {
@@ -450,13 +453,13 @@ export function resolveSkillVfxArchetype3D(params: {
   if (id === 'twister' || id === 'whirlwind') {
     return 'wind_vortex';
   }
-  if (id === 'hurricane' || id === 'gust' || id === 'aeroblast' || id === 'tailwind') {
+  if (id === 'hurricane' || id === 'gust' || id === 'tailwind') {
     return 'gale_stream';
   }
   if (id === 'close_combat') {
     return 'kinetic_strike';
   }
-  if (id === 'psychic_nova' || id === 'psychic' || id === 'psyshock' || id === 'future_sight' || id === 'psystrike' || id === 'confusion') {
+  if (id === 'psychic_nova' || id === 'psychic' || id === 'psyshock' || id === 'confusion') {
     return 'psychic_telekinesis';
   }
   if (id === 'flash_cannon' || id === 'solar_beam' || id === 'hyper_beam' || id === 'steel_beam' || styleProf.subStyle === 'artillery_cannon') {
@@ -1279,9 +1282,21 @@ export function createPhysicalSkillVfx3D(
   // Shared low-poly faceted geometries (zero per-cast geometry allocation!)
   const unitCylGeo = new THREE.CylinderGeometry(1, 1, 1, 7, 1, false);
   const taperedCylGeo = new THREE.CylinderGeometry(0.55, 1.0, 1, 7, 1, false);
-  const spikeGeo = new THREE.ConeGeometry(0.46, 1.0, 5, 1);
-  spikeGeo.translate(0, 0.5, 0); // Base sits flush at y=0 for ground eruptions!
-  const rockSlabGeo = new THREE.DodecahedronGeometry(0.58, 0);
+  // Realistic sculpted multi-ring faceted crystal spire & stratified basalt crag (replaces flat ConeGeometry!)
+  const spikeGeo = createSculptedCrystalSpireGeometry({
+    seed: 2.3,
+    sides: 7,
+    baseRadius: 0.44,
+    leanX: 0.06,
+    leanZ: -0.04,
+    palette: [0x6b9ac4, 0xd4f1ff, 0xffffff],
+  });
+  const rockSlabGeo = createSculptedCraggyRockGeometry({
+    seed: 6.1,
+    sides: 8,
+    baseRadius: 0.56,
+    palette: [0x594e45, 0x9b8b7a, 0xd9c8b4],
+  });
   const billowGeo = new THREE.DodecahedronGeometry(0.52, 0);
   const meteorGeo = new THREE.IcosahedronGeometry(0.72, 1);
   const microOrbGeo = new THREE.SphereGeometry(0.28, 8, 6);
