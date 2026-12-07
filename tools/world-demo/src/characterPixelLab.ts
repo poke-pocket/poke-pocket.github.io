@@ -5,22 +5,63 @@ import { tagSceneCategory3D } from '../../../src/world3d/pixelStylePipeline3D';
 import {
   applySteppedToonPixelStyle3D,
   computeActualWorldBounds3D,
+  createChibiRigController3D,
   createDynamicModelPixelSplats3D,
   voxelizeModel3D,
+  type ChibiRigController3D,
   type DynamicModelPixelSplats3D,
   type ModelSplatSurfaceStyle,
 } from '../../../src/world3d/skinnedModelPixelSplat3D';
+import {
+  createChibiStarterPetModel3D,
+  createChibiTrainerModel3D,
+  type ProceduralCartoonCharacterAsset,
+} from '../../../src/world3d/cartoonChibiModels3D';
 import { createVoxelTree3D } from '../../../src/world3d/voxelTree3D';
 
-export type CharacterModelId = 'fox' | 'parrot' | 'robot' | 'soldier';
+export type CharacterModelId =
+  | 'kenney_male'
+  | 'kenney_female'
+  | 'anime_vrm'
+  | 'hvgirl'
+  | 'xbot'
+  | 'chibi_trainer'
+  | 'chibi_pet'
+  | 'fox'
+  | 'parrot';
 export type CharacterLabLayout = 'compare_4' | 'ensemble';
 export type CharacterRenderStyleId = 'native' | 'pixel_toon' | 'splat_cloud' | 'voxel';
+
+export interface AvatarPalettePreset {
+  id: string;
+  label: string;
+  /** null means keep the model's original authored material colors untouched */
+  hair: number | null;
+  top: number | null;
+  bottom: number | null;
+  skin: number | null;
+  eye: number | null;
+  /** Gentle tint multiplier for single-colormap models (e.g. Kenney CC0 mini characters) */
+  atlasTint: number | null;
+}
+
+export const AVATAR_PALETTE_PRESETS: readonly AvatarPalettePreset[] = [
+  { id: 'default', label: '原版配色', hair: null, top: null, bottom: null, skin: null, eye: null, atlasTint: null },
+  { id: 'red', label: '🔥 赤红训练家', hair: 0x2c1d18, top: 0xe83b42, bottom: 0x2f5da8, skin: 0xffd5b5, eye: 0x2a7fff, atlasTint: 0xffd8d0 },
+  { id: 'leaf', label: '🌿 翠绿冒险家', hair: 0x6b3f23, top: 0x35b368, bottom: 0x3b4d6b, skin: 0xffe0c2, eye: 0x26a65b, atlasTint: 0xd8ffe0 },
+  { id: 'aqua', label: '💧 蔚蓝水系', hair: 0x3b82f6, top: 0x38bdf8, bottom: 0x1e3a5f, skin: 0xffe6d4, eye: 0x0ea5e9, atlasTint: 0xd4f0ff },
+  { id: 'violet', label: '✨ 星紫大师', hair: 0xc084fc, top: 0x7c3aed, bottom: 0x312e81, skin: 0xfde2cf, eye: 0xa855f7, atlasTint: 0xedd9ff },
+  { id: 'gold', label: '⚡ 电系萌黄', hair: 0xf59e0b, top: 0xfacc15, bottom: 0x3f3f46, skin: 0xffdcb8, eye: 0xea580c, atlasTint: 0xfff3c4 },
+];
 
 export interface CharacterModelPreset {
   id: CharacterModelId;
   label: string;
   roleTag: string;
-  url: string;
+  url?: string;
+  proceduralBuilder?: () => ProceduralCartoonCharacterAsset;
+  isNativeChibi?: boolean;
+  isVrmPose?: boolean;
   targetHeight: number;
   maxSpan?: number;
   defaultClip: string;
@@ -32,9 +73,91 @@ export interface CharacterModelPreset {
 
 export const CHARACTER_MODEL_PRESETS: readonly CharacterModelPreset[] = [
   {
+    id: 'kenney_male',
+    label: '🧍 Kenney男素体',
+    roleTag: '现成 CC0 卡通Q版素体（239KB · 12套动作 · 分头/身网格）',
+    url: '/models/characters-demo/kenney_male.glb',
+    isNativeChibi: true,
+    targetHeight: 2.05,
+    maxSpan: 1.9,
+    defaultClip: 'walk',
+    surfaceStyle: 'fur',
+    splatDiamRatio: 0.04,
+  },
+  {
+    id: 'kenney_female',
+    label: '🧍‍♀️ Kenney女素体',
+    roleTag: '现成 CC0 卡通Q版素体（252KB · 12套动作 · 分头/身网格）',
+    url: '/models/characters-demo/kenney_female.glb',
+    isNativeChibi: true,
+    targetHeight: 2.05,
+    maxSpan: 1.9,
+    defaultClip: 'walk',
+    surfaceStyle: 'fur',
+    splatDiamRatio: 0.04,
+  },
+  {
+    id: 'anime_vrm',
+    label: '🎀 VRM动漫素体',
+    roleTag: 'Pixiv VRoid 官方 VRM 1.0 动漫素体（13个独立可换色材质槽：肤/发/瞳/上衣/下装/鞋）',
+    url: '/models/characters-demo/anime_vrm_base.glb',
+    isVrmPose: true,
+    targetHeight: 2.2,
+    maxSpan: 1.95,
+    defaultClip: '',
+    surfaceStyle: 'fur',
+    splatDiamRatio: 0.036,
+  },
+  {
+    id: 'hvgirl',
+    label: '👧 卡通少女素体',
+    roleTag: '现成卡通骨骼少女（11个独立可换色材质槽 + 实时Q版大头）',
+    url: '/models/characters-demo/hvgirl.glb',
+    targetHeight: 2.15,
+    maxSpan: 1.95,
+    defaultClip: 'Walking',
+    surfaceStyle: 'fur',
+    splatDiamRatio: 0.039,
+  },
+  {
+    id: 'xbot',
+    label: '🤖 通用人偶素体',
+    roleTag: 'Mixamo 标准人形素体（身体/关节双通道换色 + 7套动作）',
+    url: '/models/characters-demo/xbot.glb',
+    targetHeight: 2.15,
+    maxSpan: 1.95,
+    defaultClip: 'walk',
+    surfaceStyle: 'pixel_cube',
+    splatDiamRatio: 0.038,
+  },
+  {
+    id: 'chibi_trainer',
+    label: '🧢 Q版训练家',
+    roleTag: '程序化 2.5头身宝可梦训练家原型',
+    proceduralBuilder: createChibiTrainerModel3D,
+    isNativeChibi: true,
+    targetHeight: 2.05,
+    maxSpan: 1.9,
+    defaultClip: 'Walk',
+    surfaceStyle: 'fur',
+    splatDiamRatio: 0.04,
+  },
+  {
+    id: 'chibi_pet',
+    label: '⚡ Q版萌宠',
+    roleTag: '程序化 Q版电系萌宠原型',
+    proceduralBuilder: createChibiStarterPetModel3D,
+    isNativeChibi: true,
+    targetHeight: 1.72,
+    maxSpan: 1.85,
+    defaultClip: 'Hop',
+    surfaceStyle: 'fur',
+    splatDiamRatio: 0.042,
+  },
+  {
     id: 'fox',
     label: '🦊 狐狸精灵',
-    roleTag: '四足精灵原型（类六尾/伊布）',
+    roleTag: '四足精灵 GLB（支持实时 Q版大头化）',
     url: '/models/characters-demo/fox.glb',
     targetHeight: 1.55,
     maxSpan: 2.55,
@@ -45,7 +168,7 @@ export const CHARACTER_MODEL_PRESETS: readonly CharacterModelPreset[] = [
   {
     id: 'parrot',
     label: '🦜 彩羽飞鸟',
-    roleTag: '飞行精灵原型（真实拍翼形变）',
+    roleTag: '飞行精灵 GLB（真实拍翼形变）',
     url: '/models/characters-demo/parrot.glb',
     targetHeight: 1.65,
     maxSpan: 2.35,
@@ -54,29 +177,13 @@ export const CHARACTER_MODEL_PRESETS: readonly CharacterModelPreset[] = [
     splatDiamRatio: 0.045,
     hoverY: 0.72,
   },
-  {
-    id: 'robot',
-    label: '🤖 风格化角色',
-    roleTag: 'Q版角色/拟人精灵（多套动作）',
-    url: '/models/characters-demo/robot.glb',
-    targetHeight: 2.15,
-    maxSpan: 2.25,
-    defaultClip: 'Walking',
-    surfaceStyle: 'pixel_cube',
-    splatDiamRatio: 0.04,
-  },
-  {
-    id: 'soldier',
-    label: '🧑 人类 NPC',
-    roleTag: '训练家/城镇NPC骨骼原型',
-    url: '/models/characters-demo/soldier.glb',
-    targetHeight: 2.15,
-    maxSpan: 2.2,
-    defaultClip: 'Walk',
-    surfaceStyle: 'fur',
-    splatDiamRatio: 0.038,
-    faceOffsetY: Math.PI,
-  },
+];
+
+const ENSEMBLE_CAST_IDS: readonly CharacterModelId[] = [
+  'kenney_male',
+  'kenney_female',
+  'anime_vrm',
+  'hvgirl',
 ];
 
 export const CHARACTER_LAB_SCENE_SPEC = {
@@ -107,6 +214,9 @@ interface StageActorEntry {
   clips: THREE.AnimationClip[];
   activeAction: THREE.AnimationAction | null;
   splats: DynamicModelPixelSplats3D | null;
+  chibiRig: ChibiRigController3D | null;
+  isVrmPose?: boolean;
+  vrmBones?: { lArm?: THREE.Object3D; rArm?: THREE.Object3D; head?: THREE.Object3D };
   style: CharacterRenderStyleId;
   steppedAcc: number;
   hoverY: number;
@@ -119,19 +229,25 @@ export interface CharacterPixelLabController {
   setActiveModel: (id: CharacterModelId) => void;
   setLayout: (layout: CharacterLabLayout) => void;
   setEnsembleStyle: (style: CharacterRenderStyleId) => void;
+  setPaletteId: (paletteId: string) => void;
   setClipName: (name: string) => void;
   setSteppedFps: (fps: number) => void;
   setAutoSpin: (spin: boolean) => void;
+  setChibiMode: (enabled: boolean) => void;
+  setCartoonMode: (enabled: boolean) => void;
   setSplatDensity: (density: number) => void;
   setSplatSize: (size: number) => void;
   getState: () => {
     activeModel: CharacterModelId;
     layout: CharacterLabLayout;
     ensembleStyle: CharacterRenderStyleId;
+    paletteId: string;
     clipNames: string[];
     activeClip: string;
     steppedFps: number;
     autoSpin: boolean;
+    chibiMode: boolean;
+    cartoonMode: boolean;
     splatDensity: number;
     splatSize: number;
     loading: boolean;
@@ -199,6 +315,59 @@ function normalizeModelToUnitHeight(
   return wrapper;
 }
 
+/**
+ * Applies a configurable outfit / hair / skin / eye palette directly onto any ready-made base body
+ * (`anime_vrm`, `hvgirl`, `xbot`, `kenney_male`, `kenney_female`) by cloning its materials and
+ * mapping semantic slots (`hair`, `top`, `bottom`, `skin`, `iris`, `colormap`).
+ */
+function applyAvatarPaletteToClone(root: THREE.Object3D, palette: AvatarPalettePreset): void {
+  if (palette.id === 'default') return;
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || obj.userData.isCartoonOutline) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    const next = mats.map((orig) => {
+      const m = orig.clone() as THREE.MeshStandardMaterial;
+      if (!m.color) return m;
+      const mn = `${m.name || ''} ${obj.name || ''}`.toLowerCase();
+      if (/hair|brow/.test(mn) && palette.hair !== null) {
+        m.color.setHex(palette.hair);
+      } else if (/top|t-shirt|shirt|jacket|highlimbs|surface/.test(mn) && palette.top !== null) {
+        m.color.setHex(palette.top);
+      } else if (/bottom|short|pants|skirt|shoes|joints|belt/.test(mn) && palette.bottom !== null) {
+        m.color.setHex(palette.bottom);
+      } else if (/skin/.test(mn) && palette.skin !== null) {
+        m.color.setHex(palette.skin);
+      } else if (/iris/.test(mn) && palette.eye !== null) {
+        m.color.setHex(palette.eye);
+      } else if (/colormap/.test(mn) && palette.atlasTint !== null) {
+        // Kenney CC0 single-atlas models: tint body vs head cleanly
+        if (/body/.test(obj.name.toLowerCase()) && palette.top !== null) {
+          m.color.setHex(palette.atlasTint);
+        } else if (palette.atlasTint !== null) {
+          m.color.setHex(0xffffff).lerp(new THREE.Color(palette.atlasTint), 0.35);
+        }
+      }
+      return m;
+    });
+    obj.material = Array.isArray(obj.material) ? next : next[0];
+  });
+}
+
+function findVrmIdleBones(root: THREE.Object3D): {
+  lArm?: THREE.Object3D;
+  rArm?: THREE.Object3D;
+  head?: THREE.Object3D;
+} {
+  const out: { lArm?: THREE.Object3D; rArm?: THREE.Object3D; head?: THREE.Object3D } = {};
+  root.traverse((obj) => {
+    const n = (obj.name || '').toLowerCase();
+    if (!out.lArm && /l_upperarm|leftupperarm|leftarm/.test(n)) out.lArm = obj;
+    if (!out.rArm && /r_upperarm|rightupperarm|rightarm/.test(n)) out.rArm = obj;
+    if (!out.head && /(^|[_:])head$/.test(n)) out.head = obj;
+  });
+  return out;
+}
+
 export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
   const root = new THREE.Group();
   root.name = 'PixelLabStageRoot';
@@ -207,12 +376,15 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
   const assetCache = new Map<CharacterModelId, LoadedGltfAsset>();
   const pendingLoads = new Map<CharacterModelId, Promise<LoadedGltfAsset>>();
 
-  let activeModel: CharacterModelId = 'fox';
+  let activeModel: CharacterModelId = 'kenney_male';
   let layout: CharacterLabLayout = 'compare_4';
-  let ensembleStyle: CharacterRenderStyleId = 'splat_cloud';
-  let activeClip = 'Walk';
+  let ensembleStyle: CharacterRenderStyleId = 'pixel_toon';
+  let paletteId = 'default';
+  let activeClip = 'walk';
   let steppedFps = 10;
   let autoSpin = true;
+  let chibiMode = true;
+  let cartoonMode = true;
   let splatDensity = 1.0;
   let splatSize = 1.0;
   let loading = true;
@@ -306,7 +478,16 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
     const inflight = pendingLoads.get(id);
     if (inflight) return inflight;
     const preset = CHARACTER_MODEL_PRESETS.find((p) => p.id === id) ?? CHARACTER_MODEL_PRESETS[0];
-    const p = loader.loadAsync(preset.url).then((gltf) => {
+    if (preset.proceduralBuilder) {
+      const built = preset.proceduralBuilder();
+      const asset: LoadedGltfAsset = {
+        scene: built.scene,
+        animations: built.animations,
+      };
+      assetCache.set(id, asset);
+      return Promise.resolve(asset);
+    }
+    const p = loader.loadAsync(preset.url!).then((gltf) => {
       const asset: LoadedGltfAsset = {
         scene: gltf.scene,
         animations: gltf.animations ?? [],
@@ -366,13 +547,30 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
     turntable.position.y = 0.27 + (opts.preset.hoverY ?? 0);
     pedGroup.add(turntable);
 
-    const cloned = SkeletonUtils.clone(opts.asset.scene);
+    const cloned = opts.preset.proceduralBuilder
+      ? opts.preset.proceduralBuilder().scene
+      : SkeletonUtils.clone(opts.asset.scene);
+    const activePalette =
+      AVATAR_PALETTE_PRESETS.find((p) => p.id === paletteId) ?? AVATAR_PALETTE_PRESETS[0];
+    if (opts.style !== 'native' || layout === 'ensemble') {
+      applyAvatarPaletteToClone(cloned, activePalette);
+    }
+    const vrmBones = opts.preset.isVrmPose ? findVrmIdleBones(cloned) : undefined;
+    if (vrmBones) {
+      // Relax VRM 1.0 T-pose arms down into a natural standing A-pose immediately
+      if (vrmBones.lArm) vrmBones.lArm.rotation.z = -1.12;
+      if (vrmBones.rArm) vrmBones.rArm.rotation.z = 1.12;
+    }
     const normalized = normalizeModelToUnitHeight(
       cloned,
       opts.preset.targetHeight,
       opts.preset.faceOffsetY ?? 0,
       opts.preset.maxSpan,
     );
+    const chibiRig = createChibiRigController3D(normalized, {
+      isNativeChibi: opts.preset.isNativeChibi,
+    });
+    const useChibiNow = chibiMode && opts.style !== 'native';
 
     let mixer: THREE.AnimationMixer | null = null;
     let activeAction: THREE.AnimationAction | null = null;
@@ -389,6 +587,9 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
         const act = tmpMix.clipAction(targetClip);
         act.play();
         tmpMix.update(0.35);
+      }
+      if (useChibiNow) {
+        chibiRig.applyPostMixer(1.0);
       }
       normalized.updateMatrixWorld(true);
       const voxelMesh = voxelizeModel3D(normalized, {
@@ -413,6 +614,7 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
         clips,
         activeAction: null,
         splats: null,
+        chibiRig: null,
         style: 'voxel',
         steppedAcc: 0,
         hoverY: opts.preset.hoverY ?? 0,
@@ -432,6 +634,7 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
       activeAction.play();
       mixer.update(0.12);
     }
+    chibiRig.applyPostMixer(useChibiNow ? 1.0 : 0.0);
 
     let splats: DynamicModelPixelSplats3D | null = null;
     if (opts.style === 'native') {
@@ -443,7 +646,10 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
         }
       });
     } else if (opts.style === 'pixel_toon') {
-      applySteppedToonPixelStyle3D(normalized, 'buildings');
+      applySteppedToonPixelStyle3D(normalized, 'buildings', {
+        cartoonStrength: cartoonMode ? 1.0 : 0.2,
+        outlineThickness: cartoonMode ? 0.018 : 0.0,
+      });
     } else if (opts.style === 'splat_cloud') {
       // Sample live deforming GPU point-cloud fur/feather/pixel tufts directly from the animated skeleton!
       splats = createDynamicModelPixelSplats3D(normalized, {
@@ -456,6 +662,7 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
       });
       splats.setDensityScale(splatDensity);
       splats.setSplatSizeScale(splatSize);
+      splats.setCartoonBoost(cartoonMode ? 1.0 : 0.15);
       turntable.add(splats.splatMesh);
     }
 
@@ -467,6 +674,9 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
       clips,
       activeAction,
       splats,
+      chibiRig,
+      isVrmPose: opts.preset.isVrmPose,
+      vrmBones,
       style: opts.style,
       steppedAcc: 0,
       hoverY: opts.preset.hoverY ?? 0,
@@ -493,9 +703,9 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
             : (availableNames[0] ?? '');
         }
         const cols: { x: number; style: CharacterRenderStyleId; title: string; sub: string; accent: string }[] = [
-          { x: -5.1, style: 'native', title: '原版 3D 模型', sub: '60fps 原始光滑网格', accent: '#94a3b8' },
-          { x: -1.7, style: 'pixel_toon', title: '路线一 · 像素描边', sub: '三阶赛璐珞 + 墨线 + 抽帧', accent: '#38bdf8' },
-          { x: 1.7, style: 'splat_cloud', title: '路线二 · 骨骼点云', sub: '实时蒙皮毛绒 + 近细远粗', accent: '#4ade80' },
+          { x: -5.1, style: 'native', title: '原版 3D 模型', sub: '60fps 原始比例与网格', accent: '#94a3b8' },
+          { x: -1.7, style: 'pixel_toon', title: '路线一 · 卡通像素', sub: '动漫赛璐珞 + 墨线 + Q版', accent: '#38bdf8' },
+          { x: 1.7, style: 'splat_cloud', title: '路线二 · 骨骼点云', sub: '毛绒点云 + 近细远粗', accent: '#4ade80' },
           { x: 5.1, style: 'voxel', title: '路线三 · 3D 体素', sub: '实时自动贪心体素网格', accent: '#fbbf24' },
         ];
         cols.forEach((col, i) => {
@@ -513,14 +723,17 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
           });
         });
       } else {
-        const assets = await Promise.all(CHARACTER_MODEL_PRESETS.map((p) => loadAsset(p.id)));
+        const ensemblePresets = ENSEMBLE_CAST_IDS.map(
+          (id) => CHARACTER_MODEL_PRESETS.find((p) => p.id === id) ?? CHARACTER_MODEL_PRESETS[0],
+        );
+        const assets = await Promise.all(ensemblePresets.map((p) => loadAsset(p.id)));
         if (disposed || gen !== rebuildGen) return;
         clearActors();
         const styleTag =
           ensembleStyle === 'native'
             ? '原版 3D'
             : ensembleStyle === 'pixel_toon'
-              ? '像素描边 + 抽帧'
+              ? '卡通像素 + 动漫墨线'
               : ensembleStyle === 'splat_cloud'
                 ? '骨骼毛绒点云'
                 : '3D 实时体素';
@@ -533,7 +746,7 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
                 ? '#4ade80'
                 : '#fbbf24';
         const xs = [-5.1, -1.7, 1.7, 5.1];
-        CHARACTER_MODEL_PRESETS.forEach((preset, idx) => {
+        ensemblePresets.forEach((preset, idx) => {
           buildSinglePedestal({
             x: xs[idx],
             z: -1.6,
@@ -599,6 +812,21 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
         }
       }
 
+      if (a.isVrmPose && a.vrmBones) {
+        const tPose =
+          a.style === 'native' || steppedFps >= 55
+            ? nowSec
+            : Math.floor(nowSec * Math.max(4, steppedFps)) / Math.max(4, steppedFps);
+        if (a.vrmBones.lArm) a.vrmBones.lArm.rotation.z = -1.12 + Math.sin(tPose * 2.1 + a.bobPhase) * 0.08;
+        if (a.vrmBones.rArm) a.vrmBones.rArm.rotation.z = 1.12 - Math.sin(tPose * 2.1 + a.bobPhase) * 0.08;
+        if (a.vrmBones.head) a.vrmBones.head.rotation.y = Math.sin(tPose * 1.3 + a.bobPhase) * 0.16;
+        steppedTicked = true;
+      }
+
+      if (a.chibiRig) {
+        a.chibiRig.applyPostMixer(chibiMode && a.style !== 'native' ? 1.0 : 0.0);
+      }
+
       if (a.splats) {
         a.splats.syncFromModel({
           cameraPos: tmpCamPos,
@@ -636,6 +864,11 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
       layout = 'ensemble';
       void rebuildStage();
     },
+    setPaletteId: (nextId) => {
+      if (paletteId === nextId) return;
+      paletteId = nextId;
+      void rebuildStage();
+    },
     setClipName: (name) => {
       activeClip = name;
       for (const a of stageActors) {
@@ -658,6 +891,17 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
       autoSpin = spin;
       notify();
     },
+    setChibiMode: (enabled) => {
+      if (chibiMode === enabled) return;
+      chibiMode = enabled;
+      // Rebuild so voxel column also updates its Q-version silhouette cleanly
+      void rebuildStage();
+    },
+    setCartoonMode: (enabled) => {
+      if (cartoonMode === enabled) return;
+      cartoonMode = enabled;
+      void rebuildStage();
+    },
     setSplatDensity: (density) => {
       splatDensity = Math.max(0.3, Math.min(1.0, density));
       for (const a of stageActors) a.splats?.setDensityScale(splatDensity);
@@ -674,10 +918,13 @@ export function buildCharacterPixelLabShowcase(): CharacterPixelLabController {
         activeModel,
         layout,
         ensembleStyle,
+        paletteId,
         clipNames: cached ? cached.animations.map((c) => c.name) : [],
         activeClip,
         steppedFps,
         autoSpin,
+        chibiMode,
+        cartoonMode,
         splatDensity,
         splatSize,
         loading,
@@ -728,19 +975,21 @@ export function createCharacterLabPanel(
   panel.innerHTML = `
     <div class="clab-head">
       <div class="clab-head-title">
-        <strong>🧬 3D 模型像素实验室</strong>
+        <strong>🧬 3D 素体与卡通实验室</strong>
         <span class="clab-active-pill" id="charlab-pill">四模式对比</span>
       </div>
       <div class="clab-head-actions">
-        <button type="button" class="clab-toggle" id="charlab-spin">🔄 自转:开</button>
+        <button type="button" class="clab-toggle" id="charlab-spin">🔄 自转</button>
         <button type="button" class="clab-toggle" id="charlab-collapse">收起</button>
       </div>
     </div>
-    <div class="clab-stats" id="charlab-stats">正在加载真实 GLB 骨骼模型…</div>
+    <div class="clab-stats" id="charlab-stats">正在加载现成可配置 3D 素体…</div>
     <div class="clab-body" id="charlab-body">
-      <div class="clab-log" id="charlab-tip">点下方视角或滚轮凑近：路线二骨骼点云会随距离自动细分变密，且随骨骼动画实时形变！</div>
+      <div class="clab-log" id="charlab-tip">已接入 Kenney CC0 / Pixiv VRM 1.0 / 卡通少女 / Mixamo 四套现成可配置素体：点下方配色实时换装！</div>
       <div class="clab-type-bar" id="charlab-models"></div>
       <div class="clab-type-bar" id="charlab-modes"></div>
+      <div class="clab-type-bar" id="charlab-palettes"></div>
+      <div class="clab-type-bar" id="charlab-style"></div>
       <div class="clab-type-bar" id="charlab-views"></div>
       <div class="clab-type-bar" id="charlab-clips"></div>
       <div class="clab-type-bar" id="charlab-fps"></div>
@@ -758,6 +1007,8 @@ export function createCharacterLabPanel(
   const bodyEl = panel.querySelector('#charlab-body') as HTMLElement;
   const modelsBar = panel.querySelector('#charlab-models') as HTMLElement;
   const modesBar = panel.querySelector('#charlab-modes') as HTMLElement;
+  const palettesBar = panel.querySelector('#charlab-palettes') as HTMLElement;
+  const styleBar = panel.querySelector('#charlab-style') as HTMLElement;
   const viewsBar = panel.querySelector('#charlab-views') as HTMLElement;
   const clipsBar = panel.querySelector('#charlab-clips') as HTMLElement;
   const fpsBar = panel.querySelector('#charlab-fps') as HTMLElement;
@@ -781,9 +1032,9 @@ export function createCharacterLabPanel(
   const renderControls = () => {
     if (!controller) return;
     const st = controller.getState();
-    spinBtn.textContent = st.autoSpin ? '🔄 自转:开' : '⏸ 自转:关';
+    spinBtn.textContent = st.autoSpin ? '🔄 自转' : '⏸ 暂停';
     spinBtn.classList.toggle('active', st.autoSpin);
-    pillEl.textContent = st.layout === 'compare_4' ? '四模式同屏对比' : '四模型同台';
+    pillEl.textContent = st.layout === 'compare_4' ? '四模式对比' : '四大素体同台';
 
     modelsBar.innerHTML = '';
     for (const p of CHARACTER_MODEL_PRESETS) {
@@ -798,7 +1049,7 @@ export function createCharacterLabPanel(
     const allBtn = document.createElement('button');
     allBtn.type = 'button';
     allBtn.className = `clab-type-chip ${st.layout === 'ensemble' ? 'active' : ''}`;
-    allBtn.textContent = '🌟 四模型同台';
+    allBtn.textContent = '🌟 四大素体同台';
     allBtn.addEventListener('click', () => controller?.setLayout('ensemble'));
     modelsBar.appendChild(allBtn);
 
@@ -806,7 +1057,7 @@ export function createCharacterLabPanel(
     if (st.layout === 'ensemble') {
       const styleItems: { id: CharacterRenderStyleId; label: string }[] = [
         { id: 'native', label: '全员 · 原版3D' },
-        { id: 'pixel_toon', label: '全员 · 像素描边' },
+        { id: 'pixel_toon', label: '全员 · 卡通像素' },
         { id: 'splat_cloud', label: '全员 · 骨骼点云' },
         { id: 'voxel', label: '全员 · 3D体素' },
       ];
@@ -822,6 +1073,38 @@ export function createCharacterLabPanel(
     } else {
       modesBar.hidden = true;
     }
+
+    palettesBar.innerHTML = '';
+    const pLbl = document.createElement('span');
+    pLbl.className = 'clab-chip-label';
+    pLbl.textContent = '换装:';
+    palettesBar.appendChild(pLbl);
+    for (const pal of AVATAR_PALETTE_PRESETS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `clab-type-chip ${st.paletteId === pal.id ? 'active' : ''}`;
+      b.textContent = pal.label;
+      b.addEventListener('click', () => controller?.setPaletteId(pal.id));
+      palettesBar.appendChild(b);
+    }
+
+    styleBar.innerHTML = '';
+    const sLbl = document.createElement('span');
+    sLbl.className = 'clab-chip-label';
+    sLbl.textContent = '卡通:';
+    styleBar.appendChild(sLbl);
+    const chibiBtn = document.createElement('button');
+    chibiBtn.type = 'button';
+    chibiBtn.className = `clab-type-chip ${st.chibiMode ? 'active' : ''}`;
+    chibiBtn.textContent = st.chibiMode ? '🎭 Q版大头:开' : '🎭 Q版大头:关';
+    chibiBtn.addEventListener('click', () => controller?.setChibiMode(!st.chibiMode));
+    styleBar.appendChild(chibiBtn);
+    const cartoonBtn = document.createElement('button');
+    cartoonBtn.type = 'button';
+    cartoonBtn.className = `clab-type-chip ${st.cartoonMode ? 'active' : ''}`;
+    cartoonBtn.textContent = st.cartoonMode ? '🎨 动漫描边:浓' : '🎨 动漫描边:淡';
+    cartoonBtn.addEventListener('click', () => controller?.setCartoonMode(!st.cartoonMode));
+    styleBar.appendChild(cartoonBtn);
 
     viewsBar.innerHTML = '';
     if (onSelectView) {

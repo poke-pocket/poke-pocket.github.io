@@ -2,9 +2,14 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import {
   applySteppedToonPixelStyle3D,
+  createChibiRigController3D,
   createDynamicModelPixelSplats3D,
   voxelizeModel3D,
 } from './skinnedModelPixelSplat3D';
+import {
+  createChibiStarterPetModel3D,
+  createChibiTrainerModel3D,
+} from './cartoonChibiModels3D';
 import { PIXEL_STYLE_CAT_KEY } from './pixelStylePipeline3D';
 
 function createSampleCreatureGroup(): THREE.Group {
@@ -30,8 +35,14 @@ describe('skinnedModelPixelSplat3D', () => {
     applySteppedToonPixelStyle3D(model, 'buildings');
 
     let toonCount = 0;
+    let outlineCount = 0;
     model.traverse((node) => {
       if (node instanceof THREE.Mesh) {
+        if (node.userData.isCartoonOutline) {
+          outlineCount++;
+          expect((node.material as THREE.Material).side).toBe(THREE.BackSide);
+          return;
+        }
         expect(node.material).toBeInstanceOf(THREE.MeshToonMaterial);
         const toon = node.material as THREE.MeshToonMaterial;
         expect(toon.gradientMap).toBeTruthy();
@@ -42,6 +53,32 @@ describe('skinnedModelPixelSplat3D', () => {
       }
     });
     expect(toonCount).toBe(2);
+    expect(outlineCount).toBe(2);
+  });
+
+  it('createChibiRigController3D scales Head bone and builds animated Chibi Trainer & Starter Pet cleanly', () => {
+    const rig = new THREE.Group();
+    const headBone = new THREE.Bone();
+    headBone.name = 'mixamorig:Head';
+    const handBone = new THREE.Bone();
+    handBone.name = 'mixamorig:LeftHand';
+    rig.add(headBone, handBone);
+
+    const ctrl = createChibiRigController3D(rig);
+    expect(ctrl.headBoneCount).toBe(1);
+    expect(ctrl.handBoneCount).toBe(1);
+
+    ctrl.applyPostMixer(1.0);
+    expect(headBone.scale.x).toBeGreaterThan(1.5);
+    expect(rig.scale.y).toBeLessThan(0.95);
+
+    ctrl.applyPostMixer(0.0);
+    expect(headBone.scale.x).toBeCloseTo(1.0, 3);
+
+    const trainer = createChibiTrainerModel3D();
+    expect(trainer.animations.map((a) => a.name)).toEqual(['Walk', 'Wave', 'Cheer', 'Idle']);
+    const pet = createChibiStarterPetModel3D();
+    expect(pet.animations.map((a) => a.name)).toEqual(['Hop', 'Happy', 'Idle']);
   });
 
   it('applySteppedToonPixelStyle3D handles normal-less and vertex-colored GLB meshes (fox/parrot) without turning black', () => {

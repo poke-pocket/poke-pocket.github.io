@@ -106,10 +106,10 @@ function sampleTextureRGB(
 let cachedToonGradient3: THREE.DataTexture | null = null;
 function getSteppedToonGradient3(): THREE.DataTexture {
   if (cachedToonGradient3) return cachedToonGradient3;
-  // Crisp luminous 3-band GBA/Ink-Studio cel-shading ramp (soft shadow -> rich midtone -> sunlit highlight)
+  // Crisp luminous 3-band anime/Nintendo cel-shading ramp (bright cool shadow -> vivid midtone -> sunlit highlight)
   const data = new Uint8Array([
-    142, 142, 142, 255,
-    206, 206, 206, 255,
+    154, 154, 154, 255,
+    214, 214, 214, 255,
     255, 255, 255, 255,
   ]);
   const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
@@ -131,7 +131,7 @@ export function computeActualWorldBounds3D(modelRoot: THREE.Object3D): THREE.Box
   const box = new THREE.Box3();
   const v = new THREE.Vector3();
   modelRoot.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return;
+    if (!(obj instanceof THREE.Mesh) || obj.userData.isCartoonOutline) return;
     const pos = obj.geometry?.attributes?.position;
     if (!pos || pos.count === 0) return;
     if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
@@ -147,15 +147,30 @@ export function computeActualWorldBounds3D(modelRoot: THREE.Object3D): THREE.Box
   return box.isEmpty() ? new THREE.Box3().setFromObject(modelRoot) : box;
 }
 
+export interface CartoonToonStyleOptions {
+  /** 0 = standard 3-step toon, 1 = vibrant Nintendo/anime cel + Fresnel rim + crisp ink outline (default 1) */
+  cartoonStrength?: number;
+  /** World-space inverted-hull ink outline thickness in meters (0 disables outline; default 0.018) */
+  outlineThickness?: number;
+  /** Warm dark-plum ink color for inverted-hull anime outline (default 0x1e1529) */
+  outlineColor?: number;
+}
+
 /**
- * Route 1 — Converts any loaded `.glb` character/creature/NPC into a crisp 3-band Toon/Cel-shaded
- * pixel-art 3D mesh routed through our Ink-Style Art-Pixel + Depth/Normal Outline pipeline.
+ * Route 1 — Converts any loaded `.glb` or procedural 3D character/creature/NPC into a vibrant
+ * anime/Nintendo cel-shaded 3D pixel mesh with Fresnel rim light, warm/cool cel ramp, and
+ * optional bone/morph-locked inverted-hull dark-ink outline!
  */
 export function applySteppedToonPixelStyle3D(
   root: THREE.Object3D,
   category: 'buildings' | 'flora' | 'characters' = 'buildings',
+  opts?: CartoonToonStyleOptions,
 ): void {
   const gradMap = getSteppedToonGradient3();
+  const cartoonStrength = opts?.cartoonStrength ?? 1.0;
+  const outlineThickness = opts?.outlineThickness ?? (cartoonStrength > 0.05 ? 0.018 : 0);
+  const outlineColorHex = opts?.outlineColor ?? 0x1e1529;
+
   const convertMat = (
     orig: THREE.Material,
     hasVertexColors: boolean,
@@ -168,8 +183,20 @@ export function applySteppedToonPixelStyle3D(
       clonedMap.generateMipmaps = false;
       clonedMap.needsUpdate = true;
     }
+    const baseColor = src.color ? src.color.clone() : new THREE.Color(0xffffff);
+    if (cartoonStrength > 0.05 && !clonedMap) {
+      const hsl = { h: 0, s: 0, l: 0 };
+      baseColor.getHSL(hsl);
+      if (hsl.s > 0.06 && hsl.l > 0.06 && hsl.l < 0.94) {
+        baseColor.setHSL(
+          hsl.h,
+          Math.min(1, hsl.s * (1 + 0.22 * cartoonStrength)),
+          Math.min(0.88, hsl.l + 0.035 * cartoonStrength),
+        );
+      }
+    }
     const mat = new THREE.MeshToonMaterial({
-      color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
+      color: baseColor,
       map: clonedMap,
       vertexColors: Boolean(src.vertexColors || hasVertexColors),
       gradientMap: gradMap,
@@ -180,13 +207,71 @@ export function applySteppedToonPixelStyle3D(
     });
     if (src.emissive && src.emissiveIntensity && src.emissiveIntensity > 0) {
       mat.emissive = src.emissive.clone();
-      mat.emissiveIntensity = src.emissiveIntensity * 0.65;
+      mat.emissiveIntensity = src.emissiveIntensity * 0.72;
+    }
+    if (cartoonStrength > 0.01) {
+      mat.userData.uCartoonStrength = { value: cartoonStrength };
+      mat.customProgramCacheKey = () => 'pixel-cartoon-toon-v1';
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uCartoonStrength = mat.userData.uCartoonStrength;
+        shader.fragmentShader =
+          'uniform float uCartoonStrength;\n' +
+          shader.fragmentShader.replace(
+            '#include <dithering_fragment>',
+            `if (uCartoonStrength > 0.01) {
+              vec3 cCol = gl_FragColor.rgb;
+              float cLum = dot(cCol, vec3(0.299, 0.587, 0.114));
+              cCol = mix(vec3(cLum), cCol, 1.0 + 0.24 * uCartoonStrength);
+              vec3 celTint = mix(vec3(0.92, 0.90, 1.08), vec3(1.04, 1.02, 0.96), smoothstep(0.18, 0.68, cLum));
+              cCol *= mix(vec3(1.0), celTint, uCartoonStrength);
+              vec3 rimViewDir = normalize(vViewPosition);
+              float rim = pow(clamp(1.0 - abs(dot(normalize(normal), rimViewDir)), 0.0, 1.0), 2.35);
+              float rimStep = smoothstep(0.32, 0.56, rim) * smoothstep(-0.22, 0.55, normal.y + 0.35);
+              cCol += vec3(1.0, 0.96, 0.85) * (0.28 * uCartoonStrength * rimStep);
+              gl_FragColor.rgb = cCol;
+            }
+            #include <dithering_fragment>`,
+          );
+      };
     }
     return mat;
   };
 
+  let sharedOutlineMat: THREE.MeshLambertMaterial | null = null;
+  if (outlineThickness > 0.001) {
+    sharedOutlineMat = new THREE.MeshLambertMaterial({
+      color: 0x000000,
+      emissive: new THREE.Color(outlineColorHex),
+      emissiveIntensity: 1.0,
+      side: THREE.BackSide,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    });
+    sharedOutlineMat.userData.uOutlineThickness = { value: outlineThickness };
+    sharedOutlineMat.customProgramCacheKey = () => 'pixel-cartoon-outline-v1';
+    sharedOutlineMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uOutlineThickness = sharedOutlineMat!.userData.uOutlineThickness;
+      shader.vertexShader =
+        'uniform float uOutlineThickness;\n' +
+        shader.vertexShader.replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
+          vec3 outlineViewN = normalize(transformedNormal);
+          mvPosition.xyz += outlineViewN * uOutlineThickness;
+          gl_Position = projectionMatrix * mvPosition;`,
+        );
+    };
+  }
+
+  const meshesToProcess: THREE.Mesh[] = [];
   root.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj instanceof THREE.Mesh && !obj.userData.isCartoonOutline) {
+      meshesToProcess.push(obj);
+    }
+  });
+
+  for (const obj of meshesToProcess) {
     obj.castShadow = true;
     obj.receiveShadow = true;
     const hadNormals = Boolean(obj.geometry?.attributes?.normal);
@@ -196,14 +281,148 @@ export function applySteppedToonPixelStyle3D(
       obj.geometry = obj.geometry.clone();
       obj.geometry.computeVertexNormals();
     }
+    const origMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    const skipOutline =
+      !sharedOutlineMat ||
+      Boolean(obj.userData.noCartoonOutline) ||
+      Boolean(
+        (origMat as THREE.MeshStandardMaterial | undefined)?.transparent &&
+          ((origMat as THREE.MeshStandardMaterial).opacity ?? 1) < 0.85,
+      );
+
     if (Array.isArray(obj.material)) {
       obj.material = obj.material.map((m) => convertMat(m, hasVertexColors));
     } else if (obj.material) {
       obj.material = convertMat(obj.material, hasVertexColors);
     }
     tagSceneCategory3D(obj, category);
-  });
+
+    if (!skipOutline && sharedOutlineMat && obj.parent) {
+      let outlineMesh: THREE.Mesh;
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+        const skinnedSrc = obj as THREE.SkinnedMesh;
+        const skinnedOutline = new THREE.SkinnedMesh(obj.geometry, sharedOutlineMat);
+        skinnedOutline.bind(skinnedSrc.skeleton, skinnedSrc.bindMatrix);
+        outlineMesh = skinnedOutline;
+      } else {
+        outlineMesh = new THREE.Mesh(obj.geometry, sharedOutlineMat);
+      }
+      if (obj.morphTargetInfluences) {
+        // Share the exact same array reference so morph-target wing flaps animate outline in lockstep!
+        outlineMesh.morphTargetInfluences = obj.morphTargetInfluences;
+        outlineMesh.morphTargetDictionary = obj.morphTargetDictionary;
+      }
+      outlineMesh.position.copy(obj.position);
+      outlineMesh.quaternion.copy(obj.quaternion);
+      outlineMesh.scale.copy(obj.scale);
+      outlineMesh.castShadow = false;
+      outlineMesh.receiveShadow = false;
+      outlineMesh.frustumCulled = obj.frustumCulled;
+      outlineMesh.name = `${obj.name || 'Mesh'}_CartoonOutline`;
+      outlineMesh.userData.isCartoonOutline = true;
+      tagSceneCategory3D(outlineMesh, category);
+      obj.parent.add(outlineMesh);
+    }
+  }
   tagSceneCategory3D(root, category);
+}
+
+export interface ChibiRigController3D {
+  headBoneCount: number;
+  handBoneCount: number;
+  /** Call right after `mixer.update()` each tick (`0` = original proportions, `1` = cute Q-version big-head chibi!) */
+  applyPostMixer: (chibiStrength: number) => void;
+}
+
+/**
+ * Automatically locates Head & Hand bones/joints on ANY rigged `.glb` (`SkinnedMesh`) or
+ * articulated 3D character so it can transform into adorable 2.5–3-head Q-version chibi proportions in real time!
+ */
+export function createChibiRigController3D(
+  modelRoot: THREE.Object3D,
+  opts?: { isNativeChibi?: boolean },
+): ChibiRigController3D {
+  const isNativeChibi = Boolean(opts?.isNativeChibi);
+  const headBones: THREE.Object3D[] = [];
+  const handBones: THREE.Object3D[] = [];
+  const seen = new Set<THREE.Object3D>();
+  const baseRootScale = modelRoot.scale.clone();
+
+  const tryRegister = (node: THREE.Object3D) => {
+    if (seen.has(node)) return;
+    const raw = (node.name || '').trim();
+    if (!raw) return;
+    const low = raw.toLowerCase();
+    if (/end|top|tip|eye|hair|hat|cap|brow|cheek|mouth|visor|mesh/.test(low)) return;
+    if (/(^|[:_.\s-])head(joint)?(_?\d+)?$/i.test(low)) {
+      headBones.push(node);
+      seen.add(node);
+      return;
+    }
+    if (
+      !/thumb|index|middle|ring|pinky|finger/.test(low) &&
+      /(^|[:_.\s-])(left|right|l|r)?[._-]?hand(_?\d+)?$/i.test(low)
+    ) {
+      handBones.push(node);
+      seen.add(node);
+    }
+  };
+
+  modelRoot.traverse((obj) => {
+    if ((obj as THREE.Bone).isBone || obj.userData.chibiHeadJoint) {
+      if (obj.userData.chibiHeadJoint && !seen.has(obj)) {
+        headBones.push(obj);
+        seen.add(obj);
+      } else {
+        tryRegister(obj);
+      }
+    }
+    if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+      const skel = (obj as THREE.SkinnedMesh).skeleton;
+      if (skel) {
+        for (const b of skel.bones) tryRegister(b);
+      }
+    }
+  });
+
+  const headBaseScales = headBones.map((b) => b.scale.clone());
+  const handBaseScales = handBones.map((b) => b.scale.clone());
+
+  const applyPostMixer = (chibiStrength: number) => {
+    const s = Math.max(0, Math.min(1.35, chibiStrength));
+    if (isNativeChibi) {
+      const headMul = 0.86 + 0.18 * s;
+      for (let i = 0; i < headBones.length; i++) {
+        headBones[i].scale.copy(headBaseScales[i]).multiplyScalar(headMul);
+      }
+      modelRoot.scale.set(
+        baseRootScale.x * (0.95 + 0.06 * s),
+        baseRootScale.y * (1.08 - 0.08 * s),
+        baseRootScale.z * (0.95 + 0.06 * s),
+      );
+      return;
+    }
+
+    const headMul = 1.0 + 0.62 * s;
+    const handMul = 1.0 + 0.16 * s;
+    for (let i = 0; i < headBones.length; i++) {
+      headBones[i].scale.copy(headBaseScales[i]).multiplyScalar(headMul);
+    }
+    for (let i = 0; i < handBones.length; i++) {
+      handBones[i].scale.copy(handBaseScales[i]).multiplyScalar(handMul);
+    }
+    modelRoot.scale.set(
+      baseRootScale.x * (1.0 + 0.09 * s),
+      baseRootScale.y * (1.0 - 0.11 * s),
+      baseRootScale.z * (1.0 + 0.09 * s),
+    );
+  };
+
+  return {
+    headBoneCount: headBones.length,
+    handBoneCount: handBones.length,
+    applyPostMixer,
+  };
 }
 
 const MODEL_SPLAT_VERT_GLSL3 = /* glsl */ `
@@ -256,19 +475,24 @@ in float vShapeSeed;
 in float vStyleCode;
 
 uniform vec3 uLightGain;
+uniform float uCartoonBoost;
 
 out vec4 fragColor;
 
 void main() {
   float r = length(vQuad);
-  float shade = 1.0;
+  vec3 shadeRgb = vec3(1.0);
 
   if (vStyleCode > 1.5) {
     // Crisp square pixel-dot / voxel-cluster splat
     if (abs(vQuad.x) > 0.86 || abs(vQuad.y) > 0.86) discard;
     vec3 domeN = vec3(vQuad.x * 0.8, vQuad.y * 0.8, 0.6);
     float ndl = dot(normalize(domeN), normalize(vec3(-0.36, 0.72, 0.58)));
-    shade = ndl > 0.42 ? 1.18 : ndl > -0.08 ? 0.96 : 0.72;
+    shadeRgb = ndl > 0.42
+      ? mix(vec3(1.18), vec3(1.24, 1.21, 1.13), uCartoonBoost)
+      : ndl > -0.08
+        ? vec3(1.0)
+        : mix(vec3(0.74), vec3(0.74, 0.74, 0.90), uCartoonBoost);
   } else {
     if (r > 1.0) discard;
     float ang = atan(vQuad.y, vQuad.x);
@@ -280,13 +504,24 @@ void main() {
     float rNorm = r / max(0.2, edge);
     vec3 domeN = vec3(vQuad.x, vQuad.y, sqrt(max(0.0, 1.0 - min(0.99, rNorm * rNorm))));
     float ndl = dot(normalize(domeN), normalize(vec3(-0.36, 0.74, 0.56)));
-    // Crisp 3-step cel-shaded botanical/fur lighting + gentle fur grain
-    float cel = ndl > 0.46 ? 1.24 : ndl > -0.05 ? 0.98 : 0.73;
-    float grain = sin(vQuad.x * 8.0 + vShapeSeed) * cos(vQuad.y * 8.0 - vShapeSeed * 1.2) * 0.055;
-    shade = cel + grain;
+    // Crisp 3-step cartoon plush cel-lighting (warm sunlit top -> plush mid -> cool-lavender shadow)
+    vec3 cel = ndl > 0.44
+      ? mix(vec3(1.22), vec3(1.28, 1.24, 1.14), uCartoonBoost)
+      : ndl > -0.08
+        ? vec3(1.01)
+        : mix(vec3(0.74), vec3(0.75, 0.74, 0.92), uCartoonBoost);
+    float grain = sin(vQuad.x * 8.0 + vShapeSeed) * cos(vQuad.y * 8.0 - vShapeSeed * 1.2) * 0.045;
+    // Soft plush edge darkening gives cartoon volume
+    float plushBevel = mix(1.0, 0.86, smoothstep(0.78, 1.0, rNorm) * uCartoonBoost);
+    shadeRgb = (cel + grain) * plushBevel;
   }
 
-  vec3 linCol = max(vColor, vec3(0.0)) * shade * uLightGain;
+  vec3 baseCol = max(vColor, vec3(0.0));
+  if (uCartoonBoost > 0.01) {
+    float lum = dot(baseCol, vec3(0.299, 0.587, 0.114));
+    baseCol = mix(vec3(lum), baseCol, 1.0 + 0.24 * uCartoonBoost);
+  }
+  vec3 linCol = baseCol * shadeRgb * uLightGain;
   fragColor = vec4(linCol, 1.0);
 }
 `;
@@ -298,6 +533,7 @@ export interface DynamicModelPixelSplats3D {
   getCurrentDiamScale: () => number;
   setDensityScale: (scale: number) => void;
   setSplatSizeScale: (scale: number) => void;
+  setCartoonBoost: (boost: number) => void;
   setSurfaceStyle: (style: ModelSplatSurfaceStyle) => void;
   syncFromModel: (params: {
     cameraPos: THREE.Vector3;
@@ -368,7 +604,7 @@ export function createDynamicModelPixelSplats3D(
   const cross = new THREE.Vector3();
 
   modelRoot.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return;
+    if (!(obj instanceof THREE.Mesh) || obj.userData.isCartoonOutline) return;
     const geom = obj.geometry;
     const pos = geom?.attributes?.position;
     if (!pos || pos.count < 3) return;
@@ -527,6 +763,7 @@ export function createDynamicModelPixelSplats3D(
       uWindStrength: { value: 1.0 },
       uDiamScale: { value: 1.0 },
       uLightGain: { value: new THREE.Vector3(1.0, 1.0, 0.97) },
+      uCartoonBoost: { value: 1.0 },
     },
   });
 
@@ -646,6 +883,9 @@ export function createDynamicModelPixelSplats3D(
     setSplatSizeScale: (scale: number) => {
       sizeScale = Math.max(0.55, Math.min(1.8, scale));
     },
+    setCartoonBoost: (boost: number) => {
+      splatMat.uniforms.uCartoonBoost.value = Math.max(0, Math.min(1.3, boost));
+    },
     setSurfaceStyle: (style: ModelSplatSurfaceStyle) => {
       styleCode = styleToCode(style);
       for (let i = 0; i < samples.length; i++) {
@@ -689,7 +929,7 @@ export function voxelizeModel3D(
   const tmpCol = new THREE.Color();
 
   modelRoot.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return;
+    if (!(obj instanceof THREE.Mesh) || obj.userData.isCartoonOutline) return;
     const geom = obj.geometry;
     const pos = geom?.attributes?.position;
     if (!pos || pos.count < 3) return;
