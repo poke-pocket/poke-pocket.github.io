@@ -403,7 +403,7 @@ export function resolveSkillVfxArchetype3D(params: {
   if (id === 'ice_beam' || id === 'blizzard' || id === 'icicle_crash' || id === 'freeze_dry' || id === 'sheer_cold' || id === 'glaciate') {
     return 'ice_spears';
   }
-  if (id === 'flamethrower' || id === 'heat_wave' || id === 'sacred_fire' || id === 'ember' || id === 'blue_flare') {
+  if (id === 'flamethrower') {
     return 'fire_jet';
   }
   if (id === 'hydro_pump' || id === 'water_pulse' || id === 'water_gun') {
@@ -424,7 +424,7 @@ export function resolveSkillVfxArchetype3D(params: {
   if (id === 'psychic_nova' || id === 'psychic' || id === 'psyshock' || id === 'future_sight' || id === 'psystrike' || id === 'confusion') {
     return 'psychic_telekinesis';
   }
-  if (id === 'flash_cannon' || id === 'solar_beam' || id === 'hyper_beam' || id === 'steel_beam') {
+  if (id === 'flash_cannon' || id === 'solar_beam' || id === 'hyper_beam' || id === 'steel_beam' || styleProf.subStyle === 'artillery_cannon') {
     return 'energy_beam';
   }
   if (id === 'frenzy_plant' || id === 'power_whip' || id === 'vine_whip') {
@@ -458,8 +458,19 @@ export function resolveSkillVfxArchetype3D(params: {
   //    `dazzling_gleam`, `play_rough`, `x_scissor`, `megahorn`, `boomburst`, `extreme_speed`, `flare_blitz`, etc.)!
   const SIGNATURE_SUB_STYLES = new Set<MoveSubStyleId>([
     'fire_blast_kanji',
+    'v_emblem_dive',
     'volcanic_eruption',
+    'thermal_supernova',
+    'sacred_flame',
     'comet_dash',
+    'blazing_orb_bomb',
+    'flame_wheel_roll',
+    'whip_lash',
+    'flame_pillar_ring',
+    'elemental_heat_sweep',
+    'fiery_orbit_dance',
+    'landmine_trap_detonate',
+    'elemental_fist_barrage',
     'scald_steam',
     'bubble_stream',
     'abyssal_pulse',
@@ -617,10 +628,15 @@ export function resolveSkillCameraStyle3D(input: {
   if (archetype === 'signature_strike') {
     switch (subStyle) {
       case 'volcanic_eruption':
+      case 'thermal_supernova':
+      case 'landmine_trap_detonate':
       case 'nuclear_explosion':
         return 'seismic_rumble';
+      case 'flame_pillar_ring':
+        return power >= 120 ? 'seismic_rumble' : 'none';
       case 'anvil_slam':
       case 'timber_smash':
+      case 'v_emblem_dive':
         return 'vertical_slam';
       case 'fire_blast_kanji':
       case 'sacred_flame':
@@ -629,6 +645,10 @@ export function resolveSkillCameraStyle3D(input: {
       case 'drill_horn':
       case 'tri_element_beam':
         return 'directional_kick';
+      case 'blazing_orb_bomb':
+        return power >= 110 ? 'directional_kick' : 'none';
+      case 'elemental_fist_barrage':
+        return power >= 95 ? 'directional_kick' : 'none';
       case 'melody_wave':
         return power >= 110 || id === 'boomburst' ? 'directional_kick' : 'none';
       case 'muddy_surge':
@@ -1436,12 +1456,12 @@ export function createPhysicalSkillVfx3D(
     // 1. FIRE JET — Volumetric roaring pixel-flame stream shader + rising thermal smoke & embers!
     // -------------------------------------------------------------------------
     if (archetype === 'fire_jet') {
-      const duration = 1.95;
+      const duration = 1.95 * styleProfile.durationScale;
       const flameOuterMat = makeElementalStreamMat({
         mode: 0,
-        coreHex: 0xfff6be,
-        midHex: 0xff7718,
-        deepHex: 0xc82206,
+        coreHex: colBright,
+        midHex: colMid,
+        deepHex: colDeep,
         wobble: 0.14,
         additive: false,
         opacity: 0.94,
@@ -1449,8 +1469,8 @@ export function createPhysicalSkillVfx3D(
       const flameCoreMat = makeElementalStreamMat({
         mode: 0,
         coreHex: 0xffffff,
-        midHex: 0xffcc44,
-        deepHex: 0xff5a12,
+        midHex: colBright,
+        deepHex: colMid,
         wobble: 0.08,
         additive: true,
         opacity: 0.92,
@@ -1547,7 +1567,7 @@ export function createPhysicalSkillVfx3D(
               radiusMax: 0.22,
               lifeMin: 0.5,
               lifeMax: 1.0,
-              palette: [0xfff5ba, 0xff851b, 0xe8380c],
+              palette: [colBright, colMid, colDeep],
             });
             if (age > 0.18) {
               particles.spawnBurst({

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { SURVIVOR_SKILLS, type SurvivorSkillId } from '../data/survivorsTactics';
+import { resolveMoveStyleProfile3D } from './moveVisualSignature3D';
 import {
   resolveEnemyCombatProfile3D,
   resolveEnemySkillVfxSpec3D,
@@ -399,6 +400,98 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
       expect(pose.fovDelta).toBe(0);
     }
     expect(vfx.getActiveCount()).toBe(0);
+
+    vfx.dispose();
+    particles.dispose();
+  });
+
+  it('gives Fire moves and all 18 types wide visual silhouette diversity instead of collapsing onto 1 shared beam/jet', () => {
+    const fireMoves = Object.values(SURVIVOR_SKILLS).filter((m) => m.pokemonType === 'fire');
+    expect(fireMoves.length).toBeGreaterThanOrEqual(40);
+
+    const bucketCounts = new Map<string, number>();
+    for (const m of fireMoves) {
+      const arch = resolveSkillVfxArchetype3D({
+        skillId: m.id,
+        skillType: m.pokemonType,
+        behavior: m.behavior,
+        damageClass: m.damageClass,
+        category: m.category,
+        rawPower: m.rawPower,
+        hitCount: m.hitCount,
+        drainPct: m.drainPct,
+        healPct: m.healPct,
+        ailment: m.ailment,
+        priority: m.priority,
+      });
+      const prof = resolveMoveStyleProfile3D(m);
+      const key = `${arch}:${prof.subStyle}`;
+      bucketCounts.set(key, (bucketCounts.get(key) ?? 0) + 1);
+    }
+
+    // Previously 22/44 Fire moves collapsed onto `fire_jet:default`; now we have 18+ distinct visual silhouettes!
+    expect(bucketCounts.size).toBeGreaterThanOrEqual(18);
+    expect(Math.max(...bucketCounts.values())).toBeLessThanOrEqual(6);
+
+    // Spot-check signature Fire identities & palettes
+    expect(resolveSkillVfxArchetype3D({ skillId: 'armor_cannon', skillType: 'fire', rawPower: 120 })).toBe('energy_beam');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.blue_flare).subStyle).toBe('sacred_flame');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.blue_flare).paletteOverride?.[1]).toBe(0x38bdf8);
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.v_create).subStyle).toBe('v_emblem_dive');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.pyro_ball).subStyle).toBe('blazing_orb_bomb');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.flame_wheel).subStyle).toBe('flame_wheel_roll');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.fire_lash).subStyle).toBe('whip_lash');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.blast_burn).subStyle).toBe('flame_pillar_ring');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.heat_wave).subStyle).toBe('elemental_heat_sweep');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.incinerate).subStyle).toBe('elemental_heat_sweep');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.shell_trap).subStyle).toBe('landmine_trap_detonate');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.fire_punch).subStyle).toBe('elemental_fist_barrage');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.burning_bulwark).subStyle).toBe('status_barrier');
+
+    // Run every new signature builder end-to-end and verify zero leaked scene children
+    const scene = new THREE.Scene();
+    const particles = createPhysicalParticleField3D(scene);
+    const vfx = createPhysicalSkillVfx3D(scene, particles, () => 0.25);
+    const baseChildren = scene.children.length;
+
+    const newSignatureIds: SurvivorSkillId[] = [
+      'v_create',
+      'blue_flare',
+      'sacred_fire',
+      'overheat',
+      'burn_up',
+      'blast_burn',
+      'shell_trap',
+      'armor_cannon',
+      'pyro_ball',
+      'fusion_flare',
+      'flame_wheel',
+      'fire_lash',
+      'heat_wave',
+      'incinerate',
+      'fiery_dance',
+      'mystical_fire',
+      'fire_punch',
+      'ember',
+      'burning_bulwark',
+    ];
+    for (const id of newSignatureIds) {
+      const meta = SURVIVOR_SKILLS[id];
+      expect(meta).toBeDefined();
+      vfx.castMoveVfx({
+        skill: meta,
+        from: new THREE.Vector3(0, 1.0, 6),
+        to: new THREE.Vector3(0, 0.5, -2),
+        heavy: true,
+        areaMult: 1.1,
+      });
+      expect(vfx.getActiveCount()).toBe(1);
+      for (let s = 0; s < 85; s++) {
+        vfx.tick(0.05);
+      }
+      expect(vfx.getActiveCount()).toBe(0);
+      expect(scene.children.length).toBe(baseChildren);
+    }
 
     vfx.dispose();
     particles.dispose();
