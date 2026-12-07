@@ -1635,7 +1635,37 @@ export function buildCombatDestructionShowcase(opts?: {
       return true;
     };
     const styleProf = resolveMoveStyleProfile3D(skill);
-    skillVfx.castMoveVfx({
+    const pwrLabel = skill.rawPower > 0 ? `威力${skill.rawPower}` : skill.tag;
+    const makeImpactCtx = () => ({
+      worldDestruction: destruction,
+      physicalParticles: particles,
+      surfaceAccumulation: surfaceAccum,
+      terrainTunnels,
+      destructibleProps: props,
+      syncDestructiblePropVisual: syncPropVisual,
+      refreshTerrainVerticesLocal: rebuildTerrainVertices,
+      invalidateSplatTerrain: () => {
+        terrainVersion++;
+      },
+      isInsideAnyTownPlaza: isOnProtectedDeck,
+      getTerrainHeight: getTerrainHeightAt,
+      getBaseTerrainHeight: getBaseTerrainHeightAt,
+      getUrbanProtection: (wx: number, wz: number) => (isOnProtectedDeck(wx, wz) ? 1.0 : 0.0),
+      clearHeightCache: () => {},
+      weather: wCtx,
+      biome: activeBiome,
+      snowCover: wCtx.snowCover,
+    });
+    const syncDestructionGpuNow = () => {
+      destruction.syncSurfaceMapAround(lastHeroPos.x, lastHeroPos.z, true, getBaseTerrainHeightAt);
+      if (terrainMat instanceof THREE.ShaderMaterial) {
+        syncTerrainDestructionUniforms3D(terrainMat, destruction.surfaceMapTex, destruction.surfaceMapBounds);
+        syncTerrainTunnelUniforms3D(terrainMat, terrainTunnels.getPortalUniformPayload(lastHeroPos));
+      }
+    };
+
+    let executeTerrainImpactRef: ((overrideHit?: { x: number; y: number; z: number; dirX: number; dirZ: number }) => void) | null = null;
+    const vfxArchetype = skillVfx.castMoveVfx({
       skill,
       from: new THREE.Vector3(fromX, fromY, fromZ),
       to: new THREE.Vector3(traj.endX, traj.endY, traj.endZ),
@@ -1644,6 +1674,30 @@ export function buildCombatDestructionShowcase(opts?: {
       biome: activeBiome,
       getCasterPos: sampleLiveCasterPos,
       getSurfaceHeight: trajHeightSampler,
+      onSubImpact: (hit) => {
+        if (hit.isFinal) {
+          executeTerrainImpactRef?.({ x: hit.x, y: hit.y, z: hit.z, dirX: hit.dirX, dirZ: hit.dirZ });
+          return;
+        }
+        // Vanguard meteor touchdown: immediately carve a crisp smaller crater + instant scorch at THIS exact rock's spot!
+        applySkillToWorldDestruction3D(makeImpactCtx(), {
+          skillId: skill.id,
+          skillType,
+          fromX: hit.x - hit.dirX * 8,
+          fromY: hit.y + 8,
+          fromZ: hit.z - hit.dirZ * 8,
+          targetX: hit.x,
+          targetY: hit.y,
+          targetZ: hit.z,
+          rawPower: Math.max(48, Math.round(rawPower * 0.56)),
+          areaMult: baseAreaMult * 0.56,
+          chargeMult: combinedBoost * 0.85,
+          heavyImpact: false,
+          effectConfig,
+        });
+        syncDestructionGpuNow();
+        emitTelemetry();
+      },
     });
     if (hasDom) {
       sound.playSkillSfx({
@@ -1664,48 +1718,37 @@ export function buildCombatDestructionShowcase(opts?: {
       behavior: skill.behavior,
       distM: castDistM,
     });
-    const pwrLabel = skill.rawPower > 0 ? `威力${skill.rawPower}` : skill.tag;
     lastLog = `[${skill.name} · ${skill.typeLabel} · ${pwrLabel}] 招式释放中…`;
     opts?.onBanner?.(lastLog);
     emitTelemetry();
 
-    const executeTerrainImpact = () => {
+    const executeTerrainImpact = (overrideHit?: { x: number; y: number; z: number; dirX: number; dirZ: number }) => {
       // Sync live caster position if Pikachu moved during cast wind-up/charge-up!
       const liveFromX = companionSprite.position.x;
       const liveFromY = companionSprite.position.y + 0.65;
       const liveFromZ = companionSprite.position.z;
-      const translateTargetWithCaster = traj.mode === 'fixed_line' || traj.mode === 'fixed_melee';
-      const impactFromX = translateTargetWithCaster ? liveFromX : fromX;
-      const impactFromY = translateTargetWithCaster ? liveFromY : fromY;
-      const impactFromZ = translateTargetWithCaster ? liveFromZ : fromZ;
-      const impactEndX = translateTargetWithCaster ? traj.endX + (liveFromX - fromX) : traj.endX;
-      const impactEndZ = translateTargetWithCaster ? traj.endZ + (liveFromZ - fromZ) : traj.endZ;
+      const translateTargetWithCaster = !overrideHit && (traj.mode === 'fixed_line' || traj.mode === 'fixed_melee');
+      const impactFromX = overrideHit
+        ? overrideHit.x - overrideHit.dirX * 10
+        : translateTargetWithCaster
+          ? liveFromX
+          : fromX;
+      const impactFromY = overrideHit ? overrideHit.y + 10 : translateTargetWithCaster ? liveFromY : fromY;
+      const impactFromZ = overrideHit
+        ? overrideHit.z - overrideHit.dirZ * 10
+        : translateTargetWithCaster
+          ? liveFromZ
+          : fromZ;
+      const impactEndX = overrideHit ? overrideHit.x : translateTargetWithCaster ? traj.endX + (liveFromX - fromX) : traj.endX;
+      const impactEndZ = overrideHit ? overrideHit.z : translateTargetWithCaster ? traj.endZ + (liveFromZ - fromZ) : traj.endZ;
       const liveInCave = terrainTunnels.isActorInsideTunnel(liveFromX, liveFromZ, companionSprite.position.y);
-      const liveTargetY =
-        traj.mode === 'fixed_line' || casterInCave || liveInCave
+      const liveTargetY = overrideHit
+        ? overrideHit.y
+        : traj.mode === 'fixed_line' || casterInCave || liveInCave
           ? traj.endY + (translateTargetWithCaster ? liveFromY - fromY : 0)
           : getTerrainHeightAt(impactEndX, impactEndZ) + 0.4;
       const impactRes = applySkillToWorldDestruction3D(
-        {
-          worldDestruction: destruction,
-          physicalParticles: particles,
-          surfaceAccumulation: surfaceAccum,
-          terrainTunnels,
-          destructibleProps: props,
-          syncDestructiblePropVisual: syncPropVisual,
-          refreshTerrainVerticesLocal: rebuildTerrainVertices,
-          invalidateSplatTerrain: () => {
-            terrainVersion++;
-          },
-          isInsideAnyTownPlaza: isOnProtectedDeck,
-          getTerrainHeight: getTerrainHeightAt,
-          getBaseTerrainHeight: getBaseTerrainHeightAt,
-          getUrbanProtection: (wx, wz) => (isOnProtectedDeck(wx, wz) ? 1.0 : 0.0),
-          clearHeightCache: () => {},
-          weather: wCtx,
-          biome: activeBiome,
-          snowCover: wCtx.snowCover,
-        },
+        makeImpactCtx(),
         {
           skillId: skill.id,
           skillType,
@@ -1856,19 +1899,19 @@ export function buildCombatDestructionShowcase(opts?: {
       }
 
       lastLog = `[${skill.name} · ${skill.typeLabel} · ${pwrLabel}] ${notes.join(' · ')}`;
-      destruction.syncSurfaceMapAround(lastHeroPos.x, lastHeroPos.z, true, getBaseTerrainHeightAt);
-      if (terrainMat instanceof THREE.ShaderMaterial) {
-        syncTerrainDestructionUniforms3D(terrainMat, destruction.surfaceMapTex, destruction.surfaceMapBounds);
-        syncTerrainTunnelUniforms3D(terrainMat, terrainTunnels.getPortalUniformPayload(lastHeroPos));
-      }
+      syncDestructionGpuNow();
       opts?.onBanner?.(lastLog);
       emitTelemetry();
     };
+    executeTerrainImpactRef = executeTerrainImpact;
 
-    if (impactDelaySec <= 0.01) {
-      executeTerrainImpact();
-    } else {
-      pendingWorldImpacts.push({ remainSec: impactDelaySec, run: executeTerrainImpact });
+    // `draco_meteor` drives EVERY rock's exact terrain impact frame directly via `onSubImpact`!
+    if (vfxArchetype !== 'draco_meteor') {
+      if (impactDelaySec <= 0.01) {
+        executeTerrainImpact();
+      } else {
+        pendingWorldImpacts.push({ remainSec: impactDelaySec, run: executeTerrainImpact });
+      }
     }
   };
 

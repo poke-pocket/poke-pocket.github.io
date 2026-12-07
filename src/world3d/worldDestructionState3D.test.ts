@@ -446,4 +446,24 @@ describe('WorldDestructionState3D — Dynamic Resistance, Craters & Natural Weat
 
     mgr.dispose();
   });
+
+  it('punches meteor_gouge craters impulsively (>80% depth within 80ms) while tectonic_quake stays gradual', () => {
+    const mgr = createWorldDestructionManager3D('overland');
+    mgr.addCrater({ x: 0, z: 0, radius: 4.5, depth: 2.2, kind: 'meteor_gouge', biome: 'verdant_forest', dirAngle: 0 });
+    mgr.addCrater({ x: 30, z: 0, radius: 4.5, depth: 2.2, kind: 'tectonic_quake', biome: 'verdant_forest', dirAngle: 0 });
+
+    // After just 0.08s, meteor_gouge has already slammed deep under its impact flash, while tectonic_quake is barely trembling!
+    mgr.tickRecovery(0.08, CLEAR_WEATHER, 'permanent');
+    const meteorAt80ms = mgr.sampleCraterOffset(-0.4, 0);
+    const quakeAt80ms = Math.abs(mgr.sampleCraterOffset(30, 0));
+
+    // Settle both completely to compare against final settled depth
+    mgr.tickRecovery(1.5, CLEAR_WEATHER, 'permanent');
+    const meteorFinal = mgr.sampleCraterOffset(-0.4, 0);
+    expect(meteorFinal).toBeLessThan(-1.5);
+    expect(meteorAt80ms / meteorFinal).toBeGreaterThan(0.8);
+    expect(quakeAt80ms).toBeLessThan(0.35);
+
+    mgr.dispose();
+  });
 });

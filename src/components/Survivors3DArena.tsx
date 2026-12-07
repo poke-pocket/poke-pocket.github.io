@@ -3803,7 +3803,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
                 return true;
               }
             : undefined;
-        physicalSkillVfx.castMoveVfx({
+        let subImpactFired = false;
+        const wCtxForSub = impact.allowTerrain === false ? null : getLiveDestructionWeather();
+        const spawnedArch = physicalSkillVfx.castMoveVfx({
           skill: impact.skill,
           skillType: impact.skillType,
           skillId: resolvedSkillId,
@@ -3815,6 +3817,49 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           biome: selectedBiome,
           getCasterPos: getLiveCasterPos,
           getSurfaceHeight: (wx, wz) => getWalkableSurfaceHeight3D(wx, wz, impact.fromY),
+          onSubImpact:
+            !wCtxForSub
+              ? undefined
+              : (hit) => {
+                  if (disposed) return;
+                  subImpactFired = true;
+                  applySkillToWorldDestruction3D(
+                    {
+                      worldDestruction,
+                      physicalParticles,
+                      surfaceAccumulation,
+                      terrainTunnels,
+                      destructibleProps,
+                      syncDestructiblePropVisual,
+                      refreshTerrainVerticesLocal: (bounds) => {
+                        refreshTerrainVerticesLocal(bounds);
+                        terrainTunnels.refreshChunksInBounds(bounds);
+                      },
+                      invalidateSplatWorld: () => pixelStyleRuntime.invalidateFoliageCache(),
+                      invalidateSplatTerrain: () => pixelStyleRuntime.invalidateTerrainCache(),
+                      isInsideAnyTownPlaza,
+                      getBaseTerrainHeight: getRawNaturalTerrainHeight3D,
+                      weather: wCtxForSub,
+                      biome: selectedBiome,
+                      snowCover: wCtxForSub.snowCover,
+                    },
+                    {
+                      ...impact,
+                      skillId: resolvedSkillId,
+                      fromX: hit.x - hit.dirX * 8,
+                      fromY: hit.y + 8,
+                      fromZ: hit.z - hit.dirZ * 8,
+                      targetX: hit.x,
+                      targetY: hit.y,
+                      targetZ: hit.z,
+                      rawPower: hit.isFinal
+                        ? impact.rawPower
+                        : Math.max(48, Math.round(impact.rawPower * 0.56)),
+                      areaMult: hit.isFinal ? impact.areaMult : (impact.areaMult ?? 1) * 0.56,
+                      heavyImpact: hit.isFinal ? impact.heavyImpact : false,
+                    },
+                  );
+                },
         });
         if (impact.allowAtmosphere !== false) {
           skillAtmosphere.triggerFromSkill({
@@ -3828,6 +3873,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             dirZ: impact.targetZ - impact.fromZ,
             scaleBoost: vfxAreaMult,
           });
+        }
+        if (spawnedArch === 'draco_meteor' && !subImpactFired && impact.allowTerrain !== false) {
+          return;
         }
       }
 

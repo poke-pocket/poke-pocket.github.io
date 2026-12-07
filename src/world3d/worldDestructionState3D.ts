@@ -461,30 +461,32 @@ function defaultCraterAnimDuration(kind: CraterKind): number {
     case 'ice_glacier':
       return 0.64;
     case 'shock_crack':
-      return 0.36;
+      return 0.14;
     case 'meteor_gouge':
-      return 0.46;
+      return 0.11;
+    case 'impact':
+      return 0.26;
     case 'telekinetic_rip':
       return 0.68;
     case 'slope_cut':
-      return 0.56;
+      return 0.26;
     case 'beam_trench':
-      return 0.62;
+      return 0.52;
     case 'root_heave':
       return 0.76;
     case 'slash_gouge':
-      return 0.44;
+      return 0.22;
     case 'abyss_scar':
-      return 0.66;
+      return 0.42;
     default:
-      return 0.44;
+      return 0.24;
   }
 }
 
 function defaultStampAnimDuration(kind: SurfaceStampKind): number {
   if (kind === 'ice') return 0.44;
   if (kind === 'wet') return 0.38;
-  return 0.34;
+  return 0.06;
 }
 
 /**
@@ -543,27 +545,31 @@ export function evalCraterKineticFactor(
   const t = Math.max(0, Math.min(1, progress));
   const d = Math.hypot(dx, dz);
 
-  // Spatial wave propagation delay (radial outward for quakes/cracks, directional forward along lx for water/ice/meteor/slope/beam!)
+  // Spatial wave propagation delay (tight impulsive punch for meteor/impact/shock_crack; progressive sweep for quakes/beams/roots!)
   let delay = 0;
-  if (
+  if (kind === 'meteor_gouge') {
+    const along01 = Math.max(0, Math.min(1, (lx / Math.max(0.5, r * 1.4) + 1) * 0.5));
+    delay = along01 * 0.12;
+  } else if (kind === 'impact' || kind === 'shock_crack') {
+    delay = Math.min(0.14, (d / Math.max(0.5, r * 1.3)) * 0.14);
+  } else if (
     kind === 'water_trench' ||
     kind === 'ice_glacier' ||
-    kind === 'meteor_gouge' ||
     kind === 'slope_cut' ||
     kind === 'beam_trench' ||
     kind === 'slash_gouge' ||
     kind === 'root_heave'
   ) {
     const along01 = Math.max(0, Math.min(1, (lx / Math.max(0.5, r * (kind === 'beam_trench' ? 1.05 : 1.4)) + 1) * 0.5));
-    delay = along01 * (kind === 'beam_trench' ? 0.52 : kind === 'root_heave' ? 0.48 : 0.44);
+    delay = along01 * (kind === 'beam_trench' ? 0.52 : kind === 'root_heave' ? 0.48 : 0.32);
   } else if (kind === 'tectonic_quake' || kind === 'fissure') {
     delay = Math.min(0.36, (d / Math.max(0.5, r * 1.45)) * 0.36);
-  } else if (kind === 'shock_crack' || kind === 'abyss_scar') {
-    delay = Math.min(0.45, (d / Math.max(0.5, r * 1.25)) * 0.45);
+  } else if (kind === 'abyss_scar') {
+    delay = Math.min(0.38, (d / Math.max(0.5, r * 1.25)) * 0.38);
   } else if (kind === 'rock_mound') {
     delay = Math.min(0.32, (d / Math.max(0.5, r * 1.35)) * 0.32);
   } else {
-    delay = Math.min(0.28, (d / Math.max(0.5, r * 1.3)) * 0.28);
+    delay = Math.min(0.24, (d / Math.max(0.5, r * 1.3)) * 0.24);
   }
 
   const lt = Math.max(0, Math.min(1, (t - delay) / Math.max(0.15, 1 - delay)));
@@ -582,16 +588,26 @@ export function evalCraterKineticFactor(
       const p = (lt - 0.82) / 0.18;
       curve = 1.0 + 0.05 * Math.exp(-p * 3.5) * Math.cos(p * Math.PI * 2.0);
     }
+  } else if (kind === 'meteor_gouge') {
+    // Hypervelocity kinetic punch: slams ~80% depth within the opening 2 frames under the impact flash, tiny crisp settle!
+    const punch = 1 - Math.pow(1 - lt, 4.2);
+    const snap = Math.sin(lt * Math.PI) * 0.065 * (1 - lt);
+    curve = Math.min(1.06, punch + snap);
+  } else if (kind === 'impact') {
+    // Fast explosive punch: slams ~60% depth within opening 80ms under blast flash, finishes crisply!
+    curve = 1 - Math.pow(1 - lt, 2.2);
+  } else if (kind === 'shock_crack') {
+    // Instant brittle radial shatter outward from strike impact point!
+    curve = 1 - Math.pow(1 - lt, 3.4);
   } else if (kind === 'rock_mound') {
     // Gradual cascading boulder-piling S-curve (starts softly as first rocks land, piles steadily into full scree mound!)
     const s = lt * lt * (3 - 2 * lt);
     curve = Math.pow(s, 1.3);
-  } else if (kind === 'meteor_gouge' || kind === 'slope_cut') {
-    // Progressive gouging sweep: initial contact -> heavy accelerating excavation -> grounded settle
-    const s = lt * lt * (3 - 2 * lt);
-    curve = Math.pow(s, 1.25) + Math.sin(lt * Math.PI) * 0.04;
-  } else if (kind === 'shock_crack' || kind === 'beam_trench' || kind === 'slash_gouge') {
-    // Smooth outward/forward fracture propagation (no abrupt frame-1 snap!)
+  } else if (kind === 'slope_cut' || kind === 'slash_gouge') {
+    // Crisp high-energy shear cut
+    curve = 1 - Math.pow(1 - lt, 2.6);
+  } else if (kind === 'beam_trench') {
+    // Smooth forward beam-carving propagation
     const s = lt * lt * (3 - 2 * lt);
     curve = Math.pow(s, 1.15);
   } else if (kind === 'root_heave') {
@@ -762,23 +778,35 @@ export function evalSingleCraterOffset(
     const centerDent = d < r * 0.38 ? Math.pow(1 - d / (r * 0.38), 1.6) * 0.55 : 0;
     rawOffset = (-depth * Math.max(centerDent, crack * 0.78) + depth * buckle * 0.3) * env;
   } else if (kind === 'meteor_gouge') {
+    // Steep fractured impact crater pit + ragged upturned side ejecta collar + bold forward plow ridge (keeps entry rear open!)
     const u = lx / (r * 1.48);
-    const v = lz / (r * 0.74);
+    const v = lz / (r * 0.78);
     const eSq = u * u + v * v;
-    if (eSq >= 1.35 * 1.35) return 0;
+    if (eSq >= 1.38 * 1.38) return 0;
     const e = Math.sqrt(eSq);
     const ang = Math.atan2(v, u);
-    const rough = 1 + 0.14 * Math.sin(ang * 4 + seed) + 0.08 * Math.cos(ang * 6 - seed);
+    const rough = 1 + 0.16 * Math.sin(ang * 5 + seed) + 0.09 * Math.cos(ang * 7 - seed * 1.3);
     const ne = e / rough;
-    const gougeU = (lx + r * 0.18) / (r * 1.05);
-    const gougeV = lz / (r * 0.58);
-    const gD = Math.hypot(gougeU, gougeV);
-    const trench = gD < 1 ? -depth * 0.96 * Math.pow(Math.cos(gD * Math.PI * 0.5), 1.8) : 0;
-    const plowU = (lx - r * 0.85) / (r * 0.62);
-    const plowV = lz / (r * 0.76);
+    const gougeU = (lx + r * 0.18) / (r * 1.02);
+    const gougeV = lz / (r * 0.62);
+    const gD = Math.hypot(gougeU, gougeV) / (1 + 0.11 * Math.sin(ang * 6 + seed));
+    // Steep fractured pit walls & slightly terraced rocky floor (not a soft marshmallow spoon dent!)
+    const wall = gD < 1 ? Math.pow(Math.cos(gD * Math.PI * 0.5), 1.12) : 0;
+    const floorJagged = gD < 0.75 ? 1 + 0.09 * Math.sin(lx * 2.4 + seed) * Math.cos(lz * 2.3 - seed) : 1;
+    const trench = gD < 1 ? -depth * 1.04 * wall * floorJagged : 0;
+    // Displaced forward soil plow mound ahead along +lx
+    const plowU = (lx - r * 0.85) / (r * 0.64);
+    const plowV = lz / (r * 0.8);
     const pD = Math.hypot(plowU, plowV);
-    const plow = pD < 1 ? depth * 0.54 * Math.pow(Math.cos(pD * Math.PI * 0.5), 1.4) : 0;
-    const sideBank = ne > 0.75 && ne < 1.25 ? depth * 0.18 * Math.sin(((ne - 0.75) / 0.5) * Math.PI) : 0;
+    const plowTeeth = 0.84 + 0.22 * Math.sin(ang * 7 + seed * 1.7);
+    const plow = pD < 1 ? depth * 0.62 * plowTeeth * Math.pow(Math.cos(pD * Math.PI * 0.5), 1.25) : 0;
+    // Jagged upturned crater rim collar along the sides & front (leaving rear entry low so sky trajectory reads cleanly!)
+    const frontMask = smoothstep01((lx / r + 0.55) / 0.75);
+    const rimTeeth = 0.76 + 0.28 * Math.sin(ang * 8 - seed * 0.9);
+    const sideBank =
+      ne > 0.7 && ne < 1.22
+        ? depth * 0.3 * rimTeeth * frontMask * Math.sin(((ne - 0.7) / 0.52) * Math.PI)
+        : 0;
     rawOffset = trench + plow + sideBank;
   } else if (kind === 'telekinetic_rip') {
     const env = organicDomainEnvelope(dx, dz, r * 1.05, seed);
@@ -1354,10 +1382,12 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       seed: chosenSeed,
       animProgress: instant ? 1 : 0,
       animDuration:
-        defaultCraterAnimDuration(kind) *
-        (1 +
-          (effDepth > 1.4 ? Math.min(2.8, (effDepth - 1.4) * 0.32) : 0) +
-          (effRadius > 6.5 ? Math.min(1.8, (effRadius - 6.5) * 0.06) : 0)),
+        kind === 'meteor_gouge' || kind === 'impact' || kind === 'shock_crack'
+          ? defaultCraterAnimDuration(kind) * (1 + Math.min(0.45, Math.max(0, effDepth - 1.4) * 0.12))
+          : defaultCraterAnimDuration(kind) *
+            (1 +
+              (effDepth > 1.4 ? Math.min(2.8, (effDepth - 1.4) * 0.32) : 0) +
+              (effRadius > 6.5 ? Math.min(1.8, (effRadius - 6.5) * 0.06) : 0)),
       animFromRatio: 0,
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
@@ -1605,7 +1635,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       for (let i = 0; i < craters.length; i++) {
         const c = craters[i];
         if (c.animProgress !== undefined && c.animProgress < 1) {
-          const dur = Math.max(0.12, c.animDuration ?? defaultCraterAnimDuration(c.kind));
+          const dur = Math.max(0.05, c.animDuration ?? defaultCraterAnimDuration(c.kind));
           c.animProgress = Math.min(1, c.animProgress + dtSec / dur);
           terrainChanged = true;
           mgr.revision += 1;
@@ -1638,7 +1668,7 @@ export function createWorldDestructionManager3D(worldScope = 'overland'): WorldD
       for (let i = 0; i < stamps.length; i++) {
         const s = stamps[i];
         if (s.animProgress !== undefined && s.animProgress < 1) {
-          const dur = Math.max(0.12, s.animDuration ?? defaultStampAnimDuration(s.kind));
+          const dur = Math.max(0.04, s.animDuration ?? defaultStampAnimDuration(s.kind));
           s.animProgress = Math.min(1, s.animProgress + dtSec / dur);
           mgr.revision += 1;
         }

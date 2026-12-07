@@ -166,8 +166,8 @@ export function resolveSkillWorldImpactDelaySec3D(params: {
       // Charge orb builds (0..0.32s) -> blazing beam fires -> ground trench carves right on beam arrival!
       return 0.34;
     case 'draco_meteor':
-      // Blazing sky meteors streak down first -> ground gouges open on first impact!
-      return 0.44;
+      // First vanguard sky meteor streaks down -> exact touchdown impacts fire via `onSubImpact` (fallback 0.36s)!
+      return 0.36;
     case 'rock_slide':
       // Tumbling boulders plunge from above -> rock mound heaps up when first boulders land!
       return 0.36;
@@ -241,6 +241,22 @@ export interface CastMoveVfxParams {
   getCasterPos?: (out: THREE.Vector3) => boolean;
   /** Optional cave-aware ground height sampler so underground casts keep spikes/cracks/waves on the cave floor */
   getSurfaceHeight?: (x: number, z: number) => number;
+  /**
+   * Optional exact-frame touchdown hook for multi-impact sky strikes (`draco_meteor`).
+   * Fires on the exact frame each meteor hits the ground so terrain craters, scorch stamps,
+   * and prop destruction match every single rock 1:1!
+   */
+  onSubImpact?: (hit: {
+    x: number;
+    y: number;
+    z: number;
+    dirX: number;
+    dirZ: number;
+    scale: number;
+    index: number;
+    total: number;
+    isFinal: boolean;
+  }) => void;
 }
 
 export type CameraFxMotionStyle3D =
@@ -3388,16 +3404,31 @@ export function createPhysicalSkillVfx3D(
     }
 
     // -------------------------------------------------------------------------
-    // 10. DRACO METEOR — 2.45s 6-wave oblique blazing pixel small-orb meteor shower!
+    // 10. DRACO METEOR — 2.65s 5-wave escalating pixel-orb meteor barrage!
+    //     4 fast vanguard meteors carve surrounding craters -> 1 massive finale hero meteor slams dead center!
+    //     Each meteor features 3-stage choreography:
+    //       1. Shrinking ground heat-telegraph ring + hypervelocity accelerating dive (`fallP^2.35`)
+    //       2. Exact-frame touchdown callback + dazzling white-gold masking fireball + bowl rock ejecta
+    //       3. Rolling pyroclastic pixel-orb dust ring + bouncing glowing lava chunks!
     // -------------------------------------------------------------------------
     else if (archetype === 'draco_meteor') {
-      const duration = 2.45;
-      const count = 6;
+      const duration = 2.65;
+      const count = 5;
+      const postDur = 0.88;
+      const lavaChunkMat = makeLambertMat(0x3a1c17, 0xff5a18, 1.15, 1.0);
       const meteors: {
         cluster: PixelOrbClusterHandle;
         orbMats: PixelOrbPaletteMats;
+        dustMats: PixelOrbPaletteMats;
+        telegraphRing: THREE.Mesh;
+        telegraphMat: THREE.MeshBasicMaterial;
+        flashOrbs: { mesh: THREE.Mesh; ox: number; oy: number; oz: number; sc: number }[];
+        dustRingOrbs: { mesh: THREE.Mesh; ang: number; maxR: number; lift: number; sc: number; ph: number }[];
+        lavaChunks: { mesh: THREE.Mesh; vx: number; vy: number; vz: number; spinX: number; spinY: number; sc: number }[];
         tailDir: THREE.Vector3;
         baseSc: number;
+        impactWeight: number;
+        isFinal: boolean;
         impactRing: THREE.Mesh;
         impactRingMat: THREE.MeshBasicMaterial;
         start: THREE.Vector3;
@@ -3408,54 +3439,138 @@ export function createPhysicalSkillVfx3D(
       }[] = [];
 
       const meteorAngleBase = rnd(0, Math.PI * 2);
-      const approachAzJitter = rnd(-0.55, 0.55);
+      const approachAzJitter = rnd(-0.48, 0.48);
       const mDirX = dirX * Math.cos(approachAzJitter) - dirZ * Math.sin(approachAzJitter);
       const mDirZ = dirX * Math.sin(approachAzJitter) + dirZ * Math.cos(approachAzJitter);
+      const vanguardDelays = [0.02, 0.22, 0.44, 0.68];
+
       for (let i = 0; i < count; i++) {
-        const offAng = meteorAngleBase + (i / count) * Math.PI * 2 + rnd(-0.45, 0.45);
-        const offR = i === 0 ? rnd(0.2, 0.9) : rnd(1.1, 3.2) * scaleBoost;
+        const isFinal = i === count - 1;
+        const offAng = meteorAngleBase + (i / (count - 1)) * Math.PI * 2 + rnd(-0.35, 0.35);
+        const offR = isFinal ? rnd(0.0, 0.28) : rnd(1.7, 3.25) * scaleBoost;
         const ex = to.x + Math.cos(offAng) * offR;
         const ez = to.z + Math.sin(offAng) * offR;
-        const ey = sampleGroundY(ex, ez) + 0.25;
-        // Approach obliquely with natural per-cast sky angle jitter!
-        const start = new THREE.Vector3(ex - mDirX * rnd(7.5, 11.5), ey + rnd(13.5, 20.0), ez - mDirZ * rnd(7.5, 11.5));
+        const ey = sampleGroundY(ex, ez) + 0.12;
+        const skyRun = isFinal ? rnd(9.5, 12.0) : rnd(7.2, 9.8);
+        const skyHeight = isFinal ? rnd(17.0, 21.0) : rnd(13.0, 16.5);
+        const start = new THREE.Vector3(ex - mDirX * skyRun, ey + skyHeight, ez - mDirZ * skyRun);
         const end = new THREE.Vector3(ex, ey, ez);
 
         const orbMats = createPixelOrbPaletteMats(
           makeBasicMat,
           makeLambertMat,
-          0xfff4bd,
-          0xff6b24,
-          0x8a38ff,
+          isFinal ? 0xffffff : 0xfff4bd,
+          isFinal ? 0xff7b1c : 0xff6b24,
+          isFinal ? 0xc2250c : 0x8a38ff,
           0x3c2233,
         );
+        const dustMats = createPixelOrbPaletteMats(
+          makeBasicMat,
+          makeLambertMat,
+          0xfff2a6,
+          0xff7a24,
+          0x785947,
+          0x3d302c,
+        );
         const cluster = createPixelOrbCluster(group, microOrbGeo, orbMats, {
-          beadCount: 8,
-          tailCount: 5,
-          clusterRadius: 0.34,
-          beadSize: 0.78,
+          beadCount: isFinal ? 10 : 7,
+          tailCount: isFinal ? 6 : 4,
+          clusterRadius: isFinal ? 0.42 : 0.3,
+          beadSize: isFinal ? 0.94 : 0.68,
         });
         cluster.root.visible = false;
         const tailDir = start.clone().sub(end).normalize();
-        const baseSc = rnd(0.76, 1.24) * scaleBoost;
+        const baseSc = (isFinal ? 1.26 : rnd(0.68, 0.86)) * scaleBoost;
+        const impactWeight = isFinal ? 1.0 : 0.56;
 
-        const impactRingMat = makeBasicMat(0xff7838, 0.85, true);
+        // Stage 1: Shrinking crimson/amber ground impact telegraph ring!
+        const telegraphMat = makeBasicMat(isFinal ? 0xff5a1f : 0xff8c2b, 0.85, true);
+        const telegraphRing = new THREE.Mesh(ringArcGeo, telegraphMat);
+        telegraphRing.position.set(ex, ey + 0.04, ez);
+        telegraphRing.visible = false;
+        group.add(telegraphRing);
+
+        // Stage 2: Blinding white-gold masking fireball puffs covering the 110ms crater punch!
+        const flashOrbs: { mesh: THREE.Mesh; ox: number; oy: number; oz: number; sc: number }[] = [];
+        const flashCnt = isFinal ? 6 : 4;
+        for (let f = 0; f < flashCnt; f++) {
+          const fa = (f / flashCnt) * Math.PI * 2 + rnd(-0.25, 0.25);
+          const fr = f === 0 ? 0 : rnd(0.35, isFinal ? 1.15 : 0.72) * scaleBoost;
+          const fm = new THREE.Mesh(microOrbGeo, f < 2 ? orbMats.coreMat : orbMats.midMat);
+          fm.visible = false;
+          group.add(fm);
+          flashOrbs.push({
+            mesh: fm,
+            ox: Math.cos(fa) * fr,
+            oy: (f === 0 ? 0.35 : rnd(0.18, isFinal ? 0.95 : 0.58)) * scaleBoost,
+            oz: Math.sin(fa) * fr,
+            sc: (f === 0 ? (isFinal ? 2.8 : 1.95) : rnd(1.15, isFinal ? 2.1 : 1.45)) * scaleBoost,
+          });
+        }
+
+        // Stage 3a: Ground-hugging rolling pyroclastic pixel-orb dust & ember ring!
+        const dustRingOrbs: { mesh: THREE.Mesh; ang: number; maxR: number; lift: number; sc: number; ph: number }[] = [];
+        const dustCnt = isFinal ? 10 : 7;
+        for (let d = 0; d < dustCnt; d++) {
+          const da = (d / dustCnt) * Math.PI * 2 + rnd(-0.22, 0.22);
+          const dm = new THREE.Mesh(microOrbGeo, dustMats.midMat);
+          dm.visible = false;
+          group.add(dm);
+          dustRingOrbs.push({
+            mesh: dm,
+            ang: da,
+            maxR: (isFinal ? rnd(3.2, 4.5) : rnd(1.9, 2.85)) * Math.min(1.8, scaleBoost),
+            lift: (isFinal ? rnd(0.75, 1.45) : rnd(0.45, 0.95)) * Math.min(1.6, scaleBoost),
+            sc: (isFinal ? rnd(1.05, 1.65) : rnd(0.7, 1.15)) * Math.min(1.65, scaleBoost),
+            ph: rnd(0, Math.PI * 2),
+          });
+        }
+
+        // Stage 3b: Ballistic bouncing hot magma debris chunks flying off the crater rim!
+        const lavaChunks: { mesh: THREE.Mesh; vx: number; vy: number; vz: number; spinX: number; spinY: number; sc: number }[] = [];
+        const chunkCnt = isFinal ? 5 : 3;
+        for (let c = 0; c < chunkCnt; c++) {
+          const ca = (c / chunkCnt) * Math.PI * 2 + rnd(-0.4, 0.4);
+          const cSpd = (isFinal ? rnd(3.4, 6.2) : rnd(2.2, 4.4)) * Math.min(1.6, scaleBoost);
+          const cm = new THREE.Mesh(rockSlabGeo, lavaChunkMat);
+          cm.visible = false;
+          group.add(cm);
+          lavaChunks.push({
+            mesh: cm,
+            vx: Math.cos(ca) * cSpd + mDirX * (isFinal ? 1.5 : 0.8),
+            vy: (isFinal ? rnd(5.2, 8.2) : rnd(3.6, 5.8)) * Math.min(1.4, scaleBoost),
+            vz: Math.sin(ca) * cSpd + mDirZ * (isFinal ? 1.5 : 0.8),
+            spinX: randSign() * rnd(7, 14),
+            spinY: randSign() * rnd(6, 12),
+            sc: (isFinal ? rnd(0.26, 0.44) : rnd(0.18, 0.3)) * Math.min(1.5, scaleBoost),
+          });
+        }
+
+        const impactRingMat = makeBasicMat(isFinal ? 0xfff0a6 : 0xff7838, 0.9, true);
         const impactRing = new THREE.Mesh(ringArcGeo, impactRingMat);
-        impactRing.position.set(ex, ey - 0.12, ez);
+        impactRing.position.set(ex, ey + 0.08, ez);
         impactRing.visible = false;
         group.add(impactRing);
 
         meteors.push({
           cluster,
           orbMats,
+          dustMats,
+          telegraphRing,
+          telegraphMat,
+          flashOrbs,
+          dustRingOrbs,
+          lavaChunks,
           tailDir,
           baseSc,
+          impactWeight,
+          isFinal,
           impactRing,
           impactRingMat,
           start,
           end,
-          delay: i * 0.24 + rnd(0, 0.14),
-          fallDur: rnd(0.36, 0.54),
+          delay: isFinal ? 0.96 : vanguardDelays[i] + rnd(0, 0.04),
+          fallDur: isFinal ? 0.36 : rnd(0.28, 0.34),
           impacted: false,
         });
       }
@@ -3476,90 +3591,177 @@ export function createPhysicalSkillVfx3D(
           const emitTrailNow = trailAcc >= 0.04;
           if (emitTrailNow) trailAcc = 0;
 
-          flashPeak = Math.max(0, flashPeak - dt * 11);
+          flashPeak = Math.max(0, flashPeak - dt * 13);
 
-          for (const m of meteors) {
+          for (let mi = 0; mi < meteors.length; mi++) {
+            const m = meteors[mi];
             const lt = age - m.delay;
             if (lt < 0) {
               m.cluster.root.visible = false;
+              m.telegraphRing.visible = false;
               continue;
             }
             const fallP = Math.min(1, lt / m.fallDur);
             if (fallP < 1) {
+              // Stage 1: Shrinking target heat warning ring + hypervelocity accelerating dive!
+              m.telegraphRing.visible = true;
+              const telR = (m.isFinal ? 2.45 : 1.45) * (1.28 - fallP * 0.88) * Math.min(1.6, scaleBoost);
+              m.telegraphRing.scale.set(telR, 0.16, telR);
+              m.telegraphMat.opacity = (0.25 + fallP * 0.72) * (0.8 + 0.2 * Math.sin(age * 42));
+
               m.cluster.root.visible = true;
               m.impactRing.visible = false;
-              const eased = fallP * fallP * 0.85 + fallP * 0.15;
+              const eased = Math.pow(fallP, 2.35);
               m.cluster.root.position.lerpVectors(m.start, m.end, eased);
               m.orbMats.setFade(1.0);
-              m.cluster.update(age, m.baseSc, m.tailDir.x, m.tailDir.y, m.tailDir.z, 2.4);
+              m.cluster.update(age, m.baseSc, m.tailDir.x, m.tailDir.y, m.tailDir.z, m.isFinal ? 3.0 : 2.3);
               if (emitTrailNow) {
                 particles.spawnBurst({
                   x: m.cluster.root.position.x,
                   y: m.cluster.root.position.y,
                   z: m.cluster.root.position.z,
                   kind: PARTICLE_KIND.FIRE,
-                  count: 4,
+                  count: m.isFinal ? 6 : 3,
                   speedMin: 0.8,
                   speedMax: 2.6,
                   upBias: 1.5,
-                  radiusMin: 0.12,
-                  radiusMax: 0.24,
-                  lifeMin: 0.45,
-                  lifeMax: 0.85,
+                  radiusMin: 0.11,
+                  radiusMax: 0.22,
+                  lifeMin: 0.38,
+                  lifeMax: 0.72,
                   palette: [0xfff0a6, 0xff6b24, 0x9b5cff],
                 });
               }
             } else {
+              m.telegraphRing.visible = false;
               if (!m.impacted) {
                 m.impacted = true;
-                addShake(0.68);
-                flashPeak = 6.5;
-                flashPos.copy(m.end).add(new THREE.Vector3(0, 1.8, 0));
-                particles.spawnBurst({
+                // Fire exact-frame touchdown hook so THIS meteor carves its own crater immediately under the flash!
+                params.onSubImpact?.({
                   x: m.end.x,
-                  y: m.end.y + 0.35,
+                  y: m.end.y,
                   z: m.end.z,
-                  kind: PARTICLE_KIND.FIRE,
-                  count: 16,
-                  speedMin: 3.5,
-                  speedMax: 9.5,
-                  upBias: 4.5,
-                  spread: 1.6,
-                  radiusMin: 0.14,
-                  radiusMax: 0.26,
-                  lifeMin: 0.65,
-                  lifeMax: 1.25,
-                  palette: [0xfff4bd, 0xff6b24, 0xd92c08, 0x8c5cff],
+                  dirX: mDirX,
+                  dirZ: mDirZ,
+                  scale: m.impactWeight,
+                  index: mi,
+                  total: count,
+                  isFinal: m.isFinal,
                 });
+                addShake(m.isFinal ? 1.05 : 0.48);
+                flashPeak = m.isFinal ? 8.8 : 5.2;
+                flashPos.copy(m.end).add(new THREE.Vector3(0, 1.6, 0));
+                // High-velocity bowl-shaped rock & molten flame ejecta crown!
                 particles.spawnBurst({
                   x: m.end.x,
                   y: m.end.y + 0.25,
                   z: m.end.z,
+                  kind: PARTICLE_KIND.FIRE,
+                  count: m.isFinal ? 22 : 12,
+                  speedMin: m.isFinal ? 4.8 : 3.2,
+                  speedMax: m.isFinal ? 11.5 : 7.8,
+                  upBias: m.isFinal ? 6.2 : 4.2,
+                  spread: m.isFinal ? 1.8 : 1.2,
+                  radiusMin: 0.13,
+                  radiusMax: m.isFinal ? 0.28 : 0.22,
+                  lifeMin: 0.55,
+                  lifeMax: 1.15,
+                  palette: [0xffffff, 0xfff4bd, 0xff6b24, 0xd92c08],
+                });
+                particles.spawnBurst({
+                  x: m.end.x,
+                  y: m.end.y + 0.18,
+                  z: m.end.z,
                   kind: PARTICLE_KIND.ROCK,
-                  count: 10,
-                  speedMin: 3.0,
-                  speedMax: 7.5,
-                  upBias: 4.8,
-                  spread: 1.4,
+                  count: m.isFinal ? 18 : 10,
+                  speedMin: m.isFinal ? 4.2 : 2.8,
+                  speedMax: m.isFinal ? 10.5 : 6.8,
+                  upBias: m.isFinal ? 6.8 : 4.8,
+                  spread: m.isFinal ? 1.7 : 1.1,
                   radiusMin: 0.12,
-                  radiusMax: 0.22,
-                  lifeMin: 1.1,
-                  lifeMax: 2.2,
+                  radiusMax: m.isFinal ? 0.26 : 0.2,
+                  lifeMin: 0.95,
+                  lifeMax: 1.9,
                   palette: [0x5c4238, 0x856652, 0x3b2c26],
                 });
               }
-              const postT = Math.min(1, (lt - m.fallDur) / 0.42);
-              m.cluster.root.position.copy(m.end);
-              m.cluster.root.visible = postT < 0.94;
-              if (m.cluster.root.visible) {
-                const postFade = Math.max(0, 1 - postT * postT);
-                m.orbMats.setFade(postFade);
-                m.cluster.update(age * 1.4, m.baseSc * (0.95 + postT * 0.55) * Math.max(0.05, 1 - postT), 0, 1, 0, 0);
+
+              const postAge = lt - m.fallDur;
+              const postT = Math.min(1, postAge / postDur);
+              m.cluster.root.visible = false;
+
+              // Stage 2: Dazzling masking flash core (spikes IMMEDIATELY at 0..0.14s to mask the 110ms crater punch, dissolves by 0.34s!)
+              const flashT = Math.min(1, postAge / (m.isFinal ? 0.36 : 0.28));
+              const flashAlive = flashT < 1;
+              const flashEnv = flashT < 0.28 ? 0.72 + (flashT / 0.28) * 0.28 : Math.max(0, 1 - (flashT - 0.28) / 0.72);
+              m.orbMats.setFade(flashEnv);
+              for (const fo of m.flashOrbs) {
+                fo.mesh.visible = flashAlive && flashEnv > 0.04;
+                if (fo.mesh.visible) {
+                  const spreadF = 0.35 + easeOutCubic(flashT) * 1.1;
+                  fo.mesh.position.set(
+                    m.end.x + fo.ox * spreadF,
+                    m.end.y + fo.oy * (0.55 + flashT * 0.95),
+                    m.end.z + fo.oz * spreadF,
+                  );
+                  fo.mesh.scale.setScalar(fo.sc * flashEnv);
+                }
               }
-              m.impactRing.visible = postT < 0.92;
-              const rr = (0.45 + easeOutCubic(postT) * 1.85) * Math.min(1.5, scaleBoost);
-              m.impactRing.scale.set(rr, 0.22, rr);
-              m.impactRingMat.opacity = Math.max(0, (1 - postT * postT) * 0.62);
+
+              // Stage 3a: Ground-hugging rolling pyroclastic pixel-orb dust ring (hot orange -> warm charred smoke!)
+              const dustAlive = postT < 1;
+              const dustFade = postT < 0.12 ? 1.0 : Math.max(0, 1 - Math.pow((postT - 0.12) / 0.88, 1.35));
+              m.dustMats.setFade(dustFade);
+              for (const dr of m.dustRingOrbs) {
+                const radP = easeOutCubic(postT);
+                const rDist = (m.isFinal ? 0.45 : 0.28) + radP * dr.maxR;
+                const dSc = dr.sc * (0.65 + Math.sin(postT * Math.PI) * 0.55) * dustFade;
+                dr.mesh.visible = dustAlive && dSc > 0.04;
+                if (dr.mesh.visible) {
+                  const wx = m.end.x + Math.cos(dr.ang) * rDist;
+                  const wz = m.end.z + Math.sin(dr.ang) * rDist;
+                  const gy = sampleGroundY(wx, wz);
+                  const rollLift = Math.pow(postT, 0.75) * dr.lift + Math.sin(postT * 8 + dr.ph) * 0.12;
+                  dr.mesh.position.set(wx, gy + 0.16 + rollLift, wz);
+                  dr.mesh.scale.setScalar(dSc);
+                  dr.mesh.material =
+                    postT < 0.16
+                      ? m.dustMats.coreMat
+                      : postT < 0.34
+                        ? m.dustMats.midMat
+                        : postT < 0.62
+                          ? m.dustMats.deepMat
+                          : m.dustMats.smokeMat;
+                }
+              }
+
+              // Stage 3b: Ballistic bouncing molten lava chunks!
+              const gAcc = 18.5;
+              for (const lc of m.lavaChunks) {
+                const chunkFade = Math.max(0, 1 - Math.max(0, (postT - 0.65) / 0.35));
+                lc.mesh.visible = postT < 0.98 && chunkFade > 0.04;
+                if (lc.mesh.visible) {
+                  const cx = m.end.x + lc.vx * postAge;
+                  const cz = m.end.z + lc.vz * postAge;
+                  const groundY = sampleGroundY(cx, cz);
+                  const rawH = lc.vy * postAge - 0.5 * gAcc * postAge * postAge;
+                  // Natural damped single bounce on the crater rim!
+                  const h = rawH >= 0 ? rawH : Math.max(0, -rawH * 0.32 - 0.45 * gAcc * Math.pow(Math.max(0, postAge - (2 * lc.vy) / gAcc), 2));
+                  lc.mesh.position.set(cx, groundY + lc.sc * 0.5 + h, cz);
+                  lc.mesh.rotation.x += dt * lc.spinX;
+                  lc.mesh.rotation.y += dt * lc.spinY;
+                  lc.mesh.scale.setScalar(lc.sc * chunkFade);
+                }
+              }
+
+              // Fast snappy shockwave ring (0..0.34s)
+              const ringT = Math.min(1, postAge / (m.isFinal ? 0.36 : 0.28));
+              m.impactRing.visible = ringT < 0.96;
+              if (m.impactRing.visible) {
+                const rr = (0.4 + easeOutCubic(ringT) * (m.isFinal ? 3.2 : 1.9)) * Math.min(1.6, scaleBoost);
+                m.impactRing.scale.set(rr, 0.24, rr);
+                m.impactRingMat.opacity = Math.max(0, (1 - ringT * ringT) * 0.85);
+              }
             }
           }
 
@@ -3570,7 +3772,7 @@ export function createPhysicalSkillVfx3D(
           }
         },
       };
-      actor.lightIndex = claimLight(actor, 0xff7024, 18);
+      actor.lightIndex = claimLight(actor, 0xff7024, 20);
     }
 
     // -------------------------------------------------------------------------
