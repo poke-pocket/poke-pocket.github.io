@@ -426,6 +426,9 @@ export interface DestructibleSkillConstructManager3D {
     targetX: number;
     targetZ: number;
     scaleBoost?: number;
+    entityCountMult?: number;
+    entityDensityMult?: number;
+    entitySizeMult?: number;
     getGroundY: (wx: number, wz: number) => number;
     isBlocked?: (wx: number, wz: number) => boolean;
   }) => number;
@@ -454,8 +457,8 @@ export interface DestructibleSkillConstructManager3D {
   dispose: () => void;
 }
 
-const MAX_LIVE_CONSTRUCTS = 28;
-const MAX_SHARD_CHUNKS = 90;
+const MAX_LIVE_CONSTRUCTS = 48;
+const MAX_SHARD_CHUNKS = 110;
 
 export function createDestructibleSkillConstructManager3D(
   root: THREE.Object3D,
@@ -730,6 +733,12 @@ export function createDestructibleSkillConstructManager3D(
     if (!spec) return 0;
 
     const scale = Math.max(0.65, Math.min(1.65, opts.scaleBoost ?? 1.0));
+    const countMult = Math.max(0.2, Math.min(6.0, opts.entityCountMult ?? 1.0));
+    const densityMult = Math.max(0.25, Math.min(4.0, opts.entityDensityMult ?? 1.0));
+    const sizeMult = Math.max(0.3, Math.min(3.8, opts.entitySizeMult ?? 1.0));
+    const targetCount = Math.max(1, Math.min(16, Math.round(spec.count * countMult)));
+    const spreadScale = 1 / Math.sqrt(densityMult);
+
     const dx = opts.targetX - opts.fromX;
     const dz = opts.targetZ - opts.fromZ;
     const dLen = Math.hypot(dx, dz);
@@ -740,23 +749,23 @@ export function createDestructibleSkillConstructManager3D(
     const baseAng = Math.atan2(dz, dx);
 
     let spawned = 0;
-    for (let i = 0; i < spec.count; i++) {
+    for (let i = 0; i < targetCount; i++) {
       let px = opts.targetX;
       let pz = opts.targetZ;
       if (spec.formation === 'trap_ring') {
         // Organic partial ring surrounding target so enemies get corralled cleanly!
-        const ang = baseAng + (i / spec.count) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
-        const r = spec.ringRadius * (0.86 + Math.random() * 0.26) * Math.min(1.35, scale);
+        const ang = baseAng + (i / targetCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
+        const r = spec.ringRadius * (0.86 + Math.random() * 0.26) * Math.min(1.35, scale) * spreadScale;
         px = opts.targetX + Math.cos(ang) * r;
         pz = opts.targetZ + Math.sin(ang) * r;
       } else if (spec.formation === 'line_erupt') {
-        const along = (i - (spec.count - 1) * 0.5) * 1.65 * Math.min(1.3, scale);
-        const side = (i % 2 === 0 ? 1 : -1) * (0.85 + Math.random() * 0.65);
+        const along = (i - (targetCount - 1) * 0.5) * 1.65 * Math.min(1.3, scale) * spreadScale;
+        const side = (i % 2 === 0 ? 1 : -1) * (0.85 + Math.random() * 0.65) * spreadScale;
         px = opts.targetX + dirX * along + perpX * side;
         pz = opts.targetZ + dirZ * along + perpZ * side;
       } else {
-        const ang = (i / spec.count) * Math.PI * 2 + Math.random() * 0.6;
-        const r = 1.45 + Math.random() * 1.1;
+        const ang = (i / targetCount) * Math.PI * 2 + Math.random() * 0.6;
+        const r = (1.45 + Math.random() * 1.1) * spreadScale;
         px = opts.targetX + Math.cos(ang) * r;
         pz = opts.targetZ + Math.sin(ang) * r;
       }
@@ -764,10 +773,11 @@ export function createDestructibleSkillConstructManager3D(
       if (opts.isBlocked?.(px, pz)) continue;
 
       // Avoid stacking two constructs directly on top of the exact same coordinates
+      const minGapFactor = Math.max(0.42, 0.85 / Math.sqrt(densityMult));
       let overlapsExisting = false;
       for (let ei = 0; ei < constructs.length; ei++) {
         const ex = constructs[ei];
-        if (Math.hypot(ex.x - px, ex.z - pz) < (ex.radius + spec.radius) * 0.85) {
+        if (Math.hypot(ex.x - px, ex.z - pz) < (ex.radius + spec.radius * sizeMult) * minGapFactor) {
           overlapsExisting = true;
           break;
         }
@@ -779,8 +789,8 @@ export function createDestructibleSkillConstructManager3D(
       }
 
       const py = opts.getGroundY(px, pz);
-      const cRad = spec.radius * (0.88 + Math.random() * 0.22) * Math.min(1.35, 0.72 + scale * 0.3);
-      const cHeight = spec.height * (0.84 + Math.random() * 0.34) * Math.min(1.45, 0.7 + scale * 0.34);
+      const cRad = spec.radius * (0.88 + Math.random() * 0.22) * Math.min(1.35, 0.72 + scale * 0.3) * sizeMult;
+      const cHeight = spec.height * (0.84 + Math.random() * 0.34) * Math.min(1.45, 0.7 + scale * 0.34) * sizeMult;
       const { group, materials } = buildConstructGroup(spec.kind, cRad, cHeight, nextId + i);
       group.position.set(px, py - cHeight * 0.9, pz);
       group.scale.set(0.65, 0.15, 0.65);

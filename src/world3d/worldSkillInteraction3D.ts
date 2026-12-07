@@ -110,6 +110,12 @@ export interface SkillEffectIntensityConfig3D {
   propDamageMultiplier: number;
   /** 点击施法默认蓄力倍率 (1.0 ~ 2.2) */
   chargeMultiplier: number;
+  /** 技能特有 3D 模型实体数量倍率（如雪矛/陨石/冰凌/石刺/电弧/金币数量） */
+  entityCountMultiplier: number;
+  /** 技能特有 3D 模型实体密度倍率（越高越紧凑密集、连发更快；越低越分散广域） */
+  entityDensityMultiplier: number;
+  /** 技能特有 3D 模型实体单体大小/粗细倍率（独立缩放单个雪矛/陨石/石刺/电弧尺寸） */
+  entitySizeMultiplier: number;
 }
 
 export const DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D: SkillEffectIntensityConfig3D = {
@@ -119,6 +125,9 @@ export const DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D: SkillEffectIntensityConfi
   weatherIntensity: 1.0,
   propDamageMultiplier: 1.0,
   chargeMultiplier: 1.0,
+  entityCountMultiplier: 1.0,
+  entityDensityMultiplier: 1.0,
+  entitySizeMultiplier: 1.0,
 };
 
 export interface WorldSkillImpactResult {

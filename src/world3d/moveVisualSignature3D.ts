@@ -487,11 +487,39 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
         anchorMode: 'caster_follow',
       };
     }
-    if (BARRIER_MOVE_IDS.has(id) || behavior === 'team_def_screen' || behavior === 'orbit_guard' || behavior === 'taunt_guard') {
+    if (id === 'mist' || id === 'haze' || id === 'misty_terrain' || id === 'smokescreen') {
+      const mistPal: readonly [number, number, number] =
+        id === 'haze' || id === 'smokescreen'
+          ? [0xcbd5e1, 0x475569, 0x0f172a]
+          : id === 'misty_terrain'
+            ? [0xfff0f6, 0xfcc2d7, 0xd0bfff]
+            : [0xffffff, 0xd8f5ff, 0x99d8f5];
       return {
         subStyle: 'status_barrier',
-        paletteOverride:
-          id === 'burning_bulwark'
+        paletteOverride: mistPal,
+        powerScale: 1.12,
+        durationScale: 1.35,
+        burstWaves: 1,
+        audioVariant: 'status_barrier',
+        styleTagZh:
+          id === 'haze'
+            ? '暗影黑雾弥漫'
+            : id === 'smokescreen'
+              ? '浓烟迷雾遮蔽'
+              : id === 'misty_terrain'
+                ? '粉雾妖精场地'
+                : '寒霜白雾弥漫',
+        anchorMode: 'caster_fixed',
+      };
+    }
+    if (BARRIER_MOVE_IDS.has(id) || behavior === 'team_def_screen' || behavior === 'orbit_guard' || behavior === 'taunt_guard') {
+      const isAurora = id === 'aurora_veil';
+      const isWall = id === 'light_screen' || id === 'reflect' || id === 'reflect_screen' || id === 'wide_guard' || id === 'quick_guard' || id === 'mat_block';
+      return {
+        subStyle: 'status_barrier',
+        paletteOverride: isAurora
+          ? [0xe0fbff, 0x22d3ee, 0xc084fc]
+          : id === 'burning_bulwark'
             ? [0xfff3bf, 0xff6b24, 0xb91c1c]
             : id === 'spiky_shield'
               ? [0xd8f5a2, 0x51cf66, 0x2b8a3e]
@@ -499,10 +527,18 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
                 ? [0xf0b8ff, 0xae3ec9, 0x4c1d95]
                 : [0xe7f5ff, 0x74c0fc, 0x228be6],
         powerScale: 1.05,
-        durationScale: 1.0,
+        durationScale: isAurora ? 1.25 : 1.05,
         burstWaves: 1,
         audioVariant: 'status_barrier',
-        styleTagZh: id === 'burning_bulwark' ? '烈焰守护晶盾' : '晶盾防护结界',
+        styleTagZh: isAurora
+          ? '璀璨极光天幕'
+          : isWall
+            ? '晶格光墙屏障'
+            : id === 'burning_bulwark'
+              ? '烈焰六棱护盾'
+              : id === 'spiky_shield'
+                ? '棘刺六棱护盾'
+                : '六棱晶面结界',
         anchorMode: 'caster_follow',
       };
     }
@@ -3259,4 +3295,87 @@ export function resolveMoveImpactImpulse3D(input: MoveStyleInput): MoveImpactImp
     affectsOrbs: true,
     affectsActors: rawPower >= 60,
   };
+}
+
+export interface SkillEntityLabelSetZh {
+  noun: string;
+  countLabel: string;
+  densityLabel: string;
+  sizeLabel: string;
+}
+
+/**
+ * Resolves context-aware Chinese UI labels for per-skill 3D model entity tuning (Count / Density / Size)
+ * so selecting `雪矛` shows `雪矛数量 / 雪矛密度 / 雪矛大小`, selecting `流星群` shows `陨石数量 / 陨石密度 / 陨石大小`, etc.!
+ */
+export function resolveSkillEntityLabelsZh(input: MoveStyleInput): SkillEntityLabelSetZh {
+  const id = (input.id ?? input.skillId ?? '').toLowerCase();
+  const type: PokemonType18 = input.pokemonType ?? input.skillType ?? 'normal';
+  const prof = resolveMoveStyleProfile3D(input);
+
+  const make = (noun: string, countLabel = `${noun}数量`, densityLabel = `${noun}密度`, sizeLabel = `${noun}大小`): SkillEntityLabelSetZh => ({
+    noun,
+    countLabel,
+    densityLabel,
+    sizeLabel,
+  });
+
+  if (id === 'glacial_lance') return make('雪矛');
+  if (id === 'draco_meteor' || id === 'meteor_beam' || id === 'meteor_assault') return make('陨石');
+  if (id === 'rock_slide' || id === 'rock_wrecker' || id === 'rock_blast' || id === 'rock_throw' || id === 'smack_down') {
+    return make('落岩', '落岩数量', '落岩密度', '落岩大小');
+  }
+  if (id === 'stone_edge' || id === 'rock_tomb' || id === 'splintered_stormshards' || id === 'stealth_rock' || id === 'precipice_blades') {
+    return make('石刺');
+  }
+  if (id === 'icicle_spear' || id === 'icicle_crash' || id === 'ice_shard' || id === 'blizzard' || id === 'ice_beam' || id === 'sheer_cold' || id === 'mountain_gale' || id === 'avalanche') {
+    return make('冰凌');
+  }
+  if (id === 'thousand_arrows' || id === 'pin_missile' || id === 'twineedle' || id === 'spike_cannon' || id === 'dragon_darts' || id === 'scale_shot' || id === 'water_shuriken' || id === 'spirit_shackle') {
+    return make('飞箭', '飞箭数量', '齐射密度', '飞箭大小');
+  }
+  if (id === 'make_it_rain' || id === 'pay_day') return make('金币');
+  if (id === 'electroweb' || id === 'electric_terrain') return make('电网电弧', '电弧数量', '电网密度', '电弧粗细');
+  if (id === 'zap_cannon' || id === 'electro_ball' || id === 'fusion_bolt') return make('电球', '电弧数量', '放电密度', '电球大小');
+  if (type === 'electric' || prof.subStyle === 'sky_lightning_strike' || prof.subStyle === 'electric_arc_nova') {
+    return make('闪电电弧', '电弧与分叉数', '电弧密度', '电弧粗细');
+  }
+  if (prof.subStyle === 'anvil_slam' || prof.subStyle === 'timber_smash') {
+    return make(id === 'bone_club' || id === 'shadow_bone' ? '骨棒' : '重锤');
+  }
+  if (prof.subStyle === 'blade_cleave' || prof.subStyle === 'x_scissor_cleave' || id === 'behemoth_blade') {
+    return make('斩刃', '斩刃数量', '斩击密度', '斩刃大小');
+  }
+  if (prof.subStyle === 'flame_pillar_ring' || prof.subStyle === 'volcanic_eruption') {
+    return make(type === 'fire' ? '火柱' : type === 'water' ? '水柱' : type === 'rock' ? '岩柱' : '能量柱');
+  }
+  if (id === 'diamond_storm') return make('钻石');
+  if (prof.subStyle === 'petal_storm') return make(type === 'ice' ? '雪片' : '花瓣');
+  if (prof.subStyle === 'leaf_boomerang') return make(id === 'bonemerang' ? '骨镖' : '飞叶');
+  if (prof.subStyle === 'bubble_stream') return make('泡沫');
+  if (prof.subStyle === 'seed_barrage') return make('种子');
+  if (prof.subStyle === 'gunk_boulder' || prof.subStyle === 'blazing_orb_bomb') {
+    return make(id.includes('mud') ? '泥团' : type === 'poison' ? '毒团' : '爆弹');
+  }
+  if (id === 'mist' || id === 'haze' || id === 'misty_terrain' || id === 'smokescreen') {
+    return make(id === 'smokescreen' ? '烟雾' : '雾团', '雾团数量', '雾气密度', '雾团大小');
+  }
+  if (id === 'aurora_veil') {
+    return make('极光幕', '极光幕数', '幕布密度', '幕布大小');
+  }
+  if (prof.subStyle === 'status_barrier') {
+    const isWall =
+      id === 'light_screen' ||
+      id === 'reflect' ||
+      id === 'reflect_screen' ||
+      id === 'wide_guard' ||
+      id === 'quick_guard' ||
+      id === 'mat_block' ||
+      id === 'safeguard';
+    return make(isWall ? '光墙' : '晶盾', isWall ? '光墙片数' : '盾面数量', '排列密度', isWall ? '光墙大小' : '盾面大小');
+  }
+  if (prof.subStyle === 'elemental_fist_barrage' || prof.subStyle === 'rapid_flurry' || id === 'close_combat') {
+    return make('拳影', '连击数量', '连击密度', '拳影大小');
+  }
+  return make('技能实体', '实体数量', '分布密度', '实体大小');
 }

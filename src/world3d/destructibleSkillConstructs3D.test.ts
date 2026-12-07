@@ -8,7 +8,12 @@ import {
   createSculptedCrystalSpireGeometry,
   resolveSkillConstructSpec3D,
 } from './destructibleSkillConstructs3D';
-import { resolveMoveCasterMotion3D, resolveMoveStyleProfile3D } from './moveVisualSignature3D';
+import {
+  resolveMoveCasterMotion3D,
+  resolveMoveStyleProfile3D,
+  resolveSkillEntityLabelsZh,
+} from './moveVisualSignature3D';
+import { createPhysicalSkillVfx3D } from './physicalSkillVfx3D';
 import { applySkillToWorldDestruction3D, resolveSkillLandformProfile3D } from './worldSkillInteraction3D';
 import { createWorldSurfaceAccumulation3D } from './worldSurfaceAccumulation3D';
 import { createWorldDestructionManager3D } from './worldDestructionState3D';
@@ -390,5 +395,158 @@ describe('DestructibleSkillConstructs3D & 18-Type Authentic Projectile/Landform 
       weather: { weatherKind: 'clear', wetness: 0, snowCover: 0, heatDry: 0.2, tempC: 22 },
     });
     expect(lanceLandform).toBeNull();
+  });
+
+  it('supports per-skill entity count/density/size config labels & 3D entity scaling, and eliminates giant barrier spheres for mist/aurora/wall/protect', () => {
+    // 1. Dynamic context-aware Chinese labels for per-skill entity tuning
+    expect(resolveSkillEntityLabelsZh(SURVIVOR_SKILLS.glacial_lance)).toEqual({
+      noun: '雪矛',
+      countLabel: '雪矛数量',
+      densityLabel: '雪矛密度',
+      sizeLabel: '雪矛大小',
+    });
+    expect(resolveSkillEntityLabelsZh(SURVIVOR_SKILLS.draco_meteor)).toEqual({
+      noun: '陨石',
+      countLabel: '陨石数量',
+      densityLabel: '陨石密度',
+      sizeLabel: '陨石大小',
+    });
+    expect(resolveSkillEntityLabelsZh(SURVIVOR_SKILLS.mist)).toEqual({
+      noun: '雾团',
+      countLabel: '雾团数量',
+      densityLabel: '雾气密度',
+      sizeLabel: '雾团大小',
+    });
+    expect(resolveSkillEntityLabelsZh(SURVIVOR_SKILLS.aurora_veil).noun).toBe('极光幕');
+    expect(resolveSkillEntityLabelsZh(SURVIVOR_SKILLS.light_screen).noun).toBe('光墙');
+
+    // 2. Destructible constructs scale count with entityCountMult
+    const scene = new THREE.Scene();
+    const particles = createPhysicalParticleField3D(scene);
+    const mgr = createDestructibleSkillConstructManager3D(scene, particles);
+    const baseCount = mgr.spawnForSkill({
+      skillId: 'glacial_lance',
+      skillType: 'ice',
+      rawPower: 120,
+      fromX: 0,
+      fromZ: 6,
+      targetX: 0,
+      targetZ: 0,
+      entityCountMult: 1.0,
+      getGroundY: () => 0,
+    });
+    const scaledCount = mgr.spawnForSkill({
+      skillId: 'glacial_lance',
+      skillType: 'ice',
+      rawPower: 120,
+      fromX: 14,
+      fromZ: 6,
+      targetX: 14,
+      targetZ: 0,
+      entityCountMult: 3.0,
+      entityDensityMult: 1.5,
+      entitySizeMult: 1.4,
+      getGroundY: () => 0,
+    });
+    expect(scaledCount).toBeGreaterThan(baseCount);
+
+    // 3. PhysicalSkillVfx3D scales `glacial_lance` spear meshes & `draco_meteor` meteor hits with entityCountMult
+    const vfxRoot = new THREE.Group();
+    scene.add(vfxRoot);
+    const vfx = createPhysicalSkillVfx3D(vfxRoot, particles, () => 0);
+    const countMeshes = (obj: THREE.Object3D): number => {
+      let n = 0;
+      obj.traverse((ch) => {
+        if (ch instanceof THREE.Mesh) n++;
+      });
+      return n;
+    };
+
+    vfx.castMoveVfx({
+      skill: SURVIVOR_SKILLS.glacial_lance,
+      from: new THREE.Vector3(0, 1, 6),
+      to: new THREE.Vector3(0, 1, 0),
+      entityCountMult: 1.0,
+      getSurfaceHeight: () => 0,
+    });
+    const baseLanceMeshes = countMeshes(vfxRoot);
+    vfx.clearAll();
+
+    vfx.castMoveVfx({
+      skill: SURVIVOR_SKILLS.glacial_lance,
+      from: new THREE.Vector3(0, 1, 6),
+      to: new THREE.Vector3(0, 1, 0),
+      entityCountMult: 4.0,
+      entityDensityMult: 1.6,
+      entitySizeMult: 1.5,
+      getSurfaceHeight: () => 0,
+    });
+    const quadLanceMeshes = countMeshes(vfxRoot);
+    expect(quadLanceMeshes).toBeGreaterThan(baseLanceMeshes * 2.5);
+    vfx.clearAll();
+
+    let meteorImpactsBase = 0;
+    vfx.castMoveVfx({
+      skill: SURVIVOR_SKILLS.draco_meteor,
+      from: new THREE.Vector3(0, 1, 8),
+      to: new THREE.Vector3(0, 1, 0),
+      entityCountMult: 1.0,
+      getSurfaceHeight: () => 0,
+      onSubImpact: () => {
+        meteorImpactsBase++;
+      },
+    });
+    for (let i = 0; i < 65; i++) vfx.tick(0.05);
+    expect(meteorImpactsBase).toBe(5);
+    vfx.clearAll();
+
+    let meteorImpactsDouble = 0;
+    vfx.castMoveVfx({
+      skill: SURVIVOR_SKILLS.draco_meteor,
+      from: new THREE.Vector3(0, 1, 8),
+      to: new THREE.Vector3(0, 1, 0),
+      entityCountMult: 2.0,
+      entityDensityMult: 1.5,
+      entitySizeMult: 1.4,
+      getSurfaceHeight: () => 0,
+      onSubImpact: () => {
+        meteorImpactsDouble++;
+      },
+    });
+    for (let i = 0; i < 65; i++) vfx.tick(0.05);
+    expect(meteorImpactsDouble).toBe(10);
+    vfx.clearAll();
+
+    // 4. `mist` (白雾), `aurora_veil`, `light_screen`, `protect` MUST NEVER spawn giant sphere (`IcosahedronGeometry` / `SphereGeometry`) domes!
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.mist).styleTagZh).toBe('寒霜白雾弥漫');
+    for (const moveId of ['mist', 'haze', 'aurora_veil', 'light_screen', 'protect'] as const) {
+      vfx.clearAll();
+      vfx.castMoveVfx({
+        skill: SURVIVOR_SKILLS[moveId],
+        from: new THREE.Vector3(0, 1, 4),
+        to: new THREE.Vector3(0, 1, 0),
+        getSurfaceHeight: () => 0,
+      });
+      vfx.tick(0.35);
+      let hasGiantSphere = false;
+      vfxRoot.traverse((ch) => {
+        if (ch instanceof THREE.Mesh) {
+          const isSphereLike =
+            ch.geometry instanceof THREE.IcosahedronGeometry || ch.geometry instanceof THREE.SphereGeometry;
+          if (isSphereLike && Math.max(ch.scale.x, ch.scale.y, ch.scale.z) > 0.6) {
+            // Billow fog clouds are flattened horizontally (y <= 0.45 * x), never a big round dome ball!
+            const aspect = ch.scale.y / Math.max(0.001, Math.max(ch.scale.x, ch.scale.z));
+            if (aspect > 0.55) {
+              hasGiantSphere = true;
+            }
+          }
+        }
+      });
+      expect(hasGiantSphere, `${moveId} should not render a giant round barrier sphere`).toBe(false);
+    }
+
+    vfx.dispose();
+    mgr.dispose();
+    particles.dispose();
   });
 });

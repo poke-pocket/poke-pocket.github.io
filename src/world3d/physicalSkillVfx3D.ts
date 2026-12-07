@@ -243,6 +243,12 @@ export interface CastMoveVfxParams {
   to: THREE.Vector3;
   heavy?: boolean;
   areaMult?: number;
+  /** Per-skill 3D entity count multiplier (e.g. number of glacial lances, meteors, boulders, spikes, forks) */
+  entityCountMult?: number;
+  /** Per-skill 3D entity density multiplier (>1 packs entities tighter and faster, <1 spreads wider) */
+  entityDensityMult?: number;
+  /** Per-skill 3D entity size multiplier (scales individual lance/meteor/boulder/arc mesh dimensions) */
+  entitySizeMult?: number;
   biome?: string;
   /** Optional distance/tier camera feel multiplier (`1.0` player squad, `0` common wild mobs, `0..0.55` bosses/elites) */
   cameraWeight?: number;
@@ -1526,6 +1532,10 @@ export function createPhysicalSkillVfx3D(
       Math.max(0.6, Math.min(2.8, params.areaMult ?? 1.0)) *
       Math.max(0.74, Math.min(1.32, styleProfile.powerScale)) *
       rnd(0.92, 1.12);
+    const entityCountMult = Math.max(0.2, Math.min(6.0, params.entityCountMult ?? 1.0));
+    const entityDensityMult = Math.max(0.25, Math.min(4.0, params.entityDensityMult ?? 1.0));
+    const entitySizeMult = Math.max(0.25, Math.min(4.0, params.entitySizeMult ?? 1.0));
+    const entitySpreadMult = 1 / Math.sqrt(entityDensityMult);
     const basePalette = styleProfile.paletteOverride ?? TYPE_VFX_PALETTE[skillType] ?? TYPE_VFX_PALETTE.normal;
     const [colBright, colMid, colDeep] = basePalette;
     const accentHex = styleProfile.paletteOverride ? colMid : (skill?.hex ?? colMid);
@@ -2279,7 +2289,7 @@ export function createPhysicalSkillVfx3D(
       }
 
       // Ground-embedded crystalline frost clusters (subtle natural frost shards for Blizzard; full frost ridge for Ice Beam)
-      const spikeCount = isBlizzard ? 10 : 10;
+      const spikeCount = Math.max(2, Math.min(28, Math.round(10 * entityCountMult)));
       const outerIceMat = makeLambertMat(0xa8f0ff, 0x4bc8f0, 0.35, 0.88);
       const innerIceMat = makeBasicMat(0xf4feff, 0.78, true);
       const spears: {
@@ -2296,7 +2306,7 @@ export function createPhysicalSkillVfx3D(
 
       for (let i = 0; i < spikeCount; i++) {
         const f = isBlizzard ? rnd(0.45, 1.08) : 0.18 + (i / Math.max(1, spikeCount - 1)) * 0.88 + rnd(-0.06, 0.06);
-        const spread = isBlizzard ? 4.8 * scaleBoost : 1.95 * scaleBoost;
+        const spread = (isBlizzard ? 4.8 : 1.95) * scaleBoost * entitySpreadMult;
         const lat = rnd(-0.95, 0.95) * spread;
         const sx = from.x + dx * f + perpX * lat;
         const sz = from.z + dz * f + perpZ * lat;
@@ -2321,9 +2331,9 @@ export function createPhysicalSkillVfx3D(
           x: sx,
           z: sz,
           y: sy,
-          delay: isBlizzard ? rnd(0.25, 2.2) : 0.05 + (i / spikeCount) * 0.56 + rnd(0, 0.08),
-          maxH: (isBlizzard ? rnd(0.65, 1.45) : rnd(0.95, 2.55)) * scaleBoost,
-          rad: (isBlizzard ? rnd(0.26, 0.52) : rnd(0.36, 0.78)) * scaleBoost,
+          delay: isBlizzard ? Math.min(2.2, rnd(0.25, 2.2) * entitySpreadMult) : Math.min(0.75, (0.05 + (i / spikeCount) * 0.56 + rnd(0, 0.08)) * entitySpreadMult),
+          maxH: (isBlizzard ? rnd(0.65, 1.45) : rnd(0.95, 2.55)) * scaleBoost * entitySizeMult,
+          rad: (isBlizzard ? rnd(0.26, 0.52) : rnd(0.36, 0.78)) * scaleBoost * entitySizeMult,
           shattered: false,
         });
       }
@@ -2523,8 +2533,9 @@ export function createPhysicalSkillVfx3D(
       const cyanMat = makeBasicMat(arcAccentHex, 0.72, true);
       cyanMat.side = THREE.DoubleSide;
 
-      // Multi-tier fractal branching lightning tree (Trunk -> 5–8 Primary Forks [core+halo] -> 10–16 Sub-Twigs!)
-      const primaryForkCount = isSkyBolt ? 8 : arcThickMul < 0.65 ? 5 : 7;
+      // Multi-tier fractal branching lightning tree (Trunk -> Primary Forks [core+halo] -> Sub-Twigs!)
+      const basePrimaryForkCount = isSkyBolt ? 8 : arcThickMul < 0.65 ? 5 : 7;
+      const primaryForkCount = Math.max(2, Math.min(14, Math.round(basePrimaryForkCount * entityCountMult)));
       const mainBoltTree = createBranchingLightningTree3D({
         group,
         allocBoltGeo,
@@ -2541,8 +2552,8 @@ export function createPhysicalSkillVfx3D(
         forkLengthScale: isSkyBolt ? 1.18 : 1.0,
       });
 
-      // 6 forked impact runner arcs (each with a branching secondary split!) hugging ground or radiating 3D in midair!
-      const groundArcCount = arcThickMul < 0.65 ? 4 : 6;
+      // Forked impact runner arcs (each with a branching secondary split!) hugging ground or radiating 3D in midair!
+      const groundArcCount = Math.max(2, Math.min(12, Math.round((arcThickMul < 0.65 ? 4 : 6) * entityCountMult)));
       const groundTrees = Array.from({ length: groundArcCount }, (_, gi) =>
         createBranchingLightningTree3D({
           group,
@@ -2649,7 +2660,7 @@ export function createPhysicalSkillVfx3D(
         const endPt = TMP_B.set(to.x, isSkyBolt ? to.y + 0.15 : to.y, to.z);
         const boltLen = Math.max(0.5, startPt.distanceTo(endPt));
 
-        const baseCore = (isSkyBolt ? 0.14 : 0.118) * arcThickMul * clampedScale;
+        const baseCore = (isSkyBolt ? 0.14 : 0.118) * arcThickMul * clampedScale * entitySizeMult;
         const maxJit = Math.min(boltLen * 0.18, (isSkyBolt ? 1.85 : 1.25) * arcJagMul * clampedScale);
 
         // Rebuild primary fractal branching tree (Main Trunk + Primary Forks + Secondary Sub-Twigs!)
@@ -2669,7 +2680,7 @@ export function createPhysicalSkillVfx3D(
         for (let gIdx = 0; gIdx < groundTrees.length; gIdx++) {
           const gAng = (gIdx / groundTrees.length) * Math.PI * 2 + seedVal * 1.45;
           const gElev = isAerialStrike ? Math.sin(seedVal * 3.1 + gIdx * 2.2) * 0.68 : 0;
-          const gLen = (isAerialStrike ? 2.3 : 3.25) * clampedScale;
+          const gLen = (isAerialStrike ? 2.3 : 3.25) * clampedScale * entitySpreadMult;
           const gx = endPt.x + Math.cos(gAng) * Math.cos(gElev) * gLen;
           const gz = endPt.z + Math.sin(gAng) * Math.cos(gElev) * gLen;
           const gy = isAerialStrike ? endPt.y + Math.sin(gElev) * gLen : sampleGroundY(gx, gz) + 0.18;
@@ -3050,7 +3061,7 @@ export function createPhysicalSkillVfx3D(
     // -------------------------------------------------------------------------
     else if (archetype === 'rock_slide') {
       const duration = 1.95;
-      const count = 12;
+      const count = Math.max(2, Math.min(36, Math.round(12 * entityCountMult)));
       const stonePalette = [0x948678, 0x73685e, 0xb2a392, 0x5c534b];
       const boulders: {
         mesh: THREE.Mesh;
@@ -3070,7 +3081,7 @@ export function createPhysicalSkillVfx3D(
       const rockPhase = rnd(0, Math.PI * 2);
       for (let i = 0; i < count; i++) {
         const ang = rockPhase + i * 2.39996 + rnd(-0.4, 0.4);
-        const rr = Math.sqrt(rnd(0.05, 1.0)) * 3.35 * scaleBoost;
+        const rr = Math.sqrt(rnd(0.05, 1.0)) * 3.35 * scaleBoost * entitySpreadMult;
         const tx = to.x + Math.cos(ang) * rr;
         const tz = to.z + Math.sin(ang) * rr;
         const ty = sampleGroundY(tx, tz);
@@ -3085,7 +3096,7 @@ export function createPhysicalSkillVfx3D(
         telegraph.visible = false;
         group.add(telegraph);
 
-        const base = rnd(0.56, 1.32) * scaleBoost;
+        const base = rnd(0.56, 1.32) * scaleBoost * entitySizeMult;
         boulders.push({
           mesh,
           telegraph,
@@ -3094,7 +3105,7 @@ export function createPhysicalSkillVfx3D(
           tz,
           ty,
           startY: ty + rnd(10.5, 19.5),
-          delay: (i / count) * 0.96 + rnd(0, 0.14),
+          delay: Math.min(1.15, ((i / count) * 0.96 + rnd(0, 0.14)) * entitySpreadMult),
           fallDur: rnd(0.28, 0.48),
           landed: false,
           sc: new THREE.Vector3(base * rnd(0.85, 1.3), base * rnd(0.72, 1.15), base * rnd(0.82, 1.25)),
@@ -3179,7 +3190,7 @@ export function createPhysicalSkillVfx3D(
     // -------------------------------------------------------------------------
     else if (archetype === 'stone_edge') {
       const duration = 1.65;
-      const count = 8;
+      const count = Math.max(2, Math.min(24, Math.round(8 * entityCountMult)));
       const stoneMat = makeLambertMat(0x887d72, 0x3b332d, 0.25, 1.0);
       const sideStoneMat = makeLambertMat(0x6e645b, 0x2a231e, 0.2, 1.0);
       const edgeRimMat = makeBasicMat(0xf2e8d4, 0.78, false);
@@ -3201,7 +3212,7 @@ export function createPhysicalSkillVfx3D(
       for (let i = 0; i < count; i++) {
         const frac = i / Math.max(1, count - 1);
         const distAlong = startDistM + frac * Math.max(1.2, horizDist - startDistM) + rnd(-0.35, 0.35);
-        const lat = rnd(-0.95, 0.95) * (0.65 + frac * 0.75) * scaleBoost;
+        const lat = rnd(-0.95, 0.95) * (0.65 + frac * 0.75) * scaleBoost * entitySpreadMult;
         const px = from.x + dirX * distAlong + perpX * lat;
         const pz = from.z + dirZ * distAlong + perpZ * lat;
         const py = sampleGroundY(px, pz);
@@ -3215,9 +3226,9 @@ export function createPhysicalSkillVfx3D(
         mesh.rotation.set(dirZ * rnd(0.14, 0.36) + rnd(-0.12, 0.12), rnd(0, Math.PI * 2), -dirX * rnd(0.14, 0.36) + rnd(-0.12, 0.12));
         rim.position.copy(mesh.position);
         rim.rotation.copy(mesh.rotation);
-        flankA.position.set(px + perpX * 0.32 * scaleBoost, py - 0.2, pz + perpZ * 0.32 * scaleBoost);
+        flankA.position.set(px + perpX * 0.32 * scaleBoost * entitySizeMult, py - 0.2, pz + perpZ * 0.32 * scaleBoost * entitySizeMult);
         flankA.rotation.set(mesh.rotation.x + 0.32, rnd(0, Math.PI * 2), mesh.rotation.z - 0.34);
-        flankB.position.set(px - perpX * 0.3 * scaleBoost, py - 0.2, pz - perpZ * 0.3 * scaleBoost);
+        flankB.position.set(px - perpX * 0.3 * scaleBoost * entitySizeMult, py - 0.2, pz - perpZ * 0.3 * scaleBoost * entitySizeMult);
         flankB.rotation.set(mesh.rotation.x - 0.28, rnd(0, Math.PI * 2), mesh.rotation.z + 0.36);
         mesh.visible = false;
         rim.visible = false;
@@ -3233,9 +3244,9 @@ export function createPhysicalSkillVfx3D(
           x: px,
           z: pz,
           y: py,
-          delay: frac * 0.42 + rnd(0, 0.06),
-          maxH: rnd(1.55, 3.55) * scaleBoost,
-          rad: rnd(0.42, 0.84) * scaleBoost,
+          delay: Math.min(0.62, (frac * 0.42 + rnd(0, 0.06)) * entitySpreadMult),
+          maxH: rnd(1.55, 3.55) * scaleBoost * entitySizeMult,
+          rad: rnd(0.42, 0.84) * scaleBoost * entitySizeMult,
           erupted: false,
         });
       }
@@ -3713,9 +3724,11 @@ export function createPhysicalSkillVfx3D(
     //       3. Rolling pyroclastic pixel-orb dust ring + bouncing glowing lava chunks!
     // -------------------------------------------------------------------------
     else if (archetype === 'draco_meteor') {
-      const duration = 2.65;
-      const count = 5;
+      const count = Math.max(1, Math.min(20, Math.round(5 * entityCountMult)));
+      const vanguardSpan = Math.min(1.15, 0.72 * entitySpreadMult);
+      const duration = Math.max(2.65, vanguardSpan + 1.65);
       const postDur = 0.88;
+      const meteorSizeBoost = Math.max(0.3, Math.min(3.5, entitySizeMult));
       const lavaChunkMat = makeLambertMat(0x3a1c17, 0xff5a18, 1.15, 1.0);
       const meteors: {
         cluster: PixelOrbClusterHandle;
@@ -3743,12 +3756,12 @@ export function createPhysicalSkillVfx3D(
       const approachAzJitter = rnd(-0.48, 0.48);
       const mDirX = dirX * Math.cos(approachAzJitter) - dirZ * Math.sin(approachAzJitter);
       const mDirZ = dirX * Math.sin(approachAzJitter) + dirZ * Math.cos(approachAzJitter);
-      const vanguardDelays = [0.02, 0.22, 0.44, 0.68];
 
       for (let i = 0; i < count; i++) {
         const isFinal = i === count - 1;
-        const offAng = meteorAngleBase + (i / (count - 1)) * Math.PI * 2 + rnd(-0.35, 0.35);
-        const offR = isFinal ? rnd(0.0, 0.28) : rnd(1.7, 3.25) * scaleBoost;
+        const offAng = meteorAngleBase + (i / Math.max(1, count - 1)) * Math.PI * 2 + rnd(-0.35, 0.35);
+        const ringBand = count > 6 ? 1 + Math.floor(i / 6) * 0.42 : 1;
+        const offR = isFinal ? rnd(0.0, 0.28) : rnd(1.7, 3.25) * ringBand * scaleBoost * entitySpreadMult;
         const ex = to.x + Math.cos(offAng) * offR;
         const ez = to.z + Math.sin(offAng) * offR;
         const ey = sampleGroundY(ex, ez) + 0.12;
@@ -3774,15 +3787,15 @@ export function createPhysicalSkillVfx3D(
           0x3d302c,
         );
         const cluster = createPixelOrbCluster(group, microOrbGeo, orbMats, {
-          beadCount: isFinal ? 10 : 7,
-          tailCount: isFinal ? 6 : 4,
+          beadCount: isFinal ? 10 : count > 9 ? 5 : 7,
+          tailCount: isFinal ? 6 : count > 9 ? 3 : 4,
           clusterRadius: isFinal ? 0.42 : 0.3,
           beadSize: isFinal ? 0.94 : 0.68,
         });
         cluster.root.visible = false;
         const tailDir = start.clone().sub(end).normalize();
-        const baseSc = (isFinal ? 1.26 : rnd(0.68, 0.86)) * scaleBoost;
-        const impactWeight = isFinal ? 1.0 : 0.56;
+        const baseSc = (isFinal ? 1.26 : rnd(0.68, 0.86)) * scaleBoost * meteorSizeBoost;
+        const impactWeight = (isFinal ? 1.0 : 0.56) * Math.max(0.45, Math.min(2.4, meteorSizeBoost));
 
         // Stage 1: Shrinking crimson/amber ground impact telegraph ring!
         const telegraphMat = makeBasicMat(isFinal ? 0xff5a1f : 0xff8c2b, 0.85, true);
@@ -3793,25 +3806,26 @@ export function createPhysicalSkillVfx3D(
 
         // Stage 2: Blinding white-gold masking fireball puffs covering the 110ms crater punch!
         const flashOrbs: { mesh: THREE.Mesh; ox: number; oy: number; oz: number; sc: number }[] = [];
-        const flashCnt = isFinal ? 6 : 4;
+        const flashCnt = isFinal ? 6 : count > 10 ? 3 : 4;
+        const fxScale = Math.min(2.2, meteorSizeBoost);
         for (let f = 0; f < flashCnt; f++) {
           const fa = (f / flashCnt) * Math.PI * 2 + rnd(-0.25, 0.25);
-          const fr = f === 0 ? 0 : rnd(0.35, isFinal ? 1.15 : 0.72) * scaleBoost;
+          const fr = f === 0 ? 0 : rnd(0.35, isFinal ? 1.15 : 0.72) * scaleBoost * fxScale;
           const fm = new THREE.Mesh(microOrbGeo, f < 2 ? orbMats.coreMat : orbMats.midMat);
           fm.visible = false;
           group.add(fm);
           flashOrbs.push({
             mesh: fm,
             ox: Math.cos(fa) * fr,
-            oy: (f === 0 ? 0.35 : rnd(0.18, isFinal ? 0.95 : 0.58)) * scaleBoost,
+            oy: (f === 0 ? 0.35 : rnd(0.18, isFinal ? 0.95 : 0.58)) * scaleBoost * fxScale,
             oz: Math.sin(fa) * fr,
-            sc: (f === 0 ? (isFinal ? 2.8 : 1.95) : rnd(1.15, isFinal ? 2.1 : 1.45)) * scaleBoost,
+            sc: (f === 0 ? (isFinal ? 2.8 : 1.95) : rnd(1.15, isFinal ? 2.1 : 1.45)) * scaleBoost * fxScale,
           });
         }
 
         // Stage 3a: Ground-hugging rolling pyroclastic pixel-orb dust & ember ring!
         const dustRingOrbs: { mesh: THREE.Mesh; ang: number; maxR: number; lift: number; sc: number; ph: number }[] = [];
-        const dustCnt = isFinal ? 10 : 7;
+        const dustCnt = isFinal ? 10 : count > 10 ? 5 : 7;
         for (let d = 0; d < dustCnt; d++) {
           const da = (d / dustCnt) * Math.PI * 2 + rnd(-0.22, 0.22);
           const dm = new THREE.Mesh(microOrbGeo, dustMats.midMat);
@@ -3820,16 +3834,16 @@ export function createPhysicalSkillVfx3D(
           dustRingOrbs.push({
             mesh: dm,
             ang: da,
-            maxR: (isFinal ? rnd(3.2, 4.5) : rnd(1.9, 2.85)) * Math.min(1.8, scaleBoost),
-            lift: (isFinal ? rnd(0.75, 1.45) : rnd(0.45, 0.95)) * Math.min(1.6, scaleBoost),
-            sc: (isFinal ? rnd(1.05, 1.65) : rnd(0.7, 1.15)) * Math.min(1.65, scaleBoost),
+            maxR: (isFinal ? rnd(3.2, 4.5) : rnd(1.9, 2.85)) * Math.min(1.8, scaleBoost) * fxScale,
+            lift: (isFinal ? rnd(0.75, 1.45) : rnd(0.45, 0.95)) * Math.min(1.6, scaleBoost) * fxScale,
+            sc: (isFinal ? rnd(1.05, 1.65) : rnd(0.7, 1.15)) * Math.min(1.65, scaleBoost) * fxScale,
             ph: rnd(0, Math.PI * 2),
           });
         }
 
         // Stage 3b: Ballistic bouncing hot magma debris chunks flying off the crater rim!
         const lavaChunks: { mesh: THREE.Mesh; vx: number; vy: number; vz: number; spinX: number; spinY: number; sc: number }[] = [];
-        const chunkCnt = isFinal ? 5 : 3;
+        const chunkCnt = isFinal ? 5 : count > 10 ? 2 : 3;
         for (let c = 0; c < chunkCnt; c++) {
           const ca = (c / chunkCnt) * Math.PI * 2 + rnd(-0.4, 0.4);
           const cSpd = (isFinal ? rnd(3.4, 6.2) : rnd(2.2, 4.4)) * Math.min(1.6, scaleBoost);
@@ -3843,7 +3857,7 @@ export function createPhysicalSkillVfx3D(
             vz: Math.sin(ca) * cSpd + mDirZ * (isFinal ? 1.5 : 0.8),
             spinX: randSign() * rnd(7, 14),
             spinY: randSign() * rnd(6, 12),
-            sc: (isFinal ? rnd(0.26, 0.44) : rnd(0.18, 0.3)) * Math.min(1.5, scaleBoost),
+            sc: (isFinal ? rnd(0.26, 0.44) : rnd(0.18, 0.3)) * Math.min(1.5, scaleBoost) * fxScale,
           });
         }
 
@@ -3852,6 +3866,13 @@ export function createPhysicalSkillVfx3D(
         impactRing.position.set(ex, ey + 0.08, ez);
         impactRing.visible = false;
         group.add(impactRing);
+
+        const vanguardIdxFrac = count > 2 ? i / (count - 2) : 0;
+        const delay = isFinal
+          ? count === 1
+            ? 0.05
+            : vanguardSpan + 0.24
+          : 0.02 + vanguardIdxFrac * vanguardSpan + rnd(0, 0.04);
 
         meteors.push({
           cluster,
@@ -3870,7 +3891,7 @@ export function createPhysicalSkillVfx3D(
           impactRingMat,
           start,
           end,
-          delay: isFinal ? 0.96 : vanguardDelays[i] + rnd(0, 0.04),
+          delay,
           fallDur: isFinal ? 0.36 : rnd(0.28, 0.34),
           impacted: false,
         });
@@ -3906,7 +3927,7 @@ export function createPhysicalSkillVfx3D(
             if (fallP < 1) {
               // Stage 1: Shrinking target heat warning ring + hypervelocity accelerating dive!
               m.telegraphRing.visible = true;
-              const telR = (m.isFinal ? 2.45 : 1.45) * (1.28 - fallP * 0.88) * Math.min(1.6, scaleBoost);
+              const telR = (m.isFinal ? 2.45 : 1.45) * (1.28 - fallP * 0.88) * Math.min(1.6, scaleBoost) * Math.min(2.2, meteorSizeBoost);
               m.telegraphRing.scale.set(telR, 0.16, telR);
               m.telegraphMat.opacity = (0.25 + fallP * 0.72) * (0.8 + 0.2 * Math.sin(age * 42));
 
@@ -5614,13 +5635,13 @@ export function createPhysicalSkillVfx3D(
         hitFired: boolean;
       }
       const blades: SteelBlade[] = [];
-      const bladeCount = Math.floor(rnd(5, 9));
+      const bladeCount = Math.max(2, Math.min(24, Math.round(rnd(5, 9) * entityCountMult)));
       for (let i = 0; i < bladeCount; i++) {
         const m = new THREE.Mesh(spikeGeo, i % 3 === 0 ? edgeMat : bladeMat);
         m.visible = false;
         group.add(m);
         const scatterA = rnd(0, Math.PI * 2);
-        const scatterR = Math.pow(Math.random(), 0.7) * rnd(0.5, 2.35) * scaleBoost;
+        const scatterR = Math.pow(Math.random(), 0.7) * rnd(0.5, 2.35) * scaleBoost * entitySpreadMult;
         const ex = to.x + Math.cos(scatterA) * scatterR;
         const ez = to.z + Math.sin(scatterA) * scatterR;
         const ey = sampleGroundY(ex, ez);
@@ -5634,15 +5655,15 @@ export function createPhysicalSkillVfx3D(
           endX: ex,
           endY: ey - 0.16,
           endZ: ez,
-          width: rnd(0.22, 0.44) * scaleBoost,
-          len: rnd(1.55, 2.95) * scaleBoost,
-          delay: rnd(0, 0.34),
+          width: rnd(0.22, 0.44) * scaleBoost * entitySizeMult,
+          len: rnd(1.55, 2.95) * scaleBoost * entitySizeMult,
+          delay: Math.min(0.45, rnd(0, 0.34) * entitySpreadMult),
           hitFired: false,
         });
       }
 
-      // 4–5 dramatic curved razor chrome crescent slashes at chaotic anime diagonal angles!
-      const cleaveCount = Math.floor(rnd(4, 6));
+      // Dramatic curved razor chrome crescent slashes at chaotic anime diagonal angles!
+      const cleaveCount = Math.max(2, Math.min(14, Math.round(rnd(4, 6) * entityCountMult)));
       const cleaves: { mesh: THREE.Mesh; ox: number; oy: number; oz: number; pitch: number; yawA: number; roll: number; delay: number; sc: number; spin: number }[] = [];
       for (let i = 0; i < cleaveCount; i++) {
         const mesh = new THREE.Mesh(crescentSlashGeo, slashTrailMat);
@@ -5650,14 +5671,14 @@ export function createPhysicalSkillVfx3D(
         group.add(mesh);
         cleaves.push({
           mesh,
-          ox: rnd(-0.9, 0.9) * scaleBoost,
+          ox: rnd(-0.9, 0.9) * scaleBoost * entitySpreadMult,
           oy: rnd(0.55, 1.85) * scaleBoost,
-          oz: rnd(-0.9, 0.9) * scaleBoost,
+          oz: rnd(-0.9, 0.9) * scaleBoost * entitySpreadMult,
           pitch: rnd(-0.85, 0.85),
           yawA: yaw + rnd(-1.4, 1.4),
           roll: rnd(-1.15, 1.15),
-          delay: rnd(0.18, 0.48),
-          sc: rnd(1.45, 2.85) * scaleBoost,
+          delay: Math.min(0.5, rnd(0.18, 0.48) * entitySpreadMult),
+          sc: rnd(1.45, 2.85) * scaleBoost * entitySizeMult,
           spin: randSign(),
         });
       }
@@ -5956,6 +5977,9 @@ export function createPhysicalSkillVfx3D(
         perpZ,
         yaw,
         scaleBoost,
+        entityCountMult,
+        entityDensityMult,
+        entitySizeMult,
         castSeed,
         castSpinSign,
         colBright,

@@ -22,6 +22,9 @@ export interface SignatureVfxBuilderContext {
   perpZ: number;
   yaw: number;
   scaleBoost: number;
+  entityCountMult?: number;
+  entityDensityMult?: number;
+  entitySizeMult?: number;
   castSeed: number;
   castSpinSign: number;
   colBright: number;
@@ -843,9 +846,16 @@ export function buildLifeSiphonVfx(ctx: SignatureVfxBuilderContext): BuiltSignat
  *    distinctive, immediately readable 3D visual ceremonies!
  */
 export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): BuiltSignatureVfx {
-  const { group, particles, from, to, groundAtFrom, groundAtTo, scaleBoost, colBright, colMid, colDeep, skillId, styleProfile, geos } = ctx;
+  const { group, particles, from, to, groundAtFrom, groundAtTo, dirX, dirZ, perpX, perpZ, yaw, scaleBoost, colBright, colMid, colDeep, skillId, styleProfile, geos } = ctx;
+  const eCount = Math.max(0.25, Math.min(4.0, ctx.entityCountMult ?? 1.0));
+  const eDensity = Math.max(0.25, Math.min(4.0, ctx.entityDensityMult ?? 1.0));
+  const eSize = Math.max(0.25, Math.min(4.0, ctx.entitySizeMult ?? 1.0));
+  const eSpread = 1 / Math.sqrt(eDensity);
   const sub = styleProfile.subStyle;
-  const duration = (sub === 'status_weather' ? 2.25 : 1.75) * styleProfile.durationScale;
+  const idLow = skillId.toLowerCase();
+  const isMistFog =
+    idLow === 'mist' || idLow === 'haze' || idLow === 'misty_terrain' || idLow === 'smokescreen';
+  const duration = (sub === 'status_weather' ? 2.25 : isMistFog ? 2.65 : 1.75) * styleProfile.durationScale;
   const anchor = sub === 'status_hex' ? to : from;
   const anchorY = sub === 'status_hex' ? groundAtTo : groundAtFrom;
 
@@ -938,45 +948,378 @@ export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): Built
   }
 
   if (sub === 'status_barrier') {
-    // Faceted translucent crystal hex shield dome assembling smoothly around the caster!
-    const domeMat = ctx.makeElementalStreamMat({
+    const clampedScale = Math.min(2.1, scaleBoost);
+
+    // 1. VOLUMETRIC GROUND-HUGGING MIST / HAZE / FAIRY FOG / SMOKESCREEN (`mist`, `haze`, `misty_terrain`, `smokescreen`)
+    //    Drifting low-lying flattened fog banks + curling vapor wisps + soft steam particles (ZERO giant spheres!)
+    if (isMistFog) {
+      const isDarkSmoke = idLow === 'haze' || idLow === 'smokescreen';
+      const isFairyFog = idLow === 'misty_terrain';
+      const fogPrimaryHex = isDarkSmoke ? 0x2b2d42 : isFairyFog ? 0xfbcfe8 : 0xf0f9ff;
+      const fogSecondaryHex = isDarkSmoke ? 0x4a4e69 : isFairyFog ? 0xe879f9 : 0xbae6fd;
+      const fogDeepHex = isDarkSmoke ? 0x111827 : isFairyFog ? 0xc084fc : 0x7dd3fc;
+
+      const fogMatA = ctx.makeLambertMat(fogPrimaryHex, fogSecondaryHex, isDarkSmoke ? 0.14 : 0.28, isDarkSmoke ? 0.52 : 0.42);
+      fogMatA.depthWrite = false;
+      const fogMatB = ctx.makeLambertMat(fogSecondaryHex, fogPrimaryHex, isDarkSmoke ? 0.12 : 0.22, isDarkSmoke ? 0.46 : 0.34);
+      fogMatB.depthWrite = false;
+      const wispMat = ctx.makeElementalStreamMat({
+        mode: 3,
+        coreHex: fogPrimaryHex,
+        midHex: fogSecondaryHex,
+        deepHex: fogDeepHex,
+        wobble: 0.08,
+        additive: false,
+        opacity: isDarkSmoke ? 0.48 : 0.38,
+      });
+
+      const puffCount = Math.max(6, Math.min(28, Math.round(14 * eCount)));
+      const puffs: {
+        mesh: THREE.Mesh;
+        ang: number;
+        baseR: number;
+        maxR: number;
+        yOff: number;
+        w: number;
+        h: number;
+        d: number;
+        driftSpd: number;
+        phase: number;
+      }[] = [];
+      for (let i = 0; i < puffCount; i++) {
+        const m = new THREE.Mesh(geos.billowGeo, i % 2 === 0 ? fogMatA : fogMatB);
+        group.add(m);
+        const ang = (i / puffCount) * Math.PI * 2 + rnd(-0.28, 0.28);
+        const tier = i < Math.ceil(puffCount * 0.35) ? 0 : 1;
+        const baseR = (tier === 0 ? rnd(0.45, 1.45) : rnd(1.4, 2.7)) * clampedScale * eSpread;
+        const maxR = (tier === 0 ? rnd(1.8, 3.2) : rnd(3.2, 5.4)) * clampedScale * eSpread;
+        puffs.push({
+          mesh: m,
+          ang,
+          baseR,
+          maxR,
+          yOff: rnd(0.18, tier === 0 ? 0.85 : 0.62) * clampedScale,
+          w: rnd(1.65, 2.85) * clampedScale * eSize,
+          h: rnd(0.36, 0.64) * clampedScale * eSize,
+          d: rnd(1.45, 2.55) * clampedScale * eSize,
+          driftSpd: rnd(0.28, 0.68) * (i % 2 === 0 ? 1 : -1) * ctx.castSpinSign,
+          phase: rnd(0, Math.PI * 2),
+        });
+      }
+
+      const wisps: { mesh: THREE.Mesh; hOff: number; rScale: number; spd: number }[] = [];
+      for (let i = 0; i < 3; i++) {
+        const wm = new THREE.Mesh(geos.raggedBandGeo, wispMat);
+        group.add(wm);
+        wisps.push({
+          mesh: wm,
+          hOff: (0.14 + i * 0.26) * clampedScale,
+          rScale: (1.55 + i * 0.95) * clampedScale * eSpread * Math.sqrt(eSize),
+          spd: (i % 2 === 0 ? 0.55 : -0.45) * (1 + i * 0.22),
+        });
+      }
+
+      return {
+        duration,
+        lightIndex,
+        update: (dt, age, p) => {
+          const intro = smooth01(Math.min(1, p / 0.2));
+          const fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
+          const env = intro * fade;
+          const spreadT = easeOutCubic(Math.min(1, p / 0.68));
+          fogMatA.opacity = env * (isDarkSmoke ? 0.52 : 0.42);
+          fogMatB.opacity = env * (isDarkSmoke ? 0.44 : 0.34);
+          ctx.syncStreamMat(wispMat, age * 0.75, env * (isDarkSmoke ? 0.46 : 0.36));
+
+          for (const pf of puffs) {
+            const curA = pf.ang + age * pf.driftSpd;
+            const r = THREE.MathUtils.lerp(pf.baseR, pf.maxR, spreadT);
+            const px = anchor.x + Math.cos(curA) * r;
+            const pz = anchor.z + Math.sin(curA) * r;
+            const py = ctx.sampleGroundY(px, pz) + pf.yOff + Math.sin(age * 2.1 + pf.phase) * 0.14;
+            const breathe = 0.88 + 0.16 * Math.sin(age * 2.4 + pf.phase);
+            pf.mesh.position.set(px, py, pz);
+            pf.mesh.rotation.set(0, curA * 0.6, 0);
+            pf.mesh.scale.set(
+              pf.w * (0.45 + 0.65 * spreadT) * breathe * (0.75 + 0.25 * fade),
+              pf.h * (0.55 + 0.5 * intro) * (0.65 + 0.35 * fade),
+              pf.d * (0.45 + 0.65 * spreadT) * breathe * (0.75 + 0.25 * fade),
+            );
+          }
+
+          for (const ws of wisps) {
+            ws.mesh.position.set(anchor.x, anchorY + ws.hOff, anchor.z);
+            ws.mesh.rotation.y = age * ws.spd;
+            const rr = ws.rScale * (0.45 + 0.75 * spreadT);
+            ws.mesh.scale.set(rr, 0.34 * clampedScale * eSize * env, rr);
+          }
+
+          emitAcc += dt;
+          if (p < 0.86 && emitAcc >= 0.07) {
+            emitAcc = 0;
+            const pa = rnd(0, Math.PI * 2);
+            const pr = rnd(0.4, 3.8 * clampedScale * eSpread);
+            const sx = anchor.x + Math.cos(pa) * pr;
+            const sz = anchor.z + Math.sin(pa) * pr;
+            particles.spawnBurst({
+              x: sx,
+              y: ctx.sampleGroundY(sx, sz) + rnd(0.25, 0.75),
+              z: sz,
+              kind: PARTICLE_KIND.STEAM,
+              count: 4,
+              speedMin: 0.45,
+              speedMax: 1.65,
+              upBias: 0.9,
+              spread: 1.8,
+              radiusMin: 0.18 * Math.min(1.8, eSize),
+              radiusMax: 0.36 * Math.min(1.8, eSize),
+              lifeMin: 1.0,
+              lifeMax: 2.0,
+              palette: [fogPrimaryHex, fogSecondaryHex, fogDeepHex],
+            });
+          }
+
+          if (lightIndex >= 0) {
+            ctx.lights[lightIndex].position.set(anchor.x, anchorY + 1.4, anchor.z);
+            ctx.lights[lightIndex].intensity = env * (isDarkSmoke ? 1.4 : 2.4) * clampedScale;
+          }
+        },
+      };
+    }
+
+    // 2. AURORA VEIL (`aurora_veil` 极光幕) — Undulating vertical Northern-Lights ribbon curtains curving overhead!
+    if (idLow === 'aurora_veil') {
+      const auroraColors: readonly [number, number, number][] = [
+        [0xe0fff4, 0x51cf66, 0x0ca678],
+        [0xe6fcff, 0x22d3ee, 0x1c7ed6],
+        [0xf5e8ff, 0xc084fc, 0x7048e8],
+      ];
+      const curtainMats = auroraColors.map(([c0, c1, c2]) =>
+        ctx.makeElementalStreamMat({
+          mode: 5,
+          coreHex: c0,
+          midHex: c1,
+          deepHex: c2,
+          wobble: 0.11,
+          additive: true,
+          opacity: 0.72,
+        }),
+      );
+      const curtainCount = Math.max(3, Math.min(12, Math.round(6 * eCount)));
+      const curtains: { mesh: THREE.Mesh; arcAng: number; rad: number; h: number; w: number; phase: number }[] = [];
+      for (let i = 0; i < curtainCount; i++) {
+        const m = new THREE.Mesh(geos.windRibbonGeo, curtainMats[i % curtainMats.length]);
+        group.add(m);
+        const u = curtainCount > 1 ? i / (curtainCount - 1) - 0.5 : 0;
+        curtains.push({
+          mesh: m,
+          arcAng: yaw + u * 2.15,
+          rad: (1.75 + (i % 2) * 0.45) * clampedScale * eSpread,
+          h: rnd(2.2, 3.35) * clampedScale * eSize,
+          w: rnd(1.3, 1.85) * clampedScale * eSize,
+          phase: i * 1.15,
+        });
+      }
+
+      return {
+        duration: duration * 1.18,
+        lightIndex,
+        update: (dt, age, p) => {
+          const rise = smooth01(Math.min(1, p / 0.24));
+          const fade = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
+          for (let mi = 0; mi < curtainMats.length; mi++) {
+            ctx.syncStreamMat(curtainMats[mi], age * (1.25 + mi * 0.25), fade * 0.68);
+          }
+
+          for (const c of curtains) {
+            const sway = Math.sin(age * 3.1 + c.phase) * 0.18;
+            const px = anchor.x + Math.sin(c.arcAng + sway * 0.4) * c.rad;
+            const pz = anchor.z + Math.cos(c.arcAng + sway * 0.4) * c.rad;
+            const py = ctx.sampleGroundY(px, pz) + 0.45 + c.h * 0.48 * rise;
+            c.mesh.position.set(px, py, pz);
+            c.mesh.rotation.set(0.08 * Math.sin(age * 2.5 + c.phase), c.arcAng, sway * 0.35);
+            c.mesh.scale.set(c.w * (0.75 + 0.25 * rise), c.h * rise * fade, 1);
+          }
+
+          emitAcc += dt;
+          if (p < 0.82 && emitAcc >= 0.08) {
+            emitAcc = 0;
+            particles.spawnBurst({
+              x: anchor.x + rnd(-1.8, 1.8) * clampedScale * eSpread,
+              y: anchorY + rnd(0.8, 2.5) * clampedScale,
+              z: anchor.z + rnd(-1.8, 1.8) * clampedScale * eSpread,
+              kind: PARTICLE_KIND.ICE,
+              count: 4,
+              speedMin: 0.7,
+              speedMax: 2.2,
+              upBias: 2.0,
+              spread: 1.4,
+              radiusMin: 0.06,
+              radiusMax: 0.13,
+              lifeMin: 0.8,
+              lifeMax: 1.6,
+              palette: [0x51cf66, 0x22d3ee, 0xc084fc, 0xffffff],
+            });
+          }
+
+          if (lightIndex >= 0) {
+            ctx.lights[lightIndex].position.set(anchor.x, anchorY + 2.2, anchor.z);
+            ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 3.2 * clampedScale;
+          }
+        },
+      };
+    }
+
+    // 3. UPRIGHT CRYSTALLINE ENERGY WALL SCREEN (`light_screen`, `reflect`, `wide_guard`, `quick_guard`, `safeguard`, `mat_block`)
+    const isWallScreen =
+      idLow === 'light_screen' ||
+      idLow === 'reflect' ||
+      idLow === 'reflect_screen' ||
+      idLow === 'wide_guard' ||
+      idLow === 'quick_guard' ||
+      idLow === 'mat_block' ||
+      idLow === 'safeguard' ||
+      idLow === 'crafty_shield';
+    if (isWallScreen) {
+      const paneMat = ctx.makeElementalStreamMat({
+        mode: 4,
+        coreHex: 0xffffff,
+        midHex: colBright,
+        deepHex: colMid,
+        wobble: 0.015,
+        additive: true,
+        opacity: 0.58,
+      });
+      const frameMat = ctx.makeBasicMat(colBright, 0.92, true);
+      const paneCount = Math.max(2, Math.min(11, Math.round(5 * eCount)));
+      const panes: { mesh: THREE.Mesh; rimTop: THREE.Mesh; u: number; delay: number }[] = [];
+      for (let i = 0; i < paneCount; i++) {
+        const pm = new THREE.Mesh(geos.rockSlabGeo, paneMat);
+        const rimTop = new THREE.Mesh(geos.unitCylGeo, frameMat);
+        rimTop.rotation.z = Math.PI * 0.5;
+        group.add(pm, rimTop);
+        const u = paneCount > 1 ? i / (paneCount - 1) - 0.5 : 0;
+        panes.push({ mesh: pm, rimTop, u, delay: Math.abs(u) * 0.18 });
+      }
+
+      return {
+        duration,
+        lightIndex,
+        update: (_dt, age, p) => {
+          const fade = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
+          ctx.syncStreamMat(paneMat, age * 1.4, fade * 0.56);
+          frameMat.opacity = fade * 0.9;
+
+          const fwdDist = 1.65 * clampedScale * eSpread;
+          const arcWidth = 3.2 * clampedScale * eSpread;
+          for (const pn of panes) {
+            const lp = Math.max(0, Math.min(1, (p - pn.delay) / 0.22));
+            const rise = smooth01(lp);
+            const curveBack = pn.u * pn.u * 1.35 * clampedScale * eSpread;
+            const px = anchor.x + dirX * (fwdDist - curveBack) + perpX * (pn.u * arcWidth);
+            const pz = anchor.z + dirZ * (fwdDist - curveBack) + perpZ * (pn.u * arcWidth);
+            const py = ctx.sampleGroundY(px, pz);
+            const paneW = (0.76 + 0.14 / Math.max(0.5, eCount)) * clampedScale * eSize;
+            const paneH = 1.95 * clampedScale * eSize * rise;
+            const paneYaw = yaw - pn.u * 0.95;
+
+            pn.mesh.visible = rise > 0.02 && fade > 0.02;
+            pn.mesh.position.set(px, py + paneH * 0.52, pz);
+            pn.mesh.rotation.set(0, paneYaw, 0);
+            pn.mesh.scale.set(paneW, Math.max(0.05, paneH), 0.08 * clampedScale * eSize);
+
+            pn.rimTop.visible = pn.mesh.visible;
+            pn.rimTop.position.set(px, py + paneH * 1.02, pz);
+            pn.rimTop.rotation.set(0, paneYaw, Math.PI * 0.5);
+            pn.rimTop.scale.set(0.045 * clampedScale * eSize, paneW * 1.05, 0.045 * clampedScale * eSize);
+          }
+
+          if (lightIndex >= 0) {
+            ctx.lights[lightIndex].position.set(anchor.x + dirX * 1.5, anchorY + 1.5, anchor.z + dirZ * 1.5);
+            ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 2.8 * clampedScale;
+          }
+        },
+      };
+    }
+
+    // 4. PERSONAL HEXAGONAL CRYSTAL SHIELD PLATES (`protect`, `detect`, `spiky_shield`, `kings_shield`, `baneful_bunker`, `burning_bulwark`, `iron_defense`)
+    //    Flat upright faceted crystal barrier panels framing the Pokémon — ZERO giant spheres!
+    const isSpiky = idLow === 'spiky_shield' || idLow === 'baneful_bunker';
+    const isBulwark = idLow === 'burning_bulwark';
+    const plateMat = ctx.makeElementalStreamMat({
       mode: 4,
       coreHex: 0xffffff,
       midHex: colBright,
       deepHex: colMid,
       wobble: 0.02,
       additive: true,
-      opacity: 0.62,
+      opacity: 0.56,
     });
-    const dome = new THREE.Mesh(geos.meteorGeo, domeMat);
-    dome.position.set(anchor.x, anchorY + 1.15, anchor.z);
-    const guardArcs: { mesh: THREE.Mesh; tilt: number; speed: number }[] = [];
-    for (let i = 0; i < 3; i++) {
-      const ga = new THREE.Mesh(geos.crescentSlashGeo, ribbonMat);
-      ga.position.set(anchor.x, anchorY + 0.75 + i * 0.45, anchor.z);
-      group.add(ga);
-      guardArcs.push({ mesh: ga, tilt: (i - 1) * 0.48, speed: (i % 2 === 0 ? 1 : -1) * (3.2 + i * 0.9) });
+    const trimMat = ctx.makeLambertMat(colBright, colMid, 0.55, 0.92);
+    const panelCount = Math.max(3, Math.min(12, Math.round(6 * eCount)));
+    const panels: { plate: THREE.Mesh; accent?: THREE.Mesh; ang: number }[] = [];
+    for (let i = 0; i < panelCount; i++) {
+      const ang = (i / panelCount) * Math.PI * 2;
+      const plate = new THREE.Mesh(geos.rockSlabGeo, plateMat);
+      group.add(plate);
+      let accent: THREE.Mesh | undefined;
+      if (isSpiky) {
+        accent = new THREE.Mesh(geos.spikeGeo, trimMat);
+        group.add(accent);
+      } else if (isBulwark) {
+        accent = new THREE.Mesh(geos.windRibbonGeo, ribbonMat);
+        group.add(accent);
+      }
+      panels.push({ plate, accent, ang });
     }
-    group.add(dome);
+    const baseSigil = new THREE.Mesh(geos.raggedBandGeo, ribbonMat);
+    baseSigil.position.set(anchor.x, anchorY + 0.14, anchor.z);
+    group.add(baseSigil);
 
     return {
       duration,
       lightIndex,
       update: (_dt, age, p) => {
-        const rise = smooth01(Math.min(1, p / 0.28));
+        const rise = smooth01(Math.min(1, p / 0.24));
         const fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
-        ctx.syncStreamMat(domeMat, age * 1.4, fade * 0.56);
-        ctx.syncStreamMat(ribbonMat, age * 1.8, fade * 0.82);
+        ctx.syncStreamMat(plateMat, age * 1.5, fade * 0.54);
+        ctx.syncStreamMat(ribbonMat, age * 1.9, fade * 0.8);
+        trimMat.opacity = fade * 0.92;
 
-        dome.scale.setScalar((0.35 + rise * 1.48) * scaleBoost * (0.85 + 0.15 * fade));
-        dome.rotation.y = age * 1.2;
-        for (const ga of guardArcs) {
-          ga.mesh.rotation.set(ga.tilt, age * ga.speed, ga.tilt * 0.6);
-          ga.mesh.scale.setScalar((0.65 + rise * 1.25) * scaleBoost * fade);
+        const ringR = (0.75 + rise * 0.92) * clampedScale * eSpread;
+        const plateW = (0.78 + 0.22 * (6 / panelCount)) * clampedScale * eSize;
+        const plateH = 1.65 * clampedScale * eSize * rise;
+
+        baseSigil.rotation.y = age * 1.6 * ctx.castSpinSign;
+        baseSigil.scale.set(ringR * 1.15, 0.35 * clampedScale * fade, ringR * 1.15);
+
+        for (const pn of panels) {
+          const curA = pn.ang + age * 0.55 * ctx.castSpinSign;
+          const px = anchor.x + Math.cos(curA) * ringR;
+          const pz = anchor.z + Math.sin(curA) * ringR;
+          const py = ctx.sampleGroundY(px, pz);
+          const faceOutYaw = Math.atan2(Math.cos(curA), Math.sin(curA));
+
+          pn.plate.position.set(px, py + plateH * 0.52, pz);
+          pn.plate.rotation.set(0, faceOutYaw, 0);
+          pn.plate.scale.set(plateW, Math.max(0.05, plateH), 0.08 * clampedScale * eSize);
+
+          if (pn.accent) {
+            if (isSpiky) {
+              pn.accent.position.set(px + Math.cos(curA) * 0.16, py + plateH * 0.58, pz + Math.sin(curA) * 0.16);
+              pn.accent.rotation.set(0, faceOutYaw, 0);
+              pn.accent.rotateX(Math.PI * 0.5);
+              pn.accent.scale.set(0.18 * clampedScale * eSize, 0.72 * clampedScale * eSize * rise, 0.18 * clampedScale * eSize);
+            } else {
+              pn.accent.position.set(px, py + plateH * 0.78, pz);
+              pn.accent.rotation.set(0, faceOutYaw, Math.sin(age * 7 + pn.ang) * 0.16);
+              pn.accent.scale.set(plateW * 0.9, plateH * 0.78 * fade, 1);
+            }
+          }
         }
         if (lightIndex >= 0) {
           ctx.lights[lightIndex].position.set(anchor.x, anchorY + 1.5, anchor.z);
-          ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 3.0 * scaleBoost;
+          ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 3.0 * clampedScale;
         }
       },
     };
@@ -1064,7 +1407,7 @@ export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): Built
   const motesMat = ctx.makeBasicMat(colBright, 0.94, true);
   const motes: { mesh: THREE.Mesh; ox: number; oz: number; phase: number; rise: number }[] = [];
   for (let i = 0; i < 12; i++) {
-    const m = new THREE.Mesh(isHex ? geos.billowGeo : geos.meteorGeo, motesMat);
+    const m = new THREE.Mesh(isHex ? geos.billowGeo : geos.microOrbGeo, motesMat);
     group.add(m);
     const a = rnd(0, Math.PI * 2);
     const rr = rnd(0.25, 2.0) * scaleBoost;
@@ -1138,6 +1481,10 @@ export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): Built
  */
 export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltSignatureVfx {
   const { group, particles, from, to, muzzle, groundAtTo, dirX, dirZ, perpX, perpZ, yaw, scaleBoost, colBright, colMid, colDeep, skillType, styleProfile, geos } = ctx;
+  const eCount = Math.max(0.2, Math.min(6.0, ctx.entityCountMult ?? 1.0));
+  const eDensity = Math.max(0.25, Math.min(4.0, ctx.entityDensityMult ?? 1.0));
+  const eSize = Math.max(0.25, Math.min(4.0, ctx.entitySizeMult ?? 1.0));
+  const eSpread = 1 / Math.sqrt(eDensity);
   const sub = styleProfile.subStyle;
   const pKind = particleKindForType(skillType);
   const lightIndex = ctx.claimLight(colMid, 17);
@@ -1176,7 +1523,8 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     const accentMat = ctx.makeBasicMat(spec.accentHex, isHeavyDark ? 0.56 : 0.52, !isHeavyDark);
     const rainbowPalette = [0xff4d4f, 0xff922b, 0xffe438, 0x51cf66, 0x22d3ee, 0x3b82f6, 0xec4899];
 
-    const boltCount = isRainbow ? 7 : isHeavyDark ? 1 : 4;
+    const baseBoltCount = isRainbow ? 7 : isHeavyDark ? 1 : 4;
+    const boltCount = Math.max(1, Math.min(18, Math.round(baseBoltCount * eCount)));
     const skyTrees: {
       tree: BranchingLightningTree3D;
       hMat: THREE.MeshBasicMaterial;
@@ -1207,7 +1555,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         forkLengthScale: isHeavyDark ? 1.24 : 1.08,
       });
       const ang = (bi / Math.max(1, boltCount - 1)) * Math.PI * 2 + ctx.castSeed;
-      const rad = bi === 0 ? 0 : (isRainbow ? 1.85 : 1.35) * clampedScale;
+      const rad = bi === 0 ? 0 : (isRainbow ? 1.85 : 1.35) * clampedScale * eSpread;
       skyTrees.push({
         tree,
         hMat,
@@ -1215,14 +1563,15 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         offZ: Math.sin(ang) * rad,
         skyTiltX: rnd(-1.9, 1.9),
         skyTiltZ: rnd(-1.9, 1.9),
-        delay: isRainbow ? bi * 0.055 : bi === 0 ? 0 : 0.04 + bi * 0.025,
+        delay: Math.min(0.42, (isRainbow ? bi * 0.055 : bi === 0 ? 0 : 0.04 + bi * 0.025) * eSpread),
         thickMul: bi === 0 ? 1.0 : isRainbow ? 0.85 : 0.56,
       });
     }
 
-    // 6 forked radial ground runner trees hugging terrain away from strike crater!
+    // Forked radial ground runner trees hugging terrain away from strike crater!
+    const runnerCount = Math.max(2, Math.min(14, Math.round(6 * eCount)));
     const groundRunners: { tree: BranchingLightningTree3D; ang: number; len: number }[] = [];
-    for (let gi = 0; gi < 6; gi++) {
+    for (let gi = 0; gi < runnerCount; gi++) {
       const gTree = createBranchingLightningTree3D({
         group,
         allocBoltGeo: ctx.allocBoltGeo,
@@ -1239,8 +1588,8 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       });
       groundRunners.push({
         tree: gTree,
-        ang: (gi / 6) * Math.PI * 2 + rnd(-0.2, 0.2),
-        len: rnd(2.5, 4.2) * clampedScale,
+        ang: (gi / runnerCount) * Math.PI * 2 + rnd(-0.2, 0.2),
+        len: rnd(2.5, 4.2) * clampedScale * eSpread,
       });
     }
 
@@ -1329,7 +1678,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           sPt.set(tx + b.skyTiltX, ty + 15.2, tz + b.skyTiltZ);
           ePt.set(tx, THREE.MathUtils.lerp(ty + 14.2, ty, dropFrac), tz);
 
-          const baseCoreR = 0.118 * spec.thickness * b.thickMul * clampedScale;
+          const baseCoreR = 0.118 * spec.thickness * b.thickMul * clampedScale * eSize;
           const jagAmp = 1.65 * spec.jaggedness * clampedScale;
           b.tree.rebuild(sPt, ePt, {
             seed: bucket * 4.3 + bi * 7.1 + ctx.castSeed,
@@ -1356,7 +1705,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           ePt.set(gx, ctx.sampleGroundY(gx, gz) + 0.16, gz);
           g.tree.rebuild(sPt, ePt, {
             seed: bucket * 3.7 + gi * 5.9 + ctx.castSeed,
-            baseCoreRadius: 0.052 * spec.thickness * clampedScale,
+            baseCoreRadius: 0.052 * spec.thickness * clampedScale * eSize,
             haloRatio: spec.haloRatio * 0.9,
             jaggedAmp: 0.56 * spec.jaggedness * clampedScale,
             taperMode: 'outward',
@@ -1402,7 +1751,9 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     const haloMat = ctx.makeBasicMat(spec.haloHex, 0.62, true);
     const accentMat = ctx.makeBasicMat(spec.accentHex, 0.52, true);
 
-    const primaryCount = isRadial ? 12 : isCage ? 6 : isRising ? 7 : 8;
+    const primaryCount = isCage
+      ? 6
+      : Math.max(4, Math.min(24, Math.round((isRadial ? 12 : isRising ? 7 : 8) * eCount)));
     const primaryTrees: {
       tree: BranchingLightningTree3D;
       ang: number;
@@ -1431,8 +1782,8 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         tree,
         ang: (i / primaryCount) * Math.PI * 2 + (isRadial ? rnd(-0.14, 0.14) : 0),
         elev: isRadial ? (i % 3 === 0 ? 0.05 : rnd(0.15, 0.72)) : 0,
-        reach: isRadial ? rnd(3.4, 5.4) * clampedScale : (isCage ? 2.6 : 2.3) * clampedScale,
-        delay: isRadial ? 0.1 : (i / primaryCount) * 0.16,
+        reach: (isRadial ? rnd(3.4, 5.4) : isCage ? 2.6 : 2.3) * clampedScale * eSpread,
+        delay: isRadial ? 0.1 : Math.min(0.32, (i / primaryCount) * 0.16 * eSpread),
       });
     }
 
@@ -1532,7 +1883,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         const rebuild = bucket !== lastBucket;
         if (rebuild) lastBucket = bucket;
 
-        const baseCoreR = 0.082 * spec.thickness * clampedScale;
+        const baseCoreR = 0.082 * spec.thickness * clampedScale * eSize;
         const jagAmp = 0.85 * spec.jaggedness * clampedScale;
 
         for (let i = 0; i < primaryTrees.length; i++) {
@@ -1678,7 +2029,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     const haloMat = ctx.makeBasicMat(spec.haloHex, 0.58, true);
     const accentMat = ctx.makeBasicMat(spec.accentHex, 0.64, true);
 
-    const nodeCount = isTerrainGrid ? 13 : 12;
+    const nodeCount = isTerrainGrid ? 13 : Math.max(5, Math.min(28, Math.round(12 * eCount)));
     const nodes: {
       mesh: THREE.Mesh;
       pos: THREE.Vector3;
@@ -1688,7 +2039,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       seed: number;
     }[] = [];
 
-    const maxFieldR = (isTerrainGrid ? 5.0 : 4.2) * clampedScale;
+    const maxFieldR = (isTerrainGrid ? 5.0 : 4.2) * clampedScale * eSpread;
     for (let i = 0; i < nodeCount; i++) {
       const m = new THREE.Mesh(geos.microOrbGeo, i % 3 === 0 ? coreMat : i % 3 === 1 ? accentMat : haloMat);
       group.add(m);
@@ -1723,7 +2074,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       });
     }
 
-    const arcCount = isTerrainGrid ? 18 : 15;
+    const arcCount = isTerrainGrid ? 18 : Math.max(6, Math.min(34, Math.round(15 * eCount)));
     const arcVerts = 9;
     const arcs: {
       coreGeo: THREE.BufferGeometry;
@@ -1772,9 +2123,10 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       });
     }
 
-    // 8 agile forked leader whiskers snapping off the wandering nodes into thin air!
+    // Agile forked leader whiskers snapping off the wandering nodes into thin air!
+    const whiskerCount = Math.max(3, Math.min(18, Math.round(8 * eCount)));
     const whiskerTrees: { tree: BranchingLightningTree3D; nodeIdx: number; ang: number }[] = [];
-    for (let wi = 0; wi < 8; wi++) {
+    for (let wi = 0; wi < whiskerCount; wi++) {
       whiskerTrees.push({
         tree: createBranchingLightningTree3D({
           group,
@@ -1791,7 +2143,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           forkLengthScale: 0.78,
         }),
         nodeIdx: wi % nodeCount,
-        ang: (wi / 8) * Math.PI * 2,
+        ang: (wi / whiskerCount) * Math.PI * 2,
       });
     }
 
@@ -1888,7 +2240,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         const arcBucket = Math.floor(age * Math.min(14, spec.flickerHz * 0.7));
         if (arcBucket !== lastArcBucket) {
           lastArcBucket = arcBucket;
-          const baseCoreR = 0.068 * spec.thickness * clampedScale;
+          const baseCoreR = 0.068 * spec.thickness * clampedScale * eSize;
           const jagAmp = 0.48 * spec.jaggedness * clampedScale;
           casterCenter.set(to.x, groundAtTo + 0.65, to.z);
           for (let i = 0; i < arcs.length; i++) {
@@ -1994,7 +2346,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     const haloMat = ctx.makeBasicMat(spec.haloHex, 0.62, true);
     const accentMat = ctx.makeBasicMat(spec.accentHex, 0.54, true);
 
-    const coronaArcCount = isSmallFast ? 5 : 7;
+    const coronaArcCount = Math.max(2, Math.min(16, Math.round((isSmallFast ? 5 : 7) * eCount)));
     const coronaTrees: { tree: BranchingLightningTree3D; ang: number; elev: number }[] = [];
     for (let i = 0; i < coronaArcCount; i++) {
       coronaTrees.push({
@@ -2044,7 +2396,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           curPos.set(to.x, groundAtTo + 0.7, to.z);
         }
 
-        const ballScale = (isSmallFast ? 0.72 : 1.25) * clampedScale * (inFlight ? 0.7 + fp * 0.45 : Math.max(0.15, (1 - (p - flightEnd) / (1 - flightEnd)) * 1.45));
+        const ballScale = (isSmallFast ? 0.72 : 1.25) * clampedScale * eSize * (inFlight ? 0.7 + fp * 0.45 : Math.max(0.15, (1 - (p - flightEnd) / (1 - flightEnd)) * 1.45));
         orbCluster.root.position.copy(curPos);
         orbCluster.root.visible = p < flightEnd + 0.24;
         orbCluster.update(age * 2.2, ballScale, -dirX, 0, -dirZ, inFlight ? 1.8 : 0.2);
@@ -2075,7 +2427,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         const bucket = Math.floor(age * cadenceHz);
         if (bucket !== lastBucket) {
           lastBucket = bucket;
-          const baseCoreR = 0.072 * spec.thickness * clampedScale;
+          const baseCoreR = 0.072 * spec.thickness * clampedScale * eSize;
           const jagAmp = 0.68 * spec.jaggedness * clampedScale;
           for (let i = 0; i < coronaTrees.length; i++) {
             const ca = coronaTrees[i];
@@ -2143,35 +2495,37 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     innerSkirt.position.set(to.x, groundAtTo + 0.22, to.z);
     innerSkirt.visible = false;
 
-    // 3 downward kinetic compression rings (or 3 falling ice stalactites for `icicle_crash`!)
+    // Downward kinetic compression rings (or falling ice stalactites for `icicle_crash`!)
+    const dropCount = Math.max(1, Math.min(14, Math.round(3 * eCount)));
     const dropMeshes: { mesh: THREE.Mesh; ox: number; oz: number; h0: number; sc: number }[] = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < dropCount; i++) {
       const m = new THREE.Mesh(isIcicle ? geos.spikeGeo : geos.raggedBandGeo, isIcicle ? debrisMat : innerRingMat);
       if (isIcicle) m.rotation.x = Math.PI;
       m.visible = false;
       group.add(m);
-      const a = (i / 3) * Math.PI * 2 + ctx.castSeed;
-      const r = i === 0 ? 0 : 0.85 * clampedScale;
+      const a = (i / Math.max(1, dropCount)) * Math.PI * 2 + ctx.castSeed;
+      const r = i === 0 ? 0 : (0.85 + Math.floor(i / 4) * 0.55) * clampedScale * eSpread;
       dropMeshes.push({
         mesh: m,
         ox: Math.cos(a) * r,
         oz: Math.sin(a) * r,
-        h0: (4.4 + i * 0.9) * clampedScale,
-        sc: (i === 0 ? 1.15 : 0.82) * clampedScale,
+        h0: (4.4 + (i % 4) * 0.9) * clampedScale,
+        sc: (i === 0 ? 1.15 : 0.82) * clampedScale * eSize,
       });
     }
 
-    // 8 radial erupting ground-shock spikes bursting outward on stomp impact!
+    // Radial erupting ground-shock spikes bursting outward on stomp impact!
+    const spikeCount = Math.max(4, Math.min(20, Math.round(8 * eCount)));
     const radialSpikes: { mesh: THREE.Mesh; ang: number; reach: number; sc: number }[] = [];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < spikeCount; i++) {
       const sm = new THREE.Mesh(geos.rockSlabGeo, debrisMat);
       sm.visible = false;
       group.add(sm);
       radialSpikes.push({
         mesh: sm,
-        ang: (i / 8) * Math.PI * 2 + rnd(-0.18, 0.18),
-        reach: rnd(1.8, 3.6) * clampedScale,
-        sc: rnd(0.42, 0.78) * clampedScale,
+        ang: (i / spikeCount) * Math.PI * 2 + rnd(-0.18, 0.18),
+        reach: rnd(1.8, 3.6) * clampedScale * eSpread,
+        sc: rnd(0.42, 0.78) * clampedScale * eSize,
       });
     }
 
@@ -2387,20 +2741,20 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     plume.root.position.set(to.x, groundAtTo + 0.05, to.z);
 
     const bombs: { mesh: THREE.Mesh; tx: number; tz: number; peakH: number; delay: number; sc: number; landed: boolean }[] = [];
-    const bombCount = Math.floor(rnd(10, 15));
+    const bombCount = Math.max(4, Math.min(32, Math.round(rnd(10, 15) * eCount)));
     for (let i = 0; i < bombCount; i++) {
       const bm = new THREE.Mesh(geos.rockSlabGeo, bombMat);
       bm.visible = false;
       group.add(bm);
       const a = rnd(0, Math.PI * 2);
-      const rr = rnd(1.1, 4.4) * scaleBoost;
+      const rr = rnd(1.1, 4.4) * scaleBoost * eSpread;
       bombs.push({
         mesh: bm,
         tx: to.x + Math.cos(a) * rr,
         tz: to.z + Math.sin(a) * rr,
         peakH: rnd(4.2, 8.2) * Math.min(1.6, scaleBoost),
-        delay: rnd(0.08, 0.42),
-        sc: rnd(0.24, 0.48) * scaleBoost,
+        delay: Math.min(0.45, rnd(0.08, 0.42) * eSpread),
+        sc: rnd(0.24, 0.48) * scaleBoost * eSize,
         landed: false,
       });
     }
@@ -2462,23 +2816,23 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     const duration = 2.05 * styleProfile.durationScale;
     const coinMat = ctx.makeLambertMat(0xffd43b, 0xf59f00, 0.72);
     const glintMat = ctx.makeBasicMat(0xfff9db, 0.95, true);
-    const coinCount = Math.floor(rnd(32, 42));
+    const coinCount = Math.max(8, Math.min(96, Math.round(rnd(32, 42) * eCount)));
     const coins: { mesh: THREE.Mesh; tx: number; tz: number; arcH: number; delay: number; spinX: number; spinY: number; sc: number; bounced: boolean }[] = [];
     for (let i = 0; i < coinCount; i++) {
       const cm = new THREE.Mesh(geos.unitCylGeo, i % 4 === 0 ? glintMat : coinMat);
       cm.visible = false;
       group.add(cm);
       const a = rnd(0, Math.PI * 2);
-      const rr = Math.pow(Math.random(), 0.7) * rnd(0.5, 3.6) * scaleBoost;
+      const rr = Math.pow(Math.random(), 0.7) * rnd(0.5, 3.6) * scaleBoost * eSpread;
       coins.push({
         mesh: cm,
         tx: to.x + Math.cos(a) * rr,
         tz: to.z + Math.sin(a) * rr,
         arcH: rnd(2.2, 4.9) * Math.min(1.6, scaleBoost),
-        delay: rnd(0, 0.45),
+        delay: Math.min(0.45, rnd(0, 0.45) * eSpread),
         spinX: rnd(11, 20),
         spinY: rnd(9, 17),
-        sc: rnd(0.14, 0.24) * scaleBoost,
+        sc: rnd(0.14, 0.24) * scaleBoost * eSize,
         bounced: false,
       });
     }
@@ -2588,14 +2942,14 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           const wp = smooth01(p / 0.28);
           slamGroup.position.set(to.x, groundAtTo + startH * (0.75 + 0.25 * wp), to.z);
           slamGroup.rotation.set(-0.55 * wp, yaw, 0);
-          slamGroup.scale.setScalar((0.35 + wp * 0.85) * scaleBoost);
+          slamGroup.scale.setScalar((0.35 + wp * 0.85) * scaleBoost * eSize);
           ctx.addFovPunch(-0.16 * wp);
         } else if (p < 0.44) {
           // Crushing vertical slam!
           const sp = smooth01((p - 0.28) / 0.16);
-          slamGroup.position.set(to.x, THREE.MathUtils.lerp(groundAtTo + startH, groundAtTo + 0.65 * scaleBoost, sp), to.z);
+          slamGroup.position.set(to.x, THREE.MathUtils.lerp(groundAtTo + startH, groundAtTo + 0.65 * scaleBoost * eSize, sp), to.z);
           slamGroup.rotation.set(THREE.MathUtils.lerp(-0.55, 0.25, sp), yaw, 0);
-          slamGroup.scale.setScalar(1.2 * scaleBoost);
+          slamGroup.scale.setScalar(1.2 * scaleBoost * eSize);
           if (sp > 0.82 && !slammed) {
             slammed = true;
             ctx.addShake(0.76);
@@ -2619,8 +2973,8 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           }
         } else {
           const bp = Math.min(1, (p - 0.42) / 0.56);
-          slamGroup.position.set(to.x, groundAtTo + 0.65 * scaleBoost, to.z);
-          slamGroup.scale.setScalar(1.2 * scaleBoost * (0.65 + 0.35 * fade));
+          slamGroup.position.set(to.x, groundAtTo + 0.65 * scaleBoost * eSize, to.z);
+          slamGroup.scale.setScalar(1.2 * scaleBoost * eSize * (0.65 + 0.35 * fade));
           impactSkirt.visible = bp < 1;
           impactSkirt.rotation.y = yaw + age * 2.0;
           impactSkirt.scale.set((0.8 + easeOutCubic(bp) * 3.8) * scaleBoost, (0.9 + Math.sin(bp * Math.PI) * 1.5) * scaleBoost, (0.75 + easeOutCubic(bp) * 3.4) * scaleBoost);
@@ -2863,6 +3217,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       return root;
     };
 
+    const lanceCount = Math.max(1, Math.min(24, Math.round(3 * eCount)));
     const lances: {
       mesh: THREE.Group;
       lat: number;
@@ -2870,11 +3225,25 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       delay: number;
       sizeMul: number;
       impacted: boolean;
-    }[] = [
-      { mesh: buildCrystalLance(1.18 * clampedScale), lat: 0, hOff: 1.55 * clampedScale, delay: 0, sizeMul: 1.18, impacted: false },
-      { mesh: buildCrystalLance(0.76 * clampedScale), lat: -1.15 * clampedScale, hOff: 1.95 * clampedScale, delay: 0.08, sizeMul: 0.76, impacted: false },
-      { mesh: buildCrystalLance(0.76 * clampedScale), lat: 1.15 * clampedScale, hOff: 1.85 * clampedScale, delay: 0.14, sizeMul: 0.76, impacted: false },
-    ];
+    }[] = [];
+    for (let i = 0; i < lanceCount; i++) {
+      const isHero = i === 0;
+      const tier = isHero ? 0 : Math.ceil(i / 2);
+      const side = i % 2 === 1 ? -1 : 1;
+      const baseSizeMul = isHero ? 1.18 : i <= 2 ? 0.78 : Math.max(0.52, 0.78 - (tier - 1) * 0.045);
+      const sizeMul = baseSizeMul * eSize;
+      const lat = isHero ? 0 : side * (1.05 + (tier - 1) * 0.72) * clampedScale * eSpread;
+      const hOff = (isHero ? 1.55 : 1.85 + ((tier + (side > 0 ? 0 : 1)) % 3) * 0.36) * clampedScale;
+      const delay = isHero ? 0 : Math.min(0.42, (0.06 + (i / Math.max(2, lanceCount)) * 0.34) * eSpread);
+      lances.push({
+        mesh: buildCrystalLance(sizeMul * clampedScale),
+        lat,
+        hOff,
+        delay,
+        sizeMul,
+        impacted: false,
+      });
+    }
     for (const l of lances) {
       l.mesh.visible = false;
       group.add(l.mesh);
@@ -3138,7 +3507,8 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         idLow === 'dragon_darts' ||
         idLow === 'scale_shot' ||
         idLow === 'water_shuriken');
-    const projCount = isBoulder ? 5 : isBubble ? 22 : isPiercingSpear ? Math.max(9, styleProfile.burstWaves * 2 + 4) : Math.floor(rnd(12, 18));
+    const baseProjCount = isBoulder ? 5 : isBubble ? 22 : isPiercingSpear ? Math.max(9, styleProfile.burstWaves * 2 + 4) : Math.floor(rnd(12, 18));
+    const projCount = Math.max(2, Math.min(48, Math.round(baseProjCount * eCount)));
     const orbMats = createPixelOrbPaletteMats(
       ctx.makeBasicMat,
       ctx.makeLambertMat,
@@ -3206,16 +3576,16 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         group.add(holder);
         rootObj = holder;
       }
-      const scatter = isBoulder ? 1.35 : isPiercingSpear ? 1.6 : 2.1;
+      const scatter = (isBoulder ? 1.35 : isPiercingSpear ? 1.6 : 2.1) * eSpread;
       projs.push({
         root: rootObj,
         cluster,
         tx: to.x + rnd(-scatter, scatter) * scaleBoost,
         tz: to.z + rnd(-scatter, scatter) * scaleBoost,
         arcH: isBubble ? rnd(0.45, 1.55) : isBoulder ? rnd(2.6, 4.1) : isPiercingSpear ? rnd(0.35, 1.15) : rnd(0.55, 1.9) * Math.min(1.4, scaleBoost),
-        curveLat: (isLeaf ? randSign() * rnd(1.4, 2.8) : isPiercingSpear ? rnd(-0.65, 0.65) : rnd(-1.15, 1.15)) * scaleBoost,
-        delay: (i / projCount) * (isBoulder ? 0.3 : isPiercingSpear ? 0.44 : 0.42),
-        sc: (isBoulder ? rnd(0.62, 0.96) : isPiercingSpear ? rnd(0.68, 1.05) : isBubble ? rnd(0.36, 0.72) : isLeaf ? rnd(0.32, 0.56) : rnd(0.35, 0.68)) * scaleBoost,
+        curveLat: (isLeaf ? randSign() * rnd(1.4, 2.8) : isPiercingSpear ? rnd(-0.65, 0.65) : rnd(-1.15, 1.15)) * scaleBoost * eSpread,
+        delay: Math.min(0.48, (i / projCount) * (isBoulder ? 0.3 : isPiercingSpear ? 0.44 : 0.42) * eSpread),
+        sc: (isBoulder ? rnd(0.62, 0.96) : isPiercingSpear ? rnd(0.68, 1.05) : isBubble ? rnd(0.36, 0.72) : isLeaf ? rnd(0.32, 0.56) : rnd(0.35, 0.68)) * scaleBoost * eSize,
         spin: rnd(8, 16) * randSign(),
         popped: false,
         prevX: muzzle.x,
@@ -3321,7 +3691,8 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       additive: !isAmbush,
       opacity: 0.92,
     });
-    const slashCount = isFlurry ? Math.max(8, styleProfile.burstWaves * 3) : sub === 'x_scissor_cleave' ? 4 : Math.floor(rnd(5, 8));
+    const baseSlashCount = isFlurry ? Math.max(8, styleProfile.burstWaves * 3) : sub === 'x_scissor_cleave' ? 4 : Math.floor(rnd(5, 8));
+    const slashCount = Math.max(2, Math.min(24, Math.round(baseSlashCount * eCount)));
     const slashGeo = isAmbush ? geos.clawTendrilGeo : geos.crescentSlashGeo;
     const slashes: { mesh: THREE.Mesh; ox: number; oy: number; oz: number; pitch: number; yawA: number; roll: number; delay: number; sc: number; dir: number; fired: boolean }[] = [];
     for (let i = 0; i < slashCount; i++) {
@@ -3331,14 +3702,14 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       const isX = sub === 'x_scissor_cleave' || sub === 'toxic_stabs';
       slashes.push({
         mesh: sm,
-        ox: rnd(-1.1, 1.1) * scaleBoost,
+        ox: rnd(-1.1, 1.1) * scaleBoost * eSpread,
         oy: isAmbush ? -0.1 : rnd(0.45, 1.85) * scaleBoost,
-        oz: rnd(-1.1, 1.1) * scaleBoost,
+        oz: rnd(-1.1, 1.1) * scaleBoost * eSpread,
         pitch: isX ? (i % 2 === 0 ? 0.45 : -0.45) : rnd(-0.85, 0.85),
         yawA: yaw + (isX ? rnd(-0.35, 0.35) : rnd(-1.5, 1.5)),
         roll: isX ? (i % 2 === 0 ? 0.78 : -0.78) : rnd(-1.2, 1.2),
-        delay: (i / slashCount) * 0.46 + rnd(0, 0.05),
-        sc: (isFlurry ? rnd(0.9, 1.65) : rnd(1.35, 2.5)) * scaleBoost,
+        delay: Math.min(0.48, ((i / slashCount) * 0.46 + rnd(0, 0.05)) * eSpread),
+        sc: (isFlurry ? rnd(0.9, 1.65) : rnd(1.35, 2.5)) * scaleBoost * eSize,
         dir: randSign(),
         fired: false,
       });
@@ -4110,7 +4481,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
   //     5–7 organic billowing rising columns of SMALL round flame/smoke orbs (ZERO rigid upside-down flat-top cones!)
   if (sub === 'flame_pillar_ring') {
     const duration = 2.05 * styleProfile.durationScale;
-    const pillarCount = Math.max(5, Math.min(7, styleProfile.burstWaves));
+    const pillarCount = Math.max(2, Math.min(14, Math.round(Math.max(5, Math.min(7, styleProfile.burstWaves)) * eCount)));
     const orbMats = createPixelOrbPaletteMats(ctx.makeBasicMat, ctx.makeLambertMat, colBright, colMid, colDeep, 0x2a1f24);
 
     // Glowing ring of small churning base embers on the ground
@@ -4140,7 +4511,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     for (let i = 0; i < pillarCount; i++) {
       const isCenter = i === 0;
       const a = ((i - 1) / Math.max(1, pillarCount - 1)) * Math.PI * 2 + rnd(-0.22, 0.22);
-      const distR = isCenter ? 0 : rnd(1.85, 3.15) * scaleBoost;
+      const distR = isCenter ? 0 : rnd(1.85, 3.15) * scaleBoost * eSpread;
       const px = to.x + Math.cos(a) * distR;
       const pz = to.z + Math.sin(a) * distR;
       const py = ctx.sampleGroundY(px, pz);
@@ -4155,9 +4526,9 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         col,
         x: px,
         z: pz,
-        maxH: (isCenter ? 5.2 : rnd(3.2, 4.4)) * Math.min(1.45, scaleBoost),
-        baseR: (isCenter ? 0.92 : rnd(0.56, 0.78)) * scaleBoost,
-        delay: isCenter ? 0.16 : 0.04 + (i / pillarCount) * 0.26,
+        maxH: (isCenter ? 5.2 : rnd(3.2, 4.4)) * Math.min(1.45, scaleBoost) * eSize,
+        baseR: (isCenter ? 0.92 : rnd(0.56, 0.78)) * scaleBoost * eSize,
+        delay: isCenter ? 0.16 : Math.min(0.38, (0.04 + (i / pillarCount) * 0.26) * eSpread),
         spinSign: i % 2 === 0 ? 1 : -1,
         fired: false,
       });
@@ -4475,7 +4846,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
   //      3–4 oversized glowing 3D elemental fists punching sequentially from alternating sides into crisp impact rings!
   if (sub === 'elemental_fist_barrage') {
     const duration = 1.52 * styleProfile.durationScale;
-    const fistCount = Math.max(2, Math.min(4, styleProfile.burstWaves));
+    const fistCount = Math.max(1, Math.min(12, Math.round(Math.max(2, Math.min(4, styleProfile.burstWaves)) * eCount)));
     const fistMat = ctx.makeLambertMat(colMid, colBright, 0.72);
     const trailMat = ctx.makeElementalStreamMat({
       mode: skillType === 'fire' ? 0 : 4,
@@ -4512,7 +4883,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         ring,
         side: i % 2 === 0 ? -1 : 1,
         hOff: 0.85 + (i % 3) * 0.42,
-        delay: (i / fistCount) * 0.42,
+        delay: Math.min(0.45, (i / fistCount) * 0.42 * eSpread),
         hit: false,
       });
     }
@@ -4541,7 +4912,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
             );
             f.grp.lookAt(endX + dirX, groundAtTo + f.hOff * scaleBoost, endZ + dirZ);
             const fEnv = Math.sin(fp * Math.PI);
-            f.grp.scale.setScalar((0.75 + 0.55 * fEnv) * scaleBoost);
+            f.grp.scale.setScalar((0.75 + 0.55 * fEnv) * scaleBoost * eSize);
 
             if (punch > 0.86 && !f.hit) {
               f.hit = true;
@@ -4606,7 +4977,8 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     opacity: isSteam ? 0.78 : 0.86,
   });
 
-  const waveCount = isPrism ? 9 : isMelody ? 6 : 7;
+  const baseWaveCount = isPrism ? 9 : isMelody ? 6 : 7;
+  const waveCount = Math.max(2, Math.min(28, Math.round(baseWaveCount * eCount)));
   const elements: { mesh: THREE.Mesh; ox: number; oy: number; oz: number; yawA: number; pitch: number; roll: number; delay: number; sc: number; spin: number }[] = [];
   for (let i = 0; i < waveCount; i++) {
     const geo = isPrism
@@ -4620,7 +4992,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     mesh.visible = false;
     group.add(mesh);
     const a = (i / waveCount) * Math.PI * 2 + rnd(-0.3, 0.3);
-    const rr = isPrism ? 0.3 : rnd(0.4, 2.2) * scaleBoost;
+    const rr = isPrism ? 0.3 : rnd(0.4, 2.2) * scaleBoost * eSpread;
     elements.push({
       mesh,
       ox: Math.cos(a) * rr,
@@ -4629,8 +5001,8 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       yawA: isMelody ? yaw + rnd(-0.35, 0.35) : a,
       pitch: isPrism ? rnd(0.35, 1.15) : rnd(-0.4, 0.4),
       roll: rnd(-0.7, 0.7),
-      delay: (i / waveCount) * (isMelody ? 0.45 : 0.25),
-      sc: rnd(1.05, 2.3) * scaleBoost,
+      delay: Math.min(0.46, (i / waveCount) * (isMelody ? 0.45 : 0.25) * eSpread),
+      sc: rnd(1.05, 2.3) * scaleBoost * eSize,
       spin: rnd(1.8, 5.2) * randSign(),
     });
   }

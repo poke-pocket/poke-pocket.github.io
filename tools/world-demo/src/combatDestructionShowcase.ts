@@ -1960,6 +1960,9 @@ export function buildCombatDestructionShowcase(opts?: {
       to: new THREE.Vector3(traj.endX, traj.endY, traj.endZ),
       heavy,
       areaMult: vfxAreaMult,
+      entityCountMult: effectConfig.entityCountMultiplier,
+      entityDensityMult: effectConfig.entityDensityMultiplier,
+      entitySizeMult: effectConfig.entitySizeMultiplier,
       biome: activeBiome,
       getCasterPos: sampleLiveCasterPos,
       getTargetPos: getLiveTargetPos,
@@ -1971,6 +1974,7 @@ export function buildCombatDestructionShowcase(opts?: {
           return;
         }
         // Vanguard meteor touchdown: immediately carve a crisp smaller crater + instant scorch at THIS exact rock's spot!
+        const meteorSizeScale = Math.max(0.4, Math.min(2.6, effectConfig.entitySizeMultiplier));
         applySkillToWorldDestruction3D(makeImpactCtx(), {
           skillId: skill.id,
           skillType,
@@ -1981,7 +1985,7 @@ export function buildCombatDestructionShowcase(opts?: {
           targetY: hit.y,
           targetZ: hit.z,
           rawPower: Math.max(48, Math.round(rawPower * 0.56)),
-          areaMult: baseAreaMult * 0.56,
+          areaMult: baseAreaMult * 0.56 * meteorSizeScale,
           chargeMult: combinedBoost * 0.85,
           heavyImpact: false,
           effectConfig,
@@ -2247,6 +2251,9 @@ export function buildCombatDestructionShowcase(opts?: {
         targetX: impactEndX,
         targetZ: impactEndZ,
         scaleBoost: combinedBoost,
+        entityCountMult: effectConfig.entityCountMultiplier,
+        entityDensityMult: effectConfig.entityDensityMultiplier,
+        entitySizeMult: effectConfig.entitySizeMultiplier,
         getGroundY: getWalkableHeightAt,
         isBlocked: isOnProtectedDeck,
       });
@@ -2542,6 +2549,18 @@ export function buildCombatDestructionShowcase(opts?: {
           : effectConfig.propDamageMultiplier,
       chargeMultiplier:
         patch.chargeMultiplier !== undefined ? cleanMin(patch.chargeMultiplier, 0.1) : effectConfig.chargeMultiplier,
+      entityCountMultiplier:
+        patch.entityCountMultiplier !== undefined
+          ? cleanMin(patch.entityCountMultiplier, 0.1)
+          : effectConfig.entityCountMultiplier,
+      entityDensityMultiplier:
+        patch.entityDensityMultiplier !== undefined
+          ? cleanMin(patch.entityDensityMultiplier, 0.2)
+          : effectConfig.entityDensityMultiplier,
+      entitySizeMultiplier:
+        patch.entitySizeMultiplier !== undefined
+          ? cleanMin(patch.entitySizeMultiplier, 0.2)
+          : effectConfig.entitySizeMultiplier,
     };
     scaleMultiplier = effectConfig.scaleMultiplier;
     emitTelemetry();

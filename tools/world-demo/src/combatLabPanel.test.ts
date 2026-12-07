@@ -53,6 +53,9 @@ describe('Combat Lab panel URL query persistence', () => {
         weatherIntensity: 0.4,
         propDamageMultiplier: 3,
         chargeMultiplier: 2.2,
+        entityCountMultiplier: 3.5,
+        entityDensityMultiplier: 1.6,
+        entitySizeMultiplier: 2.4,
       },
     };
 
@@ -77,6 +80,9 @@ describe('Combat Lab panel URL query persistence', () => {
     expect(params.get('weather')).toBe('0.4');
     expect(params.get('prop')).toBe('3');
     expect(params.get('charge')).toBe('2.2');
+    expect(params.get('ecount')).toBe('3.5');
+    expect(params.get('edensity')).toBe('1.6');
+    expect(params.get('esize')).toBe('2.4');
 
     const restored = parseCombatLabUrlState(params);
     expect(restored).toEqual(custom);
@@ -87,7 +93,7 @@ describe('Combat Lab panel URL query persistence', () => {
 
   it('safely falls back to defaults for invalid or malformed query values', () => {
     const restored = parseCombatLabUrlState(
-      '?scene=combat-lab&skill=not_a_move&filter=invalid&tab=bogus&biome=mars&seed=abc,def&rec=warp&maxOrbs=5&scale=-5&terrain=NaN',
+      '?scene=combat-lab&skill=not_a_move&filter=invalid&tab=bogus&biome=mars&seed=abc,def&rec=warp&maxOrbs=5&scale=-5&terrain=NaN&ecount=0&edensity=-2&esize=NaN',
     );
     expect(restored.skill).toBe('earthquake');
     expect(restored.filter).toBe('featured');

@@ -13,7 +13,10 @@ import {
   DEFAULT_MAX_VFX_ORBS,
   getSkillPersistentDurationSec3D,
 } from '../../../src/world3d/physicalSkillVfx3D';
-import { resolveMoveStyleProfile3D } from '../../../src/world3d/moveVisualSignature3D';
+import {
+  resolveMoveStyleProfile3D,
+  resolveSkillEntityLabelsZh,
+} from '../../../src/world3d/moveVisualSignature3D';
 import {
   COMBAT_LAB_BIOME_OPTIONS,
   COMBAT_LAB_FEATURED_SKILL_IDS,
@@ -141,6 +144,9 @@ const INTENSITY_URL_KEYS: readonly {
   { param: 'weather', key: 'weatherIntensity', min: 0 },
   { param: 'prop', key: 'propDamageMultiplier', min: 0 },
   { param: 'charge', key: 'chargeMultiplier', min: 0.1 },
+  { param: 'ecount', key: 'entityCountMultiplier', min: 0.1 },
+  { param: 'edensity', key: 'entityDensityMultiplier', min: 0.2 },
+  { param: 'esize', key: 'entitySizeMultiplier', min: 0.2 },
 ];
 
 const COMBAT_LAB_URL_PARAM_KEYS = [
@@ -454,12 +460,14 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   const skillRow = panel.querySelector('#clab-skill-row') as HTMLElement;
   const recRow = panel.querySelector('#clab-rec-row') as HTMLElement;
 
+  let syncEntitySliderLabels: (() => void) | null = null;
   const syncSelectedSkillPill = () => {
     const sk = SURVIVOR_SKILLS[selectedSkillId];
     activePillEl.textContent = sk ? sk.name : selectedSkillId;
     skillRow.querySelectorAll('.is-skill').forEach((b) => {
       b.classList.toggle('active', (b as HTMLElement).dataset.skillId === selectedSkillId);
     });
+    syncEntitySliderLabels?.();
   };
 
   const setActiveTab = (tab: LabTabId, syncUrl = true) => {
@@ -774,6 +782,9 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
         weatherIntensity: 0.5,
         propDamageMultiplier: 0.6,
         chargeMultiplier: 1.0,
+        entityCountMultiplier: 0.7,
+        entityDensityMultiplier: 0.8,
+        entitySizeMultiplier: 0.8,
       },
     },
     { id: 'standard', label: '标准', cfg: { ...DEFAULT_SKILL_EFFECT_INTENSITY_CONFIG_3D } },
@@ -787,6 +798,9 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
         weatherIntensity: 1.5,
         propDamageMultiplier: 2.0,
         chargeMultiplier: 1.5,
+        entityCountMultiplier: 1.6,
+        entityDensityMultiplier: 1.3,
+        entitySizeMultiplier: 1.3,
       },
     },
     {
@@ -799,6 +813,9 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
         weatherIntensity: 2.5,
         propDamageMultiplier: 5.0,
         chargeMultiplier: 2.5,
+        entityCountMultiplier: 2.5,
+        entityDensityMultiplier: 1.6,
+        entitySizeMultiplier: 1.6,
       },
     },
   ];
@@ -810,6 +827,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     defaultSliderMax: number;
     step: number;
     zeroLabel?: string;
+    isEntity?: boolean;
   }[] = [
     { key: 'terrainIntensity', label: '地形破坏 / 填埋', min: 0, defaultSliderMax: 5.0, step: 0.1, zeroLabel: '关闭' },
     { key: 'scaleMultiplier', label: '范围与特效规模', min: 0.1, defaultSliderMax: 5.0, step: 0.1 },
@@ -817,6 +835,9 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     { key: 'weatherIntensity', label: '天气气象联动', min: 0, defaultSliderMax: 4.0, step: 0.1, zeroLabel: '关闭' },
     { key: 'propDamageMultiplier', label: '树木 / 巨石破坏', min: 0, defaultSliderMax: 6.0, step: 0.1, zeroLabel: '无敌' },
     { key: 'chargeMultiplier', label: '点击蓄力倍率', min: 0.1, defaultSliderMax: 5.0, step: 0.1 },
+    { key: 'entityCountMultiplier', label: '实体数量', min: 0.1, defaultSliderMax: 5.0, step: 0.1, isEntity: true },
+    { key: 'entityDensityMultiplier', label: '分布密度', min: 0.2, defaultSliderMax: 4.0, step: 0.1, isEntity: true },
+    { key: 'entitySizeMultiplier', label: '实体大小', min: 0.2, defaultSliderMax: 4.0, step: 0.1, isEntity: true },
   ];
 
   intensityPanel.innerHTML = `
@@ -864,7 +885,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   const presetBtns: { id: string; cfg: SkillEffectIntensityConfig3D; btn: HTMLButtonElement }[] = [];
   const sliderMap = new Map<
     keyof SkillEffectIntensityConfig3D,
-    { rangeInput: HTMLInputElement; numInput: HTMLInputElement; defaultSliderMax: number; zeroLabel?: string }
+    { labelEl: HTMLSpanElement; rangeInput: HTMLInputElement; numInput: HTMLInputElement; defaultSliderMax: number; zeroLabel?: string }
   >();
 
   const syncIntensityUi = (
@@ -921,9 +942,17 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
     intPresetsRow.appendChild(btn);
   });
 
+  let entityHeaderEl: HTMLDivElement | null = null;
   SLIDER_SPECS.forEach((sp) => {
+    if (sp.isEntity && !entityHeaderEl) {
+      entityHeaderEl = document.createElement('div');
+      entityHeaderEl.className = 'clab-entity-head';
+      entityHeaderEl.id = 'clab-entity-head';
+      entityHeaderEl.textContent = '🎯 招式实体配置';
+      intSlidersCol.appendChild(entityHeaderEl);
+    }
     const wrap = document.createElement('div');
-    wrap.className = 'clab-int-item';
+    wrap.className = sp.isEntity ? 'clab-int-item is-entity' : 'clab-int-item';
     const head = document.createElement('div');
     head.className = 'clab-sec-head';
     const lbl = document.createElement('span');
@@ -974,8 +1003,27 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
 
     wrap.append(head, rangeInput);
     intSlidersCol.appendChild(wrap);
-    sliderMap.set(sp.key, { rangeInput, numInput, defaultSliderMax: sp.defaultSliderMax, zeroLabel: sp.zeroLabel });
+    sliderMap.set(sp.key, { labelEl: lbl, rangeInput, numInput, defaultSliderMax: sp.defaultSliderMax, zeroLabel: sp.zeroLabel });
   });
+
+  syncEntitySliderLabels = () => {
+    const sk = SURVIVOR_SKILLS[selectedSkillId];
+    const labels = resolveSkillEntityLabelsZh(sk ?? { id: selectedSkillId, pokemonType: 'normal' });
+    if (entityHeaderEl) {
+      entityHeaderEl.textContent = `🎯 招式实体 · ${labels.noun}`;
+    }
+    const updateEntryLabel = (key: keyof SkillEffectIntensityConfig3D, text: string) => {
+      const e = sliderMap.get(key);
+      if (!e) return;
+      e.labelEl.textContent = text;
+      e.rangeInput.setAttribute('aria-label', text);
+      e.numInput.setAttribute('aria-label', `${text}数值`);
+    };
+    updateEntryLabel('entityCountMultiplier', labels.countLabel);
+    updateEntryLabel('entityDensityMultiplier', labels.densityLabel);
+    updateEntryLabel('entitySizeMultiplier', labels.sizeLabel);
+  };
+  syncEntitySliderLabels();
 
   // Dedicated Max Orb Cap & Crowd-Accelerated Decay control inside `技能强度` drawer!
   const orbWrap = document.createElement('div');
