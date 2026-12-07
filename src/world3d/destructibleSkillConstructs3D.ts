@@ -460,6 +460,9 @@ const MAX_SHARD_CHUNKS = 90;
 export function createDestructibleSkillConstructManager3D(
   root: THREE.Object3D,
   particles?: PhysicalParticleField3D,
+  opts?: {
+    onShatter?: (kind: SkillConstructKind3D, intensity: number) => void;
+  },
 ): DestructibleSkillConstructManager3D {
   const container = new THREE.Group();
   container.name = 'destructibleSkillConstructs3D';
@@ -615,6 +618,9 @@ export function createDestructibleSkillConstructManager3D(
       lifeMax: 1.35,
       palette: isIce ? [0xffffff, 0xa5f3fc, 0x38bdf8, 0x1d4ed8] : [0xd8c3a5, 0x8d7e70, 0x5c524a, 0x3e352f],
     });
+
+    // Notify caller so ice/stone shatter SFX plays for both bump breaks & skill shatters!
+    opts?.onShatter?.(c.kind, Math.min(1.4, 0.8 + c.height * 0.16));
 
     removeConstructAt(idx);
   };

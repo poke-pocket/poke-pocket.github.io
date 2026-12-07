@@ -629,7 +629,11 @@ export function buildCombatDestructionShowcase(opts?: {
 
   // Shared 1:1 cinematic physical 3D move VFX + destructible ice/stone constructs + skill-driven weather atmosphere + 3D snow/water + real 3D mountain tunnels!
   const skillVfx = createPhysicalSkillVfx3D(root, particles, getTerrainHeightAt);
-  const skillConstructs = createDestructibleSkillConstructManager3D(root, particles);
+  const skillConstructs = createDestructibleSkillConstructManager3D(root, particles, {
+    onShatter: (kind, intensity) => {
+      if (hasDom) sound.playShatterSfx(kind === 'ice_spire' ? 'ice' : 'stone', intensity);
+    },
+  });
   const skillAtmosphere = createSkillAtmosphereController3D(root);
   const terrainTunnels = createTerrainTunnelManager3D({
     root,
@@ -2323,6 +2327,9 @@ export function buildCombatDestructionShowcase(opts?: {
       if (impactRes.treesIgnited > 0) notes.push(`引燃 ${impactRes.treesIgnited} 棵树木`);
       if (impactRes.treesExtinguished > 0) notes.push('浇灭火焰冒出蒸汽');
       if (impactRes.grabbedDebris > 0) notes.push(`抓取 ${impactRes.grabbedDebris} 颗地面碎屑发射`);
+      if (impactRes.bouldersShattered > 0 && hasDom) {
+        sound.playShatterSfx('stone', Math.min(1.4, 0.9 + impactRes.bouldersShattered * 0.18));
+      }
       if (impactRes.propsDestroyed > 0) notes.push(`摧毁 ${impactRes.propsDestroyed} 处障碍（碰撞已解除）`);
       if (Math.abs(combinedBoost - 1.0) > 0.08) {
         notes.push(`范围倍率 ${combinedBoost.toFixed(1)}×`);

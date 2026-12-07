@@ -12,6 +12,7 @@ import { resolveMoveCasterMotion3D, resolveMoveStyleProfile3D } from './moveVisu
 import { applySkillToWorldDestruction3D, resolveSkillLandformProfile3D } from './worldSkillInteraction3D';
 import { createWorldSurfaceAccumulation3D } from './worldSurfaceAccumulation3D';
 import { createWorldDestructionManager3D } from './worldDestructionState3D';
+import { createBranchingLightningTree3D, writeFractalLightningBolt } from './fractalLightning3D';
 
 describe('DestructibleSkillConstructs3D & 18-Type Authentic Projectile/Landform Routing', () => {
   it('builds rich multi-ring vertex-colored sculpted crystal & craggy rock meshes (not primitive cones)', () => {
@@ -291,5 +292,103 @@ describe('DestructibleSkillConstructs3D & 18-Type Authentic Projectile/Landform 
 
     accum.dispose();
     particles.dispose();
+  });
+
+  it('builds fractal multi-tier branching lightning trees, invokes shatter SFX callback on ice/stone break, and keeps glacial_lance free of slash_gouge', () => {
+    // 1. Fractal midpoint-displacement bolt + multi-tier branching tree (trunk + primary core/halo forks + sub-twigs!)
+    const scene = new THREE.Scene();
+    const geos: THREE.BufferGeometry[] = [];
+    const allocBoltGeo = (n: number) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 5 * 3), 3));
+      geos.push(g);
+      return g;
+    };
+    let updates = 0;
+    const tree = createBranchingLightningTree3D({
+      group: new THREE.Group(),
+      allocBoltGeo,
+      updateBoltGeo: () => {
+        updates++;
+      },
+      coreMat: new THREE.MeshBasicMaterial(),
+      haloMat: new THREE.MeshBasicMaterial(),
+      trunkVerts: 17,
+      forkCount: 6,
+      forkVerts: 7,
+      subTwigsPerFork: 2,
+      twigVerts: 5,
+    });
+    tree.rebuild(new THREE.Vector3(0, 14, 0), new THREE.Vector3(0, 0, 0), {
+      seed: 42.5,
+      baseCoreRadius: 0.12,
+      haloRatio: 2.2,
+      jaggedAmp: 1.5,
+      taperMode: 'sky_down',
+    });
+    // Trunk (2) + 6 primary forks * 2 (12) + up to 12 sub-twigs >= 18 geometry updates!
+    expect(updates).toBeGreaterThanOrEqual(18);
+    expect(geos.length).toBe(2 + 6 * 2 + 6 * 2);
+
+    const pts = Array.from({ length: 17 }, () => new THREE.Vector3());
+    const cr = new Array<number>(17).fill(0);
+    const hr = new Array<number>(17).fill(0);
+    writeFractalLightningBolt(pts, cr, hr, new THREE.Vector3(0, 12, 0), new THREE.Vector3(0, 0, 0), {
+      seed: 7.3,
+      baseCoreRadius: 0.1,
+      haloRatio: 2.2,
+      jaggedAmp: 1.4,
+      taperMode: 'sky_down',
+    });
+    // Mid-bolt vertices deviate sharply off the straight vertical line!
+    const lateralDev = pts.slice(1, -1).reduce((acc, p) => acc + Math.hypot(p.x, p.z), 0);
+    expect(lateralDev).toBeGreaterThan(2.5);
+    for (const g of geos) g.dispose();
+
+    // 2. Ice & Stone shatter callback fires cleanly when constructs shatter!
+    const shatterEvents: { kind: string; intensity: number }[] = [];
+    const particles = createPhysicalParticleField3D(scene);
+    const mgr = createDestructibleSkillConstructManager3D(scene, particles, {
+      onShatter: (kind, intensity) => shatterEvents.push({ kind, intensity }),
+    });
+    mgr.spawnForSkill({
+      skillId: 'icicle_spear',
+      skillType: 'ice',
+      rawPower: 75,
+      fromX: 0,
+      fromZ: 6,
+      targetX: 0,
+      targetZ: 0,
+      getGroundY: () => 0,
+    });
+    mgr.spawnForSkill({
+      skillId: 'stone_edge',
+      skillType: 'rock',
+      rawPower: 100,
+      fromX: 8,
+      fromZ: 6,
+      targetX: 8,
+      targetZ: 0,
+      getGroundY: () => 0,
+    });
+    for (let i = 0; i < 6; i++) mgr.tick(0.05, () => 0, 22);
+    mgr.applySkillDamage({ x: 0, z: 0, radius: 5, damage: 60, skillType: 'fire' });
+    mgr.applySkillDamage({ x: 8, z: 0, radius: 5, damage: 120, skillType: 'fighting' });
+    expect(shatterEvents.some((e) => e.kind === 'ice_spire')).toBe(true);
+    expect(shatterEvents.some((e) => e.kind === 'stone_spike')).toBe(true);
+    mgr.dispose();
+    particles.dispose();
+
+    // 3. `glacial_lance` (雪矛) MUST NOT carve steel/bug `slash_gouge` dirt trenches!
+    const lanceLandform = resolveSkillLandformProfile3D({
+      skillId: 'glacial_lance',
+      skillType: 'ice',
+      rawPower: 120,
+      soilEffectiveDamage: 120,
+      areaMult: 1.0,
+      heavyImpact: true,
+      weather: { weatherKind: 'clear', wetness: 0, snowCover: 0, heatDry: 0.2, tempC: 22 },
+    });
+    expect(lanceLandform).toBeNull();
   });
 });

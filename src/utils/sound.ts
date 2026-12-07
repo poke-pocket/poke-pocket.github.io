@@ -3147,6 +3147,123 @@ class RetroSoundEngine {
     this.play(primary);
   }
 
+  /**
+   * Tactile physical shatter SFX for destructible 3D ice spires, stone spikes, and shattered boulders!
+   * - `'ice'`: crisp high-frequency crystal crack + staggered sparkling icicle shard tinkles
+   * - `'stone'`: heavy rock fracture crunch + irregular tumbling granite rubble knocks
+   */
+  playShatterSfx(kind: 'ice' | 'stone', intensity = 1.0) {
+    this.unlock();
+    if (this.isSilenceActive() || !this.combatSfxEnabled) return;
+    const volScale = (this.sfxVolume / 100) * (this.masterVolume / 100);
+    if (volScale <= 0) return;
+    const ctx = this.getCtx(true);
+    if (!ctx) return;
+
+    const dedupeKey = `shatter:${kind}`;
+    const prevAt = this.lastStreamByFamily.get(dedupeKey) ?? -99;
+    if (ctx.currentTime - prevAt < 0.065) return;
+    this.lastStreamByFamily.set(dedupeKey, ctx.currentTime);
+
+    const now = ctx.currentTime + 0.004;
+    const powerGain = Math.max(0.55, Math.min(1.45, intensity));
+
+    if (kind === 'ice') {
+      // 1. Sharp glassy crystal fracture burst (bandpass noise 3.2kHz -> 6.2kHz)
+      const src = ctx.createBufferSource();
+      src.buffer = this.getNoiseBuffer(ctx);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(3400 + Math.random() * 800, now);
+      bp.frequency.exponentialRampToValueAtTime(6400, now + 0.11);
+      bp.Q.setValueAtTime(2.8, now);
+      const ng = ctx.createGain();
+      const nPeak = Math.max(0.001, 0.18 * powerGain * volScale);
+      ng.gain.setValueAtTime(nPeak, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.17);
+
+      // 2. 6 staggered sparkling crystalline shard tinkles cascading onto snow!
+      const shardNotes = [2093, 2489, 2793, 3136, 3520, 4186];
+      for (let i = 0; i < 6; i++) {
+        const t0 = now + i * 0.022 + Math.random() * 0.018;
+        const f0 = shardNotes[i % shardNotes.length] * (0.93 + Math.random() * 0.16);
+        const dur = 0.075 + Math.random() * 0.08;
+        const osc = ctx.createOscillator();
+        const og = ctx.createGain();
+        osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(f0, t0);
+        osc.frequency.exponentialRampToValueAtTime(f0 * 0.86, t0 + dur);
+        const pk = Math.max(0.001, (0.068 - i * 0.006) * powerGain * volScale);
+        og.gain.setValueAtTime(0.0004, t0);
+        og.gain.exponentialRampToValueAtTime(pk, t0 + 0.008);
+        og.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        osc.connect(og);
+        og.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.02);
+      }
+    } else {
+      // 1. Deep heavy granite split thump + mid-band gravel fracture crack
+      const thump = ctx.createOscillator();
+      const tg = ctx.createGain();
+      thump.type = 'triangle';
+      thump.frequency.setValueAtTime(148 + Math.random() * 24, now);
+      thump.frequency.exponentialRampToValueAtTime(38, now + 0.19);
+      const tPeak = Math.max(0.001, 0.17 * powerGain * volScale);
+      tg.gain.setValueAtTime(tPeak, now);
+      tg.gain.exponentialRampToValueAtTime(0.0001, now + 0.21);
+      thump.connect(tg);
+      tg.connect(ctx.destination);
+      thump.start(now);
+      thump.stop(now + 0.23);
+
+      const src = ctx.createBufferSource();
+      src.buffer = this.getNoiseBuffer(ctx);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'bandpass';
+      lp.frequency.setValueAtTime(980 + Math.random() * 260, now);
+      lp.frequency.exponentialRampToValueAtTime(280, now + 0.24);
+      lp.Q.setValueAtTime(1.3, now);
+      const ng = ctx.createGain();
+      const nPeak = Math.max(0.001, 0.22 * powerGain * volScale);
+      ng.gain.setValueAtTime(nPeak, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+      src.connect(lp);
+      lp.connect(ng);
+      ng.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.28);
+
+      // 2. 5 irregular tumbling rubble/stone clacks
+      for (let i = 0; i < 5; i++) {
+        const t0 = now + 0.02 + i * 0.032 + Math.random() * 0.024;
+        const f0 = 230 + Math.random() * 340;
+        const dur = 0.048 + Math.random() * 0.045;
+        const osc = ctx.createOscillator();
+        const og = ctx.createGain();
+        osc.type = 'square';
+        const lpf = ctx.createBiquadFilter();
+        lpf.type = 'lowpass';
+        lpf.frequency.setValueAtTime(900, t0);
+        osc.frequency.setValueAtTime(f0, t0);
+        osc.frequency.exponentialRampToValueAtTime(f0 * 0.52, t0 + dur);
+        const pk = Math.max(0.001, (0.052 - i * 0.006) * powerGain * volScale);
+        og.gain.setValueAtTime(pk, t0);
+        og.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        osc.connect(lpf);
+        lpf.connect(og);
+        og.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.02);
+      }
+    }
+  }
+
   play(kind: SfxKind) {
     if (this.muted || this.sfxVolume <= 0) return;
     if (

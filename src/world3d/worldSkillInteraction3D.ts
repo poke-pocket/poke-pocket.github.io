@@ -598,6 +598,7 @@ export function resolveSkillLandformProfile3D(params: {
       case 'blade_cleave':
       case 'x_scissor_cleave':
       case 'drill_horn':
+        if (skillType === 'ice' || skillType === 'water') return null;
         if (rawPower < 55 && !heavyImpact) return null;
         return {
           kind: 'slash_gouge',
@@ -1084,6 +1085,8 @@ export function applySkillToWorldDestruction3D(
   let frozenWater = false;
   let sludgeIgnited = false;
   let sludgeCleared = false;
+  let mudFromSand = false;
+  let driedMud = false;
   let floraRevived = 0;
   const trailWidthScale = Math.max(0.75, Math.min(2.2, Math.sqrt(effectiveScale)));
   const rayContactCeiling =
@@ -1151,6 +1154,8 @@ export function applySkillToWorldDestruction3D(
             power: scaledPower * 0.75 * contact,
           });
           if (rx.meltedSnow > 0.02) meltedSnow = true;
+          if (rx.ignitedSludge > 0.02) sludgeIgnited = true;
+          if (rx.driedMud > 0.02) driedMud = true;
         }
       } else if (tier.trailMode === 'ice_trail') {
         worldDestruction.addSurfaceStamp({
@@ -1192,6 +1197,15 @@ export function applySkillToWorldDestruction3D(
           intensity: 0.74 * contact,
         });
         if (surfaceAccumulation) {
+          const wrx = surfaceAccumulation.applyElementalReaction({
+            kind: 'water',
+            x: wx,
+            z: wz,
+            radius: (isWave ? 2.6 : 1.5) * trailWidthScale,
+            power: scaledPower * 0.7 * contact,
+          });
+          if (wrx.washedSludge > 0.02) sludgeCleared = true;
+          if (wrx.mudFromSand > 0.02) mudFromSand = true;
           surfaceAccumulation.addDeposit({
             kind: 'water',
             x: wx,
@@ -1411,8 +1425,6 @@ export function applySkillToWorldDestruction3D(
 
   // 3B. Real Non-Bedrock 3D Surface Accumulation Layers (Snow, Sand Dunes, Water, Mud Bogs, Toxic Sludge!)
   let accumulatedKind: SurfaceAccumulationKind | null = null;
-  let mudFromSand = false;
-  let driedMud = false;
   const idLowAccum = (skillId ?? '').toLowerCase();
   const isSandMove =
     idLowAccum === 'sandstorm' ||

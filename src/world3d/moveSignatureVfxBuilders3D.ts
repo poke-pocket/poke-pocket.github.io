@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import type { PokemonType18 } from '../data/survivorsTactics';
 import { PARTICLE_KIND, type PhysicalParticleField3D } from './physicalParticleField3D';
 import type { ElectricArcSpec3D, MoveVisualStyleProfile3D, MoveZoneAnchorMode3D } from './moveVisualSignature3D';
+import {
+  createBranchingLightningTree3D,
+  writeFractalLightningBolt,
+  type BranchingLightningTree3D,
+} from './fractalLightning3D';
 
 export interface SignatureVfxBuilderContext {
   group: THREE.Group;
@@ -78,62 +83,11 @@ const UP_VEC = new THREE.Vector3(0, 1, 0);
 const TMP_A = new THREE.Vector3();
 const TMP_B = new THREE.Vector3();
 const TMP_DIR = new THREE.Vector3();
-const ARC_AXIS = new THREE.Vector3();
-const ARC_SIDE1 = new THREE.Vector3();
-const ARC_SIDE2 = new THREE.Vector3();
-
-function writeJaggedArc(
-  pts: THREE.Vector3[],
-  coreR: number[],
-  haloR: number[],
-  start: THREE.Vector3,
-  end: THREE.Vector3,
-  seedVal: number,
-  baseCoreRadius: number,
-  haloRatio: number,
-  jaggedAmp: number,
-  taperMode: 'sky_down' | 'outward' | 'filament' | 'rising_up',
-): void {
-  const n = pts.length;
-  if (n < 2) return;
-  ARC_AXIS.subVectors(end, start);
-  const len = Math.max(0.25, ARC_AXIS.length());
-  ARC_AXIS.multiplyScalar(1 / len);
-  if (Math.abs(ARC_AXIS.y) < 0.9) ARC_SIDE1.crossVectors(ARC_AXIS, UP_VEC).normalize();
-  else ARC_SIDE1.set(1, 0, 0);
-  ARC_SIDE2.crossVectors(ARC_AXIS, ARC_SIDE1).normalize();
-
-  const maxJit = Math.min(len * 0.2, jaggedAmp);
-  for (let i = 0; i < n; i++) {
-    const f = i / (n - 1);
-    const env = i === 0 || i === n - 1 ? 0 : Math.sin(f * Math.PI);
-    const j1 = (Math.sin(seedVal * 13.7 + i * 3.9) * 0.66 + Math.cos(seedVal * 7.3 + i * 8.1) * 0.34) * maxJit * env;
-    const j2 = (Math.cos(seedVal * 17.1 + i * 4.5) * 0.64 + Math.sin(seedVal * 11.3 + i * 7.7) * 0.36) * maxJit * 0.74 * env;
-    pts[i]
-      .lerpVectors(start, end, f)
-      .addScaledVector(ARC_SIDE1, j1)
-      .addScaledVector(ARC_SIDE2, j2);
-
-    let taper = 1.0;
-    if (taperMode === 'sky_down') {
-      taper = THREE.MathUtils.lerp(1.65, 0.58, Math.pow(f, 0.8));
-    } else if (taperMode === 'outward') {
-      taper = Math.max(0.08, Math.pow(1 - f, 0.92) * 1.25);
-    } else if (taperMode === 'rising_up') {
-      taper = THREE.MathUtils.lerp(1.55, 0.24, Math.pow(f, 0.9));
-    } else {
-      taper = 0.75 + 0.35 * Math.sin(f * Math.PI);
-    }
-    const wave = 1 + 0.2 * Math.sin(f * Math.PI * 2.5 + seedVal * 0.7) * Math.sin(f * Math.PI);
-    const rc = Math.max(0.004, baseCoreRadius * taper * wave);
-    coreR[i] = rc;
-    haloR[i] = Math.max(0.009, rc * haloRatio);
-  }
-}
 
 /**
- * Overlays live crackling 3D jagged electric arcs onto ANY Electric-type signature VFX (dashes, fists,
- * fangs, beams, stomps, orbits, hexes) using that specific move's bespoke thickness, colors & jaggedness!
+ * Overlays live crackling multi-branch 3D fractal electric arcs onto ANY Electric-type signature VFX
+ * (dashes, fists, fangs, beams, stomps, orbits, hexes) using that specific move's bespoke thickness,
+ * colors, jaggedness & acute forward Y-forks!
  */
 export function attachElectricAuraOverlay(
   ctx: SignatureVfxBuilderContext,
@@ -152,22 +106,15 @@ export function attachElectricAuraOverlay(
     sub === 'drill_horn' ||
     sub === 'artillery_cannon' ||
     sub === 'life_siphon';
-  const arcCount = Math.max(4, Math.min(8, Math.round(4 + spec.thickness * 2.4)));
-  const verts = isLineMove ? 10 : 8;
+  const arcCount = Math.max(4, Math.min(7, Math.round(3.5 + spec.thickness * 2.2)));
   const radialSegs = 5;
 
   const coreMat = ctx.makeBasicMat(spec.coreHex, 0.96, true);
   const haloMat = ctx.makeBasicMat(spec.haloHex, 0.56, true);
-  const accentMat = ctx.makeBasicMat(spec.accentHex, 0.44, true);
+  const accentMat = ctx.makeBasicMat(spec.accentHex, 0.46, true);
 
   const arcs: {
-    coreGeo: THREE.BufferGeometry;
-    haloGeo: THREE.BufferGeometry;
-    coreMesh: THREE.Mesh;
-    haloMesh: THREE.Mesh;
-    pts: THREE.Vector3[];
-    coreR: number[];
-    haloR: number[];
+    tree: BranchingLightningTree3D;
     ang: number;
     elev: number;
     reach: number;
@@ -175,24 +122,26 @@ export function attachElectricAuraOverlay(
   }[] = [];
 
   for (let i = 0; i < arcCount; i++) {
-    const cg = allocBoltGeo(verts, radialSegs);
-    const hg = allocBoltGeo(verts, radialSegs);
-    const cm = new THREE.Mesh(cg, coreMat);
-    const hm = new THREE.Mesh(hg, i % 3 === 2 ? accentMat : haloMat);
-    cm.frustumCulled = false;
-    hm.frustumCulled = false;
-    group.add(cm, hm);
+    const tree = createBranchingLightningTree3D({
+      group,
+      allocBoltGeo,
+      updateBoltGeo,
+      coreMat,
+      haloMat: i % 3 === 2 ? accentMat : haloMat,
+      accentMat: i % 3 === 2 ? haloMat : accentMat,
+      trunkVerts: isLineMove ? 11 : 9,
+      forkCount: 2,
+      forkVerts: 5,
+      subTwigsPerFork: spec.thickness >= 0.7 ? 1 : 0,
+      twigVerts: 4,
+      radialSegs,
+      forkLengthScale: 0.85,
+    });
     arcs.push({
-      coreGeo: cg,
-      haloGeo: hg,
-      coreMesh: cm,
-      haloMesh: hm,
-      pts: Array.from({ length: verts }, () => new THREE.Vector3()),
-      coreR: new Array(verts).fill(0.04),
-      haloR: new Array(verts).fill(0.09),
+      tree,
       ang: (i / arcCount) * Math.PI * 2 + rnd(-0.22, 0.22),
       elev: rnd(-0.35, 0.85),
-      reach: rnd(1.15, 2.35) * Math.min(1.9, scaleBoost),
+      reach: rnd(1.3, 2.55) * Math.min(1.9, scaleBoost),
       phase: rnd(0, 10),
     });
   }
@@ -211,27 +160,28 @@ export function attachElectricAuraOverlay(
       const flicker = 0.74 + 0.26 * Math.sin(age * spec.flickerHz * 4.2 + ctx.castSeed * 9);
       coreMat.opacity = env * 0.96 * flicker;
       haloMat.opacity = env * 0.54 * flicker;
-      accentMat.opacity = env * 0.42 * flicker;
+      accentMat.opacity = env * 0.44 * flicker;
 
-      const bucket = Math.floor(age * spec.flickerHz);
+      // Hold each fractal branching silhouette briefly (~8-12Hz) so forks read crisply!
+      const cadenceHz = Math.max(6, Math.min(13, spec.flickerHz * 0.65));
+      const bucket = Math.floor(age * cadenceHz);
       const needsRebuild = bucket !== lastTickBucket;
       if (needsRebuild) lastTickBucket = bucket;
 
-      const baseR = 0.068 * spec.thickness * clampedScale;
-      const jagAmp = 0.44 * spec.jaggedness * clampedScale;
+      const baseR = 0.064 * spec.thickness * clampedScale;
+      const jagAmp = 0.52 * spec.jaggedness * clampedScale;
 
       for (let i = 0; i < arcs.length; i++) {
         const a = arcs[i];
         const visible = env > 0.04;
-        a.coreMesh.visible = visible;
-        a.haloMesh.visible = visible;
+        a.tree.setVisible(visible);
         if (!visible || !needsRebuild) continue;
 
         const seed = bucket * 1.91 + a.phase + i * 3.7;
         if (isLineMove) {
           const headT = Math.min(1, p * 1.65);
           const tailT = Math.max(0, headT - 0.65);
-          const spinA = a.ang + age * 4.8 * ctx.castSpinSign;
+          const spinA = a.ang + age * 4.5 * ctx.castSpinSign;
           const offR = (0.35 + (i % 3) * 0.26) * clampedScale;
           startV.lerpVectors(from, to, tailT);
           startV.x += Math.cos(spinA) * offR;
@@ -242,7 +192,15 @@ export function attachElectricAuraOverlay(
           endV.x += Math.cos(spinA + 1.1) * offR * 0.85;
           endV.y += 0.32 + Math.sin(spinA + 1.1) * offR * 0.48;
           endV.z += Math.sin(spinA + 1.1) * offR * 0.85;
-          writeJaggedArc(a.pts, a.coreR, a.haloR, startV, endV, seed, baseR, spec.haloRatio, jagAmp, 'filament');
+          a.tree.rebuild(startV, endV, {
+            seed,
+            baseCoreRadius: baseR,
+            haloRatio: spec.haloRatio,
+            jaggedAmp: jagAmp,
+            taperMode: 'filament',
+            tremorPhase: age,
+            sampleGroundY: ctx.sampleGroundY,
+          });
         } else {
           const cx = to.x;
           const cy = groundAtTo + 0.55;
@@ -255,10 +213,16 @@ export function attachElectricAuraOverlay(
             Math.max(groundAtTo + 0.12, cy + Math.sin(a.elev + bucket * 0.6) * rOut * 0.58),
             cz + Math.sin(spinA) * rOut,
           );
-          writeJaggedArc(a.pts, a.coreR, a.haloR, startV, endV, seed, baseR, spec.haloRatio, jagAmp, 'outward');
+          a.tree.rebuild(startV, endV, {
+            seed,
+            baseCoreRadius: baseR,
+            haloRatio: spec.haloRatio,
+            jaggedAmp: jagAmp,
+            taperMode: 'outward',
+            tremorPhase: age,
+            sampleGroundY: ctx.sampleGroundY,
+          });
         }
-        updateBoltGeo(a.coreGeo, a.pts, a.coreR, radialSegs);
-        updateBoltGeo(a.haloGeo, a.pts, a.haloR, radialSegs);
       }
     },
   };
@@ -1178,8 +1142,8 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
   const pKind = particleKindForType(skillType);
   const lightIndex = ctx.claimLight(colMid, 17);
 
-  // A0. AUTHENTIC SKY LIGHTNING STRIKE (`bolt_strike` 雷击, `m_10_000_000_volt_thunderbolt` 千万伏特, `gigavolt_havoc`)
-  //     True straight-down sky-to-ground jagged multi-fork lightning bolts (ZERO giant "V", ZERO melee run!)
+  // A0. AUTHENTIC FRACTAL BRANCHING SKY LIGHTNING STRIKE (`bolt_strike` 雷击, `m_10_000_000_volt_thunderbolt` 千万伏特, `gigavolt_havoc`)
+  //     Multi-tier dielectric branching sky trees (Main Trunk -> 8 Primary Core+Halo Forks -> 16 Sub-Twigs + Forked Ground Runners!)
   if (sub === 'sky_lightning_strike') {
     const spec = styleProfile.electricArc ?? {
       thickness: 1.5,
@@ -1195,13 +1159,9 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     const isHeavyDark = spec.motif === 'sky_bolt_heavy';
     const duration = (isRainbow ? 1.95 : 1.58) * styleProfile.durationScale;
     const clampedScale = Math.min(2.0, scaleBoost);
-    const radialSegs = 6;
-    const boltVerts = 15;
-    const forkVerts = 7;
 
     // Storm clouds gathering high overhead
     const cloudMat = ctx.makeLambertMat(isHeavyDark ? 0x181b2e : 0x2a334a, spec.haloHex, 0.24, 0.9);
-    const clouds: THREE.Mesh[] = [];
     for (let ci = 0; ci < 5; ci++) {
       const ca = (ci / 5) * Math.PI * 2;
       const cr = ci === 0 ? 0 : 2.4 * clampedScale;
@@ -1209,27 +1169,17 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       cm.position.set(to.x + Math.cos(ca) * cr, groundAtTo + 15.2 + (ci % 2) * 0.85, to.z + Math.sin(ca) * cr);
       cm.scale.set(3.0 * clampedScale, 1.15 * clampedScale, 2.7 * clampedScale);
       group.add(cm);
-      clouds.push(cm);
     }
 
     const coreMat = ctx.makeBasicMat(spec.coreHex, 0.98, true);
-    const haloMat = ctx.makeBasicMat(spec.haloHex, 0.62, true);
-    const accentMat = ctx.makeBasicMat(spec.accentHex, isHeavyDark ? 0.56 : 0.48, !isHeavyDark);
+    const haloMat = ctx.makeBasicMat(spec.haloHex, 0.66, true);
+    const accentMat = ctx.makeBasicMat(spec.accentHex, isHeavyDark ? 0.56 : 0.52, !isHeavyDark);
     const rainbowPalette = [0xff4d4f, 0xff922b, 0xffe438, 0x51cf66, 0x22d3ee, 0x3b82f6, 0xec4899];
 
     const boltCount = isRainbow ? 7 : isHeavyDark ? 1 : 4;
-    const bolts: {
-      coreGeo: THREE.BufferGeometry;
-      haloGeo: THREE.BufferGeometry;
-      outerGeo: THREE.BufferGeometry | null;
-      coreMesh: THREE.Mesh;
-      haloMesh: THREE.Mesh;
-      outerMesh: THREE.Mesh | null;
+    const skyTrees: {
+      tree: BranchingLightningTree3D;
       hMat: THREE.MeshBasicMaterial;
-      pts: THREE.Vector3[];
-      coreR: number[];
-      haloR: number[];
-      outerR: number[];
       offX: number;
       offZ: number;
       skyTiltX: number;
@@ -1239,35 +1189,28 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     }[] = [];
 
     for (let bi = 0; bi < boltCount; bi++) {
-      const cg = ctx.allocBoltGeo(boltVerts, radialSegs);
-      const hg = ctx.allocBoltGeo(boltVerts, radialSegs);
-      const og = isHeavyDark ? ctx.allocBoltGeo(boltVerts, radialSegs) : null;
-      const hMat = isRainbow ? ctx.makeBasicMat(rainbowPalette[bi % rainbowPalette.length], 0.68, true) : haloMat;
-      const cm = new THREE.Mesh(cg, coreMat);
-      const hm = new THREE.Mesh(hg, hMat);
-      cm.frustumCulled = false;
-      hm.frustumCulled = false;
-      group.add(cm, hm);
-      let om: THREE.Mesh | null = null;
-      if (og) {
-        om = new THREE.Mesh(og, accentMat);
-        om.frustumCulled = false;
-        group.add(om);
-      }
+      const hMat = isRainbow ? ctx.makeBasicMat(rainbowPalette[bi % rainbowPalette.length], 0.72, true) : haloMat;
+      const tree = createBranchingLightningTree3D({
+        group,
+        allocBoltGeo: ctx.allocBoltGeo,
+        updateBoltGeo: ctx.updateBoltGeo,
+        coreMat,
+        haloMat: hMat,
+        accentMat: isRainbow ? hMat : isHeavyDark ? haloMat : accentMat,
+        outerMat: isHeavyDark ? accentMat : undefined,
+        trunkVerts: bi === 0 ? 19 : 15,
+        forkCount: isHeavyDark ? 8 : isRainbow ? 3 : bi === 0 ? 7 : 3,
+        forkVerts: bi === 0 ? 9 : 7,
+        subTwigsPerFork: isHeavyDark ? 2 : bi === 0 ? 2 : 1,
+        twigVerts: 5,
+        radialSegs: bi === 0 ? 6 : 5,
+        forkLengthScale: isHeavyDark ? 1.24 : 1.08,
+      });
       const ang = (bi / Math.max(1, boltCount - 1)) * Math.PI * 2 + ctx.castSeed;
       const rad = bi === 0 ? 0 : (isRainbow ? 1.85 : 1.35) * clampedScale;
-      bolts.push({
-        coreGeo: cg,
-        haloGeo: hg,
-        outerGeo: og,
-        coreMesh: cm,
-        haloMesh: hm,
-        outerMesh: om,
+      skyTrees.push({
+        tree,
         hMat,
-        pts: Array.from({ length: boltVerts }, () => new THREE.Vector3()),
-        coreR: new Array(boltVerts).fill(0.1),
-        haloR: new Array(boltVerts).fill(0.24),
-        outerR: new Array(boltVerts).fill(0.36),
         offX: Math.cos(ang) * rad,
         offZ: Math.sin(ang) * rad,
         skyTiltX: rnd(-1.9, 1.9),
@@ -1277,54 +1220,27 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       });
     }
 
-    // 5 jagged branching side-forks off the primary trunk + 6 radial ground shock arcs!
-    const forks: {
-      geo: THREE.BufferGeometry;
-      mesh: THREE.Mesh;
-      pts: THREE.Vector3[];
-      radii: number[];
-      dummy: number[];
-      ang: number;
-      anchorF: number;
-    }[] = [];
-    for (let fi = 0; fi < 5; fi++) {
-      const fg = ctx.allocBoltGeo(forkVerts, 5);
-      const fm = new THREE.Mesh(fg, fi % 2 === 0 ? haloMat : coreMat);
-      fm.frustumCulled = false;
-      group.add(fm);
-      forks.push({
-        geo: fg,
-        mesh: fm,
-        pts: Array.from({ length: forkVerts }, () => new THREE.Vector3()),
-        radii: new Array(forkVerts).fill(0.05),
-        dummy: new Array(forkVerts).fill(0.1),
-        ang: (fi / 5) * Math.PI * 2 + rnd(-0.3, 0.3),
-        anchorF: 0.2 + fi * 0.14,
-      });
-    }
-
-    const groundArcs: {
-      geo: THREE.BufferGeometry;
-      mesh: THREE.Mesh;
-      pts: THREE.Vector3[];
-      radii: number[];
-      dummy: number[];
-      ang: number;
-      len: number;
-    }[] = [];
+    // 6 forked radial ground runner trees hugging terrain away from strike crater!
+    const groundRunners: { tree: BranchingLightningTree3D; ang: number; len: number }[] = [];
     for (let gi = 0; gi < 6; gi++) {
-      const gg = ctx.allocBoltGeo(7, 5);
-      const gm = new THREE.Mesh(gg, gi % 2 === 0 ? haloMat : isHeavyDark ? accentMat : coreMat);
-      gm.frustumCulled = false;
-      group.add(gm);
-      groundArcs.push({
-        geo: gg,
-        mesh: gm,
-        pts: Array.from({ length: 7 }, () => new THREE.Vector3()),
-        radii: new Array(7).fill(0.05),
-        dummy: new Array(7).fill(0.1),
+      const gTree = createBranchingLightningTree3D({
+        group,
+        allocBoltGeo: ctx.allocBoltGeo,
+        updateBoltGeo: ctx.updateBoltGeo,
+        coreMat,
+        haloMat: gi % 2 === 0 ? haloMat : isHeavyDark ? haloMat : accentMat,
+        accentMat,
+        trunkVerts: 9,
+        forkCount: 2,
+        forkVerts: 5,
+        subTwigsPerFork: 0,
+        radialSegs: 5,
+        forkLengthScale: 0.9,
+      });
+      groundRunners.push({
+        tree: gTree,
         ang: (gi / 6) * Math.PI * 2 + rnd(-0.2, 0.2),
-        len: rnd(2.2, 3.8) * clampedScale,
+        len: rnd(2.5, 4.2) * clampedScale,
       });
     }
 
@@ -1359,11 +1275,12 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         const strikeStart = 0.12;
         const active = p >= strikeStart;
         const strikeP = active ? Math.min(1, (p - strikeStart) / (1 - strikeStart)) : 0;
-        const flick = 0.72 + 0.28 * Math.sin(age * spec.flickerHz * 4.5 + ctx.castSeed * 11);
+        // Authentic double-restrike brightness pulse
+        const restrike = 0.72 + 0.28 * Math.sin(age * spec.flickerHz * 4.2 + ctx.castSeed * 11);
 
-        coreMat.opacity = active ? fade * 0.98 * flick : 0;
-        haloMat.opacity = active ? fade * 0.62 * flick : 0;
-        accentMat.opacity = active ? fade * (isHeavyDark ? 0.56 : 0.45) * flick : 0;
+        coreMat.opacity = active ? fade * 0.98 * restrike : 0;
+        haloMat.opacity = active ? fade * 0.66 * restrike : 0;
+        accentMat.opacity = active ? fade * (isHeavyDark ? 0.56 : 0.48) * restrike : 0;
         flashMat.opacity = active ? Math.sin(Math.min(1, strikeP * 1.4) * Math.PI) * 0.92 : 0;
         impactFlash.visible = active && strikeP < 0.72;
         impactFlash.scale.setScalar((0.8 + Math.sin(strikeP * Math.PI) * 1.65) * clampedScale);
@@ -1391,64 +1308,61 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           });
         }
 
-        const bucket = Math.floor(age * spec.flickerHz);
-        const rebuild = bucket !== lastBucket;
-        if (rebuild) lastBucket = bucket;
+        // Hold each dramatic branching lightning skeleton ~0.18s before snapping to a restrike channel!
+        const restrikeHz = Math.max(4.5, Math.min(7.5, spec.flickerHz * 0.48));
+        const bucket = Math.floor(age * restrikeHz);
+        const rebuild = bucket !== lastBucket || strikeP < 0.16;
+        if (bucket !== lastBucket) lastBucket = bucket;
 
-        for (let bi = 0; bi < bolts.length; bi++) {
-          const b = bolts[bi];
+        for (let bi = 0; bi < skyTrees.length; bi++) {
+          const b = skyTrees[bi];
           const bp = (p - (strikeStart + b.delay)) / 0.76;
           const show = bp >= 0 && bp <= 1;
-          b.coreMesh.visible = show;
-          b.haloMesh.visible = show;
-          if (b.outerMesh) b.outerMesh.visible = show;
-          if (isRainbow) b.hMat.opacity = show ? Math.sin(bp * Math.PI) * 0.74 * flick : 0;
+          b.tree.setVisible(show);
+          if (isRainbow) b.hMat.opacity = show ? Math.sin(bp * Math.PI) * 0.76 * restrike : 0;
           if (!show || !rebuild) continue;
 
           const tx = to.x + b.offX;
           const tz = to.z + b.offZ;
           const ty = ctx.sampleGroundY(tx, tz) + 0.12;
-          const dropFrac = Math.min(1, bp / 0.14);
+          const dropFrac = Math.min(1, bp / 0.12);
           sPt.set(tx + b.skyTiltX, ty + 15.2, tz + b.skyTiltZ);
-          ePt.set(tx, THREE.MathUtils.lerp(ty + 14.5, ty, dropFrac), tz);
+          ePt.set(tx, THREE.MathUtils.lerp(ty + 14.2, ty, dropFrac), tz);
 
-          const baseCoreR = 0.125 * spec.thickness * b.thickMul * clampedScale;
-          const jagAmp = 1.18 * spec.jaggedness * clampedScale;
-          writeJaggedArc(b.pts, b.coreR, b.haloR, sPt, ePt, bucket * 2.3 + bi * 5.1 + ctx.castSeed, baseCoreR, spec.haloRatio, jagAmp, 'sky_down');
-          ctx.updateBoltGeo(b.coreGeo, b.pts, b.coreR, radialSegs);
-          ctx.updateBoltGeo(b.haloGeo, b.pts, b.haloR, radialSegs);
-          if (b.outerGeo) {
-            for (let k = 0; k < boltVerts; k++) b.outerR[k] = b.haloR[k] * 1.48;
-            ctx.updateBoltGeo(b.outerGeo, b.pts, b.outerR, radialSegs);
-          }
+          const baseCoreR = 0.118 * spec.thickness * b.thickMul * clampedScale;
+          const jagAmp = 1.65 * spec.jaggedness * clampedScale;
+          b.tree.rebuild(sPt, ePt, {
+            seed: bucket * 4.3 + bi * 7.1 + ctx.castSeed,
+            baseCoreRadius: baseCoreR,
+            haloRatio: spec.haloRatio,
+            jaggedAmp: jagAmp,
+            taperMode: 'sky_down',
+            tremorPhase: age,
+            sampleGroundY: ctx.sampleGroundY,
+            revealFrac: dropFrac,
+          });
         }
 
-        const primaryPts = bolts[0].pts;
-        for (let fi = 0; fi < forks.length; fi++) {
-          const f = forks[fi];
-          f.mesh.visible = active && strikeP > 0.08 && fade > 0.05;
-          if (!f.mesh.visible || !rebuild) continue;
-          const idx = Math.min(boltVerts - 3, Math.max(2, Math.floor(f.anchorF * (boltVerts - 1))));
-          sPt.copy(primaryPts[idx]);
-          const fAng = f.ang + bucket * 0.65;
-          const fLen = (2.3 + (fi % 3) * 0.65) * clampedScale;
-          ePt.set(sPt.x + Math.cos(fAng) * fLen * 0.78, Math.max(groundAtTo + 0.15, sPt.y - fLen * 0.85), sPt.z + Math.sin(fAng) * fLen * 0.78);
-          writeJaggedArc(f.pts, f.radii, f.dummy, sPt, ePt, bucket * 3.1 + fi * 4.3, 0.075 * spec.thickness * clampedScale, 1.8, 0.55 * spec.jaggedness * clampedScale, 'outward');
-          ctx.updateBoltGeo(f.geo, f.pts, f.radii, 5);
-        }
-
-        for (let gi = 0; gi < groundArcs.length; gi++) {
-          const g = groundArcs[gi];
-          g.mesh.visible = active && strikeP > 0.12 && fade > 0.05;
-          if (!g.mesh.visible || !rebuild) continue;
-          const ga = g.ang + bucket * 0.45;
+        for (let gi = 0; gi < groundRunners.length; gi++) {
+          const g = groundRunners[gi];
+          const show = active && strikeP > 0.1 && fade > 0.05;
+          g.tree.setVisible(show);
+          if (!show || !rebuild) continue;
+          const ga = g.ang + bucket * 0.38;
           const reach = g.len * Math.min(1, strikeP * 2.2);
           sPt.set(to.x, groundAtTo + 0.2, to.z);
           const gx = to.x + Math.cos(ga) * reach;
           const gz = to.z + Math.sin(ga) * reach;
           ePt.set(gx, ctx.sampleGroundY(gx, gz) + 0.16, gz);
-          writeJaggedArc(g.pts, g.radii, g.dummy, sPt, ePt, bucket * 2.7 + gi * 3.9, 0.058 * spec.thickness * clampedScale, 1.9, 0.42 * spec.jaggedness * clampedScale, 'outward');
-          ctx.updateBoltGeo(g.geo, g.pts, g.radii, 5);
+          g.tree.rebuild(sPt, ePt, {
+            seed: bucket * 3.7 + gi * 5.9 + ctx.castSeed,
+            baseCoreRadius: 0.052 * spec.thickness * clampedScale,
+            haloRatio: spec.haloRatio * 0.9,
+            jaggedAmp: 0.56 * spec.jaggedness * clampedScale,
+            taperMode: 'outward',
+            tremorPhase: age,
+            sampleGroundY: ctx.sampleGroundY,
+          });
         }
 
         shockSkirt.visible = active && strikeP < 0.85;
@@ -1459,14 +1373,14 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         }
         if (lightIndex >= 0) {
           ctx.lights[lightIndex].position.set(to.x, groundAtTo + 2.8, to.z);
-          ctx.lights[lightIndex].intensity = active ? fade * (4.2 + flick * 2.6) * clampedScale : 0;
+          ctx.lights[lightIndex].intensity = active ? fade * (4.2 + restrike * 2.6) * clampedScale : 0;
         }
       },
     };
   }
 
-  // A1. AUTHENTIC ELECTRIC ARC NOVA (`discharge` 放电 [follows caster!], `thunder_cage` 雷电囚笼,
-  //     `rising_voltage` 电力上升, `wildbolt_storm` 鸣雷风暴) — REAL jagged 3D lightning formations!
+  // A1. AUTHENTIC BRANCHING ELECTRIC ARC NOVA (`discharge` 放电 [follows caster!], `thunder_cage` 雷电囚笼,
+  //     `rising_voltage` 电力上升, `wildbolt_storm` 鸣雷风暴) — REAL multi-fork 3D fractal lightning formations!
   if (sub === 'electric_arc_nova') {
     const spec = styleProfile.electricArc ?? {
       thickness: 0.92,
@@ -1483,22 +1397,14 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     const isRising = spec.motif === 'rising_ground_arcs';
     const duration = (isCage ? 2.45 : isRadial ? 1.65 : 1.78) * styleProfile.durationScale;
     const clampedScale = Math.min(2.0, scaleBoost);
-    const radialSegs = 5;
 
     const coreMat = ctx.makeBasicMat(spec.coreHex, 0.96, true);
-    const haloMat = ctx.makeBasicMat(spec.haloHex, 0.58, true);
-    const accentMat = ctx.makeBasicMat(spec.accentHex, 0.48, true);
+    const haloMat = ctx.makeBasicMat(spec.haloHex, 0.62, true);
+    const accentMat = ctx.makeBasicMat(spec.accentHex, 0.52, true);
 
-    const primaryCount = isRadial ? 14 : isCage ? 6 : isRising ? 7 : 8;
-    const segVerts = isCage || isRising ? 11 : 9;
-    const primaryArcs: {
-      coreGeo: THREE.BufferGeometry;
-      haloGeo: THREE.BufferGeometry;
-      coreMesh: THREE.Mesh;
-      haloMesh: THREE.Mesh;
-      pts: THREE.Vector3[];
-      coreR: number[];
-      haloR: number[];
+    const primaryCount = isRadial ? 12 : isCage ? 6 : isRising ? 7 : 8;
+    const primaryTrees: {
+      tree: BranchingLightningTree3D;
       ang: number;
       elev: number;
       reach: number;
@@ -1506,29 +1412,31 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     }[] = [];
 
     for (let i = 0; i < primaryCount; i++) {
-      const cg = ctx.allocBoltGeo(segVerts, radialSegs);
-      const hg = ctx.allocBoltGeo(segVerts, radialSegs);
-      const cm = new THREE.Mesh(cg, coreMat);
-      const hm = new THREE.Mesh(hg, i % 3 === 2 ? accentMat : haloMat);
-      cm.frustumCulled = false;
-      hm.frustumCulled = false;
-      group.add(cm, hm);
-      primaryArcs.push({
-        coreGeo: cg,
-        haloGeo: hg,
-        coreMesh: cm,
-        haloMesh: hm,
-        pts: Array.from({ length: segVerts }, () => new THREE.Vector3()),
-        coreR: new Array(segVerts).fill(0.06),
-        haloR: new Array(segVerts).fill(0.14),
+      const tree = createBranchingLightningTree3D({
+        group,
+        allocBoltGeo: ctx.allocBoltGeo,
+        updateBoltGeo: ctx.updateBoltGeo,
+        coreMat,
+        haloMat: i % 3 === 2 ? accentMat : haloMat,
+        accentMat: i % 3 === 2 ? haloMat : accentMat,
+        trunkVerts: isCage || isRising ? 13 : 11,
+        forkCount: isCage ? 2 : isRadial ? 2 : 3,
+        forkVerts: 7,
+        subTwigsPerFork: isCage ? 0 : 1,
+        twigVerts: 4,
+        radialSegs: 5,
+        forkLengthScale: isRadial ? 0.92 : 1.05,
+      });
+      primaryTrees.push({
+        tree,
         ang: (i / primaryCount) * Math.PI * 2 + (isRadial ? rnd(-0.14, 0.14) : 0),
         elev: isRadial ? (i % 3 === 0 ? 0.05 : rnd(0.15, 0.72)) : 0,
-        reach: isRadial ? rnd(3.2, 5.2) * clampedScale : (isCage ? 2.6 : 2.3) * clampedScale,
+        reach: isRadial ? rnd(3.4, 5.4) * clampedScale : (isCage ? 2.6 : 2.3) * clampedScale,
         delay: isRadial ? 0.1 : (i / primaryCount) * 0.16,
       });
     }
 
-    // Horizontal cage fence bars for `thunder_cage` (12 criss-crossing electric rails!)
+    // Horizontal fractal electric fence rails for `thunder_cage`
     const cageBars: {
       geo: THREE.BufferGeometry;
       mesh: THREE.Mesh;
@@ -1542,16 +1450,16 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     if (isCage) {
       for (let tier = 0; tier < 2; tier++) {
         for (let i = 0; i < 6; i++) {
-          const bg = ctx.allocBoltGeo(7, 4);
+          const bg = ctx.allocBoltGeo(9, 4);
           const bm = new THREE.Mesh(bg, tier === 0 ? haloMat : accentMat);
           bm.frustumCulled = false;
           group.add(bm);
           cageBars.push({
             geo: bg,
             mesh: bm,
-            pts: Array.from({ length: 7 }, () => new THREE.Vector3()),
-            radii: new Array(7).fill(0.04),
-            dummy: new Array(7).fill(0.08),
+            pts: Array.from({ length: 9 }, () => new THREE.Vector3()),
+            radii: new Array(9).fill(0.04),
+            dummy: new Array(9).fill(0.08),
             pA: i,
             pB: (i + 1) % 6,
             tierH: tier === 0 ? 1.35 : 3.2,
@@ -1588,8 +1496,8 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         const fade = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
         const flick = 0.72 + 0.28 * Math.sin(age * spec.flickerHz * 4.2 + ctx.castSeed * 7);
         coreMat.opacity = fade * 0.96 * flick;
-        haloMat.opacity = fade * 0.58 * flick;
-        accentMat.opacity = fade * 0.48 * flick;
+        haloMat.opacity = fade * 0.62 * flick;
+        accentMat.opacity = fade * 0.52 * flick;
         ctx.syncStreamMat(shockMat, age * 2.2, fade * 0.72);
 
         if (p >= 0.14 && !burstFired) {
@@ -1619,22 +1527,22 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           centerOrb.scale.setScalar((0.55 + ch * 1.35) * clampedScale);
         }
 
-        const bucket = Math.floor(age * spec.flickerHz);
+        const restrikeHz = Math.max(6, Math.min(11, spec.flickerHz * 0.58));
+        const bucket = Math.floor(age * restrikeHz);
         const rebuild = bucket !== lastBucket;
         if (rebuild) lastBucket = bucket;
 
-        const baseCoreR = 0.088 * spec.thickness * clampedScale;
-        const jagAmp = 0.62 * spec.jaggedness * clampedScale;
+        const baseCoreR = 0.082 * spec.thickness * clampedScale;
+        const jagAmp = 0.85 * spec.jaggedness * clampedScale;
 
-        for (let i = 0; i < primaryArcs.length; i++) {
-          const a = primaryArcs[i];
+        for (let i = 0; i < primaryTrees.length; i++) {
+          const a = primaryTrees[i];
           const ap = (p - a.delay) / 0.82;
           const show = ap >= 0 && ap <= 1 && fade > 0.04;
-          a.coreMesh.visible = show;
-          a.haloMesh.visible = show;
+          a.tree.setVisible(show);
           if (!show || !rebuild) continue;
 
-          const seed = bucket * 2.13 + i * 4.3 + ctx.castSeed;
+          const seed = bucket * 2.93 + i * 5.7 + ctx.castSeed;
           if (isRadial) {
             const grow = easeOutCubic(Math.min(1, ap * 2.4));
             const ang = a.ang + Math.sin(bucket * 0.7 + i) * 0.22;
@@ -1644,7 +1552,15 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
             const gz = to.z + Math.sin(ang) * r;
             const gy = a.elev < 0.1 ? ctx.sampleGroundY(gx, gz) + 0.15 : groundAtTo + 0.55 + Math.sin(a.elev) * r * 0.72;
             ePt.set(gx, gy, gz);
-            writeJaggedArc(a.pts, a.coreR, a.haloR, sPt, ePt, seed, baseCoreR, spec.haloRatio, jagAmp, 'outward');
+            a.tree.rebuild(sPt, ePt, {
+              seed,
+              baseCoreRadius: baseCoreR,
+              haloRatio: spec.haloRatio,
+              jaggedAmp: jagAmp,
+              taperMode: 'outward',
+              tremorPhase: age,
+              sampleGroundY: ctx.sampleGroundY,
+            });
           } else if (isCage) {
             const r = a.reach;
             const px = to.x + Math.cos(a.ang) * r;
@@ -1653,7 +1569,15 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
             const h = 4.8 * clampedScale * Math.min(1, ap * 3.2);
             sPt.set(px, py, pz);
             ePt.set(px, py + h, pz);
-            writeJaggedArc(a.pts, a.coreR, a.haloR, sPt, ePt, seed, baseCoreR, spec.haloRatio, jagAmp * 0.6, 'filament');
+            a.tree.rebuild(sPt, ePt, {
+              seed,
+              baseCoreRadius: baseCoreR,
+              haloRatio: spec.haloRatio,
+              jaggedAmp: jagAmp * 0.55,
+              taperMode: 'filament',
+              tremorPhase: age,
+              sampleGroundY: ctx.sampleGroundY,
+            });
           } else if (isRising) {
             const r = i === 0 ? 0.1 : (1.1 + (i % 3) * 0.85) * clampedScale;
             const px = to.x + Math.cos(a.ang) * r;
@@ -1662,21 +1586,35 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
             const surgeH = (7.2 + (i % 2) * 2.4) * clampedScale * easeOutCubic(Math.min(1, ap * 2.6));
             sPt.set(px, py, pz);
             ePt.set(px + Math.cos(a.ang) * 0.65, py + surgeH, pz + Math.sin(a.ang) * 0.65);
-            writeJaggedArc(a.pts, a.coreR, a.haloR, sPt, ePt, seed, baseCoreR, spec.haloRatio, jagAmp * 0.9, 'rising_up');
+            a.tree.rebuild(sPt, ePt, {
+              seed,
+              baseCoreRadius: baseCoreR,
+              haloRatio: spec.haloRatio,
+              jaggedAmp: jagAmp * 0.95,
+              taperMode: 'rising_up',
+              tremorPhase: age,
+              sampleGroundY: ctx.sampleGroundY,
+            });
           } else {
-            // `storm_curtain` (`wildbolt_storm`): wind-slanted storm curtain sweeping across target!
+            // `storm_curtain` (`wildbolt_storm`): wind-slanted forked storm lightning wall!
             const sweepT = smooth01(Math.min(1, ap * 1.45));
-            const lane = (i / Math.max(1, primaryArcs.length - 1) - 0.5) * 6.4 * clampedScale;
+            const lane = (i / Math.max(1, primaryTrees.length - 1) - 0.5) * 6.4 * clampedScale;
             const fwd = (sweepT - 0.45) * 6.5 * clampedScale;
             const gx = to.x + dirX * fwd + perpX * lane;
             const gz = to.z + dirZ * fwd + perpZ * lane;
             const gy = ctx.sampleGroundY(gx, gz) + 0.12;
             sPt.set(gx - dirX * 2.4, gy + 9.8 * clampedScale, gz - dirZ * 2.4);
             ePt.set(gx, gy, gz);
-            writeJaggedArc(a.pts, a.coreR, a.haloR, sPt, ePt, seed, baseCoreR, spec.haloRatio, jagAmp * 1.15, 'sky_down');
+            a.tree.rebuild(sPt, ePt, {
+              seed,
+              baseCoreRadius: baseCoreR,
+              haloRatio: spec.haloRatio,
+              jaggedAmp: jagAmp * 1.2,
+              taperMode: 'sky_down',
+              tremorPhase: age,
+              sampleGroundY: ctx.sampleGroundY,
+            });
           }
-          ctx.updateBoltGeo(a.coreGeo, a.pts, a.coreR, radialSegs);
-          ctx.updateBoltGeo(a.haloGeo, a.pts, a.haloR, radialSegs);
         }
 
         if (isCage && rebuild) {
@@ -1694,7 +1632,14 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
             const hOff = cb.tierH * clampedScale;
             sPt.set(x1, ctx.sampleGroundY(x1, z1) + hOff, z1);
             ePt.set(x2, ctx.sampleGroundY(x2, z2) + hOff, z2);
-            writeJaggedArc(cb.pts, cb.radii, cb.dummy, sPt, ePt, bucket * 2.9 + ci * 3.1, baseCoreR * 0.68, 1.8, jagAmp * 0.52, 'filament');
+            writeFractalLightningBolt(cb.pts, cb.radii, cb.dummy, sPt, ePt, {
+              seed: bucket * 2.9 + ci * 3.1,
+              baseCoreRadius: baseCoreR * 0.62,
+              haloRatio: 1.8,
+              jaggedAmp: jagAmp * 0.45,
+              taperMode: 'filament',
+              tremorPhase: age,
+            });
             ctx.updateBoltGeo(cb.geo, cb.pts, cb.radii, 4);
           }
         }
@@ -1712,7 +1657,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     };
   }
 
-  // A2. LIVING ELECTRIC WEB / FIELD (`electroweb` 电网 [wandering particle-like arcs following caster!],
+  // A2. LIVING FRACTAL ELECTRIC WEB / FIELD (`electroweb` 电网 [wandering branched electric particles following caster!],
   //     `electric_terrain` 电气场地 [fixed ground hexagonal electric circuit grid!])
   if (sub === 'electric_web_field') {
     const spec = styleProfile.electricArc ?? {
@@ -1730,8 +1675,8 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     const clampedScale = Math.min(1.9, scaleBoost);
 
     const coreMat = ctx.makeBasicMat(spec.coreHex, 0.96, true);
-    const haloMat = ctx.makeBasicMat(spec.haloHex, 0.56, true);
-    const accentMat = ctx.makeBasicMat(spec.accentHex, 0.62, true);
+    const haloMat = ctx.makeBasicMat(spec.haloHex, 0.58, true);
+    const accentMat = ctx.makeBasicMat(spec.accentHex, 0.64, true);
 
     const nodeCount = isTerrainGrid ? 13 : 12;
     const nodes: {
@@ -1779,7 +1724,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     }
 
     const arcCount = isTerrainGrid ? 18 : 15;
-    const arcVerts = 7;
+    const arcVerts = 9;
     const arcs: {
       coreGeo: THREE.BufferGeometry;
       haloGeo: THREE.BufferGeometry;
@@ -1827,10 +1772,34 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       });
     }
 
+    // 8 agile forked leader whiskers snapping off the wandering nodes into thin air!
+    const whiskerTrees: { tree: BranchingLightningTree3D; nodeIdx: number; ang: number }[] = [];
+    for (let wi = 0; wi < 8; wi++) {
+      whiskerTrees.push({
+        tree: createBranchingLightningTree3D({
+          group,
+          allocBoltGeo: ctx.allocBoltGeo,
+          updateBoltGeo: ctx.updateBoltGeo,
+          coreMat,
+          haloMat: wi % 2 === 0 ? haloMat : accentMat,
+          accentMat: wi % 2 === 0 ? accentMat : haloMat,
+          trunkVerts: 7,
+          forkCount: 2,
+          forkVerts: 4,
+          subTwigsPerFork: 0,
+          radialSegs: 4,
+          forkLengthScale: 0.78,
+        }),
+        nodeIdx: wi % nodeCount,
+        ang: (wi / 8) * Math.PI * 2,
+      });
+    }
+
     let lastArcBucket = -1;
     let lastRewireBucket = -1;
     let emitAcc = 0;
     const casterCenter = new THREE.Vector3(to.x, groundAtTo + 0.65, to.z);
+    const whiskerEnd = new THREE.Vector3();
 
     return {
       duration,
@@ -1841,20 +1810,17 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         const env = intro * fade;
         const flick = 0.7 + 0.3 * Math.sin(age * spec.flickerHz * 3.8 + ctx.castSeed * 13);
         coreMat.opacity = env * 0.96 * flick;
-        haloMat.opacity = env * 0.56 * flick;
-        accentMat.opacity = env * 0.6 * flick;
+        haloMat.opacity = env * 0.58 * flick;
+        accentMat.opacity = env * 0.62 * flick;
 
         if (!isTerrainGrid) {
-          // Organic wandering particle-like motion for each electric arc node around the caster!
           const stepDt = Math.min(0.05, Math.max(0.001, dt));
           for (let i = 0; i < nodes.length; i++) {
             const nd = nodes[i];
-            // Smooth curl/Brownian acceleration so each spark node darts unpredictably like an electric particle
             const ax = Math.sin(age * 4.3 + nd.seed) * 6.5 + Math.cos(age * 7.1 + i * 2.1) * 4.2;
             const az = Math.cos(age * 3.9 + nd.seed * 1.3) * 6.5 + Math.sin(age * 6.7 + i * 1.9) * 4.2;
             const ay = Math.sin(age * 5.2 + nd.seed * 0.7) * 3.2;
 
-            // Gentle spring keeping nodes inside the electric web radius around `(to.x, groundAtTo, to.z)`
             const dx = nd.pos.x - to.x;
             const dz = nd.pos.z - to.z;
             const dist = Math.hypot(dx, dz);
@@ -1896,10 +1862,9 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         const rewireBucket = Math.floor(age * 6.5);
         if (!isTerrainGrid && rewireBucket !== lastRewireBucket) {
           lastRewireBucket = rewireBucket;
-          // Re-link arcs dynamically between nearest wandering nodes + occasional arcs from caster center!
           for (let i = 0; i < arcs.length; i++) {
             if (i < 3) {
-              arcs[i].nodeA = -1; // -1 = caster center -> wandering node!
+              arcs[i].nodeA = -1;
               arcs[i].nodeB = (rewireBucket + i * 4) % nodeCount;
             } else {
               const aIdx = (i - 3) % nodeCount;
@@ -1920,11 +1885,11 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           }
         }
 
-        const arcBucket = Math.floor(age * spec.flickerHz);
+        const arcBucket = Math.floor(age * Math.min(14, spec.flickerHz * 0.7));
         if (arcBucket !== lastArcBucket) {
           lastArcBucket = arcBucket;
-          const baseCoreR = 0.072 * spec.thickness * clampedScale;
-          const jagAmp = 0.36 * spec.jaggedness * clampedScale;
+          const baseCoreR = 0.068 * spec.thickness * clampedScale;
+          const jagAmp = 0.48 * spec.jaggedness * clampedScale;
           casterCenter.set(to.x, groundAtTo + 0.65, to.z);
           for (let i = 0; i < arcs.length; i++) {
             const ar = arcs[i];
@@ -1934,9 +1899,40 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
             if (!show) continue;
             const pStart = ar.nodeA < 0 ? casterCenter : nodes[ar.nodeA].pos;
             const pEnd = nodes[ar.nodeB].pos;
-            writeJaggedArc(ar.pts, ar.coreR, ar.haloR, pStart, pEnd, arcBucket * 2.3 + i * 3.7, baseCoreR, spec.haloRatio, jagAmp, 'filament');
+            writeFractalLightningBolt(ar.pts, ar.coreR, ar.haloR, pStart, pEnd, {
+              seed: arcBucket * 2.3 + i * 3.7,
+              baseCoreRadius: baseCoreR,
+              haloRatio: spec.haloRatio,
+              jaggedAmp: jagAmp,
+              taperMode: 'filament',
+              tremorPhase: age,
+            });
             ctx.updateBoltGeo(ar.coreGeo, ar.pts, ar.coreR, 4);
             ctx.updateBoltGeo(ar.haloGeo, ar.pts, ar.haloR, 4);
+          }
+
+          for (let wi = 0; wi < whiskerTrees.length; wi++) {
+            const w = whiskerTrees[wi];
+            const show = env > 0.05;
+            w.tree.setVisible(show);
+            if (!show) continue;
+            const nd = nodes[(w.nodeIdx + arcBucket) % nodeCount];
+            const wa = w.ang + arcBucket * 0.95;
+            const wLen = (isTerrainGrid ? 1.15 : 1.45) * clampedScale;
+            whiskerEnd.set(
+              nd.pos.x + Math.cos(wa) * wLen,
+              nd.pos.y + (isTerrainGrid ? 0.65 : Math.sin(arcBucket * 1.7 + wi) * 0.75) * clampedScale,
+              nd.pos.z + Math.sin(wa) * wLen,
+            );
+            w.tree.rebuild(nd.pos, whiskerEnd, {
+              seed: arcBucket * 3.1 + wi * 6.3,
+              baseCoreRadius: baseCoreR * 0.72,
+              haloRatio: spec.haloRatio,
+              jaggedAmp: jagAmp * 0.75,
+              taperMode: 'outward',
+              tremorPhase: age,
+              sampleGroundY: ctx.sampleGroundY,
+            });
           }
         }
 
@@ -1970,7 +1966,7 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     };
   }
 
-  // A3. ELECTRIC PLASMA BALL WITH SNAPPING LIGHTNING ARCS (`zap_cannon`, `electro_ball`, `fusion_bolt`)
+  // A3. ELECTRIC PLASMA BALL WITH BRANCHING LIGHTNING WHIPS (`zap_cannon`, `electro_ball`, `fusion_bolt`)
   if (sub === 'electric_ball_arc') {
     const spec = styleProfile.electricArc ?? {
       thickness: 0.95,
@@ -1995,37 +1991,28 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       beadSize: isSmallFast ? 0.52 : 0.82,
     });
     const coreMat = ctx.makeBasicMat(spec.coreHex, 0.98, true);
-    const haloMat = ctx.makeBasicMat(spec.haloHex, 0.6, true);
-    const accentMat = ctx.makeBasicMat(spec.accentHex, 0.52, true);
+    const haloMat = ctx.makeBasicMat(spec.haloHex, 0.62, true);
+    const accentMat = ctx.makeBasicMat(spec.accentHex, 0.54, true);
 
-    const coronaArcCount = isSmallFast ? 5 : 8;
-    const coronaArcs: {
-      coreGeo: THREE.BufferGeometry;
-      haloGeo: THREE.BufferGeometry;
-      coreMesh: THREE.Mesh;
-      haloMesh: THREE.Mesh;
-      pts: THREE.Vector3[];
-      coreR: number[];
-      haloR: number[];
-      ang: number;
-      elev: number;
-    }[] = [];
+    const coronaArcCount = isSmallFast ? 5 : 7;
+    const coronaTrees: { tree: BranchingLightningTree3D; ang: number; elev: number }[] = [];
     for (let i = 0; i < coronaArcCount; i++) {
-      const cg = ctx.allocBoltGeo(8, 5);
-      const hg = ctx.allocBoltGeo(8, 5);
-      const cm = new THREE.Mesh(cg, coreMat);
-      const hm = new THREE.Mesh(hg, i % 2 === 0 ? haloMat : accentMat);
-      cm.frustumCulled = false;
-      hm.frustumCulled = false;
-      group.add(cm, hm);
-      coronaArcs.push({
-        coreGeo: cg,
-        haloGeo: hg,
-        coreMesh: cm,
-        haloMesh: hm,
-        pts: Array.from({ length: 8 }, () => new THREE.Vector3()),
-        coreR: new Array(8).fill(0.05),
-        haloR: new Array(8).fill(0.11),
+      coronaTrees.push({
+        tree: createBranchingLightningTree3D({
+          group,
+          allocBoltGeo: ctx.allocBoltGeo,
+          updateBoltGeo: ctx.updateBoltGeo,
+          coreMat,
+          haloMat: i % 2 === 0 ? haloMat : accentMat,
+          accentMat: i % 2 === 0 ? accentMat : haloMat,
+          trunkVerts: 9,
+          forkCount: 2,
+          forkVerts: 5,
+          subTwigsPerFork: isSmallFast ? 0 : 1,
+          twigVerts: 4,
+          radialSegs: 5,
+          forkLengthScale: 0.9,
+        }),
         ang: (i / coronaArcCount) * Math.PI * 2,
         elev: rnd(-0.6, 0.7),
       });
@@ -2045,8 +2032,8 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         const flick = 0.74 + 0.26 * Math.sin(age * spec.flickerHz * 4.0);
         orbMats.setFade(p < flightEnd + 0.08 ? 1 : fade);
         coreMat.opacity = fade * 0.96 * flick;
-        haloMat.opacity = fade * 0.6 * flick;
-        accentMat.opacity = fade * 0.52 * flick;
+        haloMat.opacity = fade * 0.62 * flick;
+        accentMat.opacity = fade * 0.54 * flick;
 
         const inFlight = p < flightEnd;
         const fp = Math.min(1, p / flightEnd);
@@ -2084,34 +2071,40 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
           });
         }
 
-        const bucket = Math.floor(age * spec.flickerHz);
+        const cadenceHz = Math.max(7, Math.min(12, spec.flickerHz * 0.62));
+        const bucket = Math.floor(age * cadenceHz);
         if (bucket !== lastBucket) {
           lastBucket = bucket;
-          const baseCoreR = 0.078 * spec.thickness * clampedScale;
-          const jagAmp = 0.52 * spec.jaggedness * clampedScale;
-          for (let i = 0; i < coronaArcs.length; i++) {
-            const ca = coronaArcs[i];
-            ca.coreMesh.visible = fade > 0.04;
-            ca.haloMesh.visible = fade > 0.04;
-            if (!ca.coreMesh.visible) continue;
+          const baseCoreR = 0.072 * spec.thickness * clampedScale;
+          const jagAmp = 0.68 * spec.jaggedness * clampedScale;
+          for (let i = 0; i < coronaTrees.length; i++) {
+            const ca = coronaTrees[i];
+            const show = fade > 0.04;
+            ca.tree.setVisible(show);
+            if (!show) continue;
             const ang = ca.ang + bucket * 0.55;
             sPt.copy(curPos);
             if (inFlight && i < 2) {
-              // Ground-skittering lightning whip snapping downward from the flying electric orb!
-              const gx = curPos.x + Math.cos(ang) * 1.15 * clampedScale;
-              const gz = curPos.z + Math.sin(ang) * 1.15 * clampedScale;
+              const gx = curPos.x + Math.cos(ang) * 1.25 * clampedScale;
+              const gz = curPos.z + Math.sin(ang) * 1.25 * clampedScale;
               ePt.set(gx, ctx.sampleGroundY(gx, gz) + 0.12, gz);
             } else {
-              const reach = (inFlight ? (isSmallFast ? 1.1 : 1.75) : (isSmallFast ? 2.4 : 4.2) * easeOutCubic(Math.min(1, (p - flightEnd) * 3.0))) * clampedScale;
+              const reach = (inFlight ? (isSmallFast ? 1.3 : 2.1) : (isSmallFast ? 2.6 : 4.5) * easeOutCubic(Math.min(1, (p - flightEnd) * 3.0))) * clampedScale;
               ePt.set(
                 curPos.x + Math.cos(ang) * reach,
                 Math.max(groundAtTo + 0.14, curPos.y + Math.sin(ca.elev + bucket * 0.4) * reach * (inFlight ? 0.6 : 0.42)),
                 curPos.z + Math.sin(ang) * reach,
               );
             }
-            writeJaggedArc(ca.pts, ca.coreR, ca.haloR, sPt, ePt, bucket * 2.5 + i * 3.7, baseCoreR, spec.haloRatio, jagAmp, 'outward');
-            ctx.updateBoltGeo(ca.coreGeo, ca.pts, ca.coreR, 5);
-            ctx.updateBoltGeo(ca.haloGeo, ca.pts, ca.haloR, 5);
+            ca.tree.rebuild(sPt, ePt, {
+              seed: bucket * 2.7 + i * 4.9 + ctx.castSeed,
+              baseCoreRadius: baseCoreR,
+              haloRatio: spec.haloRatio,
+              jaggedAmp: jagAmp,
+              taperMode: 'outward',
+              tremorPhase: age,
+              sampleGroundY: ctx.sampleGroundY,
+            });
           }
         }
 
@@ -2816,36 +2809,236 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
     };
   }
 
+  // G0. GLACIAL LANCE (`glacial_lance` 雪矛) — 3 sculpted faceted sapphire-cyan 3D ice javelins
+  //     crystallizing in mid-air and impaling straight into the target (ZERO pure-white washed-out ribbon blob!)
+  if (sub === 'drill_horn' && ctx.skillId.toLowerCase() === 'glacial_lance') {
+    const duration = 1.68 * styleProfile.durationScale;
+    const clampedScale = Math.min(2.0, scaleBoost);
+
+    // Rich cel-lit crystalline glacial materials (deep sapphire core + vibrant cyan blade edges + icy-blue glint)
+    const lanceBodyMat = ctx.makeLambertMat(0x228be6, 0x1c7ed6, 0.34, 0.96);
+    const lanceEdgeMat = ctx.makeLambertMat(0x66e8ff, 0x38bdf8, 0.42, 0.96);
+    const lanceTipMat = ctx.makeLambertMat(0xd0f4ff, 0x74e8ff, 0.48, 0.98);
+    const shockMat = ctx.makeElementalStreamMat({
+      mode: 5,
+      coreHex: 0xd8f8ff,
+      midHex: 0x38bdf8,
+      deepHex: 0x1d4ed8,
+      wobble: 0.05,
+      additive: true,
+      opacity: 0.52,
+    });
+
+    const lanceDir = TMP_DIR.subVectors(to, from);
+    lanceDir.y = -0.22; // Slight heroic downward lance impale angle!
+    if (lanceDir.lengthSq() < 1e-4) lanceDir.set(dirX, -0.22, dirZ);
+    lanceDir.normalize().clone();
+    const lanceQuat = new THREE.Quaternion().setFromUnitVectors(UP_VEC, lanceDir.clone());
+
+    const buildCrystalLance = (sizeMul: number) => {
+      const root = new THREE.Group();
+      // Tapered crystalline spear shaft
+      const shaft = new THREE.Mesh(geos.taperedCylGeo, lanceBodyMat);
+      shaft.position.y = -0.95 * sizeMul;
+      shaft.scale.set(0.14 * sizeMul, 2.2 * sizeMul, 0.14 * sizeMul);
+      // Faceted glacial diamond cross-guard wings
+      const guardL = new THREE.Mesh(geos.spikeGeo, lanceEdgeMat);
+      guardL.position.set(0.32 * sizeMul, 0.15 * sizeMul, 0);
+      guardL.rotation.z = -0.82;
+      guardL.scale.set(0.16 * sizeMul, 0.72 * sizeMul, 0.16 * sizeMul);
+      const guardR = new THREE.Mesh(geos.spikeGeo, lanceEdgeMat);
+      guardR.position.set(-0.32 * sizeMul, 0.15 * sizeMul, 0);
+      guardR.rotation.z = 0.82;
+      guardR.scale.set(0.16 * sizeMul, 0.72 * sizeMul, 0.16 * sizeMul);
+      // Main long razor-sharp glacial spearhead blade
+      const blade = new THREE.Mesh(geos.spikeGeo, lanceTipMat);
+      blade.position.y = 1.05 * sizeMul;
+      blade.scale.set(0.28 * sizeMul, 2.25 * sizeMul, 0.28 * sizeMul);
+      // Contrasting deep-sapphire inner blade spine so the silhouette pops against white snow!
+      const spine = new THREE.Mesh(geos.spikeGeo, lanceBodyMat);
+      spine.position.y = 0.65 * sizeMul;
+      spine.scale.set(0.34 * sizeMul, 1.35 * sizeMul, 0.16 * sizeMul);
+      root.add(shaft, guardL, guardR, blade, spine);
+      root.quaternion.copy(lanceQuat);
+      return root;
+    };
+
+    const lances: {
+      mesh: THREE.Group;
+      lat: number;
+      hOff: number;
+      delay: number;
+      sizeMul: number;
+      impacted: boolean;
+    }[] = [
+      { mesh: buildCrystalLance(1.18 * clampedScale), lat: 0, hOff: 1.55 * clampedScale, delay: 0, sizeMul: 1.18, impacted: false },
+      { mesh: buildCrystalLance(0.76 * clampedScale), lat: -1.15 * clampedScale, hOff: 1.95 * clampedScale, delay: 0.08, sizeMul: 0.76, impacted: false },
+      { mesh: buildCrystalLance(0.76 * clampedScale), lat: 1.15 * clampedScale, hOff: 1.85 * clampedScale, delay: 0.14, sizeMul: 0.76, impacted: false },
+    ];
+    for (const l of lances) {
+      l.mesh.visible = false;
+      group.add(l.mesh);
+    }
+
+    // Crisp frost shock ring expanding at target impale point
+    const frostRing = new THREE.Mesh(geos.raggedBandGeo, shockMat);
+    frostRing.position.set(to.x, groundAtTo + 0.18, to.z);
+    frostRing.visible = false;
+    group.add(frostRing);
+
+    // 2 sleek translucent slipstream rings trailing around the hero lance
+    const slipRings: { mesh: THREE.Mesh; offsetT: number }[] = [];
+    for (let i = 0; i < 2; i++) {
+      const rm = new THREE.Mesh(geos.raggedBandGeo, shockMat);
+      rm.quaternion.copy(lanceQuat);
+      rm.visible = false;
+      group.add(rm);
+      slipRings.push({ mesh: rm, offsetT: 0.2 + i * 0.22 });
+    }
+
+    const startPosTmp = new THREE.Vector3();
+    const endPosTmp = new THREE.Vector3();
+
+    return {
+      duration,
+      lightIndex,
+      update: (_dt, age, p) => {
+        const fade = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
+        lanceBodyMat.opacity = fade * 0.96;
+        lanceEdgeMat.opacity = fade * 0.96;
+        lanceTipMat.opacity = fade * 0.98;
+        ctx.syncStreamMat(shockMat, age * 2.2, fade * 0.52);
+
+        for (let i = 0; i < lances.length; i++) {
+          const l = lances[i];
+          const lp = (p - l.delay) / (1 - l.delay);
+          if (lp < 0 || fade <= 0.02) {
+            l.mesh.visible = false;
+            continue;
+          }
+          l.mesh.visible = true;
+          startPosTmp.set(
+            from.x - dirX * 1.2 + perpX * l.lat,
+            Math.max(ctx.groundAtFrom + 1.0, from.y + l.hOff),
+            from.z - dirZ * 1.2 + perpZ * l.lat,
+          );
+          endPosTmp.set(
+            to.x + perpX * (l.lat * 0.55),
+            groundAtTo + 0.55 * l.sizeMul,
+            to.z + perpZ * (l.lat * 0.55),
+          );
+
+          if (lp < 0.2) {
+            // Phase 1: Crystallize & lock aim in mid-air
+            const cp = smooth01(lp / 0.2);
+            l.mesh.position.copy(startPosTmp);
+            l.mesh.scale.setScalar(0.25 + cp * 0.75);
+          } else if (lp < 0.44) {
+            // Phase 2: Supersonic glacial spear thrust!
+            const tp = smooth01((lp - 0.2) / 0.24);
+            l.mesh.position.lerpVectors(startPosTmp, endPosTmp, tp);
+            l.mesh.scale.set(1, 1 + Math.sin(tp * Math.PI) * 0.22, 1);
+            if (tp >= 0.92 && !l.impacted) {
+              l.impacted = true;
+              if (i === 0) {
+                ctx.addShake(0.56);
+                ctx.addFovPunch(0.46);
+              }
+              particles.spawnBurst({
+                x: endPosTmp.x,
+                y: groundAtTo + 0.55,
+                z: endPosTmp.z,
+                kind: PARTICLE_KIND.ICE,
+                count: i === 0 ? 26 : 12,
+                speedMin: 4.5,
+                speedMax: 13.0,
+                upBias: 3.6,
+                dirX,
+                dirY: 0.3,
+                dirZ,
+                spread: 1.5,
+                radiusMin: 0.08,
+                radiusMax: 0.18,
+                lifeMin: 0.65,
+                lifeMax: 1.45,
+                palette: [0x1c7ed6, 0x38bdf8, 0x99f6ff, 0xffffff],
+              });
+            }
+          } else {
+            // Phase 3: Impaled into target ground, vibrating crisply then shattering away!
+            const vib = Math.max(0, 1 - (lp - 0.44) * 5.0) * 0.07;
+            l.mesh.position.set(
+              endPosTmp.x + Math.sin(age * 62 + i) * vib,
+              endPosTmp.y,
+              endPosTmp.z + Math.cos(age * 58 + i) * vib,
+            );
+            l.mesh.scale.setScalar(0.85 + 0.15 * fade);
+          }
+        }
+
+        // Slipstream frost rings around hero lance during thrust
+        const heroLp = Math.max(0, p);
+        for (let i = 0; i < slipRings.length; i++) {
+          const sr = slipRings[i];
+          const show = heroLp >= 0.18 && heroLp <= 0.54;
+          sr.mesh.visible = show;
+          if (show) {
+            const st = smooth01((heroLp - 0.18) / 0.36);
+            sr.mesh.position.lerpVectors(muzzle, to, Math.max(0, st - sr.offsetT * 0.35));
+            sr.mesh.position.y = Math.max(sr.mesh.position.y, groundAtTo + 0.9);
+            const rr = (0.55 + st * 1.15) * clampedScale;
+            sr.mesh.scale.set(rr, 0.42 * clampedScale, rr);
+          }
+        }
+
+        // Expanding glacial frost shock ring at impact
+        const impP = (p - 0.4) / 0.56;
+        frostRing.visible = impP >= 0 && impP <= 1;
+        if (frostRing.visible) {
+          const ep = easeOutCubic(impP);
+          frostRing.rotation.y = age * 2.2;
+          frostRing.scale.set((0.7 + ep * 3.6) * clampedScale, (0.5 + Math.sin(impP * Math.PI) * 0.85) * clampedScale, (0.7 + ep * 3.4) * clampedScale);
+        }
+
+        if (lightIndex >= 0) {
+          ctx.lights[lightIndex].position.set(to.x, groundAtTo + 1.8, to.z);
+          ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 3.6 * clampedScale;
+        }
+      },
+    };
+  }
+
   // G. COMET DASH / SPEED DASH / DRILL HORN (`flare_blitz`, `extreme_speed`, `megahorn`, `brave_bird`, `volt_tackle`, `aqua_jet`)
   if (sub === 'comet_dash' || sub === 'speed_dash' || sub === 'drill_horn') {
     const duration = 1.45 * styleProfile.durationScale;
     const isDrill = sub === 'drill_horn';
     const cloakMat = ctx.makeElementalStreamMat({
       mode: isDrill ? 4 : 3,
-      coreHex: 0xffffff,
-      midHex: colBright,
-      deepHex: colMid,
-      wobble: 0.06,
-      additive: true,
-      opacity: 0.9,
+      coreHex: colBright,
+      midHex: colMid,
+      deepHex: colDeep,
+      wobble: 0.05,
+      additive: !isDrill,
+      opacity: isDrill ? 0.72 : 0.78,
     });
-    const nose = new THREE.Mesh(isDrill ? geos.spikeGeo : geos.shockConeGeo, cloakMat);
+    const noseMat = isDrill ? ctx.makeLambertMat(colMid, colBright, 0.38, 0.96) : cloakMat;
+    const nose = new THREE.Mesh(isDrill ? geos.spikeGeo : geos.shockConeGeo, noseMat);
     const noseDir = TMP_DIR.subVectors(to, from).normalize().clone();
     const noseQuat = new THREE.Quaternion().setFromUnitVectors(UP_VEC, noseDir);
     nose.quaternion.copy(noseQuat);
     group.add(nose);
 
-    const ribbonCount = Math.floor(rnd(5, 8));
+    const ribbonCount = isDrill ? 3 : Math.floor(rnd(4, 6));
     const ribbons: { mesh: THREE.Mesh; lat: number; hOff: number; roll: number; len: number; delay: number }[] = [];
     for (let i = 0; i < ribbonCount; i++) {
       const m = new THREE.Mesh(geos.windRibbonGeo, cloakMat);
       group.add(m);
       ribbons.push({
         mesh: m,
-        lat: rnd(-1.1, 1.1) * scaleBoost,
-        hOff: rnd(0.35, 1.6) * scaleBoost,
-        roll: rnd(-1.2, 1.2),
-        len: rnd(2.2, 4.2) * scaleBoost,
+        lat: rnd(-0.85, 0.85) * scaleBoost,
+        hOff: rnd(0.45, 1.4) * scaleBoost,
+        roll: rnd(-1.1, 1.1),
+        len: rnd(1.8, 3.2) * scaleBoost,
         delay: rnd(0, 0.16),
       });
     }
@@ -2856,7 +3049,10 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
       lightIndex,
       update: (dt, age, p) => {
         const fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
-        ctx.syncStreamMat(cloakMat, age * 2.4, fade * 0.9);
+        ctx.syncStreamMat(cloakMat, age * 2.4, fade * (isDrill ? 0.65 : 0.78));
+        if (isDrill && noseMat instanceof THREE.MeshLambertMaterial) {
+          noseMat.opacity = fade * 0.96;
+        }
 
         const rush = smooth01(Math.min(1, p / 0.42));
         nose.visible = p < 0.76;
@@ -2864,7 +3060,11 @@ export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltS
         nose.position.y = Math.max(nose.position.y, groundAtTo + 0.85);
         if (isDrill) nose.rotateY(dt * 24);
         const env = Math.sin(Math.min(1, p / 0.76) * Math.PI);
-        nose.scale.set((0.6 + env * 0.85) * scaleBoost, (1.8 + env * 2.2) * scaleBoost, (0.6 + env * 0.85) * scaleBoost);
+        nose.scale.set(
+          (isDrill ? 0.45 + env * 0.55 : 0.55 + env * 0.75) * scaleBoost,
+          (isDrill ? 1.55 + env * 1.65 : 1.7 + env * 2.0) * scaleBoost,
+          (isDrill ? 0.45 + env * 0.55 : 0.55 + env * 0.75) * scaleBoost,
+        );
 
         if (rush >= 0.95 && !impacted) {
           impacted = true;

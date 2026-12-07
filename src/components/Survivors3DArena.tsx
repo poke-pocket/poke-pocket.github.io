@@ -2567,7 +2567,11 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     setActiveWorldDestructionManager3D(worldDestruction);
     const physicalParticles = createPhysicalParticleField3D(scene);
     const physicalSkillVfx = createPhysicalSkillVfx3D(scene, physicalParticles, getTerrainHeight3D);
-    const skillConstructs = createDestructibleSkillConstructManager3D(scene, physicalParticles);
+    const skillConstructs = createDestructibleSkillConstructManager3D(scene, physicalParticles, {
+      onShatter: (kind, intensity) => {
+        sound.playShatterSfx(kind === 'ice_spire' ? 'ice' : 'stone', intensity);
+      },
+    });
     const skillAtmosphere = createSkillAtmosphereController3D(scene);
     const terrainTunnels = createTerrainTunnelManager3D({
       root: scene,
@@ -3927,7 +3931,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       const wCtx = getLiveDestructionWeather();
       const applyImpactNow = () => {
         if (disposed) return;
-        applySkillToWorldDestruction3D(
+        const destRes = applySkillToWorldDestruction3D(
           {
             worldDestruction,
             physicalParticles,
@@ -3952,6 +3956,9 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             skillId: resolvedSkillId,
           },
         );
+        if (destRes.bouldersShattered > 0) {
+          sound.playShatterSfx('stone', Math.min(1.4, 0.9 + destRes.bouldersShattered * 0.18));
+        }
         // Apply skill shatter damage against existing fragile ice/stone barriers, then erupt new sculpted colliding constructs!
         skillConstructs.applySkillDamage({
           x: impact.targetX,
