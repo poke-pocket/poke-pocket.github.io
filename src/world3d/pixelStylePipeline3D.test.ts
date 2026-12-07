@@ -310,20 +310,26 @@ describe('Ink-Studio 3D Pixel Style Pipeline, Auto Governor & Benchmark', () => 
       playerX: 0,
       playerY: 0,
       playerZ: 0,
+      cameraX: 0,
+      cameraZ: 0,
+      windSway: 2.2,
       floraGroup,
       townsGroup,
       config: PIXEL_STYLE_TIER_PRESETS.standard,
       solarPhase: 'day',
     });
 
-    // Nearby 2D paper billboard is hidden while 3D volumetric crown splats render!
+    // Nearby 2D paper billboard is hidden while 3D volumetric crown splats render with live wind uniform!
     const nearTreeSplats = worldSplats.getFoliageSplatCount();
-    expect(nearTreeSplats).toBeGreaterThan(200); // Hero close-up Tier 0 (<16m) uses dense rich splats!
+    const nearAvgDiam = worldSplats.getAverageSplatDiameter();
+    expect(nearTreeSplats).toBeGreaterThan(420); // Ultra close-up Tier 0 (<10m) subdivides into fine dense foliage & bark!
+    expect(nearAvgDiam).toBeGreaterThan(0.1);
+    expect((worldSplats.foliageMesh.material as THREE.ShaderMaterial).uniforms.uWindStrength.value).toBeCloseTo(2.2, 3);
     expect(worldSplats.foliageMesh.visible).toBe(true);
     expect(wildBillboard.visible).toBe(false);
     expect(worldSplats.motesMesh.visible).toBe(true);
 
-    // Moving the same tree far away (72m, Tier 3) smoothly scales down sphere count for high FPS!
+    // Moving the same tree far away (72m, Tier 4) drops splat count AND enlarges splat diameter smoothly!
     wildTree.position.set(72, 0, 0);
     worldSplats.update({
       dt: 0.016,
@@ -331,14 +337,37 @@ describe('Ink-Studio 3D Pixel Style Pipeline, Auto Governor & Benchmark', () => 
       playerX: 10,
       playerY: 0,
       playerZ: 0,
+      cameraX: 10,
+      cameraZ: 0,
+      windSway: 1.0,
       floraGroup,
       townsGroup,
       config: PIXEL_STYLE_TIER_PRESETS.standard,
       solarPhase: 'day',
     });
     const farTreeSplats = worldSplats.getFoliageSplatCount();
+    const farAvgDiam = worldSplats.getAverageSplatDiameter();
     expect(farTreeSplats).toBeGreaterThan(10);
-    expect(farTreeSplats).toBeLessThan(nearTreeSplats / 3);
+    expect(farTreeSplats).toBeLessThan(nearTreeSplats / 4);
+    expect(nearAvgDiam).toBeLessThan(farAvgDiam * 0.62); // Closer trees MUST use significantly finer spheres!
+
+    // Zooming/orbiting the camera right up next to that distant tree subdivides it into Tier 0 even if player stays far!
+    worldSplats.update({
+      dt: 0.016,
+      timeSec: 1.35,
+      playerX: 10,
+      playerY: 0,
+      playerZ: 0,
+      cameraX: 68,
+      cameraZ: 2,
+      windSway: 1.0,
+      floraGroup,
+      townsGroup,
+      config: PIXEL_STYLE_TIER_PRESETS.standard,
+      solarPhase: 'day',
+    });
+    expect(worldSplats.getFoliageSplatCount()).toBeGreaterThan(420);
+    expect(worldSplats.getAverageSplatDiameter()).toBeLessThan(farAvgDiam * 0.62);
 
     // Turning OFF restores 2D paper billboard cleanly!
     worldSplats.update({

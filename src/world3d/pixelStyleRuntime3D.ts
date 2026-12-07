@@ -6,6 +6,7 @@ import {
   type PixelStylePrefs,
 } from '../types/pet';
 import { GLOBAL_ORGANIC_AREA_TIME } from './organicAreaField3D';
+import { GLOBAL_FLORA_WEATHER_UNIFORMS } from './weatherFloraMaterial3D';
 import {
   PixelStyleAutoGovernor,
   estimateInitialAutoTier,
@@ -101,6 +102,11 @@ export function createPixelStyleRuntime3D(
 
   const renderFrame = (input: PixelStyleRenderFrameInput): PixelStylePrefs => {
     GLOBAL_ORGANIC_AREA_TIME.value = input.timeSec;
+    GLOBAL_FLORA_WEATHER_UNIFORMS.uTime.value = input.timeSec;
+    const liveWindSway = input.terrain?.windSway ?? GLOBAL_FLORA_WEATHER_UNIFORMS.uWindSway.value ?? 1.0;
+    if (input.terrain?.windSway !== undefined) {
+      GLOBAL_FLORA_WEATHER_UNIFORMS.uWindSway.value = Math.max(0.4, Math.min(6.0, input.terrain.windSway));
+    }
     const psPrefs = input.prefs.pixelStyle;
     syncBenchmarkSeed(input.prefs);
 
@@ -122,6 +128,9 @@ export function createPixelStyleRuntime3D(
       playerX: input.playerX,
       playerY: input.playerY,
       playerZ: input.playerZ,
+      cameraX: input.camera.position.x,
+      cameraZ: input.camera.position.z,
+      windSway: liveWindSway,
       floraGroup: input.floraGroup,
       townsGroup: input.townsGroup,
       config: effective,

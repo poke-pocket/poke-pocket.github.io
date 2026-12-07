@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VoxelGrid3D, linearizeVoxelPalette } from './voxelMesher3D';
+import { GLOBAL_FLORA_WEATHER_UNIFORMS } from './weatherFloraMaterial3D';
 
 export type TreeLeafShape = 'broad' | 'upright' | 'weeping';
 export interface VoxelTreeOptions {
@@ -125,7 +126,41 @@ export function createVoxelTreeGeometry(options: Partial<VoxelTreeOptions> = {})
 
 /** Position the root on the soil surface. Each mesh owns its geometry and material. */
 export function createVoxelTree3D(options: Partial<VoxelTreeOptions> = {}) {
-  const material = new THREE.MeshLambertMaterial({vertexColors:true});
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = GLOBAL_FLORA_WEATHER_UNIFORMS.uTime;
+    shader.uniforms.uWindSway = GLOBAL_FLORA_WEATHER_UNIFORMS.uWindSway;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform float uWindTime;
+uniform float uWindSway;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+  float treeHWeight = smoothstep(0.26, 0.96, transformed.y);
+  if (treeHWeight > 0.001) {
+    float ws = clamp(uWindSway, 0.35, 4.0);
+    float radialW = smoothstep(0.06, 0.42, length(transformed.xz));
+    float swayW = treeHWeight * (0.42 + 0.58 * radialW);
+    vec3 wAnchor = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    float gust = 0.62 + 0.38 * sin(uWindTime * 0.64 - wAnchor.x * 0.06 - wAnchor.z * 0.05);
+    float treePh = wAnchor.x * 0.21 + wAnchor.z * 0.17;
+    float slowAmp = (0.015 + 0.012 * ws) * swayW * gust;
+    transformed.x += sin(uWindTime * (1.45 + ws * 0.4) + treePh) * slowAmp;
+    transformed.z += cos(uWindTime * (1.22 + ws * 0.35) + treePh * 0.8) * slowAmp * 0.78;
+    // Outer leaf-cluster micro-rustle
+    float leafPh = transformed.x * 16.0 + transformed.y * 19.0 + transformed.z * 14.0 + treePh;
+    float rustle = (0.007 + 0.005 * ws) * swayW * radialW * gust;
+    transformed.x += sin(uWindTime * (3.6 + ws * 1.0) + leafPh) * rustle;
+    transformed.y += cos(uWindTime * (4.2 + ws * 0.9) + leafPh * 1.15) * rustle * 0.6;
+    transformed.z += cos(uWindTime * (3.1 + ws * 0.85) + leafPh * 0.9) * rustle * 0.8;
+  }`,
+      );
+  };
+  material.customProgramCacheKey = () => 'voxel_tree_wind_v1';
   const tree = new THREE.Mesh(createVoxelTreeGeometry(options), material);
   tree.name = '体素树';
   tree.castShadow = tree.receiveShadow = true;

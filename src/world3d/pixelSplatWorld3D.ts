@@ -9,14 +9,14 @@ import { tagSceneCategory3D } from './pixelStylePipeline3D';
  *   scaled proportionally to EVERY tree size (3m park saplings up to 12m wild pines -> dense & lush even 2m close!)
  * - Single GPU draw call via InstancedBufferGeometry + custom GLSL3 Gaussian disc shader with spherical dome shading.
  */
-export const MAX_VOLUMETRIC_FOLIAGE_SPLATS = 26000;
+export const MAX_VOLUMETRIC_FOLIAGE_SPLATS = 36000;
 export const MAX_AMBIENT_WORLD_MOTES = 140;
 
 const FOLIAGE_BUDGET_BY_DENSITY: Record<SplatVfxDensityId, number> = {
   off: 0,
-  low: 8000,
-  medium: 16500,
-  high: 26000,
+  low: 10000,
+  medium: 22000,
+  high: 36000,
 };
 
 const MOTE_BUDGET_BY_DENSITY: Record<SplatVfxDensityId, number> = {
@@ -147,21 +147,43 @@ precision highp float;
 
 in vec3 aCenter;
 in vec3 aColor;
-in vec2 aMeta; // x = worldDiameter, y = windSwayWeight (0 = trunk, 1 = outer leaves)
+// x = worldDiameter, y = windSwayWeight (0 = rooted trunk, 1 = outer leaf tips),
+// z = shapeSeed (< 0 = furrowed bark, >= 0 = scalloped botanical leaf cluster), w = treePhase
+in vec4 aMeta;
 
 uniform float uWindTime;
+uniform float uWindStrength;
 
 out vec2 vQuad;
 out vec3 vColor;
+out float vShapeSeed;
+out float vShimmer;
 
 void main() {
   vec3 worldPos = aCenter;
   float swayW = aMeta.y;
-  if (swayW > 0.01) {
-    float ph = worldPos.x * 0.55 + worldPos.z * 0.45;
-    worldPos.x += sin(uWindTime * 1.9 + ph) * 0.075 * swayW;
-    worldPos.z += cos(uWindTime * 1.6 + ph * 0.85) * 0.055 * swayW;
-    worldPos.y += sin(uWindTime * 2.3 + ph * 1.2) * 0.025 * swayW;
+  float shimmer = 1.0;
+  if (swayW > 0.005) {
+    float ws = clamp(uWindStrength, 0.35, 4.0);
+    // Layer 1: Coherent traveling breeze wave sweeping across canopies
+    float gustField = 0.60 + 0.40 * sin(uWindTime * 0.62 - worldPos.x * 0.055 - worldPos.z * 0.048);
+    float treePh = aMeta.w;
+    float slowSpeed = 1.45 + ws * 0.45;
+    float canopyAmp = (0.16 + 0.14 * ws) * swayW * gustField;
+    worldPos.x += sin(uWindTime * slowSpeed + treePh) * canopyAmp;
+    worldPos.z += cos(uWindTime * (slowSpeed * 0.84) + treePh * 0.73) * canopyAmp * 0.74;
+    worldPos.y += sin(uWindTime * (slowSpeed * 1.32) + treePh * 1.15) * canopyAmp * 0.24;
+
+    // Layer 2: Crisp individual outer leaf-cluster flutter & sunlit shimmer (strongest on outer foliage!)
+    float outer = swayW * swayW;
+    float leafPh = aMeta.z * 2.3 + worldPos.x * 1.35 + worldPos.y * 1.7 + worldPos.z * 1.25;
+    float flutterSpeed = 3.4 + ws * 1.15;
+    float flutterAmp = (0.075 + 0.055 * ws) * outer * gustField;
+    worldPos.x += sin(uWindTime * flutterSpeed + leafPh) * flutterAmp;
+    worldPos.y += cos(uWindTime * (flutterSpeed * 1.18) + leafPh * 1.17) * flutterAmp * 0.68;
+    worldPos.z += cos(uWindTime * (flutterSpeed * 0.91) + leafPh * 0.83) * flutterAmp * 0.82;
+
+    shimmer = 1.0 + sin(uWindTime * (flutterSpeed * 0.95) + leafPh) * 0.075 * outer;
   }
 
   vec4 mvCenter = modelViewMatrix * vec4(worldPos, 1.0);
@@ -171,6 +193,8 @@ void main() {
 
   vQuad = position.xy * 2.0; // -1..+1
   vColor = aColor;
+  vShapeSeed = aMeta.z;
+  vShimmer = shimmer;
 }
 `;
 
@@ -179,24 +203,42 @@ precision highp float;
 
 in vec2 vQuad;
 in vec3 vColor;
+in float vShapeSeed;
+in float vShimmer;
 
 uniform vec3 uLightGain;
 
 out vec4 fragColor;
 
 void main() {
-  // Crisp round Gaussian splat footprint (slightly fuller cutoff 0.34 so overlapping canopy blobs seal seamlessly!)
-  float r2 = dot(vQuad, vQuad);
-  if (r2 > 1.0) discard;
-  float g = exp(-1.55 * r2);
-  if (g < 0.34) discard;
+  float r = length(vQuad);
+  if (r > 1.0) discard;
 
-  // Soft sunlit dome lighting (NOTE: vColor is ALREADY linear from THREE.Color.setHex() — NEVER double-pow!)
-  vec3 domeN = vec3(vQuad.x, vQuad.y, sqrt(max(0.0, 1.0 - r2)));
-  float ndl = dot(domeN, normalize(vec3(-0.36, 0.74, 0.56)));
-  float shade = mix(0.74, 1.32, smoothstep(-0.35, 0.85, ndl));
+  float shade = 1.0;
+  if (vShapeSeed < 0.0) {
+    // Furrowed woody bark & gnarled boughs (subtle irregular contour + vertical bark ridges)
+    float barkSeed = -vShapeSeed;
+    float ang = atan(vQuad.y, vQuad.x);
+    float barkEdge = 0.88 + 0.08 * sin(ang * 3.0 + barkSeed) + 0.04 * cos(ang * 6.0 - barkSeed * 1.3);
+    if (r > barkEdge) discard;
+    float rNorm = r / max(0.2, barkEdge);
+    float grain = sin(vQuad.x * 10.5 + barkSeed * 2.1) * 0.09 + cos(vQuad.y * 5.0 - barkSeed) * 0.05;
+    vec3 domeN = vec3(vQuad.x, vQuad.y * 0.55, sqrt(max(0.0, 1.0 - min(0.99, rNorm * rNorm))));
+    float ndl = dot(normalize(domeN), normalize(vec3(-0.42, 0.58, 0.70)));
+    shade = mix(0.72, 1.22, smoothstep(-0.35, 0.82, ndl)) + grain;
+  } else {
+    // Organic 5-lobe scalloped botanical leaf tuft + dappled painterly foliage grain (never smooth plastic balls!)
+    float ang = atan(vQuad.y, vQuad.x);
+    float lobeEdge = 0.81 + 0.12 * sin(ang * 5.0 + vShapeSeed) + 0.07 * cos(ang * 3.0 - vShapeSeed * 1.6);
+    if (r > lobeEdge) discard;
+    float rNorm = r / max(0.2, lobeEdge);
+    vec3 domeN = vec3(vQuad.x, vQuad.y, sqrt(max(0.0, 1.0 - min(0.99, rNorm * rNorm))));
+    float ndl = dot(normalize(domeN), normalize(vec3(-0.36, 0.74, 0.56)));
+    float dapple = sin(vQuad.x * 7.5 + vShapeSeed) * cos(vQuad.y * 7.5 - vShapeSeed * 1.3) * 0.075;
+    shade = mix(0.74, 1.30, smoothstep(-0.32, 0.86, ndl)) + dapple;
+  }
 
-  vec3 linCol = max(vColor, vec3(0.0)) * shade * uLightGain;
+  vec3 linCol = max(vColor, vec3(0.0)) * shade * vShimmer * uLightGain;
   fragColor = vec4(linCol, 1.0);
 }
 `;
@@ -210,6 +252,9 @@ export interface PixelSplatWorld3D {
     playerX: number;
     playerY: number;
     playerZ: number;
+    cameraX?: number;
+    cameraZ?: number;
+    windSway?: number;
     floraGroup: THREE.Object3D;
     townsGroup: THREE.Object3D;
     config: PixelStylePrefs;
@@ -217,6 +262,8 @@ export interface PixelSplatWorld3D {
   }) => void;
   invalidateCache: () => void;
   getFoliageSplatCount: () => number;
+  /** Diagnostic helper: returns mean splat diameter across currently baked foliage instances */
+  getAverageSplatDiameter: () => number;
   dispose: () => void;
 }
 
@@ -228,11 +275,11 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
 
   const centersArr = new Float32Array(MAX_VOLUMETRIC_FOLIAGE_SPLATS * 3);
   const colorsArr = new Float32Array(MAX_VOLUMETRIC_FOLIAGE_SPLATS * 3);
-  const metaArr = new Float32Array(MAX_VOLUMETRIC_FOLIAGE_SPLATS * 2);
+  const metaArr = new Float32Array(MAX_VOLUMETRIC_FOLIAGE_SPLATS * 4);
 
   const centersAttr = new THREE.InstancedBufferAttribute(centersArr, 3);
   const colorsAttr = new THREE.InstancedBufferAttribute(colorsArr, 3);
-  const metaAttr = new THREE.InstancedBufferAttribute(metaArr, 2);
+  const metaAttr = new THREE.InstancedBufferAttribute(metaArr, 4);
   centersAttr.setUsage(THREE.DynamicDrawUsage);
   colorsAttr.setUsage(THREE.DynamicDrawUsage);
   metaAttr.setUsage(THREE.DynamicDrawUsage);
@@ -251,6 +298,7 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
     transparent: false,
     uniforms: {
       uWindTime: { value: 0 },
+      uWindStrength: { value: 1.0 },
       uLightGain: { value: new THREE.Vector3(1.0, 1.0, 1.0) },
     },
   });
@@ -301,6 +349,8 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
 
   let lastBakeX = Number.NaN;
   let lastBakeZ = Number.NaN;
+  let lastBakeCamX = Number.NaN;
+  let lastBakeCamZ = Number.NaN;
   let lastBakeBudget = -1;
   let lastFloraChildCount = -1;
   let lastTownChildCount = -1;
@@ -316,9 +366,11 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
     swayWeight: number,
     hex: number,
     brightMul = 1.0,
+    shapeSeed = 1.0,
+    treePhase = 0.0,
   ) => {
     const i3 = idx * 3;
-    const i2 = idx * 2;
+    const i4 = idx * 4;
     centersArr[i3] = x;
     centersArr[i3 + 1] = y;
     centersArr[i3 + 2] = z;
@@ -326,8 +378,10 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
     colorsArr[i3] = Math.min(1, tmpColor.r);
     colorsArr[i3 + 1] = Math.min(1, tmpColor.g);
     colorsArr[i3 + 2] = Math.min(1, tmpColor.b);
-    metaArr[i2] = diameter;
-    metaArr[i2 + 1] = swayWeight;
+    metaArr[i4] = diameter;
+    metaArr[i4 + 1] = swayWeight;
+    metaArr[i4 + 2] = shapeSeed;
+    metaArr[i4 + 3] = treePhase;
   };
 
   const restoreHidden2DTrees = () => {
@@ -358,6 +412,8 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
   const bakeNearbyVolumetricTrees = (
     px: number,
     pz: number,
+    camX: number,
+    camZ: number,
     floraGroup: THREE.Object3D,
     townsGroup: THREE.Object3D,
     budget: number,
@@ -370,9 +426,14 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
       return;
     }
 
-    const MAX_RADIUS = 116;
+    const MAX_RADIUS = 118;
     const MAX_RADIUS_SQ = MAX_RADIUS * MAX_RADIUS;
     const candidates: ResolvedTreeCandidate[] = [];
+    const evalFocusDistSq = (wx: number, wz: number) => {
+      const dpSq = (wx - px) * (wx - px) + (wz - pz) * (wz - pz);
+      const dcSq = (wx - camX) * (wx - camX) + (wz - camZ) * (wz - camZ);
+      return Math.min(dpSq, dcSq);
+    };
 
     const floraChildren = floraGroup.children;
     for (let i = 0; i < floraChildren.length; i++) {
@@ -389,9 +450,7 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
           : 1;
       const wx = ch.position.x;
       const wz = ch.position.z;
-      const dx = wx - px;
-      const dz = wz - pz;
-      const distSq = dx * dx + dz * dz;
+      const distSq = evalFocusDistSq(wx, wz);
       if (distSq > MAX_RADIUS_SQ) continue;
       const seed = Math.round(wx * 31 + wz * 97);
       candidates.push({
@@ -421,9 +480,7 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
         if (a.h < 2.2) continue;
         const wx = ox + a.x;
         const wz = oz + a.z;
-        const dx = wx - px;
-        const dz = wz - pz;
-        const distSq = dx * dx + dz * dz;
+        const distSq = evalFocusDistSq(wx, wz);
         if (distSq > MAX_RADIUS_SQ) continue;
         const seed = Math.round(wx * 47 + wz * 113);
         candidates.push({
@@ -454,63 +511,84 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
 
     for (let ci = 0; ci < candidates.length; ci++) {
       const tree = candidates[ci];
-      // 5-Tier Distance-Driven Gaussian-Splat Detail LOD:
-      // Closer trees receive MUCH denser, smaller sculpted spheres + root flares + forked boughs + sunlit micro-leaf clusters;
-      // Farther trees smoothly drop sphere count while enlarging disc radii to keep one seamless unified silhouette to 116m!
-      const dSq = tree.distSq;
-      let lodTier: 0 | 1 | 2 | 3 | 4;
+      // 6-Tier Continuous Camera+Player Distance-Driven Botanical Detail LOD:
+      // The closer the player OR camera gets to a tree, the FINER & DENSER its leaf clusters, bark strands,
+      // gnarled roots, forked boughs & shimmering outer leaf tips become — NEVER coarse giant balls up close!
+      const dist = Math.sqrt(tree.distSq);
+      let lodTier: 0 | 1 | 2 | 3 | 4 | 5;
       let trunkCount: number;
       let coreCount: number;
       let lobeCount: number;
       let tuftCount: number;
       let microRimCount: number;
-      let radiusCompensation: number;
+      let radiusScale: number;
+      let trunkDetailScale: number;
 
-      if (dSq < 16 * 16) {
-        // Tier 0 · Hero Close-Up (< 16m): ultra-rich Inkwell Rebirth detail (~284 splats/tree!)
+      if (dist < 10) {
+        // Tier 0 · Ultra Close-Up (< 10m): delicate fine-grain leaf sprays & multi-strand furrowed bark (~510 splats!)
+        const t = dist / 10;
         lodTier = 0;
-        trunkCount = 30;
-        coreCount = 34;
-        lobeCount = 108;
-        tuftCount = 84;
-        microRimCount = 28;
-        radiusCompensation = 0.92;
-      } else if (dSq < 32 * 32) {
-        // Tier 1 · Near (16m–32m): lush sculpted 3-layer detail (~164 splats/tree)
+        trunkCount = 52;
+        coreCount = 46;
+        lobeCount = 185;
+        tuftCount = 158;
+        microRimCount = 70;
+        radiusScale = 0.44 + t * 0.12; // 0.44..0.56 (less than HALF the old giant ball diameter!)
+        trunkDetailScale = 0.56 + t * 0.1;
+      } else if (dist < 20) {
+        // Tier 1 · Close (10m–20m): rich sculpted botanical leaf clusters & forked boughs (~305 splats)
+        const t = (dist - 10) / 10;
         lodTier = 1;
-        trunkCount = 20;
-        coreCount = 24;
-        lobeCount = 66;
-        tuftCount = 46;
-        microRimCount = 8;
-        radiusCompensation = 1.0;
-      } else if (dSq < 54 * 54) {
-        // Tier 2 · Mid (32m–54m): balanced medium splats (~84 splats/tree)
+        trunkCount = 34;
+        coreCount = 32;
+        lobeCount = 114;
+        tuftCount = 96;
+        microRimCount = 30;
+        radiusScale = 0.56 + t * 0.16; // 0.56..0.72
+        trunkDetailScale = 0.66 + t * 0.12;
+      } else if (dist < 34) {
+        // Tier 2 · Near-Mid (20m–34m): crisp scalloped mid-range foliage (~166 splats)
+        const t = (dist - 20) / 14;
         lodTier = 2;
+        trunkCount = 20;
+        coreCount = 22;
+        lobeCount = 66;
+        tuftCount = 50;
+        microRimCount = 8;
+        radiusScale = 0.72 + t * 0.16; // 0.72..0.88
+        trunkDetailScale = 0.78 + t * 0.12;
+      } else if (dist < 56) {
+        // Tier 3 · Mid (34m–56m): balanced medium silhouette (~78 splats)
+        const t = (dist - 34) / 22;
+        lodTier = 3;
         trunkCount = 12;
         coreCount = 14;
-        lobeCount = 36;
-        tuftCount = 22;
+        lobeCount = 32;
+        tuftCount = 20;
         microRimCount = 0;
-        radiusCompensation = 1.15;
-      } else if (dSq < 84 * 84) {
-        // Tier 3 · Far (54m–84m): compact broad silhouette (~34 splats/tree)
-        lodTier = 3;
+        radiusScale = 0.88 + t * 0.2; // 0.88..1.08
+        trunkDetailScale = 0.9 + t * 0.12;
+      } else if (dist < 84) {
+        // Tier 4 · Far (56m–84m): compact broad silhouette (~32 splats)
+        const t = (dist - 56) / 28;
+        lodTier = 4;
         trunkCount = 6;
         coreCount = 8;
-        lobeCount = 14;
+        lobeCount = 12;
         tuftCount = 6;
         microRimCount = 0;
-        radiusCompensation = 1.38;
+        radiusScale = 1.08 + t * 0.24; // 1.08..1.32
+        trunkDetailScale = 1.05;
       } else {
-        // Tier 4 · Horizon (84m–116m): ultra-light mist proxy (~14 splats/tree)
-        lodTier = 4;
+        // Tier 5 · Horizon (84m–118m): ultra-light distant canopy proxy (~14 splats)
+        lodTier = 5;
         trunkCount = 3;
         coreCount = 4;
         lobeCount = 5;
         tuftCount = 2;
         microRimCount = 0;
-        radiusCompensation = 1.68;
+        radiusScale = 1.48;
+        trunkDetailScale = 1.15;
       }
 
       // Progressive tree destruction: strip leaves FIRST leaving bare branching trunk, then short stump!
@@ -539,6 +617,7 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
 
       const pal = TREE_PALETTES[tree.paletteKind];
       const rnd = seededRand(tree.seed + 777);
+      const treePhase = (tree.wx * 0.19 + tree.wz * 0.17 + (tree.seed % 31) * 0.21) % (Math.PI * 2);
 
       if (tree.wildBillboard) {
         tree.wildBillboard.visible = false;
@@ -564,7 +643,7 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
       const isPine = tree.paletteKind === 'pine';
 
       if (tree.stump) {
-        const stumpDiam = Math.max(0.42, Math.min(1.15, tree.w * 0.22));
+        const stumpDiam = Math.max(0.36, Math.min(0.95, tree.w * 0.19)) * trunkDetailScale;
         for (let si = 0; si < trunkCount; si++) {
           const f = si / Math.max(1, trunkCount - 1);
           writeSplat(
@@ -576,72 +655,95 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
             0.0,
             si % 2 === 0 ? pal.trunkDark : pal.trunkLight,
             0.88,
+            -(1.0 + rnd() * 6.0),
+            treePhase,
           );
         }
         continue;
       }
 
-      // (A) SOLID CONTINUOUS TAPERED TRUNK + ROOT FLARES (Tier 0) + FORKED UPPER BOUGHS
+      // (A) SOLID TAPERED BARK TRUNK (multi-strand fine bark strips up close!) + ROOT FLARES + FORKED BOUGHS
       const isBareTree = tree.leafRatio <= 0.04;
-      const trunkH = tree.h * (isBareTree ? 0.58 : 0.46);
-      const trunkDiamBase = Math.max(0.46, Math.min(1.25, tree.w * 0.22));
-      const rootFlareCount = lodTier === 0 ? 4 : 0;
+      const trunkH = tree.h * (isBareTree ? 0.58 : 0.48);
+      const trunkDiamBase = Math.max(0.42, Math.min(1.12, tree.w * 0.2));
+      const rootFlareCount = lodTier === 0 ? 6 : lodTier === 1 ? 4 : 0;
       const boughSplats =
-        lodTier <= 1
-          ? Math.max(isBareTree ? 8 : 4, Math.floor((trunkCount - rootFlareCount) * (isBareTree ? 0.46 : 0.32)))
-          : lodTier === 2
-            ? isBareTree
-              ? 4
-              : 2
-            : 0;
+        lodTier === 0
+          ? Math.max(isBareTree ? 18 : 14, Math.floor((trunkCount - rootFlareCount) * (isBareTree ? 0.5 : 0.38)))
+          : lodTier === 1
+            ? Math.max(isBareTree ? 10 : 8, Math.floor((trunkCount - rootFlareCount) * (isBareTree ? 0.46 : 0.34)))
+            : lodTier === 2
+              ? isBareTree
+                ? 5
+                : 3
+              : 0;
       const mainTrunkSteps = Math.max(3, trunkCount - rootFlareCount - boughSplats);
       const leanX = (rnd() - 0.5) * 0.14 * crownR;
       const leanZ = (rnd() - 0.5) * 0.14 * crownR;
+      // Up close (Tier 0 & 1), braid 2 fine bark ridges around the core trunk instead of stacking 1 fat sphere!
+      const barkStrands = lodTier === 0 ? 2 : 1;
+      const trunkHeightRows = Math.max(3, Math.ceil(mainTrunkSteps / barkStrands));
 
       for (let ti = 0; ti < mainTrunkSteps; ti++) {
-        const frac = ti / Math.max(1, mainTrunkSteps - 1);
-        const flare = frac < 0.18 ? 1.38 - frac * 1.9 : 1.0 - frac * 0.34;
-        // Guarantee overlap >= 70% even on tall 11m trunks across ALL 5 LOD tiers!
-        const minOverlapDiam = (trunkH / mainTrunkSteps) * 2.15;
-        const diam = Math.max(minOverlapDiam, trunkDiamBase * flare);
-        const tx = tree.wx + leanX * frac * frac;
+        const row = Math.floor(ti / barkStrands);
+        const strand = ti % barkStrands;
+        const frac = row / Math.max(1, trunkHeightRows - 1);
+        const flare = frac < 0.18 ? 1.32 - frac * 1.65 : 1.0 - frac * 0.36;
+        const minOverlapDiam = (trunkH / trunkHeightRows) * (lodTier <= 1 ? 1.85 : 2.1);
+        const diam = Math.max(minOverlapDiam, trunkDiamBase * flare * trunkDetailScale);
+        const strandAng = strand * Math.PI + frac * 2.2 + tree.seed * 0.5;
+        const strandOff = barkStrands > 1 ? trunkDiamBase * 0.22 * (1 - frac * 0.35) : 0;
+        const tx = tree.wx + leanX * frac * frac + Math.cos(strandAng) * strandOff;
         const ty = tree.wy + 0.15 + frac * trunkH;
-        const tz = tree.wz + leanZ * frac * frac;
-        const barkHex = ti % 3 === 0 ? pal.trunkLight : pal.trunkDark;
-        writeSplat(writeIdx++, tx, ty, tz, diam, 0.0, barkHex, 0.92 + rnd() * 0.14);
+        const tz = tree.wz + leanZ * frac * frac + Math.sin(strandAng) * strandOff;
+        const barkHex = (ti + strand) % 3 === 0 ? pal.trunkLight : pal.trunkDark;
+        writeSplat(writeIdx++, tx, ty, tz, diam, frac * 0.03, barkHex, 0.9 + rnd() * 0.16, -(1.0 + rnd() * 8.0), treePhase);
       }
 
-      // Hero Close-Up gnarled buttress root flares anchoring the trunk into the grass!
+      // Close-Up gnarled buttress root flares anchoring the trunk organically into the grass!
       for (let ri = 0; ri < rootFlareCount; ri++) {
-        const ra = (ri / rootFlareCount) * Math.PI * 2 + rnd() * 0.5;
-        const rOff = trunkDiamBase * (0.46 + rnd() * 0.18);
+        const ra = (ri / rootFlareCount) * Math.PI * 2 + rnd() * 0.45;
+        const rOff = trunkDiamBase * (0.42 + rnd() * 0.24);
         writeSplat(
           writeIdx++,
           tree.wx + Math.cos(ra) * rOff,
-          tree.wy + 0.16,
+          tree.wy + 0.12 + rnd() * 0.1,
           tree.wz + Math.sin(ra) * rOff,
-          trunkDiamBase * 0.58,
+          trunkDiamBase * 0.42 * trunkDetailScale,
           0.0,
           pal.trunkDark,
-          0.88 + rnd() * 0.10,
+          0.86 + rnd() * 0.12,
+          -(1.0 + rnd() * 8.0),
+          treePhase,
         );
       }
 
-      // Forked upper boughs branching cleanly into the canopy (like Inkwell Rebirth's G.branch!)
+      // Forked upper boughs & secondary limbs branching cleanly into the canopy
       const forkBaseX = tree.wx + leanX;
-      const forkBaseY = tree.wy + trunkH * 0.84;
+      const forkBaseY = tree.wy + trunkH * 0.82;
       const forkBaseZ = tree.wz + leanZ;
-      const forkArms = lodTier === 0 ? 3 : 2;
+      const forkArms = lodTier === 0 ? 4 : lodTier === 1 ? 3 : 2;
       for (let bi = 0; bi < boughSplats; bi++) {
         const arm = bi % forkArms;
-        const armAngle = (arm / forkArms) * Math.PI * 2 + tree.seed * 0.37;
+        const armAngle = (arm / forkArms) * Math.PI * 2 + tree.seed * 0.37 + Math.sin(bi * 1.3) * 0.16;
         const step = Math.floor(bi / forkArms) / Math.max(1, Math.ceil(boughSplats / forkArms));
-        const reach = (0.20 + step * 0.42) * crownR;
+        const reach = (0.18 + step * 0.5) * crownR;
         const bx = forkBaseX + Math.cos(armAngle) * reach;
-        const by = forkBaseY + (0.08 + step * 0.28) * crownH;
+        const by = forkBaseY + (0.06 + step * 0.32) * crownH;
         const bz = forkBaseZ + Math.sin(armAngle) * reach;
-        const bDiam = trunkDiamBase * (0.64 - step * 0.22);
-        writeSplat(writeIdx++, bx, by, bz, bDiam, 0.05, bi % 2 === 0 ? pal.trunkDark : pal.trunkLight, 0.94);
+        const bDiam = trunkDiamBase * (0.52 - step * 0.22) * trunkDetailScale;
+        writeSplat(
+          writeIdx++,
+          bx,
+          by,
+          bz,
+          bDiam,
+          0.06 + step * 0.12,
+          bi % 2 === 0 ? pal.trunkDark : pal.trunkLight,
+          0.94,
+          -(1.0 + rnd() * 8.0),
+          treePhase,
+        );
       }
 
       // 5 nested organic canopy lobes (tightly overlapping so there are ZERO sky holes even 2m away!)
@@ -661,33 +763,33 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
             { ox: 0.18, oy: 0.66, oz: 0.22, r: 0.66 },
           ];
 
-      // (B) LAYER 1: SOLID OPAQUE INNER CORE (seals interior gaps tightly across all 5 LOD tiers!)
+      // (B) LAYER 1: COMPACT SHADED INNER CORE (seals interior sky gaps without bloating the outer silhouette!)
       for (let i = 0; i < coreCount; i++) {
         const lobe = lobes[i % lobes.length];
         const theta = rnd() * Math.PI * 2;
         const phi = Math.acos(2 * rnd() - 1);
-        const rad = rnd() * 0.44 * crownR * lobe.r;
+        const rad = rnd() * 0.46 * crownR * lobe.r;
         const hNorm = Math.max(0.08, Math.min(0.90, lobe.oy + Math.cos(phi) * 0.24));
-        const sx = tree.wx + leanX + lobe.ox * crownR * 0.80 + Math.sin(phi) * Math.cos(theta) * rad;
+        const sx = tree.wx + leanX + lobe.ox * crownR * 0.78 + Math.sin(phi) * Math.cos(theta) * rad;
         const sy = crownBaseY + hNorm * crownH;
-        const sz = tree.wz + leanZ + lobe.oz * crownR * 0.80 + Math.sin(phi) * Math.sin(theta) * rad;
-        const diam = (0.48 + rnd() * 0.20) * crownR * lobe.r * radiusCompensation;
+        const sz = tree.wz + leanZ + lobe.oz * crownR * 0.78 + Math.sin(phi) * Math.sin(theta) * rad;
+        const diam = (0.40 + rnd() * 0.16) * crownR * lobe.r * Math.min(1.55, radiusScale * 1.12);
         const hex = hNorm < 0.30 ? pal.deep : hNorm < 0.62 ? pal.dark : pal.mid;
-        writeSplat(writeIdx++, sx, sy, sz, diam, 0.22, hex, 1.0);
+        writeSplat(writeIdx++, sx, sy, sz, diam, 0.32 + hNorm * 0.22, hex, 0.98, rnd() * 6.28, treePhase);
       }
 
-      // (C) LAYER 2: LUSH SCULPTED MID-BODY FOLIAGE DOMES (volumetric Inkwell Rebirth mass!)
+      // (C) LAYER 2: FINE SCULPTED MID-BODY LEAF CLUSTERS (shrinks finely & multiplies dramatically up close!)
       for (let i = 0; i < lobeCount; i++) {
         const lobe = lobes[i % lobes.length];
         const theta = rnd() * Math.PI * 2;
         const phi = Math.acos(2 * rnd() - 1);
-        const rad = (0.32 + 0.48 * Math.pow(rnd(), 0.65)) * crownR * lobe.r;
-        const hNorm = Math.max(0.05, Math.min(0.96, lobe.oy + Math.cos(phi) * 0.30));
+        const rad = (0.34 + 0.50 * Math.pow(rnd(), 0.62)) * crownR * lobe.r;
+        const hNorm = Math.max(0.05, Math.min(0.96, lobe.oy + Math.cos(phi) * 0.31));
         const sx = tree.wx + leanX + lobe.ox * crownR + Math.sin(phi) * Math.cos(theta) * rad;
         const sy = crownBaseY + hNorm * crownH;
         const sz = tree.wz + leanZ + lobe.oz * crownR + Math.sin(phi) * Math.sin(theta) * rad;
-        const diam = (0.29 + rnd() * 0.15) * crownR * Math.max(0.65, lobe.r) * radiusCompensation;
-        const swayW = Math.min(1.0, 0.28 + hNorm * 0.65);
+        const diam = (0.24 + rnd() * 0.13) * crownR * Math.max(0.62, lobe.r) * radiusScale;
+        const swayW = Math.min(1.0, 0.42 + hNorm * 0.55);
 
         const sunBias = hNorm * 0.60 + (Math.cos(theta + 0.85) * 0.5 + 0.5) * 0.40;
         let hex: number;
@@ -696,21 +798,21 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
         else if (sunBias < 0.72) hex = pal.mid;
         else hex = pal.light;
 
-        writeSplat(writeIdx++, sx, sy, sz, diam, swayW, hex, 0.96 + rnd() * 0.12);
+        writeSplat(writeIdx++, sx, sy, sz, diam, swayW, hex, 0.96 + rnd() * 0.12, rnd() * 6.28, treePhase);
       }
 
-      // (D) LAYER 3: FINE CRISP SUNLIT OUTER LEAF TUFTS (painterly Inkwell Rebirth pixel detail!)
+      // (D) LAYER 3: CRISP SUNLIT OUTER LEAF SPRAYS (scalloped fine leaf tufts that visibly rustle in the wind!)
       for (let i = 0; i < tuftCount; i++) {
         const lobe = lobes[i % lobes.length];
         const theta = rnd() * Math.PI * 2;
         const phi = Math.acos(2 * rnd() - 1);
-        const rad = (0.60 + 0.34 * rnd()) * crownR * lobe.r;
-        const hNorm = Math.max(0.05, Math.min(0.99, lobe.oy + Math.cos(phi) * 0.33));
+        const rad = (0.64 + 0.34 * rnd()) * crownR * lobe.r;
+        const hNorm = Math.max(0.05, Math.min(0.99, lobe.oy + Math.cos(phi) * 0.34));
         const sx = tree.wx + leanX + lobe.ox * crownR + Math.sin(phi) * Math.cos(theta) * rad;
         const sy = crownBaseY + hNorm * crownH;
         const sz = tree.wz + leanZ + lobe.oz * crownR + Math.sin(phi) * Math.sin(theta) * rad;
-        const diam = (0.18 + rnd() * 0.12) * crownR * Math.max(0.68, lobe.r) * radiusCompensation;
-        const swayW = Math.min(1.0, 0.42 + hNorm * 0.55);
+        const diam = (0.16 + rnd() * 0.10) * crownR * Math.max(0.65, lobe.r) * radiusScale;
+        const swayW = Math.min(1.12, 0.58 + hNorm * 0.54);
 
         const sunBias = hNorm * 0.62 + (Math.cos(theta + 0.85) * 0.5 + 0.5) * 0.38;
         let hex: number;
@@ -719,22 +821,22 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
         else if (sunBias < 0.78) hex = pal.light;
         else hex = pal.rim;
 
-        writeSplat(writeIdx++, sx, sy, sz, diam, swayW, hex, 0.98 + rnd() * 0.12);
+        writeSplat(writeIdx++, sx, sy, sz, diam, swayW, hex, 0.98 + rnd() * 0.12, rnd() * 6.28, treePhase);
       }
 
-      // (E) LAYER 4 (HERO CLOSE-UP ONLY · Tier 0 & Tier 1): DELICATE SUNLIT MICRO-LEAF & BLOSSOM FLECKS!
+      // (E) LAYER 4 (CLOSE-UP Tiers 0–2): DELICATE SHIMMERING MICRO-LEAF & BLOSSOM TIPS!
       for (let i = 0; i < microRimCount; i++) {
         const lobe = lobes[i % lobes.length];
         const theta = rnd() * Math.PI * 2;
-        const phi = Math.acos(0.15 + 0.85 * rnd()); // upper sunlit hemisphere!
-        const rad = (0.76 + 0.28 * rnd()) * crownR * lobe.r;
-        const hNorm = Math.max(0.32, Math.min(1.02, lobe.oy + Math.cos(phi) * 0.36));
+        const phi = Math.acos(0.05 + 0.95 * rnd());
+        const rad = (0.76 + 0.30 * rnd()) * crownR * lobe.r;
+        const hNorm = Math.max(0.24, Math.min(1.04, lobe.oy + Math.cos(phi) * 0.38));
         const sx = tree.wx + leanX + lobe.ox * crownR + Math.sin(phi) * Math.cos(theta) * rad;
         const sy = crownBaseY + hNorm * crownH;
         const sz = tree.wz + leanZ + lobe.oz * crownR + Math.sin(phi) * Math.sin(theta) * rad;
-        const diam = (0.11 + rnd() * 0.06) * crownR * Math.max(0.75, lobe.r);
+        const diam = (0.11 + rnd() * 0.06) * crownR * Math.max(0.72, lobe.r) * Math.min(1.0, radiusScale * 1.25);
         const hex = rnd() < 0.68 ? pal.rim : pal.light;
-        writeSplat(writeIdx++, sx, sy, sz, diam, 0.95, hex, 1.04 + rnd() * 0.10);
+        writeSplat(writeIdx++, sx, sy, sz, diam, 1.12, hex, 1.04 + rnd() * 0.10, rnd() * 6.28, treePhase);
       }
     }
 
@@ -772,13 +874,29 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
     playerX: number;
     playerY: number;
     playerZ: number;
+    cameraX?: number;
+    cameraZ?: number;
+    windSway?: number;
     floraGroup: THREE.Object3D;
     townsGroup: THREE.Object3D;
     config: PixelStylePrefs;
     solarPhase: 'day' | 'dusk' | 'night' | 'dawn';
   }): void => {
-    const { timeSec, playerX, playerY, playerZ, floraGroup, townsGroup, config, solarPhase } = params;
+    const {
+      timeSec,
+      playerX,
+      playerY,
+      playerZ,
+      cameraX = playerX,
+      cameraZ = playerZ,
+      windSway = 1.0,
+      floraGroup,
+      townsGroup,
+      config,
+      solarPhase,
+    } = params;
     foliageMat.uniforms.uWindTime.value = timeSec;
+    foliageMat.uniforms.uWindStrength.value = Math.max(0.35, Math.min(4.0, windSway));
 
     const gain = foliageMat.uniforms.uLightGain.value as THREE.Vector3;
     if (solarPhase === 'night') {
@@ -801,20 +919,26 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
       Number.isFinite(lastBakeX) && Number.isFinite(lastBakeZ)
         ? (playerX - lastBakeX) ** 2 + (playerZ - lastBakeZ) ** 2
         : Infinity;
+    const camMovedSq =
+      Number.isFinite(lastBakeCamX) && Number.isFinite(lastBakeCamZ)
+        ? (cameraX - lastBakeCamX) ** 2 + (cameraZ - lastBakeCamZ) ** 2
+        : Infinity;
     const floraCountNow = floraGroup.children.length;
     const townCountNow = townsGroup.children.length;
 
     if (
       targetFoliageBudget !== lastBakeBudget ||
       (targetFoliageBudget > 0 &&
-        (movedSq > 20.25 || floraCountNow !== lastFloraChildCount || townCountNow !== lastTownChildCount))
+        (movedSq > 4.84 || camMovedSq > 6.76 || floraCountNow !== lastFloraChildCount || townCountNow !== lastTownChildCount))
     ) {
       lastBakeX = playerX;
       lastBakeZ = playerZ;
+      lastBakeCamX = cameraX;
+      lastBakeCamZ = cameraZ;
       lastBakeBudget = targetFoliageBudget;
       lastFloraChildCount = floraCountNow;
       lastTownChildCount = townCountNow;
-      bakeNearbyVolumetricTrees(playerX, playerZ, floraGroup, townsGroup, targetFoliageBudget);
+      bakeNearbyVolumetricTrees(playerX, playerZ, cameraX, cameraZ, floraGroup, townsGroup, targetFoliageBudget);
     }
 
     const targetMotes =
@@ -870,7 +994,18 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
   const invalidateCache = (): void => {
     lastBakeX = Number.NaN;
     lastBakeZ = Number.NaN;
+    lastBakeCamX = Number.NaN;
+    lastBakeCamZ = Number.NaN;
     lastFloraChildCount = -1;
+  };
+
+  const getAverageSplatDiameter = (): number => {
+    if (foliageSplatCount <= 0) return 0;
+    let sum = 0;
+    for (let i = 0; i < foliageSplatCount; i++) {
+      sum += metaArr[i * 4];
+    }
+    return sum / foliageSplatCount;
   };
 
   return {
@@ -879,6 +1014,7 @@ export function createPixelSplatWorld3D(scene: THREE.Scene): PixelSplatWorld3D {
     update,
     invalidateCache,
     getFoliageSplatCount: () => foliageSplatCount,
+    getAverageSplatDiameter,
     dispose,
   };
 }
