@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { SURVIVOR_SKILLS, type SurvivorSkillId } from '../data/survivorsTactics';
+import {
+  resolveEnemyCombatProfile3D,
+  resolveEnemySkillVfxSpec3D,
+} from '../data/enemyCombatProfiles3D';
 import { resolveSkillSfxKind } from '../utils/sound';
 import { createPhysicalParticleField3D } from './physicalParticleField3D';
 import { PIXEL_STYLE_CAT_KEY } from './pixelStylePipeline3D';
@@ -305,6 +309,98 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
 
     vfx.dispose();
     expect(scene.children.length).toBe(baseChildren);
+    particles.dispose();
+  });
+
+  it('unifies wild, elite, trainer-duel & boss Pokémon onto the shared physicalSkillVfx pipeline with tiered camera & terrain scaling', () => {
+    const scene = new THREE.Scene();
+    const particles = createPhysicalParticleField3D(scene);
+    const vfx = createPhysicalSkillVfx3D(scene, particles, () => 0);
+
+    // 1. Wild Boss Charizard telegraph fire meteor -> resolves to real Fire Blast (`signature_strike`) with full terrain/atmosphere + distance-attenuated camera!
+    const zardProf = resolveEnemyCombatProfile3D('charmander', 'adult');
+    const bossNear = resolveEnemySkillVfxSpec3D({
+      species: 'charmander',
+      stage: 'adult',
+      profile: zardProf,
+      mode: 'telegraph',
+      telegraphKind: 'fire_meteor',
+      isBoss: true,
+      distToPlayer: 7,
+    });
+    expect(bossNear.enemyTier).toBe('boss');
+    expect(bossNear.skillId).toBe('fire_blast');
+    expect(bossNear.allowTerrain).toBe(true);
+    expect(bossNear.allowAtmosphere).toBe(true);
+    expect(bossNear.heavyImpact).toBe(true);
+    expect(bossNear.cameraWeight).toBeGreaterThan(0.25);
+    expect(bossNear.cameraWeight).toBeLessThanOrEqual(0.55);
+
+    const bossFar = resolveEnemySkillVfxSpec3D({
+      species: 'charmander',
+      stage: 'adult',
+      profile: zardProf,
+      mode: 'telegraph',
+      telegraphKind: 'fire_meteor',
+      isBoss: true,
+      distToPlayer: 32,
+    });
+    expect(bossFar.cameraWeight).toBe(0);
+
+    // 2. Rival Trainer / Elite Pokémon -> full terrain/atmosphere parity with moderate scale
+    const pikaProf = resolveEnemyCombatProfile3D('pikachu', 'teen');
+    const trainerSpec = resolveEnemySkillVfxSpec3D({
+      species: 'pikachu',
+      stage: 'teen',
+      profile: pikaProf,
+      mode: 'telegraph',
+      telegraphKind: 'thunderbolt',
+      isTrainerPet: true,
+      distToPlayer: 8,
+    });
+    expect(trainerSpec.enemyTier).toBe('elite');
+    expect(trainerSpec.skillId).toBe('thunderbolt');
+    expect(trainerSpec.allowTerrain).toBe(true);
+    expect(trainerSpec.allowAtmosphere).toBe(true);
+
+    // 3. Common wild Pokémon -> same physicalSkillVfx visuals, compact scale, ZERO camera hijack, no bedrock crater spam
+    const commonSpec = resolveEnemySkillVfxSpec3D({
+      species: 'pikachu',
+      stage: 'baby',
+      profile: pikaProf,
+      mode: 'barrage',
+      quality: 'common',
+      distToPlayer: 5,
+    });
+    expect(commonSpec.enemyTier).toBe('common');
+    expect(commonSpec.areaMult).toBeLessThan(0.8);
+    expect(commonSpec.allowTerrain).toBe(false);
+    expect(commonSpec.allowAtmosphere).toBe(false);
+    expect(commonSpec.cameraWeight).toBe(0);
+
+    // 4. Verify `cameraWeight: 0` casts full 3D VFX with STRICTLY ZERO camera shake or FOV punch!
+    vfx.castMoveVfx({
+      skill: SURVIVOR_SKILLS.explosion,
+      from: new THREE.Vector3(0, 1, 5),
+      to: new THREE.Vector3(0, 0.5, 0),
+      heavy: true,
+      areaMult: 0.7,
+      cameraWeight: 0,
+    });
+    expect(vfx.getActiveCount()).toBe(1);
+    for (let s = 0; s < 80; s++) {
+      vfx.tick(0.05);
+      const pose = vfx.consumeCameraPose();
+      expect(vfx.consumeCameraShake()).toBe(0);
+      expect(vfx.consumeCameraFovPunch()).toBe(0);
+      expect(pose.dx).toBe(0);
+      expect(pose.dy).toBe(0);
+      expect(pose.dz).toBe(0);
+      expect(pose.fovDelta).toBe(0);
+    }
+    expect(vfx.getActiveCount()).toBe(0);
+
+    vfx.dispose();
     particles.dispose();
   });
 });

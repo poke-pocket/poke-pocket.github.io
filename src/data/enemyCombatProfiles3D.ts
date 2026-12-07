@@ -1,6 +1,12 @@
 import type { PokemonElement, SpeciesId } from '../types/pet';
 import { SPECIES_CATALOG } from './catalog';
-import { getPokemonCombatRole, type SurvivorSkillId } from './survivorsTactics';
+import {
+  SURVIVOR_SKILLS,
+  getPokemonCombatRole,
+  type PokemonType18,
+  type SurvivorSkillId,
+  type SurvivorSkillMeta,
+} from './survivorsTactics';
 
 /** Multi-frame projectile sprite keys in SkillVfxAtlas (explicitly excludes generic red enemyOrb!) */
 export type EnemyProjSpriteKey =
@@ -848,4 +854,182 @@ export function pickBossPattern3D(
     return 'telegraph_cluster';
   }
   return 'signature_nova';
+}
+
+export type EnemyVfxAttackMode3D =
+  | 'telegraph'
+  | 'lunge'
+  | 'lob'
+  | 'barrage'
+  | 'boss_fan'
+  | 'boss_nova';
+
+export type EnemyVfxPowerTier3D = 'boss' | 'elite' | 'common';
+
+export interface EnemySkillVfxSpec3D {
+  skillMeta: SurvivorSkillMeta;
+  skillId: SurvivorSkillId;
+  skillType: PokemonType18;
+  enemyTier: EnemyVfxPowerTier3D;
+  areaMult: number;
+  rawPower: number;
+  heavyImpact: boolean;
+  allowTerrain: boolean;
+  allowAtmosphere: boolean;
+  cameraWeight: number;
+}
+
+function lookupSkillSafe(id: string | undefined, fallbackId: SurvivorSkillId): SurvivorSkillMeta {
+  if (id && id in SURVIVOR_SKILLS) {
+    return SURVIVOR_SKILLS[id as SurvivorSkillId];
+  }
+  return SURVIVOR_SKILLS[fallbackId] ?? SURVIVOR_SKILLS.swift_volley;
+}
+
+/**
+ * Unifies Wild Pokémon, Alphas, Bosses & Rival Trainer Pokémon onto the exact same
+ * `SURVIVOR_SKILLS` + `physicalSkillVfx` + `worldSkillInteraction3D` pipeline as the player's squad,
+ * with clean tiered scaling so Bosses/Elites reshape terrain & weather while common wild mobs stay
+ * visually crisp without cluttering the viewport or hijacking the player's camera!
+ */
+export function resolveEnemySkillVfxSpec3D(input: {
+  species: SpeciesId;
+  stage?: 'baby' | 'teen' | 'adult';
+  profile: EnemyCombatProfile3D;
+  mode: EnemyVfxAttackMode3D;
+  telegraphKind?: EnemyTelegraphKind;
+  lungeStyle?: EnemyLungeStyle;
+  isBoss?: boolean;
+  isAlpha?: boolean;
+  isTrainerPet?: boolean;
+  isStreetDuel?: boolean;
+  quality?: 'normal' | 'common' | 'uncommon' | 'elite' | 'epic';
+  bossPhase2?: boolean;
+  distToPlayer?: number;
+}): EnemySkillVfxSpec3D {
+  const {
+    species,
+    profile,
+    mode,
+    telegraphKind,
+    lungeStyle,
+    isBoss,
+    isAlpha,
+    isTrainerPet,
+    isStreetDuel,
+    quality,
+    bossPhase2,
+    distToPlayer = 12,
+  } = input;
+
+  const isBossTier = Boolean(isBoss || isAlpha);
+  const isEliteTier =
+    !isBossTier &&
+    Boolean(isTrainerPet || isStreetDuel || quality === 'epic' || quality === 'elite');
+  const enemyTier: EnemyVfxPowerTier3D = isBossTier ? 'boss' : isEliteTier ? 'elite' : 'common';
+
+  const spFallbackId: SurvivorSkillId = profile.projSkillId;
+  let skillMeta: SurvivorSkillMeta;
+
+  if (mode === 'telegraph') {
+    const kind = telegraphKind ?? profile.telegraphKind ?? 'thunderbolt';
+    switch (kind) {
+      case 'thunderbolt':
+        skillMeta = lookupSkillSafe(isBossTier && bossPhase2 ? 'thunder' : 'thunderbolt', spFallbackId);
+        break;
+      case 'crag_slam':
+        skillMeta = lookupSkillSafe(isBossTier ? 'earthquake' : 'stone_edge', spFallbackId);
+        break;
+      case 'ice_burst':
+        skillMeta = lookupSkillSafe(isBossTier ? 'blizzard' : 'ice_beam', spFallbackId);
+        break;
+      case 'fire_meteor':
+        skillMeta = lookupSkillSafe('fire_blast', spFallbackId);
+        break;
+      case 'draco_meteor':
+        skillMeta = lookupSkillSafe('draco_meteor', spFallbackId);
+        break;
+      case 'psychic_nova':
+      default:
+        skillMeta = lookupSkillSafe('psychic_nova', spFallbackId);
+        break;
+    }
+  } else if (mode === 'lunge') {
+    const ls = lungeStyle ?? profile.lungeStyle;
+    const spEl = SPECIES_CATALOG[species]?.element;
+    switch (ls) {
+      case 'flame':
+        skillMeta = lookupSkillSafe('flare_blitz', spFallbackId);
+        break;
+      case 'volt':
+        skillMeta = lookupSkillSafe('volt_tackle', spFallbackId);
+        break;
+      case 'dragon':
+        skillMeta = lookupSkillSafe('dragon_rush', spFallbackId);
+        break;
+      case 'slam':
+        skillMeta = lookupSkillSafe(isBossTier ? 'giga_impact' : 'heavy_slam', 'body_slam');
+        break;
+      case 'aerial':
+        skillMeta = lookupSkillSafe(isBossTier || isEliteTier ? 'brave_bird' : 'air_slash', spFallbackId);
+        break;
+      case 'claw': {
+        const spKey = String(species);
+        if (BUG_CLAW_SPECIES.has(spKey)) skillMeta = lookupSkillSafe('x_scissor', spFallbackId);
+        else if (STEEL_SPECIES.has(spKey)) skillMeta = lookupSkillSafe('behemoth_blade', spFallbackId);
+        else if (spEl === 'ghost') skillMeta = lookupSkillSafe('shadow_claw', spFallbackId);
+        else if (spEl === 'fire') skillMeta = lookupSkillSafe('fire_fang', spFallbackId);
+        else if (spEl === 'electric') skillMeta = lookupSkillSafe('thunder_fang', spFallbackId);
+        else if (ICE_SPECIES.has(spKey)) skillMeta = lookupSkillSafe('ice_fang', spFallbackId);
+        else skillMeta = lookupSkillSafe('crunch', spFallbackId);
+        break;
+      }
+      case 'tackle':
+      default:
+        skillMeta = lookupSkillSafe('extreme_speed', spFallbackId);
+        break;
+    }
+  } else {
+    skillMeta = lookupSkillSafe(profile.projSkillId, 'swift_volley');
+  }
+
+  const baseMovePower = skillMeta.rawPower > 0 ? skillMeta.rawPower : Math.round(skillMeta.powerMult * 65);
+  const areaMult =
+    enemyTier === 'boss'
+      ? mode === 'boss_nova' || mode === 'telegraph'
+        ? bossPhase2
+          ? 1.24
+          : 1.12
+        : 1.04
+      : enemyTier === 'elite'
+        ? quality === 'epic'
+          ? 0.98
+          : 0.88
+        : mode === 'telegraph'
+          ? 0.76
+          : 0.62;
+
+  const rawPower =
+    enemyTier === 'boss'
+      ? Math.max(76, Math.min(118, Math.round(baseMovePower * (bossPhase2 ? 1.08 : 0.96))))
+      : enemyTier === 'elite'
+        ? Math.max(54, Math.min(92, Math.round(baseMovePower * 0.8)))
+        : Math.max(28, Math.min(54, Math.round(baseMovePower * 0.52)));
+
+  const maxCam = enemyTier === 'boss' ? 0.55 : enemyTier === 'elite' ? 0.28 : 0;
+  const distFalloff = Math.max(0, Math.min(1, 1 - Math.max(0, distToPlayer - 3) / 22));
+  const cameraWeight = maxCam > 0 ? Math.round(maxCam * distFalloff * 100) / 100 : 0;
+
+  return {
+    skillMeta,
+    skillId: skillMeta.id,
+    skillType: skillMeta.pokemonType,
+    enemyTier,
+    areaMult,
+    rawPower,
+    heavyImpact: enemyTier === 'boss' || (enemyTier === 'elite' && (quality === 'epic' || mode === 'telegraph')),
+    allowTerrain: enemyTier === 'boss' || enemyTier === 'elite',
+    allowAtmosphere: enemyTier === 'boss' || enemyTier === 'elite',
+    cameraWeight,
+  };
 }

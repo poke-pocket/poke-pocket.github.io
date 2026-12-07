@@ -58,7 +58,7 @@ import { disposeOrganicAreaField3D } from '../../world3d/organicAreaField3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
-  const { activateFollowerAwakeningRef, activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onSkillWorldImpact, onUpdateMeta, pausedRef, pet, pixelSplatVfx, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx & { activateFollowerAwakeningRef?: { current: any }; onSkillWorldImpact?: (opts: { skill?: Pick<import('../../data/survivorsTactics').SurvivorSkillMeta, 'id' | 'pokemonType' | 'behavior' | 'hex' | 'rawPower' | 'powerMult'>; skillId?: string; skillType: PokemonType18; fromX: number; fromY: number; fromZ: number; targetX: number; targetY: number; targetZ: number; rawPower: number; areaMult?: number; levelScale?: number; sizeScale?: number; ownerFollowerId?: string; heavyImpact?: boolean }) => void; pixelSplatVfx?: import('../../world3d/pixelSplatVfx3D').PixelSplatVfx3D; selectedQuickItemIdRef?: { current: QuickBattleItemId }; setTactics?: (updater: (t: any) => any) => void };
+  const { activateFollowerAwakeningRef, activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onSkillWorldImpact, onUpdateMeta, pausedRef, pet, pixelSplatVfx, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx & { activateFollowerAwakeningRef?: { current: any }; onSkillWorldImpact?: (opts: { skill?: Pick<import('../../data/survivorsTactics').SurvivorSkillMeta, 'id' | 'pokemonType' | 'behavior' | 'hex' | 'rawPower' | 'powerMult'> & Partial<Pick<import('../../data/survivorsTactics').SurvivorSkillMeta, 'damageClass' | 'category' | 'hitCount' | 'drainPct' | 'healPct' | 'ailment' | 'priority'>>; skillId?: string; skillType: PokemonType18; fromX: number; fromY: number; fromZ: number; targetX: number; targetY: number; targetZ: number; rawPower: number; areaMult?: number; levelScale?: number; sizeScale?: number; ownerFollowerId?: string; ownerEnemyId?: number; enemyTier?: 'boss' | 'elite' | 'common'; cameraWeight?: number; allowTerrain?: boolean; allowAtmosphere?: boolean; heavyImpact?: boolean }) => void; pixelSplatVfx?: import('../../world3d/pixelSplatVfx3D').PixelSplatVfx3D; selectedQuickItemIdRef?: { current: QuickBattleItemId }; setTactics?: (updater: (t: any) => any) => void };
     const triggerFovPunch = (deltaDeg: number) => {
       if (!fovPunchRef || !prefsRef.current.screenShake) return;
       if (Math.abs(deltaDeg) > Math.abs(fovPunchRef.current)) {
@@ -3013,44 +3013,71 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       // Dual-Pokémon Pledge Field Combo (Water+Fire => Rainbow, Fire+Grass => Fire Sea, Grass+Water => Swamp)!
       const castType18: PokemonType18 = meta.element as PokemonType18;
 
-      // Unified Physical Particle Skill Manipulation & Real Destructible Terrain/Flora Impact!
-      if (meta.category === 'attack' && onSkillWorldImpact && targets.length > 0) {
-        const primaryT = targets[0];
+      // Unified Physical Particle Skill Manipulation & Real Destructible Terrain/Flora Impact (Attacks + Status Rituals!)
+      const isStatusCast = meta.category !== 'attack' || meta.damageClass === 'status' || meta.rawPower <= 0;
+      if (onSkillWorldImpact && (targets.length > 0 || isStatusCast)) {
         const phys = getPokemonPhysicalMetrics(f.species, f.stage);
         const levelScale = Math.min(1.5, 0.92 + Math.sqrt(Math.max(1, f.level)) * 0.06);
         const sizeScale = Math.max(
           0.9,
           Math.min(1.5, 0.9 + Math.min(0.42, Math.sqrt(Math.max(0.2, phys.heightM)) * 0.2) + (phys.weightKg >= 200 ? 0.14 : 0)),
         );
-        const worldTraj = resolveSkillCastTrajectory3D({
-          skillId: meta.id,
-          skillType: castType18,
-          fromX: f.x,
-          fromY: f.y + 0.65,
-          fromZ: f.z,
-          aimX: primaryT.x,
-          aimY: primaryT.y + 0.55,
-          aimZ: primaryT.z,
-          scaleBoost: skAreaMult * levelScale,
-          getTerrainHeight: getTerrainHeight3D,
-        });
-        onSkillWorldImpact({
-          skill: meta,
-          skillId: meta.id,
-          skillType: castType18,
-          fromX: f.x,
-          fromY: f.y,
-          fromZ: f.z,
-          targetX: worldTraj.endX,
-          targetY: worldTraj.endY,
-          targetZ: worldTraj.endZ,
-          rawPower: Math.max(18, dmg * 0.65),
-          areaMult: skAreaMult,
-          levelScale,
-          sizeScale,
-          ownerFollowerId: f.id,
-          heavyImpact: Boolean(salvoBonus || meta.powerMult >= 1.35 || activeAwakeForm),
-        });
+        if (isStatusCast) {
+          // Status / Support rituals (`剑舞`, `守住`, `求雨`, `治愈铃声`, `鬼火`, `电磁波`, etc.):
+          // Hex/ailment moves target the enemy; buffs/heals/barriers/weather cast right around the Pokémon!
+          const hexTarget = Boolean(meta.ailment && targets.length > 0) ? targets[0] : null;
+          const stX = hexTarget ? hexTarget.x : f.x;
+          const stY = hexTarget ? hexTarget.y : f.y;
+          const stZ = hexTarget ? hexTarget.z : f.z;
+          onSkillWorldImpact({
+            skill: meta,
+            skillId: meta.id,
+            skillType: castType18,
+            fromX: f.x,
+            fromY: f.y,
+            fromZ: f.z,
+            targetX: stX,
+            targetY: stY,
+            targetZ: stZ,
+            rawPower: 0,
+            areaMult: skAreaMult,
+            levelScale,
+            sizeScale,
+            ownerFollowerId: f.id,
+            heavyImpact: false,
+          });
+        } else if (targets.length > 0) {
+          const primaryT = targets[0];
+          const worldTraj = resolveSkillCastTrajectory3D({
+            skillId: meta.id,
+            skillType: castType18,
+            fromX: f.x,
+            fromY: f.y + 0.65,
+            fromZ: f.z,
+            aimX: primaryT.x,
+            aimY: primaryT.y + 0.55,
+            aimZ: primaryT.z,
+            scaleBoost: skAreaMult * levelScale,
+            getTerrainHeight: getTerrainHeight3D,
+          });
+          onSkillWorldImpact({
+            skill: meta,
+            skillId: meta.id,
+            skillType: castType18,
+            fromX: f.x,
+            fromY: f.y,
+            fromZ: f.z,
+            targetX: worldTraj.endX,
+            targetY: worldTraj.endY,
+            targetZ: worldTraj.endZ,
+            rawPower: Math.max(18, dmg * 0.65),
+            areaMult: skAreaMult,
+            levelScale,
+            sizeScale,
+            ownerFollowerId: f.id,
+            heavyImpact: Boolean(salvoBonus || meta.powerMult >= 1.35 || activeAwakeForm),
+          });
+        }
       }
       if (
         targets.length > 0 &&

@@ -2564,6 +2564,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     let accumCenterX = 0;
     let accumCenterZ = 0;
     let lastPhysicalSkillVfxMs = 0;
+    let lastEnemyEliteVfxMs = 0;
+    let lastEnemyCommonVfxMs = 0;
     const pendingSkillWorldImpacts: { remainSec: number; run: () => void }[] = [];
     let destructionSaveAcc = 0;
     let burningEmitAcc = 0;
@@ -3699,7 +3701,13 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
     syncSafeZones3D(0, 0);
 
     const onSkillWorldImpact = (impact: {
-      skill?: Pick<import('../data/survivorsTactics').SurvivorSkillMeta, 'id' | 'pokemonType' | 'behavior' | 'hex' | 'rawPower' | 'powerMult'>;
+      skill?: Pick<import('../data/survivorsTactics').SurvivorSkillMeta, 'id' | 'pokemonType' | 'behavior' | 'hex' | 'rawPower' | 'powerMult'> &
+        Partial<
+          Pick<
+            import('../data/survivorsTactics').SurvivorSkillMeta,
+            'damageClass' | 'category' | 'hitCount' | 'drainPct' | 'healPct' | 'ailment' | 'priority'
+          >
+        >;
       skillId?: string;
       skillType: import('../data/survivorsTactics').PokemonType18;
       fromX: number;
@@ -3713,20 +3721,56 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       levelScale?: number;
       sizeScale?: number;
       ownerFollowerId?: string;
+      ownerEnemyId?: number;
+      enemyTier?: 'boss' | 'elite' | 'common';
+      cameraWeight?: number;
+      allowTerrain?: boolean;
+      allowAtmosphere?: boolean;
       heavyImpact?: boolean;
     }) => {
       if (disposed || activeInteriorAudioRef.current) return;
       const nowMs = performance.now();
       const resolvedSkillId = impact.skillId ?? impact.skill?.id;
       const tier = resolveSkillScaleTier3D(resolvedSkillId, impact.skillType);
+      const isEnemyCast = Boolean(impact.ownerEnemyId !== undefined || impact.enemyTier);
+      const isCommonEnemy = impact.enemyTier === 'common';
+      const curSimNow = simRef.current;
+      // Cull distant common wild mob VFX (> 38m from player) so nearby battles stay crisp & 60fps!
+      if (isCommonEnemy && curSimNow) {
+        const distP = Math.hypot(impact.fromX - curSimNow.px, impact.fromZ - curSimNow.pz);
+        if (distP > 38) return;
+      }
+
       const vfxAreaMult = Math.max(
-        0.65,
-        Math.min(2.6, (impact.areaMult ?? 1.0) * (impact.levelScale ?? 1.0) * (impact.sizeScale ?? 1.0) * tier.rangeMult),
+        isCommonEnemy ? 0.52 : 0.65,
+        Math.min(
+          isCommonEnemy ? 1.1 : 2.6,
+          (impact.areaMult ?? 1.0) * (impact.levelScale ?? 1.0) * (impact.sizeScale ?? 1.0) * tier.rangeMult,
+        ),
       );
-      if (impact.heavyImpact || nowMs - lastPhysicalSkillVfxMs >= 210) {
-        lastPhysicalSkillVfxMs = nowMs;
+
+      let allowVfxNow = false;
+      if (!isEnemyCast) {
+        if (impact.heavyImpact || impact.rawPower <= 0 || nowMs - lastPhysicalSkillVfxMs >= 185) {
+          lastPhysicalSkillVfxMs = nowMs;
+          allowVfxNow = true;
+        }
+      } else if (impact.enemyTier === 'boss' || impact.enemyTier === 'elite') {
+        if (impact.enemyTier === 'boss' || impact.heavyImpact || nowMs - lastEnemyEliteVfxMs >= 150) {
+          lastEnemyEliteVfxMs = nowMs;
+          allowVfxNow = true;
+        }
+      } else {
+        if (nowMs - lastEnemyCommonVfxMs >= 320) {
+          lastEnemyCommonVfxMs = nowMs;
+          allowVfxNow = true;
+        }
+      }
+
+      if (allowVfxNow) {
         const ownerId = impact.ownerFollowerId;
-        if (ownerId) {
+        const enemyId = impact.ownerEnemyId;
+        if (ownerId && impact.rawPower > 0) {
           const rootDur = getSkillCastRootDurationSec3D(resolvedSkillId, impact.skillType);
           if (rootDur > 0) {
             const casterFl = simRef.current?.followers.find((f) => f.id === ownerId && !f.fainted);
@@ -3742,7 +3786,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             }
           }
         }
-        const getLiveFollowerPos = ownerId
+        const getLiveCasterPos = ownerId
           ? (out: THREE.Vector3): boolean => {
               const curSim = simRef.current;
               const fl = curSim?.followers.find((f) => f.id === ownerId && !f.fainted);
@@ -3750,29 +3794,45 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               out.set(fl.x, fl.y + 0.6, fl.z);
               return true;
             }
-          : undefined;
+          : enemyId !== undefined
+            ? (out: THREE.Vector3): boolean => {
+                const curSim = simRef.current;
+                const en = curSim?.enemies.find((e) => e.id === enemyId && e.hp > 0 && !e.knockedOut);
+                if (!en) return false;
+                out.set(en.x, en.y + (en.flyAlt ?? 0) + 0.6, en.z);
+                return true;
+              }
+            : undefined;
         physicalSkillVfx.castMoveVfx({
           skill: impact.skill,
           skillType: impact.skillType,
+          skillId: resolvedSkillId,
           from: new THREE.Vector3(impact.fromX, impact.fromY + 0.6, impact.fromZ),
           to: new THREE.Vector3(impact.targetX, impact.targetY + 0.35, impact.targetZ),
           heavy: impact.heavyImpact,
           areaMult: vfxAreaMult,
+          cameraWeight: impact.cameraWeight ?? (isEnemyCast ? 0 : 1.0),
           biome: selectedBiome,
-          getCasterPos: getLiveFollowerPos,
+          getCasterPos: getLiveCasterPos,
           getSurfaceHeight: (wx, wz) => getWalkableSurfaceHeight3D(wx, wz, impact.fromY),
         });
-        skillAtmosphere.triggerFromSkill({
-          skillId: resolvedSkillId,
-          skillType: impact.skillType,
-          rawPower: impact.rawPower,
-          x: impact.targetX,
-          y: impact.targetY,
-          z: impact.targetZ,
-          dirX: impact.targetX - impact.fromX,
-          dirZ: impact.targetZ - impact.fromZ,
-          scaleBoost: vfxAreaMult,
-        });
+        if (impact.allowAtmosphere !== false) {
+          skillAtmosphere.triggerFromSkill({
+            skillId: resolvedSkillId,
+            skillType: impact.skillType,
+            rawPower: impact.rawPower,
+            x: impact.targetX,
+            y: impact.targetY,
+            z: impact.targetZ,
+            dirX: impact.targetX - impact.fromX,
+            dirZ: impact.targetZ - impact.fromZ,
+            scaleBoost: vfxAreaMult,
+          });
+        }
+      }
+
+      if (impact.allowTerrain === false) {
+        return;
       }
       const wCtx = getLiveDestructionWeather();
       const applyImpactNow = () => {
@@ -5532,7 +5592,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             sim.hitstopTimer = Math.max(0, (sim.hitstopTimer ?? 0) - dt);
             combatDt = dt * 0.16;
           }
-          stepArenaCombatSimulation3D({ activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, detonateTacticalHazard3D, diffMeta, difficultyId, dt: combatDt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, onUpdateMeta, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, solarInfoRef, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas });
+          stepArenaCombatSimulation3D({ activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, detonateTacticalHazard3D, diffMeta, difficultyId, dt: combatDt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, onSkillWorldImpact, onUpdateMeta, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, solarInfoRef, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas });
           // Keep grounded followers & grounded wild Pokémon cleanly colliding around intact tree trunks & voxel boulders!
           if (!activeInteriorNow) {
             const tmpCol = { x: 0, z: 0 };

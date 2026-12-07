@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { SPECIES_CATALOG, canPokemonFly, canPokemonSurf, getPokemonCryId, getPokemonWorldScale3D } from '../../data/catalog';
 import { ENEMY_TRAINER_ROSTER, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, getTerrainHeight3D, getWalkableSurfaceHeight3D, type SurvivorSkillId } from '../../data/survivorsTactics';
 import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
-import { pickBossPattern3D, pickEnemyAttackStyle3D, resolveEnemyCombatProfile3D, type EnemyCombatProfile3D, type EnemyTelegraphKind } from '../../data/enemyCombatProfiles3D';
+import { pickBossPattern3D, pickEnemyAttackStyle3D, resolveEnemyCombatProfile3D, resolveEnemySkillVfxSpec3D, type EnemyCombatProfile3D, type EnemyTelegraphKind, type EnemyVfxAttackMode3D } from '../../data/enemyCombatProfiles3D';
+import { resolveSkillCastTrajectory3D } from '../../world3d/worldSkillInteraction3D';
 import { isAerialSpecies3D, mapFallbackBiomeToPhysical, planEcologicalSpawnBatch3D } from '../../data/ecologicalWildSpawns3D';
 import { resolveSpecialPokemonVfx3D } from '../../data/specialPokemonVfx3D';
 import { disposeAwakeningCrown3D, updateAwakeningCrown3D } from '../../data/awakeningVfx3D';
@@ -64,7 +65,30 @@ const TAIL_DIR_VEC = new THREE.Vector3();
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
-  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, detonateTacticalHazard3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, onUpdateMeta, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, solarInfoRef, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx;
+  const { activeInteriorNow, activeTownNow, activeZone, addFollowerToRun, adventureStyleRef, bbTiltX, buildLevelChoices, buildResultSummary, camFwdX, camFwdZ, camRightX, camRightZ, camYawNow, camera, damageEnemy3D, damageFollower3D, detonateTacticalHazard3D, diffMeta, difficultyId, dt, endedRef, fireSkill, gameMode, groundY, inTownPeaceZone, isFlyingNow, isInsideAnyTownPlaza, liveOverlandCityRef, liveWeatherRef, mLen, maxFollowersRef, metaBonusesRef, metaRef, nearbyZones, onCaptureBoss, onHealParty, onSkillWorldImpact, onUpdateMeta, pausedRef, pet, pickTargetForFollower, prefsRef, regionMeta, scene, selectedBiome, setCaptureCutscene, setLevelChoices, setResultSummary, shakeRef, showBanner, sim, solarInfoRef, spawnAuraColumn3D, spawnCritStar3D, spawnDrainOrbs3D, spawnEnemy3D, spawnGlowFlash, spawnGroundDecalWave, spawnGroundPillar3D, spawnHazardPool3D, spawnIceCage3D, spawnLightningBolt3D, spawnPixelParticles, spawnShieldDome3D, spawnShockwaveTorus3D, spawnSkillProjectile3D, spawnSkyMeteor3D, spawnSlashArc3D, spawnSpriteBurst, spawnStatusRing3D, spawnSupportLink3D, spawnTelegraphRing3D, spawnTrainerSummonBall3D, spawnVfxLight3D, spawnVortex3D, tacticsRef, tickVfxLights3D, vfxAtlas } = rawCtx as ArenaSharedCtx & {
+    onSkillWorldImpact?: (opts: {
+      skill?: Pick<import('../../data/survivorsTactics').SurvivorSkillMeta, 'id' | 'pokemonType' | 'behavior' | 'hex' | 'rawPower' | 'powerMult'> &
+        Partial<Pick<import('../../data/survivorsTactics').SurvivorSkillMeta, 'damageClass' | 'category' | 'hitCount' | 'drainPct' | 'healPct' | 'ailment' | 'priority'>>;
+      skillId?: string;
+      skillType: import('../../data/survivorsTactics').PokemonType18;
+      fromX: number;
+      fromY: number;
+      fromZ: number;
+      targetX: number;
+      targetY: number;
+      targetZ: number;
+      rawPower: number;
+      areaMult?: number;
+      levelScale?: number;
+      sizeScale?: number;
+      ownerEnemyId?: number;
+      enemyTier?: 'boss' | 'elite' | 'common';
+      cameraWeight?: number;
+      allowTerrain?: boolean;
+      allowAtmosphere?: boolean;
+      heavyImpact?: boolean;
+    }) => void;
+  };
 
           // 0. Dynamic Pooled 3D Skill Impact Lights + Frame-Synchronized Rhythmic Combat Beat Queue!
           tickVfxLights3D?.(dt);
@@ -2713,6 +2737,71 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             return best;
           };
 
+          /** Dispatches a Wild / Elite / Boss / Rival Trainer Pokémon's skill through the EXACT SAME unified 3D physical VFX, weather & terrain pipeline as the player's squad! */
+          const emitEnemyUnifiedSkillVfx = (
+            en: Enemy3D,
+            profile: EnemyCombatProfile3D,
+            mode: EnemyVfxAttackMode3D,
+            aimX: number,
+            aimY: number,
+            aimZ: number,
+            telegraphKind?: EnemyTelegraphKind,
+          ) => {
+            if (!onSkillWorldImpact) return;
+            const distToPlayer = Math.hypot(en.x - sim.px, en.z - sim.pz);
+            const spec = resolveEnemySkillVfxSpec3D({
+              species: en.species,
+              stage: en.stage,
+              profile,
+              mode,
+              telegraphKind,
+              lungeStyle: en.lungeState?.style ?? profile.lungeStyle,
+              isBoss: en.isBoss,
+              isAlpha: en.isAlpha,
+              isTrainerPet: en.isTrainerPet,
+              isStreetDuel: en.isStreetDuel,
+              quality: en.quality,
+              bossPhase2: en.bossPhase2,
+              distToPlayer,
+            });
+            const casterY = en.y + (en.flyAlt ?? 0);
+            const useDirectTarget = mode === 'telegraph';
+            const traj = useDirectTarget
+              ? null
+              : resolveSkillCastTrajectory3D({
+                  skillId: spec.skillId,
+                  skillType: spec.skillType,
+                  fromX: en.x,
+                  fromY: casterY + 0.65,
+                  fromZ: en.z,
+                  aimX,
+                  aimY: aimY + 0.45,
+                  aimZ,
+                  scaleBoost: spec.areaMult,
+                  getTerrainHeight: getTerrainHeight3D,
+                });
+            onSkillWorldImpact({
+              skill: spec.skillMeta,
+              skillId: spec.skillId,
+              skillType: spec.skillType,
+              fromX: en.x,
+              fromY: casterY,
+              fromZ: en.z,
+              targetX: traj ? traj.endX : aimX,
+              targetY: traj ? traj.endY : aimY,
+              targetZ: traj ? traj.endZ : aimZ,
+              rawPower: spec.rawPower,
+              areaMult: spec.areaMult,
+              sizeScale: Math.max(0.75, Math.min(1.4, (en.worldScale ?? 1.5) * 0.48)),
+              ownerEnemyId: en.id,
+              enemyTier: spec.enemyTier,
+              cameraWeight: spec.cameraWeight,
+              allowTerrain: spec.allowTerrain,
+              allowAtmosphere: spec.allowAtmosphere,
+              heavyImpact: spec.heavyImpact,
+            });
+          };
+
           const resolveTelegraphStrike = (
             tg: {
               x: number;
@@ -2724,12 +2813,18 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               colorHex?: number;
             },
             allowInTown: boolean,
+            casterEn?: Enemy3D,
           ) => {
             if (activeZone || (inTownPeaceZone && !allowInTown)) return;
             const gyStrike = getTerrainHeight3D(tg.x, tg.z);
             const kind: EnemyTelegraphKind = tg.kind ?? 'thunderbolt';
             const hex = tg.colorHex ?? 0xffe066;
-            if (kind === 'thunderbolt') {
+            if (onSkillWorldImpact && casterEn) {
+              // Unified 3D physical VFX + real terrain/weather reaction matching player squad skills 1:1!
+              const casterProf = resolveEnemyCombatProfile3D(casterEn.species, casterEn.stage);
+              emitEnemyUnifiedSkillVfx(casterEn, casterProf, 'telegraph', tg.x, gyStrike, tg.z, kind);
+              sound.play(kind === 'thunderbolt' ? 'thunder' : kind === 'draco_meteor' ? 'crit' : 'impact');
+            } else if (kind === 'thunderbolt') {
               spawnLightningBolt3D(tg.x, gyStrike, tg.z, 0xffe066);
               spawnGroundDecalWave(tg.x, gyStrike, tg.z, vfxAtlas.electricRingDecal, tg.radius * 1.15, 0.34);
               sound.play('thunder');
@@ -2873,6 +2968,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
 
             if (style === 'lob') {
+              emitEnemyUnifiedSkillVfx(en, profile, 'lob', tx, _ty, tz);
               const lobShots = en.quality === 'epic' ? 2 : 1;
               for (let k = 0; k < lobShots; k++) {
                 if (activeEnemyProjCount >= 24) break;
@@ -2906,6 +3002,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
             }
 
             // Species-signature elemental barrage (angled downward from true 3D sky altitude when aerial!)
+            emitEnemyUnifiedSkillVfx(en, profile, 'barrage', tx, _ty, tz);
             const shots =
               en.quality === 'epic'
                 ? Math.max(3, profile.baseShots + 1)
@@ -3239,7 +3336,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
               if (en.skillTelegraph.timer <= 0) {
                 const tg = en.skillTelegraph;
                 en.skillTelegraph = undefined;
-                resolveTelegraphStrike(tg, Boolean(en.isStreetDuel));
+                resolveTelegraphStrike(tg, Boolean(en.isStreetDuel), en);
               }
             }
             if (en.extraTelegraphs && en.extraTelegraphs.length > 0) {
@@ -3248,7 +3345,7 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 tg.timer -= dt;
                 if (tg.timer <= 0) {
                   en.extraTelegraphs.splice(ti, 1);
-                  resolveTelegraphStrike(tg, Boolean(en.isStreetDuel));
+                  resolveTelegraphStrike(tg, Boolean(en.isStreetDuel), en);
                 }
               }
             }
@@ -3365,20 +3462,25 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                   lungeScaleMulX = 1 + wp * 0.2;
                   lungeScaleMulY = 1 - wp * 0.24;
                   lungeLeanTilt = -0.18 * wp;
-                  if (ls.timer <= 0) {
+                    if (ls.timer <= 0) {
                     const prof = resolveEnemyCombatProfile3D(en.species, en.stage);
                     ls.phase = 'dash';
                     ls.maxTimer = prof.lungeDashSec;
                     ls.timer = prof.lungeDashSec;
                     ls.trailTick = 0;
-                    if (ls.style === 'claw' || ls.style === 'aerial') {
-                      const dashAng = Math.atan2(ls.dirZ, ls.dirX);
-                      spawnSlashArc3D?.(en.x, en.y + en.worldScale * 0.35, en.z, dashAng, ls.colorHex, Math.max(2.2, en.worldScale * 0.9), 0.26);
-                    } else if (ls.style === 'volt') {
-                      spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.electricRingDecal, 2.2, 0.24);
+                    const dashReach = Math.max(4.5, ls.speed * prof.lungeDashSec);
+                    const dashEndX = en.x + ls.dirX * dashReach;
+                    const dashEndZ = en.z + ls.dirZ * dashReach;
+                    emitEnemyUnifiedSkillVfx(
+                      en,
+                      prof,
+                      'lunge',
+                      dashEndX,
+                      getTerrainHeight3D(dashEndX, dashEndZ),
+                      dashEndZ,
+                    );
+                    if (ls.style === 'volt') {
                       sound.play('thunder');
-                    } else if (ls.style === 'flame') {
-                      spawnGroundDecalWave(en.x, en.y, en.z, vfxAtlas.fireBlastDecal, 2.2, 0.26);
                     }
                   }
                 } else if (ls.phase === 'dash') {
@@ -4249,8 +4351,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                 en.shootCd = (p2 ? 1.38 : 1.8) * bossProfile.cadenceMult * diffMeta.enemyAttackCdMult;
 
                 if (pattern === 'signature_fan') {
-                  // Boss Signature Elemental Fan Salvo (uses the Boss's own species pixel projectiles — ZERO generic red orbs!)
-                  spawnShockwaveTorus3D?.(en.x, en.y, en.z, bossHex, 3.8, 0.34);
+                  // Boss Signature Elemental Fan Salvo (unified with player 3D physical skill VFX + terrain/weather!)
+                  emitEnemyUnifiedSkillVfx(en, bossProfile, 'boss_fan', combatTarget.x, combatTarget.y, combatTarget.z);
                   spawnVfxLight3D?.(en.x, en.y, en.z, bossHex, 3.0, 16, 0.32);
                   spawnPixelParticles(en.x, en.y + 1.0, en.z, vfxAtlas[bossProfile.particleKey], 6, 4.8, 0.78, 3.2, 7.0);
                   const count = p2 ? 7 : 5;
@@ -4306,9 +4408,8 @@ export function stepArenaCombatSimulation3D(rawCtx: Record<string, any>): void {
                     spawnTelegraphRing3D?.(sx, gyT, sz, baseTgRad * 1.2, delay, bossHex);
                   }
                 } else {
-                  // Pattern: 360° Signature Elemental Spiral Nova!
-                  spawnShockwaveTorus3D?.(en.x, en.y, en.z, bossHex, 5.2, 0.42);
-                  spawnVortex3D?.(en.x, en.y, en.z, bossHex, 3.2, 4.0, 0.48, p2 ? -1 : 1);
+                  // Pattern: 360° Signature Elemental Spiral Nova (unified with player 3D physical skill VFX!)
+                  emitEnemyUnifiedSkillVfx(en, bossProfile, 'boss_nova', combatTarget.x, combatTarget.y, combatTarget.z);
                   spawnVfxLight3D?.(en.x, en.y, en.z, bossHex, 3.4, 18, 0.38);
                   const count = p2 ? 14 : 10;
                   const offset = (en.attackCount * 0.35) % (Math.PI * 2);

@@ -231,6 +231,8 @@ export interface CastMoveVfxParams {
   heavy?: boolean;
   areaMult?: number;
   biome?: string;
+  /** Optional distance/tier camera feel multiplier (`1.0` player squad, `0` common wild mobs, `0..0.55` bosses/elites) */
+  cameraWeight?: number;
   /** Optional live emitter position sampler so streams/beams/discharges follow moving Pokémon in real time */
   getCasterPos?: (out: THREE.Vector3) => boolean;
   /** Optional cave-aware ground height sampler so underground casts keep spikes/cracks/waves on the cave floor */
@@ -280,6 +282,7 @@ interface VfxActor {
   materials: THREE.Material[];
   lightIndex: number;
   intensityScale?: number;
+  cameraWeight?: number;
   skillId?: string;
   subStyle?: MoveSubStyleId;
   cameraStyle?: CameraFxMotionStyle3D;
@@ -297,7 +300,7 @@ interface VfxActor {
   update: (dt: number, age: number, progress: number) => void;
 }
 
-const MAX_ACTIVE_ACTORS = 18;
+const MAX_ACTIVE_ACTORS = 24;
 const POOLED_LIGHT_COUNT = 3;
 
 const UP_VEC = new THREE.Vector3(0, 1, 0);
@@ -5734,6 +5737,7 @@ export function createPhysicalSkillVfx3D(
     }
 
     actor.intensityScale = Math.max(0.68, Math.min(2.2, 0.72 + Math.log1p(Math.max(0, scaleBoost)) * 0.45));
+    actor.cameraWeight = params.cameraWeight !== undefined ? Math.max(0, Math.min(1.2, params.cameraWeight)) : 1.0;
     actor.skillId = skill?.id ?? params.skillId;
     actor.subStyle = styleProfile.subStyle;
     actor.cameraStyle = cameraStyle;
@@ -5782,7 +5786,8 @@ export function createPhysicalSkillVfx3D(
    */
   const applyArchetypeCameraFeel = (a: VfxActor, p: number, dt: number) => {
     const style = a.cameraStyle ?? 'none';
-    if (style === 'none') return;
+    const camW = a.cameraWeight ?? 1.0;
+    if (style === 'none' || camW <= 0.001) return;
 
     const s = a.intensityScale ?? 1.0;
     const seed = a.cameraSeed ?? 0;
@@ -6000,6 +6005,13 @@ export function createPhysicalSkillVfx3D(
         break;
       }
     }
+
+    dx *= camW;
+    dy *= camW;
+    dz *= camW;
+    rollZ *= camW;
+    fovDelta *= camW;
+    scalarShake *= camW;
 
     pendingPose.dx = Math.max(-0.55, Math.min(0.55, pendingPose.dx + dx));
     pendingPose.dy = Math.max(-0.5, Math.min(0.5, pendingPose.dy + dy));
