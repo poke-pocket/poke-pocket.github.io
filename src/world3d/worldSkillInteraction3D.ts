@@ -426,15 +426,15 @@ export function resolveSkillCastTrajectory3D(params: {
   if (mode === 'fixed_line') {
     const endX = fromX + dirX * rangeM;
     const endZ = fromZ + dirZ * rangeM;
-    const aimGroundY =
-      typeof params.aimY === 'number' && Number.isFinite(params.aimY)
-        ? params.aimY
-        : getTerrainHeight
-          ? getTerrainHeight(aimX, aimZ) + 0.55
-          : fromY;
+    const hasExplicitAimY = typeof params.aimY === 'number' && Number.isFinite(params.aimY);
+    const groundAtAim = getTerrainHeight ? getTerrainHeight(aimX, aimZ) + 0.55 : fromY;
+    const aimTargetY = hasExplicitAimY ? (params.aimY as number) : groundAtAim;
+    const isAerialAim = hasExplicitAimY && aimTargetY > groundAtAim + 0.75;
+    const maxSlopeUp = isAerialAim ? 1.35 : 0.34;
+    const maxSlopeDown = isAerialAim ? -0.65 : -0.28;
     const slope =
-      rawDist >= 2.2
-        ? Math.max(-0.28, Math.min(0.28, (aimGroundY - fromY) / rawDist))
+      rawDist >= 1.5
+        ? Math.max(maxSlopeDown, Math.min(maxSlopeUp, (aimTargetY - fromY) / rawDist))
         : 0;
     const endY = fromY + slope * rangeM;
     return { mode, rangeM, hitWidthM: hitWidthScaled, endX, endY, endZ, dirX, dirZ };
@@ -448,16 +448,18 @@ export function resolveSkillCastTrajectory3D(params: {
     return { mode, rangeM: clampedDist, hitWidthM: hitWidthScaled, endX, endY, endZ, dirX, dirZ };
   }
 
-  // Ground-targeted AoE / domain / sky-drop: land at clicked point clamped within `rangeM`
+  // Ground/air targeted AoE, lightning, or sky-drop: preserve explicit 3D elevation (flying targets in sky!)
   const clampedDist = Math.min(rangeM, rawDist);
   const endX = fromX + dirX * clampedDist;
   const endZ = fromZ + dirZ * clampedDist;
-  const endY =
-    typeof params.aimY === 'number' && Number.isFinite(params.aimY) && rawDist <= rangeM + 0.05
-      ? params.aimY
-      : getTerrainHeight
-        ? getTerrainHeight(endX, endZ) + 0.4
-        : fromY;
+  const hasExplicitAimY = typeof params.aimY === 'number' && Number.isFinite(params.aimY);
+  const endY = hasExplicitAimY
+    ? rawDist <= rangeM + 0.05 || rawDist < 0.05
+      ? (params.aimY as number)
+      : fromY + ((params.aimY as number) - fromY) * (clampedDist / rawDist)
+    : getTerrainHeight
+      ? getTerrainHeight(endX, endZ) + 0.4
+      : fromY;
   return { mode, rangeM: clampedDist, hitWidthM: hitWidthScaled, endX, endY, endZ, dirX, dirZ };
 }
 

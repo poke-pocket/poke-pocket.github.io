@@ -239,6 +239,10 @@ export interface CastMoveVfxParams {
   cameraWeight?: number;
   /** Optional live emitter position sampler so streams/beams/discharges follow moving Pokémon in real time */
   getCasterPos?: (out: THREE.Vector3) => boolean;
+  /** Optional live 3D target position sampler so lightning/beams track airborne & moving targets in true 3D */
+  getTargetPos?: (out: THREE.Vector3) => boolean;
+  /** Optional secondary 3D chain-strike points (`[target2, target3, ...]`) for multi-combo lightning chains */
+  chainTargets?: THREE.Vector3[];
   /** Optional cave-aware ground height sampler so underground casts keep spikes/cracks/waves on the cave floor */
   getSurfaceHeight?: (x: number, z: number) => number;
   /**
@@ -300,6 +304,8 @@ interface VfxActor {
   age: number;
   duration: number;
   materials: THREE.Material[];
+  /** Optional per-actor dynamic geometries (e.g. tapered lightning tubes) disposed cleanly on actor end */
+  geometries?: THREE.BufferGeometry[];
   lightIndex: number;
   intensityScale?: number;
   cameraWeight?: number;
@@ -693,6 +699,105 @@ function orientSegmentBetween(mesh: THREE.Object3D, a: THREE.Vector3, b: THREE.V
   TMP_QUAT.setFromUnitVectors(UP_VEC, TMP_DIR);
   mesh.quaternion.copy(TMP_QUAT);
   mesh.scale.set(radius, len, radius);
+}
+
+const BOLT_T_PREV = new THREE.Vector3();
+const BOLT_T_NEXT = new THREE.Vector3();
+const BOLT_TAN = new THREE.Vector3();
+const BOLT_U = new THREE.Vector3();
+const BOLT_V = new THREE.Vector3();
+const BOLT_REF = new THREE.Vector3();
+
+/**
+ * Allocates a reusable seamless 3D polyline tube geometry (`pointCount` rings × `radialSegs` sides)
+ * whose cross-section radius varies smoothly and continuously at EVERY vertex (zero cylinder step-jumps or elbow gaps!).
+ */
+function createTaperedBoltGeometry(pointCount: number, radialSegs = 6): THREE.BufferGeometry {
+  const n = Math.max(2, pointCount);
+  const geo = new THREE.BufferGeometry();
+  const positions = new Float32Array(n * radialSegs * 3);
+  const indices: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    const r0 = i * radialSegs;
+    const r1 = (i + 1) * radialSegs;
+    for (let s = 0; s < radialSegs; s++) {
+      const sn = (s + 1) % radialSegs;
+      const a = r0 + s;
+      const b = r0 + sn;
+      const c = r1 + s;
+      const d = r1 + sn;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  return geo;
+}
+
+/**
+ * Rewrites a tapered lightning tube's ring vertices in place using parallel-transport orthonormal frames
+ * and smoothed elbow bisectors so thickness flows evenly from thick blazing trunk to razor-sharp tips!
+ */
+function updateTaperedBoltGeometry(
+  geo: THREE.BufferGeometry,
+  pts: THREE.Vector3[],
+  radii: number[],
+  radialSegs = 6,
+): void {
+  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
+  const arr = posAttr.array as Float32Array;
+  const n = pts.length;
+  if (n < 2) return;
+
+  for (let i = 0; i < n; i++) {
+    if (i === 0) {
+      BOLT_TAN.subVectors(pts[1], pts[0]);
+    } else if (i === n - 1) {
+      BOLT_TAN.subVectors(pts[n - 1], pts[n - 2]);
+    } else {
+      BOLT_T_PREV.subVectors(pts[i], pts[i - 1]);
+      BOLT_T_NEXT.subVectors(pts[i + 1], pts[i]);
+      const lp = BOLT_T_PREV.length();
+      const ln = BOLT_T_NEXT.length();
+      if (lp > 1e-4) BOLT_T_PREV.multiplyScalar(1 / lp);
+      if (ln > 1e-4) BOLT_T_NEXT.multiplyScalar(1 / ln);
+      BOLT_TAN.addVectors(BOLT_T_PREV, BOLT_T_NEXT);
+      if (BOLT_TAN.lengthSq() < 1e-5) BOLT_TAN.copy(BOLT_T_NEXT);
+    }
+    if (BOLT_TAN.lengthSq() < 1e-6) BOLT_TAN.set(0, 1, 0);
+    else BOLT_TAN.normalize();
+
+    if (i === 0) {
+      BOLT_REF.set(Math.abs(BOLT_TAN.y) < 0.9 ? 0 : 1, Math.abs(BOLT_TAN.y) < 0.9 ? 1 : 0, 0);
+      BOLT_U.crossVectors(BOLT_TAN, BOLT_REF).normalize();
+      BOLT_V.crossVectors(BOLT_TAN, BOLT_U).normalize();
+    } else {
+      const dot = BOLT_U.dot(BOLT_TAN);
+      BOLT_U.addScaledVector(BOLT_TAN, -dot);
+      if (BOLT_U.lengthSq() < 1e-6) {
+        BOLT_REF.set(Math.abs(BOLT_TAN.y) < 0.9 ? 0 : 1, Math.abs(BOLT_TAN.y) < 0.9 ? 1 : 0, 0);
+        BOLT_U.crossVectors(BOLT_TAN, BOLT_REF).normalize();
+      } else {
+        BOLT_U.normalize();
+      }
+      BOLT_V.crossVectors(BOLT_TAN, BOLT_U).normalize();
+    }
+
+    const r = Math.max(0.002, radii[i] ?? 0.01);
+    const p = pts[i];
+    const base = i * radialSegs * 3;
+    for (let s = 0; s < radialSegs; s++) {
+      const a = (s / radialSegs) * Math.PI * 2;
+      const ca = Math.cos(a) * r;
+      const sa = Math.sin(a) * r;
+      const idx = base + s * 3;
+      arr[idx] = p.x + BOLT_U.x * ca + BOLT_V.x * sa;
+      arr[idx + 1] = p.y + BOLT_U.y * ca + BOLT_V.y * sa;
+      arr[idx + 2] = p.z + BOLT_U.z * ca + BOLT_V.z * sa;
+    }
+  }
+  posAttr.needsUpdate = true;
+  geo.computeBoundingSphere();
 }
 
 function markNoGroundAndTag(obj: THREE.Object3D) {
@@ -1275,6 +1380,9 @@ export function createPhysicalSkillVfx3D(
     releaseLight(a);
     root.remove(a.group);
     for (const m of a.materials) m.dispose();
+    if (a.geometries) {
+      for (const g of a.geometries) g.dispose();
+    }
     actors.splice(idx, 1);
   };
 
@@ -2292,49 +2400,136 @@ export function createPhysicalSkillVfx3D(
     }
 
     // -------------------------------------------------------------------------
-    // 5. LIGHTNING — Thunderbolt (`十万伏特`) fires DIRECTLY FROM THE POKÉMON (`from -> to`),
-    //    while Thunder (`打雷`) strikes down from an overhead rumbling stormcloud!
+    // 5. LIGHTNING — Seamless smoothly-tapered 3D polyline bolts (thick blazing root ->
+    //    smoothly undulating plasma -> tapered branches & razor-sharp tips!) with full
+    //    true-3D aerial sky tracking + multi-target chain-lightning combo support!
     // -------------------------------------------------------------------------
     else if (archetype === 'lightning_strike') {
       const idLow = skillId.toLowerCase();
       const isSkyBolt = idLow === 'thunder';
       const duration = 1.35;
-      const trunkSegs = isSkyBolt ? 9 : 11;
-      const coreMat = makeBasicMat(0xffffff, 1.0, true);
-      const haloMat = makeBasicMat(0xffe135, 0.78, true);
-      const cyanMat = makeBasicMat(0x66e8ff, 0.62, true);
+      const trunkVerts = isSkyBolt ? 15 : 19;
+      const forkVerts = 5;
+      const twigVerts = 4;
+      const groundVerts = 5;
+      const chainVerts = 11;
+      const radialSegs = 6;
+      const disposableGeos: THREE.BufferGeometry[] = [];
+      const allocBoltGeo = (vertCount: number) => {
+        const g = createTaperedBoltGeometry(vertCount, radialSegs);
+        disposableGeos.push(g);
+        return g;
+      };
 
-      const trunkCores: THREE.Mesh[] = [];
-      const trunkHalos: THREE.Mesh[] = [];
-      for (let i = 0; i < trunkSegs; i++) {
-        const cm = new THREE.Mesh(unitCylGeo, coreMat);
-        const hm = new THREE.Mesh(unitCylGeo, haloMat);
-        group.add(cm);
-        group.add(hm);
-        trunkCores.push(cm);
-        trunkHalos.push(hm);
+      const coreMat = makeBasicMat(0xffffff, 1.0, false);
+      coreMat.side = THREE.DoubleSide;
+      const haloMat = makeBasicMat(0xffe135, 0.84, true);
+      haloMat.side = THREE.DoubleSide;
+      const cyanMat = makeBasicMat(0x66e8ff, 0.72, true);
+      cyanMat.side = THREE.DoubleSide;
+
+      // Primary continuous smoothly-tapered lightning trunk (core + outer plasma halo)
+      const trunkCoreGeo = allocBoltGeo(trunkVerts);
+      const trunkHaloGeo = allocBoltGeo(trunkVerts);
+      const trunkCoreMesh = new THREE.Mesh(trunkCoreGeo, coreMat);
+      const trunkHaloMesh = new THREE.Mesh(trunkHaloGeo, haloMat);
+      trunkCoreMesh.frustumCulled = false;
+      trunkHaloMesh.frustumCulled = false;
+      group.add(trunkCoreMesh, trunkHaloMesh);
+
+      // 6 smoothly-tapered branching side-forks (core + halo) + 4 delicate secondary micro-twigs!
+      const forkCount = 6;
+      const forkCoreGeos: THREE.BufferGeometry[] = [];
+      const forkHaloGeos: THREE.BufferGeometry[] = [];
+      for (let i = 0; i < forkCount; i++) {
+        const cg = allocBoltGeo(forkVerts);
+        const hg = allocBoltGeo(forkVerts);
+        const cm = new THREE.Mesh(cg, coreMat);
+        const hm = new THREE.Mesh(hg, i % 2 === 0 ? haloMat : cyanMat);
+        cm.frustumCulled = false;
+        hm.frustumCulled = false;
+        group.add(cm, hm);
+        forkCoreGeos.push(cg);
+        forkHaloGeos.push(hg);
+      }
+      const twigCount = 4;
+      const twigGeos: THREE.BufferGeometry[] = [];
+      for (let i = 0; i < twigCount; i++) {
+        const tg = allocBoltGeo(twigVerts);
+        const tm = new THREE.Mesh(tg, i % 2 === 0 ? cyanMat : haloMat);
+        tm.frustumCulled = false;
+        group.add(tm);
+        twigGeos.push(tg);
       }
 
-      // 5 branching side-forks + 4 ground-skittering electric arcs!
-      const forkCount = 5;
-      const forkSegs: THREE.Mesh[] = [];
-      const groundArcs: THREE.Mesh[] = [];
-      for (let i = 0; i < forkCount * 2; i++) {
-        const fm = new THREE.Mesh(unitCylGeo, i % 2 === 0 ? haloMat : cyanMat);
-        group.add(fm);
-        forkSegs.push(fm);
-
-        const gm = new THREE.Mesh(unitCylGeo, cyanMat);
+      // 5 ground-skittering (or midair spherical when striking sky targets!) crackling arcs
+      const groundArcCount = 5;
+      const groundArcGeos: THREE.BufferGeometry[] = [];
+      for (let i = 0; i < groundArcCount; i++) {
+        const gg = allocBoltGeo(groundVerts);
+        const gm = new THREE.Mesh(gg, i % 2 === 0 ? cyanMat : haloMat);
+        gm.frustumCulled = false;
         group.add(gm);
-        groundArcs.push(gm);
+        groundArcGeos.push(gg);
       }
 
-      // Caster discharge flare at Pikachu/Pokémon body (`from`) for Thunderbolt, OR dark storm cloud overhead for Thunder!
-      const casterFlashMat = makeBasicMat(0xfff49a, 0.92, true);
-      const casterFlash = new THREE.Mesh(meteorGeo, casterFlashMat);
+      // Optional multi-combo chain-lightning hops (`target0 -> target1 -> target2 ...`)!
+      const extraChainPts = (params.chainTargets ?? []).slice(0, 7).map((v) => v.clone());
+      const chainHops: {
+        coreGeo: THREE.BufferGeometry;
+        haloGeo: THREE.BufferGeometry;
+        coreMesh: THREE.Mesh;
+        haloMesh: THREE.Mesh;
+        flashOrb: THREE.Mesh;
+        delay: number;
+      }[] = [];
+      for (let ci = 0; ci < extraChainPts.length; ci++) {
+        const cg = allocBoltGeo(chainVerts);
+        const hg = allocBoltGeo(chainVerts);
+        const cm = new THREE.Mesh(cg, coreMat);
+        const hm = new THREE.Mesh(hg, ci % 2 === 0 ? haloMat : cyanMat);
+        cm.frustumCulled = false;
+        hm.frustumCulled = false;
+        const fo = new THREE.Mesh(microOrbGeo, coreMat);
+        fo.position.copy(extraChainPts[ci]);
+        fo.visible = false;
+        group.add(cm, hm, fo);
+        chainHops.push({
+          coreGeo: cg,
+          haloGeo: hg,
+          coreMesh: cm,
+          haloMesh: hm,
+          flashOrb: fo,
+          delay: (ci + 1) * 0.075,
+        });
+      }
+
+      // Crisp pixel-orb discharge flares at caster muzzle & impact point (direct group children for clean tracking!)
+      const casterFlashMat = makeBasicMat(0xfff49a, 0.94, true);
+      const casterFlash = new THREE.Mesh(microOrbGeo, casterFlashMat);
       casterFlash.position.copy(from);
       casterFlash.visible = !isSkyBolt;
       group.add(casterFlash);
+
+      const impactFlashMat = makeBasicMat(0xfff6b8, 0.94, true);
+      const impactFlash = new THREE.Mesh(microOrbGeo, impactFlashMat);
+      impactFlash.position.copy(to);
+      group.add(impactFlash);
+
+      // Compact orbiting electric spark beads around impact point
+      const sparkBeads: { mesh: THREE.Mesh; az: number; el: number; r: number; sc: number; spd: number }[] = [];
+      for (let si = 0; si < 5; si++) {
+        const sm = new THREE.Mesh(microOrbGeo, si % 2 === 0 ? coreMat : haloMat);
+        group.add(sm);
+        sparkBeads.push({
+          mesh: sm,
+          az: (si / 5) * Math.PI * 2,
+          el: rnd(-0.7, 0.8),
+          r: rnd(0.32, 0.72) * scaleBoost,
+          sc: rnd(0.35, 0.65) * scaleBoost,
+          spd: randSign() * rnd(8, 15),
+        });
+      }
 
       const cloudMat = makeLambertMat(0x303a4c, 0x9cd8ff, 0.25, 0.88);
       const stormClouds: THREE.Mesh[] = [];
@@ -2350,96 +2545,182 @@ export function createPhysicalSkillVfx3D(
         }
       }
 
-      const impactFlashMat = makeBasicMat(0xfff6b8, 0.92, true);
-      const impactFlash = new THREE.Mesh(meteorGeo, impactFlashMat);
-      impactFlash.position.set(to.x, to.y + 0.35, to.z);
-      group.add(impactFlash);
+      // Reusable point & radius scratch arrays (zero per-frame allocations!)
+      const trunkPts: THREE.Vector3[] = Array.from({ length: trunkVerts }, () => new THREE.Vector3());
+      const trunkCoreR: number[] = new Array(trunkVerts).fill(0.1);
+      const trunkHaloR: number[] = new Array(trunkVerts).fill(0.22);
+      const forkPts: THREE.Vector3[] = Array.from({ length: forkVerts }, () => new THREE.Vector3());
+      const forkCoreR: number[] = new Array(forkVerts).fill(0.05);
+      const forkHaloR: number[] = new Array(forkVerts).fill(0.12);
+      const twigPts: THREE.Vector3[] = Array.from({ length: twigVerts }, () => new THREE.Vector3());
+      const twigR: number[] = new Array(twigVerts).fill(0.03);
+      const groundPts: THREE.Vector3[] = Array.from({ length: groundVerts }, () => new THREE.Vector3());
+      const groundR: number[] = new Array(groundVerts).fill(0.05);
+      const chainPtsBuf: THREE.Vector3[] = Array.from({ length: chainVerts }, () => new THREE.Vector3());
+      const chainCoreR: number[] = new Array(chainVerts).fill(0.08);
+      const chainHaloR: number[] = new Array(chainVerts).fill(0.18);
+      const liveTargetTmp = new THREE.Vector3();
+      const boltAxis = new THREE.Vector3();
+      const boltSide1 = new THREE.Vector3();
+      const boltSide2 = new THREE.Vector3();
 
       const skyTiltX = rnd(-2.2, 2.2);
       const skyTiltZ = rnd(-2.2, 2.2);
       const rebuildBoltGeometry = (seedVal: number) => {
-        const pts: THREE.Vector3[] = [];
-        if (isSkyBolt) {
-          const skyTop = groundAtTo + rnd(13.8, 16.5);
-          for (let i = 0; i <= trunkSegs; i++) {
-            const f = i / trunkSegs;
-            const jitterAmp = i === 0 || i === trunkSegs ? 0 : Math.sin(f * Math.PI) * 1.55 * scaleBoost;
-            const jx = Math.sin(seedVal * 13.7 + i * 5.9) * jitterAmp + skyTiltX * (1 - f);
-            const jz = Math.cos(seedVal * 17.3 + i * 6.7) * jitterAmp + skyTiltZ * (1 - f);
-            pts.push(new THREE.Vector3(to.x + jx, THREE.MathUtils.lerp(skyTop, groundAtTo + 0.15, f), to.z + jz));
-          }
-        } else {
-          // Authentic Pokémon Thunderbolt (`十万伏特`): erupts DIRECTLY in front of the Pokémon (`mzl`) to `to`!
-          const mzlE = computeMuzzlePos(0.46);
-          for (let i = 0; i <= trunkSegs; i++) {
-            const f = i / trunkSegs;
-            const env = i === 0 || i === trunkSegs ? 0 : Math.sin(f * Math.PI);
-            const latAmp = env * (0.65 + 0.45 * Math.min(1.8, scaleBoost));
-            const vertAmp = env * 0.58;
-            const jLat = Math.sin(seedVal * 15.1 + i * 4.7) * latAmp;
-            const jY = Math.cos(seedVal * 11.9 + i * 6.3) * vertAmp + env * 0.45;
-            pts.push(
-              new THREE.Vector3(
-                THREE.MathUtils.lerp(mzlE.x, to.x, f) + perpX * jLat,
-                THREE.MathUtils.lerp(mzlE.y + 0.22, to.y + 0.35, f) + jY,
-                THREE.MathUtils.lerp(mzlE.z, to.z, f) + perpZ * jLat,
-              ),
-            );
-          }
-        }
+        const clampedScale = Math.min(2.1, scaleBoost);
+        const startPt = isSkyBolt
+          ? TMP_A.set(to.x + skyTiltX, Math.max(groundAtTo, to.y) + 14.8, to.z + skyTiltZ)
+          : computeMuzzlePos(0.46).add(new THREE.Vector3(0, 0.16, 0));
+        const endPt = TMP_B.set(to.x, isSkyBolt ? to.y + 0.15 : to.y, to.z);
 
-        for (let i = 0; i < trunkSegs; i++) {
-          orientSegmentBetween(trunkCores[i], pts[i], pts[i + 1], (isSkyBolt ? 0.14 : 0.12) * scaleBoost);
-          orientSegmentBetween(trunkHalos[i], pts[i], pts[i + 1], (isSkyBolt ? 0.38 : 0.32) * scaleBoost);
-        }
+        // True 3D orthonormal frame along `startPt -> endPt` so vertical/sky-aimed bolts jitter cleanly in 3D!
+        boltAxis.subVectors(endPt, startPt);
+        const boltLen = Math.max(0.5, boltAxis.length());
+        boltAxis.multiplyScalar(1 / boltLen);
+        if (Math.abs(boltAxis.y) < 0.9) boltSide1.crossVectors(boltAxis, UP_VEC).normalize();
+        else boltSide1.set(1, 0, 0);
+        boltSide2.crossVectors(boltAxis, boltSide1).normalize();
 
+        const baseCore = (isSkyBolt ? 0.15 : 0.125) * clampedScale;
+        const maxJit = Math.min(boltLen * 0.11, (isSkyBolt ? 1.45 : 0.95) * clampedScale);
+
+        for (let i = 0; i < trunkVerts; i++) {
+          const f = i / (trunkVerts - 1);
+          const env = i === 0 || i === trunkVerts - 1 ? 0 : Math.sin(f * Math.PI);
+          // Multi-frequency jagged lightning displacement in true 3D perpendicular to bolt axis
+          const j1 = (Math.sin(seedVal * 13.7 + i * 3.9) * 0.68 + Math.cos(seedVal * 7.3 + i * 8.1) * 0.32) * maxJit * env;
+          const j2 = (Math.cos(seedVal * 17.1 + i * 4.5) * 0.65 + Math.sin(seedVal * 11.3 + i * 7.7) * 0.35) * maxJit * 0.72 * env;
+          trunkPts[i]
+            .lerpVectors(startPt, endPt, f)
+            .addScaledVector(boltSide1, j1)
+            .addScaledVector(boltSide2, j2);
+
+          // Smooth, continuous, uniform thickness variation:
+          // thick blazing discharge near origin -> graceful smooth plasma surges -> focused sleek tip!
+          const smoothTaper = THREE.MathUtils.lerp(isSkyBolt ? 1.75 : 1.54, isSkyBolt ? 0.62 : 0.46, Math.pow(f, 0.82));
+          const plasmaWave = 1 + 0.22 * Math.sin(f * Math.PI * 2.4 + seedVal * 0.65) * Math.sin(f * Math.PI);
+          const rCore = baseCore * smoothTaper * plasmaWave;
+          trunkCoreR[i] = rCore;
+          trunkHaloR[i] = rCore * 2.25;
+        }
+        updateTaperedBoltGeometry(trunkCoreGeo, trunkPts, trunkCoreR, radialSegs);
+        updateTaperedBoltGeometry(trunkHaloGeo, trunkPts, trunkHaloR, radialSegs);
+
+        // 6 branching side-forks + 4 secondary micro-twigs tapering smoothly from parent junction -> razor tip!
+        let twigIdx = 0;
         for (let fIdx = 0; fIdx < forkCount; fIdx++) {
-          const anchorIdx = 1 + Math.min(trunkSegs - 2, Math.floor(((fIdx + 0.5) / forkCount) * (trunkSegs - 1)));
-          const origin = pts[anchorIdx];
-          if (isSkyBolt) {
-            const ang = (fIdx / forkCount) * Math.PI * 2 + seedVal * 1.9;
-            const midPt = new THREE.Vector3(
-              origin.x + Math.cos(ang) * 1.55 * scaleBoost,
-              origin.y - 1.8,
-              origin.z + Math.sin(ang) * 1.55 * scaleBoost,
-            );
-            const tipPt = new THREE.Vector3(
-              midPt.x + Math.cos(ang + 0.5) * 1.3 * scaleBoost,
-              Math.max(groundAtTo + 0.3, midPt.y - 2.1),
-              midPt.z + Math.sin(ang + 0.5) * 1.3 * scaleBoost,
-            );
-            orientSegmentBetween(forkSegs[fIdx * 2], origin, midPt, 0.12 * scaleBoost);
-            orientSegmentBetween(forkSegs[fIdx * 2 + 1], midPt, tipPt, 0.075 * scaleBoost);
-          } else {
-            // Crackling side-forks arcing outward along the directed Thunderbolt stream (deterministic per strike seed)!
-            const side = fIdx % 2 === 0 ? 1 : -1;
-            const spreadLat = side * (0.85 + Math.abs(Math.sin(seedVal * 3.7 + fIdx * 2.1)) * 1.1) * scaleBoost;
-            const spreadY = -0.65 + Math.abs(Math.cos(seedVal * 2.9 + fIdx * 3.3)) * 1.7;
-            const midPt = new THREE.Vector3(
-              origin.x + dirX * 1.15 + perpX * spreadLat * 0.6,
-              origin.y + spreadY * 0.6,
-              origin.z + dirZ * 1.15 + perpZ * spreadLat * 0.6,
-            );
-            const tipPt = new THREE.Vector3(
-              midPt.x + dirX * 1.25 + perpX * spreadLat * 0.65,
-              midPt.y + spreadY * 0.45,
-              midPt.z + dirZ * 1.25 + perpZ * spreadLat * 0.65,
-            );
-            orientSegmentBetween(forkSegs[fIdx * 2], origin, midPt, 0.095 * scaleBoost);
-            orientSegmentBetween(forkSegs[fIdx * 2 + 1], midPt, tipPt, 0.055 * scaleBoost);
-          }
+          const anchorIdx = 2 + Math.min(trunkVerts - 4, Math.floor(((fIdx + 0.45) / forkCount) * (trunkVerts - 4)));
+          const origin = trunkPts[anchorIdx];
+          const parentR = trunkCoreR[anchorIdx];
+          const sideSign = fIdx % 2 === 0 ? 1 : -1;
+          const forkAng = (fIdx / forkCount) * Math.PI * 2 + seedVal * 1.7;
+          const forkLen = (isSkyBolt ? 2.4 + (fIdx % 3) * 0.55 : 1.55 + Math.min(2.2, boltLen * 0.14)) * clampedScale;
 
-          // Ground skittering arcs around impact point (or along caster->target)!
-          const gAng = (fIdx / forkCount) * Math.PI * 2 + seedVal * 1.4;
-          const g1x = to.x + Math.cos(gAng) * 1.5 * scaleBoost;
-          const g1z = to.z + Math.sin(gAng) * 1.5 * scaleBoost;
-          const g2x = to.x + Math.cos(gAng + 0.45) * 3.0 * scaleBoost;
-          const g2z = to.z + Math.sin(gAng + 0.45) * 3.0 * scaleBoost;
-          const g0 = new THREE.Vector3(to.x, to.y + 0.2, to.z);
-          const g1 = new THREE.Vector3(g1x, to.y + 0.35 + Math.sin(seedVal + fIdx) * 0.25, g1z);
-          const g2 = new THREE.Vector3(g2x, to.y + 0.15, g2z);
-          orientSegmentBetween(groundArcs[fIdx * 2], g0, g1, 0.1 * scaleBoost);
-          orientSegmentBetween(groundArcs[fIdx * 2 + 1], g1, g2, 0.06 * scaleBoost);
+          const fDirX = isSkyBolt
+            ? Math.cos(forkAng) * 0.72
+            : boltAxis.x * 0.62 + boltSide1.x * sideSign * 0.72 + boltSide2.x * Math.sin(forkAng) * 0.48;
+          const fDirY = isSkyBolt
+            ? -0.78
+            : boltAxis.y * 0.62 + boltSide1.y * sideSign * 0.72 + boltSide2.y * Math.sin(forkAng) * 0.48;
+          const fDirZ = isSkyBolt
+            ? Math.sin(forkAng) * 0.72
+            : boltAxis.z * 0.62 + boltSide1.z * sideSign * 0.72 + boltSide2.z * Math.sin(forkAng) * 0.48;
+          const fdLen = Math.hypot(fDirX, fDirY, fDirZ) || 1;
+          const nfx = fDirX / fdLen;
+          const nfy = fDirY / fdLen;
+          const nfz = fDirZ / fdLen;
+
+          for (let k = 0; k < forkVerts; k++) {
+            const t = k / (forkVerts - 1);
+            const kJit = k === 0 ? 0 : Math.sin(seedVal * 9.3 + fIdx * 4.1 + k * 5.7) * 0.34 * clampedScale * t;
+            const kJit2 = k === 0 ? 0 : Math.cos(seedVal * 11.7 + fIdx * 3.3 + k * 6.1) * 0.28 * clampedScale * t;
+            forkPts[k].set(
+              origin.x + nfx * forkLen * t + boltSide1.x * kJit + boltSide2.x * kJit2,
+              origin.y + nfy * forkLen * t + boltSide1.y * kJit + boltSide2.y * kJit2,
+              origin.z + nfz * forkLen * t + boltSide1.z * kJit + boltSide2.z * kJit2,
+            );
+            // Smooth monotonic taper from 0.66× parent junction down to razor-sharp tip!
+            const rF = Math.max(0.003, parentR * 0.66 * Math.pow(1 - t, 1.25));
+            forkCoreR[k] = rF;
+            forkHaloR[k] = Math.max(0.006, rF * 2.1);
+          }
+          updateTaperedBoltGeometry(forkCoreGeos[fIdx], forkPts, forkCoreR, radialSegs);
+          updateTaperedBoltGeometry(forkHaloGeos[fIdx], forkPts, forkHaloR, radialSegs);
+
+          // Spawn a delicate hair-thin secondary micro-twig off the fork elbow!
+          if (twigIdx < twigCount && fIdx < twigCount) {
+            const twigBase = forkPts[2];
+            const twigStartR = forkCoreR[2] * 0.68;
+            const tLen = forkLen * 0.52;
+            const tAng = forkAng + sideSign * 0.85;
+            for (let tk = 0; tk < twigVerts; tk++) {
+              const tt = tk / (twigVerts - 1);
+              const tj = tk === 0 ? 0 : Math.sin(seedVal * 14.1 + fIdx * 7.1 + tk * 5.3) * 0.2 * clampedScale * tt;
+              twigPts[tk].set(
+                twigBase.x + (nfx * 0.45 + Math.cos(tAng) * 0.65) * tLen * tt + tj,
+                twigBase.y + (nfy * 0.55 + Math.sin(tAng) * 0.45) * tLen * tt,
+                twigBase.z + (nfz * 0.45 + Math.sin(tAng) * 0.65) * tLen * tt - tj,
+              );
+              twigR[tk] = Math.max(0.002, twigStartR * Math.pow(1 - tt, 1.3));
+            }
+            updateTaperedBoltGeometry(twigGeos[twigIdx], twigPts, twigR, radialSegs);
+            twigIdx++;
+          }
+        }
+
+        // 5 impact arcs: hug terrain when striking ground, OR crackle 3D spherically around aerial targets up in the sky!
+        const groundUnderTarget = sampleGroundY(endPt.x, endPt.z);
+        const isAerialStrike = !isSkyBolt && endPt.y > groundUnderTarget + 1.35;
+        for (let gIdx = 0; gIdx < groundArcCount; gIdx++) {
+          const gAng = (gIdx / groundArcCount) * Math.PI * 2 + seedVal * 1.45;
+          const gElev = isAerialStrike ? Math.sin(seedVal * 3.1 + gIdx * 2.2) * 0.72 : 0;
+          const gLen = (isAerialStrike ? 2.15 : 2.95) * clampedScale;
+          for (let k = 0; k < groundVerts; k++) {
+            const t = k / (groundVerts - 1);
+            const swirl = gAng + Math.sin(seedVal * 5.1 + gIdx * 2.7 + k * 2.4) * 0.42 * t;
+            const dist = gLen * t;
+            const gx = endPt.x + Math.cos(swirl) * Math.cos(gElev) * dist;
+            const gz = endPt.z + Math.sin(swirl) * Math.cos(gElev) * dist;
+            const gy = isAerialStrike
+              ? endPt.y + Math.sin(gElev) * dist + Math.sin(seedVal * 7.7 + k * 4.1) * 0.28 * t
+              : sampleGroundY(gx, gz) + 0.14 + Math.sin(t * Math.PI) * 0.24;
+            groundPts[k].set(gx, gy, gz);
+            groundR[k] = Math.max(0.003, 0.115 * clampedScale * Math.pow(1 - t, 1.28));
+          }
+          updateTaperedBoltGeometry(groundArcGeos[gIdx], groundPts, groundR, radialSegs);
+        }
+
+        // Chain-lightning combo hops (`target0 -> target1 -> target2 ...`) with smooth tapered thickness!
+        let prevChainPt = endPt;
+        for (let ci = 0; ci < chainHops.length; ci++) {
+          const nextPt = extraChainPts[ci];
+          const hop = chainHops[ci];
+          boltAxis.subVectors(nextPt, prevChainPt);
+          const cLen = Math.max(0.4, boltAxis.length());
+          boltAxis.multiplyScalar(1 / cLen);
+          if (Math.abs(boltAxis.y) < 0.9) boltSide1.crossVectors(boltAxis, UP_VEC).normalize();
+          else boltSide1.set(1, 0, 0);
+          boltSide2.crossVectors(boltAxis, boltSide1).normalize();
+          const cJit = Math.min(cLen * 0.12, 0.72 * clampedScale);
+          const hopFade = Math.max(0.58, 0.92 - ci * 0.09);
+
+          for (let k = 0; k < chainVerts; k++) {
+            const f = k / (chainVerts - 1);
+            const env = k === 0 || k === chainVerts - 1 ? 0 : Math.sin(f * Math.PI);
+            const j1 = Math.sin(seedVal * 15.7 + ci * 9.1 + k * 4.3) * cJit * env;
+            const j2 = Math.cos(seedVal * 12.3 + ci * 6.7 + k * 5.1) * cJit * 0.72 * env;
+            chainPtsBuf[k]
+              .lerpVectors(prevChainPt, nextPt, f)
+              .addScaledVector(boltSide1, j1)
+              .addScaledVector(boltSide2, j2);
+            const cTaper = THREE.MathUtils.lerp(1.18, 0.56, f) * (1 + 0.18 * Math.sin(f * Math.PI * 2 + seedVal));
+            const rC = baseCore * 0.84 * hopFade * cTaper;
+            chainCoreR[k] = rC;
+            chainHaloR[k] = rC * 2.15;
+          }
+          updateTaperedBoltGeometry(hop.coreGeo, chainPtsBuf, chainCoreR, radialSegs);
+          updateTaperedBoltGeometry(hop.haloGeo, chainPtsBuf, chainHaloR, radialSegs);
+          prevChainPt = nextPt;
         }
       };
 
@@ -2447,7 +2728,6 @@ export function createPhysicalSkillVfx3D(
       const emitStrikeSparks = () => {
         addShake(isSkyBolt ? 0.52 : 0.38);
         if (!isSkyBolt) {
-          // Electric discharge sparks bursting off Pikachu/Pokémon body!
           particles.spawnBurst({
             x: from.x,
             y: from.y + 0.3,
@@ -2470,35 +2750,38 @@ export function createPhysicalSkillVfx3D(
         }
         particles.spawnBurst({
           x: to.x,
-          y: to.y + 0.4,
+          y: to.y + 0.25,
           z: to.z,
           kind: PARTICLE_KIND.ELECTRIC,
           count: 18,
           speedMin: 4.0,
           speedMax: 10.5,
-          upBias: 3.8,
-          spread: 1.8,
+          upBias: 3.2,
+          spread: 1.6,
           radiusMin: 0.09,
           radiusMax: 0.18,
           lifeMin: 0.4,
-          lifeMax: 0.95,
+          lifeMax: 0.9,
           palette: [0xffffff, 0xffe438, 0x68ebff],
         });
-        particles.spawnBurst({
-          x: to.x,
-          y: to.y + 0.3,
-          z: to.z,
-          kind: PARTICLE_KIND.STEAM,
-          count: 6,
-          speedMin: 0.8,
-          speedMax: 2.2,
-          upBias: 3.2,
-          radiusMin: 0.18,
-          radiusMax: 0.34,
-          lifeMin: 0.7,
-          lifeMax: 1.35,
-          palette: [0x505660, 0x727a88, 0x363a42],
-        });
+        for (const cp of extraChainPts) {
+          particles.spawnBurst({
+            x: cp.x,
+            y: cp.y + 0.2,
+            z: cp.z,
+            kind: PARTICLE_KIND.ELECTRIC,
+            count: 8,
+            speedMin: 3.0,
+            speedMax: 7.5,
+            upBias: 2.2,
+            spread: 1.2,
+            radiusMin: 0.08,
+            radiusMax: 0.15,
+            lifeMin: 0.3,
+            lifeMax: 0.65,
+            palette: [0xffffff, 0xffe438, 0x68ebff],
+          });
+        }
       };
 
       let currentBoltSeed = castSeed + 1.1;
@@ -2512,14 +2795,23 @@ export function createPhysicalSkillVfx3D(
         age: 0,
         duration,
         materials,
+        geometries: disposableGeos,
         lightIndex: -1,
         update: (dt, age, p) => {
-          // Thunderbolt originates directly from moving Pokémon's muzzle while staying locked onto the chosen target!
+          // Live 3D tracking for both moving Pokémon emitter AND moving/airborne target!
           const moved = !isSkyBolt ? syncTrackedCaster(dt, 'origin_only') : 0;
+          let targetMoved = 0;
+          if (params.getTargetPos && params.getTargetPos(liveTargetTmp)) {
+            targetMoved = liveTargetTmp.distanceTo(to);
+            if (targetMoved > 0.002) {
+              to.copy(liveTargetTmp);
+            }
+          }
           if (!isSkyBolt) {
             const mzlC = computeMuzzlePos(0.46);
             casterFlash.position.set(mzlC.x, mzlC.y + 0.15, mzlC.z);
           }
+          impactFlash.position.copy(to);
 
           const strikeTimes = [0, 0.18, 0.36, 0.56, 0.78];
           let strikeIdx = 0;
@@ -2534,7 +2826,7 @@ export function createPhysicalSkillVfx3D(
             currentBoltSeed = castSeed + strikeIdx * 13.7 + Math.random() * 5.0;
             rebuildBoltGeometry(currentBoltSeed);
             emitStrikeSparks();
-          } else if (!isSkyBolt && moved > 0.004) {
+          } else if ((!isSkyBolt && moved > 0.004) || targetMoved > 0.004) {
             rebuildBoltGeometry(currentBoltSeed);
           }
           const tStart = strikeTimes[strikeIdx];
@@ -2542,29 +2834,55 @@ export function createPhysicalSkillVfx3D(
           const subT = Math.min(1, (age - tStart) / Math.max(0.12, tEnd - tStart));
           const strobe = Math.max(0, 1 - subT * (strikeIdx < 4 ? 0.65 : 1.0)) * (0.8 + 0.2 * Math.sin(age * 95));
 
-          coreMat.opacity = Math.min(1, strobe * 1.15);
-          haloMat.opacity = strobe * 0.82;
-          cyanMat.opacity = strobe * 0.68;
+          const coreAlpha = Math.min(1, strobe * 1.15);
+          coreMat.transparent = coreAlpha < 0.96;
+          coreMat.opacity = coreAlpha;
+          haloMat.opacity = strobe * 0.84;
+          cyanMat.opacity = strobe * 0.72;
+
+          for (const hop of chainHops) {
+            const active = age >= hop.delay && strobe > 0.04;
+            hop.coreMesh.visible = active;
+            hop.haloMesh.visible = active;
+            hop.flashOrb.visible = active;
+            if (active) {
+              hop.flashOrb.scale.setScalar((0.55 + strobe * 0.7) * Math.min(1.7, scaleBoost));
+            }
+          }
 
           if (!isSkyBolt) {
-            casterFlash.scale.setScalar(Math.max(0.05, (0.22 + strobe * 0.32) * scaleBoost));
-            casterFlashMat.opacity = Math.max(0, strobe * 0.68 * (1 - p * 0.5));
+            casterFlash.scale.setScalar(Math.max(0.05, (0.55 + strobe * 0.65) * Math.min(1.6, scaleBoost)));
+            casterFlashMat.opacity = Math.max(0, strobe * 0.82 * (1 - p * 0.45));
           } else {
-            const cloudFade = Math.min(1, age / 0.18) * Math.min(1, (1 - p) / 0.25);
+            const cloudFade = Math.min(1, (age + 0.06) / 0.18) * Math.min(1, (1 - p) / 0.25);
             cloudMat.opacity = cloudFade * 0.86;
             cloudMat.emissiveIntensity = 0.22 + strobe * 1.45;
             for (const cm of stormClouds) cm.visible = cloudFade > 0.03;
           }
 
-          const flashR = (0.65 + (1 - subT) * 1.25) * scaleBoost;
+          const flashR = (0.75 + (1 - subT) * 1.15) * Math.min(1.8, scaleBoost);
           impactFlash.scale.setScalar(Math.max(0.05, flashR));
-          impactFlashMat.opacity = Math.max(0, (1 - subT) * 0.85 * (1 - p * 0.4));
+          impactFlashMat.opacity = Math.max(0, (1 - subT) * 0.9 * (1 - p * 0.35));
+
+          for (const sb of sparkBeads) {
+            const a = sb.az + age * sb.spd;
+            const rr = sb.r * (0.65 + (1 - subT) * 0.6);
+            sb.mesh.visible = strobe > 0.06;
+            if (sb.mesh.visible) {
+              sb.mesh.position.set(
+                to.x + Math.cos(a) * Math.cos(sb.el) * rr,
+                to.y + Math.sin(sb.el) * rr,
+                to.z + Math.sin(a) * Math.cos(sb.el) * rr,
+              );
+              sb.mesh.scale.setScalar(sb.sc * (0.45 + strobe * 0.7));
+            }
+          }
 
           if (actor.lightIndex >= 0) {
             const pl = lights[actor.lightIndex];
             const lx = isSkyBolt ? to.x : (from.x + to.x) * 0.5;
             const lz = isSkyBolt ? to.z : (from.z + to.z) * 0.5;
-            pl.position.set(lx, (isSkyBolt ? groundAtTo : (from.y + to.y) * 0.5) + 2.2, lz);
+            pl.position.set(lx, (isSkyBolt ? Math.max(groundAtTo, to.y) : (from.y + to.y) * 0.5) + 1.8, lz);
             pl.intensity = strobe * 7.6 * scaleBoost;
           }
         },

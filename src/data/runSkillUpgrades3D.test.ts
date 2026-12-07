@@ -4,9 +4,12 @@ import {
   applySkillUpgradeAspect,
   buildDynamicLevelChoices,
   createInitialSkillUpgradeState,
+  describeSkillUpgradeChoice,
   formatSkillUpgradeSummary,
   getEligibleAspectsForSkill,
+  getLightningChainCountForUpgrade,
   getStarterSkillForFollower,
+  isElectricLightningSkill,
   pickNewLearnableSkillForFollower,
   type DraftFollowerInput,
   type SkillUpgradeAspectId,
@@ -244,5 +247,31 @@ describe('Progressive skill unlocking & multi-aspect single-skill upgrades', () 
     expect(s.lifestealBonus).toBeLessThanOrEqual(0.28);
     expect(s.knockbackBonus).toBeLessThanOrEqual(5.0);
     expect(s.ailmentBonus).toBeLessThanOrEqual(72);
+  });
+
+  it('unlocks extra chain-lightning combos progressively as electric skills level up', () => {
+    expect(isElectricLightningSkill('thunderbolt')).toBe(true);
+    expect(isElectricLightningSkill('thunder')).toBe(true);
+    expect(isElectricLightningSkill('flamethrower')).toBe(false);
+
+    let st = createInitialSkillUpgradeState();
+    expect(getLightningChainCountForUpgrade(st)).toBe(1); // Lv.1 -> 1 strike
+
+    const lv2Preview = describeSkillUpgradeChoice('皮卡丘', 'thunderbolt', st, 'power');
+    expect(lv2Preview.desc).toContain('解锁 2 连击');
+    st = applySkillUpgradeAspect(st, 'power'); // Lv.2 -> 2 chains
+    expect(getLightningChainCountForUpgrade(st)).toBe(2);
+
+    st = applySkillUpgradeAspect(st, 'haste'); // Lv.3 -> still 2 chains
+    expect(getLightningChainCountForUpgrade(st)).toBe(2);
+
+    st = applySkillUpgradeAspect(st, 'crit'); // Lv.4 -> unlocks 3 chains!
+    expect(getLightningChainCountForUpgrade(st)).toBe(3);
+
+    const multiDesc = describeSkillUpgradeChoice('皮卡丘', 'thunderbolt', st, 'multishot');
+    expect(multiDesc.kindTag).toContain('闪电连击');
+    st = applySkillUpgradeAspect(st, 'multishot'); // Lv.5 + extraCount 1 -> 4 chains!
+    expect(getLightningChainCountForUpgrade(st)).toBe(4);
+    expect(formatSkillUpgradeSummary(st, 'thunderbolt')).toContain('4连击');
   });
 });

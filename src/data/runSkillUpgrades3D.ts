@@ -255,6 +255,27 @@ const HANDCRAFTED_AILMENT_SKILLS = new Set<SurvivorSkillId>([
   'leech_seed',
 ]);
 
+/** Returns true for electric lightning attack moves that unlock extra chain-lightning combos as they level up. */
+export function isElectricLightningSkill(skillId: SurvivorSkillId): boolean {
+  const meta = SURVIVOR_SKILLS[skillId];
+  if (!meta || meta.category === 'support' || meta.damageClass === 'status') return false;
+  return meta.pokemonType === 'electric' || meta.element === 'electric';
+}
+
+/**
+ * Computes the total chain-lightning combo count for an electric move based on its skill level
+ * milestones (`Lv.1→1`, `Lv.2→2`, `Lv.4→3`, `Lv.6→4`, `Lv.8+→5`) plus explicit `multishot` cards & charged mode!
+ */
+export function getLightningChainCountForUpgrade(
+  state: SkillUpgradeState | undefined,
+  charged = false,
+): number {
+  const lv = Math.max(1, state?.level ?? 1);
+  const levelUnlocks = lv >= 8 ? 4 : lv >= 6 ? 3 : lv >= 4 ? 2 : lv >= 2 ? 1 : 0;
+  const extra = Math.max(0, state?.extraCount ?? 0);
+  return Math.min(8, 1 + levelUnlocks + extra + (charged ? 1 : 0));
+}
+
 /**
  * Returns the tailored set of meaningful upgrade aspects for a specific skill.
  */
@@ -277,6 +298,7 @@ export function getEligibleAspectsForSkill(
 
   const supportsMultishot =
     HANDCRAFTED_MULTISHOT_SKILLS.has(skillId) ||
+    isElectricLightningSkill(skillId) ||
     beh === 'homing_orb' ||
     beh === 'piercing_beam' ||
     beh === 'multi_hit_burst' ||
@@ -399,25 +421,42 @@ export function describeSkillUpgradeChoice(
   const skName = meta?.name ?? skillId;
   const nextLv = cur.level + 1;
   const badge = `Lv.${cur.level}→${nextLv}`;
+  const isLightning = isElectricLightningSkill(skillId);
+  const curChains = isLightning ? getLightningChainCountForUpgrade(cur, false) : 0;
+  const previewNext = isLightning ? applySkillUpgradeAspect(cur, aspect) : null;
+  const nextChains = isLightning && previewNext ? getLightningChainCountForUpgrade(previewNext, false) : 0;
+  const unlockedMilestone = isLightning && aspect !== 'multishot' && nextChains > curChains;
+  const milestoneSuffixDesc = unlockedMilestone ? ` 🔓 升级解锁 ${nextChains} 连击连锁闪电！` : '';
+  const milestoneSuffixShort = unlockedMilestone ? ` / 🔓${nextChains}连击` : '';
 
   switch (aspect) {
     case 'power':
       return {
         title: `${followerName} · 【${skName}】`,
-        desc: `仅强化【${skName}】：技能伤害 +28%，单发爆发力显著提升！`,
-        kindTag: '威力强化',
+        desc: `仅强化【${skName}】：技能伤害 +28%，单发爆发力显著提升！${milestoneSuffixDesc}`,
+        kindTag: unlockedMilestone ? `连击解锁×${nextChains}` : '威力强化',
         badge,
-        shortEffect: '威力 +28%',
+        shortEffect: `威力 +28%${milestoneSuffixShort}`,
       };
     case 'haste':
       return {
         title: `${followerName} · 【${skName}】`,
-        desc: `仅强化【${skName}】：技能冷却 -16%，出手攻速大幅加快！`,
-        kindTag: '攻速强化',
+        desc: `仅强化【${skName}】：技能冷却 -16%，出手攻速大幅加快！${milestoneSuffixDesc}`,
+        kindTag: unlockedMilestone ? `连击解锁×${nextChains}` : '攻速强化',
         badge,
-        shortEffect: '冷却 -16%',
+        shortEffect: `冷却 -16%${milestoneSuffixShort}`,
       };
     case 'multishot': {
+      if (isLightning) {
+        const delta = Math.max(1, nextChains - curChains);
+        return {
+          title: `${followerName} · 【${skName}】`,
+          desc: `仅强化【${skName}】：闪电连击数 +${delta}（升级至 ${nextChains} 连击），电弧在更多目标间连锁弹跳！`,
+          kindTag: `闪电连击×${nextChains}`,
+          badge,
+          shortEffect: `连击 ${curChains}→${nextChains}`,
+        };
+      }
       const noun =
         meta?.behavior === 'sky_strike' || skillId === 'thunderbolt' || skillId === 'volt_tackle'
           ? '打击目标'
@@ -437,58 +476,58 @@ export function describeSkillUpgradeChoice(
     case 'area':
       return {
         title: `${followerName} · 【${skName}】`,
-        desc: `仅强化【${skName}】：攻击范围与爆炸/判定体积 +26%，清怪更轻松！`,
-        kindTag: '范围扩张',
+        desc: `仅强化【${skName}】：攻击范围与爆炸/判定体积 +26%，清怪更轻松！${milestoneSuffixDesc}`,
+        kindTag: unlockedMilestone ? `连击解锁×${nextChains}` : '范围扩张',
         badge,
-        shortEffect: '范围 +26%',
+        shortEffect: `范围 +26%${milestoneSuffixShort}`,
       };
     case 'pierce':
       return {
         title: `${followerName} · 【${skName}】`,
-        desc: `仅强化【${skName}】：弹幕穿透目标 +2，且飞行速度提升 +18%！`,
-        kindTag: '穿透贯穿',
+        desc: `仅强化【${skName}】：弹幕穿透目标 +2，且飞行速度提升 +18%！${milestoneSuffixDesc}`,
+        kindTag: unlockedMilestone ? `连击解锁×${nextChains}` : '穿透贯穿',
         badge,
-        shortEffect: '穿透 +2 / 弹速 +18%',
+        shortEffect: `穿透 +2 / 弹速 +18%${milestoneSuffixShort}`,
       };
     case 'crit':
       return {
         title: `${followerName} · 【${skName}】`,
-        desc: `仅强化【${skName}】：要害暴击率 +18%，并额外提升 +12% 技能伤害！`,
-        kindTag: '会心要害',
+        desc: `仅强化【${skName}】：要害暴击率 +18%，并额外提升 +12% 技能伤害！${milestoneSuffixDesc}`,
+        kindTag: unlockedMilestone ? `连击解锁×${nextChains}` : '会心要害',
         badge,
-        shortEffect: '暴击 +18% / 威力 +12%',
+        shortEffect: `暴击 +18% / 威力 +12%${milestoneSuffixShort}`,
       };
     case 'homing':
       return {
         title: `${followerName} · 【${skName}】`,
-        desc: `仅强化【${skName}】：赋予弹幕智能追踪制导，并提升 +22% 弹道速度！`,
-        kindTag: '追踪制导',
+        desc: `仅强化【${skName}】：赋予弹幕智能追踪制导，并提升 +22% 弹道速度！${milestoneSuffixDesc}`,
+        kindTag: unlockedMilestone ? `连击解锁×${nextChains}` : '追踪制导',
         badge,
-        shortEffect: '追踪制导 / 弹速 +22%',
+        shortEffect: `追踪制导 / 弹速 +22%${milestoneSuffixShort}`,
       };
     case 'vamp':
       return {
         title: `${followerName} · 【${skName}】`,
-        desc: `仅强化【${skName}】：命中附带 +8% 生命汲取续航，伤害 +10%！`,
-        kindTag: '生命汲取',
+        desc: `仅强化【${skName}】：命中附带 +8% 生命汲取续航，伤害 +10%！${milestoneSuffixDesc}`,
+        kindTag: unlockedMilestone ? `连击解锁×${nextChains}` : '生命汲取',
         badge,
-        shortEffect: '汲取 +8% / 威力 +10%',
+        shortEffect: `汲取 +8% / 威力 +10%${milestoneSuffixShort}`,
       };
     case 'impact':
       return {
         title: `${followerName} · 【${skName}】`,
-        desc: `仅强化【${skName}】：大幅增强击退冲击，范围 +15% 且威力 +12%！`,
-        kindTag: '重击震退',
+        desc: `仅强化【${skName}】：大幅增强击退冲击，范围 +15% 且威力 +12%！${milestoneSuffixDesc}`,
+        kindTag: unlockedMilestone ? `连击解锁×${nextChains}` : '重击震退',
         badge,
-        shortEffect: '强力击退 / 范围 +15%',
+        shortEffect: `强力击退 / 范围 +15%${milestoneSuffixShort}`,
       };
     case 'ailment':
       return {
         title: `${followerName} · 【${skName}】`,
-        desc: `仅强化【${skName}】：异常状态触发率 +24%，影响范围 +14%！`,
-        kindTag: '异常增幅',
+        desc: `仅强化【${skName}】：异常状态触发率 +24%，影响范围 +14%！${milestoneSuffixDesc}`,
+        kindTag: unlockedMilestone ? `连击解锁×${nextChains}` : '异常增幅',
         badge,
-        shortEffect: '异常率 +24% / 范围 +14%',
+        shortEffect: `异常率 +24% / 范围 +14%${milestoneSuffixShort}`,
       };
     case 'support_amp':
       return {
@@ -501,12 +540,21 @@ export function describeSkillUpgradeChoice(
   }
 }
 
-export function formatSkillUpgradeSummary(state: SkillUpgradeState | undefined): string {
-  if (!state || state.level <= 1) return 'Lv.1 基础';
+export function formatSkillUpgradeSummary(
+  state: SkillUpgradeState | undefined,
+  skillId?: SurvivorSkillId,
+): string {
+  if (!state || state.level <= 1) {
+    return skillId && isElectricLightningSkill(skillId) ? 'Lv.1 · 1连击' : 'Lv.1 基础';
+  }
   const tags: string[] = [`Lv.${state.level}`];
+  if (skillId && isElectricLightningSkill(skillId)) {
+    tags.push(`⚡${getLightningChainCountForUpgrade(state, false)}连击`);
+  } else if (state.extraCount > 0) {
+    tags.push(`弹+${state.extraCount}`);
+  }
   if (state.dmgBonus > 0) tags.push(`威+${Math.round(state.dmgBonus * 100)}%`);
   if (state.cdMult < 0.99) tags.push(`速+${Math.round((1 - state.cdMult) * 100)}%`);
-  if (state.extraCount > 0) tags.push(`弹+${state.extraCount}`);
   if (state.areaBonus > 0) tags.push(`范+${Math.round(state.areaBonus * 100)}%`);
   if (state.extraPierce > 0) tags.push(`穿+${state.extraPierce}`);
   if (state.critBonus > 0) tags.push(`暴+${Math.round(state.critBonus * 100)}%`);

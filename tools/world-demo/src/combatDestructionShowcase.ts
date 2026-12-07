@@ -203,8 +203,8 @@ const DEFAULT_SKILL_BY_TYPE: Partial<Record<PokemonType18, SurvivorSkillId>> = {
 
 export interface CombatLabController {
   root: THREE.Group;
-  castRealSkill: (skillId: SurvivorSkillId, aimTarget?: { x: number; z: number }, chargeMult?: number) => void;
-  castSkill: (skillType: PokemonType18, aimTarget?: { x: number; z: number }, heavy?: boolean) => void;
+  castRealSkill: (skillId: SurvivorSkillId, aimTarget?: { x: number; y?: number; z: number }, chargeMult?: number) => void;
+  castSkill: (skillType: PokemonType18, aimTarget?: { x: number; y?: number; z: number }, heavy?: boolean) => void;
   runCombo: (comboId: CombatLabComboId) => void;
   rerollWorld: (preferredBiome?: CombatLabBiomeChoice, explicitSeed?: { ox: number; oz: number }) => void;
   fastForwardRecovery: (seconds?: number) => void;
@@ -268,6 +268,7 @@ interface PracticeTarget {
   hp: number;
   maxHp: number;
   radius: number;
+  flyAlt?: number;
   hitFlash: number;
   respawnTimer: number;
   sprite: THREE.Mesh;
@@ -1392,15 +1393,16 @@ export function buildCombatDestructionShowcase(opts?: {
       zoneAuras.push(a);
     }
 
-    const targetSpecs: [string, string, { x: number; z: number }, number, number][] = [
-      ['卡比兽（中央坡地）', '143', zoneCenter, 340, 0xffd43b],
-      ['走路草（密林坡地）', '43', findDryNear(zoneForest.x + 2, zoneForest.z + 2), 180, 0x69db7c],
-      ['隆隆岩（乱石岩崖）', '76', findDryNear(zoneQuarry.x + 2, zoneQuarry.z + 2), 260, 0xffa94d],
-      ['可达鸭（低洼水岸）', '54', zoneWaterEdge, 200, 0x4dabf7],
-      ['班基拉斯（山脊高地）', '248', zoneRidge, 380, 0xda77f2],
+    const targetSpecs: [string, string, { x: number; z: number }, number, number, number?][] = [
+      ['卡比兽（中央坡地）', '143', zoneCenter, 340, 0xffd43b, 0],
+      ['比雕（空中飞行目标）', '18', findDryNear(zoneCenter.x + 5.2, zoneCenter.z - 2.4), 220, 0x74c0fc, 4.8],
+      ['走路草（密林坡地）', '43', findDryNear(zoneForest.x + 2, zoneForest.z + 2), 180, 0x69db7c, 0],
+      ['隆隆岩（乱石岩崖）', '76', findDryNear(zoneQuarry.x + 2, zoneQuarry.z + 2), 260, 0xffa94d, 0],
+      ['可达鸭（低洼水岸）', '54', zoneWaterEdge, 200, 0x4dabf7, 0],
+      ['班基拉斯（山脊高地）', '248', zoneRidge, 380, 0xda77f2, 0],
     ];
 
-    targetSpecs.forEach(([name, dexId, pt, maxHp, auraHex], idx) => {
+    targetSpecs.forEach(([name, dexId, pt, maxHp, auraHex, flyAlt = 0], idx) => {
       const pmdSheet = hasDom ? getPmd8DirSheet(dexId, `/sprites/pokemon/${dexId}.png`, false) : undefined;
       const tex = hasDom
         ? (pmdSheet ? pmdSheet.rows[0][0] : new THREE.TextureLoader().load(`/sprites/pokemon/${dexId}.png`))
@@ -1414,9 +1416,10 @@ export function buildCombatDestructionShowcase(opts?: {
       });
       const sp = new THREE.Mesh(targetGeo, mat);
       sp.scale.set(2.35, 2.35, 1);
-      sp.position.set(pt.x, getTerrainHeightAt(pt.x, pt.z), pt.z);
+      sp.position.set(pt.x, getTerrainHeightAt(pt.x, pt.z) + flyAlt, pt.z);
       sp.rotation.order = 'YXZ';
       sp.userData.noGround = true;
+      sp.userData.combatTargetIndex = idx;
       tagSceneCategory3D(sp, 'characters');
       root.add(sp);
 
@@ -1454,6 +1457,7 @@ export function buildCombatDestructionShowcase(opts?: {
         hp: maxHp,
         maxHp,
         radius: 1.1,
+        flyAlt,
         hitFlash: 0,
         respawnTimer: 0,
         sprite: sp,
@@ -1462,6 +1466,7 @@ export function buildCombatDestructionShowcase(opts?: {
         pmdSheet,
       });
     });
+    root.userData.combatTargetMeshes = targets.map((t) => t.sprite);
 
     activeFocusPos = { x: zoneCenter.x, z: zoneCenter.z };
     const spawnOrigin = getSpawnOrigin();
@@ -1542,21 +1547,35 @@ export function buildCombatDestructionShowcase(opts?: {
     opts?.onTelemetry?.(getTelemetry());
   };
 
-  const pickBestAimPoint = (explicit?: { x: number; z: number }): { x: number; z: number } => {
-    if (explicit) return explicit;
-    let bestX = activeFocusPos.x;
-    let bestZ = activeFocusPos.z;
+  const pickBestAimPoint = (explicit?: { x: number; y?: number; z: number }): { x: number; y?: number; z: number; target?: PracticeTarget } => {
+    if (explicit) {
+      let hitTarget: PracticeTarget | undefined;
+      for (const t of targets) {
+        if (t.hp <= 0) continue;
+        const ty = getWalkableHeightAt(t.x, t.z) + (t.flyAlt ?? 0) + 0.9;
+        const hd = Math.hypot(t.x - explicit.x, t.z - explicit.z);
+        const vd = explicit.y !== undefined ? Math.abs(ty - explicit.y) : 0;
+        if (hd <= t.radius + 1.15 && vd <= 2.2) {
+          hitTarget = t;
+          break;
+        }
+      }
+      return { ...explicit, target: hitTarget };
+    }
+    let bestT: PracticeTarget | undefined;
     let bestD = Infinity;
     for (const t of targets) {
       if (t.hp <= 0) continue;
       const d = Math.hypot(t.x - lastHeroPos.x, t.z - lastHeroPos.z);
       if (d < bestD && d < 26) {
         bestD = d;
-        bestX = t.x;
-        bestZ = t.z;
+        bestT = t;
       }
     }
-    if (bestD < 24) return { x: bestX, z: bestZ };
+    if (bestT && bestD < 24) {
+      const ty = getWalkableHeightAt(bestT.x, bestT.z) + (bestT.flyAlt ?? 0) + 0.9;
+      return { x: bestT.x, y: ty, z: bestT.z, target: bestT };
+    }
     return { x: lastHeroPos.x, z: lastHeroPos.z - 9 };
   };
 
@@ -1591,7 +1610,7 @@ export function buildCombatDestructionShowcase(opts?: {
       ? (wx: number, wz: number) => terrainTunnels.sampleWalkableFloor(wx, wz, companionSprite.position.y) ?? companionSprite.position.y
       : getTerrainHeightAt;
 
-    // Authoritative fixed attack range for directional beams/streams/waves/melee (click defines direction only!)
+    // Authoritative fixed attack range for directional beams/streams/waves/melee, preserving true 3D aerial elevation!
     const traj = resolveSkillCastTrajectory3D({
       skillId: skill.id,
       skillType,
@@ -1599,6 +1618,7 @@ export function buildCombatDestructionShowcase(opts?: {
       fromY,
       fromZ,
       aimX: rawAim.x,
+      aimY: rawAim.y,
       aimZ: rawAim.z,
       scaleBoost: combinedBoost,
       getTerrainHeight: trajHeightSampler,
@@ -1665,6 +1685,37 @@ export function buildCombatDestructionShowcase(opts?: {
     };
 
     let executeTerrainImpactRef: ((overrideHit?: { x: number; y: number; z: number; dirX: number; dirZ: number }) => void) | null = null;
+    const lockedTarget = rawAim.target;
+    const getLiveTargetPos = lockedTarget
+      ? (out: THREE.Vector3): boolean => {
+          if (lockedTarget.hp <= 0) return false;
+          out.set(
+            lockedTarget.x,
+            lockedTarget.sprite.position.y + 0.9,
+            lockedTarget.z,
+          );
+          return true;
+        }
+      : undefined;
+    // For electric lightning strikes in Combat Lab, chain smoothly across up to 3 nearby targets (including aerial Pidgeot!)
+    const labChainTargets =
+      skillType === 'electric'
+        ? targets
+            .filter(
+              (t) =>
+                t.hp > 0 &&
+                t !== lockedTarget &&
+                Math.hypot(t.x - traj.endX, t.z - traj.endZ) > 1.2 &&
+                Math.hypot(t.x - traj.endX, t.z - traj.endZ) <= 15.5,
+            )
+            .sort(
+              (a, b) =>
+                Math.hypot(a.x - traj.endX, a.z - traj.endZ) -
+                Math.hypot(b.x - traj.endX, b.z - traj.endZ),
+            )
+            .slice(0, Math.min(3, Math.max(1, Math.round(combinedBoost * 1.5))))
+            .map((t) => new THREE.Vector3(t.x, t.sprite.position.y + 0.9, t.z))
+        : undefined;
     const vfxArchetype = skillVfx.castMoveVfx({
       skill,
       from: new THREE.Vector3(fromX, fromY, fromZ),
@@ -1673,6 +1724,8 @@ export function buildCombatDestructionShowcase(opts?: {
       areaMult: vfxAreaMult,
       biome: activeBiome,
       getCasterPos: sampleLiveCasterPos,
+      getTargetPos: getLiveTargetPos,
+      chainTargets: labChainTargets,
       getSurfaceHeight: trajHeightSampler,
       onSubImpact: (hit) => {
         if (hit.isFinal) {
@@ -1744,9 +1797,11 @@ export function buildCombatDestructionShowcase(opts?: {
       const liveInCave = terrainTunnels.isActorInsideTunnel(liveFromX, liveFromZ, companionSprite.position.y);
       const liveTargetY = overrideHit
         ? overrideHit.y
-        : traj.mode === 'fixed_line' || casterInCave || liveInCave
-          ? traj.endY + (translateTargetWithCaster ? liveFromY - fromY : 0)
-          : getTerrainHeightAt(impactEndX, impactEndZ) + 0.4;
+        : rawAim.y !== undefined
+          ? traj.endY
+          : traj.mode === 'fixed_line' || casterInCave || liveInCave
+            ? traj.endY + (translateTargetWithCaster ? liveFromY - fromY : 0)
+            : getTerrainHeightAt(impactEndX, impactEndZ) + 0.4;
       const impactRes = applySkillToWorldDestruction3D(
         makeImpactCtx(),
         {
@@ -1772,7 +1827,7 @@ export function buildCombatDestructionShowcase(opts?: {
       const vertReach = resolveSkillVerticalReach3D(skill.id, skillType, traj.hitWidthM);
       for (const t of targets) {
         if (isPureStatus || t.hp <= 0) continue;
-        const ty = getWalkableHeightAt(t.x, t.z);
+        const ty = getWalkableHeightAt(t.x, t.z) + (t.flyAlt ?? 0);
         let hit = false;
         if (traj.mode === 'fixed_line') {
           const px = t.x - impactFromX;
@@ -2336,7 +2391,9 @@ export function buildCombatDestructionShowcase(opts?: {
       if (tMoving || t.hitFlash > 0.15) {
         t.animTime += dt * 1.15;
       }
-      const tBob = tMoving ? Math.abs(Math.sin(t.animTime * 8.5)) * 0.14 : 0;
+      const isAirTarget = (t.flyAlt ?? 0) > 0.25;
+      const hoverLift = isAirTarget ? (t.flyAlt ?? 0) + Math.sin(nowSec * 3.4 + ti * 1.7) * 0.42 : 0;
+      const tBob = !isAirTarget && tMoving ? Math.abs(Math.sin(t.animTime * 8.5)) * 0.14 : 0;
       const tRecoilY = t.hitFlash > 0 ? Math.sin(t.hitFlash * Math.PI) * 0.28 : 0;
       const tStretchX = t.hitFlash > 0 ? 1 + Math.sin(t.hitFlash * Math.PI) * 0.16 : 1.0;
       const tStretchY =
@@ -2344,7 +2401,7 @@ export function buildCombatDestructionShowcase(opts?: {
           ? 1 - Math.sin(t.hitFlash * Math.PI) * 0.12
           : 1.0 + Math.sin(nowSec * 2.4 + ti * 1.3) * 0.022;
 
-      t.sprite.position.set(t.x, gy + tBob + tRecoilY + 0.02, t.z);
+      t.sprite.position.set(t.x, gy + hoverLift + tBob + tRecoilY + 0.02, t.z);
       t.sprite.rotation.set(bbTiltX, camYaw, 0, 'YXZ');
       t.sprite.scale.set(2.35 * tStretchX, 2.35 * tStretchY, 1);
       t.aura.position.set(t.x, gy + 0.08, t.z);
@@ -2352,7 +2409,7 @@ export function buildCombatDestructionShowcase(opts?: {
         const relFwd = t.faceX * camFwdX + t.faceZ * camFwdZ;
         const relRight = t.faceX * tmpCamRight.x + t.faceZ * tmpCamRight.z;
         const dirIdx = pickPmdDirIndex(relFwd, relRight);
-        const walkT = tMoving || t.hitFlash > 0.15 ? t.animTime : 0;
+        const walkT = isAirTarget ? nowSec * 1.35 : tMoving || t.hitFlash > 0.15 ? t.animTime : 0;
         (t.sprite.material as THREE.MeshBasicMaterial).map = samplePmd8DirFrame(t.pmdSheet, dirIdx, walkT);
       }
       if (t.hitFlash > 0) {
@@ -2364,10 +2421,10 @@ export function buildCombatDestructionShowcase(opts?: {
         worldX: t.x,
         worldY: gy,
         worldZ: t.z,
-        airHeight: tBob + tRecoilY,
+        airHeight: hoverLift + tBob + tRecoilY,
         indoor: false,
       });
-      enemyList.push({ id: t.id, x: t.x, y: gy, z: t.z, radius: t.radius });
+      enemyList.push({ id: t.id, x: t.x, y: gy + hoverLift, z: t.z, radius: t.radius });
     }
 
     // Flush pending skill world impacts BEFORE particles.tick() so newly spawned ejecta & fields step on the exact impact frame!

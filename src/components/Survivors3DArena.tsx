@@ -2101,6 +2101,25 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         existing.level = Math.max(existing.level, boxPet.level);
         nextFollowers.push(existing);
       } else {
+        // Adopt a freshly-captured wild follower of the same species/skin/alpha instead of spawning a 2nd duplicate copy!
+        const wildMatchIdx = keptWild.findIndex(
+          (wf) =>
+            wf.species === boxPet.species &&
+            (wf.skin ?? 'classic') === (boxPet.skin ?? 'classic') &&
+            Boolean(wf.isAlpha) === Boolean(boxPet.isAlpha),
+        );
+        if (wildMatchIdx !== -1) {
+          const [adopted] = keptWild.splice(wildMatchIdx, 1);
+          adopted.id = `box_${boxPet.id}`;
+          adopted.sourcePetId = boxPet.id;
+          adopted.name = boxPet.name;
+          adopted.level = Math.max(adopted.level, boxPet.level);
+          adopted.nature = boxPet.nature;
+          adopted.preferredAwakeningForm = boxPet.preferredAwakeningForm;
+          adopted.bondLevel = getPetBondInfo(boxPet).level;
+          nextFollowers.push(adopted);
+          return;
+        }
         const spMeta = SPECIES_CATALOG[boxPet.species];
         const stage = getGrowthStage(boxPet.level, boxPet.species);
         const ang = (idx * Math.PI * 2) / Math.max(1, desiredPets.length);
@@ -3722,6 +3741,8 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
       sizeScale?: number;
       ownerFollowerId?: string;
       ownerEnemyId?: number;
+      targetEnemyId?: number;
+      chainTargets?: { x: number; y: number; z: number }[];
       enemyTier?: 'boss' | 'elite' | 'common';
       cameraWeight?: number;
       allowTerrain?: boolean;
@@ -3791,7 +3812,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
               const curSim = simRef.current;
               const fl = curSim?.followers.find((f) => f.id === ownerId && !f.fainted);
               if (!fl) return false;
-              out.set(fl.x, fl.y + 0.6, fl.z);
+              out.set(fl.x, fl.y + (fl.flyAlt ?? 0) + 0.6, fl.z);
               return true;
             }
           : enemyId !== undefined
@@ -3803,6 +3824,17 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
                 return true;
               }
             : undefined;
+        const targetEnemyId = impact.targetEnemyId;
+        const getLiveTargetPos =
+          targetEnemyId !== undefined
+            ? (out: THREE.Vector3): boolean => {
+                const curSim = simRef.current;
+                const en = curSim?.enemies.find((e) => e.id === targetEnemyId && e.hp > 0 && !e.knockedOut);
+                if (!en) return false;
+                out.set(en.x, en.y + (en.flyAlt ?? 0) + 0.75, en.z);
+                return true;
+              }
+            : undefined;
         let subImpactFired = false;
         const wCtxForSub = impact.allowTerrain === false ? null : getLiveDestructionWeather();
         const spawnedArch = physicalSkillVfx.castMoveVfx({
@@ -3810,12 +3842,18 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
           skillType: impact.skillType,
           skillId: resolvedSkillId,
           from: new THREE.Vector3(impact.fromX, impact.fromY + 0.6, impact.fromZ),
-          to: new THREE.Vector3(impact.targetX, impact.targetY + 0.35, impact.targetZ),
+          to: new THREE.Vector3(
+            impact.targetX,
+            targetEnemyId !== undefined ? impact.targetY : impact.targetY + 0.35,
+            impact.targetZ,
+          ),
           heavy: impact.heavyImpact,
           areaMult: vfxAreaMult,
           cameraWeight: impact.cameraWeight ?? (isEnemyCast ? 0 : 1.0),
           biome: selectedBiome,
           getCasterPos: getLiveCasterPos,
+          getTargetPos: getLiveTargetPos,
+          chainTargets: impact.chainTargets?.map((pt) => new THREE.Vector3(pt.x, pt.y, pt.z)),
           getSurfaceHeight: (wx, wz) => getWalkableSurfaceHeight3D(wx, wz, impact.fromY),
           onSubImpact:
             !wCtxForSub

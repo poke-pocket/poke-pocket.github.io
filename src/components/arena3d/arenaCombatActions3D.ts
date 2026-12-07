@@ -12,7 +12,11 @@ import { getWeatherCombatBonus } from '../../utils/weatherSystem';
 import { BILLBOARD_PITCH_TILT, SHARED_ENTITY_SHADOW_MAT, UNIT_SHADOW_GEO, createClearZoneBoundaryRing3D, isCombatTargetableEnemy3D, removeEnemyClearZoneRing3D, rollMonsterQuality, MONSTER_QUALITY_META, type ActiveFollower, type MonsterQuality, type Enemy3D, type Loot3D, type TacticalHazardNode3D, type Vfx3D } from './arenaTypesAndProps';
 import { disposeDynamicSpriteShadowMesh, updateDynamicSpriteShadow3D } from '../../world3d/dynamicSpriteShadow3D';
 import { isDevCheatActive } from '../../utils/devMode';
-import { getSkillUpgradeState } from '../../data/runSkillUpgrades3D';
+import {
+  getLightningChainCountForUpgrade,
+  getSkillUpgradeState,
+  isElectricLightningSkill,
+} from '../../data/runSkillUpgrades3D';
 import { resolveKoChoreography3D, type KoHitContext } from '../../data/koEffects3D';
 import { getSharedPixelVfxGeometries } from '../../world3d/pixelVfxGeometries3D';
 import { resolveSkillCastTrajectory3D } from '../../world3d/worldSkillInteraction3D';
@@ -58,7 +62,7 @@ import { disposeOrganicAreaField3D } from '../../world3d/organicAreaField3D';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
-  const { activateFollowerAwakeningRef, activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onSkillWorldImpact, onUpdateMeta, pausedRef, pet, pixelSplatVfx, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx & { activateFollowerAwakeningRef?: { current: any }; onSkillWorldImpact?: (opts: { skill?: Pick<import('../../data/survivorsTactics').SurvivorSkillMeta, 'id' | 'pokemonType' | 'behavior' | 'hex' | 'rawPower' | 'powerMult'> & Partial<Pick<import('../../data/survivorsTactics').SurvivorSkillMeta, 'damageClass' | 'category' | 'hitCount' | 'drainPct' | 'healPct' | 'ailment' | 'priority'>>; skillId?: string; skillType: PokemonType18; fromX: number; fromY: number; fromZ: number; targetX: number; targetY: number; targetZ: number; rawPower: number; areaMult?: number; levelScale?: number; sizeScale?: number; ownerFollowerId?: string; ownerEnemyId?: number; enemyTier?: 'boss' | 'elite' | 'common'; cameraWeight?: number; allowTerrain?: boolean; allowAtmosphere?: boolean; heavyImpact?: boolean }) => void; pixelSplatVfx?: import('../../world3d/pixelSplatVfx3D').PixelSplatVfx3D; selectedQuickItemIdRef?: { current: QuickBattleItemId }; setTactics?: (updater: (t: any) => any) => void };
+  const { activateFollowerAwakeningRef, activeWorldRun, adventureStyleRef, buildResultSummary, camOrbitRef, captureFinishRef, comboRef, createSpriteEntity, diffMeta, endedRef, fovPunchRef, gameMode, getPixelTexture, liveOverlandCityRef, liveWeatherRef, metaBonusesRef, metaRef, onSkillWorldImpact, onUpdateMeta, pausedRef, pet, pixelSplatVfx, prefsRef, regionMeta, save, savePetsCountRef, scene, selectedBallIdRef, selectedQuickItemIdRef, setCaptureCutscene, setNearbyKoTarget, setResultSummary, setTactics, shakeRef, showBanner, simRef, solarInfoRef, tacticsRef, triggerBattleActionRef } = rawCtx as ArenaSharedCtx & { activateFollowerAwakeningRef?: { current: any }; onSkillWorldImpact?: (opts: { skill?: Pick<import('../../data/survivorsTactics').SurvivorSkillMeta, 'id' | 'pokemonType' | 'behavior' | 'hex' | 'rawPower' | 'powerMult'> & Partial<Pick<import('../../data/survivorsTactics').SurvivorSkillMeta, 'damageClass' | 'category' | 'hitCount' | 'drainPct' | 'healPct' | 'ailment' | 'priority'>>; skillId?: string; skillType: PokemonType18; fromX: number; fromY: number; fromZ: number; targetX: number; targetY: number; targetZ: number; rawPower: number; areaMult?: number; levelScale?: number; sizeScale?: number; ownerFollowerId?: string; ownerEnemyId?: number; targetEnemyId?: number; chainTargets?: { x: number; y: number; z: number }[]; enemyTier?: 'boss' | 'elite' | 'common'; cameraWeight?: number; allowTerrain?: boolean; allowAtmosphere?: boolean; heavyImpact?: boolean }) => void; pixelSplatVfx?: import('../../world3d/pixelSplatVfx3D').PixelSplatVfx3D; selectedQuickItemIdRef?: { current: QuickBattleItemId }; setTactics?: (updater: (t: any) => any) => void };
     const triggerFovPunch = (deltaDeg: number) => {
       if (!fovPunchRef || !prefsRef.current.screenShake) return;
       if (Math.abs(deltaDeg) > Math.abs(fovPunchRef.current)) {
@@ -794,15 +798,15 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
     ) => {
       const sim = simRef.current;
       if (!sim || !ensureHeroVfxSlot(sim)) return;
-      const segs = 4;
+      const segs = 6;
       const pts: THREE.Vector3[] = [];
       for (let s = 0; s <= segs; s++) {
         const u = s / segs;
-        const jitter = s === 0 || s === segs ? 0 : 0.82;
+        const jitter = s === 0 || s === segs ? 0 : 0.72 * Math.sin(u * Math.PI);
         pts.push(
           new THREE.Vector3(
             x0 + (x1 - x0) * u + (Math.random() - 0.5) * jitter,
-            y0 + (y1 - y0) * u + Math.sin(u * Math.PI) * 0.65 + (Math.random() - 0.5) * jitter * 0.5,
+            y0 + (y1 - y0) * u + Math.sin(u * Math.PI) * 0.45 + (Math.random() - 0.5) * jitter * 0.5,
             z0 + (z1 - z0) * u + (Math.random() - 0.5) * jitter,
           ),
         );
@@ -815,6 +819,9 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const diff = b.clone().sub(a);
         const len = Math.max(0.2, diff.length());
         const dir = diff.normalize();
+        const midU = (s + 0.5) / segs;
+        // Smooth continuous thickness taper & plasma undulation along the chain lightning arc!
+        const widthProfile = (1.28 - midU * 0.72) * (1 + 0.16 * Math.sin(midU * Math.PI * 2));
         const segTex = vfxAtlas.pixelLightningSegs[(baseVar + s) % vfxAtlas.pixelLightningSegs.length];
         const outer = new THREE.Mesh(
           pxGeos.crossBeamGeo,
@@ -828,7 +835,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             side: THREE.DoubleSide,
           }),
         );
-        outer.scale.set(0.36, len, 0.36);
+        outer.scale.set(0.32 * widthProfile, len, 0.32 * widthProfile);
         outer.position.copy(a).addScaledVector(dir, len * 0.5);
         outer.quaternion.setFromUnitVectors(BEAM_UP_VEC, dir);
         const core = new THREE.Mesh(
@@ -843,7 +850,7 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             side: THREE.DoubleSide,
           }),
         );
-        core.scale.set(0.18, len, 0.18);
+        core.scale.set(0.15 * widthProfile, len, 0.15 * widthProfile);
         core.position.copy(outer.position);
         core.quaternion.copy(outer.quaternion);
         group.add(outer, core);
@@ -3013,6 +3020,40 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       // Dual-Pokémon Pledge Field Combo (Water+Fire => Rainbow, Fire+Grass => Fire Sea, Grass+Water => Swamp)!
       const castType18: PokemonType18 = meta.element as PokemonType18;
 
+      // True 3D airborne elevation helpers so attacks against flying Pokémon connect UP INTO THE SKY!
+      const followerAirY = f.y + (f.flyAlt ?? 0);
+      const getEnemyAirY = (en: Enemy3D) => en.y + (en.flyAlt ?? 0);
+      const isLightningMove = isElectricLightningSkill(skillId);
+      const lightningComboCount = isLightningMove
+        ? getLightningChainCountForUpgrade(skUp, tac.castMode === 'charged')
+        : 0;
+      const pickLightningChainSequence = (maxHits: number): Enemy3D[] => {
+        if (targets.length === 0 || maxHits <= 0) return [];
+        const picked: Enemy3D[] = [targets[0]];
+        const used = new Set<number>([targets[0].id]);
+        while (picked.length < maxHits) {
+          const last = picked[picked.length - 1];
+          let bestNext: Enemy3D | null = null;
+          let bestD = Infinity;
+          for (const cand of targets) {
+            if (used.has(cand.id) || cand.hp <= 0) continue;
+            const d = Math.hypot(cand.x - last.x, cand.z - last.z);
+            if (d < bestD && d <= 16.5) {
+              bestD = d;
+              bestNext = cand;
+            }
+          }
+          if (bestNext) {
+            picked.push(bestNext);
+            used.add(bestNext.id);
+          } else {
+            break;
+          }
+        }
+        return picked;
+      };
+      const lightningChainTargets = isLightningMove ? pickLightningChainSequence(lightningComboCount) : [];
+
       // Unified Physical Particle Skill Manipulation & Real Destructible Terrain/Flora Impact (Attacks + Status Rituals!)
       const isStatusCast = meta.category !== 'attack' || meta.damageClass === 'status' || meta.rawPower <= 0;
       if (onSkillWorldImpact && (targets.length > 0 || isStatusCast)) {
@@ -3024,21 +3065,22 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         );
         if (isStatusCast) {
           // Status / Support rituals (`剑舞`, `守住`, `求雨`, `治愈铃声`, `鬼火`, `电磁波`, etc.):
-          // Hex/ailment moves target the enemy; buffs/heals/barriers/weather cast right around the Pokémon!
+          // Hex/ailment moves target the enemy (including airborne elevation!); buffs/heals/barriers/weather cast right around the Pokémon!
           const hexTarget = Boolean(meta.ailment && targets.length > 0) ? targets[0] : null;
           const stX = hexTarget ? hexTarget.x : f.x;
-          const stY = hexTarget ? hexTarget.y : f.y;
+          const stY = hexTarget ? getEnemyAirY(hexTarget) : followerAirY;
           const stZ = hexTarget ? hexTarget.z : f.z;
           onSkillWorldImpact({
             skill: meta,
             skillId: meta.id,
             skillType: castType18,
             fromX: f.x,
-            fromY: f.y,
+            fromY: followerAirY,
             fromZ: f.z,
             targetX: stX,
             targetY: stY,
             targetZ: stZ,
+            targetEnemyId: hexTarget?.id,
             rawPower: 0,
             areaMult: skAreaMult,
             levelScale,
@@ -3048,28 +3090,39 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           });
         } else if (targets.length > 0) {
           const primaryT = targets[0];
+          const primaryAirY = getEnemyAirY(primaryT) + 0.75;
           const worldTraj = resolveSkillCastTrajectory3D({
             skillId: meta.id,
             skillType: castType18,
             fromX: f.x,
-            fromY: f.y + 0.65,
+            fromY: followerAirY + 0.65,
             fromZ: f.z,
             aimX: primaryT.x,
-            aimY: primaryT.y + 0.55,
+            aimY: primaryAirY,
             aimZ: primaryT.z,
             scaleBoost: skAreaMult * levelScale,
             getTerrainHeight: getTerrainHeight3D,
           });
+          const chainPts =
+            lightningChainTargets.length > 1
+              ? lightningChainTargets.slice(1).map((ct) => ({
+                  x: ct.x,
+                  y: getEnemyAirY(ct) + 0.75,
+                  z: ct.z,
+                }))
+              : undefined;
           onSkillWorldImpact({
             skill: meta,
             skillId: meta.id,
             skillType: castType18,
             fromX: f.x,
-            fromY: f.y,
+            fromY: followerAirY,
             fromZ: f.z,
             targetX: worldTraj.endX,
             targetY: worldTraj.endY,
             targetZ: worldTraj.endZ,
+            targetEnemyId: primaryT.id,
+            chainTargets: chainPts,
             rawPower: Math.max(18, dmg * 0.65),
             areaMult: skAreaMult,
             levelScale,
@@ -4001,38 +4054,44 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
         const beh = meta.behavior;
 
         if (beh === 'sky_strike') {
-          const strikeCount = Math.min(targets.length, 1 + skExtraCount + (charged ? 1 : 0));
-          for (let i = 0; i < strikeCount; i++) {
-            const t = targets[i];
-            const prev = i > 0 ? targets[i - 1] : undefined;
+          const isElecSky = meta.pokemonType === 'electric';
+          const desiredHits = isElecSky
+            ? Math.max(1, lightningComboCount)
+            : Math.min(targets.length, 1 + skExtraCount + (charged ? 1 : 0));
+          const strikePool = isElecSky && lightningChainTargets.length > 0 ? lightningChainTargets : targets;
+          for (let i = 0; i < desiredHits; i++) {
+            const t = strikePool[i % strikePool.length];
+            const prev = i > 0 ? strikePool[(i - 1) % strikePool.length] : undefined;
             const runSkyBeat = () => {
               if (t.hp <= 0) return;
+              const tAirY = getEnemyAirY(t);
               if (meta.pokemonType === 'electric' || meta.pokemonType === 'flying' || meta.pokemonType === 'stellar') {
-                spawnLightningBolt3D(t.x, t.y, t.z, meta.hex);
-                if (prev) {
-                  spawnChainArc3D(prev.x, prev.y + 1.1, prev.z, t.x, t.y + 1.1, t.z, meta.hex, 0.24);
+                spawnLightningBolt3D(t.x, tAirY, t.z, meta.hex);
+                if (prev && prev !== t) {
+                  spawnChainArc3D(prev.x, getEnemyAirY(prev) + 1.1, prev.z, t.x, tAirY + 1.1, t.z, meta.hex, 0.24);
                 }
-                damageEnemy3D(t, dmg, meta.color, f.id);
+                const hitDmg = i >= strikePool.length ? Math.max(1, Math.round(dmg * 0.65)) : dmg;
+                damageEnemy3D(t, hitDmg, meta.color, f.id);
                 applyEnemyAilment3D(t, meta.ailment, meta.ailmentChance ?? 25, t.x, t.z);
                 if (i > 0) sound.play(tv.sfx);
               } else if (meta.pokemonType === 'rock' || meta.pokemonType === 'ground' || meta.pokemonType === 'ice') {
                 spawnGroundPillar3D(t.x, t.y, t.z, meta.hex, 0.66, 3.2, 0.48);
                 spawnGroundDecalWave(t.x, t.y, t.z, tv.decal, 3.0, 0.38);
                 spawnVfxLight3D(t.x, t.y, t.z, meta.hex, 2.2, 13, 0.3);
-                spawnPixelParticles(t.x, t.y + 0.6, t.z, tv.particle, 6, 4.8, 0.74, 4.2, 11);
+                spawnPixelParticles(t.x, tAirY + 0.6, t.z, tv.particle, 6, 4.8, 0.74, 4.2, 11);
                 damageEnemy3D(t, dmg, meta.color, f.id);
                 applyEnemyAilment3D(t, meta.ailment, meta.ailmentChance ?? 25, t.x, t.z);
                 if (i > 0) sound.play(tv.sfx);
               } else {
                 // Launch plummeting meteor first, then sync blast, shockwave, lighting & damage to touchdown!
                 const tx = t.x;
-                const ty = t.y;
+                const ty = tAirY;
                 const tz = t.z;
                 spawnSkyMeteor3D(tx, ty, tz, meta.hex, tv.frames, charged ? 3.0 : 2.4, 0.25);
                 scheduleCombatBeat(0.24, () => {
                   spawnSpriteBurst(tx, ty + 1.3, tz, vfxAtlas.explosionBurst, charged ? 3.0 : 2.3, 0.34, 0.45);
                   spawnShockwaveTorus3D(tx, ty, tz, meta.hex, charged ? 3.6 : 2.9, 0.34);
-                  spawnGroundDecalWave(tx, ty, tz, tv.decal, 3.1, 0.4);
+                  spawnGroundDecalWave(tx, t.y, tz, tv.decal, 3.1, 0.4);
                   spawnGlowFlash(tx, ty, tz, meta.hex, 2.8, 0.3);
                   spawnVfxLight3D(tx, ty, tz, meta.hex, 3.0, 16, 0.34);
                   spawnPixelParticles(tx, ty + 0.6, tz, tv.particle, 6, 4.8, 0.74, 3.8, 10);
@@ -4213,18 +4272,18 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
           const launchShot = () => {
             if (f.fainted) return;
             const ldx = t.hp > 0 ? t.x - f.x : dx;
-            const ldy = t.hp > 0 ? t.y - f.y : dy;
+            const ldy = t.hp > 0 ? (getEnemyAirY(t) + 0.75) - (followerAirY + 1.05) : dy;
             const ldz = t.hp > 0 ? t.z - f.z : dz;
             const ld3 = Math.hypot(ldx, ldy, ldz) || 1;
             if (isBeam) {
               const beamLen = Math.max(8, Math.min(20, ld3 + 4.5));
-              spawnCastHalo3D(f.x, f.y, f.z, ldx, ldz, meta.hex, charged || isUltBeam ? 1.45 : 1.12, 0.3);
+              spawnCastHalo3D(f.x, followerAirY, f.z, ldx, ldz, meta.hex, charged || isUltBeam ? 1.45 : 1.12, 0.3);
               spawnBeam3D(
                 f.x,
-                f.y + 1.05,
+                followerAirY + 1.05,
                 f.z,
                 f.x + (ldx / ld3) * beamLen,
-                f.y + 1.05 + (ldy / ld3) * beamLen,
+                followerAirY + 1.05 + (ldy / ld3) * beamLen,
                 f.z + (ldz / ld3) * beamLen,
                 meta.hex,
                 charged || isUltBeam ? 0.45 : 0.32,
@@ -4241,10 +4300,10 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
             const projVz = (ldz / ld3) * spd;
             const isHomingOrb = !isBeam && !isBomb;
             if (isBomb && lobGravity) {
-              spawnLobLandingReticle3D(f.x, f.y + 1.05, f.z, projVx, lobVy, projVz, lobGravity, 2.6, meta.hex);
+              spawnLobLandingReticle3D(f.x, followerAirY + 1.05, f.z, projVx, lobVy, projVz, lobGravity, 2.6, meta.hex);
             }
             spawnSkillProjectile3D({
-              x: f.x, y: f.y + 1.05, z: f.z,
+              x: f.x, y: followerAirY + 1.05, z: f.z,
               vx: projVx, vy: lobVy, vz: projVz,
               gravity: lobGravity,
               homing: isHomingOrb,
@@ -4272,21 +4331,25 @@ export function createArenaCombatActions3D(rawCtx: Record<string, any>) {
       }
 
       if (skillId === 'thunderbolt') {
-        const count = Math.min(targets.length, 2 + skExtraCount + (tac.castMode === 'charged' ? 1 : 0));
-        for (let i = 0; i < count; i++) {
-          const t = targets[i];
-          const prev = i > 0 ? targets[i - 1] : undefined;
+        // Level-up unlocks progressively more chain-lightning combo jumps (`Lv.1→1, Lv.2→2, Lv.4→3, Lv.6→4, Lv.8→5` + multishot)!
+        const totalCombos = Math.max(1, lightningComboCount);
+        const strikePool = lightningChainTargets.length > 0 ? lightningChainTargets : targets;
+        for (let i = 0; i < totalCombos; i++) {
+          const t = strikePool[i % strikePool.length];
+          const prev = i > 0 ? strikePool[(i - 1) % strikePool.length] : undefined;
           const runBolt = () => {
             if (t.hp <= 0) return;
-            spawnLightningBolt3D(t.x, t.y, t.z, meta.hex);
-            if (prev) {
-              spawnChainArc3D(prev.x, prev.y + 1.1, prev.z, t.x, t.y + 1.1, t.z, meta.hex, 0.26);
+            const tAirY = getEnemyAirY(t);
+            spawnLightningBolt3D(t.x, tAirY, t.z, meta.hex);
+            if (prev && prev !== t) {
+              spawnChainArc3D(prev.x, getEnemyAirY(prev) + 1.1, prev.z, t.x, tAirY + 1.1, t.z, meta.hex, 0.26);
             }
-            damageEnemy3D(t, dmg, meta.color, f.id);
+            const hitDmg = i >= strikePool.length ? Math.max(1, Math.round(dmg * 0.65)) : dmg;
+            damageEnemy3D(t, hitDmg, meta.color, f.id);
             if (i > 0) sound.play('thunder');
           };
           if (i === 0) runBolt();
-          else scheduleCombatBeat(i * 0.075, runBolt);
+          else scheduleCombatBeat(i * 0.095, runBolt);
         }
         sound.play('thunder');
       } else if (skillId === 'water_pulse') {

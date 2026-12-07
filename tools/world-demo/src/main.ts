@@ -321,8 +321,25 @@ const pickLabGroundAt=(clientX:number,clientY:number):THREE.Vector3|null=>{
  if(!rect.width||!rect.height)return null;
  labPickNdc.set(((clientX-rect.left)/rect.width)*2-1,-((clientY-rect.top)/rect.height)*2+1);
  raycaster.setFromCamera(labPickNdc,camera);
+ // 1. Direct 3D hit against live practice Pokémon targets (including hovering sky Pidgeot!)
+ const targetMeshes=((model.userData.combatTargetMeshes??[]) as THREE.Object3D[]).filter(m=>m.visible);
+ if(targetMeshes.length>0){
+  const tHits=raycaster.intersectObjects(targetMeshes,false);
+  if(tHits.length>0){
+   const wp=new THREE.Vector3();
+   tHits[0].object.getWorldPosition(wp);
+   wp.y+=0.95*modelScale;
+   return wp;
+  }
+ }
+ // 2. Standard 3D terrain / hillside click (preserving exact 3D elevation!)
  const hits=raycaster.intersectObjects((model.userData.groundSurfaces??[]) as THREE.Object3D[],true);
- return hits.length>0?hits[0].point.clone():null;
+ if(hits.length>0)return hits[0].point.clone();
+ // 3. Clicking open sky projects cleanly into 3D midair so skyward Thunderbolt / beams shoot UP into the sky!
+ const skyPt=raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction,22*modelScale);
+ const groundUnderSky=activeCombatLab.getTerrainHeightAt(skyPt.x/modelScale,skyPt.z/modelScale)*modelScale;
+ skyPt.y=Math.max(groundUnderSky+1.5*modelScale,skyPt.y);
+ return skyPt;
 };
 const cancelLabCharge=()=>{
  labDownTracked=false;
@@ -333,7 +350,7 @@ renderer.domElement.addEventListener('pointerdown',event=>{
  if(current!=='combat-lab'||!activeCombatLab||!model||event.button!==0)return;
  if(event.shiftKey){
   const pt=pickLabGroundAt(event.clientX,event.clientY);
-  if(pt)activeCombatLab.castRealSkill(combatLabPanel.getSelectedSkillId(),{x:pt.x/modelScale,z:pt.z/modelScale},1.0);
+  if(pt)activeCombatLab.castRealSkill(combatLabPanel.getSelectedSkillId(),{x:pt.x/modelScale,y:pt.y/modelScale,z:pt.z/modelScale},1.0);
   cancelLabCharge();
   return;
  }
@@ -357,7 +374,7 @@ renderer.domElement.addEventListener('pointerup',event=>{
  cancelLabCharge();
  if(moved<6&&pt&&activeCombatLab){
   const chargeMult=heldSec>0.22?Math.min(2.2,1.0+(heldSec-0.22)*0.95):1.0;
-  activeCombatLab.castRealSkill(combatLabPanel.getSelectedSkillId(),{x:pt.x/modelScale,z:pt.z/modelScale},chargeMult);
+  activeCombatLab.castRealSkill(combatLabPanel.getSelectedSkillId(),{x:pt.x/modelScale,y:pt.y/modelScale,z:pt.z/modelScale},chargeMult);
  }
 });
 renderer.domElement.addEventListener('pointercancel',cancelLabCharge);
