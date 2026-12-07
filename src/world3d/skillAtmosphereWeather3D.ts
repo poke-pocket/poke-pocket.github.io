@@ -1481,6 +1481,18 @@ export function createSkillAtmosphereController3D(root: THREE.Object3D): SkillAt
           flashBoost = pulse;
           flashHex = 0xb8eeff;
         }
+      } else if (d.kind === 'heatwave' && d.age < 0.48) {
+        const pulse = Math.sin((d.age / 0.48) * Math.PI) * 0.52 * w;
+        if (pulse > flashBoost) {
+          flashBoost = pulse;
+          flashHex = 0xffaa52;
+        }
+      } else if (d.kind === 'blizzard' && d.age < 0.38) {
+        const pulse = Math.sin((d.age / 0.38) * Math.PI) * 0.40 * w;
+        if (pulse > flashBoost) {
+          flashBoost = pulse;
+          flashHex = 0xd2f4ff;
+        }
       }
     }
 

@@ -246,14 +246,18 @@ precision highp float;
 
 in vec3 aCenter;
 in vec3 aColor;
-in vec4 aSpec; // x = radius, y = emissive (0..1), z = shape (0=sphere, 1=shard/rock, 2=leaf/ember), w = spin
+in vec4 aSpec; // x = radius, y = emissive (0..1), z = shape (0=clod/drop/energy, 1=shard/rock, 2=leaf/spark, 3=volumetric smoke/mist, 4=licking flame), w = spin
+in vec3 aVel;  // world-space velocity for high-speed motion-blur streaks
 
 uniform float uLightGain;
+uniform float uTime;
 
 out vec2 vQuad;
 out vec3 vColor;
 out float vEmissive;
 out float vShape;
+out float vStreak;
+out float vSeed;
 
 void main() {
   float rad = aSpec.x;
@@ -265,19 +269,54 @@ void main() {
   vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 up    = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
 
-  float c = cos(aSpec.w);
-  float s = sin(aSpec.w);
-  vec2 rotP = vec2(position.x * c - position.y * s, position.x * s + position.y * c);
+  vec2 velV = (viewMatrix * vec4(aVel, 0.0)).xy;
+  float velLen = length(velV);
 
-  // Taper leaf & ice shard aspect slightly for tactile silhouettes
-  float sx = aSpec.z > 1.5 ? rad * 1.18 : rad;
-  float sy = aSpec.z > 1.5 ? rad * 0.72 : (aSpec.z > 0.5 ? rad * 1.12 : rad);
+  vec3 worldPos;
+  if (velLen > 2.2) {
+    // High-speed physical motion-streak aligned along screen-space flight axis
+    vec2 dirV = velV / velLen;
+    vec2 perpV = vec2(-dirV.y, dirV.x);
+    float stretch = min(2.95, 1.0 + (velLen - 2.2) * 0.15);
+    float streakT = clamp((stretch - 1.0) / 1.95, 0.0, 1.0);
+    float pinch = mix(1.0, 0.68, streakT);
+    vec2 oriented = dirV * (position.x * rad * stretch * 2.0) + perpV * (position.y * rad * pinch * 2.0);
+    worldPos = aCenter + right * oriented.x + up * oriented.y;
+    vStreak = streakT;
+  } else if (aSpec.z > 3.5) {
+    // Buoyant flames stay upright and lick vertically skyward (never spin upside-down!)
+    float sx = rad * 1.04;
+    float sy = rad * 1.42;
+    worldPos = aCenter + right * (position.x * sx * 2.0) + up * (position.y * sy * 2.0);
+    vStreak = 0.0;
+  } else if (aSpec.z > 2.5) {
+    // Volumetric smoke / dust / cold frost mist billows gently upright with subtle tilt
+    float tilt = sin(aSpec.w * 0.35) * 0.22;
+    float c = cos(tilt);
+    float s = sin(tilt);
+    vec2 rotP = vec2(position.x * c - position.y * s, position.x * s + position.y * c);
+    float sx = rad * 1.32;
+    float sy = rad * 1.20;
+    worldPos = aCenter + right * (rotP.x * sx * 2.0) + up * (rotP.y * sy * 2.0);
+    vStreak = 0.0;
+  } else {
+    float c = cos(aSpec.w);
+    float s = sin(aSpec.w);
+    vec2 rotP = vec2(position.x * c - position.y * s, position.x * s + position.y * c);
 
-  vec3 worldPos = aCenter + right * (rotP.x * sx * 2.0) + up * (rotP.y * sy * 2.0);
+    // Taper leaf & ice shard aspect slightly for tactile silhouettes
+    float sx = aSpec.z > 1.5 ? rad * 1.24 : rad;
+    float sy = aSpec.z > 1.5 ? rad * 0.70 : (aSpec.z > 0.5 ? rad * 1.15 : rad);
+
+    worldPos = aCenter + right * (rotP.x * sx * 2.0) + up * (rotP.y * sy * 2.0);
+    vStreak = 0.0;
+  }
+
   vQuad = position.xy * 2.0;
   vColor = aColor;
   vEmissive = aSpec.y;
   vShape = aSpec.z;
+  vSeed = fract(aSpec.w * 0.15915 + dot(floor(aCenter.xz * 2.0), vec2(0.137, 0.293)));
 
   gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
 }
@@ -287,39 +326,158 @@ const PHYSICAL_PARTICLE_FRAG_GLSL3 = /* glsl */ `
 precision highp float;
 
 uniform float uLightGain;
+uniform float uTime;
 
 in vec2 vQuad;
 in vec3 vColor;
 in float vEmissive;
 in float vShape;
+in float vStreak;
+in float vSeed;
 
 out vec4 fragColor;
+
+float pHash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float pNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(pHash(i), pHash(i + vec2(1.0, 0.0)), u.x),
+    mix(pHash(i + vec2(0.0, 1.0)), pHash(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+float pFbm(vec2 p) {
+  return 0.62 * pNoise(p) + 0.38 * pNoise(p * 2.13 + vec2(9.7, -5.3));
+}
+
+float pBayer4(vec2 pos) {
+  ivec2 p = ivec2(floor(pos)) & 3;
+  int x = p.x ^ p.y;
+  int m = ((x & 1) << 3) | ((p.y & 1) << 2) | (((x >> 1) & 1) << 1) | ((p.y >> 1) & 1);
+  return float(m) * 0.0625;
+}
 
 void main() {
   vec2 q = vQuad;
   float r2 = dot(q, q);
+  float dither = pBayer4(gl_FragCoord.xy * 0.5);
 
-  if (vShape > 0.5 && vShape < 1.5) {
-    // Faceted pixel rock / ice shard silhouette (crisp beveled diamond-box!)
-    float boxD = max(abs(q.x), abs(q.y));
-    float diaD = (abs(q.x) + abs(q.y)) * 0.74;
-    if (max(boxD, diaD) > 0.96) discard;
-    float facet = clamp(0.62 + q.y * 0.28 - q.x * 0.24, 0.35, 1.25);
-    vec3 lit = vColor * mix(facet * uLightGain, 1.35, vEmissive);
+  // SHAPE 4: Volumetric upward-licking FBM Flame Tongue (morphs into Bayer-dithered charcoal smoke as it cools!)
+  if (vShape > 3.5) {
+    if (vEmissive < 0.26) {
+      // Cooled charcoal fire-smoke wisp (soft pixel-dithered cloud, NEVER an opaque dark marble!)
+      float smN = pFbm(q * 1.65 + vec2(vSeed * 6.3, -uTime * 1.4));
+      float smDens = smoothstep(0.98, 0.24, length(q) + (smN - 0.5) * 0.56);
+      if (smDens < dither * 0.88 + 0.12) discard;
+      float sunTop = clamp(0.45 + q.y * 0.36 - q.x * 0.22 + (smN - 0.5) * 0.35, 0.0, 1.0);
+      vec3 smokeLit = vColor * mix(0.48, 1.18, sunTop) * uLightGain;
+      fragColor = vec4(smokeLit, 1.0);
+      return;
+    }
+    if (vStreak > 0.12) {
+      // Fast-flying ballistic ember/flame streak
+      float tailTaper = mix(1.6, 0.8, smoothstep(-0.85, 0.75, q.x));
+      float streakD = exp(-(q.x * q.x * 1.35 + q.y * q.y * 2.2 * tailTaper));
+      if (streakD < dither * 0.42 + 0.18) discard;
+      vec3 hotCol = mix(vColor * 1.15, vec3(1.0, 0.98, 0.86), smoothstep(0.45, 0.92, streakD + q.x * 0.25));
+      fragColor = vec4(hotCol, 1.0);
+      return;
+    }
+    float sway = sin(q.y * 4.5 - uTime * 10.5 + vSeed * 12.0) * 0.18 * smoothstep(-0.5, 0.85, q.y);
+    float fN = pFbm(vec2((q.x + sway) * 2.1 + vSeed * 5.7, q.y * 1.8 - uTime * 5.2));
+    vec2 fq = vec2((q.x + sway) * mix(0.95, 1.75, smoothstep(-0.35, 0.88, q.y)), q.y * 0.92);
+    float fMask = smoothstep(0.96, 0.16, length(fq) + (fN - 0.5) * 0.48);
+    if (fMask < dither * 0.62 + 0.16) discard;
+    float coreHeat = smoothstep(0.68, 0.08, length(fq + vec2(0.0, 0.22)) + (fN - 0.5) * 0.18);
+    vec3 rimCol = vColor * vec3(0.86, 0.30, 0.12);
+    vec3 flameCol = mix(rimCol, vColor * 1.24, smoothstep(0.18, 0.62, fMask));
+    flameCol = mix(flameCol, vec3(1.0, 0.97, 0.84), coreHeat * vEmissive * 0.92);
+    fragColor = vec4(flameCol, 1.0);
+    return;
+  }
+
+  // SHAPE 3: Volumetric FBM Billowing Smoke / Shockwave Dust / Cold Frost Mist (Bayer-dithered feathery cloud!)
+  if (vShape > 2.5) {
+    float cN = pFbm(q * 1.55 + vec2(vSeed * 7.1, -uTime * 0.95));
+    float cDist = length(q) + (cN - 0.5) * 0.58;
+    float dens = smoothstep(0.98, 0.22, cDist);
+    // Crisp 2px Bayer ordered dithering eliminates hard circular marble boundaries while keeping zero alpha-sort issues!
+    if (dens < dither * 0.90 + 0.08) discard;
+    float sunSide = clamp(0.48 + q.y * 0.38 - q.x * 0.24 + (cN - 0.5) * 0.36, 0.0, 1.0);
+    vec3 shadowCol = vColor * vec3(0.54, 0.58, 0.68);
+    vec3 brightCol = vColor * 1.20 + vec3(0.05);
+    vec3 cloudCol = mix(shadowCol, brightCol, smoothstep(0.18, 0.86, sunSide));
+    vec3 lit = mix(cloudCol * uLightGain, cloudCol * 1.12, vEmissive);
     fragColor = vec4(lit, 1.0);
     return;
   }
 
-  // Ink-Style Gaussian spherical orb (leaves, water droplets, fire embers, steam, earth clods)
-  float g = exp(-r2 * 1.85);
+  // SHAPE 1: Asymmetric Jagged Chiseled Rock / Ice / Wood Shrapnel with 3-plane facet lighting & sun glint
+  if (vShape > 0.5 && vShape < 1.5) {
+    float ang = atan(q.y, q.x);
+    float jagR = 0.74 + 0.19 * sin(ang * 3.0 + vSeed * 18.0) + 0.13 * cos(ang * 5.0 - vSeed * 11.0);
+    float dRad = length(q);
+    if (dRad > jagR) discard;
+    float facetTop = step(0.05, q.y - q.x * 0.45);
+    float facetRight = step(0.10, q.x + q.y * 0.3);
+    float planeShade = mix(mix(0.46, 0.84, facetRight), 1.18, facetTop);
+    float bevelEdge = smoothstep(jagR * 0.72, jagR, dRad) * 0.22;
+    float sunGlint = smoothstep(0.38, 0.86, q.y * 0.68 - q.x * 0.54) * (0.18 + vEmissive * 0.52);
+    vec3 lit = vColor * mix((planeShade - bevelEdge) * uLightGain, 1.32, vEmissive) + vec3(sunGlint);
+    fragColor = vec4(lit, 1.0);
+    return;
+  }
+
+  // SHAPE 2: Jagged High-Voltage Electric Spark Filament OR Botanical Leaf with Center Midrib Vein
+  if (vShape > 1.5 && vShape < 2.5) {
+    if (vEmissive > 0.5) {
+      // Razor-sharp jagged electric spark filament
+      float zig = sin(q.x * 9.5 + vSeed * 19.0 + uTime * 28.0) * 0.16;
+      float ribbon = abs(q.y + zig);
+      float env = max(0.0, 1.0 - abs(q.x) * 0.92);
+      if (ribbon > 0.36 * env || abs(q.x) > 0.96) discard;
+      float core = smoothstep(0.32 * env, 0.04, ribbon);
+      vec3 col = mix(vColor * 1.18, vec3(1.0, 1.0, 0.95), core * 0.85);
+      fragColor = vec4(col, 1.0);
+      return;
+    }
+    // Tapered botanical leaf with central midrib vein
+    float lx = abs(q.x);
+    float leafW = (1.0 - lx * lx) * 0.78;
+    float curve = q.y + 0.16 * (q.x * q.x - 0.35);
+    if (lx > 0.96 || abs(curve) > leafW) discard;
+    float vein = smoothstep(0.14, 0.02, abs(curve)) * 0.18;
+    float leafShade = clamp(0.62 + curve * 0.38 - q.x * 0.18, 0.38, 1.24);
+    fragColor = vec4((vColor * leafShade + vec3(vein * 0.45)) * uLightGain, 1.0);
+    return;
+  }
+
+  // SHAPE 0: Glossy Water Droplet / Bumpy Earth Clod / Ballistic Energy Spark
+  float tailTaper = vStreak > 0.05 ? mix(1.55, 0.82, smoothstep(-0.85, 0.75, q.x)) : 1.0;
+  float clodPerturb = (vEmissive < 0.05 && vStreak < 0.05) ? (pNoise(q * 2.8 + vSeed * 9.0) - 0.5) * 0.34 : 0.0;
+  float g = exp(-(q.x * q.x * (1.85 - vStreak * 0.45) + q.y * q.y * 1.85 * tailTaper)) + clodPerturb * 0.45;
   if (g < 0.28) discard;
 
   float nz = sqrt(max(0.0, 1.0 - min(1.0, r2)));
-  float dome = clamp(0.54 + q.y * 0.34 - q.x * 0.18 + nz * 0.18, 0.32, 1.25);
-  // Bright sunlit core / emissive glow for flames, sparks & psychic motes
-  vec3 lit = vColor * mix(dome * uLightGain, 1.15 + g * 0.45, vEmissive);
-  if (vEmissive > 0.55 && r2 < 0.28) {
-    lit = mix(lit, vec3(1.0, 0.98, 0.90), (0.28 - r2) * 1.6 * vEmissive);
+  float dome = clamp(0.50 + q.y * 0.36 - q.x * 0.18 + nz * 0.22, 0.28, 1.28);
+  float streakHead = vStreak * smoothstep(-0.15, 0.82, q.x) * 0.36;
+  vec3 lit = vColor * mix(dome * uLightGain, 1.12 + g * 0.44 + streakHead, vEmissive);
+  // Crisp wet crescent specular & caustic lower-rim bounce on airborne water droplets
+  if (vEmissive > 0.08 && vEmissive < 0.32) {
+    float wetSpec = smoothstep(0.26, 0.04, length(q - vec2(-0.28, 0.34)));
+    float causticRim = smoothstep(0.32, 0.88, r2) * smoothstep(-0.1, -0.7, q.y) * 0.28;
+    lit += vec3(0.48, 0.56, 0.65) * wetSpec * uLightGain + vec3(0.25, 0.55, 0.75) * causticRim;
+  }
+  if (vEmissive > 0.52 && r2 < 0.32) {
+    lit = mix(lit, vec3(1.0, 0.98, 0.90), (0.32 - r2) * (1.45 + vStreak * 0.6) * vEmissive);
   }
   fragColor = vec4(lit, 1.0);
 }
@@ -375,17 +533,21 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
   const centerArr = new Float32Array(MAX_PHYSICAL_PARTICLES * 3);
   const colorArr = new Float32Array(MAX_PHYSICAL_PARTICLES * 3);
   const specArr = new Float32Array(MAX_PHYSICAL_PARTICLES * 4);
+  const velArr = new Float32Array(MAX_PHYSICAL_PARTICLES * 3);
 
   const centerAttr = new THREE.InstancedBufferAttribute(centerArr, 3);
   const colorAttr = new THREE.InstancedBufferAttribute(colorArr, 3);
   const specAttr = new THREE.InstancedBufferAttribute(specArr, 4);
+  const velAttr = new THREE.InstancedBufferAttribute(velArr, 3);
   centerAttr.setUsage(THREE.DynamicDrawUsage);
   colorAttr.setUsage(THREE.DynamicDrawUsage);
   specAttr.setUsage(THREE.DynamicDrawUsage);
+  velAttr.setUsage(THREE.DynamicDrawUsage);
 
   geo.setAttribute('aCenter', centerAttr);
   geo.setAttribute('aColor', colorAttr);
   geo.setAttribute('aSpec', specAttr);
+  geo.setAttribute('aVel', velAttr);
   geo.instanceCount = 0;
 
   const mat = new THREE.ShaderMaterial({
@@ -398,6 +560,7 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
     side: THREE.DoubleSide,
     uniforms: {
       uLightGain: { value: 1.0 },
+      uTime: { value: 0.0 },
     },
   });
 
@@ -437,11 +600,29 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
   const fields: ActiveForceField[] = [];
   let nextFieldId = 1;
   let cursor = 0;
+  let maxActiveSlot = -1;
   let activeCount = 0;
   let settledDebrisCount = 0;
   let lastBudget = MAX_PHYSICAL_PARTICLES;
   let customMaxParticles: number | null = null;
   let currentDecayRate = 1.0;
+  let elapsedTime = 0;
+  // Reusable zero-GC scratch containers for tick()
+  const enemyMap = new Map<number, ParticleEnemyTarget[]>();
+  const enemyBucketPool: ParticleEnemyTarget[][] = [];
+  const fieldVertReaches: number[] = [];
+  const fieldRadiusSq: number[] = [];
+  const bounceSplashes: Array<{
+    x: number;
+    y: number;
+    z: number;
+    ivx: number;
+    ivy: number;
+    ivz: number;
+    rad: number;
+    life: number;
+    hex: number;
+  }> = [];
 
   const getEffectiveBudget = (density?: SplatVfxDensityId): number => {
     const densityCap = density ? (BUDGET_BY_DENSITY[density] ?? 4800) : lastBudget;
@@ -464,6 +645,7 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
         settled[i] = 0;
       }
     }
+    if (maxActiveSlot >= clean) maxActiveSlot = clean - 1;
     cursor = cursor % clean;
   };
 
@@ -476,9 +658,10 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
     const fdxUnit = dLen > 1e-4 ? (opts.dirX ?? 0) / dLen : 0;
     const fdzUnit = dLen > 1e-4 ? (opts.dirZ ?? 0) / dLen : -1;
     const cap = getEffectiveBudget();
+    const scanEnd = Math.min(cap, maxActiveSlot + 1);
     let affected = 0;
 
-    for (let i = 0; i < cap; i++) {
+    for (let i = 0; i < scanEnd; i++) {
       if (active[i] === 0) continue;
       const dx = px[i] - opts.x;
       const dy = py[i] - opts.y;
@@ -550,6 +733,8 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
   const defaultShapeForKind = (k: PhysicalParticleKind): number => {
     if (k === PARTICLE_KIND.ROCK || k === PARTICLE_KIND.ICE || k === PARTICLE_KIND.WOOD) return 1.0;
     if (k === PARTICLE_KIND.LEAF || k === PARTICLE_KIND.ELECTRIC) return 2.0;
+    if (k === PARTICLE_KIND.STEAM) return 3.0;
+    if (k === PARTICLE_KIND.FIRE) return 4.0;
     return 0.0;
   };
 
@@ -580,6 +765,7 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
   ): number => {
     const idx = allocSlot(lastBudget);
     active[idx] = 1;
+    if (idx > maxActiveSlot) maxActiveSlot = idx;
     kindArr[idx] = kind;
     settled[idx] = 0;
     canDmg[idx] = canDamageEnemy ? 1 : 0;
@@ -1551,6 +1737,24 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
     const reactions: EmergentReactionEvent[] = [];
     const actorImpulses: ParticleActorImpulse[] = [];
 
+    // Fast O(1) idle early-out when zero particles and zero force fields are alive
+    if (maxActiveSlot < 0 && fields.length === 0) {
+      elapsedTime += safeDt;
+      activeCount = 0;
+      settledDebrisCount = 0;
+      currentDecayRate = 1.0;
+      geo.instanceCount = 0;
+      mesh.visible = false;
+      if (enemyHitCd.size > 0) {
+        for (const [eid, cd] of enemyHitCd) {
+          const next = cd - safeDt;
+          if (next <= 0) enemyHitCd.delete(eid);
+          else enemyHitCd.set(eid, next);
+        }
+      }
+      return { hits, reactions, actorImpulses };
+    }
+
     // Decay per-enemy particle hit rate limiter
     for (const [eid, cd] of enemyHitCd) {
       const next = cd - safeDt;
@@ -1675,9 +1879,10 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
       }
     }
 
-    // Build enemy spatial bucket for O(1) real particle-to-enemy collision checks
-    const enemyMap = new Map<number, ParticleEnemyTarget[]>();
-    if (enemies && enemies.length > 0) {
+    // Reuse zero-GC enemy spatial bucket (skip entirely when no enemies exist!)
+    let poolUsed = 0;
+    enemyMap.clear();
+    if (enemies && enemies.length > 0 && maxActiveSlot >= 0) {
       for (let ei = 0; ei < enemies.length; ei++) {
         const en = enemies[ei];
         const cx = Math.floor(en.x / 3.0);
@@ -1687,7 +1892,14 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
             const h = hashCell2D(cx + ox, cz + oz);
             let list = enemyMap.get(h);
             if (!list) {
-              list = [];
+              list = enemyBucketPool[poolUsed];
+              if (!list) {
+                list = [];
+                enemyBucketPool.push(list);
+              } else {
+                list.length = 0;
+              }
+              poolUsed++;
               enemyMap.set(h, list);
             }
             list.push(en);
@@ -1696,16 +1908,30 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
       }
     }
 
+    // Precompute force-field vertical reach & radius^2 ONCE per tick instead of inside the particle loop
+    const fieldCount = fields.length;
+    fieldVertReaches.length = fieldCount;
+    fieldRadiusSq.length = fieldCount;
+    for (let fi = 0; fi < fieldCount; fi++) {
+      const f = fields[fi];
+      fieldVertReaches[fi] = resolveFieldVerticalReach(f);
+      fieldRadiusSq[fi] = f.radius * f.radius;
+    }
+
     elemHash.clear();
+    bounceSplashes.length = 0;
     let writeIdx = 0;
     let liveTotal = 0;
     let debrisTotal = 0;
+    let nextMaxSlot = -1;
     let steamBurstBudget = 4;
     let freezeBudget = 6;
     let shockArcBudget = 12;
+    let bounceSplashBudget = 6;
+    const scanEnd = Math.min(cap, maxActiveSlot + 1);
 
-    // 2. Step All Active Physical Particles!
-    for (let i = 0; i < cap; i++) {
+    // 2. Step All Active Physical Particles (bounded tightly by high-water mark `scanEnd`!)
+    for (let i = 0; i < scanEnd; i++) {
       if (active[i] === 0) continue;
 
       const decayMul = settled[i] === 1 ? settledDecayMult : liveDecayMult;
@@ -1718,6 +1944,7 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
       }
       age[i] = a;
       liveTotal++;
+      nextMaxSlot = i;
 
       let k = kindArr[i] as PhysicalParticleKind;
       let x = px[i];
@@ -1729,13 +1956,13 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
       let isSettled = settled[i] === 1;
 
       // Apply Active Force Fields (Vortex Suction, Telekinetic Lift & Hurl, Blast, Freeze, Shock Chain)
-      for (let fi = 0; fi < fields.length; fi++) {
+      for (let fi = 0; fi < fieldCount; fi++) {
         const f = fields[fi];
         const fdx = x - f.x;
         const fdz = z - f.z;
         const distSq = fdx * fdx + fdz * fdz;
-        if (distSq > f.radius * f.radius) continue;
-        const fVertReach = resolveFieldVerticalReach(f);
+        if (distSq > fieldRadiusSq[fi]) continue;
+        const fVertReach = fieldVertReaches[fi];
         const fdy = Math.abs(y - f.y);
         if (fdy >= fVertReach) continue;
         const dist = Math.max(0.25, Math.sqrt(distSq));
@@ -1853,28 +2080,39 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
         }
       }
 
-      // Gravity, Buoyancy, Drag & Wind
+      // Gravity, Buoyancy, Drag, Organic 3D Curl Turbulence & Wind
       if (!isSettled) {
         if (k === PARTICLE_KIND.FIRE) {
+          const curlX = Math.sin(y * 1.45 + z * 0.9 + a * 3.1 + i * 0.37) * 1.35;
+          const curlZ = Math.cos(y * 1.35 + x * 0.9 + a * 2.8 + i * 0.53) * 1.35;
           ivy += 3.6 * safeDt; // Buoyant flames rise!
-          ivx += (windX * 1.6 - ivx * 1.4) * safeDt;
-          ivz += (windZ * 1.6 - ivz * 1.4) * safeDt;
+          ivx += (windX * 1.6 + curlX - ivx * 1.4) * safeDt;
+          ivz += (windZ * 1.6 + curlZ - ivz * 1.4) * safeDt;
         } else if (k === PARTICLE_KIND.STEAM) {
-          ivy += 2.4 * safeDt;
-          ivx += (windX * 2.2 - ivx * 2.0) * safeDt;
-          ivz += (windZ * 2.2 - ivz * 2.0) * safeDt;
-        } else if (k === PARTICLE_KIND.PSYCHIC || k === PARTICLE_KIND.ELECTRIC || k === PARTICLE_KIND.ENERGY) {
+          const curlX = Math.sin(y * 1.2 + z * 0.85 + a * 2.2 + i * 0.41) * 1.25;
+          const curlZ = Math.cos(y * 1.15 + x * 0.85 + a * 2.0 + i * 0.67) * 1.25;
+          ivy += 2.1 * safeDt;
+          ivx += (windX * 2.1 + curlX - ivx * 1.9) * safeDt;
+          ivz += (windZ * 2.1 + curlZ - ivz * 1.9) * safeDt;
+        } else if (k === PARTICLE_KIND.ELECTRIC) {
+          // Dielectric crackle micro-jitter while arcing through air
+          ivx = ivx * Math.max(0, 1 - 0.55 * safeDt) + Math.sin(a * 36.0 + i * 1.7) * 4.2 * safeDt;
+          ivy = ivy * Math.max(0, 1 - 0.55 * safeDt) + Math.cos(a * 31.0 + i * 2.3) * 2.6 * safeDt;
+          ivz = ivz * Math.max(0, 1 - 0.55 * safeDt) + Math.cos(a * 34.0 + i * 1.1) * 4.2 * safeDt;
+        } else if (k === PARTICLE_KIND.PSYCHIC || k === PARTICLE_KIND.ENERGY) {
           ivx *= Math.max(0, 1 - 0.45 * safeDt);
           ivy *= Math.max(0, 1 - 0.45 * safeDt);
           ivz *= Math.max(0, 1 - 0.45 * safeDt);
         } else if (k === PARTICLE_KIND.LEAF) {
           ivy -= 4.8 * safeDt; // Light fluttering fall
-          ivx += (windX * 2.8 + Math.sin(a * 8.0 + i) * 1.4 - ivx * 2.2) * safeDt;
-          ivz += (windZ * 2.8 + Math.cos(a * 7.2 + i) * 1.4 - ivz * 2.2) * safeDt;
+          ivx += (windX * 2.8 + Math.sin(a * 8.0 + i) * 1.55 - ivx * 2.2) * safeDt;
+          ivz += (windZ * 2.8 + Math.cos(a * 7.2 + i) * 1.55 - ivz * 2.2) * safeDt;
         } else if (k === PARTICLE_KIND.POISON) {
+          const curlX = Math.sin(y * 1.1 + z * 0.8 + a * 2.4 + i) * 0.9;
+          const curlZ = Math.cos(y * 1.1 + x * 0.8 + a * 2.1 + i) * 0.9;
           ivy -= 1.2 * safeDt;
-          ivx += (windX * 0.9 - ivx * 1.8) * safeDt;
-          ivz += (windZ * 0.9 - ivz * 1.8) * safeDt;
+          ivx += (windX * 0.9 + curlX - ivx * 1.8) * safeDt;
+          ivz += (windZ * 0.9 + curlZ - ivz * 1.8) * safeDt;
         } else {
           // ROCK, EARTH, WOOD, WATER, ICE: full gravity!
           ivy -= 17.5 * safeDt;
@@ -1886,7 +2124,7 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
         y += ivy * safeDt;
         z += ivz * safeDt;
 
-        // Real Terrain Collision & Crater-Wall Rolling!
+        // Real Terrain Collision, Crater-Wall Rolling & Hard-Landing Micro-Dust / Water Spray!
         const groundY = getHeight(x, z);
         const rad = radius[i];
         if (y <= groundY + rad * 0.55) {
@@ -1896,6 +2134,42 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
             ivx *= 0.65;
             ivz *= 0.65;
           } else {
+            const impactVy = ivy;
+            if (bounceSplashBudget > 0 && a > 0.06 && rad >= 0.075) {
+              if (
+                (k === PARTICLE_KIND.ROCK || k === PARTICLE_KIND.EARTH || k === PARTICLE_KIND.ICE) &&
+                impactVy < -5.6
+              ) {
+                bounceSplashBudget--;
+                const ang = (i * 1.97 + a * 11.3) % (Math.PI * 2);
+                const puffSpd = 1.1 + Math.min(2.6, Math.abs(impactVy) * 0.16);
+                bounceSplashes.push({
+                  x,
+                  y: groundY + 0.08,
+                  z,
+                  ivx: Math.cos(ang) * puffSpd,
+                  ivy: 0.75 + Math.min(1.6, Math.abs(impactVy) * 0.1),
+                  ivz: Math.sin(ang) * puffSpd,
+                  rad: 0.075 + Math.min(0.065, rad * 0.42),
+                  life: 0.48 + (i % 4) * 0.08,
+                  hex: k === PARTICLE_KIND.ICE ? 0xd9f4ff : 0xb9a892,
+                });
+              } else if (k === PARTICLE_KIND.WATER && impactVy < -4.2) {
+                bounceSplashBudget--;
+                const ang = (i * 2.31 + a * 9.7) % (Math.PI * 2);
+                bounceSplashes.push({
+                  x,
+                  y: groundY + 0.06,
+                  z,
+                  ivx: Math.cos(ang) * 1.45,
+                  ivy: 1.4 + Math.min(2.0, Math.abs(impactVy) * 0.16),
+                  ivz: Math.sin(ang) * 1.45,
+                  rad: 0.055 + Math.min(0.045, rad * 0.35),
+                  life: 0.36 + (i % 3) * 0.07,
+                  hex: 0xdff6ff,
+                });
+              }
+            }
             // Compute local terrain slope so water droplets & rocks genuinely roll down into craters!
             const gx = getHeight(x + 0.65, z) - groundY;
             const gz = getHeight(x, z + 0.65) - groundY;
@@ -2027,7 +2301,43 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
       // Write GPU instanced vertex attributes (smooth fade-out over final 20% of lifetime)
       const lifeT = a / life;
       const shrink = lifeT > 0.8 ? (1 - lifeT) / 0.2 : lifeT < 0.06 ? lifeT / 0.06 : 1.0;
-      const drawRad = radius[i] * Math.max(0.05, shrink) * (k === PARTICLE_KIND.STEAM ? 1.0 + lifeT * 1.15 : 1.0);
+
+      let drawR = colR[i];
+      let drawG = colG[i];
+      let drawB = colB[i];
+      let drawEmissive = emissive[i];
+      let drawRad = radius[i] * Math.max(0.05, shrink) * (k === PARTICLE_KIND.STEAM ? 1.0 + lifeT * 1.15 : 1.0);
+
+      // Physical Blackbody Thermal Cooling for FIRE: incandescent core -> orange ember -> dark rising smoke!
+      if (k === PARTICLE_KIND.FIRE) {
+        if (lifeT < 0.22) {
+          const hot = 1.0 - lifeT / 0.22;
+          drawR = drawR + (1.0 - drawR) * hot * 0.55;
+          drawG = drawG + (0.95 - drawG) * hot * 0.5;
+          drawB = drawB + (0.76 - drawB) * hot * 0.45;
+          drawEmissive = Math.min(1.0, drawEmissive + hot * 0.12);
+        } else if (lifeT > 0.62) {
+          const coolT = Math.min(1.0, (lifeT - 0.62) / 0.38);
+          drawR = drawR + (0.15 - drawR) * coolT;
+          drawG = drawG + (0.14 - drawG) * coolT;
+          drawB = drawB + (0.16 - drawB) * coolT;
+          drawEmissive = drawEmissive * (1.0 - coolT);
+          drawRad *= 1.0 + coolT * 0.62;
+        }
+      } else if (k === PARTICLE_KIND.ELECTRIC) {
+        // High-frequency dielectric flicker for electric sparks
+        const strobe = 0.72 + 0.36 * Math.abs(Math.sin(a * 48.0 + i * 2.17));
+        drawEmissive = Math.min(1.0, drawEmissive * strobe);
+        drawR = Math.min(1.0, drawR * (0.88 + strobe * 0.18));
+        drawG = Math.min(1.0, drawG * (0.88 + strobe * 0.18));
+        drawB = Math.min(1.0, drawB * (0.88 + strobe * 0.18));
+      } else if (k === PARTICLE_KIND.STEAM) {
+        // Dark smoke / dust keeps matte shading (low emissive) while bright steam glows gently
+        const lum = drawR * 0.299 + drawG * 0.587 + drawB * 0.114;
+        if (lum < 0.55) {
+          drawEmissive = 0.0;
+        }
+      }
 
       const o3 = writeIdx * 3;
       const o4 = writeIdx * 4;
@@ -2035,27 +2345,69 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
       centerArr[o3 + 1] = y;
       centerArr[o3 + 2] = z;
 
-      colorArr[o3] = colR[i];
-      colorArr[o3 + 1] = colG[i];
-      colorArr[o3 + 2] = colB[i];
+      colorArr[o3] = drawR;
+      colorArr[o3 + 1] = drawG;
+      colorArr[o3 + 2] = drawB;
 
       specArr[o4] = drawRad;
-      specArr[o4 + 1] = emissive[i];
+      specArr[o4 + 1] = drawEmissive;
       specArr[o4 + 2] = defaultShapeForKind(k);
       specArr[o4 + 3] = spin[i];
+
+      // Motion-blur streak velocity strictly for airborne high-velocity elemental particles
+      const canStreak =
+        !isSettled &&
+        (k === PARTICLE_KIND.ELECTRIC ||
+          k === PARTICLE_KIND.FIRE ||
+          k === PARTICLE_KIND.WATER ||
+          k === PARTICLE_KIND.ICE ||
+          k === PARTICLE_KIND.ENERGY ||
+          k === PARTICLE_KIND.PSYCHIC);
+      if (canStreak) {
+        velArr[o3] = ivx;
+        velArr[o3 + 1] = ivy;
+        velArr[o3 + 2] = ivz;
+      } else {
+        velArr[o3] = 0;
+        velArr[o3 + 1] = 0;
+        velArr[o3 + 2] = 0;
+      }
       writeIdx++;
+    }
+
+    // Shrink high-water mark to actual highest surviving slot before spawning deferred splashes
+    maxActiveSlot = nextMaxSlot;
+
+    // Spawn deferred hard-landing micro-dust / frost puffs / water splashes cleanly outside the loop
+    for (let si = 0; si < bounceSplashes.length; si++) {
+      const sp = bounceSplashes[si];
+      spawnOne(sp.x, sp.y, sp.z, sp.ivx, sp.ivy, sp.ivz, PARTICLE_KIND.STEAM, sp.rad, sp.life, sp.hex, false, 0);
     }
 
     activeCount = liveTotal;
     settledDebrisCount = debrisTotal;
+    elapsedTime += safeDt;
 
     mat.uniforms.uLightGain.value = lightGain;
+    mat.uniforms.uTime.value = elapsedTime;
     geo.instanceCount = writeIdx;
     mesh.visible = writeIdx > 0;
     if (writeIdx > 0) {
+      // Upload ONLY the active `writeIdx` instances instead of the entire 7,000-slot buffer!
+      const count3 = writeIdx * 3;
+      const count4 = writeIdx * 4;
+      centerAttr.clearUpdateRanges();
+      centerAttr.addUpdateRange(0, count3);
       centerAttr.needsUpdate = true;
+      colorAttr.clearUpdateRanges();
+      colorAttr.addUpdateRange(0, count3);
       colorAttr.needsUpdate = true;
+      specAttr.clearUpdateRanges();
+      specAttr.addUpdateRange(0, count4);
       specAttr.needsUpdate = true;
+      velAttr.clearUpdateRanges();
+      velAttr.addUpdateRange(0, count3);
+      velAttr.needsUpdate = true;
     }
 
     return { hits, reactions, actorImpulses };
@@ -2065,6 +2417,8 @@ export function createPhysicalParticleField3D(scene: THREE.Scene): PhysicalParti
     active.fill(0);
     settled.fill(0);
     fields.length = 0;
+    maxActiveSlot = -1;
+    cursor = 0;
     activeCount = 0;
     settledDebrisCount = 0;
     geo.instanceCount = 0;

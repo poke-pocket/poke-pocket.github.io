@@ -549,4 +549,170 @@ describe('DestructibleSkillConstructs3D & 18-Type Authentic Projectile/Landform 
     mgr.dispose();
     particles.dispose();
   });
+
+  it('enforces AGENTS.md 6-rule audit invariants across all 865 moves (100% electric arcs, zero status/false-slash terrain bugs, authentic snow avalanche & hazards, zero meteorGeo domes)', () => {
+    const allSkills = Object.values(SURVIVOR_SKILLS);
+
+    // 1. Every Electric move MUST define a bespoke ElectricArcSpec3D (including thunderclap, charge_beam, magnetic_flux, aura_wheel)
+    const elecWithoutArc = allSkills.filter((s) => s.pokemonType === 'electric' && !resolveMoveStyleProfile3D(s).electricArc);
+    expect(elecWithoutArc.map((s) => s.id)).toEqual([]);
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.thunderclap).subStyle).toBe('sky_lightning_strike');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.freeze_shock).electricArc).toBeDefined();
+
+    // 2. Pure status moves (rawPower <= 0) NEVER dig bedrock craters even with heavyImpact = true!
+    for (const s of allSkills) {
+      if ((s.rawPower || 0) <= 0) {
+        const lf = resolveSkillLandformProfile3D({
+          skillId: s.id,
+          skillType: s.pokemonType,
+          rawPower: 0,
+          soilEffectiveDamage: 0,
+          areaMult: 1.5,
+          heavyImpact: true,
+          weather: { weatherKind: 'clear', wetness: 0, snowCover: 0, heatDry: 0.2, tempC: 22 },
+        });
+        expect(lf, `${s.id} status move must not carve terrain`).toBeNull();
+      }
+    }
+
+    // 3. Non-blade moves (Bug Buzz, kicks, Gyro Ball, Bullet Punch, Glacial Lance) NEVER trigger slash_gouge,
+    //    and non-quake Ground moves (Dig, Bone Rush, Stomping Tantrum) NEVER trigger tectonic_quake!
+    for (const id of ['bug_buzz', 'double_kick', 'mega_kick', 'blaze_kick', 'gyro_ball', 'bullet_punch', 'meteor_mash', 'glacial_lance'] as const) {
+      const s = SURVIVOR_SKILLS[id];
+      const lf = resolveSkillLandformProfile3D({
+        skillId: s.id,
+        skillType: s.pokemonType,
+        rawPower: s.rawPower,
+        soilEffectiveDamage: s.rawPower,
+        areaMult: 1,
+        heavyImpact: true,
+        weather: { weatherKind: 'clear', wetness: 0, snowCover: 0, heatDry: 0.2, tempC: 22 },
+      });
+      expect(lf?.kind, `${id} should not carve slash_gouge`).not.toBe('slash_gouge');
+    }
+    for (const id of ['dig', 'bone_rush', 'stomping_tantrum'] as const) {
+      const s = SURVIVOR_SKILLS[id];
+      const lf = resolveSkillLandformProfile3D({
+        skillId: s.id,
+        skillType: s.pokemonType,
+        rawPower: s.rawPower,
+        soilEffectiveDamage: s.rawPower,
+        areaMult: 1,
+        heavyImpact: true,
+        weather: { weatherKind: 'clear', wetness: 0, snowCover: 0, heatDry: 0.2, tempC: 22 },
+      });
+      expect(lf?.kind, `${id} should not trigger tectonic_quake`).not.toBe('tectonic_quake');
+    }
+
+    // 4. Authentic routing & spatial anchor modes for Avalanche, Ice Shard, Sinister Arrow Raid, Aromatherapy/Mist, Rooms, Terrains & Hazards
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.ice_shard).subStyle).toBe('star_volley');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.sinister_arrow_raid).subStyle).toBe('star_volley');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.stomping_tantrum).subStyle).toBe('seismic_stomp');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.aromatic_mist).anchorMode).toBe('caster_fixed');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.trick_room).anchorMode).toBe('caster_fixed');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.gravity).anchorMode).toBe('caster_fixed');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.lava_plume).anchorMode).toBe('caster_follow');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.taunt).subStyle).toBe('status_hex');
+
+    // 5. Casting Dark Pulse, Close Combat, Avalanche, Cotton Guard, Spikes, Stealth Rock, Sticky Web, Grassy/Psychic Terrain
+    //    spawns zero giant IcosahedronGeometry barrier spheres and scales cleanly with entityCountMult!
+    const scene = new THREE.Scene();
+    const particles = createPhysicalParticleField3D(scene);
+    const vfxRoot = new THREE.Group();
+    scene.add(vfxRoot);
+    const vfx = createPhysicalSkillVfx3D(vfxRoot, particles, () => 0);
+
+    for (const id of ['dark_pulse', 'close_combat', 'avalanche', 'cotton_guard', 'aromatic_mist', 'spikes', 'stealth_rock', 'sticky_web', 'grassy_terrain', 'psychic_terrain', 'sand_attack', 'giga_drain'] as const) {
+      vfx.clearAll();
+      const arch = vfx.castMoveVfx({
+        skill: SURVIVOR_SKILLS[id],
+        from: new THREE.Vector3(0, 1, 5),
+        to: new THREE.Vector3(0, 1, 0),
+        entityCountMult: 2.0,
+        entityDensityMult: 1.4,
+        entitySizeMult: 1.3,
+        getSurfaceHeight: () => 0,
+      });
+      if (id === 'avalanche') expect(arch).toBe('rock_slide');
+      vfx.tick(0.35);
+      let hasIcoSphere = false;
+      vfxRoot.traverse((ch) => {
+        if (ch instanceof THREE.Mesh && ch.geometry instanceof THREE.IcosahedronGeometry) {
+          hasIcoSphere = true;
+        }
+      });
+      expect(hasIcoSphere, `${id} should never instantiate IcosahedronGeometry meteorGeo`).toBe(false);
+    }
+
+    vfx.dispose();
+    particles.dispose();
+  });
+
+  it('attaches organic ground light pools, contact occlusion shadows, glossy specular materials & lingering physical aftermath cleanly', () => {
+    const scene = new THREE.Scene();
+    const particles = createPhysicalParticleField3D(scene);
+    const vfxRoot = new THREE.Group();
+    scene.add(vfxRoot);
+    const vfx = createPhysicalSkillVfx3D(vfxRoot, particles, () => 0);
+
+    // 1. `glacial_lance` attaches glossy MeshPhongMaterial spears + ground light pool + contact occlusion shadow + fracture cracks + Mach shockwave
+    vfx.castMoveVfx({
+      skill: SURVIVOR_SKILLS.glacial_lance,
+      from: new THREE.Vector3(0, 1, 6),
+      to: new THREE.Vector3(0, 1, 0),
+      getSurfaceHeight: () => 0,
+    });
+    vfx.tick(0.45);
+    let hasGroundLight = false;
+    let hasContactShadow = false;
+    let hasGroundFracture = false;
+    let hasMachShockwave = false;
+    let hasGlossySpecular = false;
+    vfxRoot.traverse((ch) => {
+      if (ch instanceof THREE.Mesh) {
+        if (ch.name === 'realismGroundLightPool') hasGroundLight = true;
+        if (ch.name === 'realismContactShadow') hasContactShadow = true;
+        if (ch.name === 'realismGroundFracture') hasGroundFracture = true;
+        if (ch.name === 'realismMachShockwave') hasMachShockwave = true;
+        if (ch.material instanceof THREE.MeshPhongMaterial) hasGlossySpecular = true;
+      }
+    });
+    expect(hasGroundLight).toBe(true);
+    expect(hasContactShadow).toBe(true);
+    expect(hasGroundFracture).toBe(true);
+    expect(hasMachShockwave).toBe(true);
+    expect(hasGlossySpecular).toBe(true);
+    expect(vfx.getActiveSkillLights().length).toBeGreaterThan(0);
+
+    // 2. Lingering aftermath emits frost mist particles during peak & tail decay
+    particles.clearAll();
+    for (let i = 0; i < 30; i++) {
+      vfx.tick(0.05);
+    }
+    particles.tick({ dt: 0.02, density: 'high', windX: 0, windZ: 0, getHeight: () => 0 });
+    expect(particles.getActiveCount()).toBeGreaterThan(0);
+
+    // 3. Fire move emits scorch smoke + embers aftermath and attaches ground light pool
+    vfx.clearAll();
+    particles.clearAll();
+    vfx.castMoveVfx({
+      skill: SURVIVOR_SKILLS.fire_blast,
+      from: new THREE.Vector3(0, 1, 6),
+      to: new THREE.Vector3(0, 1, 0),
+      getSurfaceHeight: () => 0,
+    });
+    let fireHasLight = false;
+    vfxRoot.traverse((ch) => {
+      if (ch instanceof THREE.Mesh && ch.name === 'realismGroundLightPool') fireHasLight = true;
+    });
+    expect(fireHasLight).toBe(true);
+    for (let i = 0; i < 45; i++) vfx.tick(0.05);
+    particles.tick({ dt: 0.02, density: 'high', windX: 0, windZ: 0, getHeight: () => 0 });
+    expect(particles.getActiveCount()).toBeGreaterThan(0);
+
+    // 4. Clean disposal leaves zero leaked children on vfxRoot
+    vfx.dispose();
+    expect(vfxRoot.children.length).toBe(0);
+    particles.dispose();
+  });
 });

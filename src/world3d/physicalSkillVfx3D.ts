@@ -19,6 +19,7 @@ import {
   buildStatusAuraRitualVfx,
   createPixelOrbCluster,
   createPixelOrbPaletteMats,
+  GLOBAL_PUFF_TIME_UNIFORM,
   type PixelOrbClusterHandle,
   type PixelOrbPaletteMats,
   type SignatureVfxBuilderContext,
@@ -297,6 +298,17 @@ export interface CameraFxPose3D {
   style: CameraFxMotionStyle3D;
 }
 
+export interface ActiveSkillLight3D {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  r: number;
+  g: number;
+  b: number;
+  intensity: number;
+}
+
 export interface PhysicalSkillVfx3D {
   castMoveVfx: (params: CastMoveVfxParams) => PhysicalSkillVfxArchetype;
   tick: (dt: number, camera?: THREE.Camera) => void;
@@ -306,6 +318,8 @@ export interface PhysicalSkillVfx3D {
   consumeCameraFovPunch: () => number;
   /** Returns and resets the exact per-style 3D camera choreography pose for this frame */
   consumeCameraPose: () => CameraFxPose3D;
+  /** Returns up to 4 live world-space dynamic skill lights for true 3D terrain normal illumination & wet/ice specular bounce */
+  getActiveSkillLights: () => readonly ActiveSkillLight3D[];
   /** Returns the exact duration (seconds) of the most recently spawned VFX actor so audio syncs 1:1 */
   getLastCastDurationSec: () => number;
   getActiveCount: () => number;
@@ -345,6 +359,7 @@ interface VfxActor {
   frameBeat?: number;
   frameFovHint?: number;
   syntheticBeatFired?: boolean;
+  realismLight?: ActiveSkillLight3D;
   update: (dt: number, age: number, progress: number) => void;
 }
 
@@ -437,7 +452,7 @@ export function resolveSkillVfxArchetype3D(params: {
   if (id === 'stone_edge') {
     return 'stone_edge';
   }
-  if (id === 'rock_slide' || id === 'rock_throw') {
+  if (id === 'rock_slide' || id === 'rock_throw' || id === 'avalanche') {
     return 'rock_slide';
   }
   if (id === 'earthquake' || id === 'fissure' || id === 'magnitude') {
@@ -1197,6 +1212,8 @@ void main() {
     float celHeat = floor(heat * 4.5) / 4.0;
     vec3 col = mix(uColDeep, uColMid, smoothstep(0.16, 0.58, celHeat));
     col = mix(col, uColCore, smoothstep(0.62, 0.92, celHeat));
+    // Cool charred soot fringe along ragged outer tips for photographic flame contrast
+    col = mix(vec3(0.14, 0.11, 0.12), col, smoothstep(0.04, 0.22, heat));
     gl_FragColor = vec4(col, edgeMask * uOpacity);
     return;
   }
@@ -1222,7 +1239,9 @@ void main() {
     float ndl = clamp(dot(n, normalize(vec3(0.45, 0.82, 0.38))) * 0.5 + 0.5, 0.0, 1.0);
     float waterShade = floor(clamp(ndl * 0.56 + v * 0.28 + swellN * 0.28 + fresnel * 0.22, 0.0, 1.0) * 4.0) / 3.8;
     vec3 bodyCol = mix(uColDeep, uColMid, smoothstep(0.14, 0.82, waterShade));
-    vec3 col = mix(bodyCol, uColCore, smoothstep(0.34, 0.76, foam));
+    // Crisp sunlit wave specular shimmer along crest ridges
+    float sunSparkle = pow(ndl, 5.0) * smoothstep(0.45, 0.85, swellN) * 0.30;
+    vec3 col = mix(bodyCol, uColCore, smoothstep(0.34, 0.76, foam)) + vec3(sunSparkle);
     float alpha = (0.64 + foam * 0.34) * sideFade * baseFade * tipErode * uOpacity;
     if (alpha < 0.1) discard;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.96));
@@ -1296,6 +1315,98 @@ void main() {
 }
 `;
 
+// Terrain-hugging organic FBM Ground Light Pool & Contact Occlusion Shadow shader
+// Illuminates custom ShaderMaterial terrain under skills & grounds heavy constructs with soft shadows (ZERO hard circles!)
+const GROUND_DECAL_VERT = /* glsl */ `
+varying vec2 vUv;
+varying vec3 vWorldPos;
+void main() {
+  vUv = uv;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+
+const GROUND_DECAL_FRAG = /* glsl */ `
+uniform float uTime;
+uniform float uOpacity;
+uniform float uMode; // 0 = luminous elemental ground light spill, 1 = darkening ground contact shadow
+uniform float uSeed;
+uniform vec3 uColCore;
+uniform vec3 uColMid;
+
+varying vec2 vUv;
+varying vec3 vWorldPos;
+
+float gdHash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float gdNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(gdHash(i), gdHash(i + vec2(1.0, 0.0)), u.x),
+    mix(gdHash(i + vec2(0.0, 1.0)), gdHash(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+float gdFbm(vec2 p) {
+  float v = 0.0;
+  v += 0.62 * gdNoise(p);
+  v += 0.38 * gdNoise(p * 2.13 + vec2(13.7, 7.9));
+  return v;
+}
+
+void main() {
+  vec2 qW = floor(vWorldPos.xz * 7.0) / 7.0;
+  vec2 p = vUv * 2.0 - 1.0;
+  float r = length(p);
+  if (r > 1.0) discard;
+
+  float n1 = gdFbm(qW * 0.78 + vec2(uSeed * 1.7, uTime * 0.42));
+  float n2 = gdFbm(qW * 1.65 - vec2(uTime * 0.58, uSeed * 2.1));
+  float rTurb = r + (n1 - 0.5) * 0.30 + (n2 - 0.5) * 0.14;
+
+  if (uMode < 0.5) {
+    // Luminous bounced elemental light spill onto terrain grass / snow / rock
+    float outer = pow(max(0.0, 1.0 - rTurb), 1.85);
+    float core = pow(max(0.0, 1.0 - rTurb * 1.6), 2.35);
+    float alpha = clamp((outer * 0.58 + core * 0.44) * uOpacity, 0.0, 0.72);
+    if (alpha < 0.015) discard;
+    vec3 col = mix(uColMid, uColCore, clamp(core * 1.15 + n2 * 0.16, 0.0, 1.0));
+    gl_FragColor = vec4(col, alpha);
+    return;
+  }
+
+  if (uMode > 1.5) {
+    // Mode 2: Jagged radial impact fracture / cooling ember fissure / crystalline frost crack network
+    float ang = atan(p.y, p.x);
+    float spokesA = abs(sin(ang * 5.0 + uSeed * 3.1 + (n1 - 0.5) * 2.4));
+    float spokesB = abs(sin(ang * 9.0 - uSeed * 2.3 + (n2 - 0.5) * 3.0));
+    float crackA = pow(1.0 - spokesA, 9.0);
+    float crackB = pow(1.0 - spokesB, 11.0) * 0.72;
+    float radFade = smoothstep(0.96, 0.22, r + (n1 - 0.5) * 0.22) * smoothstep(0.03, 0.16, r);
+    float crackMask = clamp((crackA + crackB) * radFade, 0.0, 1.0);
+    if (crackMask < 0.06) discard;
+    vec3 col = mix(uColMid, uColCore, smoothstep(0.35, 0.85, crackMask + (1.0 - r) * 0.35));
+    gl_FragColor = vec4(col, clamp(crackMask * uOpacity, 0.0, 0.86));
+    return;
+  }
+
+  // Grounding contact occlusion shadow under heavy falling rocks / meteors / lances / slams
+  float occ = pow(max(0.0, 1.0 - rTurb * 1.04), 1.7);
+  float alpha = clamp(occ * uOpacity, 0.0, 0.52);
+  if (alpha < 0.015) discard;
+  gl_FragColor = vec4(vec3(0.04, 0.045, 0.075), alpha);
+}
+`;
+
 export function createPhysicalSkillVfx3D(
   root: THREE.Object3D,
   particles: PhysicalParticleField3D,
@@ -1338,6 +1449,8 @@ export function createPhysicalSkillVfx3D(
   const crescentSlashGeo = createCrescentSlashGeometry();
   const clawTendrilGeo = createClawTendrilGeometry();
   const raggedBandGeo = createRaggedBandGeometry();
+  const groundDecalGeo = new THREE.PlaneGeometry(1, 1);
+  groundDecalGeo.rotateX(-Math.PI * 0.5);
 
   const sharedGeos = [
     unitCylGeo,
@@ -1360,6 +1473,7 @@ export function createPhysicalSkillVfx3D(
     crescentSlashGeo,
     clawTendrilGeo,
     raggedBandGeo,
+    groundDecalGeo,
   ];
 
   // Pooled dynamic PointLights so lighting flashes NEVER trigger WebGL shader recompiles!
@@ -1386,6 +1500,18 @@ export function createPhysicalSkillVfx3D(
   let totalActiveOrbs = 0;
   let currentDecayRate = 1.0;
   const actors: VfxActor[] = [];
+  const activeSkillLightsOut: ActiveSkillLight3D[] = [];
+  const activeLightPool: ActiveSkillLight3D[] = Array.from({ length: 4 }, () => ({
+    x: 0,
+    y: -999,
+    z: 0,
+    radius: 1,
+    r: 0,
+    g: 0,
+    b: 0,
+    intensity: 0,
+  }));
+  const tmpLightColor = new THREE.Color();
 
   const countGroupOrbs = (grp: THREE.Object3D): number => {
     let count = 0;
@@ -1475,8 +1601,22 @@ export function createPhysicalSkillVfx3D(
     if (!a) return;
     totalActiveOrbs = Math.max(0, totalActiveOrbs - (a.orbCount ?? 0));
     releaseLight(a);
+    const ownedMats = new Set<THREE.Material>();
+    a.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const m = obj.material;
+        if (Array.isArray(m)) {
+          for (const sm of m) {
+            if (sm?.userData?.ownedByActor) ownedMats.add(sm);
+          }
+        } else if (m?.userData?.ownedByActor) {
+          ownedMats.add(m);
+        }
+      }
+    });
     root.remove(a.group);
     for (const m of a.materials) m.dispose();
+    for (const m of ownedMats) m.dispose();
     if (a.geometries) {
       for (const g of a.geometries) g.dispose();
     }
@@ -1638,6 +1778,62 @@ export function createPhysicalSkillVfx3D(
       return m;
     };
 
+    const makeGlossyMat = (
+      color: number,
+      emissive = 0x000000,
+      emissiveIntensity = 0,
+      shininess = 96,
+      specularHex = 0xffffff,
+      opacity = 1.0,
+    ): THREE.MeshPhongMaterial => {
+      const m = new THREE.MeshPhongMaterial({
+        color,
+        emissive,
+        emissiveIntensity,
+        shininess,
+        specular: new THREE.Color(specularHex),
+        transparent: opacity < 0.99,
+        opacity,
+        flatShading: true,
+      });
+      materials.push(m);
+      return m;
+    };
+
+    const makeGroundDecalMat = (opts: {
+      mode: 0 | 1 | 2;
+      coreHex: number;
+      midHex: number;
+      opacity: number;
+      additive?: boolean;
+    }): THREE.Material => {
+      const useAdd = opts.additive ?? opts.mode === 0;
+      if (!hasDom) {
+        return makeBasicMat(opts.mode === 1 ? 0x10121a : opts.midHex, opts.opacity, useAdd);
+      }
+      const sm = new THREE.ShaderMaterial({
+        vertexShader: GROUND_DECAL_VERT,
+        fragmentShader: GROUND_DECAL_FRAG,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+        blending: useAdd ? THREE.AdditiveBlending : THREE.NormalBlending,
+        uniforms: {
+          uTime: { value: 0 },
+          uOpacity: { value: opts.opacity },
+          uMode: { value: opts.mode },
+          uSeed: { value: castSeed * 0.17 + opts.mode * 5.3 },
+          uColCore: { value: new THREE.Color(opts.coreHex) },
+          uColMid: { value: new THREE.Color(opts.midHex) },
+        },
+      });
+      sm.customProgramCacheKey = () => 'ground_decal_v2';
+      materials.push(sm);
+      return sm;
+    };
+
     const makeElementalStreamMat = (opts: {
       mode: 0 | 1 | 2 | 3 | 4 | 5 | 6;
       coreHex: number;
@@ -1668,6 +1864,7 @@ export function createPhysicalSkillVfx3D(
           uColDeep: { value: new THREE.Color(opts.deepHex) },
         },
       });
+      sm.customProgramCacheKey = () => 'elem_stream_v1';
       materials.push(sm);
       return sm;
     };
@@ -2290,7 +2487,7 @@ export function createPhysicalSkillVfx3D(
 
       // Ground-embedded crystalline frost clusters (subtle natural frost shards for Blizzard; full frost ridge for Ice Beam)
       const spikeCount = Math.max(2, Math.min(28, Math.round(10 * entityCountMult)));
-      const outerIceMat = makeLambertMat(0xa8f0ff, 0x4bc8f0, 0.35, 0.88);
+      const outerIceMat = makeGlossyMat(0xa8f0ff, 0x38bdf8, 0.34, 108, 0xffffff, 0.9);
       const innerIceMat = makeBasicMat(0xf4feff, 0.78, true);
       const spears: {
         outer: THREE.Mesh;
@@ -3061,8 +3258,11 @@ export function createPhysicalSkillVfx3D(
     // -------------------------------------------------------------------------
     else if (archetype === 'rock_slide') {
       const duration = 1.95;
+      const isAvalanche = skillId.toLowerCase() === 'avalanche';
       const count = Math.max(2, Math.min(36, Math.round(12 * entityCountMult)));
-      const stonePalette = [0x948678, 0x73685e, 0xb2a392, 0x5c534b];
+      const stonePalette = isAvalanche
+        ? [0xe0f7ff, 0x99e9f2, 0x38bdf8, 0x1c7ed6]
+        : [0x948678, 0x73685e, 0xb2a392, 0x5c534b];
       const boulders: {
         mesh: THREE.Mesh;
         telegraph: THREE.Mesh;
@@ -3085,12 +3285,14 @@ export function createPhysicalSkillVfx3D(
         const tx = to.x + Math.cos(ang) * rr;
         const tz = to.z + Math.sin(ang) * rr;
         const ty = sampleGroundY(tx, tz);
-        const mat = makeLambertMat(stonePalette[Math.floor(rnd(0, stonePalette.length))]);
+        const mat = isAvalanche
+          ? makeGlossyMat(stonePalette[Math.floor(rnd(0, stonePalette.length))], 0x38bdf8, 0.24, 92, 0xe8fbff, 0.96)
+          : makeLambertMat(stonePalette[Math.floor(rnd(0, stonePalette.length))]);
         const mesh = new THREE.Mesh(rockSlabGeo, mat);
         mesh.visible = false;
         group.add(mesh);
 
-        const telegraphMat = makeBasicMat(0x28211b, 0.55, false);
+        const telegraphMat = makeBasicMat(isAvalanche ? 0x38bdf8 : 0x28211b, 0.55, isAvalanche);
         const telegraph = new THREE.Mesh(ringArcGeo, telegraphMat);
         telegraph.position.set(tx, ty + 0.09, tz);
         telegraph.visible = false;
@@ -3161,7 +3363,7 @@ export function createPhysicalSkillVfx3D(
                   x: b.tx,
                   y: b.ty + 0.35,
                   z: b.tz,
-                  kind: PARTICLE_KIND.ROCK,
+                  kind: isAvalanche ? PARTICLE_KIND.ICE : PARTICLE_KIND.ROCK,
                   count: 8,
                   speedMin: 2.5,
                   speedMax: 6.5,
@@ -4102,7 +4304,7 @@ export function createPhysicalSkillVfx3D(
     // -------------------------------------------------------------------------
     else if (archetype === 'kinetic_strike') {
       const duration = 1.3;
-      const slashCount = 9;
+      const slashCount = Math.max(3, Math.min(28, Math.round(9 * entityCountMult)));
       const slashes: {
         mesh: THREE.Mesh;
         mat: THREE.MeshBasicMaterial;
@@ -4115,13 +4317,13 @@ export function createPhysicalSkillVfx3D(
 
       for (let i = 0; i < slashCount; i++) {
         const mat = makeBasicMat(i % 2 === 0 ? 0xfff2c2 : 0xff6b2b, 0.95, true);
-        const mesh = new THREE.Mesh(slashGeo, mat);
+        const mesh = new THREE.Mesh(crescentSlashGeo, mat);
         mesh.visible = false;
         group.add(mesh);
         slashes.push({
           mesh,
           mat,
-          delay: i * 0.075 + rnd(0, 0.045),
+          delay: Math.min(0.75, (i * (0.68 / Math.max(1, slashCount)) + rnd(0, 0.04)) * entitySpreadMult),
           angZ: randSign() * rnd(0.45, 1.35),
           angY: yaw + rnd(-1.45, 1.45),
           offY: rnd(0.45, 1.95),
@@ -4129,7 +4331,7 @@ export function createPhysicalSkillVfx3D(
         });
       }
 
-      // Forward punch-rush impact streaks bridging Pokémon -> strike zone + supersonic shock-cone!
+      // Forward punch-rush impact streaks bridging Pokémon -> strike zone + expanding FBM air-burst ring (ZERO rigid cone!)
       const rushStreaks: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; delay: number; lat: number; offY: number }[] = [];
       for (let i = 0; i < 4; i++) {
         const rMat = makeBasicMat(i % 2 === 0 ? 0xfff4cc : 0xff8c38, 0.86, true);
@@ -4139,15 +4341,23 @@ export function createPhysicalSkillVfx3D(
         rushStreaks.push({
           mesh: rMesh,
           mat: rMat,
-          delay: i * 0.14,
-          lat: (i % 2 === 0 ? 1 : -1) * (0.28 + i * 0.14) * scaleBoost,
+          delay: i * 0.14 * entitySpreadMult,
+          lat: (i % 2 === 0 ? 1 : -1) * (0.28 + i * 0.14) * scaleBoost * entitySpreadMult,
           offY: 0.45 + (i % 3) * 0.35,
         });
       }
-      const shockMat = makeBasicMat(0xfff6dc, 0.75, true);
-      const shockCone = new THREE.Mesh(shockConeGeo, shockMat);
-      shockCone.visible = false;
-      group.add(shockCone);
+      const shockMat = makeElementalStreamMat({
+        mode: 5,
+        coreHex: 0xffffff,
+        midHex: 0xffe066,
+        deepHex: 0xff6b2b,
+        wobble: 0.06,
+        additive: true,
+        opacity: 0.85,
+      });
+      const shockWave = new THREE.Mesh(raggedBandGeo, shockMat);
+      shockWave.visible = false;
+      group.add(shockWave);
 
       let finalSlamDone = false;
       actor = {
@@ -4202,23 +4412,22 @@ export function createPhysicalSkillVfx3D(
             s.mesh.visible = true;
             s.mesh.position.set(to.x, to.y + s.offY, to.z);
             s.mesh.rotation.set(Math.PI * 0.5, s.angY, s.angZ + sp * 0.6);
-            const len = (0.7 + Math.sin(sp * Math.PI) * 1.65) * scaleBoost;
-            s.mesh.scale.set(0.85 * scaleBoost, len, 0.85 * scaleBoost);
+            const len = (0.7 + Math.sin(sp * Math.PI) * 1.65) * scaleBoost * entitySizeMult;
+            s.mesh.scale.set(0.85 * scaleBoost * entitySizeMult, len, 0.85 * scaleBoost * entitySizeMult);
             s.mat.opacity = Math.max(0, (1 - sp * sp) * 0.95);
           }
 
-          // Final heavy ground shockwave + supersonic air-cone burst!
+          // Final heavy ground shockwave + expanding FBM kinetic wave ring!
           if (age >= 0.7) {
             const ct = Math.min(1, (age - 0.7) / 0.42);
-            shockCone.visible = ct < 0.98;
-            shockCone.position.set(to.x + dirX * (ct * 1.6), to.y + 0.85, to.z + dirZ * (ct * 1.6));
-            TMP_DIR.set(dirX, 0.08, dirZ).normalize();
-            shockCone.quaternion.setFromUnitVectors(UP_VEC, TMP_DIR);
-            const r = (0.55 + ct * 2.4) * scaleBoost;
-            shockCone.scale.set(r, (1.1 + ct * 1.8) * scaleBoost, r);
-            shockMat.opacity = Math.max(0, (1 - ct * ct) * 0.72);
+            shockWave.visible = ct < 0.98;
+            shockWave.position.set(to.x + dirX * (ct * 1.4), groundAtTo + 0.22, to.z + dirZ * (ct * 1.4));
+            shockWave.rotation.y = yaw + age * 2.4;
+            const r = (0.7 + easeOutCubic(ct) * 3.4) * scaleBoost * entitySizeMult;
+            shockWave.scale.set(r, (0.65 + Math.sin(ct * Math.PI) * 1.2) * scaleBoost * entitySizeMult, r);
+            syncStreamMat(shockMat, age * 2.4, Math.max(0, (1 - ct * ct) * 0.82));
           } else {
-            shockCone.visible = false;
+            shockWave.visible = false;
           }
 
           if (!finalSlamDone && age >= 0.74) {
@@ -4263,7 +4472,7 @@ export function createPhysicalSkillVfx3D(
     // -------------------------------------------------------------------------
     else if (archetype === 'psychic_telekinesis') {
       const duration = 1.85;
-      const chunkCount = 8;
+      const chunkCount = Math.max(3, Math.min(24, Math.round(8 * entityCountMult)));
       const rockMat = makeLambertMat(0x7c6a82, 0xb84dff, 0.65, 1.0);
       const rimMat = makeBasicMat(0xf08cff, 0.65, true);
       const chunks: {
@@ -4283,7 +4492,7 @@ export function createPhysicalSkillVfx3D(
 
       for (let i = 0; i < chunkCount; i++) {
         const ang = (i / chunkCount) * Math.PI * 2;
-        const rr = (1.6 + (i % 3) * 0.65) * scaleBoost;
+        const rr = (1.6 + (i % 3) * 0.65) * scaleBoost * entitySpreadMult;
         const hx = from.x + Math.cos(ang) * rr;
         const hz = from.z + Math.sin(ang) * rr;
         const hy = sampleGroundY(hx, hz);
@@ -4294,7 +4503,7 @@ export function createPhysicalSkillVfx3D(
         rim.scale.setScalar(1.24);
         holder.add(stone);
         holder.add(rim);
-        const sc = (0.38 + (i % 3) * 0.14) * scaleBoost;
+        const sc = (0.38 + (i % 3) * 0.14) * scaleBoost * entitySizeMult;
         holder.scale.setScalar(sc);
         holder.position.set(hx, hy, hz);
         group.add(holder);
@@ -4465,7 +4674,7 @@ export function createPhysicalSkillVfx3D(
       const pattern = Math.floor(rnd(0, 3));
       const clusterBiasX = rnd(-0.65, 0.65) * scaleBoost;
       const clusterBiasZ = rnd(-0.65, 0.65) * scaleBoost;
-      const vineCount = Math.floor(rnd(10, 14));
+      const vineCount = Math.max(4, Math.min(28, Math.round(rnd(10, 14) * entityCountMult)));
 
       interface VineNode {
         pivot: THREE.Group;
@@ -4483,12 +4692,12 @@ export function createPhysicalSkillVfx3D(
         const isPath = i < Math.floor(vineCount * 0.42);
         const frac = isPath ? rnd(0.14, 0.92) : 1.0;
         const scatterA = rnd(0, Math.PI * 2);
-        const scatterR = Math.pow(Math.random(), 0.65) * rnd(1.0, 2.75) * scaleBoost;
+        const scatterR = Math.pow(Math.random(), 0.65) * rnd(1.0, 2.75) * scaleBoost * entitySpreadMult;
         const bx = isPath
-          ? THREE.MathUtils.lerp(from.x, to.x, frac) + perpX * rnd(-1.15, 1.15) * scaleBoost
+          ? THREE.MathUtils.lerp(from.x, to.x, frac) + perpX * rnd(-1.15, 1.15) * scaleBoost * entitySpreadMult
           : to.x + clusterBiasX * 0.5 + Math.cos(scatterA) * scatterR;
         const bz = isPath
-          ? THREE.MathUtils.lerp(from.z, to.z, frac) + perpZ * rnd(-1.15, 1.15) * scaleBoost
+          ? THREE.MathUtils.lerp(from.z, to.z, frac) + perpZ * rnd(-1.15, 1.15) * scaleBoost * entitySpreadMult
           : to.z + clusterBiasZ * 0.5 + Math.sin(scatterA) * scatterR;
         const by = sampleGroundY(bx, bz);
 
@@ -4511,9 +4720,9 @@ export function createPhysicalSkillVfx3D(
         const lowCrawler = pattern === 0 ? Math.random() < 0.42 : Math.random() < 0.25;
         vines.push({
           pivot,
-          maxH: (lowCrawler ? rnd(1.5, 2.7) : rnd(1.9, 3.8)) * scaleBoost,
-          rad: rnd(0.16, 0.36) * scaleBoost,
-          delay: isPath ? frac * 0.26 + rnd(0, 0.06) : rnd(0.14, 0.44),
+          maxH: (lowCrawler ? rnd(1.5, 2.7) : rnd(1.9, 3.8)) * scaleBoost * entitySizeMult,
+          rad: rnd(0.16, 0.36) * scaleBoost * entitySizeMult,
+          delay: Math.min(0.48, (isPath ? frac * 0.26 + rnd(0, 0.06) : rnd(0.14, 0.44)) * entitySpreadMult),
           pitchX: lowCrawler ? rnd(0.62, 1.05) * randSign() : rnd(-0.48, 0.48),
           rollZ: lowCrawler ? rnd(0.55, 0.95) * randSign() : rnd(-0.48, 0.48),
           yawA: rnd(0, Math.PI * 2),
@@ -4637,19 +4846,19 @@ export function createPhysicalSkillVfx3D(
         opacity: 0.88,
       });
 
-      const globCount = Math.floor(rnd(5, 8));
+      const globCount = Math.max(3, Math.min(20, Math.round(rnd(5, 8) * entityCountMult)));
       const globs: { mesh: THREE.Mesh; sx: number; sz: number; arcH: number; delay: number; sxScale: number; syScale: number }[] = [];
       for (let i = 0; i < globCount; i++) {
         const m = new THREE.Mesh(billowGeo, i % 3 === 0 ? acidMat : globMat);
         group.add(m);
         globs.push({
           mesh: m,
-          sx: rnd(-1.45, 1.45) * scaleBoost,
-          sz: rnd(-1.45, 1.45) * scaleBoost,
+          sx: rnd(-1.45, 1.45) * scaleBoost * entitySpreadMult,
+          sz: rnd(-1.45, 1.45) * scaleBoost * entitySpreadMult,
           arcH: rnd(1.1, 2.9) * Math.min(1.6, scaleBoost),
-          delay: rnd(0, 0.14),
-          sxScale: rnd(0.24, 0.52),
-          syScale: rnd(0.22, 0.44),
+          delay: Math.min(0.24, rnd(0, 0.14) * entitySpreadMult),
+          sxScale: rnd(0.24, 0.52) * entitySizeMult,
+          syScale: rnd(0.22, 0.44) * entitySizeMult,
         });
       }
 
@@ -4674,11 +4883,11 @@ export function createPhysicalSkillVfx3D(
         });
       }
 
-      const bubbleCount = Math.floor(rnd(12, 17));
+      const bubbleCount = Math.max(4, Math.min(34, Math.round(rnd(12, 17) * entityCountMult)));
       const bubbles: { mesh: THREE.Mesh; ox: number; oz: number; phase: number; speed: number; maxR: number; rise: number }[] = [];
       for (let i = 0; i < bubbleCount; i++) {
         const a = rnd(0, Math.PI * 2);
-        const rr = Math.pow(Math.random(), 0.7) * rnd(0.5, 2.8) * scaleBoost;
+        const rr = Math.pow(Math.random(), 0.7) * rnd(0.5, 2.8) * scaleBoost * entitySpreadMult;
         const bm = new THREE.Mesh(billowGeo, i % 3 === 0 ? acidMat : globMat);
         bm.visible = false;
         group.add(bm);
@@ -4688,7 +4897,7 @@ export function createPhysicalSkillVfx3D(
           oz: Math.sin(a) * rr,
           phase: rnd(0, 0.9),
           speed: rnd(1.25, 2.4),
-          maxR: rnd(0.15, 0.52) * scaleBoost,
+          maxR: rnd(0.15, 0.52) * scaleBoost * entitySizeMult,
           rise: rnd(0.55, 2.15) * scaleBoost,
         });
       }
@@ -4856,11 +5065,11 @@ export function createPhysicalSkillVfx3D(
       const shadowTailDir = launchFrom.clone().sub(to).normalize();
 
       // 5–8 hooked curved spectral phantom claws erupting from uneven positions & curl angles!
-      const clawCount = Math.floor(rnd(5, 9));
+      const clawCount = Math.max(2, Math.min(20, Math.round(rnd(5, 9) * entityCountMult)));
       const claws: { mesh: THREE.Mesh; ox: number; oz: number; yawA: number; maxH: number; rad: number; delay: number; tilt: number }[] = [];
       for (let i = 0; i < clawCount; i++) {
         const a = rnd(0, Math.PI * 2);
-        const rr = rnd(0.55, 2.35) * scaleBoost;
+        const rr = rnd(0.55, 2.35) * scaleBoost * entitySpreadMult;
         const cm = new THREE.Mesh(clawTendrilGeo, riftSmokeMat);
         cm.visible = false;
         group.add(cm);
@@ -4869,17 +5078,17 @@ export function createPhysicalSkillVfx3D(
           ox: Math.cos(a) * rr,
           oz: Math.sin(a) * rr,
           yawA: Math.atan2(-Math.cos(a), -Math.sin(a)) + rnd(-0.5, 0.5),
-          maxH: rnd(1.7, 3.65) * scaleBoost,
-          rad: rnd(0.24, 0.48) * scaleBoost,
-          delay: rnd(0.12, 0.42),
+          maxH: rnd(1.7, 3.65) * scaleBoost * entitySizeMult,
+          rad: rnd(0.24, 0.48) * scaleBoost * entitySizeMult,
+          delay: Math.min(0.46, rnd(0.12, 0.42) * entitySpreadMult),
           tilt: rnd(-0.25, 0.28),
         });
       }
 
-      // 8–11 chaotic drifting ghostly Will-O-Wisp flames wandering along organic curved trails!
+      // Chaotic drifting ghostly Will-O-Wisp flames wandering along organic curved trails!
       const wispCoreMat = makeBasicMat(0x8cfaff, 0.94, true);
       const wispHaloMat = makeBasicMat(0x8b5cf6, 0.52, true);
-      const wispCount = Math.floor(rnd(8, 12));
+      const wispCount = Math.max(4, Math.min(28, Math.round(rnd(8, 12) * entityCountMult)));
       const wisps: {
         holder: THREE.Group;
         bx: number;
@@ -4900,7 +5109,7 @@ export function createPhysicalSkillVfx3D(
         holder.add(core, halo);
         group.add(holder);
         const a = rnd(0, Math.PI * 2);
-        const rr = rnd(0.3, 2.4) * scaleBoost;
+        const rr = rnd(0.3, 2.4) * scaleBoost * entitySpreadMult;
         wisps.push({
           holder,
           bx: Math.cos(a) * rr,
@@ -4909,8 +5118,8 @@ export function createPhysicalSkillVfx3D(
           freqZ: rnd(1.8, 4.4),
           phase: rnd(0, Math.PI * 2),
           riseH: rnd(1.8, 4.2) * scaleBoost,
-          baseSc: rnd(0.42, 0.96),
-          delay: rnd(0.05, 0.3),
+          baseSc: rnd(0.42, 0.96) * entitySizeMult,
+          delay: Math.min(0.36, rnd(0.05, 0.3) * entitySpreadMult),
         });
       }
 
@@ -5057,10 +5266,22 @@ export function createPhysicalSkillVfx3D(
         opacity: 0.9,
       });
 
-      const voidTear = new THREE.Mesh(meteorGeo, voidCoreMat);
+      const voidOrbMats = createPixelOrbPaletteMats(
+        makeBasicMat,
+        makeLambertMat,
+        0xff6b9d,
+        0x7c3aed,
+        0x1a0826,
+        0x09030f,
+      );
+      const voidTear = createPixelOrbCluster(group, microOrbGeo, voidOrbMats, {
+        beadCount: 8,
+        tailCount: 0,
+        clusterRadius: 0.36,
+        beadSize: 0.64,
+      });
       const tearY = groundAtTo + rnd(0.95, 1.45) * Math.min(1.6, scaleBoost);
-      voidTear.position.set(to.x, tearY, to.z);
-      group.add(voidTear);
+      voidTear.root.position.set(to.x, tearY, to.z);
 
       // 2 tilted, ragged FBM-shattered abyssal shock-shreds (ZERO solid circular tire!)
       const shredBands: { mesh: THREE.Mesh; tiltX: number; tiltZ: number; delay: number; maxR: number; h: number }[] = [];
@@ -5078,8 +5299,8 @@ export function createPhysicalSkillVfx3D(
         });
       }
 
-      // 7–10 wildly angled asymmetrical curved razor fang slashes ripping through the target!
-      const slashCount = Math.floor(rnd(7, 11));
+      // Wildly angled asymmetrical curved razor fang slashes ripping through the target!
+      const slashCount = Math.max(3, Math.min(26, Math.round(rnd(7, 11) * entityCountMult)));
       const slashes: {
         mesh: THREE.Mesh;
         ox: number;
@@ -5098,14 +5319,14 @@ export function createPhysicalSkillVfx3D(
         group.add(sm);
         slashes.push({
           mesh: sm,
-          ox: rnd(-1.15, 1.15) * scaleBoost,
+          ox: rnd(-1.15, 1.15) * scaleBoost * entitySpreadMult,
           oy: rnd(-0.4, 0.95) * scaleBoost,
-          oz: rnd(-1.15, 1.15) * scaleBoost,
+          oz: rnd(-1.15, 1.15) * scaleBoost * entitySpreadMult,
           pitch: rnd(-0.85, 0.85),
           yawA: rnd(0, Math.PI * 2),
           roll: rnd(-1.25, 1.25),
-          delay: collapseEnd + rnd(0, 0.34),
-          sc: rnd(1.3, 2.65) * scaleBoost,
+          delay: collapseEnd + Math.min(0.42, rnd(0, 0.34) * entitySpreadMult),
+          sc: rnd(1.3, 2.65) * scaleBoost * entitySizeMult,
           spinDir: randSign(),
         });
       }
@@ -5124,19 +5345,14 @@ export function createPhysicalSkillVfx3D(
           syncStreamMat(voidCoreMat, age * 1.6, fadeAll * 0.94);
           syncStreamMat(crimsonArcMat, age * 2.0, fadeAll * 0.9);
           syncStreamMat(obsidianArcMat, age * 1.7, fadeAll * 0.9);
+          voidOrbMats.setFade(fadeAll);
 
           if (p < collapseEnd) {
             const cp = p / collapseEnd;
             const cs = cp * cp * (3 - 2 * cp);
-            const rCore = (1.35 - cs * 0.78) * scaleBoost;
-            voidTear.visible = true;
-            // Erratic asymmetric distortion while imploding (never a rigid smooth ball!)
-            voidTear.scale.set(
-              rCore * (1 + Math.sin(age * 21) * 0.18),
-              rCore * (1.2 + Math.cos(age * 17) * 0.2),
-              rCore * (0.85 + Math.sin(age * 25 + 1) * 0.18),
-            );
-            voidTear.rotation.set(age * 3.1, age * 7.5, age * 2.4);
+            const rCore = (1.15 - cs * 0.58) * scaleBoost * entitySizeMult;
+            voidTear.root.visible = true;
+            voidTear.update(age * 2.2, rCore, 0, 1, 0, 0);
 
             for (const sb of shredBands) {
               sb.mesh.visible = true;
@@ -5151,11 +5367,11 @@ export function createPhysicalSkillVfx3D(
             }
             const bp = Math.min(1, (p - collapseEnd) / (1 - collapseEnd));
             const coreFade = Math.max(0, 1 - bp * 1.65);
-            voidTear.visible = coreFade > 0.04;
-            if (voidTear.visible) {
-              const expR = (0.6 + easeOutCubic(bp) * 1.75) * scaleBoost * coreFade;
-              voidTear.scale.set(expR * 1.15, expR * 0.85, expR * 1.25);
-              voidTear.rotation.y -= dt * 11;
+            voidTear.root.visible = coreFade > 0.04;
+            if (voidTear.root.visible) {
+              voidOrbMats.setFade(coreFade);
+              const expR = (0.55 + easeOutCubic(bp) * 1.35) * scaleBoost * entitySizeMult * coreFade;
+              voidTear.update(age * 3.0, expR, 0, 1, 0, 0);
             }
 
             for (const sb of shredBands) {
@@ -5274,13 +5490,13 @@ export function createPhysicalSkillVfx3D(
         });
       }
 
-      // 7–10 scattered uneven crystal prism shards sprouting organically in natural clusters!
-      const shardCount = Math.floor(rnd(7, 11));
+      // Scattered uneven crystal prism shards sprouting organically in natural clusters!
+      const shardCount = Math.max(3, Math.min(26, Math.round(rnd(7, 11) * entityCountMult)));
       const shards: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; ox: number; oz: number; h: number; r: number; rx: number; rz: number; delay: number }[] = [];
       const shardColors = [0xffdeeb, 0xffb3d9, 0xfff3bf, 0xe5dbff];
       for (let i = 0; i < shardCount; i++) {
         const a = rnd(0, Math.PI * 2);
-        const rr = Math.pow(Math.random(), 0.72) * rnd(0.45, 2.55) * scaleBoost;
+        const rr = Math.pow(Math.random(), 0.72) * rnd(0.45, 2.55) * scaleBoost * entitySpreadMult;
         const pm = makeBasicMat(shardColors[i % shardColors.length], 0.78, true);
         const mesh = new THREE.Mesh(spikeGeo, pm);
         mesh.visible = false;
@@ -5290,23 +5506,23 @@ export function createPhysicalSkillVfx3D(
           mat: pm,
           ox: Math.cos(a) * rr,
           oz: Math.sin(a) * rr,
-          h: rnd(0.95, 2.65) * scaleBoost,
-          r: rnd(0.16, 0.36) * scaleBoost,
+          h: rnd(0.95, 2.65) * scaleBoost * entitySizeMult,
+          r: rnd(0.16, 0.36) * scaleBoost * entitySizeMult,
           rx: rnd(-0.55, 0.55),
           rz: rnd(-0.55, 0.55),
-          delay: rnd(0.14, 0.44),
+          delay: Math.min(0.46, rnd(0.14, 0.44) * entitySpreadMult),
         });
       }
 
-      // 12–16 twinkling asymmetric starlight motes fluttering down at uneven cadences
+      // Twinkling asymmetric starlight motes fluttering down at uneven cadences
       const starMat = makeBasicMat(0xfff9db, 0.94, true);
-      const starCount = Math.floor(rnd(12, 17));
+      const starCount = Math.max(5, Math.min(36, Math.round(rnd(12, 17) * entityCountMult)));
       const stars: { mesh: THREE.Mesh; ox: number; oz: number; startY: number; driftA: number; freq: number; baseSc: number; delay: number }[] = [];
       for (let i = 0; i < starCount; i++) {
         const sm = new THREE.Mesh(microOrbGeo, starMat);
         group.add(sm);
         const a = rnd(0, Math.PI * 2);
-        const rr = rnd(0.35, 3.0) * scaleBoost;
+        const rr = rnd(0.35, 3.0) * scaleBoost * entitySpreadMult;
         stars.push({
           mesh: sm,
           ox: Math.cos(a) * rr,
@@ -5314,8 +5530,8 @@ export function createPhysicalSkillVfx3D(
           startY: rnd(2.2, 4.8) * scaleBoost,
           driftA: rnd(0, Math.PI * 2),
           freq: rnd(8, 19),
-          baseSc: rnd(0.22, 0.48),
-          delay: rnd(0, 0.28),
+          baseSc: rnd(0.22, 0.48) * entitySizeMult,
+          delay: Math.min(0.35, rnd(0, 0.28) * entitySpreadMult),
         });
       }
 
@@ -5432,7 +5648,7 @@ export function createPhysicalSkillVfx3D(
       const droneMatA = makeBasicMat(0x94d82d, 0.94, false);
       const droneMatB = makeBasicMat(0xfcc419, 0.9, true);
       const droneMatC = makeBasicMat(0x5c940d, 0.95, false);
-      const droneCount = Math.floor(rnd(18, 25));
+      const droneCount = Math.max(6, Math.min(54, Math.round(rnd(18, 25) * entityCountMult)));
       const drones: {
         mesh: THREE.Mesh;
         phase: number;
@@ -5450,17 +5666,17 @@ export function createPhysicalSkillVfx3D(
         drones.push({
           mesh: dm,
           phase: rnd(0, Math.PI * 2),
-          ampX: rnd(0.45, 2.45) * scaleBoost,
+          ampX: rnd(0.45, 2.45) * scaleBoost * entitySpreadMult,
           ampY: rnd(0.35, 1.85) * scaleBoost,
-          ampZ: rnd(0.45, 2.45) * scaleBoost,
+          ampZ: rnd(0.45, 2.45) * scaleBoost * entitySpreadMult,
           f1: rnd(5.2, 12.8) * randSign(),
           f2: rnd(7.5, 15.5),
           lag: rnd(0, 0.24),
-          sc: rnd(0.2, 0.42),
+          sc: rnd(0.2, 0.42) * entitySizeMult,
         });
       }
 
-      // 4–5 razor-thin broken crescent sonic ripples sweeping toward target (ZERO solid tires!)
+      // Razor-thin broken crescent sonic ripples sweeping toward target (ZERO solid tires!)
       const sonicArcMat = makeElementalStreamMat({
         mode: 5,
         coreHex: 0xfff3bf,
@@ -5470,7 +5686,7 @@ export function createPhysicalSkillVfx3D(
         additive: true,
         opacity: 0.84,
       });
-      const sonicCount = Math.floor(rnd(4, 6));
+      const sonicCount = Math.max(2, Math.min(14, Math.round(rnd(4, 6) * entityCountMult)));
       const sonicArcs: { mesh: THREE.Mesh; delay: number; roll: number; pitch: number; sc: number; ox: number }[] = [];
       for (let i = 0; i < sonicCount; i++) {
         const mesh = new THREE.Mesh(crescentSlashGeo, sonicArcMat);
@@ -5478,16 +5694,16 @@ export function createPhysicalSkillVfx3D(
         group.add(mesh);
         sonicArcs.push({
           mesh,
-          delay: i * rnd(0.09, 0.14),
+          delay: Math.min(0.55, i * rnd(0.09, 0.14) * entitySpreadMult),
           roll: rnd(-0.75, 0.75),
           pitch: rnd(-0.28, 0.28),
-          sc: rnd(1.05, 2.15) * scaleBoost,
-          ox: rnd(-0.55, 0.55) * scaleBoost,
+          sc: rnd(1.05, 2.15) * scaleBoost * entitySizeMult,
+          ox: rnd(-0.55, 0.55) * scaleBoost * entitySpreadMult,
         });
       }
 
-      // 3–5 rapid asymmetric curved emerald-gold scythe slashes tearing across the target!
-      const scytheCount = Math.floor(rnd(3, 6));
+      // Rapid asymmetric curved emerald-gold scythe slashes tearing across the target!
+      const scytheCount = Math.max(2, Math.min(14, Math.round(rnd(3, 6) * entityCountMult)));
       const scythes: { mesh: THREE.Mesh; ox: number; oy: number; oz: number; pitch: number; yawA: number; roll: number; delay: number; sc: number; dir: number }[] = [];
       for (let i = 0; i < scytheCount; i++) {
         const sm = new THREE.Mesh(crescentSlashGeo, sonicArcMat);
@@ -5495,14 +5711,14 @@ export function createPhysicalSkillVfx3D(
         group.add(sm);
         scythes.push({
           mesh: sm,
-          ox: rnd(-0.85, 0.85) * scaleBoost,
+          ox: rnd(-0.85, 0.85) * scaleBoost * entitySpreadMult,
           oy: rnd(0.55, 1.65) * scaleBoost,
-          oz: rnd(-0.85, 0.85) * scaleBoost,
+          oz: rnd(-0.85, 0.85) * scaleBoost * entitySpreadMult,
           pitch: rnd(-0.65, 0.65),
           yawA: yaw + rnd(-1.2, 1.2),
           roll: rnd(-1.1, 1.1),
-          delay: rnd(0.28, 0.54),
-          sc: rnd(1.2, 2.25) * scaleBoost,
+          delay: Math.min(0.58, rnd(0.28, 0.54) * entitySpreadMult),
+          sc: rnd(1.2, 2.25) * scaleBoost * entitySizeMult,
           dir: randSign(),
         });
       }
@@ -5609,7 +5825,7 @@ export function createPhysicalSkillVfx3D(
     else if (archetype === 'steel_blade_barrage') {
       const duration = 1.72 + Math.min(1.35, Math.max(0, scaleBoost - 1) * 0.5);
 
-      const bladeMat = makeLambertMat(0xe2e8f0, 0x60a5fa, 0.55);
+      const bladeMat = makeGlossyMat(0xe2e8f0, 0x60a5fa, 0.48, 128, 0xffffff, 0.98);
       const edgeMat = makeBasicMat(0xffffff, 0.95, true);
       const slashTrailMat = makeElementalStreamMat({
         mode: 5,
@@ -6006,6 +6222,7 @@ export function createPhysicalSkillVfx3D(
         },
         makeBasicMat,
         makeLambertMat,
+        makeGlossyMat,
         makeElementalStreamMat,
         syncStreamMat,
         orientSegmentBetween,
@@ -6418,6 +6635,505 @@ export function createPhysicalSkillVfx3D(
       }
     }
 
+    // Universal Physical Realism Layer:
+    // 1. Terrain-hugging organic FBM Ground Light Pool (bounced elemental glow on grass/snow/rock)
+    // 2. Darkening Ground Contact Occlusion Shadow (grounds heavy rocks/meteors/lances/slams)
+    // 3. Two-beat Lingering Physical Aftermath (scorch smoke, rising embers, cold frost mist, sea spray, shock dust)
+    {
+      const isStatusMove = skill?.damageClass === 'status';
+      const rawPow = skill?.rawPower ?? (heavy ? 110 : 75);
+      const anchorModeGlobal = styleProfile.anchorMode ?? 'target';
+      const isCasterAnchored =
+        anchorModeGlobal === 'caster_follow' ||
+        anchorModeGlobal === 'caster_fixed' ||
+        archetype === 'status_aura_ritual';
+      const initAnchorX = isCasterAnchored ? from.x : to.x;
+      const initAnchorZ = isCasterAnchored ? from.z : to.z;
+      const decalRadiusBase = Math.max(
+        2.2,
+        Math.min(11.5, (isStatusMove ? 2.8 : 3.6 + Math.min(2.4, rawPow / 65)) * Math.min(2.1, scaleBoost)),
+      );
+
+      const wantsGroundLight =
+        skillType === 'fire' ||
+        skillType === 'electric' ||
+        skillType === 'ice' ||
+        skillType === 'psychic' ||
+        skillType === 'fairy' ||
+        skillType === 'dragon' ||
+        skillType === 'ghost' ||
+        skillType === 'water' ||
+        skillType === 'poison' ||
+        skillType === 'steel' ||
+        (skillType === 'grass' && (skillId === 'solar_beam' || skillId === 'frenzy_plant' || skillId === 'grassy_terrain')) ||
+        archetype === 'energy_beam' ||
+        archetype === 'draco_meteor';
+
+      const wantsContactShadow =
+        !isStatusMove &&
+        (skillType === 'rock' ||
+          skillType === 'ground' ||
+          skillType === 'fighting' ||
+          skillType === 'normal' ||
+          skillType === 'steel' ||
+          skillType === 'dark' ||
+          archetype === 'draco_meteor' ||
+          archetype === 'rock_slide' ||
+          archetype === 'stone_edge' ||
+          archetype === 'tectonic_quake' ||
+          archetype === 'kinetic_strike' ||
+          archetype === 'fang_chomp' ||
+          archetype === 'steel_blade_barrage' ||
+          skillId.toLowerCase() === 'glacial_lance');
+
+      let groundLightMesh: THREE.Mesh | null = null;
+      let groundLightMat: THREE.Material | null = null;
+      if (wantsGroundLight) {
+        const peakAlpha = isStatusMove ? 0.28 : skillType === 'electric' || skillType === 'fire' ? 0.52 : 0.42;
+        groundLightMat = makeGroundDecalMat({
+          mode: 0,
+          coreHex: colBright,
+          midHex: accentHex || colMid,
+          opacity: peakAlpha,
+        });
+        groundLightMesh = new THREE.Mesh(groundDecalGeo, groundLightMat);
+        groundLightMesh.name = 'realismGroundLightPool';
+        groundLightMesh.renderOrder = 2;
+        groundLightMesh.visible = false;
+        group.add(groundLightMesh);
+      }
+
+      let contactShadowMesh: THREE.Mesh | null = null;
+      let contactShadowMat: THREE.Material | null = null;
+      if (wantsContactShadow) {
+        contactShadowMat = makeGroundDecalMat({
+          mode: 1,
+          coreHex: 0x0a0b12,
+          midHex: 0x0a0b12,
+          opacity: 0.42,
+        });
+        contactShadowMesh = new THREE.Mesh(groundDecalGeo, contactShadowMat);
+        contactShadowMesh.name = 'realismContactShadow';
+        contactShadowMesh.renderOrder = 1;
+        contactShadowMesh.visible = false;
+        group.add(contactShadowMesh);
+      }
+
+      // Impact radial shock-fractures / molten scorch fissures / crystalline frost cracks
+      const wantsGroundFracture =
+        !isStatusMove &&
+        rawPow >= 75 &&
+        (skillType === 'fire' ||
+          skillType === 'ice' ||
+          skillType === 'electric' ||
+          skillType === 'rock' ||
+          skillType === 'ground' ||
+          skillType === 'fighting' ||
+          skillType === 'steel' ||
+          skillType === 'dragon' ||
+          archetype === 'draco_meteor' ||
+          styleProfile.subStyle === 'nuclear_explosion');
+      let groundFractureMesh: THREE.Mesh | null = null;
+      let groundFractureMat: THREE.Material | null = null;
+      if (wantsGroundFracture) {
+        const isLuminousCrack = skillType === 'fire' || skillType === 'electric' || skillType === 'ice' || skillType === 'dragon';
+        groundFractureMat = makeGroundDecalMat({
+          mode: 2,
+          coreHex:
+            skillType === 'fire'
+              ? 0xffb703
+              : skillType === 'ice'
+                ? 0xe0fbff
+                : skillType === 'electric'
+                  ? 0xfff3a8
+                  : isLuminousCrack
+                    ? colBright
+                    : 0x261f1a,
+          midHex:
+            skillType === 'fire'
+              ? 0xc92a2a
+              : skillType === 'ice'
+                ? 0x38bdf8
+                : skillType === 'electric'
+                  ? 0x60a5fa
+                  : isLuminousCrack
+                    ? colMid
+                    : 0x0e0c0a,
+          opacity: isLuminousCrack ? 0.72 : 0.62,
+          additive: isLuminousCrack,
+        });
+        groundFractureMesh = new THREE.Mesh(groundDecalGeo, groundFractureMat);
+        groundFractureMesh.name = 'realismGroundFracture';
+        groundFractureMesh.renderOrder = 3;
+        groundFractureMesh.visible = false;
+        group.add(groundFractureMesh);
+      }
+
+      // Supersonic Mach Air-Compression Shockwave Shell + Radial Low-Ground Dust Collar on heavy impacts!
+      const wantsMachShockwave = !isStatusMove && rawPow >= 85;
+      let machShockMesh: THREE.Mesh | null = null;
+      let machShockMat: THREE.Material | null = null;
+      if (wantsMachShockwave) {
+        machShockMat = makeElementalStreamMat({
+          mode: 5,
+          coreHex: 0xffffff,
+          midHex: skillType === 'fire' ? 0xffd8a8 : skillType === 'ice' ? 0xd8f8ff : colBright,
+          deepHex: colMid,
+          wobble: 0.04,
+          additive: true,
+          opacity: 0.56,
+        });
+        machShockMesh = new THREE.Mesh(raggedBandGeo, machShockMat);
+        machShockMesh.name = 'realismMachShockwave';
+        machShockMesh.visible = false;
+        group.add(machShockMesh);
+      }
+
+      // Prepare live dynamic 3D terrain light payload for `terrainShader3D.ts` (`syncTerrainSkillLights3D`)
+      if (wantsGroundLight) {
+        const lc = new THREE.Color(accentHex || colMid);
+        actor.realismLight = {
+          x: initAnchorX,
+          y: groundAtTo + 1.4,
+          z: initAnchorZ,
+          radius: Math.max(7.5, decalRadiusBase * 2.2),
+          r: lc.r,
+          g: lc.g,
+          b: lc.b,
+          intensity: 0,
+        };
+      }
+
+      const emitRadialShockDustCollar = (wx: number, wz: number, wy: number) => {
+        const scaleClamped = Math.min(1.85, scaleBoost);
+        const spokeCount = Math.min(18, Math.max(10, Math.round(12 * scaleClamped)));
+        const dustPal =
+          skillType === 'ice'
+            ? [0xdbf4ff, 0xb8eaff, 0xffffff]
+            : skillType === 'water'
+              ? [0xe6f8ff, 0xbbe8ff, 0xffffff]
+              : skillType === 'fire'
+                ? [0x453936, 0x61524d, 0x2e2626]
+                : [0xb8a68e, 0x9b8c78, 0x7e7262];
+        for (let si = 0; si < spokeCount; si++) {
+          const ang = (si / spokeCount) * Math.PI * 2 + (castSeed % 1) * 0.5;
+          const dxS = Math.cos(ang);
+          const dzS = Math.sin(ang);
+          particles.spawnBurst({
+            x: wx + dxS * 0.55 * scaleClamped,
+            y: wy + 0.16,
+            z: wz + dzS * 0.55 * scaleClamped,
+            kind: PARTICLE_KIND.STEAM,
+            count: 1,
+            speedMin: 7.5 * Math.min(1.4, scaleClamped),
+            speedMax: 13.5 * Math.min(1.4, scaleClamped),
+            upBias: 0.55,
+            dirX: dxS,
+            dirY: 0.08,
+            dirZ: dzS,
+            spread: 0.28,
+            radiusMin: 0.14,
+            radiusMax: 0.25,
+            lifeMin: 0.55,
+            lifeMax: 1.15,
+            palette: dustPal,
+          });
+        }
+      };
+
+      const emitAftermath = (wx: number, wz: number, wy: number, phase: 'peak' | 'tail') => {
+        const scaleClamped = Math.min(1.8, scaleBoost);
+        const mult = phase === 'peak' ? 1.0 : 0.65;
+        const spreadR = Math.max(0.7, Math.min(3.4, 1.35 * scaleClamped));
+
+        if (skillType === 'fire' || archetype === 'draco_meteor' || styleProfile.subStyle === 'nuclear_explosion') {
+          // Rising dark scorch smoke + lingering buoyant glowing embers!
+          particles.spawnBurst({
+            x: wx,
+            y: wy + 0.22,
+            z: wz,
+            kind: PARTICLE_KIND.STEAM,
+            count: Math.max(3, Math.round(7 * mult * scaleClamped)),
+            speedMin: 0.5,
+            speedMax: 1.9,
+            upBias: 1.65,
+            spread: spreadR,
+            radiusMin: 0.12,
+            radiusMax: 0.24,
+            lifeMin: 1.35,
+            lifeMax: 2.45,
+            palette: [0x2a2324, 0x3f3638, 0x524644],
+          });
+          particles.spawnBurst({
+            x: wx,
+            y: wy + 0.25,
+            z: wz,
+            kind: PARTICLE_KIND.FIRE,
+            count: Math.max(2, Math.round(6 * mult * scaleClamped)),
+            speedMin: 0.6,
+            speedMax: 2.2,
+            upBias: 2.2,
+            spread: spreadR * 0.9,
+            radiusMin: 0.06,
+            radiusMax: 0.12,
+            lifeMin: 1.4,
+            lifeMax: 2.5,
+            palette: [0xffb703, 0xff6b1a, 0xff4d1a],
+          });
+        } else if (skillType === 'electric') {
+          // Crisp ozone-scorch gray smoke wisp curling from the lightning strike zone
+          particles.spawnBurst({
+            x: wx,
+            y: wy + 0.18,
+            z: wz,
+            kind: PARTICLE_KIND.STEAM,
+            count: Math.max(2, Math.round(5 * mult * scaleClamped)),
+            speedMin: 0.45,
+            speedMax: 1.6,
+            upBias: 1.85,
+            spread: spreadR * 0.75,
+            radiusMin: 0.1,
+            radiusMax: 0.2,
+            lifeMin: 1.1,
+            lifeMax: 2.0,
+            palette: [0x3d4454, 0x596275, 0x2b303c],
+          });
+        } else if (skillType === 'ice') {
+          // Heavy ground-hugging cold frost mist drifting low across frozen ground
+          particles.spawnBurst({
+            x: wx,
+            y: wy + 0.14,
+            z: wz,
+            kind: PARTICLE_KIND.STEAM,
+            count: Math.max(3, Math.round(7 * mult * scaleClamped)),
+            speedMin: 0.5,
+            speedMax: 1.8,
+            upBias: 0.25,
+            spread: spreadR * 1.1,
+            radiusMin: 0.12,
+            radiusMax: 0.24,
+            lifeMin: 1.4,
+            lifeMax: 2.6,
+            palette: [0xdbf4ff, 0xb6e8ff, 0x99d9f8],
+          });
+        } else if (skillType === 'water') {
+          // Fine translucent mist spray lingering over splash impact
+          particles.spawnBurst({
+            x: wx,
+            y: wy + 0.22,
+            z: wz,
+            kind: PARTICLE_KIND.STEAM,
+            count: Math.max(3, Math.round(6 * mult * scaleClamped)),
+            speedMin: 0.8,
+            speedMax: 2.3,
+            upBias: 1.15,
+            spread: spreadR,
+            radiusMin: 0.09,
+            radiusMax: 0.18,
+            lifeMin: 0.95,
+            lifeMax: 1.85,
+            palette: [0xe6f8ff, 0xcbefff, 0xffffff],
+          });
+        } else if (
+          !isStatusMove &&
+          rawPow >= 55 &&
+          (skillType === 'ground' ||
+            skillType === 'rock' ||
+            skillType === 'fighting' ||
+            skillType === 'steel' ||
+            skillType === 'normal' ||
+            skillType === 'dragon')
+        ) {
+          // Hanging shockwave dust cloud kicked up from ground impact
+          particles.spawnBurst({
+            x: wx,
+            y: wy + 0.16,
+            z: wz,
+            kind: PARTICLE_KIND.STEAM,
+            count: Math.max(3, Math.round(7 * mult * scaleClamped)),
+            speedMin: 0.9,
+            speedMax: 2.8,
+            upBias: 0.85,
+            spread: spreadR * 1.15,
+            radiusMin: 0.13,
+            radiusMax: 0.26,
+            lifeMin: 1.25,
+            lifeMax: 2.35,
+            palette: [0xb9a892, 0x9e8f7b, 0x8a7d6c],
+          });
+        } else if (skillType === 'poison' || skillType === 'ghost' || skillType === 'dark') {
+          // Eerie curling miasma / dark spectral mist
+          particles.spawnBurst({
+            x: wx,
+            y: wy + 0.2,
+            z: wz,
+            kind: PARTICLE_KIND.STEAM,
+            count: Math.max(2, Math.round(5 * mult * scaleClamped)),
+            speedMin: 0.4,
+            speedMax: 1.5,
+            upBias: 0.95,
+            spread: spreadR * 0.95,
+            radiusMin: 0.11,
+            radiusMax: 0.21,
+            lifeMin: 1.2,
+            lifeMax: 2.15,
+            palette: skillType === 'poison' ? [0x6f2da8, 0x4b1d70, 0x845ef7] : [0x2c223d, 0x44315c, 0x1e182a],
+          });
+        }
+      };
+
+      let muzzleRecoilFired = false;
+      let shockCollarFired = false;
+      let peakAftermathFired = false;
+      let tailAftermathFired = false;
+      let lastSampledWx = Number.NaN;
+      let lastSampledWz = Number.NaN;
+      let cachedWy = groundAtTo;
+      const baseUpdate = actor.update;
+      actor.update = (dt, age, p) => {
+        baseUpdate(dt, age, p);
+
+        const wx = isCasterAnchored ? initAnchorX + group.position.x : to.x;
+        const wz = isCasterAnchored ? initAnchorZ + group.position.z : to.z;
+        if (Math.abs(wx - lastSampledWx) > 0.04 || Math.abs(wz - lastSampledWz) > 0.04) {
+          lastSampledWx = wx;
+          lastSampledWz = wz;
+          cachedWy = sampleGroundY(wx, wz);
+        }
+        const wy = cachedWy;
+        const localX = wx - group.position.x;
+        const localY = wy + 0.08 - group.position.y;
+        const localZ = wz - group.position.z;
+
+        // Newton's 3rd law: offensive casts kick back a crisp foot-recoil puff behind the caster's paws!
+        if (!muzzleRecoilFired && !isStatusMove && rawPow >= 55 && !isCasterAnchored && p >= 0.01) {
+          muzzleRecoilFired = true;
+          const casterGroundY = sampleGroundY(from.x, from.z);
+          const recoilKind =
+            skillType === 'electric'
+              ? PARTICLE_KIND.ELECTRIC
+              : skillType === 'fire'
+                ? PARTICLE_KIND.FIRE
+                : PARTICLE_KIND.STEAM;
+          const recoilPal =
+            skillType === 'ice'
+              ? [0xdbf4ff, 0x99e9f2]
+              : skillType === 'electric'
+                ? [0xfff694, 0x72e6ff]
+                : skillType === 'fire'
+                  ? [0xff922b, 0xffd43b]
+                  : [0xb9a892, 0x9e8f7b];
+          particles.spawnBurst({
+            x: from.x - dirX * 0.25,
+            y: casterGroundY + 0.14,
+            z: from.z - dirZ * 0.25,
+            kind: recoilKind,
+            count: rawPow >= 95 ? 6 : 4,
+            speedMin: 2.2,
+            speedMax: 5.4,
+            upBias: 0.75,
+            dirX: -dirX,
+            dirY: 0.18,
+            dirZ: -dirZ,
+            spread: 0.85,
+            radiusMin: 0.07,
+            radiusMax: 0.14,
+            lifeMin: 0.35,
+            lifeMax: 0.72,
+            palette: recoilPal,
+          });
+        }
+
+        const env = Math.sin(Math.min(1, Math.max(0, p)) * Math.PI);
+        let curPulse = 1.0;
+        if (skillType === 'electric') {
+          curPulse = 0.62 + 0.48 * Math.abs(Math.sin(age * 44.0 + castSeed));
+        } else if (skillType === 'fire' || skillType === 'dragon') {
+          curPulse = 0.8 + 0.22 * Math.sin(age * 18.5 + castSeed);
+        } else {
+          curPulse = 0.86 + 0.14 * Math.sin(age * 9.5 + castSeed);
+        }
+
+        if (actor.realismLight) {
+          const lightGainBase = isStatusMove ? 0.42 : skillType === 'electric' || skillType === 'fire' ? 1.18 : 0.86;
+          // Sweep dynamic terrain light rapidly from caster muzzle -> target zone on launch!
+          const travelT = isCasterAnchored ? 1.0 : easeOutCubic(Math.min(1, p / 0.18));
+          actor.realismLight.x = THREE.MathUtils.lerp(from.x, wx, travelT);
+          actor.realismLight.y = THREE.MathUtils.lerp(from.y + 0.8, wy + 1.55 * Math.min(1.6, scaleBoost), travelT);
+          actor.realismLight.z = THREE.MathUtils.lerp(from.z, wz, travelT);
+          actor.realismLight.radius = Math.max(7.5, decalRadiusBase * (2.0 + env * 0.65));
+          actor.realismLight.intensity = env * lightGainBase * curPulse * Math.min(1.45, Math.sqrt(scaleBoost));
+        }
+
+        if (groundLightMesh && groundLightMat) {
+          const basePeak = isStatusMove ? 0.24 : skillType === 'electric' || skillType === 'fire' ? 0.46 : 0.36;
+          const curOp = env * basePeak * curPulse;
+          groundLightMesh.visible = curOp > 0.015;
+          if (groundLightMesh.visible) {
+            const rad = decalRadiusBase * (0.72 + 0.42 * easeOutCubic(Math.min(1, p * 1.8)));
+            groundLightMesh.position.set(localX, localY + 0.02, localZ);
+            groundLightMesh.scale.set(rad * 2.0, 1, rad * 2.0);
+            syncStreamMat(groundLightMat, age * 1.4, curOp);
+          }
+        }
+
+        if (contactShadowMesh && contactShadowMat) {
+          const shadowEnv = p < 0.14 ? p / 0.14 : p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1.0;
+          const curOp = shadowEnv * 0.42;
+          contactShadowMesh.visible = curOp > 0.015;
+          if (contactShadowMesh.visible) {
+            const rad = decalRadiusBase * 0.86 * (0.68 + 0.36 * Math.min(1, p * 2.2));
+            contactShadowMesh.position.set(localX, localY, localZ);
+            contactShadowMesh.scale.set(rad * 2.0, 1, rad * 2.0);
+            syncStreamMat(contactShadowMat, age * 0.8, curOp);
+          }
+        }
+
+        if (groundFractureMesh && groundFractureMat) {
+          const crackT = (p - 0.18) / 0.82;
+          const crackIn = Math.min(1, Math.max(0, crackT / 0.14));
+          const crackOut = p > 0.76 ? Math.max(0, 1 - (p - 0.76) / 0.24) : 1.0;
+          const crackOp = crackIn * crackOut * 0.78;
+          groundFractureMesh.visible = crackOp > 0.02;
+          if (groundFractureMesh.visible) {
+            const cRad = decalRadiusBase * 0.78 * (0.55 + 0.45 * easeOutCubic(crackIn));
+            groundFractureMesh.position.set(localX, localY + 0.035, localZ);
+            groundFractureMesh.scale.set(cRad * 2.0, 1, cRad * 2.0);
+            syncStreamMat(groundFractureMat, age * 0.9, crackOp);
+          }
+        }
+
+        if (machShockMesh && machShockMat) {
+          const shockStart = 0.20;
+          const shockDurP = Math.min(0.32, 0.34 / Math.max(0.5, actor.duration));
+          const sp = (p - shockStart) / Math.max(0.08, shockDurP);
+          machShockMesh.visible = sp >= 0 && sp <= 1.0;
+          if (machShockMesh.visible) {
+            const easeSp = easeOutCubic(sp);
+            const sRad = decalRadiusBase * (0.28 + easeSp * 1.45);
+            const sHeight = (0.55 + Math.sin(sp * Math.PI) * 0.85) * Math.min(1.6, scaleBoost);
+            machShockMesh.position.set(localX, localY + 0.18, localZ);
+            machShockMesh.rotation.y = age * 2.2 * castSpinSign;
+            machShockMesh.scale.set(sRad, sHeight, sRad);
+            syncStreamMat(machShockMat, age * 2.8, (1.0 - sp) * 0.62);
+          }
+        }
+
+        if (wantsMachShockwave && !shockCollarFired && p >= 0.24) {
+          shockCollarFired = true;
+          emitRadialShockDustCollar(wx, wz, wy);
+        }
+        if (!peakAftermathFired && p >= 0.34) {
+          peakAftermathFired = true;
+          emitAftermath(wx, wz, wy, 'peak');
+        }
+        if (!tailAftermathFired && p >= 0.74) {
+          tailAftermathFired = true;
+          emitAftermath(wx, wz, wy, 'tail');
+        }
+      };
+    }
+
     actor.intensityScale = Math.max(0.68, Math.min(2.2, 0.72 + Math.log1p(Math.max(0, scaleBoost)) * 0.45));
     actor.cameraWeight = params.cameraWeight !== undefined ? Math.max(0, Math.min(1.2, params.cameraWeight)) : 1.0;
     actor.skillId = skill?.id ?? params.skillId;
@@ -6720,6 +7436,7 @@ export function createPhysicalSkillVfx3D(
 
   const tick: PhysicalSkillVfx3D['tick'] = (dt) => {
     const safeDt = Math.max(0, Math.min(0.08, dt));
+    GLOBAL_PUFF_TIME_UNIFORM.value += safeDt;
     pendingShake = 0;
     pendingFovPunch = 0;
     pendingPose = { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0, style: 'none' };
@@ -6754,6 +7471,41 @@ export function createPhysicalSkillVfx3D(
     } else {
       currentDecayRate = computeCrowdDecayBase();
     }
+
+    // Collect up to 4 strongest live 3D dynamic skill lights for `terrainShader3D.ts` (zero per-frame heap allocations!)
+    activeSkillLightsOut.length = 0;
+    let poolIdx = 0;
+    for (let li = 0; li < lights.length && poolIdx < 4; li++) {
+      const pl = lights[li];
+      if (pl.intensity > 0.08) {
+        tmpLightColor.copy(pl.color);
+        const slot = activeLightPool[poolIdx++];
+        slot.x = pl.position.x;
+        slot.y = pl.position.y;
+        slot.z = pl.position.z;
+        slot.radius = Math.max(8.0, pl.distance * 1.15);
+        slot.r = tmpLightColor.r;
+        slot.g = tmpLightColor.g;
+        slot.b = tmpLightColor.b;
+        slot.intensity = Math.min(1.45, pl.intensity * 0.24);
+        activeSkillLightsOut.push(slot);
+      }
+    }
+    for (let ai = actors.length - 1; ai >= 0 && activeSkillLightsOut.length < 4; ai--) {
+      const rl = actors[ai].realismLight;
+      if (!rl || rl.intensity <= 0.04) continue;
+      let dup = false;
+      for (let ei = 0; ei < activeSkillLightsOut.length; ei++) {
+        const ex = activeSkillLightsOut[ei];
+        const dxL = ex.x - rl.x;
+        const dzL = ex.z - rl.z;
+        if (dxL * dxL + dzL * dzL < 4.84) {
+          dup = true;
+          break;
+        }
+      }
+      if (!dup) activeSkillLightsOut.push(rl);
+    }
   };
 
   const consumeCameraShake = (): number => {
@@ -6773,6 +7525,8 @@ export function createPhysicalSkillVfx3D(
     pendingPose = { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0, style: 'none' };
     return out;
   };
+
+  const getActiveSkillLights = (): readonly ActiveSkillLight3D[] => activeSkillLightsOut;
 
   const getLastCastDurationSec = () => lastCastDurationSec;
 
@@ -6797,6 +7551,7 @@ export function createPhysicalSkillVfx3D(
     }
     totalActiveOrbs = 0;
     currentDecayRate = 1.0;
+    activeSkillLightsOut.length = 0;
     pendingShake = 0;
     pendingFovPunch = 0;
     pendingPose = { dx: 0, dy: 0, dz: 0, rollZ: 0, fovDelta: 0, style: 'none' };
@@ -6816,6 +7571,7 @@ export function createPhysicalSkillVfx3D(
     consumeCameraShake,
     consumeCameraFovPunch,
     consumeCameraPose,
+    getActiveSkillLights,
     getLastCastDurationSec,
     getActiveCount,
     getActiveOrbCount,

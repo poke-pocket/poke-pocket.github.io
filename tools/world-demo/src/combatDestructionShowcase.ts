@@ -14,6 +14,7 @@ import {
   getBiomeTextures,
   syncTerrainDestructionUniforms3D,
   syncTerrainGeoUniforms3D,
+  syncTerrainSkillLights3D,
   syncTerrainTunnelUniforms3D,
   type BiomeId,
 } from '../../../src/data/worldTextures3D';
@@ -288,6 +289,7 @@ interface PracticeTarget {
   radius: number;
   flyAlt?: number;
   hitFlash: number;
+  hitstopTimer: number;
   respawnTimer: number;
   sprite: THREE.Mesh;
   shadow: THREE.Mesh;
@@ -728,8 +730,35 @@ export function buildCombatDestructionShowcase(opts?: {
 
   root.userData.groundSurfaces = [terrainMesh, deckMesh];
 
-  // Infinite deterministic chunked flora & boulders around the player!
+  // Infinite deterministic chunked flora & boulders around the player + 8m spatial hash grid for O(1) collision queries!
   const props = new Map<string, DestructibleWorldPropRef>();
+  const PROP_GRID_CELL = 8;
+  const propSpatialGrid = new Map<number, DestructibleWorldPropRef[]>();
+  const nearbyPropsScratch: DestructibleWorldPropRef[] = [];
+  const hashPropCell = (cx: number, cz: number): number =>
+    ((cx + 4096) & 0x1fff) | (((cz + 4096) & 0x1fff) << 13);
+  const registerProp = (p: DestructibleWorldPropRef) => {
+    props.set(p.id, p);
+    const key = hashPropCell(Math.floor(p.x / PROP_GRID_CELL), Math.floor(p.z / PROP_GRID_CELL));
+    let bucket = propSpatialGrid.get(key);
+    if (!bucket) {
+      bucket = [];
+      propSpatialGrid.set(key, bucket);
+    }
+    bucket.push(p);
+  };
+  const unregisterProp = (id: string) => {
+    const p = props.get(id);
+    if (!p) return;
+    props.delete(id);
+    const key = hashPropCell(Math.floor(p.x / PROP_GRID_CELL), Math.floor(p.z / PROP_GRID_CELL));
+    const bucket = propSpatialGrid.get(key);
+    if (bucket) {
+      const idx = bucket.indexOf(p);
+      if (idx >= 0) bucket.splice(idx, 1);
+      if (bucket.length === 0) propSpatialGrid.delete(key);
+    }
+  };
   const floraChunks = new Map<string, StreamedFloraChunk>();
   const propGroup = new THREE.Group();
   propGroup.userData.noGround = true;
@@ -738,6 +767,94 @@ export function buildCombatDestructionShowcase(opts?: {
 
   const zoneAuras: THREE.Group[] = [];
   const targets: PracticeTarget[] = [];
+  const targetById = new Map<number, PracticeTarget>();
+  const propBlastRecoils: Array<{
+    prop: DestructibleWorldPropRef;
+    dirX: number;
+    dirZ: number;
+    amp: number;
+    age: number;
+    dur: number;
+    isTree: boolean;
+  }> = [];
+  const triggerPropBlastRecoil = (
+    ex: number,
+    ez: number,
+    radius: number,
+    rawPower: number,
+    fallbackDirX: number,
+    fallbackDirZ: number,
+  ) => {
+    if (rawPower < 45) return;
+    const reach = Math.max(6.5, Math.min(20, radius * 1.85));
+    const cellSpan = Math.min(3, Math.ceil(reach / PROP_GRID_CELL));
+    const cx = Math.floor(ex / PROP_GRID_CELL);
+    const cz = Math.floor(ez / PROP_GRID_CELL);
+    let leafDropBudget = 4;
+    for (let dz = -cellSpan; dz <= cellSpan; dz++) {
+      for (let dx = -cellSpan; dx <= cellSpan; dx++) {
+        const bucket = propSpatialGrid.get(hashPropCell(cx + dx, cz + dz));
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const p = bucket[i];
+          if (!p.rootObj.visible || p.rootObj.userData.destroyed) continue;
+          const pdx = p.x - ex;
+          const pdz = p.z - ez;
+          const dist = Math.hypot(pdx, pdz);
+          if (dist > reach) continue;
+          const falloff = Math.max(0.18, 1 - dist / reach);
+          const rx = dist > 0.12 ? pdx / dist : fallbackDirX;
+          const rz = dist > 0.12 ? pdz / dist : fallbackDirZ;
+          const isTree = p.kind === 'tree';
+          const amp = (isTree ? 0.24 : 0.09) * falloff * Math.min(1.5, 0.7 + rawPower / 110);
+          const dur = isTree ? 0.92 : 0.32;
+          // Refresh existing recoil entry if already shaking, else push
+          let updated = false;
+          for (let ri = 0; ri < propBlastRecoils.length; ri++) {
+            if (propBlastRecoils[ri].prop === p) {
+              propBlastRecoils[ri].dirX = rx;
+              propBlastRecoils[ri].dirZ = rz;
+              propBlastRecoils[ri].amp = Math.max(propBlastRecoils[ri].amp, amp);
+              propBlastRecoils[ri].age = 0;
+              propBlastRecoils[ri].dur = dur;
+              updated = true;
+              break;
+            }
+          }
+          if (!updated && propBlastRecoils.length < 36) {
+            propBlastRecoils.push({ prop: p, dirX: rx, dirZ: rz, amp, age: 0, dur, isTree });
+          }
+          if (isTree && leafDropBudget > 0 && !p.rootObj.userData.stump) {
+            leafDropBudget--;
+            particles.spawnBurst({
+              x: p.x,
+              y: p.y + p.height * 0.68,
+              z: p.z,
+              kind: PARTICLE_KIND.LEAF,
+              count: 4,
+              speedMin: 1.8,
+              speedMax: 5.2,
+              upBias: 1.2,
+              dirX: rx,
+              dirY: 0.2,
+              dirZ: rz,
+              spread: 1.2,
+              radiusMin: 0.08,
+              radiusMax: 0.14,
+              lifeMin: 1.1,
+              lifeMax: 2.2,
+              palette:
+                p.paletteKind === 'autumn'
+                  ? [0xde842a, 0xf7be45]
+                  : p.paletteKind === 'sakura'
+                    ? [0xe37fb0, 0xffb3d4]
+                    : [0x3ea842, 0x82cf55],
+            });
+          }
+        }
+      }
+    }
+  };
   const arenaNpcs: ArenaBystanderNpc[] = [];
   const arenaBalls: ArenaPhysicsBall[] = [];
   const ballGeo = new THREE.IcosahedronGeometry(1, 1);
@@ -1084,7 +1201,7 @@ export function buildCombatDestructionShowcase(opts?: {
       chunkGroup.add(treeAnchor);
 
       const id = `lab_tree_${cx}_${cz}_${tMade}`;
-      props.set(id, {
+      registerProp({
         id,
         kind: 'tree',
         material: 'tree_wood',
@@ -1148,7 +1265,7 @@ export function buildCombatDestructionShowcase(opts?: {
       chunkGroup.add(boulder);
 
       const id = `lab_rock_${cx}_${cz}_${rMade}`;
-      props.set(id, {
+      registerProp({
         id,
         kind: 'rock',
         material: matKind,
@@ -1191,7 +1308,7 @@ export function buildCombatDestructionShowcase(opts?: {
       if (Math.abs(ch.cx - pcx) > FLORA_ACTIVE_RADIUS + 1 || Math.abs(ch.cz - pcz) > FLORA_ACTIVE_RADIUS + 1) {
         propGroup.remove(ch.group);
         disposeObject3DTree(ch.group);
-        for (const id of ch.propIds) props.delete(id);
+        for (const id of ch.propIds) unregisterProp(id);
         floraChunks.delete(key);
         changed = true;
       }
@@ -1300,6 +1417,8 @@ export function buildCombatDestructionShowcase(opts?: {
     floraChunks.clear();
     propGroup.clear();
     props.clear();
+    propSpatialGrid.clear();
+    propBlastRecoils.length = 0;
     lastFloraChunkX = Number.NaN;
     lastFloraChunkZ = Number.NaN;
 
@@ -1317,6 +1436,7 @@ export function buildCombatDestructionShowcase(opts?: {
       disposeOrganicAreaField3D(t.aura);
     }
     targets.length = 0;
+    targetById.clear();
     for (const npc of arenaNpcs) {
       root.remove(npc.sprite);
       root.remove(npc.shadow);
@@ -1549,7 +1669,7 @@ export function buildCombatDestructionShowcase(opts?: {
       tagSceneCategory3D(aura, 'vfx');
       root.add(aura);
 
-      targets.push({
+      const targetObj: PracticeTarget = {
         id: 900 + idx,
         name,
         dexId,
@@ -1573,12 +1693,15 @@ export function buildCombatDestructionShowcase(opts?: {
         radius: 1.1,
         flyAlt,
         hitFlash: 0,
+        hitstopTimer: 0,
         respawnTimer: 0,
         sprite: sp,
         shadow: tShadow,
         aura,
         pmdSheet,
-      });
+      };
+      targets.push(targetObj);
+      targetById.set(targetObj.id, targetObj);
     });
     root.userData.combatTargetMeshes = targets.map((t) => t.sprite);
 
@@ -2088,6 +2211,11 @@ export function buildCombatDestructionShowcase(opts?: {
       let pushedOrbs = 0;
       let pushedNpcs = 0;
 
+      // Physical blast wave whips nearby surviving trees & shudders boulders cleanly via spatial hash!
+      if (!isPureStatus && rawPower >= 45) {
+        triggerPropBlastRecoil(impactEndX, impactEndZ, impRadius, rawPower, traj.dirX, traj.dirZ);
+      }
+
       if (impulseProf.mode !== 'none' && impulseProf.affectsOrbs) {
         pushedOrbs += particles.applyImpulse({
           x: impactEndX,
@@ -2184,6 +2312,8 @@ export function buildCombatDestructionShowcase(opts?: {
           directTargetsHit++;
           t.hp = Math.max(0, t.hp - directDmg);
           t.hitFlash = 1.0;
+          // Crisp 2-3 frame tactile impact hitstop on heavy direct hits before knockback launches!
+          t.hitstopTimer = Math.max(t.hitstopTimer, rawPower >= 90 ? 0.055 : rawPower >= 60 ? 0.032 : 0);
           // Apply authentic velocity-based knockback + air launch + recoil tilt!
           const tdx = t.x - impactEndX;
           const tdz = t.z - impactEndZ;
@@ -2210,15 +2340,15 @@ export function buildCombatDestructionShowcase(opts?: {
             y: ty + 0.85,
             z: t.z,
             kind: PARTICLE_KIND.ENERGY,
-            count: 8,
-            speedMin: 2.5,
-            speedMax: 6.2,
-            upBias: 2.0,
-            radiusMin: 0.09,
+            count: rawPower >= 90 ? 12 : 8,
+            speedMin: 3.2,
+            speedMax: 7.4,
+            upBias: 2.2,
+            radiusMin: 0.08,
             radiusMax: 0.15,
             lifeMin: 0.35,
             lifeMax: 0.75,
-            palette: [0xffffff, 0xffe466, 0x74d8ff],
+            palette: [0xffffff, skill.hex ?? 0xffe466, 0xffd43b],
           });
           if (t.hp <= 0) {
             t.sprite.visible = false;
@@ -2634,7 +2764,20 @@ export function buildCombatDestructionShowcase(opts?: {
     y: number,
     bumpOpts?: { damageOnBump?: number; impactSpeed?: number },
   ): boolean => {
-    const hitProp = resolveFloraPropCollisions3D(pos, radius, y, props.values());
+    // Query ONLY the 3x3 nearby 8m spatial-grid cells (~2-6 props instead of scanning all 250+ props!)
+    nearbyPropsScratch.length = 0;
+    const gcx = Math.floor(pos.x / PROP_GRID_CELL);
+    const gcz = Math.floor(pos.z / PROP_GRID_CELL);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const bucket = propSpatialGrid.get(hashPropCell(gcx + dx, gcz + dz));
+        if (bucket) {
+          for (let i = 0; i < bucket.length; i++) nearbyPropsScratch.push(bucket[i]);
+        }
+      }
+    }
+    const hitProp =
+      nearbyPropsScratch.length > 0 && resolveFloraPropCollisions3D(pos, radius, y, nearbyPropsScratch);
     const hitTunnelWall = terrainTunnels.resolveTunnelWallCollisions(pos, radius, y);
     const hitConstruct = skillConstructs.resolveCollisions(pos, radius, y, bumpOpts ?? { damageOnBump: 12 }).hit;
     return hitProp || hitTunnelWall || hitConstruct;
@@ -2642,6 +2785,27 @@ export function buildCombatDestructionShowcase(opts?: {
 
   let burningEmitAcc = 0;
   let telemetryAcc = 0;
+  let lastBiomeSampleX = Number.NaN;
+  let lastBiomeSampleZ = Number.NaN;
+  const compPosScratch = { x: 0, z: 0 };
+  const compVisPosScratch = { x: 0, z: 0 };
+  const testSlotScratch = { x: 0, z: 0 };
+  const targetPosScratch = { x: 0, z: 0 };
+  const enemyListScratch: ParticleEnemyTarget[] = [];
+  const CANDIDATE_OFFSETS_TUNNEL: readonly [number, number][] = [
+    [0.82, 0.55],
+    [-0.82, 0.55],
+    [0.0, 0.95],
+    [0.0, -0.95],
+  ];
+  const CANDIDATE_OFFSETS_OPEN: readonly [number, number][] = [
+    [2.1, -0.8],
+    [-2.1, -0.8],
+    [1.6, 1.45],
+    [-1.6, 1.45],
+    [0.0, 2.05],
+    [0.0, -2.05],
+  ];
 
   const tick: CombatLabController['tick'] = (dt, nowSec, heroPos, camera) => {
     GLOBAL_ORGANIC_AREA_TIME.value = nowSec;
@@ -2651,10 +2815,16 @@ export function buildCombatDestructionShowcase(opts?: {
     recenterSlidingWorldAround(heroPos.x, heroPos.z, false);
     ensureFloraChunksAround(heroPos.x, heroPos.z, false);
 
-    // Dynamically update live biome readout as Red explores across infinite biomes!
+    // Dynamically update live biome readout only when hero moves > 1.5m (zero wasted geography queries when idle!)
     if (rogueWorld) {
-      const g = sampleRogueGeography3D(rogueWorld, heroPos.x, heroPos.z, false);
-      worldBiomeLabel = PHYSICAL_BIOME_ZH[g.physicalBiome] ?? worldBiomeLabel;
+      const bdx = heroPos.x - lastBiomeSampleX;
+      const bdz = heroPos.z - lastBiomeSampleZ;
+      if (Number.isNaN(bdx) || bdx * bdx + bdz * bdz > 2.25) {
+        lastBiomeSampleX = heroPos.x;
+        lastBiomeSampleZ = heroPos.z;
+        const g = sampleRogueGeography3D(rogueWorld, heroPos.x, heroPos.z, false);
+        worldBiomeLabel = PHYSICAL_BIOME_ZH[g.physicalBiome] ?? worldBiomeLabel;
+      }
     }
 
     // Camera-relative horizontal basis & billboard alignment (exact 1:1 parity with Main Game `arenaCombatTick3D.ts`!)
@@ -2677,7 +2847,9 @@ export function buildCombatDestructionShowcase(opts?: {
     const compHintY = heroInTunnel ? heroPos.y : companionSprite.position.y;
     const compPrevX = compAnim.prevX;
     const compPrevZ = compAnim.prevZ;
-    const compPos = { x: compPrevX, z: compPrevZ };
+    const compPos = compPosScratch;
+    compPos.x = compPrevX;
+    compPos.z = compPrevZ;
     let motionAirY = 0;
     let motionRollZ = 0;
     let motionStretchX = 1.0;
@@ -2801,29 +2973,16 @@ export function buildCombatDestructionShowcase(opts?: {
       }
     } else if (!isRootedCasting) {
       // Smart obstacle-aware companion slot selection so Pikachu walks AROUND boulders/trees onto Red's clear side instead of clipping!
-      const candidateOffsets: readonly [number, number][] = heroInTunnel
-        ? [
-            [0.82, 0.55],
-            [-0.82, 0.55],
-            [0.0, 0.95],
-            [0.0, -0.95],
-          ]
-        : [
-            [2.1, -0.8],
-            [-2.1, -0.8],
-            [1.6, 1.45],
-            [-1.6, 1.45],
-            [0.0, 2.05],
-            [0.0, -2.05],
-          ];
+      const candidateOffsets = heroInTunnel ? CANDIDATE_OFFSETS_TUNNEL : CANDIDATE_OFFSETS_OPEN;
       let desiredX = heroPos.x + candidateOffsets[0][0];
       let desiredZ = heroPos.z + candidateOffsets[0][1];
       for (let oi = 0; oi < candidateOffsets.length; oi++) {
-        const testSlot = { x: heroPos.x + candidateOffsets[oi][0], z: heroPos.z + candidateOffsets[oi][1] };
-        const slotY = getWalkableHeightAt(testSlot.x, testSlot.z, compHintY);
-        if (!resolveActorCollisions(testSlot, 0.64, slotY)) {
-          desiredX = testSlot.x;
-          desiredZ = testSlot.z;
+        testSlotScratch.x = heroPos.x + candidateOffsets[oi][0];
+        testSlotScratch.z = heroPos.z + candidateOffsets[oi][1];
+        const slotY = getWalkableHeightAt(testSlotScratch.x, testSlotScratch.z, compHintY);
+        if (!resolveActorCollisions(testSlotScratch, 0.64, slotY)) {
+          desiredX = testSlotScratch.x;
+          desiredZ = testSlotScratch.z;
           break;
         }
       }
@@ -2884,7 +3043,9 @@ export function buildCombatDestructionShowcase(opts?: {
     const lungeOffX = compAnim.castDirX * castLungeEnv * (isRootedCasting ? 0.22 : 0.42);
     const lungeOffZ = compAnim.castDirZ * castLungeEnv * (isRootedCasting ? 0.22 : 0.42);
     // Resolve cast-lunge visual position against solid props too so casting beside a rock NEVER clips Pikachu into it!
-    const compVisPos = { x: compPos.x + lungeOffX, z: compPos.z + lungeOffZ };
+    const compVisPos = compVisPosScratch;
+    compVisPos.x = compPos.x + lungeOffX;
+    compVisPos.z = compPos.z + lungeOffZ;
     resolveActorCollisions(compVisPos, 0.58, nextCompY);
     const compStepBob = compWalking ? Math.abs(Math.sin(compAnim.animTime * 9.0)) * 0.14 : 0;
     const compCastJump = motionAirY + (isRootedCasting ? castLungeEnv * 0.12 : castLungeEnv * 0.24);
@@ -2922,7 +3083,8 @@ export function buildCombatDestructionShowcase(opts?: {
       indoor: heroInTunnel,
     });
 
-    const enemyList: ParticleEnemyTarget[] = [];
+    enemyListScratch.length = 0;
+    const enemyList = enemyListScratch;
     for (let ti = 0; ti < targets.length; ti++) {
       const t = targets[ti];
       if (t.hp <= 0) {
@@ -2940,9 +3102,13 @@ export function buildCombatDestructionShowcase(opts?: {
         }
         continue;
       }
-      // Step velocity-based knockback slide, parabolic air launch & ground bounce, plus gentle walk-back to home zone!
-      if (t.stunTimer > 0) t.stunTimer = Math.max(0, t.stunTimer - dt);
-      if (Math.abs(t.vx) > 0.04 || Math.abs(t.vz) > 0.04 || t.airY > 0.01 || t.vy > 0.01) {
+      // Step velocity-based knockback slide, parabolic air launch & ground bounce (paused briefly during tactile hitstop!)
+      const inHitstop = t.hitstopTimer > 0;
+      if (inHitstop) {
+        t.hitstopTimer = Math.max(0, t.hitstopTimer - dt);
+      }
+      if (t.stunTimer > 0 && !inHitstop) t.stunTimer = Math.max(0, t.stunTimer - dt);
+      if (!inHitstop && (Math.abs(t.vx) > 0.04 || Math.abs(t.vz) > 0.04 || t.airY > 0.01 || t.vy > 0.01)) {
         t.x += t.vx * dt;
         t.z += t.vz * dt;
         const drag = Math.exp(-(t.airY > 0.05 ? 2.1 : 6.2) * dt);
@@ -2952,6 +3118,25 @@ export function buildCombatDestructionShowcase(opts?: {
         t.vy -= 20.5 * dt;
         if (t.airY <= 0) {
           t.airY = 0;
+          if (t.vy < -3.6) {
+            // Hard landing after knockback kicks up a realistic ground dust puff
+            particles.spawnBurst({
+              x: t.x,
+              y: getWalkableHeightAt(t.x, t.z) + 0.12,
+              z: t.z,
+              kind: PARTICLE_KIND.STEAM,
+              count: 5,
+              speedMin: 0.8,
+              speedMax: 2.4,
+              upBias: 0.9,
+              spread: 0.9,
+              radiusMin: 0.1,
+              radiusMax: 0.18,
+              lifeMin: 0.55,
+              lifeMax: 1.05,
+              palette: [0xb9a892, 0x9e8f7b],
+            });
+          }
           if (t.vy < -2.4) {
             t.vy = -t.vy * 0.34;
           } else {
@@ -2982,7 +3167,9 @@ export function buildCombatDestructionShowcase(opts?: {
 
       // Prevent practice Pokémon targets from ever clipping into boulders, tree trunks, tunnel walls, or sculpted ice/stone spires!
       // Bumping or getting knocked into fragile spires cracks & shatters them so enemies never get permanently stuck!
-      const tPos = { x: t.x, z: t.z };
+      const tPos = targetPosScratch;
+      tPos.x = t.x;
+      tPos.z = t.z;
       const preGy = getWalkableHeightAt(tPos.x, tPos.z);
       const tColR = Math.max(0.62, t.radius * 0.72);
       resolveActorCollisions(tPos, tColR, preGy, {
@@ -3020,7 +3207,9 @@ export function buildCombatDestructionShowcase(opts?: {
           ? 1 - Math.sin(t.hitFlash * Math.PI) * 0.12
           : 1.0 + Math.sin(nowSec * 2.4 + ti * 1.3) * 0.022;
 
-      t.sprite.position.set(t.x, gy + hoverLift + tBob + tRecoilY + 0.02, t.z);
+      const hitstopJitterX = inHitstop ? Math.sin(nowSec * 145 + ti * 3.1) * 0.14 : 0;
+      const hitstopJitterZ = inHitstop ? Math.cos(nowSec * 138 + ti * 2.3) * 0.14 : 0;
+      t.sprite.position.set(t.x + hitstopJitterX, gy + hoverLift + tBob + tRecoilY + 0.02, t.z + hitstopJitterZ);
       t.sprite.rotation.set(bbTiltX, camYaw, t.tumbleTilt, 'YXZ');
       t.sprite.scale.set(2.35 * tStretchX, 2.35 * tStretchY, 1);
       t.aura.position.set(t.x, gy + 0.08, t.z);
@@ -3033,7 +3222,9 @@ export function buildCombatDestructionShowcase(opts?: {
       }
       if (t.hitFlash > 0) {
         t.hitFlash = Math.max(0, t.hitFlash - dt * 4.5);
-        (t.sprite.material as THREE.MeshBasicMaterial).color.setHex(t.hitFlash > 0.2 ? 0xff7b7b : 0xffffff);
+        (t.sprite.material as THREE.MeshBasicMaterial).color.setHex(
+          inHitstop || t.hitFlash > 0.82 ? 0xfff3c4 : t.hitFlash > 0.2 ? 0xff7b7b : 0xffffff,
+        );
       }
       t.shadow.visible = t.sprite.visible;
       updateDynamicSpriteShadow3D(t.shadow, t.sprite, {
@@ -3171,7 +3362,7 @@ export function buildCombatDestructionShowcase(opts?: {
     });
 
     for (const h of pRes.hits) {
-      const tgt = targets.find((t) => t.id === h.enemyId);
+      const tgt = targetById.get(h.enemyId);
       if (tgt && tgt.hp > 0) {
         tgt.hp = Math.max(0, tgt.hp - h.damage);
         tgt.hitFlash = 1.0;
@@ -3188,7 +3379,7 @@ export function buildCombatDestructionShowcase(opts?: {
     // Apply Twister suction pull & Hurricane downwind gust impulses directly to live targets!
     if (pRes.actorImpulses.length > 0) {
       for (const imp of pRes.actorImpulses) {
-        const tgt = targets.find((t) => t.id === imp.enemyId);
+        const tgt = targetById.get(imp.enemyId);
         if (!tgt || tgt.hp <= 0) continue;
         const nx = tgt.x + imp.dx;
         const nz = tgt.z + imp.dz;
@@ -3223,6 +3414,9 @@ export function buildCombatDestructionShowcase(opts?: {
     }
 
     skillVfx.tick(dt, camera);
+    if (terrainMat instanceof THREE.ShaderMaterial) {
+      syncTerrainSkillLights3D(terrainMat, skillVfx.getActiveSkillLights());
+    }
     skillConstructs.tick(dt, getWalkableHeightAt, env.tempC);
     skillAtmosphere.tick(dt, nowSec, lastHeroPos);
     const vfxPose = skillVfx.consumeCameraPose();
@@ -3292,15 +3486,34 @@ export function buildCombatDestructionShowcase(opts?: {
         terrainVersion++;
       }
     }
+    // Step damped spring recoil on blast-whipped trees & shuddering boulders!
+    for (let ri = propBlastRecoils.length - 1; ri >= 0; ri--) {
+      const r = propBlastRecoils[ri];
+      r.age += dt;
+      if (r.age >= r.dur || !r.prop.rootObj.visible || r.prop.rootObj.userData.destroyed) {
+        r.prop.rootObj.rotation.x = 0;
+        r.prop.rootObj.rotation.z = 0;
+        propBlastRecoils.splice(ri, 1);
+        continue;
+      }
+      const freq = r.isTree ? 13.5 : 38.0;
+      const damp = r.isTree ? 3.8 : 9.5;
+      const sway = Math.sin(r.age * freq) * Math.exp(-r.age * damp) * r.amp;
+      // Bend away from blast epicenter along (dirX, dirZ)
+      r.prop.rootObj.rotation.x = sway * r.dirZ;
+      r.prop.rootObj.rotation.z = -sway * r.dirX;
+    }
+
     for (const id of recRes.propsChanged) syncPropVisual(id);
     if (recRes.burningProps.length > 0) {
       burningEmitAcc += dt;
       if (burningEmitAcc >= 0.2) {
         burningEmitAcc = 0;
         for (const bp of recRes.burningProps) {
+          const baseY = getTerrainHeightAt(bp.x, bp.z);
           particles.spawnBurst({
             x: bp.x,
-            y: getTerrainHeightAt(bp.x, bp.z) + 1.8,
+            y: baseY + 1.8,
             z: bp.z,
             kind: PARTICLE_KIND.FIRE,
             count: 5,
@@ -3310,6 +3523,23 @@ export function buildCombatDestructionShowcase(opts?: {
             lifeMin: 0.8,
             lifeMax: 1.5,
             palette: [0xff4d1a, 0xff922b, 0xffd43b],
+          });
+          // Rising dark wildfire smoke plume above burning trees!
+          particles.spawnBurst({
+            x: bp.x,
+            y: baseY + 2.6,
+            z: bp.z,
+            kind: PARTICLE_KIND.STEAM,
+            count: 2,
+            speedMin: 0.4,
+            speedMax: 1.3,
+            upBias: 2.2,
+            spread: 0.8,
+            radiusMin: 0.16,
+            radiusMax: 0.28,
+            lifeMin: 1.6,
+            lifeMax: 2.8,
+            palette: [0x292326, 0x423a3d],
           });
         }
       }

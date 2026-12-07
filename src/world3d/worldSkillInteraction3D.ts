@@ -530,8 +530,8 @@ export function resolveSkillLandformProfile3D(params: {
 }): { kind: CraterKind; radius: number; depth: number; spawnEjecta: boolean } | null {
   const { skillId, skillType, rawPower, areaMult, heavyImpact, soilEffectiveDamage } = params;
   const moveId = (skillId ?? '').toLowerCase();
-  // Pure status / support moves (rawPower <= 0) NEVER dig rocky craters into the ground!
-  if (rawPower <= 0 && !heavyImpact) {
+  // Pure status / support moves (rawPower <= 0) NEVER dig rocky craters into the ground — even on charged clicks!
+  if (rawPower <= 0) {
     return null;
   }
   // Twister / Fire Spin / Magma Storm / Whirlpool are vortex domains — NEVER dig a rocky crater pit!
@@ -563,15 +563,20 @@ export function resolveSkillLandformProfile3D(params: {
       spawnEjecta: true,
     };
   }
-  // Sand Tomb carves a real bowl-shaped quicksand funnel pit!
-  if (moveId === 'sand_tomb') {
+  // Sand Tomb & Dig carve localized bowl pits — NEVER continental tectonic earthquakes!
+  if (moveId === 'sand_tomb' || moveId === 'dig') {
     const area = Math.min(3.2, Math.max(0.55, areaMult));
+    const isDig = moveId === 'dig';
     return {
       kind: 'impact',
-      radius: Math.max(2.6, Math.min(11.5, 3.3 * area)),
-      depth: Math.max(0.65, Math.min(2.2, 0.95 * (0.72 + area * 0.28))),
+      radius: Math.max(2.2, Math.min(11.5, (isDig ? 2.4 : 3.3) * area)),
+      depth: Math.max(0.55, Math.min(2.2, (isDig ? 0.85 : 0.95) * (0.72 + area * 0.28))),
       spawnEjecta: true,
     };
+  }
+  // Fast melee flurries like Bone Rush never tear open continental tectonic faults!
+  if (moveId === 'bone_rush') {
+    return null;
   }
 
   const heavyScale = heavyImpact ? 1.24 : 1.0;
@@ -608,6 +613,7 @@ export function resolveSkillLandformProfile3D(params: {
       case 'x_scissor_cleave':
       case 'drill_horn':
         if (skillType === 'ice' || skillType === 'water') return null;
+        if (moveId.includes('kick')) return null;
         if (rawPower < 55 && !heavyImpact) return null;
         return {
           kind: 'slash_gouge',
@@ -719,12 +725,13 @@ export function resolveSkillLandformProfile3D(params: {
 
   switch (skillType) {
     case 'ground': {
-      // Only genuine Earthquake / Fissure / Magnitude moves tear open wide multi-plate tectonic chasms!
+      // STRICTLY genuine Earthquake / Fissure / Magnitude moves tear open wide multi-plate tectonic chasms!
       if (soilEffectiveDamage < 14) return null;
+      const isTrueQuake = moveId === 'earthquake' || moveId === 'fissure' || moveId === 'magnitude';
       return {
-        kind: 'tectonic_quake',
-        radius: Math.max(2.6, Math.min(16.5, (3.1 + Math.sqrt(soilEffectiveDamage) * 0.19) * area)),
-        depth: Math.max(0.5, Math.min(3.6, (0.42 + soilEffectiveDamage * 0.0095) * heavyScale * depthScale)),
+        kind: isTrueQuake ? 'tectonic_quake' : 'shock_crack',
+        radius: Math.max(2.4, Math.min(16.5, ((isTrueQuake ? 3.1 : 2.3) + Math.sqrt(soilEffectiveDamage) * (isTrueQuake ? 0.19 : 0.15)) * area)),
+        depth: Math.max(0.42, Math.min(3.6, (0.42 + soilEffectiveDamage * (isTrueQuake ? 0.0095 : 0.0068)) * heavyScale * depthScale)),
         spawnEjecta: true,
       };
     }
@@ -765,7 +772,8 @@ export function resolveSkillLandformProfile3D(params: {
       };
     }
     case 'steel': {
-      // Steel blade/hammer impacts carve crisp multi-parallel V-shaped `slash_gouge` blade trenches!
+      // Steel beams carve oblique scorch gouges; ONLY genuine blade/claw/sword moves carve `slash_gouge`,
+      // while blunt steel slams/punches/gyro-balls crack earth radially (`shock_crack`)!
       if (moveId === 'flash_cannon' || moveId === 'steel_beam') {
         if (soilEffectiveDamage < 18) return null;
         return {
@@ -776,8 +784,19 @@ export function resolveSkillLandformProfile3D(params: {
         };
       }
       if (rawPower < 40 && !heavyImpact) return null;
+      const isSteelBlade =
+        moveId === 'behemoth_blade' ||
+        moveId === 'steel_wing' ||
+        moveId === 'metal_claw' ||
+        moveId === 'smart_strike' ||
+        moveId === 'tachyon_cutter' ||
+        moveId === 'sunsteel_strike' ||
+        moveId.includes('blade') ||
+        moveId.includes('slash') ||
+        moveId.includes('claw') ||
+        moveId.includes('cut');
       return {
-        kind: 'slash_gouge',
+        kind: isSteelBlade ? 'slash_gouge' : 'shock_crack',
         radius: Math.max(2.2, Math.min(13.5, (2.4 + Math.sqrt(rawPower) * 0.18) * area)),
         depth: Math.max(0.42, Math.min(2.6, (0.4 + rawPower * 0.0075) * heavyScale * depthScale)),
         spawnEjecta: true,
@@ -814,15 +833,15 @@ export function resolveSkillLandformProfile3D(params: {
       };
     }
     case 'bug': {
-      // Heavy Bug horn/scissor slashes carve crisscross blade gashes into turf!
+      // Strictly genuine Bug horn/scissor/claw slashes carve crisscross blade gashes — NEVER sonic Bug Buzz!
       const isHeavySlashBug =
         moveId === 'megahorn' ||
         moveId === 'x_scissor' ||
         moveId === 'first_impression' ||
         moveId === 'lunge' ||
-        moveId === 'steamroller' ||
-        rawPower >= 80;
-      if (!isHeavySlashBug && !heavyImpact) return null;
+        moveId === 'fury_cutter' ||
+        moveId === 'fell_stinger';
+      if (!isHeavySlashBug) return null;
       return {
         kind: 'slash_gouge',
         radius: Math.max(1.9, Math.min(11.5, (2.1 + Math.sqrt(rawPower) * 0.15) * area)),

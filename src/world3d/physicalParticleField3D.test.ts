@@ -178,4 +178,102 @@ describe('PhysicalParticleField3D — Real Matter Physics, Force Fields & Elemen
 
     field.dispose();
   });
+
+  it('populates instanced aVel motion streaks, cools FIRE into dark soot smoke, and kicks up bounce dust on hard landings', () => {
+    const scene = new THREE.Scene();
+    const field = createPhysicalParticleField3D(scene);
+
+    // 1. Fast airborne ELECTRIC sparks populate `aVel` attribute for motion streaks
+    field.spawnBurst({
+      x: 0,
+      y: 2.0,
+      z: 0,
+      kind: PARTICLE_KIND.ELECTRIC,
+      count: 6,
+      speedMin: 12,
+      speedMax: 16,
+      upBias: 1.0,
+      dirX: 1,
+      dirY: 0,
+      dirZ: 0,
+      spread: 0.1,
+      lifeMin: 1.5,
+      lifeMax: 1.5,
+    });
+    field.tick({ dt: 0.02, density: 'high', windX: 0, windZ: 0, getHeight: () => 0 });
+    const geo = field.mesh.geometry as THREE.InstancedBufferGeometry;
+    const velAttr = geo.getAttribute('aVel') as THREE.InstancedBufferAttribute;
+    expect(velAttr).toBeDefined();
+    const speed0 = Math.hypot(velAttr.array[0], velAttr.array[1], velAttr.array[2]);
+    expect(speed0).toBeGreaterThan(5.0);
+    // Partial GPU buffer upload range must tightly bound active instances (never uploading all 7,000 unused slots!)
+    expect(velAttr.updateRanges.length).toBe(1);
+    expect(velAttr.updateRanges[0].start).toBe(0);
+    expect(velAttr.updateRanges[0].count).toBe(geo.instanceCount * 3);
+    expect(velAttr.updateRanges[0].count).toBeLessThan(100);
+
+    // 2. Blackbody thermal cooling: FIRE starts incandescent (high emissive, warm bright) and cools to dark soot smoke near end of life
+    field.clearAll();
+    field.spawnBurst({
+      x: 0,
+      y: 1.5,
+      z: 0,
+      kind: PARTICLE_KIND.FIRE,
+      count: 4,
+      speedMin: 0.2,
+      speedMax: 0.3,
+      upBias: 0.5,
+      lifeMin: 1.0,
+      lifeMax: 1.0,
+      colorHex: 0xff6b1a,
+    });
+    field.tick({ dt: 0.05, density: 'high', windX: 0, windZ: 0, getHeight: () => 0 });
+    const specAttr = geo.getAttribute('aSpec') as THREE.InstancedBufferAttribute;
+    const colAttr = geo.getAttribute('aColor') as THREE.InstancedBufferAttribute;
+    const earlyEmissive = specAttr.array[1];
+    const earlyShape = specAttr.array[2];
+    const earlyR = colAttr.array[0];
+    expect(earlyShape).toBe(4.0); // Volumetric licking flame tongue shape
+    expect(earlyEmissive).toBeGreaterThan(0.8);
+    expect(earlyR).toBeGreaterThan(0.85);
+
+    for (let i = 0; i < 18; i++) {
+      field.tick({ dt: 0.05, density: 'high', windX: 0, windZ: 0, getHeight: () => 0 });
+    }
+    const lateEmissive = specAttr.array[1];
+    const lateR = colAttr.array[0];
+    expect(lateEmissive).toBeLessThan(earlyEmissive * 0.5);
+    expect(lateR).toBeLessThan(earlyR * 0.65);
+
+    // 3. Hard-landing ROCK particle spawns a secondary ground micro-dust puff on terrain collision
+    field.clearAll();
+    field.spawnBurst({
+      x: 0,
+      y: 0.25,
+      z: 0,
+      kind: PARTICLE_KIND.ROCK,
+      count: 2,
+      speedMin: 10,
+      speedMax: 11,
+      upBias: -9.5,
+      dirX: 0,
+      dirY: -1,
+      dirZ: 0,
+      spread: 0.01,
+      radiusMin: 0.14,
+      radiusMax: 0.14,
+      lifeMin: 2.0,
+      lifeMax: 2.0,
+    });
+    // Advance past age > 0.06 while falling downward to hit ground hard
+    field.tick({ dt: 0.04, density: 'high', windX: 0, windZ: 0, getHeight: () => -10 });
+    field.tick({ dt: 0.04, density: 'high', windX: 0, windZ: 0, getHeight: () => -10 });
+    expect(field.getActiveCount()).toBe(2);
+    // Now ground meets the falling rocks hard -> spawns micro-dust puffs!
+    field.tick({ dt: 0.04, density: 'high', windX: 0, windZ: 0, getHeight: () => 2.0 });
+    field.tick({ dt: 0.02, density: 'high', windX: 0, windZ: 0, getHeight: () => 2.0 });
+    expect(field.getActiveCount()).toBeGreaterThan(2);
+
+    field.dispose();
+  });
 });

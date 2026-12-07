@@ -268,6 +268,41 @@ function getFallbackDestructTex(): THREE.DataTexture {
   return tex;
 }
 
+export interface TerrainSkillLight3D {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  r: number;
+  g: number;
+  b: number;
+  intensity: number;
+}
+
+export function syncTerrainSkillLights3D(
+  mat: THREE.ShaderMaterial | null | undefined,
+  lights: readonly TerrainSkillLight3D[] | null | undefined,
+): void {
+  if (!mat?.uniforms) return;
+  const posArr = mat.uniforms.uSkillLightPos?.value as THREE.Vector4[] | undefined;
+  const colArr = mat.uniforms.uSkillLightCol?.value as THREE.Vector4[] | undefined;
+  if (!posArr || !colArr) return;
+  const count = Math.min(posArr.length, colArr.length);
+  const srcLen = lights ? Math.min(count, lights.length) : 0;
+  if (mat.uniforms.uSkillLightCount) {
+    mat.uniforms.uSkillLightCount.value = srcLen;
+  }
+  for (let i = 0; i < srcLen; i++) {
+    const l = lights![i];
+    posArr[i].set(l.x, l.y, l.z, Math.max(0.1, l.radius));
+    colArr[i].set(l.r, l.g, l.b, Math.max(0, l.intensity));
+  }
+  for (let i = srcLen; i < count; i++) {
+    posArr[i].set(0, -999, 0, 1.0);
+    colArr[i].set(0, 0, 0, 0);
+  }
+}
+
 export function syncTerrainDestructionUniforms3D(
   mat: THREE.ShaderMaterial | null | undefined,
   tex: THREE.DataTexture | null | undefined,
@@ -371,6 +406,9 @@ export function createSculptedTerrainMaterial(
       uVoxelBoxCount: { value: 0.0 },
       uIsVoxelChunk: { value: 0.0 },
       uTunnelCutaway: { value: new THREE.Vector4(0, -999, 0, 0) },
+      uSkillLightCount: { value: 0.0 },
+      uSkillLightPos: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -999, 0, 1.0)) },
+      uSkillLightCol: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0)) },
     },
     vertexShader: /* glsl */ `
       #ifdef VOXEL_TERRAIN_CHUNK
@@ -422,6 +460,9 @@ export function createSculptedTerrainMaterial(
       uniform float uVoxelBoxCount;
       uniform float uIsVoxelChunk;
       uniform vec4 uTunnelCutaway;
+      uniform float uSkillLightCount;
+      uniform vec4 uSkillLightPos[4];
+      uniform vec4 uSkillLightCol[4];
 
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
@@ -468,25 +509,13 @@ export function createSculptedTerrainMaterial(
         return wLat * wLng;
       }
 
-      float tunnelBayer4(vec2 p) {
-        vec2 q = mod(floor(p), 4.0);
-        float idx = q.y * 4.0 + q.x;
-        if (idx < 0.5) return 0.0 / 16.0;
-        if (idx < 1.5) return 8.0 / 16.0;
-        if (idx < 2.5) return 2.0 / 16.0;
-        if (idx < 3.5) return 10.0 / 16.0;
-        if (idx < 4.5) return 12.0 / 16.0;
-        if (idx < 5.5) return 4.0 / 16.0;
-        if (idx < 6.5) return 14.0 / 16.0;
-        if (idx < 7.5) return 6.0 / 16.0;
-        if (idx < 8.5) return 3.0 / 16.0;
-        if (idx < 9.5) return 11.0 / 16.0;
-        if (idx < 10.5) return 1.0 / 16.0;
-        if (idx < 11.5) return 9.0 / 16.0;
-        if (idx < 12.5) return 15.0 / 16.0;
-        if (idx < 13.5) return 7.0 / 16.0;
-        if (idx < 14.5) return 13.0 / 16.0;
-        return 5.0 / 16.0;
+      float tunnelBayer4(vec2 pos) {
+        vec2 p = mod(floor(pos), 4.0);
+        vec2 pLo = mod(p, 2.0);
+        vec2 pHi = floor(p * 0.5);
+        float xl = abs(pLo.x - pLo.y);
+        float xh = abs(pHi.x - pHi.y);
+        return (xl * 8.0 + pLo.y * 4.0 + xh * 2.0 + pHi.y) * 0.0625;
       }
 
       void main() {
@@ -955,6 +984,9 @@ export function createSculptedTerrainMaterial(
         }
 
         // === REAL-TIME PERSISTENT WORLD DESTRUCTION MAP (Scorch / Ice / Wet / Crater Relief) ===
+        float surfaceWetMask = clamp(uWeatherGround.y * 0.72, 0.0, 1.0);
+        float surfaceIceMask = 0.0;
+        vec3 scorchEmberGlow = vec3(0.0);
         if (uDestructBounds.w > 0.5) {
           vec2 dUv = (vWorldPos.xz - uDestructBounds.xy) * uDestructBounds.z;
           if (dUv.x > 0.005 && dUv.x < 0.995 && dUv.y > 0.005 && dUv.y < 0.995) {
@@ -977,21 +1009,32 @@ export function createSculptedTerrainMaterial(
             }
 
             if (dScorch > 0.04) {
+              vec2 qScorch = floor(vWorldPos.xz * 4.5) / 4.5;
               float ashRnd = groundHash12(floor(vWorldPos.xz * 4.2));
-              vec3 charCol = mix(vec3(0.11, 0.10, 0.12), vec3(0.25, 0.22, 0.20), ashRnd * 0.65);
-              albedo = mix(albedo, charCol, smoothstep(0.04, 0.70, dScorch) * 0.88);
-              float emberDot = step(0.955, ashRnd) * smoothstep(0.55, 0.95, dScorch) * (0.6 + 0.4 * sin(uTime * 6.5 + ashRnd * 24.0));
-              albedo += vec3(0.95, 0.36, 0.06) * emberDot;
+              float crackField = 1.0 - abs(groundNoise(qScorch * 1.9 + vec2(3.1, -1.7)) * 2.0 - 1.0);
+              float crackLine = pow(clamp(crackField, 0.0, 1.0), 6.0);
+              vec3 charCol = mix(vec3(0.09, 0.085, 0.105), vec3(0.23, 0.20, 0.18), ashRnd * 0.65);
+              albedo = mix(albedo, charCol, smoothstep(0.04, 0.70, dScorch) * 0.90);
+              float emberPulse = 0.62 + 0.38 * sin(uTime * 5.2 + qScorch.x * 3.7 + qScorch.y * 4.3);
+              float hotCore = smoothstep(0.32, 0.92, dScorch);
+              float emberDot = step(0.952, ashRnd) * smoothstep(0.48, 0.92, dScorch) * emberPulse;
+              scorchEmberGlow += vec3(1.05, 0.34, 0.05) * (crackLine * hotCore * emberPulse * 0.82 + emberDot * 0.95);
             }
 
             if (dWet > 0.04) {
-              albedo = mix(albedo, albedo * vec3(0.60, 0.68, 0.80), smoothstep(0.04, 0.80, dWet) * 0.72);
+              float wetAmt = smoothstep(0.04, 0.80, dWet);
+              surfaceWetMask = max(surfaceWetMask, wetAmt);
+              albedo = mix(albedo, albedo * vec3(0.56, 0.64, 0.76), wetAmt * 0.75);
             }
 
             if (dIce > 0.04) {
-              float iceSpark = step(0.935, groundHash12(floor(vWorldPos.xz * 4.0)));
-              vec3 iceCol = mix(vec3(0.58, 0.85, 0.98), vec3(0.88, 0.97, 1.0), 0.45 + iceSpark * 0.55);
-              albedo = mix(albedo, iceCol, smoothstep(0.04, 0.65, dIce) * 0.82);
+              float iceAmt = smoothstep(0.04, 0.65, dIce);
+              surfaceIceMask = max(surfaceIceMask, iceAmt);
+              vec3 iceView = normalize(cameraPosition - vWorldPos);
+              float iceSpark = step(0.915, groundHash12(floor(vWorldPos.xz * 4.6 + iceView.xz * 2.2)));
+              float iceFres = pow(1.0 - max(dot(n, iceView), 0.0), 2.5);
+              vec3 iceCol = mix(vec3(0.54, 0.82, 0.98), vec3(0.90, 0.98, 1.0), 0.40 + iceSpark * 0.60 + iceFres * 0.22);
+              albedo = mix(albedo, iceCol, iceAmt * 0.84);
             }
           }
         }
@@ -1004,6 +1047,41 @@ export function createSculptedTerrainMaterial(
         float riftAO = mix(1.0, 0.64, smoothstep(0.18, 0.96, chasmAbyss));
         float caveShading = mix(1.0, 0.78 + 0.18 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0) + 0.14 * qNdl, carvedRock) * riftAO;
         vec3 lit = albedo * (0.74 + 0.38 * qNdl * wLight) * mix(0.62, 1.0, wLight) * elevLift * sunTint * caveShading;
+
+        // Guard view-dependent specular & dynamic skill point-light math strictly behind active flags (ZERO cost when idle!)
+        if (surfaceWetMask > 0.05 || surfaceIceMask > 0.05 || uSkillLightCount > 0.5) {
+          vec3 viewDirW = normalize(cameraPosition - vWorldPos);
+          if (surfaceWetMask > 0.05 || surfaceIceMask > 0.05) {
+            vec3 sunHalf = normalize(uSunDir + viewDirW);
+            float specGloss = pow(max(dot(n, sunHalf), 0.0), mix(18.0, 36.0, surfaceIceMask));
+            lit += vec3(0.92, 0.97, 1.0) * specGloss * (surfaceWetMask * 0.28 + surfaceIceMask * 0.36) * wLight;
+          }
+          if (uSkillLightCount > 0.5) {
+            // === REAL 3D DYNAMIC SKILL POINT-LIGHT BOUNCE & WET/ICE SPECULAR REFLECTIONS ===
+            float glossBoost = 0.07 + surfaceWetMask * 0.46 + surfaceIceMask * 0.58;
+            float specExp = mix(14.0, 34.0, clamp(surfaceWetMask + surfaceIceMask, 0.0, 1.0));
+            for (int li = 0; li < 4; li++) {
+              if (float(li) >= uSkillLightCount) break;
+              vec4 lCol = uSkillLightCol[li];
+              if (lCol.w > 0.01) {
+                vec4 lPos = uSkillLightPos[li];
+                vec3 toL = lPos.xyz - vWorldPos;
+                float lDistSq = dot(toL, toL);
+                float maxR = max(lPos.w, 0.1);
+                if (lDistSq < maxR * maxR) {
+                  float lDist = sqrt(lDistSq);
+                  float atten = pow(clamp(1.0 - lDist / maxR, 0.0, 1.0), 1.85);
+                  vec3 lDir = toL / max(lDist, 0.001);
+                  float lNdl = clamp(dot(n, lDir) * 0.72 + 0.28, 0.0, 1.0);
+                  vec3 lHalf = normalize(lDir + viewDirW);
+                  float lSpec = pow(max(dot(n, lHalf), 0.0), specExp);
+                  lit += lCol.rgb * lCol.w * atten * (albedo * lNdl * 0.85 + vec3(lSpec * glossBoost));
+                }
+              }
+            }
+          }
+        }
+        lit += scorchEmberGlow;
         lit += vec3(0.32, 0.09, 0.01) * lavaCrack * wVolcano;
 
         // Dreamy Height-Layered Atmospheric Mist Veil:

@@ -87,16 +87,22 @@ export function syncPixelStyleLayers3D(
   let hasStylizedVfx = false;
   if (movedOut) movedOut.length = 0;
 
-  const walk = (node: THREE.Object3D, inheritedCat: PixelStyleCategory | null, depth: number): void => {
+  const walk = (
+    node: THREE.Object3D,
+    inheritedCat: PixelStyleCategory | null,
+    depth: number,
+    ancestorVisible: boolean,
+  ): void => {
     if ((node as THREE.Light).isLight) {
       node.layers.enableAll();
       const shadowCam = (node as THREE.DirectionalLight).shadow?.camera;
       if (shadowCam) shadowCam.layers.enableAll();
     } else if (depth > 0) {
+      const nodeVisible = ancestorVisible && node.visible;
       if (node.userData.pixelStyleAlwaysNative === true) {
         node.layers.set(LAYER_NATIVE);
         for (let i = 0; i < node.children.length; i++) {
-          walk(node.children[i], inheritedCat, depth + 1);
+          walk(node.children[i], inheritedCat, depth + 1, nodeVisible);
         }
         return;
       }
@@ -108,7 +114,16 @@ export function syncPixelStyleLayers3D(
       } else if (effectiveCat === 'vfx') {
         node.layers.set(LAYER_STYLIZED_VFX);
         if (movedOut) movedOut.push(node);
-        hasStylizedVfx = true;
+        // Only trigger the 3-pass VFX render target pipeline when an actual visible renderable VFX object exists!
+        if (
+          nodeVisible &&
+          ((node as THREE.Mesh).isMesh ||
+            (node as THREE.Points).isPoints ||
+            (node as THREE.Line).isLine ||
+            (node as THREE.Sprite).isSprite)
+        ) {
+          hasStylizedVfx = true;
+        }
       } else {
         node.layers.set(LAYER_STYLIZED_WORLD);
         if (movedOut) movedOut.push(node);
@@ -116,17 +131,18 @@ export function syncPixelStyleLayers3D(
       }
 
       for (let i = 0; i < node.children.length; i++) {
-        walk(node.children[i], effectiveCat, depth + 1);
+        walk(node.children[i], effectiveCat, depth + 1, nodeVisible);
       }
       return;
     }
 
+    const nextVisible = depth === 0 ? node.visible : ancestorVisible && node.visible;
     for (let i = 0; i < node.children.length; i++) {
-      walk(node.children[i], inheritedCat, depth + 1);
+      walk(node.children[i], inheritedCat, depth + 1, nextVisible);
     }
   };
 
-  walk(scene, null, 0);
+  walk(scene, null, 0, true);
 
   return {
     hasStylizedWorld,

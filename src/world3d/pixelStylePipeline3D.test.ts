@@ -121,6 +121,44 @@ describe('Ink-Studio 3D Pixel Style Pipeline, Auto Governor & Benchmark', () => 
     expect(res.hasStylizedWorld).toBe(true);
     expect(res.hasStylizedVfx).toBe(true);
 
+    // When all VFX meshes are hidden (e.g., idle exploration with 0 active particles/skills),
+    // hasStylizedVfx MUST report false so the 3-pass vfxRT pipeline is skipped with zero GPU waste!
+    fireball.visible = false;
+    const idleVfxRes = syncPixelStyleLayers3D(scene, {
+      preset: 'custom',
+      pixelScale: 2,
+      ditherMode: 'natural',
+      outlineMode: 'thin',
+      splatVfxDensity: 'medium',
+      targets: {
+        buildings: true,
+        terrain: false,
+        flora: false,
+        vfx: true,
+        characters: false,
+        sky: false,
+      },
+    });
+    expect(idleVfxRes.hasStylizedWorld).toBe(true);
+    expect(idleVfxRes.hasStylizedVfx).toBe(false);
+    fireball.visible = true;
+    // Restore layers from original check
+    syncPixelStyleLayers3D(scene, {
+      preset: 'custom',
+      pixelScale: 2,
+      ditherMode: 'natural',
+      outlineMode: 'thin',
+      splatVfxDensity: 'medium',
+      targets: {
+        buildings: true,
+        terrain: false,
+        flora: false,
+        vfx: true,
+        characters: false,
+        sky: false,
+      },
+    });
+
     // Lights & shadow camera must illuminate every layer
     expect(sun.layers.test(new THREE.Layers())).toBe(true);
     const l1 = new THREE.Layers();

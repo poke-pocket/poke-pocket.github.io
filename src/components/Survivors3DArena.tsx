@@ -6,7 +6,7 @@ import { ROOM_CATALOG, SPECIES_CATALOG, getGrowthStage, getPokemonCryId, getPoke
 import { DEFAULT_TACTICAL_CONFIG, DIFFICULTIES, MAP_REGIONS, POKEMON_COMBAT_ROLES, SURVIVOR_SKILLS, WATER_LEVEL_3D, WORLD_SECTOR_SIZE, WORLD_TOWNS_3D, clearTerrainHeightCache3D, getLearnableSkillsForPokemon, getPokemonCombatRole, getRawNaturalTerrainHeight3D, getTerrainHeight3D, getUrbanRegions3D, getWalkableSurfaceHeight3D, isNearAnyRoadOrRailForFlora3D, isRogueWildernessMode3D, registerActiveTownRoadLayouts3D, setRogueWildernessSeed3D, setWalkableBuildingFloorZones3D, type DifficultyId, type PokemonCombatRole, type SafeZone3D, type SurvivorSkillId, type SurvivorsGameMode, type TacticalConfig } from '../data/survivorsTactics';
 import { computeSquadStrength3D } from '../data/dynamicDifficulty3D';
 import { MAX_FOLLOWER_SKILLS, applySkillUpgradeAspect, buildDynamicLevelChoices, createInitialSkillUpgradeState, describeSkillUpgradeChoice, formatSkillUpgradeSummary, getSkillUpgradeState, getStarterSkillForFollower } from '../data/runSkillUpgrades3D';
-import { BIOME_PALETTES, createHorizonBackdropMesh, createPixelWaterMaterial, createSculptedTerrainMaterial, getAnimatedGifTextures, getBiomeTextures, getHeroSpriteFrames, markAllCharacterTexturesNeedsUpdate, syncTerrainDestructionUniforms3D, syncTerrainGeoUniforms3D, syncTerrainTunnelUniforms3D, syncUrbanTerrainUniforms3D, type AnimatedSpriteSheet3D, type BiomeId } from '../data/worldTextures3D';
+import { BIOME_PALETTES, createHorizonBackdropMesh, createPixelWaterMaterial, createSculptedTerrainMaterial, getAnimatedGifTextures, getBiomeTextures, getHeroSpriteFrames, markAllCharacterTexturesNeedsUpdate, syncTerrainDestructionUniforms3D, syncTerrainGeoUniforms3D, syncTerrainSkillLights3D, syncTerrainTunnelUniforms3D, syncUrbanTerrainUniforms3D, type AnimatedSpriteSheet3D, type BiomeId } from '../data/worldTextures3D';
 import { getSeamlessBiomeAt3D } from '../data/textures3d/terrainShader3D';
 import { computeInstantKickoffWaypoints3D, createAutoWalkPathJob3D, findForwardSpliceIndex3D, type AutoNavBuildingPortalInfo, type AutoNavWaypoint, type IncrementalAutoPathJob3D } from '../utils/autoPathfinder3D';
 import { CAM_MODE_LIST, CAM_MODE_SPECS, createCameraRigSmoothState, updatePhysicalCameraRig3D } from '../utils/cameraRig3D';
@@ -5948,6 +5948,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
             lightGain: Math.max(0.55, Math.min(1.15, 0.62 + 0.42 * smoothGroundLight)),
           });
           physicalSkillVfx.tick(dt, camera);
+          syncTerrainSkillLights3D(terrainMat, physicalSkillVfx.getActiveSkillLights());
           skillConstructs.tick(dt, (wx, wz) => getWalkableSurfaceHeight3D(wx, wz), liveWeatherRef.current.tempC);
           skillAtmosphere.tick(dt, now * 0.001, { x: sim.px, y: sim.py, z: sim.pz });
           terrainTunnels.tick(dt, now * 0.001, { x: sim.px, y: sim.py, z: sim.pz }, smoothGroundLight, camera.position);
