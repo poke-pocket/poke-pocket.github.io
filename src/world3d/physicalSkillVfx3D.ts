@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { PokemonType18, SurvivorSkillMeta } from '../data/survivorsTactics';
 import { PARTICLE_KIND, type PhysicalParticleField3D } from './physicalParticleField3D';
 import { tagSceneCategory3D } from './pixelStylePipeline3D';
-import { resolveMoveStyleProfile3D, type MoveSubStyleId } from './moveVisualSignature3D';
+import { isStatusRitualSubStyle, resolveMoveStyleProfile3D, type MoveSubStyleId } from './moveVisualSignature3D';
 import {
   createSculptedCraggyRockGeometry,
   createSculptedCrystalSpireGeometry,
@@ -428,13 +428,7 @@ export function resolveSkillVfxArchetype3D(params: {
     priority: params.priority,
   });
 
-  if (
-    styleProf.subStyle === 'status_weather' ||
-    styleProf.subStyle === 'status_heal' ||
-    styleProf.subStyle === 'status_barrier' ||
-    styleProf.subStyle === 'status_buff' ||
-    styleProf.subStyle === 'status_hex'
-  ) {
+  if (isStatusRitualSubStyle(styleProf.subStyle)) {
     return 'status_aura_ritual';
   }
   if (styleProf.subStyle === 'fang_chomp') {
@@ -566,6 +560,18 @@ export function resolveSkillVfxArchetype3D(params: {
     'tri_element_beam',
     'star_volley',
     'speed_dash',
+    'martial_kick_arc',
+    'claw_rake_slash',
+    'wing_gust_cleave',
+    'specialty_throw_bomb',
+    'energy_orb_sphere',
+    'tail_sweep_slam',
+    'spectral_tongue_lick',
+    'karate_palm_chop',
+    'counter_parry_burst',
+    'aerial_dive_plunge',
+    'aquatic_surge_dash',
+    'martial_throw_slam',
   ]);
   if (SIGNATURE_SUB_STYLES.has(styleProf.subStyle)) {
     return 'signature_strike';
@@ -707,6 +713,8 @@ export function resolveSkillCameraStyle3D(input: {
       case 'seismic_stomp':
       case 'timber_smash':
       case 'v_emblem_dive':
+      case 'aerial_dive_plunge':
+      case 'martial_throw_slam':
         return 'vertical_slam';
       case 'sky_lightning_strike':
       case 'electric_arc_nova':
@@ -720,6 +728,10 @@ export function resolveSkillCameraStyle3D(input: {
       case 'comet_dash':
       case 'drill_horn':
       case 'tri_element_beam':
+      case 'martial_kick_arc':
+      case 'tail_sweep_slam':
+      case 'counter_parry_burst':
+      case 'aquatic_surge_dash':
         return 'directional_kick';
       case 'blazing_orb_bomb':
         return power >= 110 ? 'directional_kick' : 'none';
@@ -1112,6 +1124,284 @@ function createRaggedBandGeometry(): THREE.CylinderGeometry {
   return geo;
 }
 
+/**
+ * Crisp architectural beveled optical glass slab (`1.0 × 1.0 × 0.10`, centered at origin) with true 45° chamfered prism edges
+ * and clean planar `[0..1]` UVs for Reflect / Light Screen / Wide Guard / Spatial Matrix Walls.
+ */
+function createBeveledGlassPaneGeometry(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  const h = 0.44;
+  shape.moveTo(-h, -h);
+  shape.lineTo(h, -h);
+  shape.lineTo(h, h);
+  shape.lineTo(-h, h);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.04,
+    bevelEnabled: true,
+    bevelThickness: 0.03,
+    bevelSize: 0.06,
+    bevelSegments: 1,
+    curveSegments: 1,
+  });
+  geo.translate(0, 0, -0.02);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    uv.setXY(i, Math.max(0, Math.min(1, pos.getX(i) + 0.5)), Math.max(0, Math.min(1, pos.getY(i) + 0.5)));
+  }
+  uv.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Precision-cut beveled flat 6-sided hexagonal hard-light shield tile (outer radius ~0.535, depth ~0.085)
+ * with 45° chamfered crystal edges and centered planar `[0..1]` UVs for Protect / Spiky Shield / King's Shield / Burning Bulwark.
+ */
+function createBeveledHexShieldGeometry(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  const r = 0.475;
+  for (let k = 0; k < 6; k++) {
+    const a = Math.PI / 6 + (k * Math.PI) / 3;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    if (k === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  }
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.035,
+    bevelEnabled: true,
+    bevelThickness: 0.025,
+    bevelSize: 0.055,
+    bevelSegments: 1,
+    curveSegments: 1,
+  });
+  geo.translate(0, 0, -0.0175);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    uv.setXY(i, Math.max(0, Math.min(1, pos.getX(i) / 1.06 + 0.5)), Math.max(0, Math.min(1, pos.getY(i) / 1.06 + 0.5)));
+  }
+  uv.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const CRYSTAL_BARRIER_VERT = /* glsl */ `
+uniform float uTime;
+uniform float uVariant;
+uniform float uSeed;
+
+varying vec2 vUv;
+varying vec3 vNormalW;
+varying vec3 vViewPos;
+varying vec3 vWorldPos;
+varying float vBevelMask;
+
+void main() {
+  vUv = uv;
+  vec3 pos = position;
+  // Undulating Northern-Lights cloth sway strictly for Variant 4 (Aurora Veil)
+  if (uVariant > 3.5 && uVariant < 4.5) {
+    float wave = sin(uv.x * 7.5 + uTime * 2.4 + uSeed) * 0.14 + cos(uv.y * 4.2 - uTime * 1.8 + uSeed * 0.7) * 0.08;
+    pos.z += wave * sin(uv.y * 3.14159);
+  }
+  // Real 45-degree chamfer bevel mask from local geometry normal (0 = flat glass face, 1 = prism bevel edge!)
+  vBevelMask = smoothstep(0.95, 0.72, abs(normal.z));
+  vec4 wp = modelMatrix * vec4(pos, 1.0);
+  vWorldPos = wp.xyz;
+  vNormalW = normalize(mat3(modelMatrix) * normal);
+  vec4 mv = viewMatrix * wp;
+  vViewPos = -mv.xyz;
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+// Dedicated Optical Glass / Mirror / Stained-Light / Hex-Aegis / Fortress / Aurora / Spatial-Matrix Barrier Shader
+const CRYSTAL_BARRIER_FRAG = /* glsl */ `
+uniform float uTime;
+uniform float uOpacity;
+uniform float uBuildT;
+uniform float uRippleT;
+uniform float uVariant; // 0=Reflect Mirror, 1=Light Screen, 2=Hex Aegis, 3=Armored Bulwark, 4=Aurora Curtain, 5=Spatial Matrix
+uniform float uSeed;
+uniform vec3 uColCore;
+uniform vec3 uColMid;
+uniform vec3 uColDeep;
+
+varying vec2 vUv;
+varying vec3 vNormalW;
+varying vec3 vViewPos;
+varying vec3 vWorldPos;
+varying float vBevelMask;
+
+float cbHash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float cbNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(cbHash(i), cbHash(i + vec2(1.0, 0.0)), u.x),
+    mix(cbHash(i + vec2(0.0, 1.0)), cbHash(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+// Analytical hexagonal honeycomb cell edge distance (0 = on hex seam, 0.5 = cell center)
+float cbHexEdge(vec2 uv) {
+  vec2 r = vec2(1.0, 1.7320508);
+  vec2 h = r * 0.5;
+  vec2 a = mod(uv, r) - h;
+  vec2 b = mod(uv - h, r) - h;
+  vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+  return 0.5 - max(abs(gv.x), dot(abs(gv), vec2(0.5, 0.8660254)));
+}
+
+void main() {
+  // Hard-light bottom-to-top laser deployment clip & blazing ignition scanline!
+  if (vUv.y > uBuildT) discard;
+  float buildLine = smoothstep(0.09, 0.0, uBuildT - vUv.y) * smoothstep(0.99, 0.86, uBuildT);
+
+  vec3 n = normalize(vNormalW);
+  if (!gl_FrontFacing) n = -n;
+  vec3 vDir = normalize(vViewPos);
+  float ndv = abs(dot(n, vDir));
+  float fresnel = pow(1.0 - ndv, 2.0);
+  float ndl = clamp(dot(n, normalize(vec3(0.45, 0.82, 0.38))) * 0.5 + 0.5, 0.0, 1.0);
+
+  // Subtle crisp pixel quantization on texture patterns while keeping geometric bevels razor-sharp
+  vec2 qUv = floor(vUv * 48.0) / 48.0;
+
+  // VARIANT 4: Shimmering Vertical Northern-Lights Aurora Curtain
+  if (uVariant > 3.5 && uVariant < 4.5) {
+    float curtainWave = sin(vUv.x * 8.0 + uTime * 1.9 + uSeed) * 0.16;
+    float rayA = cbNoise(vec2(qUv.x * 11.5 + curtainWave + uSeed, uTime * 0.42));
+    float rayB = cbNoise(vec2(qUv.x * 23.0 - uTime * 0.55 + uSeed * 1.7, qUv.y * 2.2 - uTime * 0.9));
+    float pillars = smoothstep(0.24, 0.84, rayA * 0.65 + rayB * 0.35);
+    float vFade = smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.28 + rayA * 0.32, vUv.y);
+    float hFade = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
+    vec3 aurBot = vec3(0.22, 0.96, 0.62); // Arctic emerald base
+    vec3 aurMid = vec3(0.16, 0.85, 0.98); // Electric turquoise mid
+    vec3 aurTop = vec3(0.76, 0.42, 0.98); // Ethereal violet zenith
+    vec3 col = mix(aurBot, aurMid, smoothstep(0.12, 0.52, vUv.y));
+    col = mix(col, aurTop, smoothstep(0.50, 0.92, vUv.y));
+    col = mix(col, vec3(0.95, 1.0, 0.98), smoothstep(0.70, 0.96, pillars) * 0.45);
+    float alpha = (0.28 + pillars * 0.72) * vFade * hFade * uOpacity;
+    if (alpha < 0.04) discard;
+    gl_FragColor = vec4(col + vec3(buildLine * 0.7), clamp(alpha, 0.0, 0.90));
+    return;
+  }
+
+  // VARIANT 5: Spatial Coordinate Matrix Wall (Trick Room / Psychic Terrain / Gravity)
+  if (uVariant > 4.5) {
+    vec2 gridUv = qUv * vec2(4.0, 6.0);
+    vec2 gf = abs(fract(gridUv) - 0.5);
+    float gridLine = smoothstep(0.42, 0.485, max(gf.x, gf.y));
+    float pulse = 0.5 + 0.5 * sin((qUv.x + qUv.y) * 14.0 - uTime * 5.2 + uSeed);
+    float border = max(vBevelMask, smoothstep(0.42, 0.49, max(abs(vUv.x - 0.5), abs(vUv.y - 0.5))));
+    vec3 glassTint = mix(uColDeep * 0.55, uColMid, 0.32 + fresnel * 0.55 + pulse * 0.18);
+    vec3 col = mix(glassTint, uColCore, clamp(gridLine * 0.85 + border * 0.92 + buildLine, 0.0, 1.0));
+    float alpha = clamp((0.28 + gridLine * 0.54 + border * 0.56 + fresnel * 0.28 + buildLine) * uOpacity, 0.0, 0.94);
+    gl_FragColor = vec4(col, alpha);
+    return;
+  }
+
+  // Shared precision hexagonal honeycomb & bevel frame detection for glass walls & shields
+  float hexD = cbHexEdge(qUv * vec2(4.2, 6.8) + vec2(uSeed * 0.3, 0.0));
+  float hexLine = smoothstep(0.068, 0.015, hexD);
+  float borderMask = max(vBevelMask, smoothstep(0.44, 0.495, max(abs(vUv.x - 0.5), abs(vUv.y - 0.5))));
+
+  // VARIANT 0: REFLECT MIRROR GLASS WALL (reflect / reflect_screen)
+  // Crisp reflective sky-to-horizon mirror tint + twin sweeping diagonal glass glints + kinetic shock ripples!
+  if (uVariant < 0.5) {
+    vec3 reflectHorizon = mix(uColDeep * 0.65, uColMid * 1.15, smoothstep(0.12, 0.68, vUv.y));
+    vec3 reflectSky = mix(reflectHorizon, vec3(0.86, 0.95, 1.0), smoothstep(0.56, 0.95, vUv.y) * 0.65);
+
+    // Twin diagonal polished-mirror specular sweeps gliding smoothly across the glass face
+    float sweepPhase = fract(uTime * 0.38 + uSeed * 0.17) * 2.6 - 0.8;
+    float diag = vUv.x * 1.15 - vUv.y * 0.62;
+    float glintA = smoothstep(0.18, 0.015, abs(diag - sweepPhase));
+    float glintB = smoothstep(0.09, 0.01, abs(diag - (sweepPhase - 0.32))) * 0.65;
+    float mirrorSheen = clamp(glintA + glintB, 0.0, 1.0);
+
+    // Expanding concentric kinetic deflection ripple across the mirror honeycomb
+    float rDist = length((vUv - vec2(0.5, 0.48)) * vec2(1.0, 1.35));
+    float ripWave = smoothstep(0.14, 0.0, abs(rDist - fract(uRippleT * 0.65 + uSeed * 0.11) * 0.95));
+    float hexGlow = hexLine * (0.34 + ripWave * 0.95 + mirrorSheen * 0.45);
+
+    // Subtle iridescent prism dispersion along Fresnel rim & chamfered glass bevels
+    vec3 prismShift = vec3(
+      0.5 + 0.5 * sin(fresnel * 6.0 + vUv.y * 4.0 + uTime * 2.2),
+      0.5 + 0.5 * sin(fresnel * 6.0 + vUv.y * 4.0 + uTime * 2.2 + 2.1),
+      0.5 + 0.5 * sin(fresnel * 6.0 + vUv.y * 4.0 + uTime * 2.2 + 4.2)
+    );
+    vec3 bevelCol = mix(uColCore, mix(uColCore, prismShift, 0.38), fresnel * 0.75) * (0.85 + ndl * 0.45);
+
+    vec3 faceCol = reflectSky;
+    faceCol = mix(faceCol, uColCore, clamp(hexGlow * 0.72 + mirrorSheen * 0.78 + ripWave * 0.42, 0.0, 1.0));
+    faceCol += prismShift * fresnel * 0.24;
+    vec3 col = mix(faceCol, bevelCol, clamp(borderMask * 0.92, 0.0, 1.0)) + vec3(buildLine * 0.95);
+    float alpha = clamp((0.46 + hexGlow * 0.34 + mirrorSheen * 0.34 + fresnel * 0.28 + borderMask * 0.46 + buildLine) * uOpacity, 0.0, 0.96);
+    gl_FragColor = vec4(col, alpha);
+    return;
+  }
+
+  // VARIANT 1: GOLDEN CATHEDRAL LIGHT SCREEN (light_screen)
+  // Warm radiant gold-to-rose stained prism glass + vertical sunlit caustic curtains + floating diamond sparkles!
+  if (uVariant < 1.5) {
+    float shaftA = 0.5 + 0.5 * sin(qUv.x * 16.0 + uTime * 2.2 + uSeed);
+    float shaftB = cbNoise(vec2(qUv.x * 9.0 + uSeed, qUv.y * 1.4 + uTime * 1.3));
+    float lightShaft = smoothstep(0.32, 0.88, shaftA * 0.55 + shaftB * 0.45) * smoothstep(0.0, 0.28, vUv.y);
+    float sparkle = step(0.94, cbHash(floor(vUv * 28.0) + floor(uTime * 4.0)));
+    vec3 glassGrad = mix(uColDeep, uColMid, smoothstep(0.08, 0.72, vUv.y));
+    glassGrad = mix(glassGrad, uColCore, smoothstep(0.62, 0.98, vUv.y) * 0.65);
+    vec3 faceCol = mix(glassGrad, uColCore, clamp(lightShaft * 0.62 + hexLine * 0.38 + sparkle * 0.85, 0.0, 1.0));
+    vec3 bevelCol = mix(uColMid, vec3(1.0, 0.99, 0.90), 0.65 + ndl * 0.35);
+    vec3 col = mix(faceCol, bevelCol, borderMask * 0.92) + vec3(buildLine * 0.95);
+    float alpha = clamp((0.42 + lightShaft * 0.32 + hexLine * 0.28 + borderMask * 0.48 + fresnel * 0.24 + buildLine) * uOpacity, 0.0, 0.95);
+    gl_FragColor = vec4(col, alpha);
+    return;
+  }
+
+  // VARIANT 3: ARMORED FORTRESS / MOLTEN BULWARK / TOXIC BUNKER / KING'S SHIELD
+  // Dense dark forged metallic-obsidian shield core with glowing molten/toxic/gold hex veins + specular bevel frame!
+  if (uVariant > 2.5 && uVariant < 3.5) {
+    float pulse = 0.62 + 0.38 * sin(uTime * 5.8 - length(vUv - 0.5) * 12.0 + uSeed);
+    float vein = hexLine * pulse;
+    vec3 armorCore = uColDeep * (0.42 + ndl * 0.48);
+    vec3 veinCol = mix(uColMid, uColCore, smoothstep(0.35, 0.92, vein));
+    vec3 faceCol = mix(armorCore, veinCol, clamp(vein * 0.95, 0.0, 1.0));
+    float specRim = pow(ndl, 3.0) * 0.45;
+    vec3 bevelCol = mix(uColMid, uColCore, 0.52 + fresnel * 0.35) + vec3(specRim);
+    vec3 col = mix(faceCol, bevelCol, borderMask * 0.94) + vec3(buildLine * 0.9);
+    float alpha = clamp((0.84 + borderMask * 0.14 + vein * 0.12) * uOpacity, 0.0, 0.98);
+    gl_FragColor = vec4(col, alpha);
+    return;
+  }
+
+  // VARIANT 2: HARD-LIGHT HEXAGONAL AEGIS & TACTICAL CHEVRON GUARD (protect, detect, wide_guard, quick_guard, safeguard, barrier)
+  float radD = length(vUv - 0.5);
+  float pulseWave = smoothstep(0.16, 0.0, abs(radD - fract(uTime * 0.72 + uSeed * 0.13) * 0.75));
+  float chevron = smoothstep(0.12, 0.02, abs(fract((vUv.y - abs(vUv.x - 0.5) * 0.65) * 2.4 - uTime * 0.55) - 0.5)) * 0.38;
+  float energyGrid = hexLine * (0.52 + pulseWave * 0.85) + chevron;
+  vec3 coreBody = mix(uColDeep * 0.72, uColMid, 0.46 + ndl * 0.25 + fresnel * 0.42);
+  vec3 faceCol = mix(coreBody, uColCore, clamp(energyGrid * 0.78 + pulseWave * 0.35, 0.0, 1.0));
+  vec3 bevelCol = mix(uColMid, uColCore, 0.72 + fresnel * 0.28) * (0.85 + ndl * 0.35);
+  vec3 col = mix(faceCol, bevelCol, borderMask * 0.94) + vec3(buildLine * 0.95);
+  float alpha = clamp((0.40 + energyGrid * 0.38 + borderMask * 0.50 + fresnel * 0.26 + buildLine) * uOpacity, 0.0, 0.95);
+  gl_FragColor = vec4(col, alpha);
+}
+`;
+
 const ELEMENTAL_STREAM_VERT = /* glsl */ `
 uniform float uTime;
 uniform float uWobble;
@@ -1449,6 +1739,8 @@ export function createPhysicalSkillVfx3D(
   const crescentSlashGeo = createCrescentSlashGeometry();
   const clawTendrilGeo = createClawTendrilGeometry();
   const raggedBandGeo = createRaggedBandGeometry();
+  const crystalPaneGeo = createBeveledGlassPaneGeometry();
+  const hexShieldGeo = createBeveledHexShieldGeometry();
   const groundDecalGeo = new THREE.PlaneGeometry(1, 1);
   groundDecalGeo.rotateX(-Math.PI * 0.5);
 
@@ -1473,6 +1765,8 @@ export function createPhysicalSkillVfx3D(
     crescentSlashGeo,
     clawTendrilGeo,
     raggedBandGeo,
+    crystalPaneGeo,
+    hexShieldGeo,
     groundDecalGeo,
   ];
 
@@ -1875,6 +2169,59 @@ export function createPhysicalSkillVfx3D(
         mat.uniforms.uOpacity.value = opacityVal;
       } else {
         (mat as THREE.MeshBasicMaterial).opacity = opacityVal;
+      }
+    };
+
+    const makeCrystalBarrierMat = (opts: {
+      variant: 0 | 1 | 2 | 3 | 4 | 5;
+      coreHex: number;
+      midHex: number;
+      deepHex: number;
+      additive?: boolean;
+      opacity?: number;
+    }): THREE.Material => {
+      const useAdd = opts.additive ?? opts.variant === 4;
+      if (!hasDom) {
+        return makeBasicMat(opts.midHex, opts.opacity ?? 0.85, useAdd);
+      }
+      const sm = new THREE.ShaderMaterial({
+        vertexShader: CRYSTAL_BARRIER_VERT,
+        fragmentShader: CRYSTAL_BARRIER_FRAG,
+        transparent: true,
+        depthWrite: opts.variant === 3,
+        side: THREE.DoubleSide,
+        blending: useAdd ? THREE.AdditiveBlending : THREE.NormalBlending,
+        uniforms: {
+          uTime: { value: 0 },
+          uOpacity: { value: opts.opacity ?? 0.92 },
+          uBuildT: { value: 1.0 },
+          uRippleT: { value: 0.0 },
+          uVariant: { value: opts.variant },
+          uSeed: { value: castSeed * 0.19 + opts.variant * 3.1 },
+          uColCore: { value: new THREE.Color(opts.coreHex) },
+          uColMid: { value: new THREE.Color(opts.midHex) },
+          uColDeep: { value: new THREE.Color(opts.deepHex) },
+        },
+      });
+      sm.customProgramCacheKey = () => 'crystal_barrier_v1';
+      materials.push(sm);
+      return sm;
+    };
+
+    const syncCrystalBarrierMat = (
+      mat: THREE.Material,
+      timeVal: number,
+      opacityVal: number,
+      buildT = 1.0,
+      rippleT = timeVal,
+    ) => {
+      if (mat instanceof THREE.ShaderMaterial && mat.uniforms.uBuildT) {
+        mat.uniforms.uTime.value = timeVal;
+        mat.uniforms.uOpacity.value = opacityVal;
+        mat.uniforms.uBuildT.value = Math.max(0.01, Math.min(1.02, buildT));
+        mat.uniforms.uRippleT.value = rippleT;
+      } else {
+        syncStreamMat(mat, timeVal, opacityVal);
       }
     };
 
@@ -6225,6 +6572,8 @@ export function createPhysicalSkillVfx3D(
         makeGlossyMat,
         makeElementalStreamMat,
         syncStreamMat,
+        makeCrystalBarrierMat,
+        syncCrystalBarrierMat,
         orientSegmentBetween,
         geos: {
           unitCylGeo,
@@ -6244,6 +6593,8 @@ export function createPhysicalSkillVfx3D(
           crescentSlashGeo,
           clawTendrilGeo,
           raggedBandGeo,
+          crystalPaneGeo,
+          hexShieldGeo,
         },
       };
       // Pre-allocate actor shell so `claimLight` binds directly to it!

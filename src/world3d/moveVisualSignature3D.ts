@@ -18,6 +18,38 @@ export type MoveSubStyleId =
   | 'status_barrier'
   | 'status_buff'
   | 'status_hex'
+  // Dedicated specialty status visual families (de-homogenized!)
+  | 'web_silk_trap'
+  | 'spore_powder_cloud'
+  | 'spectral_wisp_curse'
+  | 'acoustic_status_wave'
+  | 'gaze_intimidate_lock'
+  | 'charm_heart_aura'
+  | 'gale_repel_gust'
+  | 'liquid_tar_toxic_splash'
+  | 'electric_status_arc'
+  | 'ground_hazard_traps'
+  | 'psychic_sleep_hypnosis'
+  | 'seal_taunt_disrupt'
+  | 'swap_trick_mimic'
+  | 'phantom_clone_dash'
+  | 'spatial_shrink_pulse'
+  | 'decoy_substitute_pop'
+  | 'armor_shell_fortify'
+  | 'wind_speed_surge'
+  | 'elemental_dance_ritual'
+  | 'martial_power_surge'
+  | 'celestial_meditation'
+  | 'botanical_growth'
+  | 'spatial_room_matrix'
+  | 'warp_teleport'
+  | 'holo_transform'
+  | 'playful_celebrate'
+  | 'aqua_heal_ring'
+  | 'celestial_heal_beam'
+  | 'chime_heal_wave'
+  | 'sleep_rest_bubbles'
+  | 'cellular_regen'
   // Fire & Elemental sub-styles
   | 'fire_blast_kanji'
   | 'v_emblem_dive'
@@ -75,7 +107,20 @@ export type MoveSubStyleId =
   | 'nuclear_explosion'
   | 'tri_element_beam'
   | 'star_volley'
-  | 'speed_dash';
+  | 'speed_dash'
+  // De-homogenized offensive specialty sub-styles (Batch 4)
+  | 'martial_kick_arc'
+  | 'claw_rake_slash'
+  | 'wing_gust_cleave'
+  | 'specialty_throw_bomb'
+  | 'energy_orb_sphere'
+  | 'tail_sweep_slam'
+  | 'spectral_tongue_lick'
+  | 'karate_palm_chop'
+  | 'counter_parry_burst'
+  | 'aerial_dive_plunge'
+  | 'aquatic_surge_dash'
+  | 'martial_throw_slam';
 
 export type MoveZoneAnchorMode3D = 'target' | 'caster_fixed' | 'caster_follow';
 
@@ -180,6 +225,288 @@ export type MoveStyleInput = Partial<
 };
 
 const WEATHER_MOVE_IDS = new Set(['sunny_day', 'rain_dance', 'sandstorm', 'hail', 'snowscape', 'chilly_reception']);
+const WEB_SILK_MOVE_IDS = new Set(['spider_web', 'sticky_web', 'string_shot', 'toxic_thread', 'silk_trap']);
+const SPORE_POWDER_MOVE_IDS = new Set([
+  'sleep_powder',
+  'poison_powder',
+  'stun_spore',
+  'spore',
+  'cotton_spore',
+  'rage_powder',
+  'powder',
+  'magic_powder',
+  'poison_gas',
+  'corrosive_gas',
+  'sweet_scent',
+  'spicy_extract',
+  'sand_attack',
+]);
+const SPECTRAL_WISP_MOVE_IDS = new Set([
+  'will_o_wisp',
+  'confuse_ray',
+  'nightmare',
+  'curse',
+  'spite',
+  'memento',
+  'trick_or_treat',
+  'forests_curse',
+  'destiny_bond',
+  'grudge',
+]);
+const ACOUSTIC_STATUS_MOVE_IDS = new Set([
+  'sing',
+  'perish_song',
+  'grass_whistle',
+  'growl',
+  'roar',
+  'noble_roar',
+  'screech',
+  'supersonic',
+  'metal_sound',
+  'parting_shot',
+  'confide',
+  'sleep_talk',
+]);
+const GAZE_LOCK_MOVE_IDS = new Set([
+  'leer',
+  'glare',
+  'mean_look',
+  'scary_face',
+  'baby_doll_eyes',
+  'tearful_look',
+  'fake_tears',
+  'foresight',
+  'odor_sleuth',
+  'miracle_eye',
+  'lock_on',
+  'mind_reader',
+  'laser_focus',
+  'block',
+  'flash',
+  'spotlight',
+]);
+const CHARM_HEART_MOVE_IDS = new Set([
+  'attract',
+  'charm',
+  'captivate',
+  'lovely_kiss',
+  'sweet_kiss',
+  'flatter',
+  'decorate',
+  'play_nice',
+  'tickle',
+  'tail_whip',
+]);
+const GALE_REPEL_MOVE_IDS = new Set(['whirlwind', 'defog']);
+const LIQUID_TAR_TOXIC_MOVE_IDS = new Set([
+  'toxic',
+  'venom_drench',
+  'gastro_acid',
+  'soak',
+  'tar_shot',
+  'octolock',
+  'mud_sport',
+  'water_sport',
+]);
+const ELECTRIC_STATUS_MOVE_IDS = new Set([
+  'thunder_wave',
+  'eerie_impulse',
+  'electrify',
+  'ion_deluge',
+  'charge',
+  'magnet_rise',
+  'magnetic_flux',
+]);
+const GROUND_HAZARD_MOVE_IDS = new Set(['spikes', 'toxic_spikes', 'stealth_rock', 'leech_seed', 'worry_seed']);
+const PSYCHIC_SLEEP_MOVE_IDS = new Set(['hypnosis', 'yawn', 'dark_void', 'telekinesis', 'kinesis']);
+const SEAL_TAUNT_MOVE_IDS = new Set([
+  'taunt',
+  'swagger',
+  'torment',
+  'encore',
+  'disable',
+  'heal_block',
+  'embargo',
+  'imprison',
+  'fairy_lock',
+  'quash',
+  'topsy_turvy',
+  'follow_me',
+  'instruct',
+]);
+const SWAP_TRICK_MOVE_IDS = new Set([
+  'trick',
+  'switcheroo',
+  'skill_swap',
+  'power_swap',
+  'guard_swap',
+  'heart_swap',
+  'speed_swap',
+  'guard_split',
+  'power_split',
+  'pain_split',
+  'psycho_shift',
+  'bestow',
+  'after_you',
+  'mimic',
+  'mirror_move',
+  'sketch',
+  'role_play',
+  'psych_up',
+  'nature_power',
+  'simple_beam',
+  'doodle',
+  'stuff_cheeks',
+]);
+const PHANTOM_CLONE_MOVE_IDS = new Set(['double_team']);
+const SPATIAL_SHRINK_MOVE_IDS = new Set(['minimize']);
+const DECOY_SUBSTITUTE_MOVE_IDS = new Set(['substitute', 'shed_tail']);
+const ARMOR_FORTIFY_MOVE_IDS = new Set([
+  'iron_defense',
+  'harden',
+  'withdraw',
+  'defense_curl',
+  'acid_armor',
+  'amnesia',
+  'stockpile',
+  'cotton_guard',
+  'shelter',
+  'defend_order',
+  'endure',
+]);
+const WIND_SPEED_MOVE_IDS = new Set([
+  'tailwind',
+  'agility',
+  'rock_polish',
+  'autotomize',
+  'shift_gear',
+  'gear_up',
+  'tidy_up',
+  'court_change',
+]);
+const ELEMENTAL_DANCE_MOVE_IDS = new Set([
+  'swords_dance',
+  'dragon_dance',
+  'quiver_dance',
+  'victory_dance',
+  'feather_dance',
+  'teeter_dance',
+  'lunar_dance',
+  'clangorous_soul',
+  'extreme_evoboost',
+  'dragon_cheer',
+]);
+const MARTIAL_POWER_MOVE_IDS = new Set([
+  'bulk_up',
+  'work_up',
+  'howl',
+  'belly_drum',
+  'focus_energy',
+  'hone_claws',
+  'sharpen',
+  'coil',
+  'shell_smash',
+  'no_retreat',
+  'coaching',
+  'helping_hand',
+  'acupressure',
+  'fillet_away',
+  'take_heart',
+  'power_shift',
+  'power_trick',
+]);
+const CELESTIAL_MEDITATION_MOVE_IDS = new Set([
+  'calm_mind',
+  'meditate',
+  'cosmic_power',
+  'geomancy',
+  'nasty_plot',
+  'tail_glow',
+]);
+const BOTANICAL_GROWTH_MOVE_IDS = new Set(['growth', 'flower_shield', 'grassy_terrain', 'rototiller']);
+const SPATIAL_ROOM_MATRIX_MOVE_IDS = new Set(['trick_room', 'wonder_room', 'magic_room', 'gravity', 'psychic_terrain']);
+const WARP_TELEPORT_MOVE_IDS = new Set(['teleport', 'baton_pass', 'ally_switch']);
+const HOLO_TRANSFORM_MOVE_IDS = new Set(['transform', 'conversion', 'conversion_2', 'camouflage', 'reflect_type']);
+const PLAYFUL_CELEBRATE_MOVE_IDS = new Set([
+  'splash',
+  'celebrate',
+  'happy_hour',
+  'hold_hands',
+  'teatime',
+  'metronome',
+  'assist',
+  'copycat',
+  'me_first',
+  'snatch',
+  'recycle',
+  'lucky_chant',
+  'entrainment',
+]);
+const AQUA_HEAL_MOVE_IDS = new Set(['aqua_ring', 'life_dew', 'shore_up', 'purify']);
+const CELESTIAL_HEAL_MOVE_IDS = new Set([
+  'synthesis',
+  'morning_sun',
+  'moonlight',
+  'lunar_blessing',
+  'floral_healing',
+  'jungle_healing',
+]);
+const CHIME_HEAL_MOVE_IDS = new Set(['heal_bell', 'aromatherapy', 'wish', 'healing_wish', 'heal_pulse']);
+const SLEEP_REST_MOVE_IDS = new Set(['rest', 'slack_off', 'roost']);
+const CELLULAR_REGEN_MOVE_IDS = new Set([
+  'recover',
+  'soft_boiled',
+  'milk_drink',
+  'swallow',
+  'ingrain',
+  'refresh',
+  'heal_order',
+  'strength_sap',
+  'revival_blessing',
+]);
+
+export const STATUS_RITUAL_SUB_STYLES: ReadonlySet<MoveSubStyleId> = new Set<MoveSubStyleId>([
+  'status_weather',
+  'status_heal',
+  'status_barrier',
+  'status_buff',
+  'status_hex',
+  'web_silk_trap',
+  'spore_powder_cloud',
+  'spectral_wisp_curse',
+  'acoustic_status_wave',
+  'gaze_intimidate_lock',
+  'charm_heart_aura',
+  'gale_repel_gust',
+  'liquid_tar_toxic_splash',
+  'electric_status_arc',
+  'ground_hazard_traps',
+  'psychic_sleep_hypnosis',
+  'seal_taunt_disrupt',
+  'swap_trick_mimic',
+  'phantom_clone_dash',
+  'spatial_shrink_pulse',
+  'decoy_substitute_pop',
+  'armor_shell_fortify',
+  'wind_speed_surge',
+  'elemental_dance_ritual',
+  'martial_power_surge',
+  'celestial_meditation',
+  'botanical_growth',
+  'spatial_room_matrix',
+  'warp_teleport',
+  'holo_transform',
+  'playful_celebrate',
+  'aqua_heal_ring',
+  'celestial_heal_beam',
+  'chime_heal_wave',
+  'sleep_rest_bubbles',
+  'cellular_regen',
+]);
+
+export function isStatusRitualSubStyle(subStyle: MoveSubStyleId): boolean {
+  return STATUS_RITUAL_SUB_STYLES.has(subStyle);
+}
 const HEAL_MOVE_IDS = new Set([
   'heal_bell',
   'synthesis',
@@ -219,7 +546,6 @@ const BARRIER_MOVE_IDS = new Set([
   'kings_shield',
   'baneful_bunker',
   'obstruct',
-  'silk_trap',
   'wide_guard',
   'quick_guard',
   'substitute',
@@ -284,6 +610,113 @@ const PETAL_MOVE_IDS = new Set(['petal_dance', 'petal_blizzard', 'flower_trick',
 const LEAF_BLADE_MOVE_IDS = new Set(['leaf_storm', 'razor_leaf', 'leaf_blade', 'solar_blade', 'leaf_tornado', 'leafage', 'trailblaze']);
 const TIMBER_MOVE_IDS = new Set(['wood_hammer', 'ivy_cudgel']);
 const SEED_MOVE_IDS = new Set(['seed_bomb', 'bullet_seed', 'worry_seed', 'sappy_seed', 'apple_acid']);
+
+// Batch 4: De-homogenized cross-type offensive specialty families
+const MARTIAL_KICK_MOVE_IDS = new Set([
+  'double_kick',
+  'mega_kick',
+  'jump_kick',
+  'rolling_kick',
+  'low_kick',
+  'high_jump_kick',
+  'triple_kick',
+  'blaze_kick',
+  'trop_kick',
+  'thunderous_kick',
+  'axe_kick',
+  'triple_axel',
+  'low_sweep',
+  'soul_stealing_7_star_strike',
+]);
+const CLAW_RAKE_MOVE_IDS = new Set(['scratch', 'slash', 'metal_claw', 'crush_claw', 'dragon_claw', 'shadow_claw']);
+const WING_GUST_MOVE_IDS = new Set(['wing_attack', 'steel_wing', 'dual_wingbeat', 'esper_wing', 'aerial_ace']);
+const SPECIALTY_THROW_BOMB_MOVE_IDS = new Set([
+  'egg_bomb',
+  'octazooka',
+  'sludge',
+  'syrup_bomb',
+  'present',
+  'anchor_shot',
+  'malignant_chain',
+  'infestation',
+  'population_bomb',
+  'salt_cure',
+  'scorching_sands',
+]);
+const ENERGY_ORB_SPHERE_MOVE_IDS = new Set([
+  'aura_sphere',
+  'focus_blast',
+  'energy_ball',
+  'mist_ball',
+  'weather_ball',
+  'mirror_shot',
+  'magnet_bomb',
+  'night_shade',
+  'night_daze',
+  'psystrike',
+  'mystical_power',
+  'bitter_malice',
+  'infernal_parade',
+  'ruination',
+  'snipe_shot',
+  'shell_side_arm',
+]);
+const TAIL_SWEEP_SLAM_MOVE_IDS = new Set([
+  'iron_tail',
+  'aqua_tail',
+  'dragon_tail',
+  'poison_tail',
+  'tail_slap',
+  'breaking_swipe',
+]);
+const KARATE_PALM_CHOP_MOVE_IDS = new Set([
+  'pound',
+  'karate_chop',
+  'cross_chop',
+  'brick_break',
+  'arm_thrust',
+  'wake_up_slap',
+  'force_palm',
+  'dual_chop',
+  'knock_off',
+  'smelling_salts',
+]);
+const COUNTER_PARRY_MOVE_IDS = new Set([
+  'counter',
+  'reversal',
+  'revenge',
+  'payback',
+  'punishment',
+  'retaliate',
+  'facade',
+]);
+const AERIAL_DIVE_MOVE_IDS = new Set([
+  'fly',
+  'bounce',
+  'sky_drop',
+  'brave_bird',
+  'acrobatics',
+  'dragon_ascent',
+  'floaty_fall',
+  'flying_press',
+  'malicious_moonsault',
+]);
+const AQUATIC_SURGE_MOVE_IDS = new Set([
+  'waterfall',
+  'dive',
+  'aqua_jet',
+  'liquidation',
+  'wave_crash',
+  'flip_turn',
+]);
+const MARTIAL_THROW_MOVE_IDS = new Set([
+  'seismic_toss',
+  'vital_throw',
+  'storm_throw',
+  'circle_throw',
+  'submission',
+  'body_press',
+]);
 
 /**
  * Core handcrafted moves whose dedicated 3D archetype (`fire_jet`, `water_jet`, `ice_spears`,
@@ -436,8 +869,651 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       ? 1.0
       : Math.max(0.82, Math.min(1.34, 0.78 + (rawPower / 150) * 0.36 + (hitCount > 1 ? 0.14 : 0)));
 
-  // 1. Cross-Type Universal Signatures: Status / Weather / Heal / Barrier / Buff / Hex (all 270 Status moves!)
+  // 1. Cross-Type Universal Signatures: Status / Weather / Web & Silk / Heal / Barrier / Buff / Hex (all 270 Status moves!)
   if (damageClass === 'status' || input.category === 'support') {
+    if (WEB_SILK_MOVE_IDS.has(id)) {
+      const isSilkTrap = id === 'silk_trap';
+      const isStickyWeb = id === 'sticky_web';
+      const isToxicThread = id === 'toxic_thread';
+      const isStringShot = id === 'string_shot';
+      return {
+        subStyle: 'web_silk_trap',
+        paletteOverride: isToxicThread
+          ? [0xf5d0fe, 0xc026d3, 0xa3e635]
+          : isStickyWeb
+            ? [0xf8fafc, 0xd9f99d, 0xfbbf24]
+            : [0xffffff, 0xe0f7ff, 0x94a3b8],
+        powerScale: isStickyWeb || isSilkTrap ? 1.12 : 1.04,
+        durationScale: isStickyWeb ? 1.35 : isSilkTrap ? 1.24 : 1.12,
+        burstWaves: 1,
+        audioVariant: isSilkTrap ? 'status_barrier' : 'status_hex',
+        styleTagZh: isSilkTrap
+          ? '立体蛛丝护茧'
+          : isStickyWeb
+            ? '粘滞地网蛛丝'
+            : isToxicThread
+              ? '剧毒紫丝缠绕'
+              : isStringShot
+                ? '急射吐丝缠缚'
+                : '立体蛛网捕缚',
+        anchorMode: isStickyWeb ? 'caster_fixed' : isSilkTrap ? 'caster_follow' : 'target',
+      };
+    }
+    if (SPORE_POWDER_MOVE_IDS.has(id)) {
+      const isSand = id === 'sand_attack';
+      const isCotton = id === 'cotton_spore';
+      const isSleep = id === 'sleep_powder' || id === 'spore';
+      const isStun = id === 'stun_spore';
+      const isPoison = id === 'poison_powder' || id === 'poison_gas' || id === 'corrosive_gas';
+      const isSweet = id === 'sweet_scent' || id === 'magic_powder';
+      return {
+        subStyle: 'spore_powder_cloud',
+        paletteOverride: isSand
+          ? [0xfff3bf, 0xe9c46a, 0xa47148]
+          : isCotton
+            ? [0xffffff, 0xf1f5f9, 0x94a3b8]
+            : isSleep
+              ? [0xe9fac8, 0x8ce99a, 0x38d9a9]
+              : isStun
+                ? [0xfff9db, 0xffe066, 0xf59f00]
+                : isPoison
+                  ? [0xf5d0fe, 0xae3ec9, 0x84cc16]
+                  : isSweet
+                    ? [0xfff0f6, 0xffb3d9, 0xf06595]
+                    : [0xffe3e3, 0xff6b6b, 0xd9480f],
+        powerScale: 1.02,
+        durationScale: isSand ? 0.96 : 1.08,
+        burstWaves: 1,
+        audioVariant: 'status_hex',
+        styleTagZh: isSand
+          ? '飞沙迷目扬尘'
+          : isCotton
+            ? '绵柔棉孢飘散'
+            : isSleep
+              ? '催眠孢子迷云'
+              : isStun
+                ? '电芒麻痹花粉'
+                : isPoison
+                  ? '剧毒酸雾弥漫'
+                  : isSweet
+                    ? '芬芳花香飘散'
+                    : '赤金怒粉扬散',
+        anchorMode: 'target',
+      };
+    }
+    if (SPECTRAL_WISP_MOVE_IDS.has(id)) {
+      const isWisp = id === 'will_o_wisp' || id === 'confuse_ray' || id === 'trick_or_treat';
+      const isPumpkin = id === 'trick_or_treat';
+      const isForest = id === 'forests_curse';
+      const isBond = id === 'destiny_bond' || id === 'grudge' || id === 'spite';
+      return {
+        subStyle: 'spectral_wisp_curse',
+        paletteOverride: isPumpkin
+          ? [0xffedd5, 0xf97316, 0x7c2d12]
+          : isForest
+            ? [0xd8f5a2, 0x40c057, 0x1b4332]
+            : [0xa5f3fc, 0x818cf8, 0x4c1d95],
+        powerScale: 1.05,
+        durationScale: 1.12,
+        burstWaves: 1,
+        audioVariant: 'status_hex',
+        styleTagZh: isPumpkin
+          ? '万圣南瓜灵火'
+          : isForest
+            ? '森灵缠根咒印'
+            : isWisp
+              ? '幽蓝灵火环舞'
+              : isBond
+                ? '幽魂锁链牵绊'
+                : id === 'curse'
+                  ? '诡秘咒钉怨印'
+                  : '梦魇幻瞳暗影',
+        anchorMode: isBond ? 'caster_follow' : 'target',
+      };
+    }
+    if (ACOUSTIC_STATUS_MOVE_IDS.has(id)) {
+      const isMelodic = id === 'sing' || id === 'grass_whistle' || id === 'perish_song' || id === 'sleep_talk';
+      const isHarsh = id === 'screech' || id === 'supersonic' || id === 'metal_sound';
+      return {
+        subStyle: 'acoustic_status_wave',
+        paletteOverride:
+          id === 'perish_song'
+            ? [0xf3e8ff, 0xc084fc, 0x4c1d95]
+            : isMelodic
+              ? [0xfff0f6, 0xff85c0, 0xf06595]
+              : isHarsh
+                ? [0xe0f7ff, 0x67e8f9, 0x0284c7]
+                : [0xfff3bf, 0xffb703, 0xd9480f],
+        powerScale: 1.02,
+        durationScale: 1.05,
+        burstWaves: 1,
+        audioVariant: 'melody',
+        styleTagZh:
+          id === 'perish_song'
+            ? '终焉挽歌鸣响'
+            : isMelodic
+              ? '柔音旋律音符'
+              : isHarsh
+                ? '刺耳锯齿音波'
+                : '震慑咆哮气浪',
+        anchorMode: 'target',
+      };
+    }
+    if (GAZE_LOCK_MOVE_IDS.has(id)) {
+      const isSpotlight = id === 'spotlight';
+      const isFlash = id === 'flash';
+      const isReticle =
+        id === 'lock_on' || id === 'mind_reader' || id === 'laser_focus' || id === 'foresight' || id === 'odor_sleuth' || id === 'miracle_eye';
+      const isTears = id === 'fake_tears' || id === 'tearful_look' || id === 'baby_doll_eyes';
+      return {
+        subStyle: 'gaze_intimidate_lock',
+        paletteOverride: isSpotlight
+          ? [0xffffff, 0xfff3bf, 0xffd43b]
+          : isFlash
+            ? [0xffffff, 0xfff9db, 0xffe066]
+            : isReticle
+              ? [0xe0f7ff, 0x22d3ee, 0xf43f5e]
+              : isTears
+                ? [0xe0f2fe, 0x7dd3fc, 0x38bdf8]
+                : [0xffe3e3, 0xff4d6d, 0xffb703],
+        powerScale: 1.04,
+        durationScale: isFlash ? 0.85 : 1.05,
+        burstWaves: 1,
+        audioVariant: 'status_hex',
+        styleTagZh: isSpotlight
+          ? '天降聚光灯柱'
+          : isFlash
+            ? '炫目星芒闪光'
+            : isReticle
+              ? '全息准星锁定'
+              : isTears
+                ? '晶莹泪光楚瞳'
+                : '赤红威慑目光',
+        anchorMode: isFlash ? 'caster_fixed' : 'target',
+      };
+    }
+    if (CHARM_HEART_MOVE_IDS.has(id)) {
+      return {
+        subStyle: 'charm_heart_aura',
+        paletteOverride: [0xfff0f6, 0xff6b9d, 0xf06595],
+        powerScale: 1.02,
+        durationScale: 1.05,
+        burstWaves: 1,
+        audioVariant: 'melody',
+        styleTagZh: id === 'decorate' ? '甜彩星礼装饰' : '粉金爱心魅惑',
+        anchorMode: 'target',
+      };
+    }
+    if (GALE_REPEL_MOVE_IDS.has(id)) {
+      return {
+        subStyle: 'gale_repel_gust',
+        paletteOverride: id === 'defog' ? [0xffffff, 0xc3fae8, 0x38d9a9] : [0xffffff, 0xe0f7ff, 0x74c0fc],
+        powerScale: 1.12,
+        durationScale: 1.08,
+        burstWaves: 1,
+        audioVariant: 'status_weather',
+        styleTagZh: id === 'defog' ? '清风散雾扫荡' : '烈风气旋吹飞',
+        anchorMode: 'target',
+      };
+    }
+    if (LIQUID_TAR_TOXIC_MOVE_IDS.has(id)) {
+      const isSoak = id === 'soak' || id === 'water_sport';
+      const isTar = id === 'tar_shot' || id === 'mud_sport';
+      const isOcto = id === 'octolock';
+      return {
+        subStyle: 'liquid_tar_toxic_splash',
+        paletteOverride: isSoak
+          ? [0xe0f7ff, 0x38bdf8, 0x0284c7]
+          : isTar
+            ? [0x52525b, 0x27272a, 0x09090b]
+            : isOcto
+              ? [0xf9a8d4, 0x9d174d, 0x500724]
+              : [0xf5d0fe, 0xa855f7, 0x84cc16],
+        powerScale: 1.04,
+        durationScale: 1.1,
+        burstWaves: 1,
+        audioVariant: isSoak ? 'steam' : 'status_hex',
+        styleTagZh: isSoak
+          ? '飞溅水花浸润'
+          : isTar
+            ? '沸腾黑沥青泼溅'
+            : isOcto
+              ? '深海触手绞固'
+              : '冒泡剧毒酸池',
+        anchorMode: id === 'mud_sport' ? 'caster_fixed' : 'target',
+      };
+    }
+    if (ELECTRIC_STATUS_MOVE_IDS.has(id)) {
+      const isCasterField = id === 'magnet_rise' || id === 'magnetic_flux' || id === 'charge' || id === 'ion_deluge';
+      return {
+        subStyle: 'electric_status_arc',
+        paletteOverride: [0xfff9db, 0xffe066, 0x22d3ee],
+        powerScale: 1.04,
+        durationScale: 1.08,
+        burstWaves: 1,
+        audioVariant: isCasterField ? 'status_buff' : 'status_hex',
+        styleTagZh: isCasterField ? '双极电磁浮环' : '分形麻痹电磁波',
+        anchorMode: isCasterField ? 'caster_follow' : 'target',
+        electricArc: {
+          thickness: id === 'thunder_wave' ? 0.44 : 0.56,
+          haloRatio: 1.9,
+          jaggedness: 1.32,
+          coreHex: 0xfff9db,
+          haloHex: 0xffe066,
+          accentHex: 0x22d3ee,
+          flickerHz: 18,
+          motif: 'aura_crackle',
+        },
+      };
+    }
+    if (GROUND_HAZARD_MOVE_IDS.has(id)) {
+      const isSeed = id === 'leech_seed' || id === 'worry_seed';
+      const isRock = id === 'stealth_rock';
+      const isToxic = id === 'toxic_spikes';
+      return {
+        subStyle: 'ground_hazard_traps',
+        paletteOverride: isSeed
+          ? [0xd8f5a2, 0x51cf66, 0x2b8a3e]
+          : isRock
+            ? [0xe2d4c3, 0xa68a64, 0x5c4b3c]
+            : isToxic
+              ? [0xd8f5a2, 0xb932d6, 0x4c1d95]
+              : [0xf1f5f9, 0x94a3b8, 0x475569],
+        powerScale: 1.06,
+        durationScale: 1.28,
+        burstWaves: 1,
+        audioVariant: 'status_hex',
+        styleTagZh: isSeed
+          ? '寄生藤种缠绕'
+          : isRock
+            ? '隐形浮岩陷阱'
+            : isToxic
+              ? '剧毒菱刺陷阱'
+              : '撒菱铁蒺藜阵',
+        anchorMode: isSeed ? 'target' : 'caster_fixed',
+      };
+    }
+    if (PSYCHIC_SLEEP_MOVE_IDS.has(id)) {
+      const isYawn = id === 'yawn';
+      const isDarkVoid = id === 'dark_void';
+      const isLev = id === 'telekinesis' || id === 'kinesis';
+      return {
+        subStyle: 'psychic_sleep_hypnosis',
+        paletteOverride: isDarkVoid
+          ? [0xf43f5e, 0x4c1d95, 0x090418]
+          : isYawn
+            ? [0xffffff, 0xbae6fd, 0xf0abfc]
+            : [0xffdeeb, 0xf472b6, 0x67e8f9],
+        powerScale: 1.05,
+        durationScale: 1.12,
+        burstWaves: 1,
+        audioVariant: 'status_hex',
+        styleTagZh: isYawn
+          ? '虹彩哈欠梦泡'
+          : isDarkVoid
+            ? '暗黑深渊黑洞'
+            : isLev
+              ? '念力浮空光环'
+              : '螺旋催眠幻波',
+        anchorMode: 'target',
+      };
+    }
+    if (SEAL_TAUNT_MOVE_IDS.has(id)) {
+      const isAnger = id === 'taunt' || id === 'swagger' || id === 'torment';
+      const isSealX = id === 'disable' || id === 'heal_block' || id === 'embargo' || id === 'imprison';
+      const isFairyLock = id === 'fairy_lock';
+      return {
+        subStyle: 'seal_taunt_disrupt',
+        paletteOverride: isAnger
+          ? [0xfff3bf, 0xff4d4f, 0x991b1b]
+          : isSealX
+            ? [0xffe3e3, 0xf43f5e, 0x7c3aed]
+            : isFairyLock
+              ? [0xfff0f6, 0xfcc2d7, 0xfab005]
+              : [0xfff9db, 0xffd43b, 0x38bdf8],
+        powerScale: 1.04,
+        durationScale: 1.05,
+        burstWaves: 1,
+        audioVariant: 'status_hex',
+        styleTagZh: isAnger
+          ? '赤焰激怒挑衅'
+          : isSealX
+            ? '绯红交叉封印'
+            : isFairyLock
+              ? '妖精金锁禁锢'
+              : '号令导引光环',
+        anchorMode: id === 'follow_me' || id === 'imprison' ? 'caster_follow' : 'target',
+      };
+    }
+    if (SWAP_TRICK_MOVE_IDS.has(id)) {
+      const isBerry = id === 'stuff_cheeks';
+      const isSwap =
+        id.includes('swap') || id.includes('split') || id === 'trick' || id === 'switcheroo' || id === 'psycho_shift' || id === 'bestow';
+      return {
+        subStyle: 'swap_trick_mimic',
+        paletteOverride: isBerry ? [0xffedd5, 0xfb923c, 0x51cf66] : [0xe0f7ff, 0x38bdf8, 0xf472b6],
+        powerScale: 1.02,
+        durationScale: 1.05,
+        burstWaves: 1,
+        audioVariant: 'status_hex',
+        styleTagZh: isBerry ? '丰盛树果大快朵颐' : isSwap ? '双轨光球戏法互换' : '棱镜映照仿效',
+        anchorMode: isBerry ? 'caster_follow' : 'target',
+      };
+    }
+    if (PHANTOM_CLONE_MOVE_IDS.has(id)) {
+      return {
+        subStyle: 'phantom_clone_dash',
+        paletteOverride: [0xffffff, 0xa5f3fc, 0x38bdf8],
+        powerScale: 1.04,
+        durationScale: 1.05,
+        burstWaves: 1,
+        audioVariant: 'status_buff',
+        styleTagZh: '残影高速分身',
+        anchorMode: 'caster_follow',
+      };
+    }
+    if (SPATIAL_SHRINK_MOVE_IDS.has(id)) {
+      return {
+        subStyle: 'spatial_shrink_pulse',
+        paletteOverride: [0xffffff, 0xc084fc, 0x7c3aed],
+        powerScale: 1.0,
+        durationScale: 0.95,
+        burstWaves: 1,
+        audioVariant: 'status_buff',
+        styleTagZh: '空间坍缩微化',
+        anchorMode: 'caster_follow',
+      };
+    }
+    if (DECOY_SUBSTITUTE_MOVE_IDS.has(id)) {
+      return {
+        subStyle: 'decoy_substitute_pop',
+        paletteOverride: [0xfef3c7, 0x51cf66, 0x2b8a3e],
+        powerScale: 1.08,
+        durationScale: 1.25,
+        burstWaves: 1,
+        audioVariant: 'status_barrier',
+        styleTagZh: id === 'shed_tail' ? '断尾替身偶阵' : '烟雾替身玩偶',
+        anchorMode: 'caster_fixed',
+      };
+    }
+    if (ARMOR_FORTIFY_MOVE_IDS.has(id)) {
+      const isCotton = id === 'cotton_guard';
+      const isBees = id === 'defend_order';
+      const isAcid = id === 'acid_armor';
+      const isChrome = id === 'iron_defense' || id === 'harden' || id === 'shelter';
+      return {
+        subStyle: 'armor_shell_fortify',
+        paletteOverride: isCotton
+          ? [0xffffff, 0xf8fafc, 0xdbeafe]
+          : isBees
+            ? [0xfef08a, 0xfacc15, 0xb45309]
+            : isAcid
+              ? [0xf5d0fe, 0xc084fc, 0x7e22ce]
+              : isChrome
+                ? [0xf8fafc, 0x94a3b8, 0x334155]
+                : [0xe0f7ff, 0x38bdf8, 0x0284c7],
+        powerScale: 1.06,
+        durationScale: 1.1,
+        burstWaves: 1,
+        audioVariant: 'status_barrier',
+        styleTagZh: isCotton
+          ? '蓬松棉絮护体'
+          : isBees
+            ? '蜂群护卫指令'
+            : isAcid
+              ? '液态水银溶化'
+              : isChrome
+                ? '精钢甲壳硬化'
+                : '硬壳旋流护身',
+        anchorMode: 'caster_follow',
+      };
+    }
+    if (WIND_SPEED_MOVE_IDS.has(id)) {
+      const isGear = id === 'shift_gear' || id === 'gear_up';
+      return {
+        subStyle: 'wind_speed_surge',
+        paletteOverride: isGear
+          ? [0xf8fafc, 0x94a3b8, 0xfbbf24]
+          : id === 'rock_polish'
+            ? [0xffffff, 0xfef08a, 0xd97706]
+            : [0xffffff, 0xa5f3fc, 0x38bdf8],
+        powerScale: 1.06,
+        durationScale: 1.05,
+        burstWaves: 1,
+        audioVariant: 'status_buff',
+        styleTagZh: isGear ? '咬合齿轮换档' : id === 'rock_polish' ? '岩壳抛光提速' : '疾风滑流加速',
+        anchorMode: 'caster_follow',
+      };
+    }
+    if (ELEMENTAL_DANCE_MOVE_IDS.has(id)) {
+      const isSwords = id === 'swords_dance';
+      const isDragon = id === 'dragon_dance' || id === 'clangorous_soul' || id === 'dragon_cheer';
+      const isQuiver = id === 'quiver_dance';
+      const isFeather = id === 'feather_dance';
+      const isLunar = id === 'lunar_dance';
+      const isEvo = id === 'extreme_evoboost';
+      return {
+        subStyle: 'elemental_dance_ritual',
+        paletteOverride: isSwords
+          ? [0xffffff, 0x7dd3fc, 0xfbbf24]
+          : isDragon
+            ? [0xfff3bf, 0xff6b24, 0x38bdf8]
+            : isQuiver
+              ? [0xfff0f6, 0xf472b6, 0x67e8f9]
+              : isLunar
+                ? [0xffffff, 0xe0f2fe, 0x818cf8]
+                : [0xffffff, 0xfde047, 0xff6b6b],
+        powerScale: isEvo ? 1.24 : 1.1,
+        durationScale: 1.12,
+        burstWaves: 1,
+        audioVariant: 'status_buff',
+        styleTagZh: isSwords
+          ? '六刃飞剑环舞'
+          : isDragon
+            ? '双龙赤蓝旋舞'
+            : isQuiver
+              ? '幻彩蝶鳞磷舞'
+              : isFeather
+                ? '雪羽飘散轻舞'
+                : isLunar
+                  ? '新月星辉祈舞'
+                  : isEvo
+                    ? '九彩齐聚升华'
+                    : '胜利烈焰旋舞',
+        anchorMode: 'caster_follow',
+      };
+    }
+    if (MARTIAL_POWER_MOVE_IDS.has(id)) {
+      const isShellSmash = id === 'shell_smash';
+      const isHone = id === 'hone_claws' || id === 'sharpen';
+      const isDrum = id === 'belly_drum';
+      const isCoil = id === 'coil';
+      return {
+        subStyle: 'martial_power_surge',
+        paletteOverride: isCoil
+          ? [0xd8f5a2, 0xa855f7, 0x2b8a3e]
+          : isHone
+            ? [0xffffff, 0xe2e8f0, 0x38bdf8]
+            : [0xfff3bf, 0xff6b24, 0xc92a2a],
+        powerScale: 1.08,
+        durationScale: 1.05,
+        burstWaves: 1,
+        audioVariant: 'status_buff',
+        styleTagZh: isShellSmash
+          ? '破壳爆裂觉醒'
+          : isHone
+            ? '利爪寒光磨砺'
+            : isDrum
+              ? '腹鼓震荡战波'
+              : isCoil
+                ? '盘蜷蛇灵蓄势'
+                : '斗志气焰爆发',
+        anchorMode: 'caster_follow',
+      };
+    }
+    if (CELESTIAL_MEDITATION_MOVE_IDS.has(id)) {
+      const isGeo = id === 'geomancy';
+      const isTailGlow = id === 'tail_glow';
+      const isNasty = id === 'nasty_plot';
+      return {
+        subStyle: 'celestial_meditation',
+        paletteOverride: isTailGlow
+          ? [0xffffff, 0xfef08a, 0xa3e635]
+          : isNasty
+            ? [0xf5d0fe, 0xa855f7, 0xf43f5e]
+            : isGeo
+              ? [0xffffff, 0x38bdf8, 0xf472b6]
+              : [0xf3d9fa, 0xe879f9, 0x67e8f9],
+        powerScale: isGeo ? 1.2 : 1.08,
+        durationScale: 1.12,
+        burstWaves: 1,
+        audioVariant: 'status_buff',
+        styleTagZh: isGeo
+          ? '七彩大地光柱'
+          : isTailGlow
+            ? '萤火星辉耀目'
+            : isNasty
+              ? '紫电诡计暗涌'
+              : '星轨冥想意境',
+        anchorMode: 'caster_follow',
+      };
+    }
+    if (BOTANICAL_GROWTH_MOVE_IDS.has(id)) {
+      const isField = id === 'grassy_terrain' || id === 'rototiller';
+      return {
+        subStyle: 'botanical_growth',
+        paletteOverride: [0xd8f5a2, 0x51cf66, 0x2b8a3e],
+        powerScale: isField ? 1.16 : 1.06,
+        durationScale: isField ? 1.28 : 1.08,
+        burstWaves: 1,
+        audioVariant: 'status_buff',
+        styleTagZh: id === 'grassy_terrain' ? '青草繁花场地' : id === 'flower_shield' ? '繁花绽放护环' : '生机藤花萌发',
+        anchorMode: isField ? 'caster_fixed' : 'caster_follow',
+      };
+    }
+    if (SPATIAL_ROOM_MATRIX_MOVE_IDS.has(id)) {
+      return {
+        subStyle: 'spatial_room_matrix',
+        paletteOverride: [0xffdeeb, 0xf06595, 0x7950f2],
+        powerScale: 1.16,
+        durationScale: 1.32,
+        burstWaves: 1,
+        audioVariant: 'status_buff',
+        styleTagZh: id === 'psychic_terrain' ? '霓虹超能场地' : id === 'gravity' ? '重力压制力场' : '异维空间矩阵',
+        anchorMode: 'caster_fixed',
+      };
+    }
+    if (WARP_TELEPORT_MOVE_IDS.has(id)) {
+      return {
+        subStyle: 'warp_teleport',
+        paletteOverride: [0xffffff, 0xa5f3fc, 0x22d3ee],
+        powerScale: 1.08,
+        durationScale: 0.96,
+        burstWaves: 1,
+        audioVariant: 'status_buff',
+        styleTagZh: id === 'baton_pass' ? '接棒跃迁光柱' : '瞬移空间折跃',
+        anchorMode: 'caster_follow',
+      };
+    }
+    if (HOLO_TRANSFORM_MOVE_IDS.has(id)) {
+      return {
+        subStyle: 'holo_transform',
+        paletteOverride: [0xffffff, 0x22d3ee, 0xf472b6],
+        powerScale: 1.04,
+        durationScale: 1.02,
+        burstWaves: 1,
+        audioVariant: 'status_buff',
+        styleTagZh: '全息扫描变身',
+        anchorMode: 'caster_follow',
+      };
+    }
+    if (PLAYFUL_CELEBRATE_MOVE_IDS.has(id)) {
+      const isSplash = id === 'splash';
+      const isCoins = id === 'happy_hour';
+      const isMetro = id === 'metronome';
+      return {
+        subStyle: 'playful_celebrate',
+        paletteOverride: isSplash ? [0xffffff, 0x38bdf8, 0x0284c7] : [0xffffff, 0xffd43b, 0xf472b6],
+        powerScale: 1.02,
+        durationScale: 1.0,
+        burstWaves: 1,
+        audioVariant: isCoins ? 'coin_rain' : 'melody',
+        styleTagZh: isSplash ? '欢腾水花跃起' : isCoins ? '金币漫天欢乐' : isMetro ? '摇摆挥指节拍' : '庆典彩带星雨',
+        anchorMode: 'caster_follow',
+      };
+    }
+    if (AQUA_HEAL_MOVE_IDS.has(id)) {
+      const isShore = id === 'shore_up';
+      return {
+        subStyle: 'aqua_heal_ring',
+        paletteOverride: isShore ? [0xfff3bf, 0xe9c46a, 0xa47148] : [0xe0f7ff, 0x38bdf8, 0x69db7c],
+        powerScale: 1.06,
+        durationScale: 1.1,
+        burstWaves: 1,
+        audioVariant: 'status_heal',
+        styleTagZh: isShore ? '聚沙成丘治愈' : id === 'life_dew' ? '生命露珠甘霖' : '液态水流愈环',
+        anchorMode: 'caster_follow',
+      };
+    }
+    if (CELESTIAL_HEAL_MOVE_IDS.has(id)) {
+      const isMoon = id === 'moonlight' || id === 'lunar_blessing';
+      const isFloral = id === 'floral_healing' || id === 'jungle_healing';
+      return {
+        subStyle: 'celestial_heal_beam',
+        paletteOverride: isMoon ? [0xffffff, 0xbae6fd, 0x818cf8] : isFloral ? [0xfff0f6, 0xff85c0, 0x51cf66] : [0xffffff, 0xfff3bf, 0x69db7c],
+        powerScale: 1.1,
+        durationScale: 1.12,
+        burstWaves: 1,
+        audioVariant: 'status_heal',
+        styleTagZh: isMoon ? '皎洁月华光柱' : isFloral ? '繁花馥郁疗愈' : '天降金辉光合',
+        anchorMode: 'caster_follow',
+      };
+    }
+    if (CHIME_HEAL_MOVE_IDS.has(id)) {
+      const isWish = id === 'wish' || id === 'healing_wish';
+      return {
+        subStyle: 'chime_heal_wave',
+        paletteOverride: isWish ? [0xffffff, 0xffe066, 0xfbbf24] : [0xffffff, 0x69db7c, 0xffe066],
+        powerScale: 1.08,
+        durationScale: 1.1,
+        burstWaves: 1,
+        audioVariant: 'melody',
+        styleTagZh: isWish ? '流星祈愿星辉' : id === 'heal_pulse' ? '治愈心波脉冲' : '金铃清音愈波',
+        anchorMode: id === 'heal_pulse' ? 'target' : 'caster_follow',
+      };
+    }
+    if (SLEEP_REST_MOVE_IDS.has(id)) {
+      return {
+        subStyle: 'sleep_rest_bubbles',
+        paletteOverride: id === 'roost' ? [0xffffff, 0xd8f5a2, 0x69db7c] : [0xffffff, 0xbae6fd, 0x38bdf8],
+        powerScale: 1.04,
+        durationScale: 1.1,
+        burstWaves: 1,
+        audioVariant: 'status_heal',
+        styleTagZh: id === 'roost' ? '落羽栖息疗愈' : '梦泡泡安眠回复',
+        anchorMode: 'caster_follow',
+      };
+    }
+    if (CELLULAR_REGEN_MOVE_IDS.has(id)) {
+      const isRev = id === 'revival_blessing';
+      return {
+        subStyle: 'cellular_regen',
+        paletteOverride: isRev ? [0xffffff, 0xffe066, 0xfbbf24] : [0xffffff, 0x69db7c, 0x67e8f9],
+        powerScale: isRev ? 1.18 : 1.06,
+        durationScale: 1.08,
+        burstWaves: 1,
+        audioVariant: 'status_heal',
+        styleTagZh:
+          id === 'ingrain'
+            ? '盘根扎土汲愈'
+            : id === 'soft_boiled' || id === 'milk_drink'
+              ? '暖光生蛋滋养'
+              : isRev
+                ? '圣光复生祈祷'
+                : '双螺旋生命再生',
+        anchorMode: 'caster_follow',
+      };
+    }
     if (id === 'electric_terrain') {
       return {
         subStyle: 'electric_web_field',
@@ -523,38 +1599,78 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
     if (!NON_BARRIER_STATUS_IDS.has(id) && (BARRIER_MOVE_IDS.has(id) || behavior === 'team_def_screen' || behavior === 'orbit_guard' || behavior === 'taunt_guard')) {
       const isAurora = id === 'aurora_veil';
       const isCotton = id === 'cotton_guard';
-      const isWall = id === 'light_screen' || id === 'reflect' || id === 'reflect_screen' || id === 'wide_guard' || id === 'quick_guard' || id === 'mat_block';
+      const isReflect = id === 'reflect' || id === 'reflect_screen';
+      const isLightScreen = id === 'light_screen';
+      const isTacticalWall = id === 'wide_guard' || id === 'quick_guard' || id === 'mat_block';
+      const isSanctuary = id === 'safeguard' || id === 'crafty_shield';
+      const isWall = isReflect || isLightScreen || isTacticalWall || isSanctuary;
+      const isKingsShield = id === 'kings_shield';
+      const isDetect = id === 'detect';
+      const isProtect = id === 'protect' || id === 'protect_barrier';
+      const isIron = id === 'iron_defense' || id === 'shelter';
       return {
         subStyle: 'status_barrier',
         paletteOverride: isAurora
-          ? [0xe0fbff, 0x22d3ee, 0xc084fc]
+          ? [0xe0fff4, 0x22d3ee, 0xc084fc]
           : isCotton
             ? [0xffffff, 0xf8fafc, 0xdbeafe]
-            : id === 'burning_bulwark'
-              ? [0xfff3bf, 0xff6b24, 0xb91c1c]
-              : id === 'spiky_shield'
-                ? [0xd8f5a2, 0x51cf66, 0x2b8a3e]
-                : id === 'baneful_bunker'
-                  ? [0xf0b8ff, 0xae3ec9, 0x4c1d95]
-                  : [0xe7f5ff, 0x74c0fc, 0x228be6],
-        powerScale: 1.05,
-        durationScale: isAurora ? 1.25 : 1.05,
+            : isReflect
+              ? [0xf8fcff, 0x99e9f2, 0x5c7cfa]
+              : isLightScreen
+                ? [0xfff9db, 0xffd43b, 0xf783ac]
+                : isTacticalWall
+                  ? [0xe7f5ff, 0x38bdf8, 0x1e40af]
+                  : isSanctuary
+                    ? [0xe6fcf5, 0x63e6be, 0x20c997]
+                    : isKingsShield
+                      ? [0xfff3bf, 0xfab005, 0x4c1d95]
+                      : isDetect
+                        ? [0xfff9db, 0xfcc419, 0xe67700]
+                        : isProtect
+                          ? [0xd3f9d8, 0x38d9a9, 0x0ca678]
+                          : isIron
+                            ? [0xf1f5f9, 0x94a3b8, 0x334155]
+                            : id === 'burning_bulwark'
+                              ? [0xfff3bf, 0xff6b24, 0x7f1d1d]
+                              : id === 'spiky_shield'
+                                ? [0xd8f5a2, 0x51cf66, 0x1b4332]
+                                : id === 'baneful_bunker'
+                                  ? [0xf3d9fa, 0xbe4bdb, 0x3b0764]
+                                  : [0xe7f5ff, 0x74c0fc, 0x3b5bdb],
+        powerScale: 1.08,
+        durationScale: isAurora ? 1.48 : isWall ? 1.42 : 1.24,
         burstWaves: 1,
         audioVariant: 'status_barrier',
         styleTagZh: isAurora
           ? '璀璨极光天幕'
           : isCotton
             ? '蓬松棉絮护体'
-            : isWall
-              ? '晶格光墙屏障'
-              : id === 'burning_bulwark'
-                ? '烈焰六棱护盾'
-                : id === 'spiky_shield'
-                  ? '棘刺六棱护盾'
-                  : id === 'magnetic_flux'
-                    ? '磁场电弧护盾'
-                    : '六棱晶面结界',
-        anchorMode: 'caster_follow',
+            : isReflect
+              ? '镜面棱晶反射壁'
+              : isLightScreen
+                ? '圣光折射棱镜墙'
+                : isTacticalWall
+                  ? '重装战术光盾阵'
+                  : isSanctuary
+                    ? '圣洁翠光守护壁'
+                    : isKingsShield
+                      ? '王权纹章金盾'
+                      : isDetect
+                        ? '极意看穿光盾'
+                        : isProtect
+                          ? '六棱硬光守御盾'
+                          : id === 'burning_bulwark'
+                            ? '熔岩烈焰壁垒'
+                            : id === 'spiky_shield'
+                              ? '棘刺重装护盾'
+                              : id === 'baneful_bunker'
+                                ? '剧毒重甲碉堡'
+                                : id === 'magnetic_flux'
+                                  ? '磁场电弧护盾'
+                                  : '六棱晶面结界',
+        // Ground-anchored walls (Reflect, Light Screen, Wide Guard, Safeguard, Aurora Veil) stand firmly planted on the terrain;
+        // personal body shields (Protect, Spiky Shield, King's Shield, Burning Bulwark, Cotton Guard) move with the Pokémon!
+        anchorMode: isWall || isAurora ? 'caster_fixed' : 'caster_follow',
         electricArc:
           type === 'electric'
             ? {
@@ -738,6 +1854,286 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
               motif: 'aura_crackle',
             }
           : undefined,
+    };
+  }
+
+  // 2B. Batch 4 De-Homogenized Cross-Type Offensive Visual Families
+  if (MARTIAL_KICK_MOVE_IDS.has(id)) {
+    const isBlaze = id === 'blaze_kick';
+    const isTrop = id === 'trop_kick';
+    const isIce = id === 'triple_axel';
+    const isThunder = id === 'thunderous_kick';
+    return {
+      subStyle: 'martial_kick_arc',
+      paletteOverride: isBlaze
+        ? [0xfff3bf, 0xff6b24, 0xc92a2a]
+        : isTrop
+          ? [0xd8f5a2, 0x51cf66, 0x2b8a3e]
+          : isIce
+            ? [0xffffff, 0x67e8f9, 0x0284c7]
+            : isThunder
+              ? [0xfff9db, 0xffb703, 0xe85d04]
+              : undefined,
+      powerScale,
+      durationScale,
+      burstWaves: id.includes('triple') ? 3 : id.includes('double') ? 2 : 1,
+      audioVariant: 'default',
+      styleTagZh: isBlaze
+        ? '烈焰回旋蹴击'
+        : isTrop
+          ? '热带旋风踢击'
+          : isIce
+            ? '三连冰旋蹴击'
+            : isThunder
+              ? '雷鸣破空飞踢'
+              : '疾风回旋蹴击',
+    };
+  }
+  if (CLAW_RAKE_MOVE_IDS.has(id)) {
+    const isMetal = id === 'metal_claw';
+    const isDragon = id === 'dragon_claw';
+    const isShadow = id === 'shadow_claw';
+    return {
+      subStyle: 'claw_rake_slash',
+      paletteOverride: isMetal
+        ? [0xffffff, 0xcbd5e1, 0x475569]
+        : isDragon
+          ? [0xd8f5a2, 0x51cf66, 0x7c3aed]
+          : isShadow
+            ? [0xf5d0fe, 0x9333ea, 0x1e1b4b]
+            : [0xffffff, 0xfef3c7, 0xd97706],
+      powerScale,
+      durationScale,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: isMetal ? '精钢三道爪痕' : isDragon ? '龙焰三裂爪击' : isShadow ? '暗影三道爪裂' : '三道利爪撕裂',
+    };
+  }
+  if (WING_GUST_MOVE_IDS.has(id)) {
+    const isSteel = id === 'steel_wing';
+    const isEsper = id === 'esper_wing';
+    return {
+      subStyle: 'wing_gust_cleave',
+      paletteOverride: isSteel
+        ? [0xffffff, 0xe2e8f0, 0x64748b]
+        : isEsper
+          ? [0xfff0f6, 0xe879f9, 0x7c3aed]
+          : [0xffffff, 0xbae6fd, 0x38bdf8],
+      powerScale,
+      durationScale,
+      burstWaves: id === 'dual_wingbeat' ? 2 : 1,
+      audioVariant: 'default',
+      styleTagZh: isSteel ? '寒光钢翼双斩' : isEsper ? '念光气场羽翼' : '双翼烈风横扫',
+    };
+  }
+  if (SPECIALTY_THROW_BOMB_MOVE_IDS.has(id)) {
+    const isEgg = id === 'egg_bomb';
+    const isInk = id === 'octazooka';
+    const isPresent = id === 'present';
+    const isAnchor = id === 'anchor_shot';
+    const isChain = id === 'malignant_chain';
+    const isSalt = id === 'salt_cure';
+    const isInfest = id === 'infestation';
+    return {
+      subStyle: 'specialty_throw_bomb',
+      paletteOverride: isEgg
+        ? [0xffffff, 0xfffbeb, 0xf97316]
+        : isInk
+          ? [0x64748b, 0x1e293b, 0x020617]
+          : isPresent
+            ? [0xfff3bf, 0xe11d48, 0xfbbf24]
+            : isAnchor
+              ? [0xe2e8f0, 0x64748b, 0x1e293b]
+              : isChain
+                ? [0xf5d0fe, 0x9333ea, 0xa3e635]
+                : isSalt
+                  ? [0xffffff, 0xf1f5f9, 0xbae6fd]
+                  : isInfest
+                    ? [0xfef08a, 0x65a30d, 0x3f6212]
+                    : undefined,
+      powerScale,
+      durationScale,
+      burstWaves: 1,
+      audioVariant: isEgg || isPresent ? 'explosion' : 'default',
+      styleTagZh: isEgg
+        ? '破壳爆裂炸蛋'
+        : isInk
+          ? '墨汁喷溅桶炮'
+          : isPresent
+            ? '彩带礼盒惊爆'
+            : isAnchor
+              ? '锁链铁锚重掷'
+              : isChain
+                ? '剧毒锁链绞杀'
+                : isSalt
+                  ? '岩盐结晶腌渍'
+                  : isInfest
+                    ? '虫群缠绕侵袭'
+                    : id === 'syrup_bomb'
+                      ? '黏稠糖浆爆裂'
+                      : '特制投掷爆弹',
+    };
+  }
+  if (ENERGY_ORB_SPHERE_MOVE_IDS.has(id)) {
+    const isSnipe = id === 'snipe_shot';
+    const isAura = id === 'aura_sphere' || id === 'focus_blast';
+    const isGhost = id === 'night_shade' || id === 'night_daze' || id === 'bitter_malice' || id === 'infernal_parade' || id === 'ruination';
+    return {
+      subStyle: 'energy_orb_sphere',
+      paletteOverride: isSnipe
+        ? [0xffffff, 0x38bdf8, 0x0284c7]
+        : isAura
+          ? [0xe0f7ff, 0x38bdf8, 0x1d4ed8]
+          : isGhost
+            ? [0xf5d0fe, 0x6366f1, 0x1e1b4b]
+            : undefined,
+      powerScale,
+      durationScale,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: isSnipe ? '超音速水针狙击' : isAura ? '双环气功波导弹' : isGhost ? '幽影怨念魔球' : '旋环等离子光球',
+    };
+  }
+  if (TAIL_SWEEP_SLAM_MOVE_IDS.has(id)) {
+    const isIron = id === 'iron_tail';
+    const isAqua = id === 'aqua_tail';
+    const isDragon = id === 'dragon_tail' || id === 'breaking_swipe';
+    const isPoison = id === 'poison_tail';
+    return {
+      subStyle: 'tail_sweep_slam',
+      paletteOverride: isIron
+        ? [0xffffff, 0xe2e8f0, 0x475569]
+        : isAqua
+          ? [0xe0f7ff, 0x38bdf8, 0x0284c7]
+          : isDragon
+            ? [0xd8f5a2, 0x34d399, 0x7c3aed]
+            : isPoison
+              ? [0xf5d0fe, 0xc026d3, 0x581c87]
+              : [0xffffff, 0xfef3c7, 0xd97706],
+      powerScale,
+      durationScale,
+      burstWaves: 1,
+      audioVariant: isAqua ? 'steam' : 'default',
+      styleTagZh: isIron ? '寒光钢尾横扫' : isAqua ? '激流水尾重抽' : isDragon ? '巨龙摆尾重击' : isPoison ? '剧毒尾鞭横抽' : '巨尾横扫重抽',
+    };
+  }
+  if (id === 'lick') {
+    return {
+      subStyle: 'spectral_tongue_lick',
+      paletteOverride: [0xffd6e7, 0xf472b6, 0xbe185d],
+      powerScale,
+      durationScale: 0.92,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '幽影长舌舔舐',
+    };
+  }
+  if (KARATE_PALM_CHOP_MOVE_IDS.has(id)) {
+    const isBrick = id === 'brick_break';
+    const isCross = id === 'cross_chop' || id === 'dual_chop';
+    const isChop = isBrick || isCross || id === 'karate_chop';
+    return {
+      subStyle: 'karate_palm_chop',
+      paletteOverride: isBrick ? [0xfff3bf, 0xf97316, 0x9b2226] : undefined,
+      powerScale,
+      durationScale,
+      burstWaves: isCross ? 2 : 1,
+      audioVariant: 'default',
+      styleTagZh: isBrick ? '碎瓦破障手刀' : isCross ? '十字交错劈斩' : isChop ? '凌厉空手劈击' : '震荡掌劲冲击',
+    };
+  }
+  if (COUNTER_PARRY_MOVE_IDS.has(id)) {
+    return {
+      subStyle: 'counter_parry_burst',
+      paletteOverride: [0xfff9db, 0xff4d4f, 0x991b1b],
+      powerScale,
+      durationScale,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: id === 'counter' ? '蓄势双倍奉还' : '受创蓄能反击波',
+    };
+  }
+  if (AERIAL_DIVE_MOVE_IDS.has(id)) {
+    const isEmerald = id === 'dragon_ascent';
+    const isBrave = id === 'brave_bird';
+    return {
+      subStyle: 'aerial_dive_plunge',
+      paletteOverride: isEmerald
+        ? [0xd8f5a2, 0x34d399, 0xfbbf24]
+        : isBrave
+          ? [0xe0f7ff, 0x38bdf8, 0xf97316]
+          : undefined,
+      powerScale: Math.max(powerScale, isEmerald ? 1.25 : 1.05),
+      durationScale,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: isEmerald ? '碧穹画龙俯冲' : isBrave ? '青焰勇鸟俯冲' : '高空急降重坠',
+    };
+  }
+  if (AQUATIC_SURGE_MOVE_IDS.has(id)) {
+    return {
+      subStyle: 'aquatic_surge_dash',
+      paletteOverride: [0xffffff, 0x38bdf8, 0x0284c7],
+      powerScale,
+      durationScale,
+      burstWaves: 1,
+      audioVariant: 'steam',
+      styleTagZh: id === 'waterfall' ? '破浪攀瀑激冲' : id === 'aqua_jet' ? '急流水流喷射' : '惊涛破浪水冲',
+    };
+  }
+  if (MARTIAL_THROW_MOVE_IDS.has(id)) {
+    return {
+      subStyle: 'martial_throw_slam',
+      paletteOverride: [0xfff3bf, 0xf97316, 0x991b1b],
+      powerScale,
+      durationScale,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: id === 'seismic_toss' ? '环穹地球上投' : '过肩抛摔重砸',
+    };
+  }
+  if (id === 'psyblade') {
+    return {
+      subStyle: 'blade_cleave',
+      paletteOverride: [0xfff0f6, 0xe879f9, 0x7c3aed],
+      powerScale,
+      durationScale,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '灵能精神剑斩',
+    };
+  }
+  if (id === 'wring_out') {
+    return {
+      subStyle: 'whip_lash',
+      paletteOverride: [0xf1f5f9, 0x94a3b8, 0x475569],
+      powerScale,
+      durationScale,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '紧束绞紧抽击',
+    };
+  }
+  if (id === 'signal_beam') {
+    return {
+      subStyle: 'tri_element_beam',
+      paletteOverride: [0xff6b6b, 0x38bdf8, 0x51cf66],
+      powerScale,
+      durationScale,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '双频信号光束',
+    };
+  }
+  if (id === 'strange_steam') {
+    return {
+      subStyle: 'scald_steam',
+      paletteOverride: [0xfff0f6, 0xf472b6, 0xc084fc],
+      powerScale,
+      durationScale,
+      burstWaves: 1,
+      audioVariant: 'steam',
+      styleTagZh: '粉雾妖精蒸汽',
     };
   }
 
@@ -3183,10 +4579,14 @@ export function resolveMoveCasterMotion3D(input: MoveStyleInput): MoveCasterMoti
     case 'speed_dash':
     case 'v_emblem_dive':
     case 'drill_horn':
+    case 'wing_gust_cleave':
+    case 'aquatic_surge_dash':
       return 'dash_through';
     case 'anvil_slam':
     case 'seismic_stomp':
     case 'timber_smash':
+    case 'aerial_dive_plunge':
+    case 'martial_throw_slam':
       return 'leap_slam';
     case 'flame_wheel_roll':
     case 'play_rough_tumble':
@@ -3198,6 +4598,11 @@ export function resolveMoveCasterMotion3D(input: MoveStyleInput): MoveCasterMoti
     case 'toxic_stabs':
     case 'shadow_ambush':
     case 'whip_lash':
+    case 'martial_kick_arc':
+    case 'claw_rake_slash':
+    case 'tail_sweep_slam':
+    case 'spectral_tongue_lick':
+    case 'karate_palm_chop':
       return 'melee_rush';
     case 'rapid_flurry':
       return damageClass === 'physical' ? 'melee_rush' : 'none';
@@ -3289,11 +4694,36 @@ export function resolveMoveImpactImpulse3D(input: MoveStyleInput): MoveImpactImp
       };
     }
     if (prof.subStyle === 'status_barrier') {
+      const isMistLike =
+        id === 'mist' ||
+        id === 'haze' ||
+        id === 'misty_terrain' ||
+        id === 'smokescreen' ||
+        id === 'aromatic_mist' ||
+        id === 'sand_attack';
+      const isDeflectWall =
+        id === 'reflect' ||
+        id === 'reflect_screen' ||
+        id === 'light_screen' ||
+        id === 'wide_guard' ||
+        id === 'quick_guard' ||
+        id === 'mat_block' ||
+        id === 'safeguard';
+      if (isMistLike) {
+        return {
+          mode: 'radial_blast',
+          strength: 2.2,
+          lift: 0.9,
+          radius: 4.5,
+          affectsOrbs: true,
+          affectsActors: false,
+        };
+      }
       return {
-        mode: 'radial_blast',
-        strength: 3.2,
-        lift: 1.2,
-        radius: 4.5,
+        mode: isDeflectWall ? 'directional_push' : 'radial_blast',
+        strength: isDeflectWall ? 9.5 : 7.5,
+        lift: isDeflectWall ? 2.2 : 1.8,
+        radius: isDeflectWall ? 6.0 : 5.2,
         affectsOrbs: true,
         affectsActors: false,
       };
@@ -3471,7 +4901,51 @@ export function resolveSkillEntityLabelsZh(input: MoveStyleInput): SkillEntityLa
   }
   if (id === 'stealth_rock') return make('浮岩', '浮岩数量', '分布密度', '浮岩大小');
   if (id === 'spikes' || id === 'toxic_spikes') return make('菱刺', '菱刺数量', '分布密度', '菱刺大小');
-  if (id === 'sticky_web') return make('蛛丝', '蛛丝数量', '蛛网密度', '蛛网大小');
+  if (id === 'sticky_web' || id === 'spider_web') return make('蛛丝', '蛛丝数量', '蛛网密度', '蛛网大小');
+  if (id === 'silk_trap') return make('丝茧', '丝肋数量', '网结密度', '丝茧大小');
+  if (id === 'string_shot' || id === 'toxic_thread') {
+    return make(id === 'toxic_thread' ? '毒丝' : '吐丝', '丝束数量', '缠绕密度', '丝束粗细');
+  }
+  if (prof.subStyle === 'spore_powder_cloud') {
+    return make(id === 'cotton_spore' ? '棉孢' : id === 'sand_attack' ? '沙尘' : '孢子粉', '粉团数量', '飘散密度', '粉团大小');
+  }
+  if (prof.subStyle === 'spectral_wisp_curse') return make('鬼火', '鬼火数量', '环绕密度', '鬼火大小');
+  if (prof.subStyle === 'acoustic_status_wave') return make('声波', '波环数量', '波动密度', '波环大小');
+  if (prof.subStyle === 'gaze_intimidate_lock') {
+    return make(id === 'spotlight' ? '光柱' : id === 'flash' ? '星芒' : '准星', '射线数量', '聚焦密度', '光效大小');
+  }
+  if (prof.subStyle === 'charm_heart_aura') return make('爱心', '爱心数量', '飘散密度', '爱心大小');
+  if (prof.subStyle === 'gale_repel_gust') return make('风带', '风带数量', '气流密度', '风带粗细');
+  if (prof.subStyle === 'liquid_tar_toxic_splash') {
+    return make(id === 'octolock' ? '触手' : id === 'tar_shot' ? '沥青团' : id === 'soak' ? '水团' : '毒液泡');
+  }
+  if (prof.subStyle === 'electric_status_arc') return make('电磁环', '电环数量', '放电密度', '电环粗细');
+  if (prof.subStyle === 'ground_hazard_traps') {
+    return make(id === 'leech_seed' || id === 'worry_seed' ? '藤蔓' : id === 'stealth_rock' ? '浮岩' : '菱刺');
+  }
+  if (prof.subStyle === 'psychic_sleep_hypnosis') return make(id === 'yawn' ? '梦泡' : '催眠环');
+  if (prof.subStyle === 'seal_taunt_disrupt') return make('封印纹', '纹刺数量', '分布密度', '封印大小');
+  if (prof.subStyle === 'swap_trick_mimic') return make('戏法光球', '光球数量', '轨迹密度', '光球大小');
+  if (prof.subStyle === 'phantom_clone_dash') return make('残影分身', '残影数量', '环绕密度', '残影大小');
+  if (prof.subStyle === 'spatial_shrink_pulse') return make('坍缩光环', '光环数量', '收缩密度', '光环大小');
+  if (prof.subStyle === 'decoy_substitute_pop') return make('替身玩偶', '烟团数量', '烟雾密度', '玩偶大小');
+  if (prof.subStyle === 'armor_shell_fortify') {
+    return make(id === 'cotton_guard' ? '棉絮团' : id === 'defend_order' ? '护卫蜂' : '甲壳片');
+  }
+  if (prof.subStyle === 'wind_speed_surge') return make(id === 'shift_gear' || id === 'gear_up' ? '齿轮' : '风带');
+  if (prof.subStyle === 'elemental_dance_ritual') return make(id === 'swords_dance' ? '飞剑' : id === 'feather_dance' ? '雪羽' : '旋舞光带');
+  if (prof.subStyle === 'martial_power_surge') return make(id === 'shell_smash' ? '壳片' : '斗气柱');
+  if (prof.subStyle === 'celestial_meditation') return make(id === 'geomancy' ? '七彩光柱' : '星轨星辰');
+  if (prof.subStyle === 'botanical_growth') return make('藤花', '藤花数量', '分布密度', '藤花大小');
+  if (prof.subStyle === 'spatial_room_matrix') return make('超能晶格', '晶格数量', '力场密度', '晶格大小');
+  if (prof.subStyle === 'warp_teleport') return make('跃迁光环', '光环数量', '跃迁密度', '光柱粗细');
+  if (prof.subStyle === 'holo_transform') return make('全息像素', '像素数量', '扫描密度', '扫描大小');
+  if (prof.subStyle === 'playful_celebrate') return make(id === 'splash' ? '水花' : id === 'happy_hour' ? '金币' : '彩带');
+  if (prof.subStyle === 'aqua_heal_ring') return make(id === 'shore_up' ? '金沙' : '水愈滴');
+  if (prof.subStyle === 'celestial_heal_beam') return make(id === 'moonlight' ? '月华光点' : '金辉光点');
+  if (prof.subStyle === 'chime_heal_wave') return make(id === 'wish' || id === 'healing_wish' ? '流星环' : '铃音波环');
+  if (prof.subStyle === 'sleep_rest_bubbles') return make(id === 'roost' ? '雪羽' : '梦泡泡');
+  if (prof.subStyle === 'cellular_regen') return make(id === 'ingrain' ? '生机根须' : '再生光珠');
   if (id === 'icicle_spear' || id === 'icicle_crash' || id === 'ice_shard' || id === 'blizzard' || id === 'ice_beam' || id === 'sheer_cold' || id === 'mountain_gale') {
     return make(id === 'ice_shard' ? '冰砾' : '冰凌');
   }
@@ -3507,6 +4981,20 @@ export function resolveSkillEntityLabelsZh(input: MoveStyleInput): SkillEntityLa
   if (prof.subStyle === 'blade_cleave' || prof.subStyle === 'x_scissor_cleave' || id === 'behemoth_blade') {
     return make('斩刃', '斩刃数量', '斩击密度', '斩刃大小');
   }
+  if (prof.subStyle === 'martial_kick_arc') return make('蹴击弧光', '踢击波数', '气浪密度', '弧光大小');
+  if (prof.subStyle === 'claw_rake_slash') return make('利爪痕', '爪痕数量', '撕裂密度', '爪痕大小');
+  if (prof.subStyle === 'wing_gust_cleave') return make('翼羽', '羽片数量', '风压密度', '翼刃大小');
+  if (prof.subStyle === 'specialty_throw_bomb') {
+    return make(id === 'salt_cure' ? '盐晶块' : id === 'egg_bomb' ? '蛋壳片' : id === 'octazooka' ? '墨水弹' : id === 'anchor_shot' ? '铁锚' : '投掷体');
+  }
+  if (prof.subStyle === 'energy_orb_sphere') return make(id === 'snipe_shot' ? '水针弹' : '气功球');
+  if (prof.subStyle === 'tail_sweep_slam') return make('重尾弧', '尾浪层数', '挥击密度', '尾弧大小');
+  if (prof.subStyle === 'spectral_tongue_lick') return make('灵舌', '电芒数量', '扫掠密度', '灵舌大小');
+  if (prof.subStyle === 'karate_palm_chop') return make(id === 'brick_break' ? '碎瓦片' : '掌劲环');
+  if (prof.subStyle === 'counter_parry_burst') return make('反击波', '波环数量', '蓄能密度', '反击大小');
+  if (prof.subStyle === 'aerial_dive_plunge') return make('俯冲尾流', '尾流条数', '俯冲密度', '冲击规模');
+  if (prof.subStyle === 'aquatic_surge_dash') return make('破浪水花', '浪花数量', '水幕密度', '水浪大小');
+  if (prof.subStyle === 'martial_throw_slam') return make('投摔气浪', '气浪环数', '砸地密度', '冲击规模');
   if (prof.subStyle === 'flame_pillar_ring' || prof.subStyle === 'volcanic_eruption') {
     return make(type === 'fire' ? '火柱' : type === 'water' ? '水柱' : type === 'rock' ? '岩柱' : '能量柱');
   }
@@ -3530,15 +5018,16 @@ export function resolveSkillEntityLabelsZh(input: MoveStyleInput): SkillEntityLa
     return make('极光幕', '极光幕数', '幕布密度', '幕布大小');
   }
   if (prof.subStyle === 'status_barrier') {
+    if (id === 'reflect' || id === 'reflect_screen') {
+      return make('镜壁', '镜壁片数', '排列密度', '镜壁大小');
+    }
     const isWall =
       id === 'light_screen' ||
-      id === 'reflect' ||
-      id === 'reflect_screen' ||
       id === 'wide_guard' ||
       id === 'quick_guard' ||
       id === 'mat_block' ||
       id === 'safeguard';
-    return make(isWall ? '光墙' : '晶盾', isWall ? '光墙片数' : '盾面数量', '排列密度', isWall ? '光墙大小' : '盾面大小');
+    return make(isWall ? '光墙' : '六棱晶盾', isWall ? '光墙片数' : '盾面数量', '排列密度', isWall ? '光墙大小' : '盾面大小');
   }
   if (prof.subStyle === 'life_siphon') {
     return make('吸取光珠', '光珠数量', '吸取密度', '光珠大小');

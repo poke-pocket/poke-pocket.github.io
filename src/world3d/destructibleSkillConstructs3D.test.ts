@@ -13,7 +13,7 @@ import {
   resolveMoveStyleProfile3D,
   resolveSkillEntityLabelsZh,
 } from './moveVisualSignature3D';
-import { createPhysicalSkillVfx3D } from './physicalSkillVfx3D';
+import { createPhysicalSkillVfx3D, resolveSkillVfxArchetype3D } from './physicalSkillVfx3D';
 import { applySkillToWorldDestruction3D, resolveSkillLandformProfile3D } from './worldSkillInteraction3D';
 import { createWorldSurfaceAccumulation3D } from './worldSurfaceAccumulation3D';
 import { createWorldDestructionManager3D } from './worldDestructionState3D';
@@ -175,7 +175,7 @@ describe('DestructibleSkillConstructs3D & 18-Type Authentic Projectile/Landform 
     expect(boltStrike.subStyle).toBe('sky_lightning_strike');
     expect(resolveMoveCasterMotion3D(SURVIVOR_SKILLS.bolt_strike)).toBe('none');
     expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.catastropika).subStyle).toBe('comet_dash');
-    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.dragon_ascent).subStyle).toBe('comet_dash');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.dragon_ascent).subStyle).toBe('aerial_dive_plunge');
 
     // Caster-anchored / following Electric zones & distinct per-move arc thickness/colors
     const electroweb = resolveMoveStyleProfile3D(SURVIVOR_SKILLS.electroweb);
@@ -612,7 +612,7 @@ describe('DestructibleSkillConstructs3D & 18-Type Authentic Projectile/Landform 
     expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.trick_room).anchorMode).toBe('caster_fixed');
     expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.gravity).anchorMode).toBe('caster_fixed');
     expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.lava_plume).anchorMode).toBe('caster_follow');
-    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.taunt).subStyle).toBe('status_hex');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.taunt).subStyle).toBe('seal_taunt_disrupt');
 
     // 5. Casting Dark Pulse, Close Combat, Avalanche, Cotton Guard, Spikes, Stealth Rock, Sticky Web, Grassy/Psychic Terrain
     //    spawns zero giant IcosahedronGeometry barrier spheres and scales cleanly with entityCountMult!
@@ -713,6 +713,184 @@ describe('DestructibleSkillConstructs3D & 18-Type Authentic Projectile/Landform 
     // 4. Clean disposal leaves zero leaked children on vfxRoot
     vfx.dispose();
     expect(vfxRoot.children.length).toBe(0);
+    particles.dispose();
+  });
+
+  it('gives Reflect, Light Screen, Protect, King Shield, Burning Bulwark, Aurora Veil & Trick Room distinct architectural beveled glass/hex visuals and kinetic deflection', () => {
+    const reflectProf = resolveMoveStyleProfile3D(SURVIVOR_SKILLS.reflect_screen);
+    const lightProf = resolveMoveStyleProfile3D(SURVIVOR_SKILLS.light_screen);
+    const protectProf = resolveMoveStyleProfile3D(SURVIVOR_SKILLS.protect_barrier);
+    const kingsProf = resolveMoveStyleProfile3D(SURVIVOR_SKILLS.kings_shield);
+
+    // Distinct palettes & style tags — never generic identical light-blue barriers!
+    expect(reflectProf.styleTagZh).toBe('镜面棱晶反射壁');
+    expect(lightProf.styleTagZh).toBe('圣光折射棱镜墙');
+    expect(protectProf.styleTagZh).toBe('六棱硬光守御盾');
+    expect(kingsProf.styleTagZh).toBe('王权纹章金盾');
+    expect(reflectProf.paletteOverride).not.toEqual(lightProf.paletteOverride);
+    expect(reflectProf.paletteOverride).not.toEqual(protectProf.paletteOverride);
+    expect(reflectProf.anchorMode).toBe('caster_fixed');
+    expect(lightProf.anchorMode).toBe('caster_fixed');
+    expect(protectProf.anchorMode).toBe('caster_follow');
+    expect(resolveSkillEntityLabelsZh(SURVIVOR_SKILLS.reflect_screen).noun).toBe('镜壁');
+
+    const scene = new THREE.Scene();
+    const particles = createPhysicalParticleField3D(scene);
+    const vfxRoot = new THREE.Group();
+    scene.add(vfxRoot);
+    const vfx = createPhysicalSkillVfx3D(vfxRoot, particles, () => 0);
+
+    // Every optical wall, hex shield, and spatial room uses real beveled ExtrudeGeometry panes/hex tiles (ZERO spheres!)
+    for (const id of ['reflect_screen', 'light_screen', 'wide_guard', 'protect_barrier', 'kings_shield', 'burning_bulwark', 'trick_room'] as const) {
+      vfx.clearAll();
+      vfx.castMoveVfx({
+        skill: SURVIVOR_SKILLS[id],
+        from: new THREE.Vector3(0, 1, 5),
+        to: new THREE.Vector3(0, 1, 0),
+        getSurfaceHeight: () => 0,
+      });
+      vfx.tick(0.35);
+      let extrudeCount = 0;
+      let icoCount = 0;
+      vfxRoot.traverse((ch) => {
+        if (ch instanceof THREE.Mesh) {
+          if (ch.geometry instanceof THREE.ExtrudeGeometry) extrudeCount++;
+          if (ch.geometry instanceof THREE.IcosahedronGeometry) icoCount++;
+        }
+      });
+      expect(extrudeCount, `${id} should render real beveled ExtrudeGeometry glass/hex panels`).toBeGreaterThanOrEqual(3);
+      expect(icoCount, `${id} must never instantiate giant IcosahedronGeometry barrier spheres`).toBe(0);
+    }
+
+    vfx.dispose();
+    particles.dispose();
+  });
+
+  it('enforces 865-move de-homogenization invariants, semantic routing accuracy, and leak-free disposal across all specialty VFX families', () => {
+    const allSkills = Object.values(SURVIVOR_SKILLS);
+    expect(allSkills.length).toBeGreaterThanOrEqual(860);
+
+    // 1. Verify full 865-move catalog has zero giant homogenized catch-all buckets
+    const buckets = new Map<string, string[]>();
+    for (const s of allSkills) {
+      const arch = resolveSkillVfxArchetype3D({
+        skillId: s.id,
+        skillType: s.pokemonType,
+        behavior: s.behavior,
+        damageClass: s.damageClass,
+        category: s.category,
+        rawPower: s.rawPower,
+        hitCount: s.hitCount,
+        drainPct: s.drainPct,
+        healPct: s.healPct,
+        ailment: s.ailment,
+        priority: s.priority,
+      });
+      const prof = resolveMoveStyleProfile3D(s);
+      const key = `${arch}::${prof.subStyle}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key)!.push(s.id);
+    }
+
+    expect(buckets.size).toBeGreaterThanOrEqual(115);
+    const maxBucketSize = Math.max(...[...buckets.values()].map((list) => list.length));
+    expect(maxBucketSize).toBeLessThanOrEqual(28);
+    expect(buckets.get('status_aura_ritual::status_hex')?.length ?? 0).toBe(0);
+    expect(buckets.get('status_aura_ritual::status_buff')?.length ?? 0).toBe(0);
+    expect(buckets.get('status_aura_ritual::status_heal')?.length ?? 0).toBe(0);
+
+    // 2. Semantic family spot-checks (ensuring zero regressions back into generic blobs or mismatched motifs)
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.spider_web).subStyle).toBe('web_silk_trap');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.sticky_web).subStyle).toBe('web_silk_trap');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.string_shot).subStyle).toBe('web_silk_trap');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.toxic_thread).subStyle).toBe('web_silk_trap');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.silk_trap).subStyle).toBe('web_silk_trap');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.will_o_wisp).subStyle).toBe('spectral_wisp_curse');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.sleep_powder).subStyle).toBe('spore_powder_cloud');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.sing).subStyle).toBe('acoustic_status_wave');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.spotlight).subStyle).toBe('gaze_intimidate_lock');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.attract).subStyle).toBe('charm_heart_aura');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.whirlwind).subStyle).toBe('gale_repel_gust');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.tar_shot).subStyle).toBe('liquid_tar_toxic_splash');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.thunder_wave).subStyle).toBe('electric_status_arc');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.leech_seed).subStyle).toBe('ground_hazard_traps');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.hypnosis).subStyle).toBe('psychic_sleep_hypnosis');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.double_team).subStyle).toBe('phantom_clone_dash');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.minimize).subStyle).toBe('spatial_shrink_pulse');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.substitute).subStyle).toBe('decoy_substitute_pop');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.iron_defense).subStyle).toBe('armor_shell_fortify');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.shift_gear).subStyle).toBe('wind_speed_surge');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.dragon_dance).subStyle).toBe('elemental_dance_ritual');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.shell_smash).subStyle).toBe('martial_power_surge');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.geomancy).subStyle).toBe('celestial_meditation');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.grassy_terrain).subStyle).toBe('botanical_growth');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.trick_room).subStyle).toBe('spatial_room_matrix');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.teleport).subStyle).toBe('warp_teleport');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.transform).subStyle).toBe('holo_transform');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.splash).subStyle).toBe('playful_celebrate');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.aqua_ring).subStyle).toBe('aqua_heal_ring');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.synthesis).subStyle).toBe('celestial_heal_beam');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.heal_bell).subStyle).toBe('chime_heal_wave');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.rest).subStyle).toBe('sleep_rest_bubbles');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.recover).subStyle).toBe('cellular_regen');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.double_kick).subStyle).toBe('martial_kick_arc');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.blaze_kick).subStyle).toBe('martial_kick_arc');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.metal_claw).subStyle).toBe('claw_rake_slash');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.wing_attack).subStyle).toBe('wing_gust_cleave');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.egg_bomb).subStyle).toBe('specialty_throw_bomb');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.octazooka).subStyle).toBe('specialty_throw_bomb');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.present).subStyle).toBe('specialty_throw_bomb');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.anchor_shot).subStyle).toBe('specialty_throw_bomb');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.salt_cure).subStyle).toBe('specialty_throw_bomb');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.aura_sphere).subStyle).toBe('energy_orb_sphere');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.snipe_shot).subStyle).toBe('energy_orb_sphere');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.iron_tail).subStyle).toBe('tail_sweep_slam');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.aqua_tail).subStyle).toBe('tail_sweep_slam');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.lick).subStyle).toBe('spectral_tongue_lick');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.brick_break).subStyle).toBe('karate_palm_chop');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.counter).subStyle).toBe('counter_parry_burst');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.brave_bird).subStyle).toBe('aerial_dive_plunge');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.waterfall).subStyle).toBe('aquatic_surge_dash');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.seismic_toss).subStyle).toBe('martial_throw_slam');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.signal_beam).subStyle).toBe('tri_element_beam');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.psyblade).subStyle).toBe('blade_cleave');
+
+    // 3. End-to-end lifecycle & leak-free disposal stress-test across ALL 38 newly added specialty families
+    const scene = new THREE.Scene();
+    const particles = createPhysicalParticleField3D(scene);
+    const vfxRoot = new THREE.Group();
+    scene.add(vfxRoot);
+    const vfx = createPhysicalSkillVfx3D(vfxRoot, particles, () => 0);
+    const baseChildren = vfxRoot.children.length;
+
+    const representativeIds = [
+      'spider_web', 'sticky_web', 'string_shot', 'toxic_thread', 'silk_trap',
+      'sleep_powder', 'will_o_wisp', 'sing', 'spotlight', 'lock_on', 'leer', 'attract',
+      'whirlwind', 'tar_shot', 'octolock', 'thunder_wave', 'leech_seed', 'hypnosis', 'yawn',
+      'taunt', 'disable', 'trick', 'double_team', 'minimize', 'substitute', 'iron_defense',
+      'shift_gear', 'dragon_dance', 'swords_dance', 'shell_smash', 'geomancy', 'growth',
+      'teleport', 'transform', 'splash', 'aqua_ring', 'synthesis', 'wish', 'rest', 'recover',
+      'double_kick', 'metal_claw', 'wing_attack', 'egg_bomb', 'octazooka', 'present',
+      'anchor_shot', 'salt_cure', 'aura_sphere', 'snipe_shot', 'iron_tail', 'lick',
+      'brick_break', 'counter', 'brave_bird', 'waterfall', 'seismic_toss', 'bonemerang', 'gear_grind',
+    ] as const;
+
+    for (const id of representativeIds) {
+      vfx.castMoveVfx({
+        skill: SURVIVOR_SKILLS[id],
+        from: new THREE.Vector3(0, 1, 5),
+        to: new THREE.Vector3(0, 1, 0),
+        getSurfaceHeight: () => 0,
+      });
+      // Advance through full actor lifetime cleanly
+      for (let step = 0; step < 90; step++) {
+        vfx.tick(0.05);
+      }
+      expect(vfx.getActiveCount(), `${id} actor should cleanly finish & dispose`).toBe(0);
+      expect(vfxRoot.children.length, `${id} must leak zero scene children`).toBe(baseChildren);
+    }
+
+    vfx.dispose();
     particles.dispose();
   });
 });

@@ -7,6 +7,55 @@ import {
   writeFractalLightningBolt,
   type BranchingLightningTree3D,
 } from './fractalLightning3D';
+import {
+  buildAcousticStatusWaveVfx,
+  buildCharmHeartAuraVfx,
+  buildElectricStatusArcVfx,
+  buildGaleRepelGustVfx,
+  buildGazeIntimidateLockVfx,
+  buildGroundHazardTrapsVfx,
+  buildLiquidTarToxicVfx,
+  buildPsychicSleepHypnosisVfx,
+  buildSealTauntDisruptVfx,
+  buildSpectralWispCurseVfx,
+  buildSporePowderCloudVfx,
+  buildSwapTrickMimicVfx,
+  buildWebSilkTrapVfx,
+} from './statusSpecialtyVfxBuilders3D';
+import {
+  buildAerialDivePlungeVfx,
+  buildAquaticSurgeDashVfx,
+  buildBoneOrGearBoomerangVfx,
+  buildClawRakeSlashVfx,
+  buildCounterParryBurstVfx,
+  buildEnergyOrbSphereVfx,
+  buildKaratePalmChopVfx,
+  buildMartialKickArcVfx,
+  buildMartialThrowSlamVfx,
+  buildSpecialtyThrowBombVfx,
+  buildSpectralTongueLickVfx,
+  buildTailSweepSlamVfx,
+  buildWingGustCleaveVfx,
+} from './offensiveSpecialtyVfxBuilders3D';
+import {
+  buildAquaHealRingVfx,
+  buildArmorShellFortifyVfx,
+  buildBotanicalGrowthVfx,
+  buildCelestialHealBeamVfx,
+  buildCelestialMeditationVfx,
+  buildCellularRegenVfx,
+  buildChimeHealWaveVfx,
+  buildDecoySubstitutePopVfx,
+  buildElementalDanceRitualVfx,
+  buildHoloTransformVfx,
+  buildMartialPowerSurgeVfx,
+  buildPhantomCloneDashVfx,
+  buildPlayfulCelebrateVfx,
+  buildSleepRestBubblesVfx,
+  buildSpatialShrinkPulseVfx,
+  buildWarpTeleportVfx,
+  buildWindSpeedSurgeVfx,
+} from './statusBuffHealVfxBuilders3D';
 
 export interface SignatureVfxBuilderContext {
   group: THREE.Group;
@@ -62,6 +111,21 @@ export interface SignatureVfxBuilderContext {
     opacity?: number;
   }) => THREE.Material;
   syncStreamMat: (mat: THREE.Material, timeVal: number, opacityVal: number) => void;
+  makeCrystalBarrierMat?: (opts: {
+    variant: 0 | 1 | 2 | 3 | 4 | 5;
+    coreHex: number;
+    midHex: number;
+    deepHex: number;
+    additive?: boolean;
+    opacity?: number;
+  }) => THREE.Material;
+  syncCrystalBarrierMat?: (
+    mat: THREE.Material,
+    timeVal: number,
+    opacityVal: number,
+    buildT?: number,
+    rippleT?: number,
+  ) => void;
   orientSegmentBetween: (mesh: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, radius: number) => void;
   geos: {
     unitCylGeo: THREE.BufferGeometry;
@@ -81,6 +145,8 @@ export interface SignatureVfxBuilderContext {
     clawTendrilGeo: THREE.BufferGeometry;
     raggedBandGeo: THREE.BufferGeometry;
     microOrbGeo: THREE.BufferGeometry;
+    crystalPaneGeo?: THREE.BufferGeometry;
+    hexShieldGeo?: THREE.BufferGeometry;
   };
 }
 
@@ -1050,12 +1116,75 @@ export function buildLifeSiphonVfx(ctx: SignatureVfxBuilderContext): BuiltSignat
  *    distinctive, immediately readable 3D visual ceremonies!
  */
 export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): BuiltSignatureVfx {
+  const sub = ctx.styleProfile.subStyle;
+  switch (sub) {
+    case 'web_silk_trap':
+      return buildWebSilkTrapVfx(ctx);
+    case 'spore_powder_cloud':
+      return buildSporePowderCloudVfx(ctx);
+    case 'spectral_wisp_curse':
+      return buildSpectralWispCurseVfx(ctx);
+    case 'acoustic_status_wave':
+      return buildAcousticStatusWaveVfx(ctx);
+    case 'gaze_intimidate_lock':
+      return buildGazeIntimidateLockVfx(ctx);
+    case 'charm_heart_aura':
+      return buildCharmHeartAuraVfx(ctx);
+    case 'gale_repel_gust':
+      return buildGaleRepelGustVfx(ctx);
+    case 'liquid_tar_toxic_splash':
+      return buildLiquidTarToxicVfx(ctx);
+    case 'electric_status_arc':
+      return buildElectricStatusArcVfx(ctx);
+    case 'ground_hazard_traps':
+      return buildGroundHazardTrapsVfx(ctx);
+    case 'psychic_sleep_hypnosis':
+      return buildPsychicSleepHypnosisVfx(ctx);
+    case 'seal_taunt_disrupt':
+      return buildSealTauntDisruptVfx(ctx);
+    case 'swap_trick_mimic':
+      return buildSwapTrickMimicVfx(ctx);
+    case 'phantom_clone_dash':
+      return buildPhantomCloneDashVfx(ctx);
+    case 'spatial_shrink_pulse':
+      return buildSpatialShrinkPulseVfx(ctx);
+    case 'decoy_substitute_pop':
+      return buildDecoySubstitutePopVfx(ctx);
+    case 'armor_shell_fortify':
+      return buildArmorShellFortifyVfx(ctx);
+    case 'wind_speed_surge':
+      return buildWindSpeedSurgeVfx(ctx);
+    case 'elemental_dance_ritual':
+      return buildElementalDanceRitualVfx(ctx);
+    case 'martial_power_surge':
+      return buildMartialPowerSurgeVfx(ctx);
+    case 'celestial_meditation':
+      return buildCelestialMeditationVfx(ctx);
+    case 'botanical_growth':
+      return buildBotanicalGrowthVfx(ctx);
+    case 'warp_teleport':
+      return buildWarpTeleportVfx(ctx);
+    case 'holo_transform':
+      return buildHoloTransformVfx(ctx);
+    case 'playful_celebrate':
+      return buildPlayfulCelebrateVfx(ctx);
+    case 'aqua_heal_ring':
+      return buildAquaHealRingVfx(ctx);
+    case 'celestial_heal_beam':
+      return buildCelestialHealBeamVfx(ctx);
+    case 'chime_heal_wave':
+      return buildChimeHealWaveVfx(ctx);
+    case 'sleep_rest_bubbles':
+      return buildSleepRestBubblesVfx(ctx);
+    case 'cellular_regen':
+      return buildCellularRegenVfx(ctx);
+  }
+
   const { group, particles, from, to, groundAtFrom, groundAtTo, dirX, dirZ, perpX, perpZ, yaw, scaleBoost, colBright, colMid, colDeep, skillId, styleProfile, geos } = ctx;
   const eCount = Math.max(0.25, Math.min(4.0, ctx.entityCountMult ?? 1.0));
   const eDensity = Math.max(0.25, Math.min(4.0, ctx.entityDensityMult ?? 1.0));
   const eSize = Math.max(0.25, Math.min(4.0, ctx.entitySizeMult ?? 1.0));
   const eSpread = 1 / Math.sqrt(eDensity);
-  const sub = styleProfile.subStyle;
   const idLow = skillId.toLowerCase();
   const isMistFog =
     idLow === 'mist' ||
@@ -1297,84 +1426,117 @@ export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): Built
       };
     }
 
-    // 2. AURORA VEIL (`aurora_veil` 极光幕) — Undulating vertical Northern-Lights ribbon curtains curving overhead!
+    // 2. AURORA VEIL (`aurora_veil` 极光幕) — Real undulating vertical Northern Lights curtains with emerald->cyan->violet geomagnetic rays!
     if (idLow === 'aurora_veil') {
-      const auroraColors: readonly [number, number, number][] = [
-        [0xe0fff4, 0x51cf66, 0x0ca678],
-        [0xe6fcff, 0x22d3ee, 0x1c7ed6],
-        [0xf5e8ff, 0xc084fc, 0x7048e8],
-      ];
-      const curtainMats = auroraColors.map(([c0, c1, c2]) =>
-        ctx.makeElementalStreamMat({
-          mode: 5,
-          coreHex: c0,
-          midHex: c1,
-          deepHex: c2,
-          wobble: 0.11,
-          additive: true,
-          opacity: 0.72,
-        }),
-      );
       const curtainCount = Math.max(3, Math.min(12, Math.round(6 * eCount)));
-      const curtains: { mesh: THREE.Mesh; arcAng: number; rad: number; h: number; w: number; phase: number }[] = [];
+      const curtainMats = Array.from({ length: 3 }, (_, mi) =>
+        ctx.makeCrystalBarrierMat
+          ? ctx.makeCrystalBarrierMat({
+              variant: 4,
+              coreHex: 0xf4fffc,
+              midHex: mi === 0 ? 0x51cf66 : mi === 1 ? 0x22d3ee : 0xc084fc,
+              deepHex: mi === 0 ? 0x0ca678 : mi === 1 ? 0x1c7ed6 : 0x7048e8,
+              additive: true,
+              opacity: 0.78,
+            })
+          : ctx.makeElementalStreamMat({
+              mode: 5,
+              coreHex: 0xe0fff4,
+              midHex: 0x22d3ee,
+              deepHex: 0xc084fc,
+              wobble: 0.11,
+              additive: true,
+              opacity: 0.72,
+            }),
+      );
+      const anchorMat = ctx.makeGlossyMat
+        ? ctx.makeGlossyMat(0xa5f3fc, 0x22d3ee, 0.45, 118, 0xffffff, 0.94)
+        : ctx.makeLambertMat(0xa5f3fc, 0x22d3ee, 0.45, 0.94);
+
+      const curtains: {
+        mesh: THREE.Mesh;
+        crystal: THREE.Mesh;
+        arcAng: number;
+        rad: number;
+        h: number;
+        w: number;
+        phase: number;
+        delay: number;
+      }[] = [];
       for (let i = 0; i < curtainCount; i++) {
         const m = new THREE.Mesh(geos.windRibbonGeo, curtainMats[i % curtainMats.length]);
-        group.add(m);
+        const crystal = new THREE.Mesh(geos.spikeGeo, anchorMat);
+        group.add(m, crystal);
         const u = curtainCount > 1 ? i / (curtainCount - 1) - 0.5 : 0;
         curtains.push({
           mesh: m,
-          arcAng: yaw + u * 2.15,
-          rad: (1.75 + (i % 2) * 0.45) * clampedScale * eSpread,
-          h: rnd(2.2, 3.35) * clampedScale * eSize,
-          w: rnd(1.3, 1.85) * clampedScale * eSize,
+          crystal,
+          arcAng: yaw + u * 2.35,
+          rad: (2.05 + (i % 2) * 0.45) * clampedScale * eSpread,
+          h: rnd(2.8, 4.1) * clampedScale * eSize,
+          w: rnd(1.45, 2.05) * clampedScale * eSize,
           phase: i * 1.15,
+          delay: Math.abs(u) * 0.16,
         });
       }
 
       return {
-        duration: duration * 1.18,
+        duration: duration * 1.15,
         lightIndex,
         update: (dt, age, p) => {
-          const rise = smooth01(Math.min(1, p / 0.24));
-          const fade = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
+          const fade = p > 0.76 ? Math.max(0, 1 - (p - 0.76) / 0.24) : 1;
+          const buildP = smooth01(Math.min(1, p / 0.24));
           for (let mi = 0; mi < curtainMats.length; mi++) {
-            ctx.syncStreamMat(curtainMats[mi], age * (1.25 + mi * 0.25), fade * 0.68);
+            if (ctx.syncCrystalBarrierMat) {
+              ctx.syncCrystalBarrierMat(curtainMats[mi], age * (1.2 + mi * 0.22), fade * 0.82, buildP);
+            } else {
+              ctx.syncStreamMat(curtainMats[mi], age * (1.25 + mi * 0.25), fade * 0.72);
+            }
           }
+          anchorMat.opacity = fade * 0.94;
 
           for (const c of curtains) {
-            const sway = Math.sin(age * 3.1 + c.phase) * 0.18;
-            const px = anchor.x + Math.sin(c.arcAng + sway * 0.4) * c.rad;
-            const pz = anchor.z + Math.cos(c.arcAng + sway * 0.4) * c.rad;
-            const py = ctx.sampleGroundY(px, pz) + 0.45 + c.h * 0.48 * rise;
-            c.mesh.position.set(px, py, pz);
-            c.mesh.rotation.set(0.08 * Math.sin(age * 2.5 + c.phase), c.arcAng, sway * 0.35);
-            c.mesh.scale.set(c.w * (0.75 + 0.25 * rise), c.h * rise * fade, 1);
+            const lp = Math.max(0, Math.min(1, (p - c.delay) / 0.22));
+            const rise = smooth01(lp);
+            const sway = Math.sin(age * 2.4 + c.phase) * 0.16;
+            const px = anchor.x + Math.sin(c.arcAng + sway * 0.35) * c.rad;
+            const pz = anchor.z + Math.cos(c.arcAng + sway * 0.35) * c.rad;
+            const gy = ctx.sampleGroundY(px, pz);
+            c.crystal.visible = rise > 0.04 && fade > 0.04;
+            c.crystal.position.set(px, gy - 0.04, pz);
+            c.crystal.rotation.set(0, c.arcAng, 0);
+            c.crystal.scale.set(0.22 * clampedScale * eSize, 0.62 * clampedScale * eSize * rise, 0.22 * clampedScale * eSize);
+
+            c.mesh.visible = rise > 0.03 && fade > 0.03;
+            c.mesh.position.set(px, gy + 0.38 + c.h * 0.48 * rise, pz);
+            c.mesh.rotation.set(0.06 * Math.sin(age * 2.1 + c.phase), c.arcAng, sway * 0.28);
+            c.mesh.scale.set(c.w * (0.78 + 0.22 * rise), c.h * rise, 1);
           }
 
           emitAcc += dt;
-          if (p < 0.82 && emitAcc >= 0.08) {
+          if (p < 0.82 && emitAcc >= 0.075) {
             emitAcc = 0;
             particles.spawnBurst({
-              x: anchor.x + rnd(-1.8, 1.8) * clampedScale * eSpread,
-              y: anchorY + rnd(0.8, 2.5) * clampedScale,
-              z: anchor.z + rnd(-1.8, 1.8) * clampedScale * eSpread,
+              x: anchor.x + rnd(-2.2, 2.2) * clampedScale * eSpread,
+              y: anchorY + rnd(0.8, 3.0) * clampedScale,
+              z: anchor.z + rnd(-2.2, 2.2) * clampedScale * eSpread,
               kind: PARTICLE_KIND.ICE,
               count: 4,
-              speedMin: 0.7,
-              speedMax: 2.2,
-              upBias: 2.0,
-              spread: 1.4,
+              speedMin: 0.6,
+              speedMax: 2.0,
+              upBias: 1.8,
+              spread: 1.5,
               radiusMin: 0.06,
-              radiusMax: 0.13,
-              lifeMin: 0.8,
-              lifeMax: 1.6,
+              radiusMax: 0.12,
+              lifeMin: 0.9,
+              lifeMax: 1.8,
               palette: [0x51cf66, 0x22d3ee, 0xc084fc, 0xffffff],
             });
           }
 
           if (lightIndex >= 0) {
-            ctx.lights[lightIndex].position.set(anchor.x, anchorY + 2.2, anchor.z);
-            ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 3.2 * clampedScale;
+            ctx.lights[lightIndex].position.set(anchor.x, anchorY + 2.4, anchor.z);
+            ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 3.4 * clampedScale;
           }
         },
       };
@@ -1424,164 +1586,485 @@ export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): Built
       };
     }
 
-    // 3. UPRIGHT CRYSTALLINE ENERGY WALL SCREEN (`light_screen`, `reflect`, `wide_guard`, `quick_guard`, `safeguard`, `mat_block`)
+    // 3. ARCHITECTURAL OPTICAL WALL BARRIERS (`reflect`/`reflect_screen`, `light_screen`, `wide_guard`, `quick_guard`, `safeguard`, `mat_block`)
+    //    Precision-beveled optical glass panes (`crystalPaneGeo`) + grounded 3D metallic/crystal projector pylons +
+    //    vertical mullions + laser bottom-up scanline materialization + real kinetic deflection impulse!
+    const isReflect = idLow === 'reflect' || idLow === 'reflect_screen';
+    const isLightScreen = idLow === 'light_screen';
+    const isTacticalWall = idLow === 'wide_guard' || idLow === 'quick_guard' || idLow === 'mat_block';
     const isWallScreen =
-      idLow === 'light_screen' ||
-      idLow === 'reflect' ||
-      idLow === 'reflect_screen' ||
-      idLow === 'wide_guard' ||
-      idLow === 'quick_guard' ||
-      idLow === 'mat_block' ||
-      idLow === 'safeguard' ||
-      idLow === 'crafty_shield';
+      isReflect || isLightScreen || isTacticalWall || idLow === 'safeguard' || idLow === 'crafty_shield';
     if (isWallScreen) {
-      const paneMat = ctx.makeElementalStreamMat({
-        mode: 4,
-        coreHex: 0xffffff,
-        midHex: colBright,
-        deepHex: colMid,
-        wobble: 0.015,
-        additive: true,
-        opacity: 0.58,
-      });
-      const frameMat = ctx.makeBasicMat(colBright, 0.92, true);
-      const paneCount = Math.max(2, Math.min(11, Math.round(5 * eCount)));
-      const panes: { mesh: THREE.Mesh; rimTop: THREE.Mesh; u: number; delay: number }[] = [];
+      const paneGeo = geos.crystalPaneGeo ?? geos.rockSlabGeo;
+      const barrierVariant: 0 | 1 | 2 = isReflect ? 0 : isLightScreen ? 1 : 2;
+      const frameHex = isLightScreen ? 0xffd43b : isReflect ? 0xdbeafe : isTacticalWall ? 0x94a3b8 : colBright;
+      const frameEmissive = isLightScreen ? 0xf59f00 : isReflect ? 0x60a5fa : colMid;
+      const pylonMat = ctx.makeGlossyMat
+        ? ctx.makeGlossyMat(frameHex, frameEmissive, 0.34, 128, 0xffffff, 0.98)
+        : ctx.makeLambertMat(frameHex, frameEmissive, 0.38, 0.98);
+      const railMat = ctx.makeBasicMat(colBright, 0.94, true);
+
+      const paneCount = Math.max(3, Math.min(11, Math.round((isTacticalWall ? 6 : 5) * eCount)));
+      const panes: {
+        mesh: THREE.Mesh;
+        mat: THREE.Material;
+        pylonBase: THREE.Mesh;
+        pylonEmitter: THREE.Mesh;
+        mullionL: THREE.Mesh;
+        rimTop: THREE.Mesh;
+        rimBot: THREE.Mesh;
+        u: number;
+        delay: number;
+        sparkFired: boolean;
+      }[] = [];
+
       for (let i = 0; i < paneCount; i++) {
-        const pm = new THREE.Mesh(geos.rockSlabGeo, paneMat);
-        const rimTop = new THREE.Mesh(geos.unitCylGeo, frameMat);
-        rimTop.rotation.z = Math.PI * 0.5;
-        group.add(pm, rimTop);
         const u = paneCount > 1 ? i / (paneCount - 1) - 0.5 : 0;
-        panes.push({ mesh: pm, rimTop, u, delay: Math.abs(u) * 0.18 });
+        const pMat = ctx.makeCrystalBarrierMat
+          ? ctx.makeCrystalBarrierMat({
+              variant: barrierVariant,
+              coreHex: colBright,
+              midHex: colMid,
+              deepHex: colDeep,
+              additive: false,
+              opacity: 0.94,
+            })
+          : ctx.makeElementalStreamMat({
+              mode: 4,
+              coreHex: 0xffffff,
+              midHex: colBright,
+              deepHex: colMid,
+              wobble: 0.015,
+              additive: true,
+              opacity: 0.65,
+            });
+        const pm = new THREE.Mesh(paneGeo, pMat);
+        // Grounded 3D crystalline/metallic anchor emitter pedestal planted firmly into the terrain
+        const pylonBase = new THREE.Mesh(geos.taperedCylGeo, pylonMat);
+        const pylonEmitter = new THREE.Mesh(geos.spikeGeo, pylonMat);
+        const mullionL = new THREE.Mesh(geos.unitCylGeo, pylonMat);
+        const rimTop = new THREE.Mesh(geos.unitCylGeo, railMat);
+        const rimBot = new THREE.Mesh(geos.unitCylGeo, railMat);
+        group.add(pm, pylonBase, pylonEmitter, mullionL, rimTop, rimBot);
+        panes.push({
+          mesh: pm,
+          mat: pMat,
+          pylonBase,
+          pylonEmitter,
+          mullionL,
+          rimTop,
+          rimBot,
+          u,
+          delay: Math.abs(u) * 0.16,
+          sparkFired: false,
+        });
       }
 
+      // Signature move accents:
+      // - `reflect_screen` / `reflect`: twin floating mirror prism wings flanking the wall
+      // - `light_screen`: radiant golden cathedral light shafts pouring down from overhead prism emitters
+      const accentMeshes: { mesh: THREE.Mesh; u: number; isShaft: boolean }[] = [];
+      if (isReflect) {
+        for (const side of [-1, 1]) {
+          const wing = new THREE.Mesh(geos.spikeGeo, pylonMat);
+          group.add(wing);
+          accentMeshes.push({ mesh: wing, u: side * 0.62, isShaft: false });
+        }
+      } else if (isLightScreen) {
+        const shaftMat = ctx.makeElementalStreamMat({
+          mode: 3,
+          coreHex: 0xfffdf0,
+          midHex: 0xffd43b,
+          deepHex: 0xf783ac,
+          wobble: 0.03,
+          additive: true,
+          opacity: 0.44,
+        });
+        for (let si = 0; si < 3; si++) {
+          const sh = new THREE.Mesh(geos.beamTubeGeo, shaftMat);
+          group.add(sh);
+          accentMeshes.push({ mesh: sh, u: (si - 1) * 0.34, isShaft: true });
+        }
+      }
+
+      let deflectFired = false;
       return {
         duration,
         lightIndex,
-        update: (_dt, age, p) => {
-          const fade = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
-          ctx.syncStreamMat(paneMat, age * 1.4, fade * 0.56);
-          frameMat.opacity = fade * 0.9;
+        update: (dt, age, p) => {
+          const fade = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
+          pylonMat.opacity = fade * 0.98;
+          railMat.opacity = fade * 0.92;
 
-          const fwdDist = 1.65 * clampedScale * eSpread;
-          const arcWidth = 3.2 * clampedScale * eSpread;
+          const fwdDist = (isTacticalWall ? 2.1 : 1.95) * clampedScale * eSpread;
+          const arcWidth = (isTacticalWall ? 4.4 : 3.9) * clampedScale * eSpread;
+          const wallCenterX = anchor.x + dirX * fwdDist;
+          const wallCenterZ = anchor.z + dirZ * fwdDist;
+          const wallCenterY = ctx.sampleGroundY(wallCenterX, wallCenterZ);
+
+          // Real physical kinetic deflection wave on deployment: bounces nearby floating particles forward off the glass!
+          if (!deflectFired && p >= 0.12) {
+            deflectFired = true;
+            particles.applyImpulse({
+              x: wallCenterX,
+              y: wallCenterY + 1.0,
+              z: wallCenterZ,
+              radius: Math.max(3.4, arcWidth * 0.85),
+              strength: isReflect ? 16 : isTacticalWall ? 18 : 12,
+              lift: 2.2,
+              dirX,
+              dirZ,
+              mode: 'directional_push',
+            });
+            if (isTacticalWall) {
+              ctx.addShake(0.32);
+            }
+          }
+
           for (const pn of panes) {
             const lp = Math.max(0, Math.min(1, (p - pn.delay) / 0.22));
-            const rise = smooth01(lp);
-            const curveBack = pn.u * pn.u * 1.35 * clampedScale * eSpread;
+            const deploy = smooth01(lp);
+            const curveBack = pn.u * pn.u * 1.45 * clampedScale * eSpread;
             const px = anchor.x + dirX * (fwdDist - curveBack) + perpX * (pn.u * arcWidth);
             const pz = anchor.z + dirZ * (fwdDist - curveBack) + perpZ * (pn.u * arcWidth);
             const py = ctx.sampleGroundY(px, pz);
-            const paneW = (0.76 + 0.14 / Math.max(0.5, eCount)) * clampedScale * eSize;
-            const paneH = 1.95 * clampedScale * eSize * rise;
-            const paneYaw = yaw - pn.u * 0.95;
+            const paneW = (0.94 + 0.18 / Math.max(0.5, eCount)) * clampedScale * eSize;
+            const paneH = (isLightScreen ? 2.55 : isReflect ? 2.38 : 2.25) * clampedScale * eSize;
+            const paneYaw = yaw - pn.u * (isTacticalWall ? 0.72 : 0.88);
+            const thick = (isTacticalWall ? 1.45 : 1.15) * clampedScale * eSize;
 
-            pn.mesh.visible = rise > 0.02 && fade > 0.02;
-            pn.mesh.position.set(px, py + paneH * 0.52, pz);
+            // Sync laser bottom-to-top scanline deployment (`uBuildT = deploy`) + kinetic ripple phase
+            if (ctx.syncCrystalBarrierMat) {
+              ctx.syncCrystalBarrierMat(pn.mat, age * 1.25, fade * 0.96, deploy, age * 1.45 - pn.delay * 3.0);
+            } else {
+              ctx.syncStreamMat(pn.mat, age * 1.4, fade * 0.72);
+            }
+
+            // Spray crisp laser-ignition prism sparks / slam dust as each pane locks into place
+            if (!pn.sparkFired && lp >= 0.25) {
+              pn.sparkFired = true;
+              particles.spawnBurst({
+                x: px,
+                y: py + 0.25,
+                z: pz,
+                kind: isTacticalWall ? PARTICLE_KIND.STEAM : PARTICLE_KIND.ENERGY,
+                count: isTacticalWall ? 4 : 5,
+                speedMin: 1.5,
+                speedMax: 4.5,
+                upBias: isTacticalWall ? 0.8 : 3.2,
+                spread: 0.75,
+                radiusMin: 0.06,
+                radiusMax: 0.13,
+                lifeMin: 0.45,
+                lifeMax: 0.95,
+                palette: isTacticalWall ? [0xc2b29b, 0x99e9f2] : [0xffffff, colBright, colMid],
+              });
+            }
+
+            const vis = deploy > 0.02 && fade > 0.02;
+            pn.mesh.visible = vis;
+            pn.mesh.position.set(px, py + 0.18 + paneH * 0.5, pz);
             pn.mesh.rotation.set(0, paneYaw, 0);
-            pn.mesh.scale.set(paneW, Math.max(0.05, paneH), 0.08 * clampedScale * eSize);
+            pn.mesh.scale.set(paneW, paneH, thick);
 
-            pn.rimTop.visible = pn.mesh.visible;
-            pn.rimTop.position.set(px, py + paneH * 1.02, pz);
+            // Grounded 3D metallic/crystal projector pedestal firmly embedded into terrain
+            const basePop = Math.min(1, deploy * 2.2);
+            pn.pylonBase.visible = vis;
+            pn.pylonBase.position.set(px, py + 0.12 * clampedScale * eSize * basePop, pz);
+            pn.pylonBase.rotation.set(0, paneYaw, 0);
+            pn.pylonBase.scale.set(paneW * 0.34, 0.28 * clampedScale * eSize * basePop, 0.22 * clampedScale * eSize);
+
+            pn.pylonEmitter.visible = vis;
+            pn.pylonEmitter.position.set(px, py + 0.18 * clampedScale * eSize, pz);
+            pn.pylonEmitter.rotation.set(0, paneYaw + Math.PI * 0.25, 0);
+            pn.pylonEmitter.scale.set(0.14 * clampedScale * eSize, 0.42 * clampedScale * eSize * basePop, 0.14 * clampedScale * eSize);
+
+            // Crisp architectural vertical side mullion & top/bottom illuminated energy rails
+            const rightX = Math.cos(paneYaw);
+            const rightZ = -Math.sin(paneYaw);
+            pn.mullionL.visible = vis;
+            pn.mullionL.position.set(
+              px - rightX * paneW * 0.49,
+              py + 0.18 + paneH * 0.5 * deploy,
+              pz - rightZ * paneW * 0.49,
+            );
+            pn.mullionL.rotation.set(0, paneYaw, 0);
+            pn.mullionL.scale.set(0.042 * clampedScale * eSize, Math.max(0.05, paneH * deploy), 0.048 * clampedScale * eSize);
+
+            pn.rimTop.visible = vis;
+            pn.rimTop.position.set(px, py + 0.18 + paneH * deploy, pz);
             pn.rimTop.rotation.set(0, paneYaw, Math.PI * 0.5);
-            pn.rimTop.scale.set(0.045 * clampedScale * eSize, paneW * 1.05, 0.045 * clampedScale * eSize);
+            pn.rimTop.scale.set(0.042 * clampedScale * eSize, paneW * 1.02, 0.042 * clampedScale * eSize);
+
+            pn.rimBot.visible = vis;
+            pn.rimBot.position.set(px, py + 0.20, pz);
+            pn.rimBot.rotation.set(0, paneYaw, Math.PI * 0.5);
+            pn.rimBot.scale.set(0.036 * clampedScale * eSize, paneW * 1.02, 0.036 * clampedScale * eSize);
+          }
+
+          for (const ac of accentMeshes) {
+            const riseA = smooth01(Math.min(1, p / 0.28));
+            const curveBack = ac.u * ac.u * 1.35 * clampedScale * eSpread;
+            const ax = anchor.x + dirX * (fwdDist - curveBack) + perpX * (ac.u * arcWidth);
+            const az = anchor.z + dirZ * (fwdDist - curveBack) + perpZ * (ac.u * arcWidth);
+            const ay = ctx.sampleGroundY(ax, az);
+            ac.mesh.visible = riseA > 0.04 && fade > 0.04;
+            if (ac.isShaft) {
+              ctx.syncStreamMat(ac.mesh.material as THREE.Material, age * 1.4, fade * riseA * 0.44);
+              ac.mesh.position.set(ax, ay + 2.4 * clampedScale * eSize, az);
+              ac.mesh.rotation.set(0, yaw, 0);
+              ac.mesh.scale.set(0.45 * clampedScale * eSize, 4.4 * clampedScale * eSize * riseA, 0.45 * clampedScale * eSize);
+            } else {
+              // Flanking crystalline mirror prism wings hovering cleanly beside Reflect
+              ac.mesh.position.set(ax, ay + 1.35 * clampedScale * eSize + Math.sin(age * 4.0 + ac.u * 5) * 0.14, az);
+              ac.mesh.rotation.set(0, yaw + age * 1.8 * Math.sign(ac.u), ac.u * 0.45);
+              ac.mesh.scale.set(0.24 * clampedScale * eSize * riseA, 1.05 * clampedScale * eSize * riseA, 0.14 * clampedScale * eSize * riseA);
+            }
+          }
+
+          // Continuous subtle prism glints / sunlit motes drifting in front of the optical wall
+          emitAcc += dt;
+          if (p > 0.15 && p < 0.85 && emitAcc >= 0.1) {
+            emitAcc = 0;
+            const ru = rnd(-0.48, 0.48);
+            const cb = ru * ru * 1.4 * clampedScale * eSpread;
+            const sx = anchor.x + dirX * (fwdDist - cb + 0.18) + perpX * (ru * arcWidth);
+            const sz = anchor.z + dirZ * (fwdDist - cb + 0.18) + perpZ * (ru * arcWidth);
+            particles.spawnBurst({
+              x: sx,
+              y: ctx.sampleGroundY(sx, sz) + rnd(0.4, 2.2) * clampedScale,
+              z: sz,
+              kind: PARTICLE_KIND.ENERGY,
+              count: 2,
+              speedMin: 0.4,
+              speedMax: 1.4,
+              upBias: isLightScreen ? 1.8 : 0.9,
+              spread: 0.6,
+              radiusMin: 0.045,
+              radiusMax: 0.09,
+              lifeMin: 0.55,
+              lifeMax: 1.15,
+              palette: [0xffffff, colBright, colMid],
+            });
           }
 
           if (lightIndex >= 0) {
-            ctx.lights[lightIndex].position.set(anchor.x + dirX * 1.5, anchorY + 1.5, anchor.z + dirZ * 1.5);
-            ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 2.8 * clampedScale;
+            ctx.lights[lightIndex].position.set(wallCenterX, wallCenterY + 1.6, wallCenterZ);
+            ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * (isLightScreen ? 3.8 : 3.4) * clampedScale;
           }
         },
       };
     }
 
-    // 4. PERSONAL HEXAGONAL CRYSTAL SHIELD PLATES (`protect`, `detect`, `spiky_shield`, `kings_shield`, `baneful_bunker`, `burning_bulwark`, `iron_defense`)
-    //    Flat upright faceted crystal barrier panels framing the Pokémon — ZERO giant spheres!
+    // 4. PERSONAL INTERLOCKING HEXAGONAL HARD-LIGHT SHIELDS (`protect`, `detect`, `spiky_shield`, `kings_shield`, `baneful_bunker`, `burning_bulwark`, `iron_defense`)
+    //    Precision-beveled 6-sided hexagonal shield tiles (`hexShieldGeo`) + grounded emitter ring + signature 3D armor details (ZERO spheres or lumpy rocks!)
     const isSpiky = idLow === 'spiky_shield' || idLow === 'baneful_bunker';
     const isBulwark = idLow === 'burning_bulwark';
-    const plateMat = ctx.makeElementalStreamMat({
-      mode: 4,
-      coreHex: 0xffffff,
-      midHex: colBright,
-      deepHex: colMid,
-      wobble: 0.02,
-      additive: true,
-      opacity: 0.56,
-    });
+    const isKings = idLow === 'kings_shield';
+    const isArmored = isSpiky || isBulwark || isKings || idLow === 'iron_defense' || idLow === 'shelter';
+    const hexGeo = geos.hexShieldGeo ?? geos.crystalPaneGeo ?? geos.rockSlabGeo;
+
+    const plateMat = ctx.makeCrystalBarrierMat
+      ? ctx.makeCrystalBarrierMat({
+          variant: isArmored ? 3 : 2,
+          coreHex: colBright,
+          midHex: colMid,
+          deepHex: colDeep,
+          additive: false,
+          opacity: isArmored ? 0.96 : 0.92,
+        })
+      : ctx.makeElementalStreamMat({
+          mode: 4,
+          coreHex: 0xffffff,
+          midHex: colBright,
+          deepHex: colMid,
+          wobble: 0.02,
+          additive: true,
+          opacity: 0.62,
+        });
     const trimMat = ctx.makeGlossyMat
-      ? ctx.makeGlossyMat(colBright, colMid, 0.44, 102, 0xffffff, 0.94)
-      : ctx.makeLambertMat(colBright, colMid, 0.55, 0.92);
-    const panelCount = Math.max(3, Math.min(12, Math.round(6 * eCount)));
-    const panels: { plate: THREE.Mesh; accent?: THREE.Mesh; ang: number }[] = [];
+      ? ctx.makeGlossyMat(
+          isKings ? 0xffd43b : isSpiky ? 0xa9e34b : colBright,
+          isKings ? 0xf59f00 : colMid,
+          0.42,
+          122,
+          0xffffff,
+          0.96,
+        )
+      : ctx.makeLambertMat(colBright, colMid, 0.55, 0.94);
+
+    const panelCount = Math.max(4, Math.min(12, Math.round(6 * eCount)));
+    const panels: {
+      plate: THREE.Mesh;
+      upperHex: THREE.Mesh;
+      baseNode: THREE.Mesh;
+      accent?: THREE.Mesh;
+      accentCross?: THREE.Mesh;
+      ang: number;
+    }[] = [];
     for (let i = 0; i < panelCount; i++) {
       const ang = (i / panelCount) * Math.PI * 2;
-      const plate = new THREE.Mesh(geos.rockSlabGeo, plateMat);
-      group.add(plate);
+      const plate = new THREE.Mesh(hexGeo, plateMat);
+      // Staggered interlocking upper hexagonal shield tile for real honeycomb fortress depth!
+      const upperHex = new THREE.Mesh(hexGeo, plateMat);
+      const baseNode = new THREE.Mesh(geos.taperedCylGeo, trimMat);
+      group.add(plate, upperHex, baseNode);
       let accent: THREE.Mesh | undefined;
+      let accentCross: THREE.Mesh | undefined;
       if (isSpiky) {
         accent = new THREE.Mesh(geos.spikeGeo, trimMat);
         group.add(accent);
-      } else if (isBulwark) {
-        accent = new THREE.Mesh(geos.windRibbonGeo, ribbonMat);
-        group.add(accent);
+      } else if (isKings) {
+        accent = new THREE.Mesh(geos.unitCylGeo, trimMat);
+        accentCross = new THREE.Mesh(geos.unitCylGeo, trimMat);
+        group.add(accent, accentCross);
       }
-      panels.push({ plate, accent, ang });
+      panels.push({ plate, upperHex, baseNode, accent, accentCross, ang });
     }
     const baseSigil = new THREE.Mesh(geos.raggedBandGeo, ribbonMat);
     baseSigil.position.set(anchor.x, anchorY + 0.14, anchor.z);
     group.add(baseSigil);
 
+    let shieldRepelFired = false;
     return {
       duration,
       lightIndex,
-      update: (_dt, age, p) => {
-        const rise = smooth01(Math.min(1, p / 0.24));
-        const fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
-        ctx.syncStreamMat(plateMat, age * 1.5, fade * 0.54);
-        ctx.syncStreamMat(ribbonMat, age * 1.9, fade * 0.8);
-        trimMat.opacity = fade * 0.92;
+      update: (dt, age, p) => {
+        const deploy = smooth01(Math.min(1, p / 0.22));
+        const fade = p > 0.76 ? Math.max(0, 1 - (p - 0.76) / 0.24) : 1;
+        if (ctx.syncCrystalBarrierMat) {
+          ctx.syncCrystalBarrierMat(plateMat, age * 1.4, fade * (isArmored ? 0.96 : 0.92), deploy, age * 1.6);
+        } else {
+          ctx.syncStreamMat(plateMat, age * 1.5, fade * 0.56);
+        }
+        ctx.syncStreamMat(ribbonMat, age * 1.9, fade * 0.72);
+        trimMat.opacity = fade * 0.96;
 
-        const ringR = (0.75 + rise * 0.92) * clampedScale * eSpread;
-        const plateW = (0.78 + 0.22 * (6 / panelCount)) * clampedScale * eSize;
-        const plateH = 1.65 * clampedScale * eSize * rise;
+        const ringR = (0.88 + deploy * 0.88) * clampedScale * eSpread;
+        const hexScale = (0.98 + 0.22 * (6 / panelCount)) * clampedScale * eSize;
 
-        baseSigil.rotation.y = age * 1.6 * ctx.castSpinSign;
-        baseSigil.scale.set(ringR * 1.15, 0.35 * clampedScale * fade, ringR * 1.15);
+        if (!shieldRepelFired && p >= 0.08) {
+          shieldRepelFired = true;
+          particles.applyImpulse({
+            x: anchor.x,
+            y: anchorY + 0.9,
+            z: anchor.z,
+            radius: Math.max(3.2, ringR * 2.1),
+            strength: 15,
+            lift: 2.2,
+            mode: 'radial_blast',
+          });
+        }
 
-        for (const pn of panels) {
-          const curA = pn.ang + age * 0.55 * ctx.castSpinSign;
+        baseSigil.rotation.y = age * 1.4 * ctx.castSpinSign;
+        baseSigil.scale.set(ringR * 1.15, 0.28 * clampedScale * fade, ringR * 1.15);
+
+        const spinRate = isKings || isBulwark ? 0.28 : 0.48;
+        for (let i = 0; i < panels.length; i++) {
+          const pn = panels[i];
+          const curA = pn.ang + age * spinRate * ctx.castSpinSign;
           const px = anchor.x + Math.cos(curA) * ringR;
           const pz = anchor.z + Math.sin(curA) * ringR;
           const py = ctx.sampleGroundY(px, pz);
           const faceOutYaw = Math.atan2(Math.cos(curA), Math.sin(curA));
 
-          pn.plate.position.set(px, py + plateH * 0.52, pz);
+          pn.plate.position.set(px, py + 0.76 * clampedScale * eSize * deploy, pz);
           pn.plate.rotation.set(0, faceOutYaw, 0);
-          pn.plate.scale.set(plateW, Math.max(0.05, plateH), 0.08 * clampedScale * eSize);
+          pn.plate.scale.set(hexScale, hexScale * 1.12, 1.15 * clampedScale * eSize);
+
+          // Upper interlocking staggered hex tile tilted subtly inward like an architectural geodesic shield!
+          const upA = curA + Math.PI / panelCount;
+          const upR = ringR * 0.92;
+          const ux = anchor.x + Math.cos(upA) * upR;
+          const uz = anchor.z + Math.sin(upA) * upR;
+          const upY = ctx.sampleGroundY(ux, uz);
+          const upYaw = Math.atan2(Math.cos(upA), Math.sin(upA));
+          pn.upperHex.position.set(ux, upY + 1.52 * clampedScale * eSize * deploy, uz);
+          pn.upperHex.rotation.set(-0.22, upYaw, 0);
+          pn.upperHex.scale.set(hexScale * 0.82, hexScale * 0.82, 1.05 * clampedScale * eSize);
+
+          pn.baseNode.position.set(px, py + 0.1 * clampedScale * eSize, pz);
+          pn.baseNode.rotation.set(0, faceOutYaw, 0);
+          pn.baseNode.scale.set(0.2 * clampedScale * eSize, 0.22 * clampedScale * eSize * deploy, 0.2 * clampedScale * eSize);
 
           if (pn.accent) {
             if (isSpiky) {
-              pn.accent.position.set(px + Math.cos(curA) * 0.16, py + plateH * 0.58, pz + Math.sin(curA) * 0.16);
+              pn.accent.position.set(px + Math.cos(curA) * 0.18, py + 0.82 * clampedScale * eSize, pz + Math.sin(curA) * 0.18);
               pn.accent.rotation.set(0, faceOutYaw, 0);
               pn.accent.rotateX(Math.PI * 0.5);
-              pn.accent.scale.set(0.18 * clampedScale * eSize, 0.72 * clampedScale * eSize * rise, 0.18 * clampedScale * eSize);
-            } else {
-              pn.accent.position.set(px, py + plateH * 0.78, pz);
-              pn.accent.rotation.set(0, faceOutYaw, Math.sin(age * 7 + pn.ang) * 0.16);
-              pn.accent.scale.set(plateW * 0.9, plateH * 0.78 * fade, 1);
+              pn.accent.scale.set(0.18 * clampedScale * eSize, 0.88 * clampedScale * eSize * deploy, 0.18 * clampedScale * eSize);
+            } else if (isKings && pn.accentCross) {
+              // Gleaming royal gold heraldic cross mounted cleanly on the shield face!
+              const fx = px + Math.cos(curA) * 0.09;
+              const fz = pz + Math.sin(curA) * 0.09;
+              const fy = py + 0.78 * clampedScale * eSize * deploy;
+              pn.accent.position.set(fx, fy, fz);
+              pn.accent.rotation.set(0, faceOutYaw, 0);
+              pn.accent.scale.set(0.055 * clampedScale * eSize, hexScale * 0.88, 0.045 * clampedScale * eSize);
+              pn.accentCross.position.set(fx, fy + 0.12 * clampedScale * eSize, fz);
+              pn.accentCross.rotation.set(0, faceOutYaw, Math.PI * 0.5);
+              pn.accentCross.scale.set(0.055 * clampedScale * eSize, hexScale * 0.68, 0.045 * clampedScale * eSize);
             }
           }
         }
+
+        // Burning Bulwark: real upward-licking volumetric flames & rising smoke crowning the fortress wall!
+        emitAcc += dt;
+        if (isBulwark && p < 0.84 && emitAcc >= 0.07) {
+          emitAcc = 0;
+          const fa = rnd(0, Math.PI * 2);
+          const fx = anchor.x + Math.cos(fa) * ringR;
+          const fz = anchor.z + Math.sin(fa) * ringR;
+          const fy = ctx.sampleGroundY(fx, fz);
+          particles.spawnBurst({
+            x: fx,
+            y: fy + 1.45 * clampedScale * eSize,
+            z: fz,
+            kind: PARTICLE_KIND.FIRE,
+            count: 3,
+            speedMin: 0.6,
+            speedMax: 2.2,
+            upBias: 3.4,
+            spread: 0.6,
+            radiusMin: 0.1,
+            radiusMax: 0.18,
+            lifeMin: 0.65,
+            lifeMax: 1.25,
+            palette: [0xfff3bf, 0xff6b24, 0xc92a2a],
+          });
+        } else if (isSpiky && p < 0.8 && emitAcc >= 0.12) {
+          emitAcc = 0;
+          const fa = rnd(0, Math.PI * 2);
+          particles.spawnBurst({
+            x: anchor.x + Math.cos(fa) * (ringR + 0.35),
+            y: anchorY + rnd(0.5, 1.4),
+            z: anchor.z + Math.sin(fa) * (ringR + 0.35),
+            kind: idLow === 'baneful_bunker' ? PARTICLE_KIND.POISON : PARTICLE_KIND.LEAF,
+            count: 2,
+            speedMin: 1.4,
+            speedMax: 3.6,
+            upBias: 1.4,
+            dirX: Math.cos(fa),
+            dirY: 0.25,
+            dirZ: Math.sin(fa),
+            spread: 0.5,
+            radiusMin: 0.06,
+            radiusMax: 0.11,
+            lifeMin: 0.55,
+            lifeMax: 1.1,
+            palette: [colBright, colMid, colDeep],
+          });
+        }
+
         if (lightIndex >= 0) {
           ctx.lights[lightIndex].position.set(anchor.x, anchorY + 1.5, anchor.z);
-          ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 3.0 * clampedScale;
+          ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 3.2 * clampedScale;
         }
       },
     };
   }
 
-  if (sub === 'status_buff') {
+  if (sub === 'spatial_room_matrix' || sub === 'status_buff') {
     const clampedScale = Math.min(2.1, scaleBoost);
 
     // Fixed Arena Terrains & Spatial Rooms (`grassy_terrain`, `psychic_terrain`, `trick_room`, `wonder_room`, `magic_room`, `gravity`)
@@ -1596,27 +2079,44 @@ export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): Built
       const markerCount = Math.max(4, Math.min(24, Math.round((isGrassyTerrain ? 12 : 8) * eCount)));
       const markerMat = isGrassyTerrain
         ? ctx.makeLambertMat(0x51cf66, 0x2b8a3e, 0.38, 0.94)
-        : ctx.makeElementalStreamMat({
-            mode: 4,
-            coreHex: 0xffffff,
-            midHex: colBright,
-            deepHex: colDeep,
-            wobble: 0.03,
-            additive: true,
-            opacity: 0.66,
-          });
-      const fieldR = (isGrassyTerrain ? 3.8 : 4.2) * clampedScale * eSpread;
-      const markers: { mesh: THREE.Mesh; ang: number; r: number; h: number; phase: number }[] = [];
+        : ctx.makeCrystalBarrierMat
+          ? ctx.makeCrystalBarrierMat({
+              variant: 5,
+              coreHex: 0xffffff,
+              midHex: colBright,
+              deepHex: colDeep,
+              additive: false,
+              opacity: 0.86,
+            })
+          : ctx.makeElementalStreamMat({
+              mode: 4,
+              coreHex: 0xffffff,
+              midHex: colBright,
+              deepHex: colDeep,
+              wobble: 0.03,
+              additive: true,
+              opacity: 0.66,
+            });
+      const fieldPaneGeo = isGrassyTerrain ? geos.spikeGeo : (geos.crystalPaneGeo ?? geos.rockSlabGeo);
+      const pillarMat = ctx.makeBasicMat(colBright, 0.88, true);
+      const fieldR = (isGrassyTerrain ? 3.8 : 4.4) * clampedScale * eSpread;
+      const markers: { mesh: THREE.Mesh; beam?: THREE.Mesh; ang: number; r: number; h: number; phase: number }[] = [];
       for (let i = 0; i < markerCount; i++) {
-        const m = new THREE.Mesh(isGrassyTerrain ? geos.spikeGeo : geos.rockSlabGeo, markerMat);
+        const m = new THREE.Mesh(fieldPaneGeo, markerMat);
         group.add(m);
+        let beam: THREE.Mesh | undefined;
+        if (!isGrassyTerrain) {
+          beam = new THREE.Mesh(geos.unitCylGeo, pillarMat);
+          group.add(beam);
+        }
         const ang = (i / markerCount) * Math.PI * 2 + (isGrassyTerrain ? rnd(-0.2, 0.2) : 0);
         const r = isGrassyTerrain ? rnd(0.8, fieldR) : fieldR;
         markers.push({
           mesh: m,
+          beam,
           ang,
           r,
-          h: (isGrassyTerrain ? rnd(0.75, 1.45) : 2.15) * clampedScale * eSize,
+          h: (isGrassyTerrain ? rnd(0.75, 1.45) : 2.65) * clampedScale * eSize,
           phase: rnd(0, Math.PI * 2),
         });
       }
@@ -1628,11 +2128,14 @@ export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): Built
         duration: duration * 1.45,
         lightIndex,
         update: (dt, age, p) => {
-          const rise = smooth01(Math.min(1, p / 0.22));
+          const rise = smooth01(Math.min(1, p / 0.24));
           const fade = p > 0.76 ? Math.max(0, 1 - (p - 0.76) / 0.24) : 1;
           ctx.syncStreamMat(ribbonMat, age * 1.5, fade * 0.78);
+          pillarMat.opacity = fade * 0.85;
           if (markerMat instanceof THREE.MeshLambertMaterial) {
             markerMat.opacity = fade * 0.94;
+          } else if (ctx.syncCrystalBarrierMat) {
+            ctx.syncCrystalBarrierMat(markerMat, age * 1.6, fade * 0.88, rise, age);
           } else {
             ctx.syncStreamMat(markerMat, age * 1.8, fade * 0.64);
           }
@@ -1640,6 +2143,7 @@ export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): Built
           fieldRing.rotation.y = age * (isGrassyTerrain ? 0.65 : -1.2) * ctx.castSpinSign;
           fieldRing.scale.set(fieldR * (0.45 + 0.65 * rise), 0.35 * clampedScale * fade, fieldR * (0.45 + 0.65 * rise));
 
+          const panelW = (2 * Math.PI * fieldR) / Math.max(4, markerCount) * 0.82 * Math.min(1.3, eSize);
           for (const mk of markers) {
             const px = anchor.x + Math.cos(mk.ang) * mk.r * rise;
             const pz = anchor.z + Math.sin(mk.ang) * mk.r * rise;
@@ -1650,10 +2154,14 @@ export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): Built
               mk.mesh.scale.set(0.22 * clampedScale * eSize * fade, mk.h * rise * fade, 0.09 * clampedScale * eSize * fade);
             } else {
               const faceOut = Math.atan2(Math.cos(mk.ang), Math.sin(mk.ang));
-              const bob = Math.sin(age * 3.4 + mk.phase) * 0.18;
-              mk.mesh.position.set(px, py + mk.h * 0.52 + bob, pz);
+              const bob = Math.sin(age * 2.8 + mk.phase) * 0.12;
+              mk.mesh.position.set(px, py + 0.2 + mk.h * 0.5 + bob, pz);
               mk.mesh.rotation.set(0, faceOut, 0);
-              mk.mesh.scale.set(0.55 * clampedScale * eSize, mk.h * rise, 0.08 * clampedScale * eSize);
+              mk.mesh.scale.set(panelW, mk.h, 0.95 * clampedScale * eSize);
+              if (mk.beam) {
+                mk.beam.position.set(px, py + mk.h * 0.55 * rise, pz);
+                mk.beam.scale.set(0.05 * clampedScale * eSize, mk.h * 1.12 * rise, 0.05 * clampedScale * eSize);
+              }
             }
           }
 
@@ -1835,43 +2343,6 @@ export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): Built
       };
     }
 
-    if (idLow === 'sticky_web') {
-      const silkMat = ctx.makeBasicMat(0xf1f5f9, 0.88, false);
-      const spokeCount = Math.max(5, Math.min(18, Math.round(8 * eCount)));
-      const webR = 3.6 * clampedScale * eSpread;
-      const spokes: { mesh: THREE.Mesh; ang: number }[] = [];
-      for (let i = 0; i < spokeCount; i++) {
-        const m = new THREE.Mesh(geos.unitCylGeo, silkMat);
-        group.add(m);
-        spokes.push({ mesh: m, ang: (i / spokeCount) * Math.PI * 2 });
-      }
-      const webRing = new THREE.Mesh(geos.raggedBandGeo, ribbonMat);
-      webRing.position.set(anchor.x, anchorY + 0.12, anchor.z);
-      group.add(webRing);
-      return {
-        duration: duration * 1.55,
-        lightIndex,
-        update: (_dt, age, p) => {
-          const rise = smooth01(Math.min(1, p / 0.25));
-          const fade = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
-          silkMat.opacity = fade * 0.86;
-          ctx.syncStreamMat(ribbonMat, age * 0.9, fade * 0.55);
-          webRing.scale.set(webR * rise, 0.16 * clampedScale * fade, webR * rise);
-          for (const sp of spokes) {
-            const ex = anchor.x + Math.cos(sp.ang) * webR * rise;
-            const ez = anchor.z + Math.sin(sp.ang) * webR * rise;
-            TMP_A.set(anchor.x, anchorY + 0.14, anchor.z);
-            TMP_B.set(ex, ctx.sampleGroundY(ex, ez) + 0.14, ez);
-            ctx.orientSegmentBetween(sp.mesh, TMP_A, TMP_B, 0.042 * clampedScale * eSize * fade);
-          }
-          if (lightIndex >= 0) {
-            ctx.lights[lightIndex].position.set(anchor.x, anchorY + 1.1, anchor.z);
-            ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 1.8 * clampedScale;
-          }
-        },
-      };
-    }
-
     if (idLow === 'sand_attack') {
       const sandMat = ctx.makeLambertMat(0xe9c46a, 0xc8963e, 0.22, 0.78);
       sandMat.depthWrite = false;
@@ -2028,12 +2499,43 @@ export function buildStatusAuraRitualVfx(ctx: SignatureVfxBuilderContext): Built
  *    - `melody_wave` / `abyssal_pulse` / `prism_starburst` / `play_rough_tumble` (harmonic waves / prism starburst / playful tumble)
  */
 export function buildSignatureStrikeVfx(ctx: SignatureVfxBuilderContext): BuiltSignatureVfx {
+  const sub = ctx.styleProfile.subStyle;
+  const idLow = ctx.skillId.toLowerCase();
+  if (sub === 'leaf_boomerang' && (idLow === 'bonemerang' || idLow === 'gear_grind')) {
+    return buildBoneOrGearBoomerangVfx(ctx);
+  }
+  switch (sub) {
+    case 'martial_kick_arc':
+      return buildMartialKickArcVfx(ctx);
+    case 'claw_rake_slash':
+      return buildClawRakeSlashVfx(ctx);
+    case 'wing_gust_cleave':
+      return buildWingGustCleaveVfx(ctx);
+    case 'specialty_throw_bomb':
+      return buildSpecialtyThrowBombVfx(ctx);
+    case 'energy_orb_sphere':
+      return buildEnergyOrbSphereVfx(ctx);
+    case 'tail_sweep_slam':
+      return buildTailSweepSlamVfx(ctx);
+    case 'spectral_tongue_lick':
+      return buildSpectralTongueLickVfx(ctx);
+    case 'karate_palm_chop':
+      return buildKaratePalmChopVfx(ctx);
+    case 'counter_parry_burst':
+      return buildCounterParryBurstVfx(ctx);
+    case 'aerial_dive_plunge':
+      return buildAerialDivePlungeVfx(ctx);
+    case 'aquatic_surge_dash':
+      return buildAquaticSurgeDashVfx(ctx);
+    case 'martial_throw_slam':
+      return buildMartialThrowSlamVfx(ctx);
+  }
+
   const { group, particles, from, to, muzzle, groundAtTo, dirX, dirZ, perpX, perpZ, yaw, scaleBoost, colBright, colMid, colDeep, skillType, styleProfile, geos } = ctx;
   const eCount = Math.max(0.2, Math.min(6.0, ctx.entityCountMult ?? 1.0));
   const eDensity = Math.max(0.25, Math.min(4.0, ctx.entityDensityMult ?? 1.0));
   const eSize = Math.max(0.25, Math.min(4.0, ctx.entitySizeMult ?? 1.0));
   const eSpread = 1 / Math.sqrt(eDensity);
-  const sub = styleProfile.subStyle;
   const pKind = particleKindForType(skillType);
   const lightIndex = ctx.claimLight(colMid, 17);
 

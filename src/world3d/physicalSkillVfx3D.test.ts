@@ -532,7 +532,7 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
     expect(resolveSkillVfxArchetype3D({ ...SURVIVOR_SKILLS.volt_tackle, skillId: 'volt_tackle', skillType: 'electric' })).toBe('signature_strike');
     expect(resolveSkillVfxArchetype3D({ ...SURVIVOR_SKILLS.electro_drift, skillId: 'electro_drift', skillType: 'electric' })).toBe('signature_strike');
     expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.electro_drift).subStyle).toBe('comet_dash');
-    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.trop_kick).subStyle).toBe('blade_cleave');
+    expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.trop_kick).subStyle).toBe('martial_kick_arc');
     expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.wood_hammer).subStyle).toBe('timber_smash');
     expect(resolveMoveStyleProfile3D(SURVIVOR_SKILLS.splintered_stormshards).subStyle).toBe('flame_pillar_ring');
 
