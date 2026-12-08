@@ -222,9 +222,9 @@ const EFFECT_PRESETS: Record<SkillWeatherEffectKind, EffectPreset> = {
     particleFallSpeed: 19.5,
     particleWindSpeed: 8.0,
     veilHex: 0x62789a,
-    veilOpacity: 0.16,
+    veilOpacity: 0.11,
     hasCloudCanopy: true,
-    cloudCanopyHex: 0x2f3a4e,
+    cloudCanopyHex: 0x526b8c,
   },
   heatwave: {
     labelZh: '烈焰热浪',
@@ -350,7 +350,7 @@ const EFFECT_PRESETS: Record<SkillWeatherEffectKind, EffectPreset> = {
     particleFallSpeed: -1.6,
     particleWindSpeed: 6.2,
     veilHex: 0xd4b688,
-    veilOpacity: 0.2,
+    veilOpacity: 0.11,
     hasCloudCanopy: false,
     cloudCanopyHex: 0x7e6b52,
   },
@@ -382,9 +382,9 @@ const EFFECT_PRESETS: Record<SkillWeatherEffectKind, EffectPreset> = {
     particleFallSpeed: -2.4,
     particleWindSpeed: 7.4,
     veilHex: 0xd96838,
-    veilOpacity: 0.18,
+    veilOpacity: 0.12,
     hasCloudCanopy: true,
-    cloudCanopyHex: 0x3b1f2c,
+    cloudCanopyHex: 0x6b3a4f,
   },
   solar_flare: {
     labelZh: '烈日聚光',
@@ -542,9 +542,9 @@ const EFFECT_PRESETS: Record<SkillWeatherEffectKind, EffectPreset> = {
     particleFallSpeed: -2.9, // Eerie rising ghost-fire wisps!
     particleWindSpeed: 2.6,
     veilHex: 0x6246a8,
-    veilOpacity: 0.18,
+    veilOpacity: 0.12,
     hasCloudCanopy: true,
-    cloudCanopyHex: 0x1e1338,
+    cloudCanopyHex: 0x4b3578,
   },
   umbral_shroud: {
     labelZh: '暗渊日蚀笼罩',
@@ -574,9 +574,9 @@ const EFFECT_PRESETS: Record<SkillWeatherEffectKind, EffectPreset> = {
     particleFallSpeed: -2.2,
     particleWindSpeed: 5.5,
     veilHex: 0x4a1638,
-    veilOpacity: 0.2,
+    veilOpacity: 0.12,
     hasCloudCanopy: true,
-    cloudCanopyHex: 0x160b1c,
+    cloudCanopyHex: 0x42244d,
   },
   fairy_aurora: {
     labelZh: '妖精极光星雾',
@@ -1198,6 +1198,10 @@ void main() {
 }
 `;
 
+export const SKILL_CLOUD_CANOPY_MIN_ALTITUDE_M = 36;
+export const SKILL_CLOUD_CANOPY_MIN_RING_RADIUS_M = 28;
+export const SKILL_CLOUD_CANOPY_MAX_OPACITY = 0.32;
+
 const DEFAULT_SNAPSHOT: SkillAtmosphereSnapshot3D = {
   active: false,
   dominantKind: null,
@@ -1304,12 +1308,13 @@ export function createSkillAtmosphereController3D(root: THREE.Object3D): SkillAt
     });
   }
 
-  // 3. Overhead brooding storm-cloud canopy cluster (visible during Blizzard / Thunderstorm / Tempest / Meteor!)
-  const cloudGeo = new THREE.DodecahedronGeometry(3.8, 1);
+  // 3. High-altitude distant perimeter storm-cloud wisps (strictly high >= 36m & offset ring >= 28m
+  //    with airy translucent rim-glow so dark clouds NEVER form a low opaque blanket blocking the ground!)
+  const cloudGeo = new THREE.DodecahedronGeometry(2.4, 1);
   const cloudMat = new THREE.MeshLambertMaterial({
     color: 0x647a92,
-    emissive: 0x162230,
-    emissiveIntensity: 0.25,
+    emissive: 0x2b3e58,
+    emissiveIntensity: 0.35,
     transparent: true,
     opacity: 0,
     depthWrite: false,
@@ -1317,21 +1322,24 @@ export function createSkillAtmosphereController3D(root: THREE.Object3D): SkillAt
   });
   const cloudPuffs: { mesh: THREE.Mesh; ox: number; oy: number; oz: number; sx: number; sy: number; sz: number }[] = [];
   for (let i = 0; i < 8; i++) {
-    const ang = (i / 8) * Math.PI * 2;
-    const r = i === 0 ? 1.5 : 6.2 + (i % 3) * 3.8;
+    const ang = (i / 8) * Math.PI * 2 + 0.35;
+    const r = SKILL_CLOUD_CANOPY_MIN_RING_RADIUS_M + 2.5 + (i % 3) * 4.6;
     const m = new THREE.Mesh(cloudGeo, cloudMat);
+    m.name = `SkillWeather_HighCloudRim_${i}`;
     m.visible = false;
     m.frustumCulled = false;
     m.userData.noGround = true;
+    m.userData.isHighCloudRim = true;
+    m.userData.pixelStyleAlwaysNative = true;
     group.add(m);
     cloudPuffs.push({
       mesh: m,
       ox: Math.cos(ang) * r,
-      oy: 13.5 + (i % 3) * 1.6,
+      oy: SKILL_CLOUD_CANOPY_MIN_ALTITUDE_M + (i % 3) * 2.8,
       oz: Math.sin(ang) * r,
-      sx: 1.55 + (i % 3) * 0.45,
-      sy: 0.42 + (i % 2) * 0.14,
-      sz: 1.4 + ((i + 1) % 3) * 0.4,
+      sx: 1.35 + (i % 3) * 0.28,
+      sy: 0.24 + (i % 2) * 0.08,
+      sz: 1.25 + ((i + 1) % 3) * 0.24,
     });
   }
 
@@ -1594,20 +1602,21 @@ export function createSkillAtmosphereController3D(root: THREE.Object3D): SkillAt
       v.mesh.rotation.set(0, windYaw + v.rotY, 0);
     }
 
-    // Advance overhead brooding storm clouds ONLY for true meteorological moves (`dom.allowCloudCanopy`)!
+    // Advance high-altitude rim-lit storm wisps ONLY for true meteorological moves (`dom.allowCloudCanopy`)!
+    // Kept strictly high & wide-offset with airy translucent opacity so ground visibility stays 100% unobstructed.
     const showClouds = pr.hasCloudCanopy && dom.allowCloudCanopy && climateW > 0.08;
     cloudMat.color.setHex(pr.cloudCanopyHex);
-    cloudMat.emissive.setHex(flashBoost > 0.12 ? flashHex : pr.cloudCanopyHex);
-    cloudMat.emissiveIntensity = flashBoost > 0.12 ? 0.35 + flashBoost * 1.15 : 0.18;
-    cloudMat.opacity = showClouds ? Math.min(0.84, climateW * 0.82) : 0;
+    cloudMat.emissive.setHex(flashBoost > 0.12 ? flashHex : pr.lightTintHex);
+    cloudMat.emissiveIntensity = flashBoost > 0.12 ? 0.55 + flashBoost * 1.15 : 0.34;
+    cloudMat.opacity = showClouds ? Math.min(SKILL_CLOUD_CANOPY_MAX_OPACITY, climateW * 0.3) : 0;
     for (let i = 0; i < cloudPuffs.length; i++) {
       const cp = cloudPuffs[i];
       cp.mesh.visible = showClouds;
       if (!showClouds) continue;
-      const driftX = Math.sin(nowSec * 0.7 + i * 1.1) * 1.8;
-      const driftZ = Math.cos(nowSec * 0.6 + i * 1.3) * 1.8;
+      const driftX = Math.sin(nowSec * 0.65 + i * 1.1) * 1.5;
+      const driftZ = Math.cos(nowSec * 0.55 + i * 1.3) * 1.5;
       cp.mesh.position.set(focusPos.x + cp.ox + driftX, focusPos.y + cp.oy, focusPos.z + cp.oz + driftZ);
-      const puffSc = 0.65 + climateW * 0.45;
+      const puffSc = 0.72 + climateW * 0.32;
       cp.mesh.scale.set(cp.sx * puffSc, cp.sy * puffSc, cp.sz * puffSc);
       cp.mesh.rotation.y = nowSec * 0.15 + i;
     }

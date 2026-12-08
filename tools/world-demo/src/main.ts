@@ -28,6 +28,7 @@ import {readDemoBuildingOptions, type DemoBuildingOptions} from './buildingSetti
 import {advanceGroundJump,GAME_JUMP_VELOCITY} from '../../../src/utils/cameraRigShared3D';
 import {COMBAT_LAB_SCENE_SPEC,buildCombatDestructionShowcase,type CombatLabController} from './combatDestructionShowcase';
 import {createCombatLabPanel} from './combatLabPanel';
+import {createTrailerDirectorStudio} from './trailerDirectorStudio';
 import {
  CHARACTER_LAB_SCENE_SPEC,
  buildCharacterPixelLabShowcase,
@@ -35,16 +36,20 @@ import {
  type CharacterLabCameraView,
  type CharacterPixelLabController,
 } from './characterPixelLab';
-import type {WeatherKind} from '../../../src/utils/weatherSystem';
+import {getWeatherAtmosphereProfile,type WeatherKind} from '../../../src/utils/weatherSystem';
+import {createHorizonBackdropMesh} from '../../../src/data/worldTextures3D';
+import {syncGlobalSpriteShadowEnvironment3D} from '../../../src/world3d/dynamicSpriteShadow3D';
+import {syncGlobalFloraWeather3D} from '../../../src/world3d/weatherFloraMaterial3D';
 import {PIXEL_STYLE_CAT_KEY,tagSceneCategory3D} from '../../../src/world3d/pixelStylePipeline3D';
 import {createPixelStyleRuntime3D} from '../../../src/world3d/pixelStyleRuntime3D';
+import {setGlobalNightLampGlow3D} from '../../../src/world3d/townAssetLoader';
 import {DEFAULT_GAME_PREFS,type GamePrefs,type PixelStyleCategory} from '../../../src/types/pet';
 
 const $ = (s:string) => document.querySelector(s) as HTMLElement;
 const holder = $('#canvas-container');
 let renderer: THREE.WebGLRenderer;
 try {
-  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'high-performance' });
 } catch (err) {
   $('#loading')?.classList.add('hidden');
   const errEl = $('#error');
@@ -54,16 +59,18 @@ try {
   }
   throw err;
 }
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+renderer.toneMapping = THREE.NoToneMapping;
 holder.appendChild(renderer.domElement);
-const scene = new THREE.Scene();scene.background=new THREE.Color('#b9d8d2');scene.fog = new THREE.Fog('#b9d8d2',140,350);
-const camera = new THREE.PerspectiveCamera(42,1,.1,700);
+const scene = new THREE.Scene();scene.background=new THREE.Color('#7cc0ff');scene.fog = new THREE.Fog('#b9d8d2',64,720);
+const camera = new THREE.PerspectiveCamera(48,1,.15,22000);
+const horizonBackdrop = createHorizonBackdropMesh('verdant_forest');
+tagSceneCategory3D(horizonBackdrop,'sky');
+scene.add(horizonBackdrop);
 const controls = new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.08;controls.minDistance=5;controls.maxDistance=480;controls.maxPolarAngle=Math.PI*.48;controls.screenSpacePanning=false;controls.enablePan=false;
-const ambient=new THREE.HemisphereLight(0xeafaff,0x7e9982,1.45);scene.add(ambient);
-const sun=new THREE.DirectionalLight(0xfff5df,1.4);sun.position.set(-20,65,25);scene.add(sun);
+const ambient=new THREE.HemisphereLight(0xeafaff,0x3b7a42,1.18);scene.add(ambient);
+const sun=new THREE.DirectionalLight(0xfff5df,1.24);sun.position.set(34,50,28);scene.add(sun);
 const field=new THREE.Mesh(new THREE.PlaneGeometry(700,700),new THREE.MeshLambertMaterial({color:0x91b998}));field.rotation.x=-Math.PI/2;field.position.y=-.12;field.receiveShadow=true;field.name='ground_grass';tagSceneCategory3D(field,'terrain');scene.add(field);
 const grid=new THREE.GridHelper(700,350,0x648e81,0x7da995);grid.position.y=-.11;const gm=grid.material as THREE.Material;gm.transparent=true;gm.opacity=.18;grid.visible=false;tagSceneCategory3D(grid,'terrain');scene.add(grid);
 
@@ -74,12 +81,23 @@ const heroMat=new THREE.MeshBasicMaterial({map:frames.down_idle0??frames.down_0,
 const hero=new THREE.Mesh(heroGeo,heroMat);hero.scale.set(2.55,2.85,1);hero.rotation.order='YXZ';tagSceneCategory3D(hero,'characters');scene.add(hero);
 const animateHero=createHeroAnimator(hero,frames);
 const lighting=demoLighting(renderer,scene,sun,ambient,hero);
-const baseEnvSkyColor=new THREE.Color('#b9d8d2');
+const baseEnvSkyColor=new THREE.Color('#4693f2');
+const baseEnvMidColor=new THREE.Color('#7cc0ff');
+const baseEnvHorizonColor=new THREE.Color('#cfeaff');
 const baseEnvFogColor=new THREE.Color('#b9d8d2');
 const baseSunColor=new THREE.Color(0xfff5df);
 const tmpSkillCol=new THREE.Color();
-let baseSunIntensity=1.4;
-let baseAmbientIntensity=1.45;
+const tmpSkyZenith=new THREE.Color();
+const tmpSkyMid=new THREE.Color();
+const tmpSkyHor=new THREE.Color();
+const tmpCloudLit=new THREE.Color();
+const tmpCloudShade=new THREE.Color();
+const tmpFloraLight=new THREE.Color();
+const tmpSunDirNorm=new THREE.Vector3(0.45,0.78,0.42);
+let baseSunIntensity=1.24;
+let baseAmbientIntensity=1.18;
+let baseDaylightFactor=1.0;
+let baseLampGlow=0.0;
 let hadSkillAtmosphere=false;
 const marker=new THREE.Mesh(new THREE.RingGeometry(.78,.88,48),new THREE.MeshBasicMaterial({color:0xfff5bf,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false}));marker.rotation.x=-Math.PI/2;tagSceneCategory3D(marker,'vfx');scene.add(marker);
 const emptySplatGroup=new THREE.Group();
@@ -273,7 +291,7 @@ function getDemoVehicles(): DemoVehicle[] {
  if(!vehicle)return [];
  return vehicle.children.filter(o=>o.visible&&o.userData.vehicleIndex!==undefined).map(o=>{const i=o.userData.vehicleIndex as number;return vehicleFromObject(o,{...vehicleSpecs[i],width:vehicleWidths[i]},Boolean(o.userData.vehicleMotion?.doors.length))});
 }
-const demo=createDemoWorld({scene,camera,canvas:renderer.domElement,controls,hero,applyLighting:(sky,weather)=>{lighting.environment(sky,weather);baseEnvSkyColor.setHex(sky.skyHex);baseEnvFogColor.setHex(sky.fogHex);baseSunColor.copy(sun.color);baseSunIntensity=sun.intensity;baseAmbientIntensity=ambient.intensity;model?.userData.setClockTime?.(sky.localTimeStr)},surface,grounded:()=>!falling&&jumpOffset===0&&jumpVelocity===0,onJump:jump,getVehicles:getDemoVehicles});
+const demo=createDemoWorld({scene,camera,canvas:renderer.domElement,controls,hero,applyLighting:(sky,weather)=>{lighting.environment(sky,weather);baseEnvSkyColor.setHex(sky.skyHex);baseEnvHorizonColor.setHex(sky.horizonHex);baseEnvMidColor.copy(baseEnvHorizonColor).lerp(baseEnvSkyColor,0.52);baseEnvFogColor.setHex(sky.fogHex);baseSunColor.copy(sun.color);baseSunIntensity=sun.intensity;baseAmbientIntensity=ambient.intensity;baseDaylightFactor=sky.daylightFactor;baseLampGlow=sky.lampGlow;model?.userData.setClockTime?.(sky.localTimeStr)},surface,grounded:()=>!falling&&jumpOffset===0&&jumpVelocity===0,onJump:jump,getVehicles:getDemoVehicles});
 demoRenderPrefs=demo.getRenderPrefs();
 window.addEventListener('demo-render-prefs',event=>{
  const detail=(event as CustomEvent<{prefs:Pick<GamePrefs,'pixelStyle'|'powerSaver'|'graphicsQuality'>}>).detail;
@@ -282,7 +300,20 @@ window.addEventListener('demo-render-prefs',event=>{
  pixelStyleRuntime.resolveCurrentEffective(demoRenderPrefs);
  pixelStyleRuntime.invalidateCaches();
 });
-const combatLabPanel=createCombatLabPanel(document.querySelector('.viewport') as HTMLElement);
+const viewportEl=document.querySelector('.viewport') as HTMLElement;
+let runSingleDemoFrame:(rawDt:number,nowSec:number,ultraOptics?:boolean)=>void=()=>{};
+const trailerDirector=createTrailerDirectorStudio({
+ viewport:viewportEl,
+ scene,
+ getCurrentScene:()=>current,
+ getCombatLab:()=>activeCombatLab,
+ onSelectScene:(sceneKey)=>selectScene(sceneKey),
+ getSurfaceY:(x,z,hint)=>surface(x,z,hint),
+ onStepOfflineFrame:(dtSec,simTimeSec)=>runSingleDemoFrame(dtSec,simTimeSec,true),
+});
+const combatLabPanel=createCombatLabPanel(viewportEl,{
+ onOpenDirector:()=>trailerDirector.open(),
+});
 const focusCharacterLabView=(view:CharacterLabCameraView)=>{
  const s=modelScale;
  if(view==='overview'){
@@ -350,7 +381,11 @@ renderer.domElement.addEventListener('pointerdown',event=>{
  if(current!=='combat-lab'||!activeCombatLab||!model||event.button!==0)return;
  if(event.shiftKey){
   const pt=pickLabGroundAt(event.clientX,event.clientY);
-  if(pt)activeCombatLab.castRealSkill(combatLabPanel.getSelectedSkillId(),{x:pt.x/modelScale,y:pt.y/modelScale,z:pt.z/modelScale},1.0);
+  if(pt){
+   const sid=combatLabPanel.getSelectedSkillId();
+   activeCombatLab.castRealSkill(sid,{x:pt.x/modelScale,y:pt.y/modelScale,z:pt.z/modelScale},1.0);
+   trailerDirector.notifyManualSkillCast(sid);
+  }
   cancelLabCharge();
   return;
  }
@@ -374,7 +409,9 @@ renderer.domElement.addEventListener('pointerup',event=>{
  cancelLabCharge();
  if(moved<6&&pt&&activeCombatLab){
   const chargeMult=heldSec>0.22?Math.min(2.2,1.0+(heldSec-0.22)*0.95):1.0;
-  activeCombatLab.castRealSkill(combatLabPanel.getSelectedSkillId(),{x:pt.x/modelScale,y:pt.y/modelScale,z:pt.z/modelScale},chargeMult);
+  const sid=combatLabPanel.getSelectedSkillId();
+  activeCombatLab.castRealSkill(sid,{x:pt.x/modelScale,y:pt.y/modelScale,z:pt.z/modelScale},chargeMult);
+  trailerDirector.notifyManualSkillCast(sid);
  }
 });
 renderer.domElement.addEventListener('pointercancel',cancelLabCharge);
@@ -642,7 +679,9 @@ const buildingScenes: Record<string, () => THREE.Group> = {
    biome: initialWorld.biome,
    seed: initialWorld.seed ?? undefined,
    onTelemetry: (t) => combatLabPanel.updateTelemetry(t),
-   onBanner: (msg) => demo.announce(msg),
+   onBanner: (msg) => {
+    if (!trailerDirector.isCleanStage()) demo.announce(msg);
+   },
    onWorldRegenerated: (spawn, waypoints, label) => {
     $('#model-label').textContent = label;
     setButtons({ points: waypoints });
@@ -691,7 +730,7 @@ async function selectScene(key:string){
  savePreviewPosition();readyScene=null;
  current=key;const ticket=++loadSerial,spec=models[key], width=laneWidth, sidewalk=sidewalkWidth, suffix=`w${Math.round(width*10)}-s${Math.round(sidewalk*10)}`;
  window.dispatchEvent(new CustomEvent('demo-scene-change',{detail:key}));
- (scene.fog as THREE.Fog).near=key==='complex'?400:140;(scene.fog as THREE.Fog).far=key==='complex'?900:350;
+ (scene.fog as THREE.Fog).near=key==='complex'?400:key==='combat-lab'?64:140;(scene.fog as THREE.Fog).far=key==='complex'?900:key==='combat-lab'?720:350;
  document.querySelectorAll('.scene').forEach(el=>el.classList.toggle('active',(el as HTMLElement).dataset.scene===key));
  $('#scene-title').textContent=spec.name;$('#scene-subtitle').textContent=spec.subtitle;
  $('#model-label').textContent=['network','city'].includes(key)?`每条车道 ${width.toFixed(3)} 单位 · 模型缩放 ${modelScale.toFixed(2)}×`:spec.label;
@@ -868,8 +907,15 @@ window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addE
 window.addEventListener('keydown',e=>{if(!document.body.classList.contains('demo-handheld-open')&&e.code==='Space'&&!e.repeat&&!(e.target instanceof Element&&e.target.matches('input,select,textarea,button'))){e.preventDefault();jump()}});
 document.querySelectorAll('[data-move]').forEach(el=>{const k=(el as HTMLElement).dataset.move!;el.addEventListener('pointerdown',e=>{e.preventDefault();keys.add(k);(el as HTMLElement).setPointerCapture((e as PointerEvent).pointerId)});for(const type of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(type,()=>keys.delete(k))});
 let previousVehicleHits=new Set<string>();
-function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((now-previous)/1000,.05);previous=now;
- if(now-lastPositionSave>1000){savePreviewPosition();lastPositionSave=now}
+let hadDirectorLighting=false;
+const savedDirCamPos=new THREE.Vector3();
+const savedDirCamQuat=new THREE.Quaternion();
+const tmpHeroEnvCol=new THREE.Color();
+function stepAndRenderFrame(rawDt:number,nowSec:number,ultraOptics=false){
+ const now=nowSec*1000;
+ const directorFrame=trailerDirector.tick(rawDt,nowSec,activeCombatLab,hero.position,camera,modelScale,ultraOptics);
+ const dt=rawDt*directorFrame.timeScale;
+ if(!ultraOptics&&now-lastPositionSave>1000){savePreviewPosition();lastPositionSave=now}
  if(vehicle){const spin=($('#wheel-spin') as HTMLInputElement).checked;for(const o of vehicle.children)o.userData.vehicleMotion?.tick(spin,dt)}
  if(current==='city'&&cityPaths&&vehicle&&mergeFits()&&($('#merge-demo') as HTMLInputElement).checked){
   const phase=(now-mergeStart)/1000, path=(Math.floor(phase/12)%2===0?cityPaths.merge_frontage_to_main:cityPaths.exit_main_to_frontage) as number[][];
@@ -938,7 +984,31 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
  if(jumpOffset>.001||jumpVelocity>0){const base=hero.position.y-jumpOffset,under=surface(hero.position.x,hero.position.z,hero.position.y-1)+.02;if(under>base+.02&&under<=hero.position.y+.02)jumpOffset=Math.max(0,hero.position.y-under)}
  const jumpStep=advanceGroundJump(jumpOffset,jumpVelocity,dt);hero.position.y+=jumpStep.height-jumpOffset;jumpOffset=jumpStep.height;jumpVelocity=jumpStep.velocity;
  if(falling){const floor=surface(hero.position.x,hero.position.z,hero.position.y-1)+.02;fallVelocity-=23*dt;const next=hero.position.y+fallVelocity*dt;if(next<=floor){hero.position.y=floor;falling=false;fallVelocity=0}else hero.position.y=next}
+ if(directorFrame.heroOverride){
+  const ho=directorFrame.heroOverride;
+  hero.visible=ho.visible!==false;
+  hero.position.set(ho.x,ho.y,ho.z);
+  direction={x:ho.moveX,z:ho.moveZ};
+  falling=false;jumpOffset=0;jumpVelocity=0;
+ }else if(!hero.visible){
+  hero.visible=true;
+ }
  demo.tick(dt,model,current,direction,jumpOffset,models[current].name);
+ const hasDirCam=Boolean(directorFrame.cameraOverride);
+ const savedDirCamFov=camera.fov;
+ if(hasDirCam&&directorFrame.cameraOverride){
+  savedDirCamPos.copy(camera.position);
+  savedDirCamQuat.copy(camera.quaternion);
+  camera.position.copy(directorFrame.cameraOverride.position);
+  camera.lookAt(directorFrame.cameraOverride.lookAt);
+  if(Math.abs(directorFrame.cameraOverride.rollZ)>1e-4){
+   camera.rotateZ(directorFrame.cameraOverride.rollZ);
+  }
+  if(Math.abs(camera.fov-directorFrame.cameraOverride.fov)>0.02){
+   camera.fov=directorFrame.cameraOverride.fov;
+   camera.updateProjectionMatrix();
+  }
+ }
  if(activeCharacterLab){
   activeCharacterLab.tick(dt,now*0.001,camera);
   characterLabPanel.tickStats(dt);
@@ -966,15 +1036,18 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
  }else if(labChargeRing.visible){
   labChargeRing.visible=false;
  }
- if(!demo.isEnabled())controls.update();
+ if(!demo.isEnabled()&&!hasDirCam)controls.update();
  const sitting=demo.seated;
  animateHero(camera,direction,dt,sitting?.seat.facing,.82*modelScale,!!sitting?.seat.bed);
  lighting.tick(model,overlay,sitting?hero.position.y-sitting.landing.y:jumpOffset,dt);
- marker.visible=hero.visible&&!sitting;marker.position.set(hero.position.x,hero.position.y-jumpOffset+.005,hero.position.z);
+ marker.visible=hero.visible&&!sitting&&!directorFrame.cleanStage&&current!=='combat-lab';marker.position.set(hero.position.x,hero.position.y-jumpOffset+.005,hero.position.z);
+ const demoNpcObj=scene.getObjectByName('Demo_NPC');
+ if(demoNpcObj)demoNpcObj.visible=!directorFrame.cleanStage;
  const envNow=demo.getEnvironmentState();
+ const envAtm=getWeatherAtmosphereProfile(envNow.weather,envNow.weather==='rain'||envNow.weather==='storm'||envNow.weather==='snow'?'heavy':'moderate',envNow.tempC);
  const labVisual=activeCombatLab?.getTerrainVisualState();
- if(activeCombatLab){
-  const skAtm=activeCombatLab.getAtmosphereSnapshot();
+ const skAtm=activeCombatLab?activeCombatLab.getAtmosphereSnapshot():null;
+ if(activeCombatLab&&skAtm){
   if(skAtm.active||hadSkillAtmosphere){
    hadSkillAtmosphere=skAtm.active;
    if(scene.background instanceof THREE.Color){
@@ -986,8 +1059,8 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
     scene.fog.color.copy(baseEnvFogColor);
     if(skAtm.fogTintStrength>0.01)scene.fog.color.lerp(tmpSkillCol.setHex(skAtm.fogTintHex),skAtm.fogTintStrength);
     if(skAtm.skyFlashBoost>0.02)scene.fog.color.lerp(tmpSkillCol.setHex(skAtm.skyFlashHex),Math.min(0.65,skAtm.skyFlashBoost*0.52));
-    scene.fog.near=Math.max(12,140*skAtm.fogRangeMult);
-    scene.fog.far=Math.max(46,350*skAtm.fogRangeMult);
+    scene.fog.near=Math.max(12,64*skAtm.fogRangeMult);
+    scene.fog.far=Math.max(85,720*skAtm.fogRangeMult);
    }
    sun.intensity=Math.max(0.25,baseSunIntensity*skAtm.sunIntensityMult+skAtm.skyFlashBoost*1.35);
    sun.color.copy(baseSunColor);
@@ -1003,6 +1076,119 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
  }else{
   demo.setWeatherHudOverride(null);
  }
+ let effCloudCover=Math.min(1,envAtm.cloudCover+(skAtm?.cloudCoverBoost??0));
+ let effCloudDark=Math.min(1,envAtm.cloudDarkness+(skAtm?.cloudDarknessBoost??0));
+ let effWindStretch=envAtm.windStretch;
+ let effDaylight=baseDaylightFactor;
+ let effGroundLight:number|undefined=undefined;
+ tmpSkyZenith.copy(scene.background instanceof THREE.Color?scene.background:baseEnvSkyColor);
+ tmpSkyHor.copy(baseEnvHorizonColor);
+ tmpSkyMid.copy(baseEnvMidColor);
+ if(directorFrame.lightingOverride){
+  const lo=directorFrame.lightingOverride;
+  hadDirectorLighting=true;
+  tmpSkyZenith.setHex(lo.skyColorHex);
+  tmpSkyMid.setHex(lo.skyMidHex);
+  tmpSkyHor.setHex(lo.skyHorizonHex);
+  if(lo.flashBoost>0.04){
+   tmpSkyZenith.lerp(tmpSkillCol.setHex(0xffffff),Math.min(0.62,lo.flashBoost*0.48));
+   tmpSkyMid.lerp(tmpSkillCol.setHex(0xffffff),Math.min(0.55,lo.flashBoost*0.42));
+   tmpSkyHor.lerp(tmpSkillCol.setHex(0xffffff),Math.min(0.5,lo.flashBoost*0.38));
+  }
+  if(scene.background instanceof THREE.Color)scene.background.copy(tmpSkyZenith);
+  if(scene.fog instanceof THREE.Fog){
+   scene.fog.color.setHex(lo.fogColorHex);
+   if(lo.flashBoost>0.04)scene.fog.color.lerp(tmpSkillCol.setHex(0xffffff),Math.min(0.55,lo.flashBoost*0.42));
+   scene.fog.near=lo.fogNear;
+   scene.fog.far=lo.fogFar;
+  }
+  sun.color.setHex(lo.sunColorHex);
+  sun.intensity=lo.sunIntensity+lo.flashBoost*1.45;
+  ambient.intensity=lo.ambientIntensity+lo.flashBoost*0.55;
+  effCloudCover=lo.cloudCover;
+  effCloudDark=lo.cloudDarkness;
+  effWindStretch=lo.windStretch;
+  effDaylight=lo.daylightFactor;
+  effGroundLight=lo.groundLightScale+lo.flashBoost*0.35;
+  tmpSunDirNorm.set(lo.sunDir[0],lo.sunDir[1],lo.sunDir[2]).normalize();
+  sun.position.copy(sun.target.position).addScaledVector(tmpSunDirNorm,80);
+  syncGlobalSpriteShadowEnvironment3D({
+   sunDirX:tmpSunDirNorm.x,
+   sunDirY:Math.max(0.28,tmpSunDirNorm.y),
+   sunDirZ:tmpSunDirNorm.z,
+   daylightFactor:effDaylight,
+   overcastSoftness:effCloudDark*0.42,
+   lampGlow:lo.lampGlow,
+  });
+  setGlobalNightLampGlow3D(lo.lampGlow);
+  model?.userData.updateFixtureLighting?.(lo.lampGlow);
+  heroMat.color.setHex(0xffffff);
+  if(lo.spriteEnvTintMix>0.005){
+   heroMat.color.lerp(tmpHeroEnvCol.setHex(lo.spriteEnvTintHex),Math.min(0.42,lo.spriteEnvTintMix));
+  }
+ }else if(hadDirectorLighting){
+  hadDirectorLighting=false;
+  heroMat.color.setHex(0xffffff);
+  setGlobalNightLampGlow3D(baseLampGlow);
+  model?.userData.updateFixtureLighting?.(baseLampGlow);
+  if(scene.background instanceof THREE.Color)scene.background.copy(baseEnvSkyColor);
+  if(scene.fog instanceof THREE.Fog){scene.fog.color.copy(baseEnvFogColor);scene.fog.near=current==='combat-lab'?64:140;scene.fog.far=current==='combat-lab'?720:350;}
+  sun.color.copy(baseSunColor);
+  sun.intensity=baseSunIntensity;
+  ambient.intensity=baseAmbientIntensity;
+  tmpSunDirNorm.subVectors(sun.position,sun.target.position).normalize();
+  syncGlobalSpriteShadowEnvironment3D({
+   sunDirX:tmpSunDirNorm.x,
+   sunDirY:Math.max(0.28,tmpSunDirNorm.y),
+   sunDirZ:tmpSunDirNorm.z,
+   daylightFactor:baseDaylightFactor,
+   overcastSoftness:Math.max(envAtm.cloudDarkness,envAtm.overcastTintStrength),
+   lampGlow:baseLampGlow,
+  });
+ }
+ // Sync 360° Main-Game Sky Dome + Pixel Cumulus Clouds + Terrain/Water/Flora Uniforms (1:1 Survivors3DArena parity!)
+ horizonBackdrop.visible=current!=='character-lab';
+ horizonBackdrop.position.set(camera.position.x,0,camera.position.z);
+ const skyU=horizonBackdrop.userData?.skyUniforms;
+ if(skyU){
+  skyU.uTime.value=now*0.001;
+  skyU.uCloudScroll.value+=dt*(envAtm.cloudSpeed+effWindStretch*0.6);
+  skyU.uZenith.value.copy(tmpSkyZenith);
+  skyU.uMid.value.copy(tmpSkyMid);
+  skyU.uHorizon.value.copy(tmpSkyHor);
+  if(scene.fog instanceof THREE.Fog)skyU.uFogColor.value.copy(scene.fog.color);
+  skyU.uCloudCover.value=effCloudCover;
+  skyU.uCloudDarkness.value=effCloudDark;
+  skyU.uWindStretch.value=effWindStretch;
+  const litScale=1.0-effCloudDark*0.62;
+  const shadeScale=1.0-effCloudDark*0.72;
+  tmpCloudLit.setRGB((0.28+effDaylight*0.72)*litScale,(0.32+effDaylight*0.67)*litScale,(0.46+effDaylight*0.54)*(litScale+effCloudDark*0.08));
+  tmpCloudShade.setRGB((0.16+effDaylight*0.58)*shadeScale,(0.21+effDaylight*0.61)*shadeScale,(0.34+effDaylight*0.58)*(shadeScale+effCloudDark*0.08));
+  skyU.uCloudLit.value.copy(tmpCloudLit);
+  skyU.uCloudShade.value.copy(tmpCloudShade);
+ }
+ tmpSunDirNorm.subVectors(sun.position,sun.target.position).normalize();
+ if(activeCombatLab){
+  activeCombatLab.syncExternalAtmosphere({
+   fogColor:scene.fog instanceof THREE.Fog?scene.fog.color:baseEnvFogColor,
+   skyColor:tmpSkyZenith,
+   sunColor:sun.color,
+   sunDir:tmpSunDirNorm,
+   daylightFactor:effDaylight,
+   groundLightScale:effGroundLight,
+  });
+ }
+ const floraBright=0.56+0.44*Math.min(1.12,effGroundLight??labVisual?.groundLightScale??envAtm.groundLightScale);
+ tmpFloraLight.setRGB(floraBright,floraBright,floraBright);
+ syncGlobalFloraWeather3D({
+  snowCover:labVisual?.snowCover??envAtm.snowCover,
+  wetness:envAtm.wetness,
+  heatDry:envAtm.heatDry,
+  windSwayMult:labVisual?.windSway??envAtm.windSwayMult,
+  lightTint:tmpFloraLight,
+  fogColor:scene.fog instanceof THREE.Fog?scene.fog.color:baseEnvFogColor,
+  timeSec:now*0.001,
+ });
  if(labVisual){
   if(labVisual.foliageVersion!==lastLabFoliageVer){lastLabFoliageVer=labVisual.foliageVersion;pixelStyleRuntime.invalidateFoliageCache()}
   if(labVisual.terrainVersion!==lastLabTerrainVer){lastLabTerrainVer=labVisual.terrainVersion;pixelStyleRuntime.invalidateTerrainCache()}
@@ -1028,14 +1214,14 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
   playerX:hero.position.x,
   playerY:hero.position.y,
   playerZ:hero.position.z,
-  solarPhase:envNow.solarPhase,
+  solarPhase:directorFrame.lightingOverride?(effDaylight<0.38?'night':effDaylight<0.75?'dusk':'day'):envNow.solarPhase,
   floraGroup:activeCombatLab?activeCombatLab.getFloraGroup():emptySplatGroup,
   townsGroup:activeCombatLab?emptySplatGroup:(model??emptySplatGroup),
   terrain:activeCombatLab&&labVisual?{
    enabled:true,
    snowCover:labVisual.snowCover,
    windSway:labVisual.windSway,
-   groundLightScale:labVisual.groundLightScale,
+   groundLightScale:effGroundLight??labVisual.groundLightScale,
    biome:labVisual.biome,
    isIndoor:false,
    getHeight:(wx,wz)=>activeCombatLab!.getTerrainHeightAt(wx/modelScale,wz/modelScale)*modelScale,
@@ -1043,17 +1229,40 @@ function animate(now:number){requestAnimationFrame(animate);const dt=Math.min((n
    destructionMap:labVisual.destructionMap,
    destructionBounds:labVisual.destructionBounds,
   }:undefined,
+  cinemaOptics:directorFrame.cinemaOptics,
   onEffectiveConfig:effective=>{
    activeCombatLab?.setParticleDensity(effective.preset==='off'?'high':effective.splatVfxDensity);
   },
  });
+ trailerDirector.afterRender(renderer.domElement);
  if(hasCamFx){
   camera.position.set(savedCamX,savedCamY,savedCamZ);
   camera.rotation.z=savedCamRollZ;
   if(camera.fov!==savedCamFov){camera.fov=savedCamFov;camera.updateProjectionMatrix();}
  }
+ if(hasDirCam){
+  camera.position.copy(savedDirCamPos);
+  camera.quaternion.copy(savedDirCamQuat);
+  if(camera.fov!==savedDirCamFov){camera.fov=savedDirCamFov;camera.updateProjectionMatrix();}
+ }
+}
+runSingleDemoFrame=stepAndRenderFrame;
+function animate(now:number){
+ requestAnimationFrame(animate);
+ if(trailerDirector.isOfflineRendering()){previous=now;return;}
+ const rawDt=Math.min((now-previous)/1000,.05);
+ previous=now;
+ stepAndRenderFrame(rawDt,now*0.001,false);
 }
 window.addEventListener('pagehide',savePreviewPosition);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')savePreviewPosition()});
-const requestedScene=new URLSearchParams(location.search).get('scene');
-selectScene(requestedScene&&Object.prototype.hasOwnProperty.call(models,requestedScene)?requestedScene:savedPreview.lastScene);requestAnimationFrame(animate);
+const urlParams=new URLSearchParams(location.search);
+const requestedScene=urlParams.get('scene');
+const directorParam=urlParams.get('director');
+const initialScene=requestedScene&&Object.prototype.hasOwnProperty.call(models,requestedScene)?requestedScene:directorParam?'combat-lab':savedPreview.lastScene;
+selectScene(initialScene).then(()=>{
+ if(directorParam==='play'||directorParam==='1'||directorParam==='true'){
+  trailerDirector.open({autoplayReel:directorParam==='play'});
+ }
+});
+requestAnimationFrame(animate);

@@ -74,9 +74,11 @@ import {
 } from '../../../src/world3d/skillAtmosphereWeather3D';
 import {
   createDynamicSpriteShadowMesh,
+  createFloraSilhouetteShadowMesh3D,
   disposeDynamicSpriteShadowMesh,
   updateDynamicSpriteShadow3D,
 } from '../../../src/world3d/dynamicSpriteShadow3D';
+import { createWeatherFloraMaterial3D } from '../../../src/world3d/weatherFloraMaterial3D';
 import {
   GLOBAL_ORGANIC_AREA_TIME,
   createOrganicAreaField3D,
@@ -212,9 +214,58 @@ const DEFAULT_SKILL_BY_TYPE: Partial<Record<PokemonType18, SurvivorSkillId>> = {
   normal: 'giga_impact',
 };
 
+export interface CombatLabCastOptions {
+  fromPos?: { x: number; y?: number; z: number };
+  getCasterPos?: (out: THREE.Vector3) => boolean;
+  skipCompanionMotion?: boolean;
+}
+
+export interface CameraSightlineCorridor {
+  camX: number;
+  camZ: number;
+  lookX: number;
+  lookZ: number;
+  /** Clearance bubble radius around the camera lens itself (default 6.8m). */
+  lensRadius?: number;
+  /** Half-width of the cleared corridor between camera and lookAt target (default 5.2m). */
+  corridorRadius?: number;
+}
+
+/**
+ * Pure 2D geometric test determining whether a tall flora prop at `(px, pz)` would
+ * photobomb the camera lens or obstruct the sightline corridor from camera to subject.
+ */
+export function isPointInSightlineClearance(
+  px: number,
+  pz: number,
+  corridor: CameraSightlineCorridor,
+): boolean {
+  const lensR = corridor.lensRadius ?? 6.8;
+  const corrR = corridor.corridorRadius ?? 5.2;
+  const dxCam = px - corridor.camX;
+  const dzCam = pz - corridor.camZ;
+  if (dxCam * dxCam + dzCam * dzCam < lensR * lensR) return true;
+
+  const sx = corridor.lookX - corridor.camX;
+  const sz = corridor.lookZ - corridor.camZ;
+  const segLenSq = sx * sx + sz * sz;
+  if (segLenSq < 1e-4) return false;
+  const t = Math.max(0, Math.min(1.12, (dxCam * sx + dzCam * sz) / segLenSq));
+  const closestX = corridor.camX + sx * t;
+  const closestZ = corridor.camZ + sz * t;
+  const ex = px - closestX;
+  const ez = pz - closestZ;
+  return ex * ex + ez * ez < corrR * corrR;
+}
+
 export interface CombatLabController {
   root: THREE.Group;
-  castRealSkill: (skillId: SurvivorSkillId, aimTarget?: { x: number; y?: number; z: number }, chargeMult?: number) => void;
+  castRealSkill: (
+    skillId: SurvivorSkillId,
+    aimTarget?: { x: number; y?: number; z: number },
+    chargeMult?: number,
+    castOpts?: CombatLabCastOptions,
+  ) => void;
   castSkill: (skillType: PokemonType18, aimTarget?: { x: number; y?: number; z: number }, heavy?: boolean) => void;
   runCombo: (comboId: CombatLabComboId) => void;
   rerollWorld: (preferredBiome?: CombatLabBiomeChoice, explicitSeed?: { ox: number; oz: number }) => void;
@@ -259,6 +310,28 @@ export interface CombatLabController {
   };
   getTerrainHeightAt: (wx: number, wz: number) => number;
   getWalkableHeightAt: (wx: number, wz: number, actorY?: number) => number;
+  getCompanionPos: (out: THREE.Vector3) => THREE.Vector3;
+  clearActiveVfx: () => void;
+  setPracticeActorsHidden: (hidden: boolean) => void;
+  setCompanionHidden: (hidden: boolean) => void;
+  setStageClearing: (center: { x: number; z: number } | null, radius?: number) => void;
+  setCameraSightlineClearance: (corridor: CameraSightlineCorridor | null) => void;
+  findBestHillsideTarget: (originX: number, originZ: number) => {
+    x: number;
+    y: number;
+    z: number;
+    rise: number;
+    dirX: number;
+    dirZ: number;
+  };
+  syncExternalAtmosphere: (opts: {
+    fogColor: THREE.Color;
+    skyColor: THREE.Color;
+    sunColor: THREE.Color;
+    sunDir?: THREE.Vector3;
+    daylightFactor: number;
+    groundLightScale?: number;
+  }) => void;
   sampleTunnelFloorAt: (wx: number, wz: number, actorY?: number) => number | null;
   resolveActorCollisions: (pos: { x: number; z: number }, radius: number, y: number) => boolean;
   tick: (dt: number, nowSec: number, heroPos: THREE.Vector3, camera: THREE.PerspectiveCamera) => void;
@@ -348,6 +421,7 @@ interface StreamedFloraChunk {
   cz: number;
   group: THREE.Group;
   propIds: string[];
+  billboards: THREE.Mesh[];
 }
 
 const ARENA_SPAN = 160; // Sliding high-res deformable clipmap centered around player (-80m..+80m)
@@ -468,7 +542,7 @@ function findScenicArenaCenter(world: RogueWorldMap): {
   for (let cz = -240; cz <= 240; cz += 30) {
     for (let cx = -240; cx <= 240; cx += 30) {
       const h0 = sampleRogueHeight3D(world, cx, cz, true);
-      if (h0 < 0.7 || h0 > 18) continue;
+      if (h0 < 1.55 || h0 > 16) continue;
 
       let minH = h0;
       let maxH = h0;
@@ -479,16 +553,24 @@ function findScenicArenaCenter(world: RogueWorldMap): {
           const h = sampleRogueHeight3D(world, cx + Math.cos(ang) * r, cz + Math.sin(ang) * r, true);
           if (h < minH) minH = h;
           if (h > maxH) maxH = h;
-          if (h > 0.35) dryPts++;
+          if (h > 0.85) dryPts++;
         }
       }
 
-      if (dryPts < 9) continue;
+      if (dryPts < 10) continue;
       const relief = maxH - minH;
       let score = Math.min(18, relief) * 2.4;
-      if (minH <= 0.35) score += 16;
+      if (minH <= 0.35) score += 14;
       else if (minH <= 1.2) score += 8;
       if (maxH >= 5.0 && maxH <= 28.0) score += 10;
+      const gSample = sampleRogueGeography3D(world, cx, cz, false);
+      if (gSample.physicalBiome === 'temperate_forest' || gSample.physicalBiome === 'temperate_grassland') {
+        score += 18;
+      } else if (gSample.physicalBiome === 'tropical_rainforest' || gSample.physicalBiome === 'taiga') {
+        score += 9;
+      } else if (gSample.physicalBiome === 'beach' || gSample.physicalBiome === 'desert' || gSample.physicalBiome === 'savanna') {
+        score -= 10;
+      }
       score -= Math.hypot(cx, cz) * 0.015;
 
       if (score > bestScore) {
@@ -508,13 +590,13 @@ function findScenicArenaCenter(world: RogueWorldMap): {
       const px = bestCx + dx;
       const pz = bestCz + dz;
       const hy = sampleRogueHeight3D(world, px, pz, true);
-      if (hy < 0.65 || hy > 20) continue;
+      if (hy < 1.35 || hy > 18) continue;
       const s1 = Math.abs(sampleRogueHeight3D(world, px + 3, pz, true) - hy);
       const s2 = Math.abs(sampleRogueHeight3D(world, px - 3, pz, true) - hy);
       const s3 = Math.abs(sampleRogueHeight3D(world, px, pz + 3, true) - hy);
       const s4 = Math.abs(sampleRogueHeight3D(world, px, pz - 3, true) - hy);
       const slope = Math.max(s1, s2, s3, s4);
-      const sc = -slope * 5 - Math.abs(dx) * 0.12 - Math.abs(dz - 14) * 0.1 + Math.min(4, hy) * 0.3;
+      const sc = -slope * 5 - Math.abs(dx) * 0.12 - Math.abs(dz - 14) * 0.1 + Math.min(4, hy) * 0.35;
       if (sc > bestDeckScore) {
         bestDeckScore = sc;
         deckX = px;
@@ -522,13 +604,14 @@ function findScenicArenaCenter(world: RogueWorldMap): {
       }
     }
   }
-  const deckY = Math.max(WATER_LEVEL_3D + 0.55, sampleRogueHeight3D(world, deckX, deckZ, true));
+  const deckY = Math.max(WATER_LEVEL_3D + 0.95, sampleRogueHeight3D(world, deckX, deckZ, true));
   return { centerX: bestCx, centerZ: bestCz, deckX, deckZ, deckY, relief: bestRelief };
 }
 
 function disposeObject3DTree(root: THREE.Object3D) {
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
+      if (obj.userData.sharedAsset) return;
       obj.geometry?.dispose();
       if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
       else obj.material?.dispose();
@@ -565,7 +648,7 @@ export function buildCombatDestructionShowcase(opts?: {
     recoverySpeed: 'normal',
   };
 
-  let preferredBiomeChoice: CombatLabBiomeChoice = opts?.biome ?? 'auto';
+  let preferredBiomeChoice: CombatLabBiomeChoice = opts?.biome ?? 'verdant_forest';
   let activeBiome: BiomeId = preferredBiomeChoice === 'auto' ? 'verdant_forest' : preferredBiomeChoice;
   let currentSeed = opts?.seed ? { ox: opts.seed.ox, oz: opts.seed.oz } : { ...DEFAULT_COMBAT_LAB_SEED };
   let rogueWorld: RogueWorldMap | null = null;
@@ -601,7 +684,7 @@ export function buildCombatDestructionShowcase(opts?: {
   const pendingWorldImpacts: { remainSec: number; run: () => void }[] = [];
 
   const isOnProtectedDeck = (x: number, z: number): boolean =>
-    Math.abs(x - deckX) <= DECK_HALF_W && Math.abs(z - deckZ) <= DECK_HALF_D;
+    !practiceActorsHidden && Math.abs(x - deckX) <= DECK_HALF_W && Math.abs(z - deckZ) <= DECK_HALF_D;
 
   const getWeatherCtx = (): DestructionWeatherContext => {
     const atm = getWeatherAtmosphereProfile(
@@ -889,6 +972,7 @@ export function buildCombatDestructionShowcase(opts?: {
 
   const companionShadow = createDynamicSpriteShadowMesh(pikaMat);
   companionShadow.userData.noGround = true;
+  tagSceneCategory3D(companionShadow, 'characters');
   root.add(companionShadow);
 
   const compAnim: {
@@ -1064,6 +1148,7 @@ export function buildCombatDestructionShowcase(opts?: {
       return;
     }
     if (rec.status === 'destroyed') {
+      const sh = p.rootObj.userData.treeShadowMesh as THREE.Mesh | undefined;
       if (rec.regrowProgress < 0.24) {
         if (p.kind === 'tree') {
           p.rootObj.visible = true;
@@ -1072,6 +1157,7 @@ export function buildCombatDestructionShowcase(opts?: {
           p.rootObj.userData.leafRatio = 0;
           p.rootObj.userData.regrowScale = 0;
           setVoxelTreeVisualStage(p.rootObj, 'stump');
+          if (sh) sh.visible = false;
           p.rootObj.scale.set(p.baseScaleX, p.baseScaleY, p.baseScaleZ);
         } else {
           p.rootObj.visible = false;
@@ -1087,6 +1173,7 @@ export function buildCombatDestructionShowcase(opts?: {
         p.rootObj.userData.leafRatio = Math.min(1, rec.regrowProgress * 1.15);
         p.rootObj.userData.regrowScale = s;
         if (p.kind === 'tree') setVoxelTreeVisualStage(p.rootObj, rec.regrowProgress < 0.6 ? 'sparse' : 'full');
+        if (sh) sh.visible = true;
         p.rootObj.scale.set(p.baseScaleX * s, p.baseScaleY * s, p.baseScaleZ * s);
       }
       return;
@@ -1101,6 +1188,8 @@ export function buildCombatDestructionShowcase(opts?: {
     if (p.kind === 'tree') {
       const stage = leafRatio <= 0.12 ? 'bare' : leafRatio < 0.72 ? 'sparse' : 'full';
       setVoxelTreeVisualStage(p.rootObj, stage);
+      const sh = p.rootObj.userData.treeShadowMesh as THREE.Mesh | undefined;
+      if (sh) sh.visible = stage !== 'bare';
     }
     const dmgScale = 0.94 + 0.06 * (rec.hp / Math.max(1, rec.maxHp));
     p.rootObj.scale.set(p.baseScaleX * dmgScale, p.baseScaleY * dmgScale, p.baseScaleZ * dmgScale);
@@ -1124,6 +1213,8 @@ export function buildCombatDestructionShowcase(opts?: {
     chunkGroup.name = `LabFloraChunk_${key}`;
     chunkGroup.userData.noGround = true;
     const propIds: string[] = [];
+    const billboards: THREE.Mesh[] = [];
+    const biomeTex = hasDom ? getBiomeTextures(activeBiome) : null;
 
     const seedInt = rogueWorld?.seedInt ?? 4242;
     const rng = mulberry32(hashChunkCoords(seedInt, cx, cz));
@@ -1132,31 +1223,31 @@ export function buildCombatDestructionShowcase(opts?: {
     const localPts: { x: number; z: number; r: number }[] = [];
 
     const canPlace = (x: number, z: number, gap: number): boolean => {
-      if (Math.abs(x - deckX) <= DECK_HALF_W + 3.2 && Math.abs(z - deckZ) <= DECK_HALF_D + 3.2) return false;
+      if (Math.abs(x - deckX) <= DECK_HALF_W + 3.6 && Math.abs(z - deckZ) <= DECK_HALF_D + 3.6) return false;
       for (const o of localPts) {
         if (Math.hypot(x - o.x, z - o.z) < o.r + gap) return false;
       }
       return true;
     };
 
-    // Deterministic biome-authentic voxel trees in this 44m × 44m chunk (up to 4 trees/chunk -> ~60-80 visible!)
+    // Deterministic biome-authentic voxel trees with main-game GPU sun-projected canopy silhouette shadows!
     let tMade = 0;
-    for (let attempt = 0; attempt < 22 && tMade < 4; attempt++) {
+    for (let attempt = 0; attempt < 28 && tMade < 6; attempt++) {
       const tx = baseX + (0.08 + rng() * 0.84) * FLORA_CHUNK_SIZE;
       const tz = baseZ + (0.08 + rng() * 0.84) * FLORA_CHUNK_SIZE;
       const ty = sampleWorldBaseHeight(rogueWorld, tx, tz);
       if (ty < WATER_LEVEL_3D + 0.45) continue;
       if (sampleSlope(tx, tz) > 0.72) continue;
-      if (!canPlace(tx, tz, 4.2)) continue;
+      if (!canPlace(tx, tz, 4.4)) continue;
 
       const geo = rogueWorld ? sampleRogueGeography3D(rogueWorld, tx, tz, false) : null;
       let palKind: 'emerald' | 'pine' | 'autumn' | 'sakura' = 'emerald';
       if (geo) {
         if (geo.temp < 0.36 || ty > 8.5 || geo.physicalBiome === 'taiga' || geo.physicalBiome === 'tundra') {
           palKind = 'pine';
-        } else if (geo.moist < 0.38 || geo.physicalBiome === 'savanna' || geo.physicalBiome === 'desert') {
+        } else if (geo.moist < 0.38 || geo.physicalBiome === 'savanna' || geo.physicalBiome === 'desert' || rng() < 0.18) {
           palKind = 'autumn';
-        } else if (rng() < 0.16) {
+        } else if (rng() < 0.14) {
           palKind = 'sakura';
         }
       }
@@ -1197,6 +1288,21 @@ export function buildCombatDestructionShowcase(opts?: {
         billboard: treeMesh,
       };
       treeAnchor.add(treeMesh);
+
+      // Attach main-game GPU sun-projected tree canopy silhouette shadow aligned to hillside slope!
+      if (biomeTex && biomeTex.treeSprites.length > 0) {
+        const shTex = biomeTex.treeSprites[tMade % biomeTex.treeSprites.length];
+        const gradX = (getTerrainHeightAt(tx + 1.2, tz) - getTerrainHeightAt(tx - 1.2, tz)) / 2.4;
+        const gradZ = (getTerrainHeightAt(tx, tz + 1.2) - getTerrainHeightAt(tx, tz - 1.2)) / 2.4;
+        const treeShadow = createFloraSilhouetteShadowMesh3D(shTex, 4.1 * sc, 5.2 * sc, (tMade & 1) === 1, gradX, gradZ);
+        treeShadow.position.y = 0.06;
+        treeShadow.userData.noGround = true;
+        treeShadow.userData.sharedAsset = true;
+        tagSceneCategory3D(treeShadow, 'flora');
+        treeAnchor.add(treeShadow);
+        treeAnchor.userData.treeShadowMesh = treeShadow;
+      }
+
       tagSceneCategory3D(treeAnchor, 'flora');
       chunkGroup.add(treeAnchor);
 
@@ -1225,7 +1331,7 @@ export function buildCombatDestructionShowcase(opts?: {
       tMade++;
     }
 
-    // Deterministic material-tiered cliff/valley boulders in this chunk (up to 3 boulders/chunk!)
+    // Deterministic material-tiered cliff/valley boulders with sun-projected ground shadows!
     let rMade = 0;
     for (let attempt = 0; attempt < 18 && rMade < 3; attempt++) {
       const rx = baseX + (0.08 + rng() * 0.84) * FLORA_CHUNK_SIZE;
@@ -1261,6 +1367,17 @@ export function buildCombatDestructionShowcase(opts?: {
           }
         });
       }
+      if (biomeTex) {
+        const rShTex = biomeTex.boulders[rMade % Math.max(1, biomeTex.boulders.length)] ?? biomeTex.boulder;
+        const rGradX = (getTerrainHeightAt(rx + 1.0, rz) - getTerrainHeightAt(rx - 1.0, rz)) / 2.0;
+        const rGradZ = (getTerrainHeightAt(rx, rz + 1.0) - getTerrainHeightAt(rx, rz - 1.0)) / 2.0;
+        const rockShadow = createFloraSilhouetteShadowMesh3D(rShTex, 2.6 * sc, 2.2 * sc, false, rGradX, rGradZ);
+        rockShadow.position.y = 0.08;
+        rockShadow.userData.noGround = true;
+        rockShadow.userData.sharedAsset = true;
+        tagSceneCategory3D(rockShadow, 'flora');
+        boulder.add(rockShadow);
+      }
       tagSceneCategory3D(boulder, 'flora');
       chunkGroup.add(boulder);
 
@@ -1288,8 +1405,56 @@ export function buildCombatDestructionShowcase(opts?: {
       rMade++;
     }
 
+    // Lush main-game understory bushes (with sun-projected shadows!) & sunlit wildflowers!
+    if (biomeTex) {
+      let uMade = 0;
+      for (let attempt = 0; attempt < 26 && uMade < 12; attempt++) {
+        const ux = baseX + (0.06 + rng() * 0.88) * FLORA_CHUNK_SIZE;
+        const uz = baseZ + (0.06 + rng() * 0.88) * FLORA_CHUNK_SIZE;
+        const uy = sampleWorldBaseHeight(rogueWorld, ux, uz);
+        if (uy < WATER_LEVEL_3D + 0.55) continue;
+        if (sampleSlope(ux, uz) > 0.58) continue;
+        if (!canPlace(ux, uz, 2.0)) continue;
+
+        const isBush = uMade < 5;
+        const tex = isBush
+          ? biomeTex.bush
+          : biomeTex.flowers[uMade % Math.max(1, biomeTex.flowers.length)] ?? biomeTex.flower;
+        const w = isBush ? 1.55 + rng() * 0.65 : 0.95 + rng() * 0.45;
+        const h = isBush ? 1.35 + rng() * 0.55 : 0.88 + rng() * 0.36;
+        const flip = rng() > 0.5;
+        const mat = createWeatherFloraMaterial3D(tex, 0.22);
+        const curY = getTerrainHeightAt(ux, uz);
+        const bb = new THREE.Mesh(targetGeo, mat);
+        bb.scale.set(flip ? -w : w, h, 1);
+        bb.position.set(ux, curY - 0.03, uz);
+        bb.rotation.order = 'YXZ';
+        bb.userData.noGround = true;
+        bb.userData.sharedAsset = true;
+        bb.userData.floraKind = isBush ? 'bush' : 'flower';
+        tagSceneCategory3D(bb, 'flora');
+        chunkGroup.add(bb);
+        billboards.push(bb);
+
+        if (isBush) {
+          const bGradX = (getTerrainHeightAt(ux + 0.8, uz) - getTerrainHeightAt(ux - 0.8, uz)) / 1.6;
+          const bGradZ = (getTerrainHeightAt(ux, uz + 0.8) - getTerrainHeightAt(ux, uz - 0.8)) / 1.6;
+          const bSh = createFloraSilhouetteShadowMesh3D(tex, w, h, flip, bGradX, bGradZ);
+          bSh.position.set(ux, curY + 0.04, uz);
+          bSh.userData.noGround = true;
+          bSh.userData.sharedAsset = true;
+          bSh.userData.floraKind = 'bush_shadow';
+          tagSceneCategory3D(bSh, 'flora');
+          chunkGroup.add(bSh);
+        }
+
+        localPts.push({ x: ux, z: uz, r: isBush ? 1.4 : 0.9 });
+        uMade++;
+      }
+    }
+
     propGroup.add(chunkGroup);
-    return { key, cx, cz, group: chunkGroup, propIds };
+    return { key, cx, cz, group: chunkGroup, propIds, billboards };
   };
 
   let lastFloraChunkX = Number.NaN;
@@ -1327,7 +1492,10 @@ export function buildCombatDestructionShowcase(opts?: {
       }
     }
 
-    if (changed) foliageVersion++;
+    if (changed) {
+      if (stageClearing || sightlineCorridor) applyStageClearingVisibility();
+      else foliageVersion++;
+    }
   };
 
   const recenterSlidingWorldAround = (wx: number, wz: number, force = false) => {
@@ -1349,6 +1517,28 @@ export function buildCombatDestructionShowcase(opts?: {
 
   const lastHeroPos = new THREE.Vector3(0, 1.5, 14);
 
+  let extFogColor: THREE.Color | null = null;
+  let extSkyColor: THREE.Color | null = null;
+  let extSunColor: THREE.Color | null = null;
+  let extSunDir: THREE.Vector3 | null = null;
+  let extDaylightFactor: number | null = null;
+  let extGroundLightScale: number | null = null;
+
+  const syncExternalAtmosphere: CombatLabController['syncExternalAtmosphere'] = (a) => {
+    if (!extFogColor) extFogColor = new THREE.Color();
+    if (!extSkyColor) extSkyColor = new THREE.Color();
+    if (!extSunColor) extSunColor = new THREE.Color();
+    extFogColor.copy(a.fogColor);
+    extSkyColor.copy(a.skyColor);
+    extSunColor.copy(a.sunColor);
+    if (a.sunDir) {
+      if (!extSunDir) extSunDir = new THREE.Vector3();
+      extSunDir.copy(a.sunDir).normalize();
+    }
+    extDaylightFactor = a.daylightFactor;
+    extGroundLightScale = a.groundLightScale ?? null;
+  };
+
   const syncTerrainUniforms = (timeSec: number) => {
     const w = getWeatherCtx();
     const atm = getWeatherAtmosphereProfile(
@@ -1361,7 +1551,14 @@ export function buildCombatDestructionShowcase(opts?: {
     const effWet = Math.min(1, Math.max(w.wetness, skillAtm.wetnessBoost));
     const effHeat = Math.min(1, Math.max(w.heatDry, skillAtm.heatDryBoost));
     const effHail = Math.min(1, Math.max(atm.hailSpecks, skillAtm.hailSpecksBoost));
-    const baseLight = env.timeMode === 'night' ? 0.56 : env.timeMode === 'dusk' ? 0.84 : atm.groundLightScale;
+    const baseLight =
+      extGroundLightScale !== null
+        ? extGroundLightScale
+        : env.timeMode === 'night'
+          ? 0.56
+          : env.timeMode === 'dusk'
+            ? 0.84
+            : atm.groundLightScale;
     const effLight = Math.max(0.36, Math.min(1.22, baseLight * skillAtm.sunIntensityMult + skillAtm.skyFlashBoost * 0.42));
 
     const fx = lastHeroPos.x;
@@ -1382,15 +1579,22 @@ export function buildCombatDestructionShowcase(opts?: {
         fz,
       );
       if (terrainMat.uniforms.uFogColor?.value instanceof THREE.Color) {
-        tmpFogMix.setHex(env.timeMode === 'night' ? 0x1d2b44 : env.timeMode === 'dusk' ? 0xd89c78 : 0xb9d8d2);
-        if (skillAtm.fogTintStrength > 0.01) {
-          tmpFogMix.lerp(tmpFogTint.setHex(skillAtm.fogTintHex), skillAtm.fogTintStrength);
-        }
-        if (skillAtm.skyFlashBoost > 0.02) {
-          tmpFogMix.lerp(tmpFogTint.setHex(skillAtm.skyFlashHex), Math.min(0.65, skillAtm.skyFlashBoost * 0.55));
+        if (extFogColor) {
+          tmpFogMix.copy(extFogColor);
+        } else {
+          tmpFogMix.setHex(env.timeMode === 'night' ? 0x1d2b44 : env.timeMode === 'dusk' ? 0xd89c78 : 0xb9d8d2);
+          if (skillAtm.fogTintStrength > 0.01) {
+            tmpFogMix.lerp(tmpFogTint.setHex(skillAtm.fogTintHex), skillAtm.fogTintStrength);
+          }
+          if (skillAtm.skyFlashBoost > 0.02) {
+            tmpFogMix.lerp(tmpFogTint.setHex(skillAtm.skyFlashHex), Math.min(0.65, skillAtm.skyFlashBoost * 0.55));
+          }
         }
         tmpFogMix.getRGB(tmpFogSrgb, THREE.SRGBColorSpace);
         terrainMat.uniforms.uFogColor.value.setRGB(tmpFogSrgb.r, tmpFogSrgb.g, tmpFogSrgb.b);
+      }
+      if (extSunDir && terrainMat.uniforms.uSunDir?.value instanceof THREE.Vector3) {
+        terrainMat.uniforms.uSunDir.value.copy(extSunDir);
       }
       destruction.syncSurfaceMapAround(fx, fz, false, getBaseTerrainHeightAt);
       syncTerrainDestructionUniforms3D(terrainMat, destruction.surfaceMapTex, destruction.surfaceMapBounds);
@@ -1399,6 +1603,24 @@ export function buildCombatDestructionShowcase(opts?: {
     }
     if ('uniforms' in waterMat && waterMat.uniforms) {
       if (waterMat.uniforms.uTime) waterMat.uniforms.uTime.value = timeSec;
+      if (extFogColor && waterMat.uniforms.uFogColor?.value instanceof THREE.Color) {
+        extFogColor.getRGB(tmpFogSrgb, THREE.SRGBColorSpace);
+        waterMat.uniforms.uFogColor.value.setRGB(tmpFogSrgb.r, tmpFogSrgb.g, tmpFogSrgb.b);
+      }
+      if (extSkyColor && waterMat.uniforms.uSkyColor?.value instanceof THREE.Color) {
+        extSkyColor.getRGB(tmpFogSrgb, THREE.SRGBColorSpace);
+        waterMat.uniforms.uSkyColor.value.setRGB(tmpFogSrgb.r, tmpFogSrgb.g, tmpFogSrgb.b);
+      }
+      if (extSunColor && waterMat.uniforms.uSunColor?.value instanceof THREE.Color) {
+        extSunColor.getRGB(tmpFogSrgb, THREE.SRGBColorSpace);
+        waterMat.uniforms.uSunColor.value.setRGB(tmpFogSrgb.r, tmpFogSrgb.g, tmpFogSrgb.b);
+      }
+      if (extSunDir && waterMat.uniforms.uSunDir?.value instanceof THREE.Vector3) {
+        waterMat.uniforms.uSunDir.value.copy(extSunDir);
+      }
+      if (extDaylightFactor !== null && waterMat.uniforms.uDaylight) {
+        waterMat.uniforms.uDaylight.value = extDaylightFactor;
+      }
       if (waterMat.uniforms.uWindChop) {
         waterMat.uniforms.uWindChop.value = Math.min(1.0, 0.25 + (atm.windStretch ?? 0) * 0.5 + skillAtm.waterChopBoost * 0.75);
       }
@@ -1474,10 +1696,11 @@ export function buildCombatDestructionShowcase(opts?: {
     compAnim.rootTimer = 0;
     clearDynamicWorldProps();
 
+    const isDefaultSeed = seed.ox === DEFAULT_COMBAT_LAB_SEED.ox && seed.oz === DEFAULT_COMBAT_LAB_SEED.oz;
     setRogueWildernessSeed3D({
       ox: seed.ox,
       oz: seed.oz,
-      preferredBiome: biomeChoice === 'auto' ? undefined : biomeChoice,
+      preferredBiome: biomeChoice === 'auto' ? (isDefaultSeed ? 'verdant_forest' : undefined) : biomeChoice,
     });
     rogueWorld = getActiveRogueWorldMap3D();
 
@@ -1653,6 +1876,7 @@ export function buildCombatDestructionShowcase(opts?: {
 
       const tShadow = createDynamicSpriteShadowMesh(mat);
       tShadow.userData.noGround = true;
+      tagSceneCategory3D(tShadow, 'characters');
       root.add(tShadow);
 
       const aura = createOrganicAreaField3D({
@@ -1705,12 +1929,18 @@ export function buildCombatDestructionShowcase(opts?: {
     });
     root.userData.combatTargetMeshes = targets.map((t) => t.sprite);
 
-    // Spawn 2 friendly bystander NPCs near the training arena so knockback & shockwave physics visibly stagger NPCs!
+    // Spawn 2 friendly bystander NPCs strictly inside the target arena (>= 11m away from player spawn deck!)
+    const findArenaNpcSpot = (tx: number, tz: number): { x: number; z: number } => {
+      const candidate = findDryNear(tx, tz);
+      if (Math.hypot(candidate.x - deckX, candidate.z - deckZ) >= 11.0) return candidate;
+      return findDryNear(zoneCenter.x + (tx >= zoneCenter.x ? 6.4 : -6.4), zoneCenter.z - 4.2);
+    };
     const npcSpecs: readonly [string, string, { x: number; z: number }][] = [
-      ['露营少年 NPC', '/sprites/people/camper.png', findDryNear(zoneCenter.x - 5.2, zoneCenter.z + 3.4)],
-      ['精英训练家 NPC', '/sprites/people/cooltrainer_f.png', findDryNear(zoneCenter.x + 5.6, zoneCenter.z + 2.8)],
+      ['露营少年 NPC', '/sprites/people/camper.png', findArenaNpcSpot(zoneCenter.x - 5.6, zoneCenter.z - 1.2)],
+      ['精英训练家 NPC', '/sprites/people/cooltrainer_f.png', findArenaNpcSpot(zoneCenter.x + 5.8, zoneCenter.z - 1.4)],
     ];
     for (const [npcName, spriteUrl, pt] of npcSpecs) {
+      if (Math.hypot(pt.x - deckX, pt.z - deckZ) < 10.0) continue;
       const tex = hasDom ? new THREE.TextureLoader().load(spriteUrl) : null;
       if (tex) {
         tex.magFilter = THREE.NearestFilter;
@@ -1733,6 +1963,7 @@ export function buildCombatDestructionShowcase(opts?: {
       root.add(nSp);
       const nShadow = createDynamicSpriteShadowMesh(nMat);
       nShadow.userData.noGround = true;
+      tagSceneCategory3D(nShadow, 'characters');
       root.add(nShadow);
       arenaNpcs.push({
         name: npcName,
@@ -1799,6 +2030,26 @@ export function buildCombatDestructionShowcase(opts?: {
 
     foliageVersion++;
     terrainVersion++;
+    if (practiceActorsHidden) {
+      deckGroup.visible = false;
+      for (const a of zoneAuras) a.visible = false;
+      for (const t of targets) {
+        t.sprite.visible = false;
+        t.shadow.visible = false;
+        t.aura.visible = false;
+      }
+      for (const npc of arenaNpcs) {
+        npc.sprite.visible = false;
+        npc.shadow.visible = false;
+      }
+      for (const b of arenaBalls) {
+        b.mesh.visible = false;
+        b.shadow.visible = false;
+      }
+    }
+    if (stageClearing || sightlineCorridor) {
+      applyStageClearingVisibility();
+    }
     syncTerrainUniforms(typeof performance !== 'undefined' ? performance.now() * 0.001 : 0);
 
     if (notifyRegenerated) {
@@ -1902,13 +2153,141 @@ export function buildCombatDestructionShowcase(opts?: {
     return { x: lastHeroPos.x, z: lastHeroPos.z - 9 };
   };
 
-  const castRealSkill: CombatLabController['castRealSkill'] = (skillId, explicitAim, chargeMult = 1.0) => {
+  let practiceActorsHidden = false;
+  let companionHidden = false;
+  let stageClearing: { x: number; z: number; r: number } | null = null;
+  let sightlineCorridor: CameraSightlineCorridor | null = null;
+
+  const applyStageClearingVisibility = () => {
+    let anyChanged = false;
+    for (const ch of floraChunks.values()) {
+      for (const child of ch.group.children) {
+        // Keep tiny ankle-high wildflowers visible so meadows feel lush; clear tall trees, boulders & bushes!
+        if (child.userData.floraKind === 'flower') continue;
+
+        let shouldClear = false;
+        if (stageClearing) {
+          const d = Math.hypot(child.position.x - stageClearing.x, child.position.z - stageClearing.z);
+          if (d < stageClearing.r) shouldClear = true;
+        }
+        if (!shouldClear && sightlineCorridor) {
+          if (isPointInSightlineClearance(child.position.x, child.position.z, sightlineCorridor)) {
+            shouldClear = true;
+          }
+        }
+
+        if (shouldClear) {
+          if (child.visible) {
+            child.visible = false;
+            child.userData.clearedForStage = true;
+            anyChanged = true;
+          }
+        } else if (child.userData.clearedForStage) {
+          child.visible = true;
+          child.userData.clearedForStage = false;
+          anyChanged = true;
+        }
+      }
+    }
+    if (anyChanged) foliageVersion++;
+  };
+
+  const setStageClearing: CombatLabController['setStageClearing'] = (center, radius = 11.5) => {
+    stageClearing = center ? { x: center.x, z: center.z, r: radius } : null;
+    applyStageClearingVisibility();
+  };
+
+  const setCameraSightlineClearance: CombatLabController['setCameraSightlineClearance'] = (corridor) => {
+    if (!corridor && !sightlineCorridor) return;
+    if (
+      corridor &&
+      sightlineCorridor &&
+      Math.abs(corridor.camX - sightlineCorridor.camX) < 0.25 &&
+      Math.abs(corridor.camZ - sightlineCorridor.camZ) < 0.25 &&
+      Math.abs(corridor.lookX - sightlineCorridor.lookX) < 0.25 &&
+      Math.abs(corridor.lookZ - sightlineCorridor.lookZ) < 0.25 &&
+      (corridor.lensRadius ?? 6.8) === (sightlineCorridor.lensRadius ?? 6.8) &&
+      (corridor.corridorRadius ?? 5.2) === (sightlineCorridor.corridorRadius ?? 5.2)
+    ) {
+      return;
+    }
+    sightlineCorridor = corridor ? { ...corridor } : null;
+    applyStageClearingVisibility();
+  };
+
+  const findBestHillsideTarget: CombatLabController['findBestHillsideTarget'] = (originX, originZ) => {
+    const baseH = getTerrainHeightAt(originX, originZ);
+    let bestAngle = -Math.PI * 0.5;
+    let bestRise = -Infinity;
+    let bestDist = 15;
+    for (let i = 0; i < 36; i++) {
+      const ang = (i / 36) * Math.PI * 2;
+      let maxR = -Infinity;
+      let maxD = 15;
+      for (let d = 5; d <= 26; d += 2.2) {
+        const h = getTerrainHeightAt(originX + Math.cos(ang) * d, originZ + Math.sin(ang) * d);
+        if (h - baseH > maxR) {
+          maxR = h - baseH;
+          maxD = d;
+        }
+      }
+      if (maxR > bestRise) {
+        bestRise = maxR;
+        bestAngle = ang;
+        bestDist = Math.max(12, Math.min(18, maxD));
+      }
+    }
+    const dirX = Math.cos(bestAngle);
+    const dirZ = Math.sin(bestAngle);
+    const tx = originX + dirX * bestDist;
+    const tz = originZ + dirZ * bestDist;
+    return {
+      x: tx,
+      y: getTerrainHeightAt(tx, tz) + 1.2,
+      z: tz,
+      rise: bestRise,
+      dirX,
+      dirZ,
+    };
+  };
+
+  const setCompanionHidden: CombatLabController['setCompanionHidden'] = (hidden) => {
+    companionHidden = hidden;
+    companionSprite.visible = !hidden;
+    companionShadow.visible = !hidden;
+  };
+
+  const setPracticeActorsHidden = (hidden: boolean) => {
+    const changed = practiceActorsHidden !== hidden;
+    practiceActorsHidden = hidden;
+    deckGroup.visible = !hidden;
+    for (const a of zoneAuras) a.visible = !hidden;
+    for (const t of targets) {
+      t.sprite.visible = !hidden && t.hp > 0;
+      t.shadow.visible = !hidden && t.hp > 0;
+      t.aura.visible = !hidden && t.hp > 0;
+    }
+    for (const npc of arenaNpcs) {
+      npc.sprite.visible = !hidden;
+      npc.shadow.visible = !hidden;
+    }
+    for (const b of arenaBalls) {
+      b.mesh.visible = !hidden;
+      b.shadow.visible = !hidden;
+    }
+    if (changed) terrainVersion++;
+  };
+
+  const castRealSkill: CombatLabController['castRealSkill'] = (skillId, explicitAim, chargeMult = 1.0, castOpts) => {
     const skill: SurvivorSkillMeta = SURVIVOR_SKILLS[skillId] ?? SURVIVOR_SKILLS.earthquake;
     const skillType: PokemonType18 = skill.pokemonType;
     const rawAim = pickBestAimPoint(explicitAim);
-    const fromX = companionSprite.position.x;
-    const fromY = companionSprite.position.y + 0.65;
-    const fromZ = companionSprite.position.z;
+    const hasCustomCaster = Boolean(castOpts?.fromPos || castOpts?.getCasterPos);
+    const fromX = castOpts?.fromPos ? castOpts.fromPos.x : companionSprite.position.x;
+    const fromY = castOpts?.fromPos
+      ? (castOpts.fromPos.y ?? getTerrainHeightAt(castOpts.fromPos.x, castOpts.fromPos.z) + 0.65)
+      : companionSprite.position.y + 0.65;
+    const fromZ = castOpts?.fromPos ? castOpts.fromPos.z : companionSprite.position.z;
     const wCtx = getWeatherCtx();
 
     const isPureStatus = skill.damageClass === 'status' || (skill.rawPower <= 0 && skill.category === 'support');
@@ -1948,52 +2327,58 @@ export function buildCombatDestructionShowcase(opts?: {
     });
     activeFocusPos = { x: traj.endX, z: traj.endZ };
 
-    // Turn companion Pikachu to face the cast direction with crisp main-game cast anticipation lunge & squash-stretch!
-    // Melee/Dash/Leap/Spin moves physically propel Pikachu straight into the target instead of standing frozen!
-    compAnim.faceX = traj.dirX;
-    compAnim.faceZ = traj.dirZ;
-    compAnim.castDirX = traj.dirX;
-    compAnim.castDirZ = traj.dirZ;
-    compAnim.castTimer = 0.44;
     const casterMotion = resolveMoveCasterMotion3D(skill);
-    if (casterMotion !== 'none') {
-      const mDx = traj.endX - fromX;
-      const mDz = traj.endZ - fromZ;
-      const mDist = Math.hypot(mDx, mDz);
-      const clampedDist = Math.min(18.0, Math.max(2.2, mDist));
-      const nx = mDist > 1e-4 ? mDx / mDist : traj.dirX;
-      const nz = mDist > 1e-4 ? mDz / mDist : traj.dirZ;
-      const reachDist =
-        casterMotion === 'melee_rush'
-          ? Math.max(1.2, clampedDist - 1.25)
-          : casterMotion === 'dash_through'
-            ? clampedDist + 1.35
-            : clampedDist;
-      const dur =
-        casterMotion === 'leap_slam'
-          ? 0.92
-          : casterMotion === 'dash_through'
-            ? 0.78
-            : casterMotion === 'spin_roll'
-              ? 0.84
-              : 0.86;
-      compAnim.motion = {
-        kind: casterMotion,
-        age: 0,
-        duration: dur,
-        startX: compAnim.prevX,
-        startZ: compAnim.prevZ,
-        targetX: compAnim.prevX + nx * reachDist,
-        targetZ: compAnim.prevZ + nz * reachDist,
-        peakY: casterMotion === 'leap_slam' ? Math.min(5.2, 3.2 + clampedDist * 0.14) : casterMotion === 'dash_through' ? 0.65 : 0.42,
-        spinDir: Math.random() < 0.5 ? -1 : 1,
-        trailAcc: 0,
-        accentHex: skill.hex ?? 0xffe066,
-      };
-      compAnim.rootTimer = Math.max(compAnim.rootTimer, dur);
-    } else {
-      const rootSec = getSkillCastRootDurationSec3D(skill.id, skillType);
-      compAnim.rootTimer = Math.max(compAnim.rootTimer, rootSec);
+    const styleProf = resolveMoveStyleProfile3D(skill);
+    const isWeaponSlamLeap = styleProf.subStyle === 'anvil_slam' || styleProf.subStyle === 'timber_smash';
+    if (!castOpts?.skipCompanionMotion && !hasCustomCaster) {
+      // Turn companion Pikachu to face the cast direction with crisp main-game cast anticipation lunge & squash-stretch!
+      // Melee/Dash/Leap/Spin moves physically propel Pikachu straight into the target instead of standing frozen!
+      compAnim.faceX = traj.dirX;
+      compAnim.faceZ = traj.dirZ;
+      compAnim.castDirX = traj.dirX;
+      compAnim.castDirZ = traj.dirZ;
+      compAnim.castTimer = 0.44;
+      if (casterMotion !== 'none') {
+        const mDx = traj.endX - fromX;
+        const mDz = traj.endZ - fromZ;
+        const mDist = Math.hypot(mDx, mDz);
+        const clampedDist = Math.min(18.0, Math.max(2.2, mDist));
+        const nx = mDist > 1e-4 ? mDx / mDist : traj.dirX;
+        const nz = mDist > 1e-4 ? mDz / mDist : traj.dirZ;
+        const reachDist =
+          casterMotion === 'melee_rush'
+            ? Math.max(1.2, clampedDist - 1.25)
+            : isWeaponSlamLeap
+              ? Math.max(1.15, clampedDist - 1.55)
+              : casterMotion === 'dash_through'
+                ? clampedDist + 1.35
+                : clampedDist;
+        const dur =
+          casterMotion === 'leap_slam'
+            ? 0.92
+            : casterMotion === 'dash_through'
+              ? 0.78
+              : casterMotion === 'spin_roll'
+                ? 0.84
+                : 0.86;
+        compAnim.motion = {
+          kind: casterMotion,
+          age: 0,
+          duration: dur,
+          startX: compAnim.prevX,
+          startZ: compAnim.prevZ,
+          targetX: compAnim.prevX + nx * reachDist,
+          targetZ: compAnim.prevZ + nz * reachDist,
+          peakY: casterMotion === 'leap_slam' ? Math.min(5.2, 3.2 + clampedDist * 0.14) : casterMotion === 'dash_through' ? 0.65 : 0.42,
+          spinDir: Math.random() < 0.5 ? -1 : 1,
+          trailAcc: 0,
+          accentHex: skill.hex ?? 0xffe066,
+        };
+        compAnim.rootTimer = Math.max(compAnim.rootTimer, dur);
+      } else {
+        const rootSec = getSkillCastRootDurationSec3D(skill.id, skillType);
+        compAnim.rootTimer = Math.max(compAnim.rootTimer, rootSec);
+      }
     }
 
     // Trigger authentic skill-driven atmospheric weather transformation (scaled or silenced by `effectConfig.weatherIntensity`!)
@@ -2012,10 +2397,14 @@ export function buildCombatDestructionShowcase(opts?: {
     }
 
     const sampleLiveCasterPos = (out: THREE.Vector3): boolean => {
+      if (castOpts?.getCasterPos) return castOpts.getCasterPos(out);
+      if (castOpts?.fromPos) {
+        out.set(fromX, fromY, fromZ);
+        return true;
+      }
       out.set(companionSprite.position.x, companionSprite.position.y + 0.65, companionSprite.position.z);
       return true;
     };
-    const styleProf = resolveMoveStyleProfile3D(skill);
     const pwrLabel = skill.rawPower > 0 ? `威力${skill.rawPower}` : skill.tag;
     const makeImpactCtx = () => ({
       worldDestruction: destruction,
@@ -2143,10 +2532,12 @@ export function buildCombatDestructionShowcase(opts?: {
     emitTelemetry();
 
     const executeTerrainImpact = (overrideHit?: { x: number; y: number; z: number; dirX: number; dirZ: number }) => {
-      // Sync live caster position if Pikachu moved during cast wind-up/charge-up!
-      const liveFromX = companionSprite.position.x;
-      const liveFromY = companionSprite.position.y + 0.65;
-      const liveFromZ = companionSprite.position.z;
+      // Sync live caster position if caster moved during cast wind-up/charge-up!
+      const liveSamp = new THREE.Vector3(fromX, fromY, fromZ);
+      sampleLiveCasterPos(liveSamp);
+      const liveFromX = liveSamp.x;
+      const liveFromY = liveSamp.y;
+      const liveFromZ = liveSamp.z;
       const translateTargetWithCaster = !overrideHit && (traj.mode === 'fixed_line' || traj.mode === 'fixed_melee');
       const impactFromX = overrideHit
         ? overrideHit.x - overrideHit.dirX * 10
@@ -2615,8 +3006,9 @@ export function buildCombatDestructionShowcase(opts?: {
       t.stunTimer = 0;
       t.hp = t.maxHp;
       t.respawnTimer = 0;
-      t.sprite.visible = true;
-      t.aura.visible = true;
+      t.sprite.visible = !practiceActorsHidden;
+      t.aura.visible = !practiceActorsHidden;
+      t.shadow.visible = !practiceActorsHidden;
       t.sprite.position.set(t.homeX, getTerrainHeightAt(t.homeX, t.homeZ), t.homeZ);
     }
     for (const npc of arenaNpcs) {
@@ -2742,7 +3134,14 @@ export function buildCombatDestructionShowcase(opts?: {
     );
     const skillAtm = skillAtmosphere.getSnapshot();
     const baseWind = env.weather === 'storm' ? 2.4 : env.weather === 'windy' ? 2.8 : 0.85;
-    const baseLight = env.timeMode === 'night' ? 0.56 : env.timeMode === 'dusk' ? 0.84 : atm.groundLightScale;
+    const baseLight =
+      extGroundLightScale !== null
+        ? extGroundLightScale
+        : env.timeMode === 'night'
+          ? 0.56
+          : env.timeMode === 'dusk'
+            ? 0.84
+            : atm.groundLightScale;
     return {
       biome: activeBiome,
       destructionMap: destruction.surfaceMapTex,
@@ -3075,13 +3474,17 @@ export function buildCombatDestructionShowcase(opts?: {
       const walkT = compWalking || compAnim.castTimer > 0 ? compAnim.animTime : 0;
       pikaMat.map = samplePmd8DirFrame(pikaSheet, dirIdx, walkT);
     }
-    updateDynamicSpriteShadow3D(companionShadow, companionSprite, {
-      worldX: compVisPos.x,
-      worldY: nextCompY,
-      worldZ: compVisPos.z,
-      airHeight: compStepBob + compCastJump,
-      indoor: heroInTunnel,
-    });
+    companionSprite.visible = !companionHidden;
+    companionShadow.visible = !companionHidden;
+    if (!companionHidden) {
+      updateDynamicSpriteShadow3D(companionShadow, companionSprite, {
+        worldX: compVisPos.x,
+        worldY: nextCompY,
+        worldZ: compVisPos.z,
+        airHeight: compStepBob + compCastJump,
+        indoor: heroInTunnel,
+      });
+    }
 
     enemyListScratch.length = 0;
     const enemyList = enemyListScratch;
@@ -3281,6 +3684,13 @@ export function buildCombatDestructionShowcase(opts?: {
         airHeight: npc.airY + nIdleBob,
         indoor: false,
       });
+    }
+
+    // Billboard lush understory bushes & wildflowers cleanly toward camera (matching main game arenaFloraStreamer3D!)
+    for (const ch of floraChunks.values()) {
+      for (let bi = 0; bi < ch.billboards.length; bi++) {
+        ch.billboards[bi].rotation.set(bbTiltX * 0.65, camYaw, 0, 'YXZ');
+      }
     }
 
     // Step bouncy small physics orbs (gravity, terrain slope rolling, elastic bounce, obstacle bounce & home return if blown far away!)
@@ -3665,6 +4075,17 @@ export function buildCombatDestructionShowcase(opts?: {
     },
     getTerrainHeightAt,
     getWalkableHeightAt,
+    getCompanionPos: (out: THREE.Vector3) => out.copy(companionSprite.position),
+    clearActiveVfx: () => {
+      skillVfx.clearAll();
+      skillConstructs.clearAll();
+    },
+    setPracticeActorsHidden,
+    setCompanionHidden,
+    setStageClearing,
+    setCameraSightlineClearance,
+    findBestHillsideTarget,
+    syncExternalAtmosphere,
     sampleTunnelFloorAt,
     resolveActorCollisions,
     tick,

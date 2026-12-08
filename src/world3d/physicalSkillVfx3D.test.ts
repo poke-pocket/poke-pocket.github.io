@@ -620,4 +620,125 @@ describe('PhysicalSkillVfx3D — Shared Cinematic Physical Skill VFX & Elemental
     vfx.dispose();
     particles.dispose();
   });
+
+  it('enforces volumetric 3D anti-sticker guard across all 865 moves (zero flat planes, zero Tier S/A flatness)', () => {
+    const gObj = globalThis as unknown as { document?: unknown };
+    const hadDoc = Object.prototype.hasOwnProperty.call(gObj, 'document');
+    const prevDoc = gObj.document;
+    if (!hadDoc) {
+      gObj.document = {};
+    }
+
+    try {
+      const scene = new THREE.Scene();
+      const particles = createPhysicalParticleField3D(scene);
+      const vfx = createPhysicalSkillVfx3D(scene, particles, () => 0);
+      const baseChildren = scene.children.length;
+
+      const allSkills = Object.values(SURVIVOR_SKILLS);
+      expect(allSkills.length).toBeGreaterThanOrEqual(865);
+
+      const flatPlaneOffenders: string[] = [];
+      const unlitStreamOffenders: string[] = [];
+      const highFlatnessOffenders: string[] = [];
+
+      for (const skill of allSkills) {
+        vfx.clearAll();
+        vfx.castMoveVfx({
+          skill,
+          from: new THREE.Vector3(0, 1.0, 4),
+          to: new THREE.Vector3(0, 0.5, -2),
+          heavy: false,
+          areaMult: 1.0,
+        });
+        vfx.tick(0.24);
+        vfx.tick(0.22);
+
+        const group = scene.children[scene.children.length - 1];
+        let total = 0;
+        let flatPlanes = 0;
+        let openShells = 0;
+        let unlitBasic = 0;
+        let unlitUv = 0;
+        let lit3D = 0;
+
+        group?.traverse((obj) => {
+          if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
+          const geo = obj.geometry;
+          const mat = obj.material as THREE.Material & {
+            fragmentShader?: string;
+            uniforms?: Record<string, { value: unknown }>;
+            customProgramCacheKey?: () => string;
+          };
+          const isGroundDecal =
+            geo instanceof THREE.PlaneGeometry &&
+            mat instanceof THREE.ShaderMaterial &&
+            typeof mat.fragmentShader === 'string' &&
+            mat.fragmentShader.includes('gdFbm');
+          if (isGroundDecal) return;
+
+          total++;
+          if (geo instanceof THREE.PlaneGeometry) {
+            flatPlanes++;
+          } else if (
+            (geo instanceof THREE.CylinderGeometry || geo instanceof THREE.ConeGeometry) &&
+            Boolean((geo as THREE.CylinderGeometry).parameters?.openEnded)
+          ) {
+            openShells++;
+          }
+
+          if (mat instanceof THREE.MeshBasicMaterial) {
+            unlitBasic++;
+          } else if (mat instanceof THREE.MeshPhongMaterial || mat instanceof THREE.MeshLambertMaterial) {
+            lit3D++;
+          } else if (mat instanceof THREE.ShaderMaterial) {
+            const frag = typeof mat.fragmentShader === 'string' ? mat.fragmentShader : '';
+            const uMode = mat.uniforms?.uMode?.value;
+            if (frag.includes('uMode') && typeof uMode === 'number' && uMode >= 1.5 && !frag.includes('LIT_3D_V2')) {
+              unlitUv++;
+            } else {
+              lit3D++;
+            }
+          }
+        });
+
+        if (flatPlanes > 0) {
+          flatPlaneOffenders.push(`${skill.id}(${flatPlanes})`);
+        }
+        if (unlitUv > 0) {
+          unlitStreamOffenders.push(`${skill.id}(${unlitUv})`);
+        }
+        if (total > 0) {
+          const flatRatio = flatPlanes / total;
+          const shellRatio = openShells / total;
+          const basicRatio = unlitBasic / total;
+          const unlitUvRatio = unlitUv / total;
+          const litRatio = lit3D / total;
+          const score = Math.max(
+            0,
+            Math.round(flatRatio * 55 + shellRatio * 38 + unlitUvRatio * 34 + basicRatio * 28 - litRatio * 14),
+          );
+          if (score >= 32) {
+            highFlatnessOffenders.push(`${skill.id}:${score}`);
+          }
+        }
+      }
+
+      vfx.clearAll();
+      expect(vfx.getActiveCount()).toBe(0);
+      expect(scene.children.length).toBe(baseChildren);
+      expect(flatPlaneOffenders).toEqual([]);
+      expect(unlitStreamOffenders).toEqual([]);
+      expect(highFlatnessOffenders).toEqual([]);
+
+      vfx.dispose();
+      particles.dispose();
+    } finally {
+      if (!hadDoc) {
+        delete gObj.document;
+      } else {
+        gObj.document = prevDoc;
+      }
+    }
+  });
 });

@@ -11,6 +11,138 @@ function easeOutCubic(t: number): number {
   return 1 - (1 - c) * (1 - c) * (1 - c);
 }
 
+function smooth01(t: number): number {
+  const x = Math.max(0, Math.min(1, t));
+  return x * x * (3 - 2 * x);
+}
+
+export interface ForwardCasterTracker {
+  /** Live 3D world position locked 1:1 onto the advancing caster; freezes cleanly at impact apex when caster hops back! */
+  readonly pos: THREE.Vector3;
+  readonly startPos: THREE.Vector3;
+  /** Monotonic normalized forward progress along `start -> to` in `[0, 1]` */
+  readonly progress: number;
+  /** True once the caster reaches impact apex, starts hopping back, or completes fallback arrival time */
+  readonly arrived: boolean;
+  /** Age (in seconds) when `arrived` first became true, or `-1` before arrival */
+  readonly arrivedAge: number;
+  /** True once `getCasterPos` has actively moved forward (`> 0.22m`) */
+  readonly liveDriven: boolean;
+  /** Call once per frame inside `update(dt, age, p)` */
+  step(age: number): void;
+}
+
+/**
+ * Monotonic forward caster tracker shared across ALL `spin_roll`, `dash_through`, `leap_slam`, and `melee_rush` VFX:
+ * - Zero speed lag: when `ctx.getCasterPos` moves forward, `tracker.pos` locks 1:1 onto the Pokémon's live world position.
+ * - Zero backward drag: the instant the Pokémon begins its post-hit return hop (`proj < maxProj - 0.18`), `tracker.pos`
+ *   freezes at the furthest impact apex so wheels/comets/wings/waves finish bursting at the target cleanly.
+ * - Stationary/headless fallback: smoothly advances along `start -> to` over `fallbackArrivalSec` if caster stands still.
+ */
+export function createForwardCasterTracker(
+  ctx: Pick<SignatureVfxBuilderContext, 'from' | 'to' | 'dirX' | 'dirZ' | 'groundAtTo' | 'sampleGroundY' | 'getCasterPos'>,
+  opts: {
+    fallbackArrivalSec: number;
+    anticipationSec?: number;
+    arriveProgress?: number;
+  },
+): ForwardCasterTracker {
+  const { from, to, dirX, dirZ, groundAtTo, sampleGroundY, getCasterPos } = ctx;
+  const fallbackArrivalSec = Math.max(0.18, opts.fallbackArrivalSec);
+  const anticipationSec = Math.max(0, opts.anticipationSec ?? 0);
+  const arriveProgress = opts.arriveProgress ?? 0.9;
+  const liveTmp = new THREE.Vector3();
+  const hasInit = getCasterPos ? getCasterPos(liveTmp) : false;
+  const startPos = hasInit
+    ? liveTmp.clone()
+    : new THREE.Vector3(from.x, sampleGroundY(from.x, from.z) + 0.65, from.z);
+  const totalDist = Math.max(0.5, (to.x - startPos.x) * dirX + (to.z - startPos.z) * dirZ);
+  const pos = startPos.clone();
+  const apexPos = startPos.clone();
+
+  let maxProj = 0;
+  let everMovedForward = false;
+  let lockedAtApex = false;
+  let progress = 0;
+  let arrived = false;
+  let arrivedAge = -1;
+
+  const markArrived = (age: number) => {
+    if (!arrived) {
+      arrived = true;
+      arrivedAge = age;
+    }
+  };
+
+  return {
+    pos,
+    startPos,
+    get progress() {
+      return progress;
+    },
+    get arrived() {
+      return arrived;
+    },
+    get arrivedAge() {
+      return arrivedAge;
+    },
+    get liveDriven() {
+      return everMovedForward;
+    },
+    step(age: number) {
+      const hasLive = getCasterPos ? getCasterPos(liveTmp) : false;
+      const proj = hasLive ? (liveTmp.x - startPos.x) * dirX + (liveTmp.z - startPos.z) * dirZ : 0;
+
+      if (hasLive && proj > 0.22) {
+        everMovedForward = true;
+      }
+
+      if (everMovedForward) {
+        if (!lockedAtApex) {
+          if (proj < maxProj - 0.18) {
+            lockedAtApex = true;
+            pos.copy(apexPos);
+            progress = Math.max(progress, 1.0);
+            markArrived(age);
+          } else {
+            if (proj >= maxProj - 0.06) {
+              maxProj = Math.max(maxProj, proj);
+              pos.copy(liveTmp);
+              apexPos.copy(liveTmp);
+            }
+            progress = Math.min(1, Math.max(0, maxProj / totalDist));
+            if (progress >= arriveProgress || age >= fallbackArrivalSec + 0.06) {
+              markArrived(age);
+            }
+          }
+        }
+        return;
+      }
+
+      if (hasLive && age <= anticipationSec + 0.06) {
+        pos.copy(liveTmp);
+        apexPos.copy(liveTmp);
+        progress = Math.min(1, Math.max(0, proj / totalDist));
+        return;
+      }
+
+      const moveDur = Math.max(0.16, fallbackArrivalSec - anticipationSec);
+      const rawT = Math.min(1, Math.max(0, (age - anticipationSec) / moveDur));
+      const smoothT = 1 - Math.pow(1 - rawT, 2.2);
+      progress = smoothT;
+      pos.set(
+        THREE.MathUtils.lerp(startPos.x, to.x, smoothT),
+        THREE.MathUtils.lerp(startPos.y, groundAtTo + 0.65, smoothT),
+        THREE.MathUtils.lerp(startPos.z, to.z, smoothT),
+      );
+      apexPos.copy(pos);
+      if (rawT >= 0.96) {
+        markArrived(age);
+      }
+    },
+  };
+}
+
 function makeMatGlossy(
   ctx: SignatureVfxBuilderContext,
   color: number,
@@ -24,6 +156,21 @@ function makeMatGlossy(
     return ctx.makeGlossyMat(color, emissive, emissiveIntensity, shininess, specular, opacity);
   }
   return ctx.makeLambertMat(color, emissive, emissiveIntensity, opacity);
+}
+
+function makeMatLitEnergy(
+  ctx: SignatureVfxBuilderContext,
+  color: number,
+  opacity = 0.92,
+  additive = false,
+): THREE.MeshPhongMaterial {
+  if (ctx.makeLitEnergyMat) {
+    return ctx.makeLitEnergyMat(color, opacity, additive, color, additive ? 0.56 : 0.48);
+  }
+  if (ctx.makeGlossyMat) {
+    return ctx.makeGlossyMat(color, color, 0.48, 112, 0xffffff, opacity);
+  }
+  return ctx.makeLambertMat(color, color, 0.48, opacity) as unknown as THREE.MeshPhongMaterial;
 }
 
 function particleKindForType(skillType: string): PhysicalParticleKind {
@@ -71,9 +218,9 @@ export function buildMartialKickArcVfx(ctx: SignatureVfxBuilderContext): BuiltSi
   const eSize = Math.max(0.3, Math.min(3.5, ctx.entitySizeMult ?? 1.0));
   const clampedScale = Math.min(2.1, scaleBoost);
 
-  const arcMat = ctx.makeBasicMat(colBright, 0.94, true);
-  const trailMat = ctx.makeBasicMat(colMid, 0.78, true);
-  const coneMat = ctx.makeBasicMat(0xffffff, 0.72, true);
+  const arcMat = makeMatLitEnergy(ctx, colBright, 0.94, false);
+  const trailMat = makeMatLitEnergy(ctx, colMid, 0.84, false);
+  const coneMat = makeMatLitEnergy(ctx, 0xffffff, 0.8, false);
   coneMat.depthWrite = false;
 
   const arcCount = Math.max(kickHits, Math.min(6, Math.round(kickHits * Math.sqrt(eCount))));
@@ -209,7 +356,7 @@ export function buildClawRakeSlashVfx(ctx: SignatureVfxBuilderContext): BuiltSig
   const clampedScale = Math.min(2.1, scaleBoost);
 
   const coreMat = makeMatGlossy(ctx, isMetal ? 0xf8fafc : colBright, isDragon ? 0x51cf66 : colMid, 0.58, 145, 0xffffff, 0.96);
-  const rimMat = ctx.makeBasicMat(isDragon ? 0x51cf66 : colMid, 0.82, true);
+  const rimMat = makeMatLitEnergy(ctx, isDragon ? 0x51cf66 : colMid, 0.88, false);
 
   // 3 parallel curved claw marks (plus outer rim ribbons for rich layered contrast!)
   const claws: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; pts: THREE.Vector3[]; rads: number[]; offset: number }[] = [];
@@ -291,7 +438,7 @@ export function buildClawRakeSlashVfx(ctx: SignatureVfxBuilderContext): BuiltSig
  *     Twin symmetric sweeping aerodynamic wing-blade arcs + fluttering sculpted feathers!
  */
 export function buildWingGustCleaveVfx(ctx: SignatureVfxBuilderContext): BuiltSignatureVfx {
-  const { group, particles, from, to, groundAtTo, dirX, dirZ, perpX, perpZ, scaleBoost, colBright, colMid, colDeep, skillId, styleProfile, geos, allocBoltGeo, updateBoltGeo } = ctx;
+  const { group, particles, dirX, dirZ, perpX, perpZ, scaleBoost, colBright, colMid, colDeep, skillId, styleProfile, geos, allocBoltGeo, updateBoltGeo } = ctx;
   const idLow = skillId.toLowerCase();
   const isSteel = idLow === 'steel_wing';
   const isEsper = idLow === 'esper_wing';
@@ -308,7 +455,15 @@ export function buildWingGustCleaveVfx(ctx: SignatureVfxBuilderContext): BuiltSi
     0xffffff,
     0.94,
   );
-  const featherMat = ctx.makeBasicMat(isSteel ? 0xe2e8f0 : isEsper ? 0xf472b6 : 0xffffff, 0.92, isEsper);
+  const featherMat = makeMatGlossy(
+    ctx,
+    isSteel ? 0xe2e8f0 : isEsper ? 0xf472b6 : 0xffffff,
+    isSteel ? 0x94a3b8 : isEsper ? 0xc084fc : 0xbae6fd,
+    isEsper ? 0.52 : 0.36,
+    isSteel ? 155 : 108,
+    0xffffff,
+    0.95,
+  );
 
   // Twin symmetric wide wing-sweep arcs (Left wing + Right wing sweeping forward simultaneously!)
   const wings = [-1, 1].map((side) => {
@@ -321,7 +476,7 @@ export function buildWingGustCleaveVfx(ctx: SignatureVfxBuilderContext): BuiltSi
   const featherCount = Math.max(8, Math.min(22, Math.round(12 * eCount)));
   const feathers: { mesh: THREE.Mesh; side: number; spd: number; lift: number; phase: number; sc: number }[] = [];
   for (let i = 0; i < featherCount; i++) {
-    const m = new THREE.Mesh(geos.crescentSlashGeo, featherMat);
+    const m = new THREE.Mesh(geos.sculptedPetalGeo ?? geos.crescentSlashGeo, featherMat);
     group.add(m);
     feathers.push({
       mesh: m,
@@ -334,24 +489,34 @@ export function buildWingGustCleaveVfx(ctx: SignatureVfxBuilderContext): BuiltSi
   }
 
   const lightIndex = ctx.claimLight(isSteel ? 0xcbd5e1 : isEsper ? 0xe879f9 : 0x7dd3fc, 11 * clampedScale);
+  const wingTracker = createForwardCasterTracker(ctx, {
+    fallbackArrivalSec: 0.42,
+    anticipationSec: 0.11,
+    arriveProgress: 0.88,
+  });
   let burst = false;
-  const duration = 1.25 * styleProfile.durationScale;
+  const duration = 1.12 * styleProfile.durationScale;
 
   return {
     duration,
     lightIndex,
     update: (_dt, age, p) => {
-      const sweep = easeOutCubic(Math.min(1, p / 0.44));
-      const fade = p > 0.66 ? Math.max(0, 1 - (p - 0.66) / 0.34) : 1;
+      wingTracker.step(age);
+      const sweep = wingTracker.progress;
+      const fade = p > 0.68 ? Math.max(0, 1 - (p - 0.68) / 0.32) : 1;
       (wingMat as THREE.MeshLambertMaterial).opacity = fade * 0.94;
       featherMat.opacity = fade * 0.92;
 
-      if (!burst && p > 0.18) {
+      const cx = wingTracker.pos.x;
+      const cz = wingTracker.pos.z;
+      const cy = Math.max(wingTracker.pos.y + 0.25 * clampedScale, ctx.sampleGroundY(cx, cz) + 0.92 * clampedScale);
+
+      if (!burst && wingTracker.arrived) {
         burst = true;
         particles.spawnBurst({
-          x: to.x,
-          y: groundAtTo + 1.15 * clampedScale,
-          z: to.z,
+          x: cx,
+          y: cy,
+          z: cz,
           kind: isSteel ? PARTICLE_KIND.ELECTRIC : PARTICLE_KIND.STEAM,
           count: 14,
           speedMin: 2.8,
@@ -369,15 +534,12 @@ export function buildWingGustCleaveVfx(ctx: SignatureVfxBuilderContext): BuiltSi
         });
       }
 
-      const cx = THREE.MathUtils.lerp(from.x, to.x, sweep);
-      const cz = THREE.MathUtils.lerp(from.z, to.z, sweep);
-      const cy = groundAtTo + 1.25 * clampedScale;
       const span = 2.65 * clampedScale * eSize;
 
       for (const w of wings) {
         for (let k = 0; k < 16; k++) {
           const u = k / 15;
-          // Graceful gull-wing aerodynamic camber sweeping backward from center to wingtip!
+          // Graceful gull-wing aerodynamic camber sweeping right off the dashing Pokémon's shoulders!
           const lat = w.side * (0.25 + u * span);
           const back = -Math.pow(u, 1.35) * 1.45 * clampedScale + Math.sin(sweep * Math.PI) * 0.6 * clampedScale;
           const arch = Math.sin(u * Math.PI * 0.92) * 0.78 * clampedScale;
@@ -387,12 +549,18 @@ export function buildWingGustCleaveVfx(ctx: SignatureVfxBuilderContext): BuiltSi
         updateBoltGeo(w.geo, w.pts, w.rads, 5);
       }
 
+      const featherOriginX = wingTracker.arrived ? cx : THREE.MathUtils.lerp(wingTracker.startPos.x, cx, 0.72);
+      const featherOriginZ = wingTracker.arrived ? cz : THREE.MathUtils.lerp(wingTracker.startPos.z, cz, 0.72);
+      const featherAgeT = wingTracker.arrived
+        ? Math.min(1, (age - wingTracker.arrivedAge) / Math.max(0.25, duration - wingTracker.arrivedAge))
+        : sweep * 0.45;
       for (const f of feathers) {
-        const dist = f.spd * p;
+        const dist = f.spd * featherAgeT;
+        f.mesh.visible = fade > 0.04;
         f.mesh.position.set(
-          to.x + perpX * f.side * (0.4 + dist * 0.75) + dirX * (dist * 0.45),
-          Math.max(groundAtTo + 0.15, cy + f.lift * Math.sin(p * Math.PI) - p * 0.65 * clampedScale),
-          to.z + perpZ * f.side * (0.4 + dist * 0.75) + dirZ * (dist * 0.45),
+          featherOriginX + perpX * f.side * (0.4 + dist * 0.75) + dirX * (dist * 0.45),
+          Math.max(ctx.sampleGroundY(featherOriginX, featherOriginZ) + 0.15, cy + f.lift * Math.sin(featherAgeT * Math.PI) - featherAgeT * 0.55 * clampedScale),
+          featherOriginZ + perpZ * f.side * (0.4 + dist * 0.75) + dirZ * (dist * 0.45),
         );
         f.mesh.rotation.set(age * 4 + f.phase, age * 3 * f.side, Math.sin(age * 6 + f.phase) * 0.6);
         f.mesh.scale.set(f.sc * fade, f.sc * 0.45 * fade, f.sc * 0.35 * fade);
@@ -407,14 +575,21 @@ export function buildWingGustCleaveVfx(ctx: SignatureVfxBuilderContext): BuiltSi
 }
 
 /**
- * 4.4 `specialty_throw_bomb` (11 moves with unmistakable bespoke 3D projectiles:
- *     `egg_bomb` ovoid white egg, `octazooka` jet-black ink splat, `present` ribbon gift box,
- *     `anchor_shot` forged naval anchor+chain, `malignant_chain` violet poison chains,
- *     `salt_cure` crystalline cubic white salt blocks, `sludge`/`syrup_bomb`, `infestation` insect swarm,
- *     `population_bomb`, `scorching_sands`)
+ * 4.4 `specialty_throw_bomb` (11 moves with unmistakable bespoke sculpted HD-2D 3D props:
+ *     `egg_bomb` speckled sculpted ovoid egg + curved shell shards,
+ *     `octazooka` jet-black pressurized ink cannonball + trailing ink rings,
+ *     `present` beveled crimson gift cube + gold cross ribbons + 3D bow loops,
+ *     `anchor_shot` forged naval anchor + real interlocking 3D steel chain links,
+ *     `malignant_chain` interlocking violet-metal poison chain links wrapping target,
+ *     `salt_cure` gleaming beveled cubic crystalline salt blocks,
+ *     `syrup_bomb` glazed candy-apple orb with stem & caramel drip collar,
+ *     `sludge` boiling cluster of toxic ooze globules,
+ *     `scorching_sands` superheated ember-sand volley + molten quartz shards,
+ *     `population_bomb` rapid multi-hit comic impact flurry + golden star rings,
+ *     `infestation` winged 3D iridescent insect swarm)
  */
 export function buildSpecialtyThrowBombVfx(ctx: SignatureVfxBuilderContext): BuiltSignatureVfx {
-  const { group, particles, muzzle, to, groundAtTo, perpX, perpZ, yaw, scaleBoost, colBright, colMid, colDeep, skillId, styleProfile, geos, allocBoltGeo, updateBoltGeo } = ctx;
+  const { group, particles, muzzle, to, groundAtTo, perpX, perpZ, yaw, scaleBoost, colBright, colMid, colDeep, skillId, styleProfile, geos } = ctx;
   const idLow = skillId.toLowerCase();
   const isEgg = idLow === 'egg_bomb';
   const isInk = idLow === 'octazooka';
@@ -424,33 +599,39 @@ export function buildSpecialtyThrowBombVfx(ctx: SignatureVfxBuilderContext): Bui
   const isSalt = idLow === 'salt_cure';
   const isInfest = idLow === 'infestation';
   const isSyrup = idLow === 'syrup_bomb';
+  const isSludge = idLow === 'sludge';
+  const isScorch = idLow === 'scorching_sands';
   const isPopBomb = idLow === 'population_bomb';
 
   const eCount = Math.max(0.25, Math.min(4.0, ctx.entityCountMult ?? 1.0));
   const eSize = Math.max(0.3, Math.min(3.5, ctx.entitySizeMult ?? 1.0));
   const clampedScale = Math.min(2.1, scaleBoost);
 
-  const lightIndex = ctx.claimLight(isInk ? 0x334155 : isSalt ? 0xf8fafc : isPresent ? 0xff6b6b : colMid, 11 * clampedScale);
+  const lightIndex = ctx.claimLight(
+    isInk ? 0x334155 : isSalt ? 0xf8fafc : isPresent ? 0xff6b6b : isChain ? 0xa855f7 : isSyrup ? 0xea580c : colMid,
+    11 * clampedScale,
+  );
   let detonated = false;
 
-  // VARIANT A: `salt_cure` — volley of gleaming white cubic rock-salt crystal blocks encrusting target!
+  // VARIANT A: `salt_cure` — volley of gleaming beveled cubic crystalline rock-salt blocks encrusting target!
   if (isSalt) {
-    const saltMat = makeMatGlossy(ctx, 0xf8fafc, 0xbae6fd, 0.25, 130, 0xffffff, 0.96);
+    const saltMat = makeMatGlossy(ctx, 0xf8fafc, 0xbae6fd, 0.28, 165, 0xffffff, 0.96);
+    const rimSaltMat = makeMatGlossy(ctx, 0xe0f2fe, 0x7dd3fc, 0.35, 180, 0xffffff, 0.94);
     const cubeCount = Math.max(8, Math.min(24, Math.round(14 * eCount)));
     const cubes: { mesh: THREE.Mesh; delay: number; tx: number; ty: number; tz: number; sc: number; rot: number }[] = [];
     for (let i = 0; i < cubeCount; i++) {
-      const m = new THREE.Mesh(geos.rockSlabGeo, saltMat);
+      const m = new THREE.Mesh(geos.beveledCubeGeo ?? geos.diamondGemGeo ?? geos.rockSlabGeo, i % 3 === 0 ? rimSaltMat : saltMat);
       m.visible = false;
       group.add(m);
       const a = (i / cubeCount) * Math.PI * 2 + rnd(-0.2, 0.2);
-      const rr = rnd(0.35, 1.35) * clampedScale;
+      const rr = rnd(0.35, 1.38) * clampedScale;
       cubes.push({
         mesh: m,
         delay: (i / cubeCount) * 0.28,
         tx: to.x + Math.cos(a) * rr,
-        ty: groundAtTo + rnd(0.25, 1.65) * clampedScale,
+        ty: groundAtTo + rnd(0.24, 1.65) * clampedScale,
         tz: to.z + Math.sin(a) * rr,
-        sc: rnd(0.24, 0.44) * clampedScale * eSize,
+        sc: rnd(0.28, 0.52) * clampedScale * eSize,
         rot: rnd(0, Math.PI),
       });
     }
@@ -461,6 +642,7 @@ export function buildSpecialtyThrowBombVfx(ctx: SignatureVfxBuilderContext): Bui
       update: (_dt, age, p) => {
         const fade = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
         (saltMat as THREE.MeshLambertMaterial).opacity = fade * 0.96;
+        (rimSaltMat as THREE.MeshLambertMaterial).opacity = fade * 0.94;
         for (const c of cubes) {
           const lp = (p - c.delay) / 0.28;
           if (lp < 0 || fade <= 0.02) {
@@ -475,7 +657,7 @@ export function buildSpecialtyThrowBombVfx(ctx: SignatureVfxBuilderContext): Bui
             THREE.MathUtils.lerp(muzzle.z, c.tz, t),
           );
           c.mesh.rotation.set(c.rot + (t < 1 ? age * 7 : 0), c.rot, c.rot);
-          c.mesh.scale.set(c.sc * fade, c.sc * fade, c.sc * fade);
+          c.mesh.scale.setScalar(c.sc * fade);
         }
         if (!detonated && p > 0.26) {
           detonated = true;
@@ -484,11 +666,11 @@ export function buildSpecialtyThrowBombVfx(ctx: SignatureVfxBuilderContext): Bui
             y: groundAtTo + 0.95,
             z: to.z,
             kind: PARTICLE_KIND.ICE,
-            count: 16,
+            count: 18,
             speedMin: 1.8,
-            speedMax: 5.0,
-            upBias: 2.0,
-            spread: 1.2,
+            speedMax: 5.2,
+            upBias: 2.1,
+            spread: 1.25,
             radiusMin: 0.07,
             radiusMax: 0.14,
             lifeMin: 0.6,
@@ -498,21 +680,50 @@ export function buildSpecialtyThrowBombVfx(ctx: SignatureVfxBuilderContext): Bui
         }
         if (lightIndex >= 0) {
           ctx.lights[lightIndex].position.set(to.x, groundAtTo + 1.2, to.z);
-          ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 2.4 * clampedScale;
+          ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 2.5 * clampedScale;
         }
       },
     };
   }
 
-  // VARIANT B: `infestation` — swirling dark-amber swarming insects clinging around target!
+  // VARIANT B: `infestation` — swirling iridescent 3D winged insects clinging around target!
   if (isInfest) {
-    const bugMat = makeMatGlossy(ctx, 0x4d7c0f, 0xd97706, 0.35, 90, 0xfef08a, 0.96);
-    const cnt = Math.max(12, Math.min(32, Math.round(20 * eCount)));
-    const bugs: { mesh: THREE.Mesh; ang: number; rad: number; yOff: number; spd: number; phase: number }[] = [];
+    const bodyMat = makeMatGlossy(ctx, 0x4d7c0f, 0xd97706, 0.36, 115, 0xfef08a, 0.96);
+    const wingMat = makeMatGlossy(ctx, 0xfef08a, 0xa3e635, 0.42, 145, 0xffffff, 0.85);
+    const cnt = Math.max(10, Math.min(26, Math.round(16 * eCount)));
+    const bugs: {
+      root: THREE.Group;
+      wingL: THREE.Mesh;
+      wingR: THREE.Mesh;
+      ang: number;
+      rad: number;
+      yOff: number;
+      spd: number;
+      phase: number;
+    }[] = [];
     for (let i = 0; i < cnt; i++) {
-      const m = new THREE.Mesh(geos.microOrbGeo, bugMat);
-      group.add(m);
-      bugs.push({ mesh: m, ang: (i / cnt) * Math.PI * 2, rad: rnd(0.55, 1.65) * clampedScale, yOff: rnd(0.35, 1.95) * clampedScale, spd: rnd(4.5, 8.5), phase: rnd(0, Math.PI * 2) });
+      const root = new THREE.Group();
+      const thorax = new THREE.Mesh(geos.microOrbGeo, bodyMat);
+      thorax.scale.set(0.42, 0.34, 0.68);
+      const wingGeo = geos.sculptedPetalGeo ?? geos.diamondGemGeo ?? geos.microOrbGeo;
+      const wingL = new THREE.Mesh(wingGeo, wingMat);
+      wingL.position.set(-0.12, 0.12, 0);
+      wingL.scale.set(0.45, 0.48, 0.45);
+      const wingR = new THREE.Mesh(wingGeo, wingMat);
+      wingR.position.set(0.12, 0.12, 0);
+      wingR.scale.set(0.45, 0.48, 0.45);
+      root.add(thorax, wingL, wingR);
+      group.add(root);
+      bugs.push({
+        root,
+        wingL,
+        wingR,
+        ang: (i / cnt) * Math.PI * 2,
+        rad: rnd(0.55, 1.65) * clampedScale,
+        yOff: rnd(0.35, 1.95) * clampedScale,
+        spd: rnd(4.5, 8.2),
+        phase: rnd(0, Math.PI * 2),
+      });
     }
     const duration = 2.0 * styleProfile.durationScale;
     return {
@@ -521,107 +732,347 @@ export function buildSpecialtyThrowBombVfx(ctx: SignatureVfxBuilderContext): Bui
       update: (_dt, age, p) => {
         const launch = easeOutCubic(Math.min(1, p / 0.25));
         const fade = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
-        (bugMat as THREE.MeshLambertMaterial).opacity = fade * 0.96;
+        (bodyMat as THREE.MeshLambertMaterial).opacity = fade * 0.96;
+        (wingMat as THREE.MeshLambertMaterial).opacity = fade * 0.85;
         for (const b of bugs) {
           const a = b.ang + age * b.spd * ctx.castSpinSign;
           const tx = to.x + Math.cos(a) * b.rad;
           const tz = to.z + Math.sin(a) * b.rad;
           const ty = groundAtTo + b.yOff + Math.sin(age * 9 + b.phase) * 0.24 * clampedScale;
-          b.mesh.position.set(THREE.MathUtils.lerp(muzzle.x, tx, launch), THREE.MathUtils.lerp(muzzle.y + 0.1, ty, launch), THREE.MathUtils.lerp(muzzle.z, tz, launch));
-          b.mesh.scale.set(0.28 * clampedScale * eSize * fade, 0.18 * clampedScale * eSize * fade, 0.22 * clampedScale * eSize * fade);
+          b.root.position.set(THREE.MathUtils.lerp(muzzle.x, tx, launch), THREE.MathUtils.lerp(muzzle.y + 0.1, ty, launch), THREE.MathUtils.lerp(muzzle.z, tz, launch));
+          b.root.rotation.set(0.18, -a + (ctx.castSpinSign > 0 ? 0 : Math.PI), 0);
+          b.root.scale.setScalar(0.58 * clampedScale * eSize * fade);
+          const flap = Math.sin(age * 38 + b.phase) * 0.65;
+          b.wingL.rotation.z = 0.6 + flap;
+          b.wingR.rotation.z = -0.6 - flap;
         }
         if (lightIndex >= 0) {
           ctx.lights[lightIndex].position.set(to.x, groundAtTo + 1.2, to.z);
-          ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 1.9 * clampedScale;
+          ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 2.0 * clampedScale;
         }
       },
     };
   }
 
-  // VARIANT C: Sculpted 3D projectile (`egg_bomb`, `octazooka`, `present`, `anchor_shot`, `malignant_chain`, `sludge`, `syrup_bomb`, `population_bomb`, `scorching_sands`)
+  // VARIANT C: `population_bomb` — rapid staccato comic multi-hit cascade of impact bursts & popping star rings!
+  if (isPopBomb) {
+    const burstMat = makeMatGlossy(ctx, 0xfffbeb, 0xfbbf24, 0.48, 150, 0xffffff, 0.96);
+    const ringMat = makeMatLitEnergy(ctx, 0xfde047, 0.92, false);
+    const hitCount = Math.max(5, Math.min(14, Math.round(8 * eCount)));
+    const hits: {
+      orb: THREE.Mesh;
+      ring: THREE.Mesh;
+      ox: number;
+      oy: number;
+      oz: number;
+      delay: number;
+      sc: number;
+      fired: boolean;
+    }[] = [];
+    for (let i = 0; i < hitCount; i++) {
+      const orb = new THREE.Mesh(i % 2 === 0 ? (geos.diamondGemGeo ?? geos.microOrbGeo) : geos.microOrbGeo, burstMat);
+      orb.visible = false;
+      const ring = new THREE.Mesh(geos.sonicRingGeo ?? geos.ringArcGeo ?? geos.crescentSlashGeo, ringMat);
+      ring.visible = false;
+      group.add(orb, ring);
+      hits.push({
+        orb,
+        ring,
+        ox: rnd(-0.85, 0.85) * clampedScale,
+        oy: rnd(0.45, 1.65) * clampedScale,
+        oz: rnd(-0.85, 0.85) * clampedScale,
+        delay: (i / hitCount) * 0.56,
+        sc: rnd(0.42, 0.72) * clampedScale * eSize,
+        fired: false,
+      });
+    }
+    const duration = 1.55 * styleProfile.durationScale;
+    return {
+      duration,
+      lightIndex,
+      update: (_dt, age, p) => {
+        const fade = p > 0.8 ? Math.max(0, 1 - (p - 0.8) / 0.2) : 1;
+        (burstMat as THREE.MeshLambertMaterial).opacity = fade * 0.96;
+        ringMat.opacity = fade * 0.92;
+        for (const h of hits) {
+          const lp = (p - h.delay) / 0.32;
+          if (lp < 0 || lp > 1 || fade <= 0.02) {
+            h.orb.visible = false;
+            h.ring.visible = false;
+            continue;
+          }
+          const env = Math.sin(lp * Math.PI);
+          const rush = easeOutCubic(Math.min(1, lp * 2.1));
+          const tx = to.x + h.ox;
+          const ty = groundAtTo + h.oy;
+          const tz = to.z + h.oz;
+          h.orb.visible = true;
+          h.orb.position.set(
+            THREE.MathUtils.lerp(muzzle.x, tx, rush),
+            THREE.MathUtils.lerp(muzzle.y + 0.1, ty, rush) + Math.sin(rush * Math.PI) * 0.55 * clampedScale,
+            THREE.MathUtils.lerp(muzzle.z, tz, rush),
+          );
+          h.orb.rotation.set(age * 11, age * 9, age * 7);
+          h.orb.scale.setScalar(h.sc * env);
+
+          const rp = Math.max(0, (lp - 0.28) / 0.72);
+          h.ring.visible = rp > 0 && rp < 1;
+          if (h.ring.visible) {
+            h.ring.position.set(tx, ty, tz);
+            h.ring.rotation.set(0.35, yaw, age * 4);
+            const rSc = (0.28 + easeOutCubic(rp) * 0.92) * h.sc * 1.45;
+            h.ring.scale.set(rSc, rSc, rSc * 0.5);
+          }
+
+          if (!h.fired && lp > 0.3) {
+            h.fired = true;
+            ctx.addShake(0.2);
+            particles.spawnBurst({
+              x: tx,
+              y: ty,
+              z: tz,
+              kind: PARTICLE_KIND.ENERGY,
+              count: 6,
+              speedMin: 2.4,
+              speedMax: 6.4,
+              upBias: 2.0,
+              spread: 1.2,
+              radiusMin: 0.07,
+              radiusMax: 0.14,
+              lifeMin: 0.35,
+              lifeMax: 0.75,
+              palette: [0xffffff, 0xfef08a, 0xfbbf24, 0xfb7185],
+            });
+          }
+        }
+        if (lightIndex >= 0) {
+          ctx.lights[lightIndex].position.set(to.x, groundAtTo + 1.2, to.z);
+          ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 3.0 * clampedScale;
+        }
+      },
+    };
+  }
+
+  // VARIANT D: Sculpted Bespoke 3D Projectiles (`egg_bomb`, `octazooka`, `present`, `anchor_shot`, `malignant_chain`, `syrup_bomb`, `sludge`, `scorching_sands`)
   const projGroup = new THREE.Group();
   const mainMat = makeMatGlossy(
     ctx,
-    isEgg ? 0xfffbeb : isInk ? 0x111827 : isPresent ? 0xe11d48 : isAnchor ? 0x64748b : isChain ? 0x9333ea : isSyrup ? 0xea580c : colMid,
-    isEgg ? 0xfef3c7 : isInk ? 0x1e293b : isPresent ? 0x9f1239 : isAnchor ? 0x334155 : isChain ? 0xc026d3 : colDeep,
-    isInk ? 0.12 : 0.32,
-    130,
+    isEgg ? 0xfff8e7 : isInk ? 0x0f172a : isPresent ? 0xe11d48 : isAnchor ? 0x475569 : isChain ? 0x7e22ce : isSyrup ? 0xdc2626 : isSludge ? 0x9333ea : isScorch ? 0xf59e0b : colMid,
+    isEgg ? 0xfef3c7 : isInk ? 0x1e293b : isPresent ? 0x9f1239 : isAnchor ? 0x0f766e : isChain ? 0xc026d3 : isSyrup ? 0x991b1b : isScorch ? 0xea580c : colDeep,
+    isInk ? 0.14 : isScorch ? 0.56 : 0.34,
+    isInk || isSyrup ? 175 : 140,
     0xffffff,
     0.98,
   );
   const accentMat = makeMatGlossy(
     ctx,
-    isPresent ? 0xfbbf24 : isAnchor ? 0xcbd5e1 : isChain ? 0xa3e635 : isEgg ? 0xfbbf24 : colBright,
-    isPresent ? 0xd97706 : colMid,
-    0.45,
-    140,
+    isPresent ? 0xfbbf24 : isAnchor ? 0x94a3b8 : isChain ? 0xa3e635 : isEgg ? 0xf97316 : isSyrup ? 0x22c55e : isScorch ? 0xfef08a : colBright,
+    isPresent ? 0xd97706 : isChain ? 0x65a30d : isAnchor ? 0x14b8a6 : colMid,
+    0.46,
+    155,
     0xffffff,
     0.98,
   );
+  const darkTrimMat = makeMatGlossy(ctx, 0x334155, 0x0f172a, 0.2, 130, 0xcbd5e1, 0.98);
 
   if (isEgg) {
-    const egg = new THREE.Mesh(geos.microOrbGeo, mainMat);
-    egg.scale.set(1.45, 2.05, 1.45); // unmistakable ovoid egg silhouette!
-    projGroup.add(egg);
+    // Authentic smooth sculpted ovoid 3D egg + golden equatorial band + sizzling fuse spark!
+    const egg = new THREE.Mesh(geos.sculptedEggGeo ?? geos.microOrbGeo, mainMat);
+    egg.scale.setScalar(1.18);
+    const band = new THREE.Mesh(geos.ringArcGeo ?? geos.sonicRingGeo ?? geos.unitCylGeo, accentMat);
+    band.position.set(0, -0.04, 0);
+    band.scale.set(0.55, 0.45, 0.55);
+    const fuseCap = new THREE.Mesh(geos.unitCylGeo, darkTrimMat);
+    fuseCap.position.set(0, 0.72, 0);
+    fuseCap.scale.set(0.11, 0.14, 0.11);
+    const spark = new THREE.Mesh(geos.diamondGemGeo ?? geos.microOrbGeo, accentMat);
+    spark.position.set(0, 0.88, 0);
+    spark.scale.setScalar(0.18);
+    projGroup.add(egg, band, fuseCap, spark);
   } else if (isPresent) {
-    const box = new THREE.Mesh(geos.rockSlabGeo, mainMat);
-    box.scale.set(0.75, 0.75, 0.75);
-    const ribA = new THREE.Mesh(geos.unitCylGeo, accentMat);
-    ribA.scale.set(0.14, 0.9, 0.85);
-    const ribB = new THREE.Mesh(geos.unitCylGeo, accentMat);
-    ribB.rotation.y = Math.PI * 0.5;
-    ribB.scale.set(0.14, 0.9, 0.85);
-    projGroup.add(box, ribA, ribB);
+    // Crisp beveled crimson gift cube + flush golden cross ribbons + sculpted 3D twin bow loops!
+    const box = new THREE.Mesh(geos.beveledCubeGeo ?? geos.rockSlabGeo, mainMat);
+    box.scale.setScalar(0.92);
+    const ribX = new THREE.Mesh(geos.beveledCubeGeo ?? geos.unitCylGeo, accentMat);
+    ribX.scale.set(0.98, 0.96, 0.2);
+    const ribZ = new THREE.Mesh(geos.beveledCubeGeo ?? geos.unitCylGeo, accentMat);
+    ribZ.scale.set(0.2, 0.96, 0.98);
+    const bowGeo = geos.ringArcGeo ?? geos.sonicRingGeo ?? geos.unitCylGeo;
+    const bowL = new THREE.Mesh(bowGeo, accentMat);
+    bowL.position.set(-0.22, 0.62, 0);
+    bowL.rotation.set(Math.PI * 0.5, 0, -0.42);
+    bowL.scale.set(0.26, 0.26, 0.26);
+    const bowR = new THREE.Mesh(bowGeo, accentMat);
+    bowR.position.set(0.22, 0.62, 0);
+    bowR.rotation.set(Math.PI * 0.5, 0, 0.42);
+    bowR.scale.set(0.26, 0.26, 0.26);
+    const knot = new THREE.Mesh(geos.microOrbGeo, accentMat);
+    knot.position.set(0, 0.54, 0);
+    knot.scale.setScalar(0.42);
+    projGroup.add(box, ribX, ribZ, bowL, bowR, knot);
   } else if (isAnchor) {
-    // Forged naval anchor: heavy vertical shank + upper crossbar + twin curved flukes!
-    const shank = new THREE.Mesh(geos.unitCylGeo, mainMat);
-    shank.scale.set(0.14, 1.55, 0.14);
-    const cross = new THREE.Mesh(geos.unitCylGeo, accentMat);
-    cross.position.set(0, 0.45, 0);
-    cross.rotation.z = Math.PI * 0.5;
-    cross.scale.set(0.1, 0.92, 0.1);
-    const flukeL = new THREE.Mesh(geos.spikeGeo, mainMat);
-    flukeL.position.set(-0.42, -0.52, 0);
-    flukeL.rotation.z = -0.82;
-    flukeL.scale.set(0.24, 0.85, 0.14);
-    const flukeR = new THREE.Mesh(geos.spikeGeo, mainMat);
-    flukeR.position.set(0.42, -0.52, 0);
-    flukeR.rotation.z = 0.82;
-    flukeR.scale.set(0.24, 0.85, 0.14);
-    projGroup.add(shank, cross, flukeL, flukeR);
+    // Colossal forged 3D naval ship anchor (`geos.navalAnchorGeo`)!
+    const anchorMesh = new THREE.Mesh(geos.navalAnchorGeo ?? geos.beveledAxeHeadGeo ?? geos.spikeGeo, mainMat);
+    anchorMesh.scale.setScalar(1.42);
+    const rimRing = new THREE.Mesh(geos.ringArcGeo ?? geos.sonicRingGeo ?? geos.unitCylGeo, accentMat);
+    rimRing.position.set(0, 1.24, 0);
+    rimRing.rotation.x = Math.PI * 0.5;
+    rimRing.scale.set(0.32, 0.34, 0.32);
+    projGroup.add(anchorMesh, rimRing);
+  } else if (isChain) {
+    // Pecharunt's barbed violet-and-lime toxic chain-spear head!
+    const coreHead = new THREE.Mesh(geos.diamondGemGeo ?? geos.beveledCubeGeo ?? geos.microOrbGeo, mainMat);
+    coreHead.scale.set(0.55, 0.72, 0.55);
+    const collar = new THREE.Mesh(geos.ringArcGeo ?? geos.sonicRingGeo ?? geos.unitCylGeo, accentMat);
+    collar.scale.set(0.45, 0.45, 0.45);
+    projGroup.add(coreHead, collar);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const barb = new THREE.Mesh(geos.spikeGeo, accentMat);
+      barb.position.set(Math.cos(a) * 0.34, 0, Math.sin(a) * 0.34);
+      barb.rotation.set(Math.sin(a) * 0.85, 0, -Math.cos(a) * 0.85);
+      barb.scale.set(0.16, 0.46, 0.16);
+      projGroup.add(barb);
+    }
+  } else if (isSyrup) {
+    // Glazed candy-apple bomb with caramel drip collar, wooden stick, and emerald leaf!
+    const apple = new THREE.Mesh(geos.microOrbGeo, mainMat);
+    apple.scale.set(1.65, 1.55, 1.65);
+    const collar = new THREE.Mesh(geos.ringArcGeo ?? geos.sonicRingGeo ?? geos.unitCylGeo, mainMat);
+    collar.position.set(0, 0.22, 0);
+    collar.scale.set(0.56, 0.58, 0.56);
+    const stick = new THREE.Mesh(geos.unitCylGeo, darkTrimMat);
+    stick.position.set(0, 0.65, 0);
+    stick.scale.set(0.08, 0.58, 0.08);
+    const leaf = new THREE.Mesh(geos.sculptedPetalGeo ?? geos.diamondGemGeo ?? geos.spikeGeo, accentMat);
+    leaf.position.set(0.24, 0.62, 0);
+    leaf.rotation.set(0.35, 0, -0.55);
+    leaf.scale.setScalar(0.56);
+    projGroup.add(apple, collar, stick, leaf);
+  } else if (isInk) {
+    // Jet-black glossy pressurized ink cannonball + trailing twin ink vortex rings!
+    const inkBall = new THREE.Mesh(geos.microOrbGeo, mainMat);
+    inkBall.scale.set(1.65, 1.55, 1.85);
+    const inkRingA = new THREE.Mesh(geos.sonicRingGeo ?? geos.ringArcGeo ?? geos.unitCylGeo, darkTrimMat);
+    inkRingA.position.set(0, 0, -0.45);
+    inkRingA.scale.set(0.55, 0.55, 0.45);
+    const inkRingB = new THREE.Mesh(geos.sonicRingGeo ?? geos.ringArcGeo ?? geos.unitCylGeo, mainMat);
+    inkRingB.position.set(0, 0, -0.82);
+    inkRingB.scale.set(0.36, 0.36, 0.38);
+    projGroup.add(inkBall, inkRingA, inkRingB);
+  } else if (isSludge) {
+    // Boiling cluster of glossy toxic purple ooze globules!
+    const offsets: [number, number, number, number][] = [
+      [0, 0, 0, 1.42],
+      [0.36, 0.22, 0.12, 0.92],
+      [-0.32, 0.18, -0.18, 0.85],
+      [0.14, -0.26, 0.24, 0.78],
+    ];
+    for (const [ox, oy, oz, sc] of offsets) {
+      const glob = new THREE.Mesh(geos.microOrbGeo, ox > 0.2 ? accentMat : mainMat);
+      glob.position.set(ox, oy, oz);
+      glob.scale.setScalar(sc);
+      projGroup.add(glob);
+    }
+  } else if (isScorch) {
+    // Superheated ember-sand core + orbiting molten golden quartz crystals!
+    const core = new THREE.Mesh(geos.microOrbGeo, mainMat);
+    core.scale.setScalar(1.38);
+    projGroup.add(core);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const q = new THREE.Mesh(geos.diamondGemGeo ?? geos.beveledCubeGeo ?? geos.microOrbGeo, accentMat);
+      q.position.set(Math.cos(a) * 0.56, Math.sin(a * 2) * 0.22, Math.sin(a) * 0.56);
+      q.rotation.set(a, a * 1.4, 0.4);
+      q.scale.setScalar(0.28);
+      projGroup.add(q);
+    }
   } else {
     const orb = new THREE.Mesh(geos.microOrbGeo, mainMat);
-    orb.scale.setScalar(isPopBomb ? 1.15 : 1.75);
+    orb.scale.setScalar(1.65);
     projGroup.add(orb);
   }
   group.add(projGroup);
 
-  // Chain tether (`anchor_shot` / `malignant_chain`) OR Splat puddle (`octazooka` / `sludge` / `syrup_bomb`)
-  const chainGeo = isAnchor || isChain ? allocBoltGeo(14, 4) : null;
-  const chainMesh = chainGeo ? new THREE.Mesh(chainGeo, isChain ? mainMat : accentMat) : null;
-  const chainPts = chainGeo ? Array.from({ length: 14 }, () => new THREE.Vector3()) : [];
-  const chainRads = chainGeo ? new Array<number>(14).fill(0.06) : [];
-  if (chainMesh) group.add(chainMesh);
-
-  const splatDisc = isInk || isSyrup || idLow === 'sludge' ? new THREE.Mesh(geos.unitCylGeo, mainMat) : null;
-  if (splatDisc) {
-    splatDisc.visible = false;
-    splatDisc.position.set(to.x, groundAtTo + 0.05, to.z);
-    group.add(splatDisc);
+  // REAL interlocking 3D steel/poison chain links (`anchor_shot` & `malignant_chain`)!
+  const linkGeo = geos.chainLinkGeo ?? geos.ringArcGeo ?? geos.unitCylGeo;
+  const tetherLinks: THREE.Mesh[] = [];
+  if (isAnchor || isChain) {
+    const linkCount = 14;
+    for (let i = 0; i < linkCount; i++) {
+      const lm = new THREE.Mesh(linkGeo, isChain ? (i % 3 === 0 ? accentMat : mainMat) : (i % 2 === 0 ? accentMat : darkTrimMat));
+      lm.visible = false;
+      group.add(lm);
+      tetherLinks.push(lm);
+    }
   }
 
-  // Cracking eggshell / festive confetti burst shards on detonation!
+  // Constriction chain cage coiling tightly around the target on hit (`malignant_chain`)!
+  const coilLinks: { mesh: THREE.Mesh; idx: number; total: number }[] = [];
+  if (isChain) {
+    const coilCount = 14;
+    for (let i = 0; i < coilCount; i++) {
+      const cm = new THREE.Mesh(linkGeo, i % 3 === 0 ? accentMat : mainMat);
+      cm.visible = false;
+      group.add(cm);
+      coilLinks.push({ mesh: cm, idx: i, total: coilCount });
+    }
+  }
+
+  // Glossy splat puddle (`octazooka`, `syrup_bomb`, `sludge`) — thick domed puddle + raised droplet beads!
+  const splatGroup = isInk || isSyrup || isSludge ? new THREE.Group() : null;
+  if (splatGroup) {
+    splatGroup.visible = false;
+    splatGroup.position.set(to.x, groundAtTo + 0.05, to.z);
+    const pool = new THREE.Mesh(geos.microOrbGeo, mainMat);
+    pool.scale.set(3.2, 0.35, 3.2);
+    splatGroup.add(pool);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.3;
+      const lobe = new THREE.Mesh(geos.microOrbGeo, i % 2 === 0 ? mainMat : accentMat);
+      lobe.position.set(Math.cos(a) * 0.95, 0.06, Math.sin(a) * 0.95);
+      lobe.scale.set(1.15, 0.45, 1.15);
+      splatGroup.add(lobe);
+    }
+    group.add(splatGroup);
+  }
+
+  // Sleek fast-fading 3D impact shockwave ring + curved eggshell / festive confetti / molten quartz / droplet burst shards!
+  const impactRingMat = makeMatLitEnergy(ctx, isInk ? 0x334155 : isPresent ? 0xfbbf24 : isChain ? 0xa3e635 : colBright, 0.7, false);
+  const impactRing = new THREE.Mesh(geos.ringArcGeo ?? geos.sonicRingGeo ?? geos.crescentSlashGeo, impactRingMat);
+  impactRing.position.set(to.x, groundAtTo + 0.14, to.z);
+  impactRing.visible = false;
+  group.add(impactRing);
+
+  const shardGeo = isEgg
+    ? (geos.curvedShellShardGeo ?? geos.sculptedPetalGeo ?? geos.microOrbGeo)
+    : isPresent || isScorch
+      ? (geos.diamondGemGeo ?? geos.sculptedPetalGeo ?? geos.microOrbGeo)
+      : geos.microOrbGeo;
   const shards: { mesh: THREE.Mesh; vx: number; vy: number; vz: number; sc: number }[] = [];
   for (let i = 0; i < 10; i++) {
-    const m = new THREE.Mesh(isEgg ? geos.rockSlabGeo : isPresent ? geos.crescentSlashGeo : geos.microOrbGeo, i % 2 === 0 ? mainMat : accentMat);
+    const m = new THREE.Mesh(shardGeo, i % 2 === 0 ? mainMat : accentMat);
     m.visible = false;
     group.add(m);
     const a = (i / 10) * Math.PI * 2 + rnd(-0.2, 0.2);
     const spd = rnd(2.2, 4.8) * clampedScale;
-    shards.push({ mesh: m, vx: Math.cos(a) * spd, vy: rnd(2.0, 4.4) * clampedScale, vz: Math.sin(a) * spd, sc: rnd(0.24, 0.46) * clampedScale * eSize });
+    shards.push({
+      mesh: m,
+      vx: Math.cos(a) * spd,
+      vy: rnd(2.0, 4.4) * clampedScale,
+      vz: Math.sin(a) * spd,
+      sc: (isEgg ? rnd(0.45, 0.78) : rnd(0.26, 0.48)) * clampedScale * eSize,
+    });
   }
 
-  const duration = 1.65 * styleProfile.durationScale;
+  const tmpPosA = new THREE.Vector3();
+  const tmpPosB = new THREE.Vector3();
+  const tmpTangent = new THREE.Vector3();
+  const tmpUp = new THREE.Vector3(0, 1, 0);
+  const tmpQuat = new THREE.Quaternion();
+  const tmpTwist = new THREE.Quaternion();
+
+  const duration = (isChain || isAnchor ? 1.85 : 1.65) * styleProfile.durationScale;
   return {
     duration,
     lightIndex,
@@ -629,63 +1080,141 @@ export function buildSpecialtyThrowBombVfx(ctx: SignatureVfxBuilderContext): Bui
       const fade = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
       (mainMat as THREE.MeshLambertMaterial).opacity = fade * 0.98;
       (accentMat as THREE.MeshLambertMaterial).opacity = fade * 0.98;
+      (darkTrimMat as THREE.MeshLambertMaterial).opacity = fade * 0.98;
+      (impactRing.material as THREE.Material & { opacity: number }).opacity = fade * 0.88;
 
       const hitP = 0.36;
       const flyT = Math.min(1, p / hitP);
-      const arch = isAnchor || isInk ? 0.65 : 2.35;
+      const arch = isAnchor || isInk || isChain ? 0.68 : 2.35;
       const px = THREE.MathUtils.lerp(muzzle.x, to.x, flyT);
       const pz = THREE.MathUtils.lerp(muzzle.z, to.z, flyT);
-      const py = THREE.MathUtils.lerp(muzzle.y + 0.1, groundAtTo + 0.75 * clampedScale, flyT) + Math.sin(flyT * Math.PI) * arch * clampedScale;
+      const py = THREE.MathUtils.lerp(muzzle.y + 0.1, groundAtTo + 0.78 * clampedScale, flyT) + Math.sin(flyT * Math.PI) * arch * clampedScale;
 
       projGroup.visible = isAnchor ? fade > 0.02 : p < hitP + 0.05;
-      projGroup.position.set(px, isAnchor && p >= hitP ? groundAtTo + 0.55 * clampedScale : py, pz);
-      projGroup.rotation.set(isAnchor ? (p < hitP ? age * 7 : 0.35) : age * 8, yaw + (isPresent ? age * 6 : 0), isAnchor ? 0 : age * 5);
+      const projY = isAnchor && p >= hitP ? groundAtTo + 1.12 * clampedScale : py;
+      projGroup.position.set(px, projY, pz);
+      if (isAnchor) {
+        // Anchor arcs forward & plants proudly upright at an imposing dramatic tilt above the crater!
+        projGroup.rotation.set(p < hitP ? THREE.MathUtils.lerp(-0.85, 0.22, flyT) : 0.22, yaw + 0.35, p < hitP ? Math.sin(flyT * Math.PI) * 0.35 : 0.18);
+      } else if (isPresent) {
+        projGroup.rotation.set(age * 4.5, yaw + age * 6.5, Math.sin(age * 5) * 0.45);
+      } else if (isInk) {
+        projGroup.rotation.set(0.15, yaw, age * 10);
+      } else {
+        projGroup.rotation.set(age * 7.5, yaw + age * 4.0, age * 5.2);
+      }
       projGroup.scale.setScalar(clampedScale * eSize * (isAnchor ? fade : 1));
 
-      if (chainGeo && chainMesh) {
-        for (let k = 0; k < 14; k++) {
-          const u = (k / 13) * flyT;
-          const sag = Math.sin(u * Math.PI) * (isChain ? Math.sin(age * 14 + u * 8) * 0.35 : -0.35) * clampedScale;
-          chainPts[k].set(
-            THREE.MathUtils.lerp(muzzle.x, to.x, u) + perpX * (isChain ? sag : 0),
-            Math.max(groundAtTo + 0.14, THREE.MathUtils.lerp(muzzle.y, groundAtTo + 0.75 * clampedScale, u) + sag),
-            THREE.MathUtils.lerp(muzzle.z, to.z, u) + perpZ * (isChain ? sag : 0),
+      // Position & orient EVERY interlocking 3D steel/poison chain link along the catenary/whip curve!
+      if (tetherLinks.length > 0) {
+        const linkN = tetherLinks.length;
+        const evalChainPt = (u: number, out: THREE.Vector3) => {
+          const uu = u * flyT;
+          const sag = Math.sin(uu * Math.PI) * (isChain ? Math.sin(age * 13 + uu * 7) * 0.32 : -0.32) * clampedScale;
+          const endY = isAnchor && p >= hitP ? groundAtTo + 1.25 * clampedScale : projY;
+          out.set(
+            THREE.MathUtils.lerp(muzzle.x, px, u) + perpX * (isChain ? sag : 0),
+            Math.max(groundAtTo + 0.18, THREE.MathUtils.lerp(muzzle.y + 0.12, endY, u) + (isAnchor ? sag : sag * 0.65)),
+            THREE.MathUtils.lerp(muzzle.z, pz, u) + perpZ * (isChain ? sag : 0),
           );
-          chainRads[k] = (0.055 + 0.03 * Math.abs(Math.sin(u * 24))) * clampedScale * eSize * fade;
+        };
+        const segDist = Math.hypot(px - muzzle.x, projY - muzzle.y, pz - muzzle.z);
+        const linkScale = Math.min(0.42, Math.max(0.14, (segDist / linkN) * 0.92)) * eSize;
+        for (let i = 0; i < linkN; i++) {
+          const lm = tetherLinks[i];
+          lm.visible = fade > 0.03 && flyT > 0.06;
+          if (!lm.visible) continue;
+          const u0 = (i + 0.15) / linkN;
+          const u1 = Math.min(1, (i + 0.85) / linkN);
+          evalChainPt(u0, tmpPosA);
+          evalChainPt(u1, tmpPosB);
+          lm.position.lerpVectors(tmpPosA, tmpPosB, 0.5);
+          tmpTangent.subVectors(tmpPosB, tmpPosA);
+          if (tmpTangent.lengthSq() > 1e-5) {
+            tmpTangent.normalize();
+            tmpQuat.setFromUnitVectors(tmpUp, tmpTangent);
+            // Alternate every consecutive link by 90° around the chain axis so links genuinely interlock!
+            tmpTwist.setFromAxisAngle(tmpUp, (i % 2) * Math.PI * 0.5);
+            lm.quaternion.copy(tmpQuat).multiply(tmpTwist);
+          }
+          lm.scale.setScalar(linkScale * fade);
         }
-        updateBoltGeo(chainGeo, chainPts, chainRads, 4);
       }
 
       if (p >= hitP) {
         const dp = (p - hitP) / (1 - hitP);
         if (!detonated) {
           detonated = true;
+          ctx.addShake(isAnchor ? 0.62 : 0.42);
           particles.spawnBurst({
             x: to.x,
-            y: groundAtTo + 0.75 * clampedScale,
+            y: groundAtTo + 0.78 * clampedScale,
             z: to.z,
-            kind: isInk ? PARTICLE_KIND.STEAM : isEgg || isPresent ? PARTICLE_KIND.FIRE : idLow === 'scorching_sands' ? PARTICLE_KIND.EARTH : PARTICLE_KIND.POISON,
-            count: 20,
+            kind: isInk ? PARTICLE_KIND.STEAM : isEgg || isPresent ? PARTICLE_KIND.FIRE : isScorch ? PARTICLE_KIND.EARTH : isAnchor ? PARTICLE_KIND.ROCK : PARTICLE_KIND.POISON,
+            count: 22,
             speedMin: 2.5,
-            speedMax: 7.5,
+            speedMax: 7.8,
             upBias: 2.8,
             spread: 1.6,
             radiusMin: 0.08,
             radiusMax: 0.18,
             lifeMin: 0.55,
             lifeMax: 1.25,
-            palette: isInk ? [0x334155, 0x0f172a, 0x020617] : isEgg ? [0xffffff, 0xfffbeb, 0xfbbf24, 0xf97316] : isPresent ? [0xffffff, 0xff6b6b, 0xfbbf24, 0x38bdf8] : [0xffffff, colBright, colMid, colDeep],
+            palette: isInk
+              ? [0x334155, 0x0f172a, 0x020617]
+              : isEgg
+                ? [0xffffff, 0xfffbeb, 0xfbbf24, 0xf97316]
+                : isPresent
+                  ? [0xffffff, 0xff6b6b, 0xfbbf24, 0x38bdf8]
+                  : isChain
+                    ? [0xffffff, 0xa3e635, 0xc026d3, 0x7e22ce]
+                    : isSyrup
+                      ? [0xffe4e6, 0xf97316, 0xdc2626, 0x22c55e]
+                      : [0xffffff, colBright, colMid, colDeep],
           });
         }
-        if (splatDisc) {
-          splatDisc.visible = fade > 0.02;
-          const r = (0.55 + easeOutCubic(Math.min(1, dp * 2.2)) * 2.1) * clampedScale * eSize;
-          splatDisc.scale.set(r, 0.06 * clampedScale * fade, r);
+
+        // Sleek fast-fading 3D impact shockwave flash (no thick donut ring!)
+        const ringFade = Math.pow(Math.max(0, 1 - dp * 1.45), 1.35);
+        impactRing.visible = ringFade > 0.03;
+        impactRingMat.opacity = ringFade * 0.65;
+        const ringR = (0.45 + easeOutCubic(Math.min(1, dp * 1.45)) * 1.95) * clampedScale;
+        impactRing.scale.set(ringR, 0.22 * clampedScale * ringFade, ringR);
+
+        // Coiling interlocking 3D toxic chain cage constricting target for `malignant_chain`!
+        if (coilLinks.length > 0) {
+          const coilGrow = easeOutCubic(Math.min(1, dp * 2.2));
+          const rad = (1.35 - 0.35 * coilGrow) * clampedScale;
+          for (const cl of coilLinks) {
+            const u = cl.idx / cl.total;
+            cl.mesh.visible = fade > 0.03 && u <= coilGrow;
+            if (!cl.mesh.visible) continue;
+            const ang = u * Math.PI * 4.2 + age * 2.2 * ctx.castSpinSign;
+            const cy = groundAtTo + (0.34 + u * 1.65) * clampedScale;
+            cl.mesh.position.set(to.x + Math.cos(ang) * rad, cy, to.z + Math.sin(ang) * rad);
+            // Tangent around helix + alternating 90° interlocking twist
+            tmpTangent.set(-Math.sin(ang), 0.25, Math.cos(ang)).normalize();
+            tmpQuat.setFromUnitVectors(tmpUp, tmpTangent);
+            tmpTwist.setFromAxisAngle(tmpUp, (cl.idx % 2) * Math.PI * 0.5);
+            cl.mesh.quaternion.copy(tmpQuat).multiply(tmpTwist);
+            cl.mesh.scale.setScalar(0.46 * clampedScale * eSize * fade);
+          }
+        }
+
+        if (splatGroup) {
+          splatGroup.visible = fade > 0.02;
+          const r = (0.48 + easeOutCubic(Math.min(1, dp * 2.2)) * 1.45) * clampedScale * eSize;
+          splatGroup.scale.set(r, (0.7 + 0.3 * fade) * clampedScale, r);
+          splatGroup.rotation.y = yaw + dp * 0.4;
         }
         for (const sh of shards) {
-          sh.mesh.visible = fade > 0.02;
-          sh.mesh.position.set(to.x + sh.vx * dp, Math.max(groundAtTo + 0.1, groundAtTo + 0.65 * clampedScale + sh.vy * dp - 5.2 * dp * dp * clampedScale), to.z + sh.vz * dp);
-          sh.mesh.rotation.set(age * 10, age * 8, age * 7);
+          sh.mesh.visible = !isChain && fade > 0.02;
+          sh.mesh.position.set(
+            to.x + sh.vx * dp,
+            Math.max(groundAtTo + 0.1, groundAtTo + 0.65 * clampedScale + sh.vy * dp - 5.2 * dp * dp * clampedScale),
+            to.z + sh.vz * dp,
+          );
+          sh.mesh.rotation.set(age * 9.5, age * 7.5, age * 6.5);
           sh.mesh.scale.setScalar(sh.sc * fade);
         }
       }
@@ -711,8 +1240,8 @@ export function buildEnergyOrbSphereVfx(ctx: SignatureVfxBuilderContext): BuiltS
   const clampedScale = Math.min(2.1, scaleBoost);
 
   const coreMat = makeMatGlossy(ctx, isGhostly ? 0x312e81 : colBright, colMid, 0.65, 145, 0xffffff, 0.96);
-  const ringMat = ctx.makeBasicMat(isGhostly ? 0xf43f5e : colMid, 0.92, true);
-  const tailMat = ctx.makeBasicMat(colBright, 0.8, true);
+  const ringMat = makeMatLitEnergy(ctx, isGhostly ? 0xf43f5e : colMid, 0.92, false);
+  const tailMat = makeMatLitEnergy(ctx, colBright, 0.86, false);
 
   const coreOrb = new THREE.Mesh(isSnipe ? geos.spikeGeo : geos.microOrbGeo, coreMat);
   group.add(coreOrb);
@@ -843,7 +1372,7 @@ export function buildTailSweepSlamVfx(ctx: SignatureVfxBuilderContext): BuiltSig
     0xffffff,
     0.96,
   );
-  const wakeMat = ctx.makeBasicMat(isIron ? 0xffffff : colMid, 0.76, true);
+  const wakeMat = makeMatLitEnergy(ctx, isIron ? 0xffffff : colMid, 0.84, false);
 
   const tailGeo = allocBoltGeo(18, 6);
   const tailMesh = new THREE.Mesh(tailGeo, tailMat);
@@ -997,22 +1526,23 @@ export function buildKaratePalmChopVfx(ctx: SignatureVfxBuilderContext): BuiltSi
   const eSize = Math.max(0.3, Math.min(3.5, ctx.entitySizeMult ?? 1.0));
   const clampedScale = Math.min(2.1, scaleBoost);
 
-  const mainMat = ctx.makeBasicMat(colBright, 0.94, true);
-  const subMat = ctx.makeBasicMat(colMid, 0.86, true);
+  const mainMat = makeMatLitEnergy(ctx, colBright, 0.94, false);
+  const subMat = makeMatLitEnergy(ctx, colMid, 0.88, false);
   const brickMat = makeMatGlossy(ctx, 0xe07a5f, 0x9b2226, 0.22, 45, 0xfef3c7, 0.96);
 
-  const chopA = isChop ? new THREE.Mesh(geos.crescentSlashGeo, mainMat) : null;
-  const chopB = isCross ? new THREE.Mesh(geos.crescentSlashGeo, subMat) : null;
+  const chopGeo = geos.beveledBladeGeo ?? geos.crescentSlashGeo;
+  const chopA = isChop ? new THREE.Mesh(chopGeo, mainMat) : null;
+  const chopB = isCross ? new THREE.Mesh(chopGeo, subMat) : null;
   if (chopA) group.add(chopA);
   if (chopB) group.add(chopB);
 
   const bricks: { mesh: THREE.Mesh; vx: number; vy: number; vz: number; sc: number }[] = [];
   if (isBrick) {
     for (let i = 0; i < 8; i++) {
-      const m = new THREE.Mesh(geos.rockSlabGeo, brickMat);
+      const m = new THREE.Mesh(geos.beveledCubeGeo ?? geos.rockSlabGeo, brickMat);
       group.add(m);
       const a = (i / 8) * Math.PI * 2 + rnd(-0.2, 0.2);
-      bricks.push({ mesh: m, vx: Math.cos(a) * rnd(2.4, 4.8) * clampedScale, vy: rnd(1.8, 3.8) * clampedScale, vz: Math.sin(a) * rnd(2.4, 4.8) * clampedScale, sc: rnd(0.26, 0.44) * clampedScale * eSize });
+      bricks.push({ mesh: m, vx: Math.cos(a) * rnd(2.4, 4.8) * clampedScale, vy: rnd(1.8, 3.8) * clampedScale, vz: Math.sin(a) * rnd(2.4, 4.8) * clampedScale, sc: rnd(0.28, 0.46) * clampedScale * eSize });
     }
   }
 
@@ -1026,20 +1556,52 @@ export function buildKaratePalmChopVfx(ctx: SignatureVfxBuilderContext): BuiltSi
 
   const lightIndex = ctx.claimLight(colMid, 11 * clampedScale);
   let struck = false;
-  const duration = 1.15 * styleProfile.durationScale;
+  const duration = 1.28 * styleProfile.durationScale;
+  const rushEndP = 0.22;
+  const liveCasterTmp = new THREE.Vector3();
 
   return {
     duration,
     lightIndex,
     update: (_dt, age, p) => {
-      const snap = easeOutCubic(Math.min(1, p / 0.24));
-      const fade = p > 0.62 ? Math.max(0, 1 - (p - 0.62) / 0.38) : 1;
+      const fade = p > 0.7 ? Math.max(0, 1 - (p - 0.7) / 0.3) : 1;
       mainMat.opacity = fade * 0.94;
       subMat.opacity = fade * 0.86;
       (brickMat as THREE.MeshLambertMaterial).opacity = fade * 0.96;
 
       const cy = groundAtTo + 1.1 * clampedScale;
-      if (!struck && p > 0.14) {
+      const hasLive = ctx.getCasterPos ? ctx.getCasterPos(liveCasterTmp) : false;
+
+      if (p < rushEndP) {
+        // Phase 1: Raise glowing karate chop blade beside/above caster while sprinting toward target!
+        const ct = p / rushEndP;
+        const cx = hasLive ? liveCasterTmp.x : THREE.MathUtils.lerp(ctx.from.x, to.x, smooth01(ct));
+        const cz = hasLive ? liveCasterTmp.z : THREE.MathUtils.lerp(ctx.from.z, to.z, smooth01(ct));
+        const baseY = (hasLive ? liveCasterTmp.y : THREE.MathUtils.lerp(ctx.from.y, cy, smooth01(ct))) + 0.85 * clampedScale;
+        if (chopA) {
+          chopA.visible = true;
+          chopA.position.set(cx + perpX * 0.35 * clampedScale, baseY, cz + perpZ * 0.35 * clampedScale);
+          chopA.rotation.set(-0.35, yaw, isCross ? 0.72 : 0.14);
+          chopA.scale.set(0.45 * clampedScale * eSize, 1.85 * clampedScale * eSize * (0.35 + 0.65 * ct), 0.78 * clampedScale * eSize);
+        }
+        if (chopB) {
+          chopB.visible = true;
+          chopB.position.set(cx - perpX * 0.35 * clampedScale, baseY, cz - perpZ * 0.35 * clampedScale);
+          chopB.rotation.set(-0.35, yaw, -0.72);
+          chopB.scale.set(0.45 * clampedScale * eSize, 1.85 * clampedScale * eSize * (0.35 + 0.65 * ct), 0.78 * clampedScale * eSize);
+        }
+        for (const b of bricks) b.mesh.visible = false;
+        for (const rg of rings) rg.mesh.visible = false;
+        if (lightIndex >= 0) {
+          ctx.lights[lightIndex].position.set(cx, baseY, cz);
+          ctx.lights[lightIndex].intensity = ct * 2.2 * clampedScale;
+        }
+        return;
+      }
+
+      const sp = (p - rushEndP) / (1 - rushEndP);
+      const snap = easeOutCubic(Math.min(1, sp / 0.24));
+      if (!struck && sp > 0.1) {
         struck = true;
         particles.spawnBurst({
           x: to.x,
@@ -1060,26 +1622,29 @@ export function buildKaratePalmChopVfx(ctx: SignatureVfxBuilderContext): BuiltSi
       }
 
       if (chopA) {
+        chopA.visible = fade > 0.02;
         chopA.position.set(to.x, cy + (1 - snap) * 1.35 * clampedScale, to.z);
         chopA.rotation.set(0, yaw, isCross ? 0.72 : 0.08);
         chopA.scale.set(0.55 * clampedScale * eSize * fade, 2.55 * clampedScale * eSize * snap, 0.95 * clampedScale * eSize);
       }
       if (chopB) {
+        chopB.visible = fade > 0.02;
         chopB.position.set(to.x, cy + (1 - snap) * 1.35 * clampedScale, to.z);
         chopB.rotation.set(0, yaw, -0.72);
         chopB.scale.set(0.55 * clampedScale * eSize * fade, 2.55 * clampedScale * eSize * snap, 0.95 * clampedScale * eSize);
       }
 
       for (const b of bricks) {
-        const dp = Math.max(0, (p - 0.12) / 0.88);
-        b.mesh.visible = p > 0.12 && fade > 0.02;
+        const dp = Math.max(0, (sp - 0.08) / 0.92);
+        b.mesh.visible = sp > 0.08 && fade > 0.02;
         b.mesh.position.set(to.x + b.vx * dp, Math.max(groundAtTo + 0.08, cy + b.vy * dp - 5.2 * dp * dp * clampedScale), to.z + b.vz * dp);
         b.mesh.rotation.set(age * 10, age * 8, age * 7);
         b.mesh.scale.set(b.sc * 1.3 * fade, b.sc * 0.52 * fade, b.sc * 0.78 * fade);
       }
 
       for (const rg of rings) {
-        const lp = Math.max(0, Math.min(1, (p - 0.1 - rg.idx * 0.1) / 0.6));
+        rg.mesh.visible = sp > 0.06 && fade > 0.02;
+        const lp = Math.max(0, Math.min(1, (sp - 0.06 - rg.idx * 0.1) / 0.6));
         const rCur = (0.35 + easeOutCubic(lp) * (isChop ? 1.95 : 2.55)) * clampedScale * eSize;
         for (let k = 0; k < 23; k++) {
           const th = (k / 22) * Math.PI * 2;
@@ -1106,8 +1671,8 @@ export function buildCounterParryBurstVfx(ctx: SignatureVfxBuilderContext): Buil
   const eSize = Math.max(0.3, Math.min(3.5, ctx.entitySizeMult ?? 1.0));
   const clampedScale = Math.min(2.1, scaleBoost);
 
-  const absorbMat = ctx.makeBasicMat(0xfde047, 0.92, true);
-  const burstMat = ctx.makeBasicMat(0xff4d4f, 0.94, true);
+  const absorbMat = makeMatLitEnergy(ctx, 0xfde047, 0.92, false);
+  const burstMat = makeMatLitEnergy(ctx, 0xff4d4f, 0.94, false);
 
   const ringGeo = allocBoltGeo(23, 4);
   const ringMesh = new THREE.Mesh(ringGeo, absorbMat);
@@ -1193,132 +1758,350 @@ export function buildCounterParryBurstVfx(ctx: SignatureVfxBuilderContext): Buil
 }
 
 /**
- * 4.10 `aerial_dive_plunge` (9 Aerial Dive moves: fly, bounce, sky_drop, brave_bird, acrobatics, dragon_ascent, floaty_fall, flying_press, malicious_moonsault)
- *      Steep sky-to-ground dive contrail from y=+11m + supersonic dive-cone + feathered/emerald impact shockwave crater!
+ * 4.10 `aerial_dive_plunge` (10 Aerial Dive moves: brave_bird, sky_attack, dragon_ascent, fly, bounce, sky_drop, acrobatics, floaty_fall, flying_press, malicious_moonsault)
+ *      Rides the live leaping Pokémon (`getCasterPos`) from liftoff -> apex -> supersonic diagonal dive -> synchronized touchdown explosion!
+ *      - `brave_bird` / `sky_attack`: Blazing Spirit Falcon / Phoenix Aura with sculpted multi-layered flapping 3D wings, avian beak crest, flame trails & 16 bursting 3D feathers!
+ *      - `dragon_ascent`: Mega Rayquaza's soaring Emerald-Gold Sky Dragon Aura with 3 ascending golden halo rings, twin spiraling serpentine energy coils, draconic delta wings & jade-gold shard burst!
+ *      - Other aerial dives: Sleek aerodynamic Mach wind wings + 3 slipstream contrails synchronized 1:1 with the Pokémon's leap arc!
  */
 export function buildAerialDivePlungeVfx(ctx: SignatureVfxBuilderContext): BuiltSignatureVfx {
-  const { group, particles, to, groundAtTo, dirX, dirZ, scaleBoost, colBright, colMid, colDeep, skillId, styleProfile, geos, allocBoltGeo, updateBoltGeo } = ctx;
+  const { group, particles, from, to, groundAtTo, dirX, dirZ, perpX, perpZ, scaleBoost, colBright, colMid, colDeep, skillId, styleProfile, geos, allocBoltGeo, updateBoltGeo } = ctx;
   const idLow = skillId.toLowerCase();
-  const isEmerald = idLow === 'dragon_ascent';
-  const isFireBird = idLow === 'brave_bird';
+  const isDragonAscent = idLow === 'dragon_ascent';
+  const isBraveBird = idLow === 'brave_bird';
+  const isSkyAttack = idLow === 'sky_attack';
+  const isSpiritBird = isBraveBird || isSkyAttack;
   const eSize = Math.max(0.3, Math.min(3.5, ctx.entitySizeMult ?? 1.0));
   const clampedScale = Math.min(2.15, scaleBoost);
 
-  const trailHex = isEmerald ? 0x34d399 : isFireBird ? 0x38bdf8 : colBright;
-  const ringHex = isEmerald ? 0xfbbf24 : isFireBird ? 0xf97316 : colMid;
-  const trailMat = ctx.makeBasicMat(trailHex, 0.94, true);
-  const ringMat = ctx.makeBasicMat(ringHex, 0.88, true);
+  const primaryHex = isDragonAscent ? 0x10b981 : isBraveBird ? 0x38bdf8 : isSkyAttack ? 0xfef08a : colBright;
+  const accentHex = isDragonAscent ? 0xfbbf24 : isBraveBird ? 0xf97316 : isSkyAttack ? 0x38bdf8 : colMid;
+  const coreHex = isDragonAscent ? 0xd8f5a2 : isBraveBird ? 0xe0f7ff : 0xffffff;
 
-  // Steep diving contrail ribbons plummeting from high altitude!
+  const auraMat = makeMatGlossy(ctx, primaryHex, coreHex, 0.56, 155, 0xffffff, 0.96);
+  const wingMat = makeMatLitEnergy(ctx, coreHex, 0.92, false);
+  const accentMat = makeMatGlossy(ctx, accentHex, primaryHex, 0.52, 165, 0xffffff, 0.96);
+  const trailMat = makeMatLitEnergy(ctx, primaryHex, 0.88, false);
+  const ringMat = makeMatLitEnergy(ctx, accentHex, 0.78, false);
+
+  // Sculpted 3D Dive Aura Rig riding right around the leaping & diving Pokémon!
+  const auraRig = new THREE.Group();
+  const wingLeftPivot = new THREE.Group();
+  const wingRightPivot = new THREE.Group();
+  auraRig.add(wingLeftPivot, wingRightPivot);
+
+  // Sharp forward crest / beak / draconic spearhead pointing along local +Z (direction of travel)
+  const crest = new THREE.Mesh(geos.beveledBladeGeo ?? geos.spikeGeo, auraMat);
+  crest.rotation.x = Math.PI * 0.5;
+  crest.position.set(0, 0.08, 0.25);
+  crest.scale.set(isDragonAscent ? 1.45 : 1.15, isDragonAscent ? 2.1 : 1.75, 1.15);
+  auraRig.add(crest);
+
+  if (isDragonAscent) {
+    // Mega Rayquaza's twin swept golden horn fins + glowing jade core crystal!
+    for (const sign of [-1, 1]) {
+      const horn = new THREE.Mesh(geos.beveledBladeGeo ?? geos.spikeGeo, accentMat);
+      horn.position.set(sign * 0.36, 0.24, 0.35);
+      horn.rotation.set(Math.PI * 0.5 - 0.25, sign * 0.42, sign * 0.55);
+      horn.scale.set(0.55, 1.25, 0.55);
+      auraRig.add(horn);
+    }
+    const coreGem = new THREE.Mesh(geos.diamondGemGeo ?? geos.microOrbGeo, accentMat);
+    coreGem.position.set(0, 0.14, 0.55);
+    coreGem.scale.setScalar(0.36);
+    auraRig.add(coreGem);
+  }
+
+  // Swept sculpted 3D wings on LEFT & RIGHT flanks (layered feathers for Brave Bird / Sky Attack, delta dragon wings for Dragon Ascent!)
+  const wingSpan = isDragonAscent ? 1.85 : isSpiritBird ? 1.95 : 1.35;
+  for (const [pivot, sign] of [
+    [wingLeftPivot, -1],
+    [wingRightPivot, 1],
+  ] as [THREE.Group, number][]) {
+    pivot.position.set(sign * 0.32, 0.12, -0.05);
+    const mainWing = new THREE.Mesh(geos.crescentSlashGeo, wingMat);
+    mainWing.position.set(sign * 0.65 * wingSpan * 0.5, 0.05, -0.22);
+    mainWing.rotation.set(0.22, sign * 0.48, sign * 0.25);
+    mainWing.scale.set(wingSpan, 0.55, wingSpan * 0.72);
+    pivot.add(mainWing);
+
+    const featherCount = isSpiritBird ? 4 : isDragonAscent ? 3 : 2;
+    for (let f = 0; f < featherCount; f++) {
+      const feather = new THREE.Mesh(geos.sculptedPetalGeo ?? geos.beveledBladeGeo ?? geos.spikeGeo, f % 2 === 0 ? auraMat : accentMat);
+      const frac = (f + 0.5) / featherCount;
+      feather.position.set(sign * (0.42 + frac * wingSpan * 0.78), 0.04 - f * 0.04, -0.15 - frac * 0.58);
+      feather.rotation.set(-0.35, sign * (0.65 + frac * 0.35), sign * (1.25 - frac * 0.25));
+      feather.scale.setScalar((0.68 - frac * 0.15) * (isSpiritBird ? 1.2 : 1.0));
+      pivot.add(feather);
+    }
+  }
+  group.add(auraRig);
+
+  // 3 golden Sky-Ascent Halo Rings (`dragon_ascent`)!
+  const ascentRings: { mesh: THREE.Mesh; spawnAt: number; origin: THREE.Vector3; locked: boolean }[] = [];
+  if (isDragonAscent) {
+    for (let i = 0; i < 3; i++) {
+      const rm = new THREE.Mesh(geos.ringArcGeo ?? geos.sonicRingGeo ?? geos.unitCylGeo, accentMat);
+      rm.visible = false;
+      group.add(rm);
+      ascentRings.push({ mesh: rm, spawnAt: 0.06 + i * 0.09, origin: new THREE.Vector3(), locked: false });
+    }
+  }
+
+  // Twin/Triple dynamic aerodynamic contrail ribbons (`allocBoltGeo`) recording the Pokémon's REAL 3D jump->dive flight history!
+  const TRAIL_PTS = 14;
   const trails = [-1, 0, 1].map((side) => {
-    const geo = allocBoltGeo(14, 5);
+    const geo = allocBoltGeo(TRAIL_PTS, 5);
     const mesh = new THREE.Mesh(geo, side === 0 ? trailMat : ringMat);
+    mesh.visible = false;
     group.add(mesh);
-    return { side, geo, mesh, pts: Array.from({ length: 14 }, () => new THREE.Vector3()), rads: new Array<number>(14).fill(0.12) };
+    return { side, geo, mesh, pts: Array.from({ length: TRAIL_PTS }, () => new THREE.Vector3()), rads: new Array<number>(TRAIL_PTS).fill(0.08) };
   });
 
-  const diveCone = new THREE.Mesh(geos.shockConeGeo, trailMat);
-  const craterGeo = allocBoltGeo(25, 5);
-  const craterMesh = new THREE.Mesh(craterGeo, ringMat);
-  craterMesh.visible = false;
-  const craterPts = Array.from({ length: 25 }, () => new THREE.Vector3());
-  const craterRads = new Array<number>(25).fill(0.1);
-  group.add(diveCone, craterMesh);
+  // Sleek fast-fading impact shockwave ring + 16 bursting 3D feathers / emerald dragon shards on touchdown!
+  const impactRing = new THREE.Mesh(geos.ringArcGeo ?? geos.sonicRingGeo ?? geos.crescentSlashGeo, ringMat);
+  impactRing.position.set(to.x, groundAtTo + 0.16, to.z);
+  impactRing.visible = false;
+  group.add(impactRing);
 
-  const lightIndex = ctx.claimLight(trailHex, 13 * clampedScale);
+  const burstGeo = isDragonAscent
+    ? (geos.diamondGemGeo ?? geos.beveledBladeGeo ?? geos.microOrbGeo)
+    : (geos.sculptedPetalGeo ?? geos.diamondGemGeo ?? geos.microOrbGeo);
+  const burstCount = isSpiritBird ? 16 : isDragonAscent ? 14 : 10;
+  const burstPieces: { mesh: THREE.Mesh; vx: number; vy: number; vz: number; sc: number; spin: number }[] = [];
+  for (let i = 0; i < burstCount; i++) {
+    const m = new THREE.Mesh(burstGeo, i % 3 === 0 ? accentMat : i % 2 === 0 ? auraMat : wingMat);
+    m.visible = false;
+    group.add(m);
+    const a = (i / burstCount) * Math.PI * 2 + rnd(-0.18, 0.18);
+    const spd = rnd(2.8, 6.2) * clampedScale;
+    burstPieces.push({
+      mesh: m,
+      vx: Math.cos(a) * spd,
+      vy: rnd(2.2, 5.2) * clampedScale,
+      vz: Math.sin(a) * spd,
+      sc: (isSpiritBird ? rnd(0.45, 0.82) : rnd(0.36, 0.68)) * clampedScale * eSize,
+      spin: rnd(5, 11) * (i % 2 === 0 ? 1 : -1),
+    });
+  }
+
+  // Synchronize touchdown precisely with `leap_slam` (`0.92s`, lands at `t = 0.534s`)!
+  const totalDur = Math.max(1.58 * styleProfile.durationScale, 1.52);
+  const landSec = 0.54;
+  const liveCasterTmp = new THREE.Vector3();
+  const initLive = ctx.getCasterPos ? ctx.getCasterPos(liveCasterTmp) : false;
+  const startPos = initLive ? liveCasterTmp.clone() : from.clone();
+  const history: THREE.Vector3[] = Array.from({ length: TRAIL_PTS }, () => startPos.clone());
+  const curPos = startPos.clone();
+  const prevPos = startPos.clone();
+  const velDir = new THREE.Vector3(dirX, 0.6, dirZ).normalize();
+  const lightIndex = ctx.claimLight(primaryHex, 14 * clampedScale);
   let landed = false;
-  const duration = 1.55 * styleProfile.durationScale;
+  let emitAcc = 0;
 
   return {
-    duration,
+    duration: totalDur,
     lightIndex,
-    update: (_dt, age, p) => {
-      const hitP = 0.34;
-      const fade = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
-      trailMat.opacity = fade * 0.94;
-      ringMat.opacity = fade * 0.88;
+    update: (dt, age, p) => {
+      const fade = p > 0.76 ? Math.max(0, 1 - (p - 0.76) / 0.24) : 1;
+      (auraMat as THREE.MeshLambertMaterial).opacity = fade * 0.96;
+      wingMat.opacity = fade * 0.92;
+      (accentMat as THREE.MeshLambertMaterial).opacity = fade * 0.96;
+      trailMat.opacity = fade * 0.88;
 
-      const diveT = easeOutCubic(Math.min(1, p / hitP));
-      const startX = to.x - dirX * 3.8 * clampedScale;
-      const startY = groundAtTo + 11.5 * clampedScale;
-      const startZ = to.z - dirZ * 3.8 * clampedScale;
-      const curX = THREE.MathUtils.lerp(startX, to.x, diveT);
-      const curY = THREE.MathUtils.lerp(startY, groundAtTo + 0.35 * clampedScale, diveT);
-      const curZ = THREE.MathUtils.lerp(startZ, to.z, diveT);
+      const hasLive = ctx.getCasterPos ? ctx.getCasterPos(liveCasterTmp) : false;
+      const casterMoved = hasLive ? Math.hypot(liveCasterTmp.x - startPos.x, liveCasterTmp.z - startPos.z) : 0;
+      const casterLifted = hasLive ? liveCasterTmp.y - startPos.y : 0;
+      const liveIsVaulting = hasLive && (casterMoved > 0.25 || casterLifted > 0.25);
 
-      for (const tr of trails) {
-        tr.mesh.visible = p < 0.62;
-        if (!tr.mesh.visible) continue;
-        const env = p < hitP ? 1 : Math.max(0, 1 - (p - hitP) / 0.28);
-        for (let k = 0; k < 14; k++) {
-          const u = Math.max(0, diveT - (1 - k / 13) * 0.45);
-          const sp = tr.side * 0.55 * clampedScale * (1 - u * 0.4);
-          tr.pts[k].set(
-            THREE.MathUtils.lerp(startX, to.x, u) + ctx.perpX * sp,
-            THREE.MathUtils.lerp(startY, groundAtTo + 0.35 * clampedScale, u),
-            THREE.MathUtils.lerp(startZ, to.z, u) + ctx.perpZ * sp,
+      const flightT = Math.min(1, age / landSec);
+      prevPos.copy(curPos);
+
+      if (age <= landSec + 0.04) {
+        if (liveIsVaulting || (hasLive && flightT < 0.28)) {
+          // Ride 1:1 right around the live vaulting & diving Pokémon!
+          curPos.set(liveCasterTmp.x, liveCasterTmp.y + 0.25 * clampedScale, liveCasterTmp.z);
+          if (flightT > 0.82) {
+            const snap = smooth01((flightT - 0.82) / 0.18);
+            curPos.lerp(TMP_LAND.set(to.x, groundAtTo + 0.45 * clampedScale, to.z), snap * 0.65);
+          }
+        } else {
+          // Smooth fallback vault-and-dive arc from caster -> sky apex -> target when caster stands still or in tests!
+          const origin = hasLive ? liveCasterTmp : startPos;
+          const arcT = smooth01(flightT);
+          const peakH = (isDragonAscent ? 5.8 : isSpiritBird ? 4.8 : 4.2) * clampedScale;
+          curPos.set(
+            THREE.MathUtils.lerp(origin.x, to.x, arcT),
+            THREE.MathUtils.lerp(origin.y + 0.3, groundAtTo + 0.45 * clampedScale, arcT) + Math.sin(Math.pow(flightT, 0.78) * Math.PI) * peakH,
+            THREE.MathUtils.lerp(origin.z, to.z, arcT),
           );
-          tr.rads[k] = (tr.side === 0 ? 0.18 : 0.085) * (k / 13) * clampedScale * eSize * env;
+        }
+
+        // Shift flight history ring buffer so contrails trace the ACTUAL 3D jump -> dive path!
+        for (let k = 0; k < TRAIL_PTS - 1; k++) {
+          history[k].copy(history[k + 1]);
+        }
+        history[TRAIL_PTS - 1].copy(curPos);
+
+        // Compute tangent velocity so Spirit Bird / Sky Dragon points nose-up on ascent and nose-down on dive!
+        const dx = curPos.x - prevPos.x;
+        const dy = curPos.y - prevPos.y;
+        const dz = curPos.z - prevPos.z;
+        if (dx * dx + dy * dy + dz * dz > 1e-5) {
+          velDir.set(dx, dy, dz).normalize();
+        } else {
+          velDir.set(dirX, flightT < 0.48 ? 0.65 : -0.85, dirZ).normalize();
+        }
+
+        auraRig.visible = true;
+        auraRig.position.copy(curPos);
+        auraRig.lookAt(curPos.x + velDir.x, curPos.y + velDir.y, curPos.z + velDir.z);
+        const popIn = easeOutCubic(Math.min(1, flightT / 0.18));
+        auraRig.scale.setScalar((0.35 + 0.78 * popIn) * clampedScale * eSize);
+
+        // Wings flap heroically during ascent, then tuck sleekly back into a supersonic delta during dive!
+        const isDiving = flightT > 0.52;
+        const flap = isDiving ? -0.35 : Math.sin(age * 24) * 0.48;
+        const sweepBack = isDiving ? 0.42 : 0.08;
+        wingLeftPivot.rotation.set(0, sweepBack, flap);
+        wingRightPivot.rotation.set(0, -sweepBack, -flap);
+
+        // Ascending golden halo rings (`dragon_ascent`)!
+        for (const ar of ascentRings) {
+          if (age >= ar.spawnAt) {
+            if (!ar.locked) {
+              ar.locked = true;
+              ar.origin.copy(curPos);
+            }
+            const rp = Math.min(1, (age - ar.spawnAt) / 0.45);
+            const rEnv = Math.sin(rp * Math.PI);
+            ar.mesh.visible = rEnv > 0.04;
+            ar.mesh.position.copy(ar.origin);
+            const rSc = (0.55 + easeOutCubic(rp) * 1.95) * clampedScale;
+            ar.mesh.scale.set(rSc, 0.28 * clampedScale * rEnv, rSc);
+            ar.mesh.rotation.y = age * 5.0;
+          }
+        }
+
+        // Continuous airborne flame / emerald-spark trail along flight path!
+        emitAcc += dt;
+        if (emitAcc >= 0.045) {
+          emitAcc = 0;
+          particles.spawnBurst({
+            x: curPos.x + rnd(-0.35, 0.35) * clampedScale,
+            y: curPos.y + rnd(-0.2, 0.3) * clampedScale,
+            z: curPos.z + rnd(-0.35, 0.35) * clampedScale,
+            kind: isBraveBird ? PARTICLE_KIND.FIRE : PARTICLE_KIND.ENERGY,
+            count: 4,
+            speedMin: 1.2,
+            speedMax: 3.6,
+            upBias: 0.8,
+            spread: 0.9,
+            radiusMin: 0.07,
+            radiusMax: 0.14,
+            lifeMin: 0.25,
+            lifeMax: 0.55,
+            palette: [0xffffff, primaryHex, accentHex],
+          });
+        }
+      } else {
+        auraRig.visible = false;
+        for (const ar of ascentRings) ar.mesh.visible = false;
+      }
+
+      // Update the 3 wingtip/serpentine slipstream trails tracing the real jump->dive arc!
+      const trailEnv = age <= landSec ? 1 : Math.max(0, 1 - (age - landSec) / 0.32);
+      for (const tr of trails) {
+        tr.mesh.visible = trailEnv > 0.03;
+        if (!tr.mesh.visible) continue;
+        for (let k = 0; k < TRAIL_PTS; k++) {
+          const u = k / (TRAIL_PTS - 1);
+          const hp = history[k];
+          if (isDragonAscent && tr.side !== 0) {
+            // Twin spiraling golden/jade serpentine coils wrapping around Rayquaza's dive trajectory!
+            const coilA = age * 14 + u * Math.PI * 3.5 + (tr.side > 0 ? 0 : Math.PI);
+            const coilR = (0.45 + (1 - u) * 0.45) * clampedScale;
+            tr.pts[k].set(
+              hp.x + perpX * Math.cos(coilA) * coilR,
+              hp.y + Math.sin(coilA) * coilR * 0.72,
+              hp.z + perpZ * Math.cos(coilA) * coilR,
+            );
+          } else {
+            const wingSpread = tr.side * (0.72 * clampedScale) * (0.45 + 0.55 * u);
+            tr.pts[k].set(hp.x + perpX * wingSpread, hp.y, hp.z + perpZ * wingSpread);
+          }
+          tr.rads[k] = (tr.side === 0 ? 0.14 : 0.085) * Math.sin(u * Math.PI * 0.85) * clampedScale * eSize * trailEnv;
         }
         updateBoltGeo(tr.geo, tr.pts, tr.rads, 5);
       }
 
-      diveCone.visible = p < hitP + 0.08;
-      diveCone.position.set(curX, curY + 0.4 * clampedScale, curZ);
-      diveCone.rotation.set(Math.PI, age * 8, 0.25);
-      diveCone.scale.set(1.25 * clampedScale * eSize, 1.85 * clampedScale * eSize, 1.25 * clampedScale * eSize);
-
-      if (p >= hitP) {
-        const dp = (p - hitP) / (1 - hitP);
+      // Phase 3: Exact Touchdown Impact (`age >= landSec`)!
+      if (age >= landSec) {
+        const dp = Math.min(1, (age - landSec) / Math.max(0.2, totalDur - landSec));
         if (!landed) {
           landed = true;
-          ctx.addShake(0.38);
+          ctx.addShake(isDragonAscent ? 0.88 : isSpiritBird ? 0.72 : 0.52);
+          ctx.addFovPunch(isDragonAscent ? 0.66 : 0.48);
           particles.spawnBurst({
             x: to.x,
-            y: groundAtTo + 0.35,
+            y: groundAtTo + 0.45,
             z: to.z,
-            kind: isFireBird ? PARTICLE_KIND.FIRE : PARTICLE_KIND.EARTH,
-            count: 24,
-            speedMin: 3.5,
-            speedMax: 10.5,
-            upBias: 3.2,
-            spread: 1.8,
+            kind: isBraveBird ? PARTICLE_KIND.FIRE : isDragonAscent ? PARTICLE_KIND.ENERGY : PARTICLE_KIND.EARTH,
+            count: isDragonAscent ? 34 : 26,
+            speedMin: 4.2,
+            speedMax: 12.8,
+            upBias: 3.8,
+            spread: 2.0,
             radiusMin: 0.09,
-            radiusMax: 0.19,
-            lifeMin: 0.55,
-            lifeMax: 1.25,
-            palette: [0xffffff, trailHex, ringHex, colDeep],
+            radiusMax: 0.2,
+            lifeMin: 0.6,
+            lifeMax: 1.35,
+            palette: [0xffffff, primaryHex, accentHex, colDeep],
           });
         }
-        craterMesh.visible = fade > 0.02;
-        const rCrater = (0.65 + easeOutCubic(dp) * 3.4) * clampedScale * eSize;
-        for (let k = 0; k < 25; k++) {
-          const th = (k / 24) * Math.PI * 2 + age * 2.5;
-          craterPts[k].set(to.x + Math.cos(th) * rCrater, groundAtTo + 0.22 + Math.sin(dp * Math.PI) * 0.45 * clampedScale, to.z + Math.sin(th) * rCrater);
-          craterRads[k] = 0.14 * Math.sin(dp * Math.PI) * clampedScale * eSize;
+
+        const rFade = Math.pow(Math.max(0, 1 - dp * 1.25), 1.35);
+        impactRing.visible = rFade > 0.03;
+        ringMat.opacity = rFade * 0.74;
+        const rSc = (0.65 + easeOutCubic(dp) * (isDragonAscent ? 3.2 : 2.65)) * clampedScale * eSize;
+        impactRing.scale.set(rSc, 0.26 * clampedScale * rFade, rSc);
+        impactRing.rotation.y = age * 2.8;
+
+        for (const bp of burstPieces) {
+          bp.mesh.visible = fade > 0.03;
+          bp.mesh.position.set(
+            to.x + bp.vx * dp,
+            Math.max(groundAtTo + 0.12, groundAtTo + 0.55 * clampedScale + bp.vy * dp - 4.4 * dp * dp * clampedScale),
+            to.z + bp.vz * dp,
+          );
+          bp.mesh.rotation.set(age * bp.spin, age * 4.5, age * bp.spin * 0.7);
+          bp.mesh.scale.setScalar(bp.sc * fade);
         }
-        updateBoltGeo(craterGeo, craterPts, craterRads, 5);
       }
 
       if (lightIndex >= 0) {
-        ctx.lights[lightIndex].position.set(curX, curY + 0.8, curZ);
-        ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * 3.8 * clampedScale;
+        const lx = age <= landSec ? curPos.x : to.x;
+        const ly = age <= landSec ? curPos.y + 0.6 : groundAtTo + 1.4;
+        const lz = age <= landSec ? curPos.z : to.z;
+        ctx.lights[lightIndex].position.set(lx, ly, lz);
+        ctx.lights[lightIndex].intensity = Math.sin(p * Math.PI) * (isDragonAscent ? 4.8 : 4.0) * clampedScale;
       }
     },
   };
 }
+const TMP_LAND = new THREE.Vector3();
 
 /**
  * 4.11 `aquatic_surge_dash` (6 Water Dash moves: waterfall, dive, aqua_jet, liquidation, wave_crash, flip_turn)
  *      Churning translucent breaking hydro wave crest & foaming jet wake surging along path + glossy water splash plume!
  */
 export function buildAquaticSurgeDashVfx(ctx: SignatureVfxBuilderContext): BuiltSignatureVfx {
-  const { group, particles, from, to, groundAtTo, dirX, dirZ, perpX, perpZ, yaw, scaleBoost, styleProfile, geos, allocBoltGeo, updateBoltGeo } = ctx;
+  const { group, particles, dirX, dirZ, perpX, perpZ, yaw, scaleBoost, styleProfile, geos, allocBoltGeo, updateBoltGeo } = ctx;
   const eSize = Math.max(0.3, Math.min(3.5, ctx.entitySizeMult ?? 1.0));
   const clampedScale = Math.min(2.15, scaleBoost);
 
   const waterMat = makeMatGlossy(ctx, 0x38bdf8, 0x0284c7, 0.42, 150, 0xffffff, 0.88);
-  const foamMat = ctx.makeBasicMat(0xe0f7ff, 0.92, true);
+  const foamMat = makeMatLitEnergy(ctx, 0xe0f7ff, 0.92, false);
 
   const waveCrest = new THREE.Mesh(geos.waveCrestGeo, waterMat);
   group.add(waveCrest);
@@ -1332,46 +2115,54 @@ export function buildAquaticSurgeDashVfx(ctx: SignatureVfxBuilderContext): Built
   });
 
   const lightIndex = ctx.claimLight(0x38bdf8, 12 * clampedScale);
+  const surgeTracker = createForwardCasterTracker(ctx, {
+    fallbackArrivalSec: 0.42,
+    anticipationSec: 0.11,
+    arriveProgress: 0.88,
+  });
   let splashed = false;
   let emitAcc = 0;
-  const duration = 1.35 * styleProfile.durationScale;
+  const duration = 1.18 * styleProfile.durationScale;
 
   return {
     duration,
     lightIndex,
     update: (dt, age, p) => {
-      const surge = easeOutCubic(Math.min(1, p / 0.48));
-      const fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
+      surgeTracker.step(age);
+      const surge = surgeTracker.progress;
+      const fade = p > 0.68 ? Math.max(0, 1 - (p - 0.68) / 0.32) : 1;
       (waterMat as THREE.MeshLambertMaterial).opacity = fade * 0.88;
       foamMat.opacity = fade * 0.92;
 
-      const cx = THREE.MathUtils.lerp(from.x, to.x + dirX * 0.65 * clampedScale, surge);
-      const cz = THREE.MathUtils.lerp(from.z, to.z + dirZ * 0.65 * clampedScale, surge);
+      // Keep breaking hydro crest locked 1:1 on the dashing Pokémon's leading prow!
+      const cx = surgeTracker.pos.x + dirX * 0.38 * clampedScale;
+      const cz = surgeTracker.pos.z + dirZ * 0.38 * clampedScale;
       const cy = ctx.sampleGroundY(cx, cz);
 
-      waveCrest.position.set(cx, cy + 0.55 * clampedScale, cz);
+      waveCrest.position.set(cx, Math.max(cy + 0.55 * clampedScale, surgeTracker.pos.y - 0.05), cz);
       waveCrest.rotation.set(0, yaw, 0);
       const env = Math.sin(p * Math.PI);
       waveCrest.scale.set(1.55 * clampedScale * eSize * fade, (1.1 + env * 0.75) * clampedScale * eSize, 1.85 * clampedScale * eSize);
 
       for (const wk of wakes) {
         for (let k = 0; k < 14; k++) {
-          const u = Math.max(0, surge - (1 - k / 13) * 0.55);
-          const spread = wk.side * (0.45 + (1 - k / 13) * 1.15) * clampedScale;
-          const px = THREE.MathUtils.lerp(from.x, to.x, u) + perpX * spread;
-          const pz = THREE.MathUtils.lerp(from.z, to.z, u) + perpZ * spread;
+          const frac = k / 13;
+          const wakeFrac = Math.max(0, 1 - (1 - frac) * 0.68);
+          const spread = wk.side * (0.45 + (1 - frac) * 1.15) * clampedScale;
+          const px = THREE.MathUtils.lerp(surgeTracker.startPos.x, cx, wakeFrac) + perpX * spread;
+          const pz = THREE.MathUtils.lerp(surgeTracker.startPos.z, cz, wakeFrac) + perpZ * spread;
           wk.pts[k].set(px, ctx.sampleGroundY(px, pz) + 0.35 + Math.sin(k * 0.7 + age * 12) * 0.22 * clampedScale, pz);
-          wk.rads[k] = 0.14 * (k / 13) * clampedScale * eSize * fade;
+          wk.rads[k] = 0.14 * frac * clampedScale * eSize * fade * Math.min(1, surge * 2.2 + 0.2);
         }
         updateBoltGeo(wk.geo, wk.pts, wk.rads, 5);
       }
 
-      if (!splashed && p > 0.34) {
+      if (!splashed && surgeTracker.arrived) {
         splashed = true;
         particles.spawnBurst({
-          x: to.x,
-          y: groundAtTo + 0.65 * clampedScale,
-          z: to.z,
+          x: cx,
+          y: cy + 0.65 * clampedScale,
+          z: cz,
           kind: PARTICLE_KIND.WATER,
           count: 24,
           speedMin: 3.2,
@@ -1389,7 +2180,7 @@ export function buildAquaticSurgeDashVfx(ctx: SignatureVfxBuilderContext): Built
         });
       }
       emitAcc += dt;
-      if (p < 0.6 && emitAcc >= 0.06) {
+      if (!surgeTracker.arrived && emitAcc >= 0.045) {
         emitAcc = 0;
         particles.spawnBurst({
           x: cx,
@@ -1425,8 +2216,8 @@ export function buildMartialThrowSlamVfx(ctx: SignatureVfxBuilderContext): Built
   const eSize = Math.max(0.3, Math.min(3.5, ctx.entitySizeMult ?? 1.0));
   const clampedScale = Math.min(2.15, scaleBoost);
 
-  const arcMat = ctx.makeBasicMat(colBright, 0.94, true);
-  const slamMat = ctx.makeBasicMat(colMid, 0.9, true);
+  const arcMat = makeMatLitEnergy(ctx, colBright, 0.94, false);
+  const slamMat = makeMatLitEnergy(ctx, colMid, 0.9, false);
 
   const loopGeo = allocBoltGeo(22, 5);
   const loopMesh = new THREE.Mesh(loopGeo, arcMat);
@@ -1442,13 +2233,13 @@ export function buildMartialThrowSlamVfx(ctx: SignatureVfxBuilderContext): Built
 
   const lightIndex = ctx.claimLight(colMid, 12 * clampedScale);
   let slammed = false;
-  const duration = 1.55 * styleProfile.durationScale;
+  const duration = 1.48 * styleProfile.durationScale;
+  const hitP = Math.min(0.45, 0.54 / Math.max(0.8, duration));
 
   return {
     duration,
     lightIndex,
     update: (_dt, age, p) => {
-      const hitP = 0.42;
       const fade = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
       arcMat.opacity = fade * 0.94;
       slamMat.opacity = fade * 0.9;
@@ -1526,36 +2317,21 @@ export function buildBoneOrGearBoomerangVfx(ctx: SignatureVfxBuilderContext): Bu
   const buildProp = () => {
     const g = new THREE.Group();
     if (isGear) {
-      const rim = new THREE.Mesh(geos.unitCylGeo, mainMat);
-      rim.scale.set(0.62, 0.16, 0.62);
+      // Precision beveled 8-tooth mechanical 3D steel cogwheel + gleaming golden machined hub!
+      const wheel = new THREE.Mesh(geos.beveledCogwheelGeo ?? geos.unitCylGeo, mainMat);
+      wheel.scale.setScalar(0.84);
       const hub = new THREE.Mesh(geos.unitCylGeo, hubMat);
-      hub.scale.set(0.24, 0.22, 0.24);
-      g.add(rim, hub);
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        const t = new THREE.Mesh(geos.unitCylGeo, mainMat);
-        t.position.set(Math.cos(a) * 0.72, 0, Math.sin(a) * 0.72);
-        t.scale.set(0.15, 0.16, 0.15);
-        g.add(t);
-      }
+      hub.scale.set(0.24, 0.26, 0.24);
+      g.add(wheel, hub);
     } else {
-      // Sculpted ivory bone club: shaft + paired rounded epiphysis knobs at both ends!
-      const shaft = new THREE.Mesh(geos.unitCylGeo, mainMat);
-      shaft.rotation.z = Math.PI * 0.5;
-      shaft.scale.set(0.14, 1.35, 0.14);
-      const positions: [number, number][] = [
-        [-0.68, 0.11],
-        [-0.68, -0.11],
-        [0.68, 0.11],
-        [0.68, -0.11],
-      ];
-      g.add(shaft);
-      for (const [kx, ky] of positions) {
-        const knob = new THREE.Mesh(geos.microOrbGeo, mainMat);
-        knob.position.set(kx, ky, 0);
-        knob.scale.setScalar(0.55);
-        g.add(knob);
-      }
+      // Unified sculpted prehistoric ivory femur bone (`sculptedBoneGeo`) + saddle-brown leather wrap band!
+      const bone = new THREE.Mesh(geos.sculptedBoneGeo ?? geos.unitCylGeo, mainMat);
+      bone.rotation.z = Math.PI * 0.5;
+      bone.scale.setScalar(0.88);
+      const wrap = new THREE.Mesh(geos.ringArcGeo ?? geos.unitCylGeo, hubMat);
+      wrap.rotation.z = Math.PI * 0.5;
+      wrap.scale.set(0.18, 0.22, 0.18);
+      g.add(bone, wrap);
     }
     return g;
   };

@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { SURVIVOR_SKILLS } from '../data/survivorsTactics';
 import { createPhysicalParticleField3D } from './physicalParticleField3D';
 import { createTerrainTunnelManager3D } from './terrainTunnelCarve3D';
 import {
   createSkillAtmosphereController3D,
   resolveSkillAtmosphereProfile3D,
+  SKILL_CLOUD_CANOPY_MAX_OPACITY,
+  SKILL_CLOUD_CANOPY_MIN_ALTITUDE_M,
+  SKILL_CLOUD_CANOPY_MIN_RING_RADIUS_M,
 } from './skillAtmosphereWeather3D';
 import {
   createPhysicalSkillVfx3D,
@@ -1436,5 +1440,144 @@ describe('Directional Skill Destruction, Hurricane vs Twister Physics, Tiered Sc
     particlesA.dispose();
     tunnelsB.dispose();
     particlesB.dispose();
+  });
+
+  it('never spawns low-altitude dark opaque storm cloud canopies that obstruct the battlefield ground plane', () => {
+    const root = new THREE.Group();
+    const atm = createSkillAtmosphereController3D(root);
+    const focus = { x: 10, y: 2, z: -8 };
+
+    // 1. Check SkillAtmosphereController3D for all cloud-bearing meteorological skills
+    const canopySkills: Array<{ id: string; type: 'dragon' | 'electric' | 'flying' | 'ice' | 'ghost' | 'dark' }> = [
+      { id: 'draco_meteor', type: 'dragon' },
+      { id: 'thunder', type: 'electric' },
+      { id: 'hurricane', type: 'flying' },
+      { id: 'blizzard', type: 'ice' },
+      { id: 'shadow_force', type: 'ghost' },
+      { id: 'dark_void', type: 'dark' },
+    ];
+
+    for (const sk of canopySkills) {
+      atm.clearAll();
+      atm.triggerFromSkill({
+        skillId: sk.id,
+        skillType: sk.type,
+        rawPower: 130,
+        x: focus.x,
+        y: focus.y,
+        z: focus.z,
+        dirX: 1,
+        dirZ: 0,
+        scaleBoost: 1.5,
+      });
+      // Advance into peak sustain
+      for (let i = 0; i < 14; i++) atm.tick(0.05, i * 0.05, focus);
+
+      let checkedRimClouds = 0;
+      atm.group.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
+        if (!obj.name.startsWith('SkillWeather_HighCloudRim_')) return;
+        checkedRimClouds += 1;
+        const altAboveFocus = obj.position.y - focus.y;
+        const radialDist = Math.hypot(obj.position.x - focus.x, obj.position.z - focus.z);
+        const mat = obj.material as THREE.MeshLambertMaterial;
+        expect(altAboveFocus).toBeGreaterThanOrEqual(SKILL_CLOUD_CANOPY_MIN_ALTITUDE_M - 0.1);
+        expect(radialDist).toBeGreaterThanOrEqual(SKILL_CLOUD_CANOPY_MIN_RING_RADIUS_M - 2.0);
+        expect(mat.opacity).toBeLessThanOrEqual(SKILL_CLOUD_CANOPY_MAX_OPACITY + 0.01);
+        expect(mat.depthWrite).toBe(false);
+      });
+      expect(checkedRimClouds).toBeGreaterThan(0);
+    }
+    atm.dispose();
+
+    // 2. Check PhysicalSkillVfx3D sky-lightning moves (`thunder`, `bolt_strike`) & `magma_storm`
+    const vfxRoot = new THREE.Group();
+    const particles = createPhysicalParticleField3D(vfxRoot as unknown as THREE.Scene);
+    const vfx = createPhysicalSkillVfx3D(vfxRoot, particles, () => 2.0);
+
+    for (const sk of [
+      { id: 'thunder', type: 'electric' as const },
+      { id: 'bolt_strike', type: 'electric' as const },
+      { id: 'thunderbolt', type: 'electric' as const },
+    ]) {
+      vfx.clearAll();
+      vfx.castMoveVfx({
+        skillId: sk.id,
+        skillType: sk.type,
+        from: new THREE.Vector3(0, 3.0, 0),
+        to: new THREE.Vector3(12, 3.0, 0),
+        areaMult: 1.8,
+      });
+      vfx.tick(0.22);
+
+      vfxRoot.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
+        if (!obj.name.includes('HighRimCloud')) return;
+        const mat = obj.material as THREE.MeshLambertMaterial;
+        const radialFromTarget = Math.hypot(obj.position.x - 12, obj.position.z - 0);
+        // Must stay strictly high (>= 24m above groundY=2), open ring (no center plug), airy translucent!
+        expect(obj.position.y).toBeGreaterThanOrEqual(26.0);
+        expect(radialFromTarget).toBeGreaterThanOrEqual(2.0);
+        expect(mat.opacity).toBeLessThanOrEqual(0.36);
+        expect(mat.depthWrite).toBe(false);
+        expect(obj.userData.pixelStyleAlwaysNative).toBe(true);
+      });
+    }
+
+    // 3. Verify `synthesis` & `spotlight` sunlit god-rays NEVER become opaque beige vertical pillars
+    //    in stylized pixel mode (`pixelStyleAlwaysNative = true`, airy alpha <= 0.16, slender radius, front-side only)!
+    vfx.clearAll();
+    vfx.castMoveVfx({
+      skill: SURVIVOR_SKILLS.synthesis,
+      skillId: 'synthesis',
+      skillType: 'grass',
+      from: new THREE.Vector3(3.2, 2.0, -2.2),
+      to: new THREE.Vector3(3.2, 2.0, -2.2),
+      areaMult: 1.4,
+    });
+    vfx.tick(0.95);
+    let synthRaysChecked = 0;
+    vfxRoot.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
+      if (!obj.name.startsWith('CelestialHeal_GodRay_')) return;
+      synthRaysChecked += 1;
+      const mat = obj.material as THREE.MeshPhongMaterial;
+      expect(obj.userData.pixelStyleAlwaysNative).toBe(true);
+      expect(mat.depthWrite).toBe(false);
+      expect(mat.side).toBe(THREE.FrontSide);
+      expect(mat.opacity).toBeLessThanOrEqual(0.14);
+      expect(obj.scale.x).toBeLessThanOrEqual(0.75);
+    });
+    expect(synthRaysChecked).toBeGreaterThan(0);
+
+    // Verify no dark opaque overhead disk blocks the ground during `draco_meteor` or `magma_storm`
+    for (const sk of [
+      { id: 'draco_meteor', type: 'dragon' as const },
+      { id: 'magma_storm', type: 'fire' as const },
+    ]) {
+      vfx.clearAll();
+      vfx.castMoveVfx({
+        skillId: sk.id,
+        skillType: sk.type,
+        from: new THREE.Vector3(0, 3.0, 0),
+        to: new THREE.Vector3(10, 2.0, 0),
+        areaMult: 1.5,
+      });
+      vfx.tick(0.35);
+      vfxRoot.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
+        const mat = obj.material as THREE.Material & { color?: THREE.Color; opacity?: number };
+        if (!mat || !mat.color) return;
+        const lum = mat.color.r * 0.299 + mat.color.g * 0.587 + mat.color.b * 0.114;
+        const isDark = lum < 0.26;
+        const isWideHoveringSlab = obj.scale.x >= 2.2 && obj.position.y >= 10 && obj.position.y <= 22;
+        if (isDark && isWideHoveringSlab) {
+          expect(mat.opacity ?? 1).toBeLessThanOrEqual(0.36);
+        }
+      });
+    }
+
+    vfx.dispose();
+    particles.dispose();
   });
 });

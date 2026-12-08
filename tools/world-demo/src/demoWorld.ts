@@ -7,7 +7,6 @@ import {cameraOrbitPosition,cameraRelativeMovement,SHARED_CAMERA_MODES,type Shar
 import {sound,BGM_TRACK_LABELS,type BgmTrackId} from '../../../src/utils/sound';
 import {computeSolarDayNight,computeAcceleratedDayMinutes,type SolarDayNightState,type WorldTimeOverride} from '../../../src/utils/solarDayNight3D';
 import {buildWeatherInfo,type WeatherKind} from '../../../src/utils/weatherSystem';
-import {createNpcBillboard} from '../../../src/world3d/townAssetLoader';
 import {DEFAULT_GAME_PREFS,normalizePixelStylePrefs,type GamePrefs} from '../../../src/types/pet';
 import {tagSceneCategory3D} from '../../../src/world3d/pixelStylePipeline3D';
 import {loadSharedSaveForDemo} from '../../../src/utils/sharedGameSettings';
@@ -277,16 +276,11 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
   showCredentials(model?.userData.credentials);
   if(!model)return;
   model.traverse(o=>{if(o.userData.accessFogBounds)accessVolumes.push(o)});
-  const p=opts.hero.position,ix=p.x+3.2,iz=p.z-2.0,iy=opts.surface(ix,iz,p.y)+.02;
-  // Architectural scenes already have their own residents and staff. A
-  // sample spawned beside a restored player could appear inside the villa.
+  const p=opts.hero.position;
+  // Architectural & combat-lab scenes manage their own residents/companions; never drop a stray sample NPC right next to the player on world load/regeneration.
   const hasVenueInteractions=Array.isArray(model.userData.demoInteractables) || !!model.userData.mapAreas?.length;
-  if(id!=='architecture'&&id!=='character-lab'&&!hasVenueInteractions){
-   const npc=createNpcBillboard('/sprites/people/youngster.png',ix,iy,iz,2.45);npc.name='Demo_NPC';tagSceneCategory3D(npc,'characters');content.add(npc);
-   items.push({id:'demo-npc',type:'npc.interact',label:'与示例 NPC 交谈',position:new THREE.Vector3(ix,iy,iz),radius:2.4,detail:{npcId:'demo-npc'}});
-  }
   const zx=p.x-4,zz=p.z-2,zy=opts.surface(zx,zz,p.y)+.02;
-  if(!hasVenueInteractions)items.push({id:'demo-zone',type:'road.inspect',label:'检查道路',position:new THREE.Vector3(zx,zy,zz),radius:2.1,detail:{sample:true}});
+  if(id!=='combat-lab'&&!hasVenueInteractions)items.push({id:'demo-zone',type:'road.inspect',label:'检查道路',position:new THREE.Vector3(zx,zy,zz),radius:2.1,detail:{sample:true}});
   for(const station of studyStations(model)){
    const {seat}=station;
    items.push({id:station.id,type:'computer.use',label:station.label,computer:station,radius:3.25*currentScale,
@@ -354,7 +348,7 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
  opts.canvas.addEventListener('wheel',e=>{
   if(!enabled.checked||e.ctrlKey||e.metaKey)return;
   e.preventDefault();
-  zoom=THREE.MathUtils.clamp(zoom+e.deltaY*.00085,.58,1.48);
+  zoom=THREE.MathUtils.clamp(zoom+e.deltaY*.00115,.52,2.85);
  },{passive:false});
  const reset=()=>{yaw=0;pitch=SHARED_CAMERA_MODES[mode].pitch;zoom=1;resetExterior();const p=opts.hero.position;pivot.set(p.x,p.y+1.52,p.z)};
  const movement=(side:number,forward:number)=>cameraRelativeMovement(side,-forward,exterior.yaw);
@@ -627,7 +621,7 @@ export function createDemoWorld(opts:{scene:THREE.Scene;camera:THREE.Perspective
  };
  const setCameraView=(view:{zoom?:number;yaw?:number;pitch?:number;focus?:THREE.Vector3|null;snap?:boolean})=>{
   if(view.focus!==undefined)cameraFocusOverride=view.focus?view.focus.clone():null;
-  if(view.zoom!==undefined)zoom=Math.max(0.26,Math.min(2.4,view.zoom));
+  if(view.zoom!==undefined)zoom=Math.max(0.26,Math.min(3.0,view.zoom));
   if(view.yaw!==undefined)yaw=view.yaw;
   if(view.pitch!==undefined)pitch=Math.max(0.14,Math.min(1.15,view.pitch));
   if(view.snap){

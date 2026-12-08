@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import {type SolarDayNightState,solarKeyDirection} from '../../../src/utils/solarDayNight3D';
 import {getWeatherAtmosphereProfile,type WeatherKind} from '../../../src/utils/weatherSystem';
 import {createDynamicSpriteShadowMesh,disposeDynamicSpriteShadowMesh,syncGlobalShadowActiveLamps3D,syncGlobalSpriteShadowEnvironment3D,updateDynamicSpriteShadow3D,type ActiveShadowLamp3D} from '../../../src/world3d/dynamicSpriteShadow3D';
+import {tagSceneCategory3D} from '../../../src/world3d/pixelStylePipeline3D';
 import {setGlobalNightLampGlow3D} from '../../../src/world3d/townAssetLoader';
 
 export function demoLighting(renderer:THREE.WebGLRenderer,scene:THREE.Scene,sun:THREE.DirectionalLight,sky:THREE.HemisphereLight,hero:THREE.Mesh){
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;
-  sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
-  Object.assign(sun.shadow.camera,{left:-50,right:50,top:50,bottom:-50,near:1,far:155});
-  sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00045;sun.shadow.normalBias=.035;scene.add(sun.target);
+  sun.castShadow=true;sun.shadow.mapSize.set(1280,1280);
+  Object.assign(sun.shadow.camera,{left:-74,right:74,top:74,bottom:-74,near:6,far:165});
+  sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.0008;sun.shadow.normalBias=.045;scene.add(sun.target);
   const direction=new THREE.Vector3(),position=new THREE.Vector3(),snap=new THREE.Vector3();
   let shadowLamp:THREE.PointLight|undefined;
   let glow=0,age=1,model:THREE.Object3D|null=null,roadside:THREE.Object3D|null=null;
@@ -29,6 +30,7 @@ export function demoLighting(renderer:THREE.WebGLRenderer,scene:THREE.Scene,sun:
   }
   function attach(sprite:THREE.Mesh){
     const mesh=createDynamicSpriteShadowMesh(sprite.material as THREE.MeshBasicMaterial);
+    tagSceneCategory3D(mesh,'characters');
     sprite.geometry.computeBoundingBox();
     const size=sprite.geometry.boundingBox!.getSize(new THREE.Vector3());
     shadows.set(sprite,{mesh,width:size.x,height:size.y});scene.add(mesh);

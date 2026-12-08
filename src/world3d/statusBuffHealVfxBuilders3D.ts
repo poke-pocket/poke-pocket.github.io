@@ -28,6 +28,21 @@ function makeMatGlossy(
   return ctx.makeLambertMat(color, emissive, emissiveIntensity, opacity);
 }
 
+function makeMatLitEnergy(
+  ctx: SignatureVfxBuilderContext,
+  color: number,
+  opacity = 0.92,
+  additive = false,
+): THREE.MeshPhongMaterial {
+  if (ctx.makeLitEnergyMat) {
+    return ctx.makeLitEnergyMat(color, opacity, additive, color, additive ? 0.56 : 0.48);
+  }
+  if (ctx.makeGlossyMat) {
+    return ctx.makeGlossyMat(color, color, 0.48, 112, 0xffffff, opacity);
+  }
+  return ctx.makeLambertMat(color, color, 0.48, opacity) as unknown as THREE.MeshPhongMaterial;
+}
+
 function makeCasterAnchorTracker(ctx: SignatureVfxBuilderContext) {
   const follow = ctx.anchorMode === 'caster_follow';
   const anchor = new THREE.Vector3(ctx.from.x, ctx.from.y, ctx.from.z);
@@ -55,9 +70,9 @@ export function buildPhantomCloneDashVfx(ctx: SignatureVfxBuilderContext): Built
   const eSize = Math.max(0.3, Math.min(3.5, ctx.entitySizeMult ?? 1.0));
   const clampedScale = Math.min(2.0, scaleBoost);
 
-  const cloneMat = ctx.makeBasicMat(0xa5f3fc, 0.56, true);
-  const coreMat = ctx.makeBasicMat(0xffffff, 0.72, true);
-  const trailMat = ctx.makeBasicMat(0x67e8f9, 0.64, true);
+  const cloneMat = makeMatLitEnergy(ctx, 0xa5f3fc, 0.68, false);
+  const coreMat = makeMatLitEnergy(ctx, 0xffffff, 0.82, false);
+  const trailMat = makeMatLitEnergy(ctx, 0x67e8f9, 0.74, false);
 
   const cloneCount = Math.max(3, Math.min(10, Math.round(5 * eCount)));
   const clones: { root: THREE.Group; trailGeo: THREE.BufferGeometry; trailMesh: THREE.Mesh; pts: THREE.Vector3[]; rads: number[]; phase: number }[] = [];
@@ -158,8 +173,8 @@ export function buildSpatialShrinkPulseVfx(ctx: SignatureVfxBuilderContext): Bui
   const eSize = Math.max(0.3, Math.min(3.5, ctx.entitySizeMult ?? 1.0));
   const clampedScale = Math.min(2.0, scaleBoost);
 
-  const ringMat = ctx.makeBasicMat(0xc084fc, 0.9, true);
-  const coreMat = ctx.makeBasicMat(0xffffff, 0.96, true);
+  const ringMat = makeMatLitEnergy(ctx, 0xc084fc, 0.9, false);
+  const coreMat = makeMatLitEnergy(ctx, 0xffffff, 0.96, false);
   const ringCount = Math.max(3, Math.min(8, Math.round(4 * eCount)));
   const rings: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; pts: THREE.Vector3[]; rads: number[]; delay: number; tilt: number }[] = [];
   for (let i = 0; i < ringCount; i++) {
@@ -231,42 +246,67 @@ export function buildDecoySubstitutePopVfx(ctx: SignatureVfxBuilderContext): Bui
   const eSize = Math.max(0.3, Math.min(3.5, ctx.entitySizeMult ?? 1.0));
   const clampedScale = Math.min(2.0, scaleBoost);
 
-  const plushMat = makeMatGlossy(ctx, 0x51cf66, 0x2b8a3e, 0.22, 48, 0xd8f5a2, 0.98);
-  const bellyMat = makeMatGlossy(ctx, 0xfef3c7, 0xd97706, 0.14, 42, 0xffffff, 0.98);
-  const eyeMat = ctx.makeBasicMat(0x111827, 0.98, false);
+  const plushMat = makeMatGlossy(ctx, 0x51cf66, 0x2b8a3e, 0.22, 52, 0xd8f5a2, 0.98);
+  const bellyMat = makeMatGlossy(ctx, 0xfef3c7, 0xd97706, 0.14, 48, 0xffffff, 0.98);
+  const eyeMat = makeMatGlossy(ctx, 0x111827, 0x0f172a, 0.12, 175, 0xffffff, 0.98);
   const smokeMat = ctx.makeLambertMat(0xf8fafc, 0xcbd5e1, 0.18, 0.85);
   smokeMat.depthWrite = false;
 
   // Sculpted 3D Pokémon Substitute plush doll decoy standing proudly in front of caster!
   const doll = new THREE.Group();
   const body = new THREE.Mesh(geos.microOrbGeo, plushMat);
-  body.position.set(0, 0.45, 0);
-  body.scale.set(1.55, 1.7, 1.35);
+  body.position.set(0, 0.48, 0);
+  body.scale.set(1.58, 1.72, 1.38);
   const belly = new THREE.Mesh(geos.microOrbGeo, bellyMat);
-  belly.position.set(0, 0.42, 0.22);
-  belly.scale.set(1.05, 1.2, 0.72);
+  belly.position.set(0, 0.44, 0.23);
+  belly.scale.set(1.08, 1.22, 0.74);
   const head = new THREE.Mesh(geos.microOrbGeo, plushMat);
-  head.position.set(0, 0.98, 0.06);
-  head.scale.set(1.25, 1.15, 1.18);
+  head.position.set(0, 1.0, 0.06);
+  head.scale.set(1.28, 1.18, 1.2);
+  const snout = new THREE.Mesh(geos.microOrbGeo, plushMat);
+  snout.position.set(0, 0.92, 0.32);
+  snout.scale.set(0.68, 0.48, 0.62);
   const earL = new THREE.Mesh(geos.spikeGeo, plushMat);
-  earL.position.set(-0.24, 1.34, 0.02);
+  earL.position.set(-0.25, 1.36, 0.02);
   earL.rotation.set(0, 0, 0.34);
   earL.scale.set(0.24, 0.52, 0.22);
   const earR = new THREE.Mesh(geos.spikeGeo, plushMat);
-  earR.position.set(0.24, 1.34, 0.02);
+  earR.position.set(0.25, 1.36, 0.02);
   earR.rotation.set(0, 0, -0.34);
   earR.scale.set(0.24, 0.52, 0.22);
   const eyeL = new THREE.Mesh(geos.microOrbGeo, eyeMat);
-  eyeL.position.set(-0.14, 1.02, 0.35);
-  eyeL.scale.setScalar(0.18);
+  eyeL.position.set(-0.15, 1.04, 0.35);
+  eyeL.scale.setScalar(0.2);
   const eyeR = new THREE.Mesh(geos.microOrbGeo, eyeMat);
-  eyeR.position.set(0.14, 1.02, 0.35);
-  eyeR.scale.setScalar(0.18);
+  eyeR.position.set(0.15, 1.04, 0.35);
+  eyeR.scale.setScalar(0.2);
+  // Stubby plush arms & chunky plush feet + iconic dorsal cream ridge spikes!
+  const armL = new THREE.Mesh(geos.microOrbGeo, plushMat);
+  armL.position.set(-0.46, 0.62, 0.14);
+  armL.rotation.set(0.3, 0, 0.52);
+  armL.scale.set(0.46, 0.72, 0.44);
+  const armR = new THREE.Mesh(geos.microOrbGeo, plushMat);
+  armR.position.set(0.46, 0.62, 0.14);
+  armR.rotation.set(0.3, 0, -0.52);
+  armR.scale.set(0.46, 0.72, 0.44);
+  const footL = new THREE.Mesh(geos.microOrbGeo, plushMat);
+  footL.position.set(-0.26, 0.14, 0.18);
+  footL.scale.set(0.52, 0.4, 0.68);
+  const footR = new THREE.Mesh(geos.microOrbGeo, plushMat);
+  footR.position.set(0.26, 0.14, 0.18);
+  footR.scale.set(0.52, 0.4, 0.68);
   const tail = new THREE.Mesh(geos.spikeGeo, plushMat);
-  tail.position.set(0, 0.32, -0.44);
+  tail.position.set(0, 0.34, -0.45);
   tail.rotation.set(-1.1, 0, 0);
-  tail.scale.set(0.28, 0.65, 0.28);
-  doll.add(body, belly, head, earL, earR, eyeL, eyeR, tail);
+  tail.scale.set(0.3, 0.68, 0.3);
+  doll.add(body, belly, head, snout, earL, earR, eyeL, eyeR, armL, armR, footL, footR, tail);
+  for (let i = 0; i < 3; i++) {
+    const crest = new THREE.Mesh(geos.spikeGeo, bellyMat);
+    crest.position.set(0, 0.88 - i * 0.22, -0.34 - i * 0.04);
+    crest.rotation.x = -1.25;
+    crest.scale.set(0.14, 0.28, 0.14);
+    doll.add(crest);
+  }
   group.add(doll);
 
   // Ninja puff smoke ring expanding right on pop-in
@@ -297,7 +337,7 @@ export function buildDecoySubstitutePopVfx(ctx: SignatureVfxBuilderContext): Bui
       const fade = p > 0.82 ? Math.max(0, 1 - (p - 0.82) / 0.18) : 1;
       (plushMat as THREE.MeshLambertMaterial).opacity = fade * 0.98;
       (bellyMat as THREE.MeshLambertMaterial).opacity = fade * 0.98;
-      eyeMat.opacity = fade * 0.98;
+      (eyeMat as THREE.MeshLambertMaterial).opacity = fade * 0.98;
 
       if (!popped && p > 0.04) {
         popped = true;
@@ -326,7 +366,7 @@ export function buildDecoySubstitutePopVfx(ctx: SignatureVfxBuilderContext): Bui
       const squashXZ = 1 / Math.sqrt(Math.max(0.5, stretchY));
 
       doll.position.set(dx, dy + bounceY, dz);
-      doll.rotation.set(0, yaw, 0);
+      doll.rotation.set(0, yaw + 0.48, 0);
       doll.scale.set(clampedScale * eSize * squashXZ * fade, clampedScale * eSize * stretchY * fade, clampedScale * eSize * squashXZ * fade);
 
       const smokeEnv = p < 0.38 ? Math.sin((p / 0.38) * Math.PI) : 0;
@@ -388,7 +428,7 @@ export function buildArmorShellFortifyVfx(ctx: SignatureVfxBuilderContext): Buil
   const bodyMat = makeMatGlossy(ctx, mainHex, emHex, isChrome ? 0.35 : 0.42, isChrome || isAcid ? 145 : 70, 0xffffff, isCotton ? 0.9 : 0.92);
 
   const count = Math.max(6, Math.min(24, Math.round((isBees ? 16 : isCotton ? 14 : 8) * eCount)));
-  const pieceGeo = isCotton ? geos.billowGeo : isChrome ? geos.rockSlabGeo : geos.microOrbGeo;
+  const pieceGeo = isCotton ? geos.billowGeo : isChrome ? (geos.hexShieldGeo ?? geos.beveledCubeGeo ?? geos.rockSlabGeo) : geos.microOrbGeo;
   const pieces: { mesh: THREE.Mesh; ang: number; rad: number; yOff: number; sc: number; phase: number }[] = [];
   for (let i = 0; i < count; i++) {
     const m = new THREE.Mesh(pieceGeo, bodyMat);
@@ -405,7 +445,7 @@ export function buildArmorShellFortifyVfx(ctx: SignatureVfxBuilderContext): Buil
 
   // Gleaming metallic/liquid/shell armor band rings sweeping up caster
   const ringGeo = allocBoltGeo(21, 5);
-  const ringMesh = new THREE.Mesh(ringGeo, ctx.makeBasicMat(isBees ? 0xfde047 : mainHex, 0.85, true));
+  const ringMesh = new THREE.Mesh(ringGeo, makeMatLitEnergy(ctx, isBees ? 0xfde047 : mainHex, 0.88, false));
   const ringPts = Array.from({ length: 21 }, () => new THREE.Vector3());
   const ringRads = new Array<number>(21).fill(0.06);
   group.add(ringMesh);
@@ -505,20 +545,13 @@ export function buildWindSpeedSurgeVfx(ctx: SignatureVfxBuilderContext): BuiltSi
   if (isGear) {
     const steelMat = makeMatGlossy(ctx, 0xe2e8f0, 0x38bdf8, 0.25, 150, 0xffffff, 0.96);
     const hubMat = makeMatGlossy(ctx, 0xfbbf24, 0xd97706, 0.35, 130, 0xffffff, 0.96);
-    const buildGear = (teeth: number, rad: number) => {
+    const buildGear = (_teeth: number, rad: number) => {
       const g = new THREE.Group();
-      const rim = new THREE.Mesh(geos.unitCylGeo, steelMat);
-      rim.scale.set(rad, 0.14, rad);
+      const wheel = new THREE.Mesh(geos.beveledCogwheelGeo ?? geos.unitCylGeo, steelMat);
+      wheel.scale.setScalar(rad * 1.15);
       const hub = new THREE.Mesh(geos.unitCylGeo, hubMat);
-      hub.scale.set(rad * 0.42, 0.2, rad * 0.42);
-      g.add(rim, hub);
-      for (let i = 0; i < teeth; i++) {
-        const a = (i / teeth) * Math.PI * 2;
-        const tooth = new THREE.Mesh(geos.unitCylGeo, steelMat);
-        tooth.position.set(Math.cos(a) * rad * 1.12, 0, Math.sin(a) * rad * 1.12);
-        tooth.scale.set(rad * 0.2, 0.14, rad * 0.2);
-        g.add(tooth);
-      }
+      hub.scale.set(rad * 0.34, rad * 0.32, rad * 0.34);
+      g.add(wheel, hub);
       return g;
     };
     const gearA = buildGear(8, 0.85 * clampedScale * eSize);
@@ -583,7 +616,7 @@ export function buildWindSpeedSurgeVfx(ctx: SignatureVfxBuilderContext): BuiltSi
   }
 
   // VARIANT B: Sweeping aerodynamic slipstream wind ribbons (`tailwind`, `agility`, `rock_polish`, `autotomize`, `tidy_up`)
-  const windMat = ctx.makeBasicMat(isPolish ? 0xfff3bf : 0xa5f3fc, 0.86, true);
+  const windMat = makeMatLitEnergy(ctx, isPolish ? 0xfff3bf : 0xa5f3fc, 0.88, false);
   const streakCount = Math.max(4, Math.min(12, Math.round(7 * eCount)));
   const streaks: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; pts: THREE.Vector3[]; rads: number[]; phase: number; rBase: number; hOff: number }[] = [];
   for (let i = 0; i < streakCount; i++) {
@@ -673,24 +706,29 @@ export function buildElementalDanceRitualVfx(ctx: SignatureVfxBuilderContext): B
   const lightIndex = ctx.claimLight(isDragon ? 0xff6b24 : isQuiver ? 0xf472b6 : isLunar ? 0xe0f2fe : colMid, 11 * clampedScale);
   let emitAcc = 0;
 
-  // VARIANT A: `swords_dance` — 6 gleaming chrome-silver 3D swords with crossguards & golden hilts orbiting!
+  // VARIANT A: `swords_dance` — 6 gleaming forged chrome-silver 3D broadswords with sculpted winged crossguards & golden hilts orbiting!
   if (isSwords) {
-    const bladeMat = makeMatGlossy(ctx, 0xf1f5f9, 0x7dd3fc, 0.35, 160, 0xffffff, 0.98);
-    const hiltMat = makeMatGlossy(ctx, 0xfbbf24, 0xd97706, 0.38, 120, 0xffffff, 0.98);
+    const bladeMat = makeMatGlossy(ctx, 0xf1f5f9, 0x7dd3fc, 0.38, 175, 0xffffff, 0.98);
+    const hiltMat = makeMatGlossy(ctx, 0xfbbf24, 0xd97706, 0.42, 150, 0xffffff, 0.98);
     const count = Math.max(4, Math.min(12, Math.round(6 * eCount)));
     const swords: { root: THREE.Group; phase: number; hOff: number }[] = [];
     for (let i = 0; i < count; i++) {
       const root = new THREE.Group();
-      const blade = new THREE.Mesh(geos.spikeGeo, bladeMat);
-      blade.position.set(0, 0.58, 0);
-      blade.scale.set(0.18, 1.35, 0.07);
-      const guard = new THREE.Mesh(geos.unitCylGeo, hiltMat);
-      guard.rotation.z = Math.PI * 0.5;
-      guard.scale.set(0.06, 0.44, 0.06);
-      const grip = new THREE.Mesh(geos.unitCylGeo, hiltMat);
-      grip.position.set(0, -0.22, 0);
-      grip.scale.set(0.055, 0.38, 0.055);
-      root.add(blade, guard, grip);
+      const blade = new THREE.Mesh(geos.beveledBladeGeo ?? geos.spikeGeo, bladeMat);
+      blade.scale.set(0.88, 1.48, 0.88);
+      if (geos.crossguardHiltGeo) {
+        const hilt = new THREE.Mesh(geos.crossguardHiltGeo, hiltMat);
+        hilt.scale.setScalar(0.92);
+        root.add(blade, hilt);
+      } else {
+        const guard = new THREE.Mesh(geos.unitCylGeo, hiltMat);
+        guard.rotation.z = Math.PI * 0.5;
+        guard.scale.set(0.06, 0.44, 0.06);
+        const grip = new THREE.Mesh(geos.unitCylGeo, hiltMat);
+        grip.position.set(0, -0.22, 0);
+        grip.scale.set(0.055, 0.38, 0.055);
+        root.add(blade, guard, grip);
+      }
       group.add(root);
       swords.push({ root, phase: (i / count) * Math.PI * 2, hOff: 0.65 + (i % 2) * 0.35 });
     }
@@ -745,7 +783,7 @@ export function buildElementalDanceRitualVfx(ctx: SignatureVfxBuilderContext): B
   // VARIANT B: Twin/Multi spiraling elemental dance ribbons (Dragon serpents / 8-color Extreme Evoboost / Butterfly / Lunar / Feather / Victory)
   const EVO_COLORS = [0xff6b24, 0x38bdf8, 0xffe066, 0xf472b6, 0x6366f1, 0x51cf66, 0x67e8f9, 0xf9a8d4];
   const ribbonCount = isEvo ? 8 : isDragon ? 3 : 4;
-  const ribbons: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; pts: THREE.Vector3[]; rads: number[]; phase: number }[] = [];
+  const ribbons: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; mat: THREE.MeshPhongMaterial; pts: THREE.Vector3[]; rads: number[]; phase: number }[] = [];
   for (let i = 0; i < ribbonCount; i++) {
     const hex = isEvo
       ? EVO_COLORS[i % EVO_COLORS.length]
@@ -766,7 +804,7 @@ export function buildElementalDanceRitualVfx(ctx: SignatureVfxBuilderContext): B
               : i % 2 === 0
                 ? colBright
                 : colMid;
-    const mat = ctx.makeBasicMat(hex, 0.88, true);
+    const mat = makeMatLitEnergy(ctx, hex, 0.9, false);
     const geo = allocBoltGeo(18, 4);
     const mesh = new THREE.Mesh(geo, mat);
     group.add(mesh);
@@ -785,7 +823,7 @@ export function buildElementalDanceRitualVfx(ctx: SignatureVfxBuilderContext): B
   const moteMat = makeMatGlossy(ctx, isLunar ? 0xf8fafc : isFeather ? 0xffffff : 0xf9a8d4, isQuiver ? 0xc084fc : 0xbae6fd, 0.55, 110, 0xffffff, 0.94);
   const motes: { mesh: THREE.Mesh; ang: number; rad: number; hOff: number; phase: number }[] = [];
   for (let i = 0; i < moteCount; i++) {
-    const m = new THREE.Mesh(geos.crescentSlashGeo, moteMat);
+    const m = new THREE.Mesh(isLunar ? geos.crescentSlashGeo : (geos.sculptedPetalGeo ?? geos.crescentSlashGeo), moteMat);
     group.add(m);
     motes.push({
       mesh: m,
@@ -907,15 +945,16 @@ export function buildMartialPowerSurgeVfx(ctx: SignatureVfxBuilderContext): Buil
   }
 
   // Hone Claws metallic X-glint bars
-  const glintMat = ctx.makeBasicMat(0xffffff, 0.96, true);
-  const glintA = isHone ? new THREE.Mesh(geos.crescentSlashGeo, glintMat) : null;
-  const glintB = isHone ? new THREE.Mesh(geos.crescentSlashGeo, glintMat) : null;
+  const glintMat = makeMatLitEnergy(ctx, 0xffffff, 0.96, false);
+  const honeGeo = idLow === 'sharpen' ? (geos.diamondGemGeo ?? geos.beveledBladeGeo ?? geos.crescentSlashGeo) : (geos.beveledBladeGeo ?? geos.crescentSlashGeo);
+  const glintA = isHone ? new THREE.Mesh(honeGeo, glintMat) : null;
+  const glintB = isHone ? new THREE.Mesh(honeGeo, glintMat) : null;
   if (glintA && glintB) group.add(glintA, glintB);
 
   // Expanding shock rings (Belly Drum / Bulk Up / Shell Smash) OR rising coil serpent (`coil`)
   const ringCount = isDrum ? 3 : isCoil ? 2 : 2;
-  const ringMat = ctx.makeBasicMat(mainHex, 0.9, true);
-  const subMat = ctx.makeBasicMat(accentHex, 0.86, true);
+  const ringMat = makeMatLitEnergy(ctx, mainHex, 0.9, false);
+  const subMat = makeMatLitEnergy(ctx, accentHex, 0.88, false);
   const rings: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; pts: THREE.Vector3[]; rads: number[]; idx: number }[] = [];
   for (let i = 0; i < ringCount; i++) {
     const geo = allocBoltGeo(21, 4);
@@ -1044,10 +1083,10 @@ export function buildCelestialMeditationVfx(ctx: SignatureVfxBuilderContext): Bu
   let emitAcc = 0;
 
   // Geomancy 7 rainbow earth-energy crystal pillars erupting around caster!
-  const pillars: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; ang: number }[] = [];
+  const pillars: { mesh: THREE.Mesh; mat: THREE.MeshPhongMaterial; ang: number }[] = [];
   if (isGeomancy) {
     for (let i = 0; i < 7; i++) {
-      const mat = ctx.makeBasicMat(RAINBOW[i], 0.86, true);
+      const mat = makeMatLitEnergy(ctx, RAINBOW[i], 0.9, false);
       const m = new THREE.Mesh(geos.unitCylGeo, mat);
       group.add(m);
       pillars.push({ mesh: m, mat, ang: (i / 7) * Math.PI * 2 });
@@ -1056,8 +1095,8 @@ export function buildCelestialMeditationVfx(ctx: SignatureVfxBuilderContext): Bu
 
   // Twin tilted constellation rings (Calm Mind / Meditate / Cosmic Power / Nasty Plot)
   const ringCount = isTailGlow ? 1 : 2;
-  const ringMat = ctx.makeBasicMat(mainHex, 0.9, true);
-  const subMat = ctx.makeBasicMat(isNasty ? 0xf43f5e : isTailGlow ? 0xfef08a : 0x67e8f9, 0.88, true);
+  const ringMat = makeMatLitEnergy(ctx, mainHex, 0.9, false);
+  const subMat = makeMatLitEnergy(ctx, isNasty ? 0xf43f5e : isTailGlow ? 0xfef08a : 0x67e8f9, 0.88, false);
   const rings: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; pts: THREE.Vector3[]; rads: number[]; tiltX: number; tiltZ: number }[] = [];
   for (let i = 0; i < ringCount; i++) {
     const geo = allocBoltGeo(23, 4);
@@ -1196,7 +1235,7 @@ export function buildBotanicalGrowthVfx(ctx: SignatureVfxBuilderContext): BuiltS
     group.add(mesh);
     let bloom: THREE.Mesh | undefined;
     if (isFlower || i % 2 === 0) {
-      bloom = new THREE.Mesh(geos.crescentSlashGeo, i % 2 === 0 ? petalPinkMat : petalGoldMat);
+      bloom = new THREE.Mesh(geos.sculptedPetalGeo ?? geos.crescentSlashGeo, i % 2 === 0 ? petalPinkMat : petalGoldMat);
       group.add(bloom);
     }
     stems.push({
@@ -1288,9 +1327,9 @@ export function buildWarpTeleportVfx(ctx: SignatureVfxBuilderContext): BuiltSign
   const eSize = Math.max(0.3, Math.min(3.5, ctx.entitySizeMult ?? 1.0));
   const clampedScale = Math.min(2.05, scaleBoost);
 
-  const beamMat = ctx.makeBasicMat(0xe0f7ff, 0.86, true);
-  const coreMat = ctx.makeBasicMat(0xffffff, 0.96, true);
-  const ringMat = ctx.makeBasicMat(0x22d3ee, 0.92, true);
+  const beamMat = makeMatLitEnergy(ctx, 0xe0f7ff, 0.88, false);
+  const coreMat = makeMatLitEnergy(ctx, 0xffffff, 0.96, false);
+  const ringMat = makeMatLitEnergy(ctx, 0x22d3ee, 0.92, false);
 
   const outerBeam = new THREE.Mesh(geos.unitCylGeo, beamMat);
   const innerBeam = new THREE.Mesh(geos.unitCylGeo, coreMat);
@@ -1378,8 +1417,8 @@ export function buildHoloTransformVfx(ctx: SignatureVfxBuilderContext): BuiltSig
   const eSize = Math.max(0.3, Math.min(3.5, ctx.entitySizeMult ?? 1.0));
   const clampedScale = Math.min(2.0, scaleBoost);
 
-  const cyanMat = ctx.makeBasicMat(0x22d3ee, 0.94, true);
-  const pinkMat = ctx.makeBasicMat(0xf472b6, 0.9, true);
+  const cyanMat = makeMatLitEnergy(ctx, 0x22d3ee, 0.94, false);
+  const pinkMat = makeMatLitEnergy(ctx, 0xf472b6, 0.9, false);
   const scanGeo = allocBoltGeo(25, 4);
   const scanMesh = new THREE.Mesh(scanGeo, cyanMat);
   const scanPts = Array.from({ length: 25 }, () => new THREE.Vector3());
@@ -1389,7 +1428,7 @@ export function buildHoloTransformVfx(ctx: SignatureVfxBuilderContext): BuiltSig
   const cubeCount = Math.max(8, Math.min(24, Math.round(14 * eCount)));
   const cubes: { mesh: THREE.Mesh; ang: number; rad: number; yOff: number; phase: number }[] = [];
   for (let i = 0; i < cubeCount; i++) {
-    const m = new THREE.Mesh(geos.rockSlabGeo, i % 2 === 0 ? cyanMat : pinkMat);
+    const m = new THREE.Mesh(geos.beveledCubeGeo ?? geos.diamondGemGeo ?? geos.rockSlabGeo, i % 2 === 0 ? cyanMat : pinkMat);
     group.add(m);
     cubes.push({ mesh: m, ang: (i / cubeCount) * Math.PI * 2, rad: rnd(0.8, 1.45) * clampedScale, yOff: rnd(0.2, 2.0) * clampedScale, phase: rnd(0, Math.PI * 2) });
   }
@@ -1477,8 +1516,11 @@ export function buildPlayfulCelebrateVfx(ctx: SignatureVfxBuilderContext): Built
   const count = Math.max(8, Math.min(24, Math.round(14 * eCount)));
   const pieces: { mesh: THREE.Mesh; mat: THREE.Material; ang: number; spd: number; lift: number; sc: number; delay: number }[] = [];
   for (let i = 0; i < count; i++) {
-    const mat = isSplash || isCoins ? dropMat : ctx.makeBasicMat(CONFETTI[i % CONFETTI.length], 0.94, false);
-    const m = new THREE.Mesh(isCoins ? geos.unitCylGeo : isSplash ? geos.microOrbGeo : geos.crescentSlashGeo, mat);
+    const confHex = CONFETTI[i % CONFETTI.length];
+    const mat = isSplash || isCoins ? dropMat : makeMatGlossy(ctx, confHex, confHex, 0.34, 132, 0xffffff, 0.96);
+    const confGeo = i % 2 === 0 ? (geos.diamondGemGeo ?? geos.sculptedPetalGeo ?? geos.crescentSlashGeo) : (geos.sculptedPetalGeo ?? geos.crescentSlashGeo);
+    const coinGeo = geos.kobanCoinGeo ?? geos.unitCylGeo;
+    const m = new THREE.Mesh(isCoins ? coinGeo : isSplash ? geos.microOrbGeo : confGeo, mat);
     m.visible = false;
     group.add(m);
     pieces.push({
@@ -1494,7 +1536,7 @@ export function buildPlayfulCelebrateVfx(ctx: SignatureVfxBuilderContext): Built
 
   // Swinging golden pendulum for `metronome`!
   const pendGeo = isMetronome ? allocBoltGeo(8, 4) : null;
-  const pendMesh = pendGeo ? new THREE.Mesh(pendGeo, ctx.makeBasicMat(0xfde047, 0.96, true)) : null;
+  const pendMesh = pendGeo ? new THREE.Mesh(pendGeo, makeMatLitEnergy(ctx, 0xfde047, 0.96, false)) : null;
   const pendPts = pendGeo ? Array.from({ length: 8 }, () => new THREE.Vector3()) : [];
   const pendRads = pendGeo ? new Array<number>(8).fill(0.06) : [];
   if (pendMesh) group.add(pendMesh);
@@ -1525,7 +1567,11 @@ export function buildPlayfulCelebrateVfx(ctx: SignatureVfxBuilderContext): Built
         pc.mesh.position.set(ax + Math.cos(pc.ang) * dist, Math.max(ay + 0.08, ay + 0.45 * clampedScale + arcY), az + Math.sin(pc.ang) * dist);
         if (isCoins) {
           pc.mesh.rotation.set(Math.PI * 0.5, age * 9 + pc.ang, age * 4);
-          pc.mesh.scale.set(pc.sc * fade, pc.sc * 0.2 * fade, pc.sc * fade);
+          if (geos.kobanCoinGeo) {
+            pc.mesh.scale.setScalar(pc.sc * 1.35 * fade);
+          } else {
+            pc.mesh.scale.set(pc.sc * fade, pc.sc * 0.2 * fade, pc.sc * fade);
+          }
         } else {
           pc.mesh.rotation.set(age * 6, pc.ang, age * 5);
           pc.mesh.scale.setScalar(pc.sc * fade);
@@ -1661,41 +1707,198 @@ export function buildAquaHealRingVfx(ctx: SignatureVfxBuilderContext): BuiltSign
 }
 
 /**
- * 3.14 `celestial_heal_beam` (`synthesis`, `morning_sun`, `moonlight`, `lunar_blessing`, `floral_healing`, `jungle_healing`): Wide golden sunbeam / silver moonbeam descending from sky!
+ * 3.14 `celestial_heal_beam` (`jungle_healing`, `floral_healing`, `synthesis`, `morning_sun`, `moonlight`, `lunar_blessing`):
+ *      - `jungle_healing`: Living emerald jungle sanctuary! 4 articulated 3D spiraling emerald vines coiling upward around the caster,
+ *        6 unfurling multi-petal 3D tropical blossoms (emerald/rose/gold), 2 rising healing aura rings, slanted sunlit canopy god-rays & swirling leaves!
+ *      - `floral_healing`: Rotating 3D woven floral lei garland crown adorned with 8 multi-petal pastel blossoms, rising pink-emerald healing rings & fluttering petals!
+ *      - `synthesis` / `morning_sun` / `moonlight` / `lunar_blessing`: 4 angled volumetric celestial light shafts + floating golden sun / silver crescent crest + rising dew rings!
  */
 export function buildCelestialHealBeamVfx(ctx: SignatureVfxBuilderContext): BuiltSignatureVfx {
-  const { group, particles, scaleBoost, skillId, geos } = ctx;
+  const { group, particles, from, groundAtFrom, scaleBoost, skillId, geos, allocBoltGeo, updateBoltGeo } = ctx;
   const tracker = makeCasterAnchorTracker(ctx);
   const idLow = skillId.toLowerCase();
+  const isJungle = idLow === 'jungle_healing';
+  const isFloralLei = idLow === 'floral_healing';
+  const isFloral = isJungle || isFloralLei;
   const isMoon = idLow === 'moonlight' || idLow === 'lunar_blessing';
-  const isFloral = idLow === 'floral_healing' || idLow === 'jungle_healing';
 
   const eCount = Math.max(0.25, Math.min(4.0, ctx.entityCountMult ?? 1.0));
   const eSize = Math.max(0.3, Math.min(3.5, ctx.entitySizeMult ?? 1.0));
   const clampedScale = Math.min(2.05, scaleBoost);
 
-  const beamHex = isMoon ? 0xbae6fd : isFloral ? 0xffd6e7 : 0xfff3bf;
-  const moteHex = isMoon ? 0x818cf8 : isFloral ? 0x51cf66 : 0x69db7c;
-  const coneMat = ctx.makeBasicMat(beamHex, 0.16, true);
-  coneMat.side = THREE.DoubleSide;
-  coneMat.depthWrite = false;
-  const innerMat = ctx.makeBasicMat(0xffffff, 0.22, true);
-  innerMat.depthWrite = false;
-  const moteMat = makeMatGlossy(ctx, isFloral ? 0xff85c0 : moteHex, beamHex, 0.55, 110, 0xffffff, 0.95);
+  // Use local origin (`from`, `groundAtFrom`) for meshes inside `group` since `caster_follow` translates `group.position`!
+  const ox = from.x;
+  const oy = groundAtFrom;
+  const oz = from.z;
 
-  const outerCol = new THREE.Mesh(geos.taperedCylGeo, coneMat);
-  const innerCol = new THREE.Mesh(geos.unitCylGeo, innerMat);
-  group.add(outerCol, innerCol);
+  const beamHex = isJungle ? 0x69db7c : isFloralLei ? 0xffd6e7 : isMoon ? 0xbae6fd : 0xffe875;
+  const accentHex = isJungle ? 0xfef08a : isFloralLei ? 0xff85c0 : isMoon ? 0x818cf8 : 0x69db7c;
+  const vineHex = isJungle ? 0x2f9e44 : 0x40c057;
 
-  const moteCount = Math.max(8, Math.min(22, Math.round(12 * eCount)));
-  const motes: { mesh: THREE.Mesh; ang: number; rad: number; phase: number; sc: number }[] = [];
-  for (let i = 0; i < moteCount; i++) {
-    const m = new THREE.Mesh(isFloral ? geos.crescentSlashGeo : geos.microOrbGeo, moteMat);
-    group.add(m);
-    motes.push({ mesh: m, ang: (i / moteCount) * Math.PI * 2, rad: rnd(0.45, 1.85) * clampedScale, phase: rnd(0, Math.PI * 2), sc: rnd(0.22, 0.4) * clampedScale * eSize });
+  // 1. Slender airy sunlit canopy / celestial god-ray shafts:
+  //    Marked `pixelStyleAlwaysNative = true` with single-sided low-alpha additive blending so the
+  //    pixel-style VFX pass NEVER quantizes translucent light shafts into a solid opaque beige pillar!
+  const rayMat = makeMatLitEnergy(ctx, beamHex, 0.12, true);
+  rayMat.side = THREE.FrontSide;
+  rayMat.depthWrite = false;
+  const rayCount = 4;
+  const rays: { mesh: THREE.Mesh; ang: number; tilt: number; rad: number; h: number }[] = [];
+  for (let i = 0; i < rayCount; i++) {
+    const rm = new THREE.Mesh(geos.taperedCylGeo, rayMat);
+    rm.name = `CelestialHeal_GodRay_${i}`;
+    rm.userData.pixelStyleAlwaysNative = true;
+    group.add(rm);
+    rays.push({
+      mesh: rm,
+      ang: (i / rayCount) * Math.PI * 2 + 0.4,
+      tilt: isJungle ? 0.28 : 0.26,
+      rad: (isJungle ? 0.24 : 0.28) * clampedScale * eSize,
+      h: (isJungle ? 4.4 : 5.2) * clampedScale,
+    });
   }
 
-  const lightIndex = ctx.claimLight(beamHex, 14 * clampedScale);
+  // 2. Two rising shimmering 3D healing pulse rings!
+  const ringMat = makeMatLitEnergy(ctx, isJungle ? 0x8ce99a : isFloralLei ? 0xffb3d9 : beamHex, 0.9, false);
+  const ringGeo = geos.sonicRingGeo ?? geos.ringArcGeo ?? geos.raggedBandGeo;
+  const healRings: { mesh: THREE.Mesh; delay: number; maxR: number }[] = [];
+  for (let i = 0; i < 2; i++) {
+    const rMesh = new THREE.Mesh(ringGeo, ringMat);
+    rMesh.rotation.x = Math.PI * 0.5;
+    group.add(rMesh);
+    healRings.push({ mesh: rMesh, delay: i * 0.32, maxR: (1.75 + i * 0.45) * clampedScale * eSize });
+  }
+
+  // 3A. JUNGLE HEALING: 4 articulated 3D spiraling emerald jungle vines coiling upward + 6 unfurling multi-petal tropical 3D blossoms!
+  const vineMat = makeMatGlossy(ctx, vineHex, 0x69db7c, 0.42, 108, 0xd8f5a2, 0.98);
+  const VINE_PTS = 18;
+  const vines: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; pts: THREE.Vector3[]; rads: number[]; ang0: number; turns: number; rBase: number; maxH: number }[] = [];
+  if (isJungle) {
+    for (let i = 0; i < 4; i++) {
+      const geo = allocBoltGeo(VINE_PTS, 5);
+      const mesh = new THREE.Mesh(geo, vineMat);
+      group.add(mesh);
+      vines.push({
+        geo,
+        mesh,
+        pts: Array.from({ length: VINE_PTS }, () => new THREE.Vector3()),
+        rads: new Array<number>(VINE_PTS).fill(0.08),
+        ang0: (i / 4) * Math.PI * 2,
+        turns: 1.35 + (i % 2) * 0.25,
+        rBase: (1.55 + (i % 2) * 0.28) * clampedScale * eSize,
+        maxH: (2.85 + (i % 2) * 0.55) * clampedScale,
+      });
+    }
+  }
+
+  // Helper to build a true multi-petal 3D flower blossom (5 sculpted petals + glowing golden core!)
+  const petalPinkMat = makeMatGlossy(ctx, isJungle ? 0xff85c0 : 0xffb3d9, 0xffd6e7, 0.52, 128, 0xffffff, 0.98);
+  const petalGoldMat = makeMatGlossy(ctx, 0xffe066, 0xfbbf24, 0.58, 136, 0xffffff, 0.98);
+  const petalLeafMat = makeMatGlossy(ctx, 0x51cf66, 0x2b8a3e, 0.44, 118, 0xd8f5a2, 0.98);
+  const buildFlowerCluster = (useGoldPetals: boolean): THREE.Group => {
+    const fl = new THREE.Group();
+    const core = new THREE.Mesh(geos.microOrbGeo, petalGoldMat);
+    core.scale.setScalar(0.42);
+    fl.add(core);
+    const pGeo = geos.sculptedPetalGeo ?? geos.crescentSlashGeo;
+    const pMat = useGoldPetals ? petalGoldMat : petalPinkMat;
+    for (let pIdx = 0; pIdx < 5; pIdx++) {
+      const pa = (pIdx / 5) * Math.PI * 2;
+      const pm = new THREE.Mesh(pGeo, pMat);
+      pm.position.set(Math.cos(pa) * 0.34, 0.06, Math.sin(pa) * 0.34);
+      pm.rotation.set(0.38, -pa, 0);
+      pm.scale.set(0.46, 0.22, 0.36);
+      fl.add(pm);
+    }
+    return fl;
+  };
+
+  // Ground & canopy blooming 3D tropical flowers (`jungle_healing`) OR floating rotating garland crown (`floral_healing`)
+  const flowers: { grp: THREE.Group; ang: number; rad: number; yOff: number; delay: number; sc: number; isGarland: boolean }[] = [];
+  let garlandRing: THREE.Mesh | null = null;
+  if (isJungle) {
+    const flCount = Math.max(5, Math.min(10, Math.round(6 * eCount)));
+    for (let i = 0; i < flCount; i++) {
+      const grp = buildFlowerCluster(i % 2 === 1);
+      group.add(grp);
+      flowers.push({
+        grp,
+        ang: (i / flCount) * Math.PI * 2 + 0.35,
+        rad: (i < 4 ? 1.45 : 1.05) * clampedScale * eSize,
+        yOff: (i < 4 ? 0.22 : 1.75 + (i % 2) * 0.45) * clampedScale,
+        delay: 0.08 + i * 0.055,
+        sc: (i < 4 ? 0.95 : 0.78) * clampedScale * eSize,
+        isGarland: false,
+      });
+    }
+  } else if (isFloralLei) {
+    garlandRing = new THREE.Mesh(ringGeo, vineMat);
+    garlandRing.rotation.x = Math.PI * 0.5;
+    group.add(garlandRing);
+    const leiCount = Math.max(6, Math.min(12, Math.round(8 * eCount)));
+    for (let i = 0; i < leiCount; i++) {
+      const grp = buildFlowerCluster(i % 3 === 0);
+      group.add(grp);
+      flowers.push({
+        grp,
+        ang: (i / leiCount) * Math.PI * 2,
+        rad: 1.55 * clampedScale * eSize,
+        yOff: 1.45 * clampedScale,
+        delay: i * 0.03,
+        sc: 0.78 * clampedScale * eSize,
+        isGarland: true,
+      });
+    }
+  }
+
+  // 3B. CELESTIAL SUN / CRESCENT MOON CREST (`synthesis`, `morning_sun`, `moonlight`, `lunar_blessing`)
+  const crestGroup = new THREE.Group();
+  const crestMat = makeMatGlossy(ctx, isMoon ? 0xe0f2fe : 0xffe066, beamHex, 0.72, 160, 0xffffff, 0.98);
+  if (!isFloral) {
+    const crestCore = new THREE.Mesh(
+      isMoon ? (geos.crescentSlashGeo ?? geos.diamondGemGeo ?? geos.microOrbGeo) : (geos.snowCrystalGeo ?? geos.diamondGemGeo ?? geos.microOrbGeo),
+      crestMat,
+    );
+    crestCore.scale.setScalar(isMoon ? 1.35 : 1.25);
+    crestGroup.add(crestCore);
+    const crestHalo = new THREE.Mesh(ringGeo, ringMat);
+    crestHalo.scale.setScalar(0.95);
+    crestGroup.add(crestHalo);
+    group.add(crestGroup);
+  }
+
+  // 4. Swirling 3D leaves / petals / glowing life-dew orbs rising gently in a healing vortex!
+  const moteGeo = isJungle
+    ? (geos.sculptedPetalGeo ?? geos.crescentSlashGeo)
+    : isFloralLei
+      ? (geos.sculptedPetalGeo ?? geos.crescentSlashGeo)
+      : (geos.diamondGemGeo ?? geos.microOrbGeo);
+  const moteCount = Math.max(10, Math.min(26, Math.round(16 * eCount)));
+  const motes: { mesh: THREE.Mesh; ang: number; rad: number; phase: number; sc: number; spd: number }[] = [];
+  for (let i = 0; i < moteCount; i++) {
+    const mat = isJungle
+      ? i % 3 === 0
+        ? petalGoldMat
+        : i % 3 === 1
+          ? petalPinkMat
+          : petalLeafMat
+      : isFloralLei
+        ? i % 2 === 0
+          ? petalPinkMat
+          : petalGoldMat
+        : crestMat;
+    const m = new THREE.Mesh(i % 4 === 0 ? geos.microOrbGeo : moteGeo, mat);
+    group.add(m);
+    motes.push({
+      mesh: m,
+      ang: (i / moteCount) * Math.PI * 2,
+      rad: rnd(0.55, 2.05) * clampedScale * eSize,
+      phase: rnd(0, Math.PI * 2),
+      sc: rnd(0.32, 0.56) * clampedScale * eSize,
+      spd: rnd(1.6, 2.8) * ctx.castSpinSign,
+    });
+  }
+
+  const lightIndex = ctx.claimLight(beamHex, 15 * clampedScale);
   let emitAcc = 0;
   const duration = 2.25 * ctx.styleProfile.durationScale;
 
@@ -1704,53 +1907,128 @@ export function buildCelestialHealBeamVfx(ctx: SignatureVfxBuilderContext): Buil
     lightIndex,
     update: (dt, age, p) => {
       tracker.sync();
+      const fade = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
       const env = Math.sin(p * Math.PI);
-      coneMat.opacity = env * 0.16;
-      innerMat.opacity = env * 0.22;
-      (moteMat as THREE.MeshLambertMaterial).opacity = env * 0.95;
+      rayMat.opacity = env * (isJungle ? 0.1 : 0.11);
+      ringMat.opacity = fade * 0.88;
+      (vineMat as THREE.MeshLambertMaterial).opacity = fade * 0.98;
+      (petalPinkMat as THREE.MeshLambertMaterial).opacity = fade * 0.98;
+      (petalGoldMat as THREE.MeshLambertMaterial).opacity = fade * 0.98;
+      (petalLeafMat as THREE.MeshLambertMaterial).opacity = fade * 0.98;
+      (crestMat as THREE.MeshLambertMaterial).opacity = fade * 0.98;
 
-      const ax = tracker.anchor.x;
-      const ay = tracker.getY();
-      const az = tracker.anchor.z;
-      const h = 11.5 * clampedScale;
-      const rOuter = 2.15 * clampedScale * eSize;
-
-      outerCol.position.set(ax, ay + h * 0.5, az);
-      outerCol.scale.set(rOuter, h, rOuter);
-      innerCol.position.set(ax, ay + h * 0.5, az);
-      innerCol.scale.set(rOuter * 0.38, h, rOuter * 0.38);
-
-      for (const mt of motes) {
-        const a = mt.ang + age * 1.8 * ctx.castSpinSign;
-        const cycle = (age * 0.85 + mt.phase) % 1.0;
-        mt.mesh.position.set(ax + Math.cos(a) * mt.rad, ay + 0.25 + cycle * 3.2 * clampedScale, az + Math.sin(a) * mt.rad);
-        mt.mesh.rotation.set(age * 2, a, age * 1.6);
-        mt.mesh.scale.setScalar(mt.sc * Math.sin(cycle * Math.PI) * env);
+      // 1. Gently rotating angled sunlit/celestial light shafts
+      for (const r of rays) {
+        const a = r.ang + age * 0.45 * ctx.castSpinSign;
+        const offR = 0.65 * clampedScale;
+        r.mesh.position.set(ox + Math.cos(a) * offR, oy + r.h * 0.48, oz + Math.sin(a) * offR);
+        r.mesh.rotation.set(Math.sin(a) * r.tilt, a, -Math.cos(a) * r.tilt);
+        r.mesh.scale.set(r.rad * (0.75 + 0.35 * env), r.h, r.rad * (0.75 + 0.35 * env));
       }
 
+      // 2. Rising healing aura rings pulsing smoothly from ground up around the Pokémon!
+      for (const hr of healRings) {
+        const rp = (p - hr.delay) / 0.62;
+        if (rp >= 0 && rp <= 1) {
+          const rEnv = Math.sin(rp * Math.PI);
+          hr.mesh.visible = rEnv > 0.04;
+          const rr = (0.65 + easeOutCubic(rp) * hr.maxR);
+          hr.mesh.position.set(ox, oy + 0.18 + rp * 2.55 * clampedScale, oz);
+          hr.mesh.rotation.z = age * 2.4 * ctx.castSpinSign;
+          hr.mesh.scale.set(rr, rr, 0.32 * clampedScale * rEnv);
+        } else {
+          hr.mesh.visible = false;
+        }
+      }
+
+      // 3A. Jungle Healing spiraling 3D emerald vines climbing & unfurling around the caster!
+      if (isJungle) {
+        const grow = easeOutCubic(Math.min(1, p / 0.34));
+        for (const v of vines) {
+          v.mesh.visible = fade > 0.04;
+          for (let k = 0; k < VINE_PTS; k++) {
+            const frac = (k / (VINE_PTS - 1)) * grow;
+            const ang = v.ang0 + frac * Math.PI * 2 * v.turns + age * 1.15 * ctx.castSpinSign;
+            // Tapering inward slightly at mid-height, blooming gracefully outward like a lush canopy crown at top!
+            const rad = v.rBase * (1.0 - Math.sin(frac * Math.PI) * 0.24 + Math.pow(frac, 2.2) * 0.32);
+            const h = 0.08 + frac * v.maxH;
+            v.pts[k].set(ox + Math.cos(ang) * rad, oy + h, oz + Math.sin(ang) * rad);
+            v.rads[k] = (0.11 * (1 - frac * 0.58) + 0.025) * clampedScale * eSize * fade;
+          }
+          updateBoltGeo(v.geo, v.pts, v.rads, 5);
+        }
+      }
+
+      // 3B. Blooming tropical 3D flowers / rotating floral garland crown
+      if (garlandRing) {
+        const pop = easeOutCubic(Math.min(1, p / 0.26));
+        garlandRing.visible = fade > 0.04;
+        garlandRing.position.set(ox, oy + (1.35 + Math.sin(age * 3.2) * 0.16) * clampedScale, oz);
+        garlandRing.rotation.z = age * 1.8 * ctx.castSpinSign;
+        const gSc = 1.52 * clampedScale * eSize * pop * fade;
+        garlandRing.scale.set(gSc, gSc, 0.36 * clampedScale * fade);
+      }
+      for (const fl of flowers) {
+        const fp = Math.max(0, Math.min(1, (p - fl.delay) / 0.24));
+        const bloom = easeOutCubic(fp);
+        fl.grp.visible = fp > 0.02 && fade > 0.04;
+        if (!fl.grp.visible) continue;
+        const a = fl.ang + (fl.isGarland ? age * 1.8 : age * 0.55) * ctx.castSpinSign;
+        const bob = Math.sin(age * 4.2 + fl.ang * 2) * 0.14 * clampedScale;
+        fl.grp.position.set(ox + Math.cos(a) * fl.rad, oy + fl.yOff + bob, oz + Math.sin(a) * fl.rad);
+        fl.grp.rotation.set(0.24 * Math.sin(age * 2.5 + fl.ang), -a + age * 1.4, 0.18 * Math.cos(age * 2.2 + fl.ang));
+        fl.grp.scale.setScalar(fl.sc * bloom * fade);
+      }
+
+      // 3C. Celestial sun / crescent moon overhead crest
+      if (!isFloral) {
+        const pop = easeOutCubic(Math.min(1, p / 0.24));
+        crestGroup.position.set(ox, oy + (3.45 + Math.sin(age * 3.0) * 0.22) * clampedScale, oz);
+        crestGroup.rotation.set(0.28, age * 1.9 * ctx.castSpinSign, isMoon ? 0.45 : age * 0.8);
+        crestGroup.scale.setScalar(pop * clampedScale * eSize * fade);
+      }
+
+      // 4. Swirling ascending leaves / petals / glowing healing motes
+      for (const mt of motes) {
+        const a = mt.ang + age * mt.spd;
+        const cycle = (age * 0.78 + mt.phase) % 1.0;
+        mt.mesh.visible = fade > 0.04;
+        mt.mesh.position.set(
+          ox + Math.cos(a) * mt.rad * (0.72 + 0.32 * Math.sin(cycle * Math.PI)),
+          oy + 0.2 + cycle * 3.35 * clampedScale,
+          oz + Math.sin(a) * mt.rad * (0.72 + 0.32 * Math.sin(cycle * Math.PI)),
+        );
+        mt.mesh.rotation.set(age * 3.2, a, age * 2.4);
+        mt.mesh.scale.setScalar(mt.sc * Math.sin(cycle * Math.PI) * fade);
+      }
+
+      // World-space particle mist & rising leaves anchored to live world caster!
+      const wx = tracker.anchor.x;
+      const wy = tracker.getY();
+      const wz = tracker.anchor.z;
       emitAcc += dt;
-      if (p < 0.8 && emitAcc >= 0.08) {
+      if (p < 0.84 && emitAcc >= 0.065) {
         emitAcc = 0;
         particles.spawnBurst({
-          x: ax + rnd(-1.1, 1.1) * clampedScale,
-          y: ay + rnd(0.4, 2.2) * clampedScale,
-          z: az + rnd(-1.1, 1.1) * clampedScale,
+          x: wx + rnd(-1.25, 1.25) * clampedScale,
+          y: wy + rnd(0.35, 2.15) * clampedScale,
+          z: wz + rnd(-1.25, 1.25) * clampedScale,
           kind: isFloral ? PARTICLE_KIND.LEAF : PARTICLE_KIND.ENERGY,
-          count: 4,
-          speedMin: 0.7,
-          speedMax: 2.2,
-          upBias: 2.5,
-          spread: 1.0,
-          radiusMin: 0.06,
-          radiusMax: 0.13,
-          lifeMin: 0.7,
-          lifeMax: 1.4,
-          palette: [0xffffff, beamHex, moteHex],
+          count: isJungle ? 6 : 4,
+          speedMin: 0.8,
+          speedMax: 2.6,
+          upBias: 2.8,
+          spread: 1.15,
+          radiusMin: 0.07,
+          radiusMax: 0.14,
+          lifeMin: 0.75,
+          lifeMax: 1.45,
+          palette: isJungle ? [0xffffff, 0x69db7c, 0xffe066, 0xff85c0] : [0xffffff, beamHex, accentHex],
         });
       }
       if (lightIndex >= 0) {
-        ctx.lights[lightIndex].position.set(ax, ay + 2.2, az);
-        ctx.lights[lightIndex].intensity = env * 4.2 * clampedScale;
+        ctx.lights[lightIndex].position.set(wx, wy + 2.1, wz);
+        ctx.lights[lightIndex].intensity = env * 4.5 * clampedScale;
       }
     },
   };
@@ -1777,15 +2055,15 @@ export function buildChimeHealWaveVfx(ctx: SignatureVfxBuilderContext): BuiltSig
 
   // Shooting star comet tail descending from sky (`wish` / `healing_wish`)!
   const cometGeo = isWish ? allocBoltGeo(14, 5) : null;
-  const cometMesh = cometGeo ? new THREE.Mesh(cometGeo, ctx.makeBasicMat(0xffe066, 0.94, true)) : null;
-  const cometStar = isWish ? new THREE.Mesh(geos.microOrbGeo, ctx.makeBasicMat(0xffffff, 0.98, true)) : null;
+  const cometMesh = cometGeo ? new THREE.Mesh(cometGeo, makeMatLitEnergy(ctx, 0xffe066, 0.94, false)) : null;
+  const cometStar = isWish ? new THREE.Mesh(geos.diamondGemGeo ?? geos.microOrbGeo, makeMatLitEnergy(ctx, 0xffffff, 0.98, false)) : null;
   const cometPts = cometGeo ? Array.from({ length: 14 }, () => new THREE.Vector3()) : [];
   const cometRads = cometGeo ? new Array<number>(14).fill(0.08) : [];
   if (cometMesh && cometStar) group.add(cometMesh, cometStar);
 
   // Expanding golden chime resonance rings
   const ringCount = Math.max(3, Math.min(8, Math.round(4 * eCount)));
-  const ringMat = ctx.makeBasicMat(mainHex, 0.9, true);
+  const ringMat = makeMatLitEnergy(ctx, mainHex, 0.9, false);
   const rings: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; pts: THREE.Vector3[]; rads: number[]; delay: number }[] = [];
   for (let i = 0; i < ringCount; i++) {
     const geo = allocBoltGeo(23, 4);
@@ -1889,7 +2167,7 @@ export function buildSleepRestBubblesVfx(ctx: SignatureVfxBuilderContext): Built
   const count = Math.max(7, Math.min(20, Math.round(11 * eCount)));
   const items: { mesh: THREE.Mesh; ang: number; rad: number; phase: number; sc: number }[] = [];
   for (let i = 0; i < count; i++) {
-    const m = new THREE.Mesh(isRoost ? geos.crescentSlashGeo : geos.microOrbGeo, itemMat);
+    const m = new THREE.Mesh(isRoost ? (geos.sculptedPetalGeo ?? geos.crescentSlashGeo) : geos.microOrbGeo, itemMat);
     group.add(m);
     items.push({ mesh: m, ang: (i / count) * Math.PI * 2, rad: rnd(0.45, 1.55) * clampedScale, phase: rnd(0, Math.PI * 2), sc: (isRoost ? rnd(0.32, 0.5) : rnd(0.42, 0.92)) * clampedScale * eSize });
   }
@@ -1967,8 +2245,8 @@ export function buildCellularRegenVfx(ctx: SignatureVfxBuilderContext): BuiltSig
   const eSize = Math.max(0.3, Math.min(3.5, ctx.entitySizeMult ?? 1.0));
   const clampedScale = Math.min(2.05, scaleBoost);
 
-  const strandA = ctx.makeBasicMat(isRevival ? 0xffe066 : 0x69db7c, 0.92, true);
-  const strandB = ctx.makeBasicMat(isRevival ? 0xffffff : 0x67e8f9, 0.9, true);
+  const strandA = makeMatLitEnergy(ctx, isRevival ? 0xffe066 : 0x69db7c, 0.92, false);
+  const strandB = makeMatLitEnergy(ctx, isRevival ? 0xffffff : 0x67e8f9, 0.9, false);
   const helixCount = isIngrain ? 5 : 2;
   const helices: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; pts: THREE.Vector3[]; rads: number[]; phase: number }[] = [];
   for (let i = 0; i < helixCount; i++) {

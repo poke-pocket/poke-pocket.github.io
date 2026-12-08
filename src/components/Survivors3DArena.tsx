@@ -6874,7 +6874,7 @@ export const Survivors3DArena: React.FC<Survivors3DArenaProps> = ({
         onWheel={(e) => {
           // Trackpad pinch is a browser zoom gesture, not a camera wheel.
           if (e.ctrlKey || e.metaKey || phase !== 'playing' || pausedRef.current) return;
-          const nextZoom = Math.max(0.58, Math.min(1.65, camOrbitRef.current.zoom + e.deltaY * 0.00085));
+          const nextZoom = Math.max(0.52, Math.min(2.85, camOrbitRef.current.zoom + e.deltaY * 0.00115));
           camOrbitRef.current.zoom = nextZoom;
         }}
         onPointerDown={(e) => {

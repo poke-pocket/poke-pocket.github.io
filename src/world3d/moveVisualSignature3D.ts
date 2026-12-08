@@ -695,6 +695,7 @@ const AERIAL_DIVE_MOVE_IDS = new Set([
   'bounce',
   'sky_drop',
   'brave_bird',
+  'sky_attack',
   'acrobatics',
   'dragon_ascent',
   'floaty_fall',
@@ -1457,15 +1458,22 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
     }
     if (CELESTIAL_HEAL_MOVE_IDS.has(id)) {
       const isMoon = id === 'moonlight' || id === 'lunar_blessing';
-      const isFloral = id === 'floral_healing' || id === 'jungle_healing';
+      const isJungle = id === 'jungle_healing';
+      const isFloral = id === 'floral_healing' || isJungle;
       return {
         subStyle: 'celestial_heal_beam',
-        paletteOverride: isMoon ? [0xffffff, 0xbae6fd, 0x818cf8] : isFloral ? [0xfff0f6, 0xff85c0, 0x51cf66] : [0xffffff, 0xfff3bf, 0x69db7c],
+        paletteOverride: isMoon
+          ? [0xffffff, 0xbae6fd, 0x818cf8]
+          : isJungle
+            ? [0xd8f5a2, 0x51cf66, 0xff85c0]
+            : isFloral
+              ? [0xfff0f6, 0xff85c0, 0x51cf66]
+              : [0xffffff, 0xfff3bf, 0x69db7c],
         powerScale: 1.1,
         durationScale: 1.12,
         burstWaves: 1,
         audioVariant: 'status_heal',
-        styleTagZh: isMoon ? '皎洁月华光柱' : isFloral ? '繁花馥郁疗愈' : '天降金辉光合',
+        styleTagZh: isMoon ? '皎洁月华光柱' : isJungle ? '翠蔓繁花丛林愈' : isFloral ? '繁花花环馥郁愈' : '天降金辉光合',
         anchorMode: 'caster_follow',
       };
     }
@@ -2056,18 +2064,21 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
   if (AERIAL_DIVE_MOVE_IDS.has(id)) {
     const isEmerald = id === 'dragon_ascent';
     const isBrave = id === 'brave_bird';
+    const isSkyAttack = id === 'sky_attack';
     return {
       subStyle: 'aerial_dive_plunge',
       paletteOverride: isEmerald
         ? [0xd8f5a2, 0x34d399, 0xfbbf24]
         : isBrave
           ? [0xe0f7ff, 0x38bdf8, 0xf97316]
-          : undefined,
-      powerScale: Math.max(powerScale, isEmerald ? 1.25 : 1.05),
+          : isSkyAttack
+            ? [0xffffff, 0xfde047, 0x38bdf8]
+            : undefined,
+      powerScale: Math.max(powerScale, isEmerald ? 1.28 : isSkyAttack ? 1.24 : 1.08),
       durationScale,
       burstWaves: 1,
       audioVariant: 'default',
-      styleTagZh: isEmerald ? '碧穹画龙俯冲' : isBrave ? '青焰勇鸟俯冲' : '高空急降重坠',
+      styleTagZh: isEmerald ? '碧穹画龙俯冲' : isBrave ? '青焰勇鸟展翼俯冲' : isSkyAttack ? '神鸟圣光展翼俯冲' : '高空急降重坠',
     };
   }
   if (AQUATIC_SURGE_MOVE_IDS.has(id)) {
@@ -3220,6 +3231,63 @@ export function resolveMoveStyleProfile3D(input: MoveStyleInput): MoveVisualStyl
       burstWaves: 2,
       audioVariant: 'default',
       styleTagZh: id === 'power_gem' ? '璀璨宝石星爆' : id === 'judgment' ? '阿尔宙斯制裁星爆' : '太晶棱镜光爆',
+    };
+  }
+  if (id === 'bleakwind_storm' || id === 'springtide_storm') {
+    const isBleak = id === 'bleakwind_storm';
+    return {
+      subStyle: 'petal_storm',
+      paletteOverride: isBleak ? [0xfef3c7, 0xd97706, 0x92400e] : [0xfff0f6, 0xf472b6, 0xec4899],
+      powerScale: Math.max(1.16, powerScale),
+      durationScale: 1.14,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh: isBleak ? '枯叶寒风风暴' : '阳春落樱风暴',
+    };
+  }
+  if (id === 'synchronoise' || id === 'clangorous_soulblaze') {
+    const isDragonSoul = id === 'clangorous_soulblaze';
+    return {
+      subStyle: 'melody_wave',
+      paletteOverride: isDragonSoul ? [0xfffbeb, 0xfbbf24, 0xd97706] : [0xffffff, 0xe879f9, 0x7c3aed],
+      powerScale: Math.max(isDragonSoul ? 1.25 : 1.06, powerScale),
+      durationScale: 1.08,
+      burstWaves: 3,
+      audioVariant: 'default',
+      styleTagZh: isDragonSoul ? '炽魂龙鳞烈音爆' : '超能同步共振波',
+    };
+  }
+  if (id === 'core_enforcer') {
+    return {
+      subStyle: 'tri_element_beam',
+      paletteOverride: [0xffffff, 0x34d399, 0x0f172a],
+      powerScale: Math.max(1.22, powerScale),
+      durationScale: 1.12,
+      burstWaves: 1,
+      audioVariant: 'default',
+      styleTagZh: '基格尔德核心射线',
+    };
+  }
+  if (id === 'dragon_energy') {
+    return {
+      subStyle: 'abyssal_pulse',
+      paletteOverride: [0xffffff, 0x60a5fa, 0x7c3aed],
+      powerScale: Math.max(1.24, powerScale),
+      durationScale: 1.1,
+      burstWaves: 2,
+      audioVariant: 'explosion',
+      styleTagZh: '巨龙威能冲击波',
+    };
+  }
+  if (id === 'nihil_light') {
+    return {
+      subStyle: 'prism_starburst',
+      paletteOverride: [0xffffff, 0xe879f9, 0x38bdf8],
+      powerScale: Math.max(1.24, powerScale),
+      durationScale: 1.1,
+      burstWaves: 2,
+      audioVariant: 'default',
+      styleTagZh: '归无圣辉星爆',
     };
   }
   if (id === 'diamond_storm' || id === 'fairy_wind') {
@@ -4593,7 +4661,6 @@ export function resolveMoveCasterMotion3D(input: MoveStyleInput): MoveCasterMoti
       return 'spin_roll';
     case 'fang_chomp':
     case 'elemental_fist_barrage':
-    case 'blade_cleave':
     case 'x_scissor_cleave':
     case 'toxic_stabs':
     case 'shadow_ambush':
@@ -4604,6 +4671,22 @@ export function resolveMoveCasterMotion3D(input: MoveStyleInput): MoveCasterMoti
     case 'spectral_tongue_lick':
     case 'karate_palm_chop':
       return 'melee_rush';
+    case 'blade_cleave':
+      if (
+        damageClass === 'special' ||
+        id === 'air_slash' ||
+        id === 'air_cutter' ||
+        id === 'razor_wind' ||
+        id === 'precipice_blades' ||
+        id === 'spacial_rend' ||
+        id === 'psycho_cut' ||
+        id === 'tachyon_cutter'
+      ) {
+        return 'none';
+      }
+      return 'melee_rush';
+    case 'specialty_throw_bomb':
+      return 'none';
     case 'rapid_flurry':
       return damageClass === 'physical' ? 'melee_rush' : 'none';
     case 'sky_lightning_strike':
@@ -4642,6 +4725,9 @@ export function resolveMoveCasterMotion3D(input: MoveStyleInput): MoveCasterMoti
       break;
   }
 
+  if (id === 'fissure' || id === 'sand_tomb' || id === 'avalanche') {
+    return 'none';
+  }
   if (id === 'giga_impact' || id === 'electro_drift' || id === 'stoked_sparksurfer') {
     return 'dash_through';
   }
@@ -4999,7 +5085,7 @@ export function resolveSkillEntityLabelsZh(input: MoveStyleInput): SkillEntityLa
     return make(type === 'fire' ? '火柱' : type === 'water' ? '水柱' : type === 'rock' ? '岩柱' : '能量柱');
   }
   if (id === 'diamond_storm') return make('钻石');
-  if (prof.subStyle === 'petal_storm') return make(type === 'ice' ? '雪片' : '花瓣');
+  if (prof.subStyle === 'petal_storm') return make(id === 'bleakwind_storm' ? '枯叶' : type === 'ice' ? '雪片' : '花瓣');
   if (prof.subStyle === 'leaf_boomerang') return make(id === 'bonemerang' ? '骨镖' : '飞叶');
   if (prof.subStyle === 'bubble_stream') return make('泡沫');
   if (prof.subStyle === 'seed_barrage') return make('种子');

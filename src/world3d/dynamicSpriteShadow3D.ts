@@ -38,7 +38,7 @@ export const GLOBAL_SHADOW_LIGHT_STATE: GlobalShadowLightState3D = {
   activeLampCount: 0,
 };
 
-const SHARED_SHADOW_COLOR_UNIFORM = { value: new THREE.Color(0x0c1424) };
+const SHARED_SHADOW_COLOR_UNIFORM = { value: new THREE.Color().setHex(0x0c1424, THREE.SRGBColorSpace) };
 
 /** Shared per-frame sky shadow uniforms driving ALL GPU-projected tree, bush & park greenery silhouette shadows */
 export const GLOBAL_FLORA_SHADOW_UNIFORMS = {
@@ -146,6 +146,7 @@ const SPRITE_SHADOW_FRAG = /* glsl */ `
     float finalAlpha = max(castAlpha, contactAlpha);
     if (finalAlpha < 0.015) discard;
     gl_FragColor = vec4(uShadowColor, min(0.68, finalAlpha));
+    #include <colorspace_fragment>
   }
 `;
 
@@ -188,12 +189,13 @@ export function syncGlobalSpriteShadowEnvironment3D(opts: {
   GLOBAL_SHADOW_LIGHT_STATE.overcastSoftness = Math.max(0, Math.min(1, opts.overcastSoftness));
   GLOBAL_SHADOW_LIGHT_STATE.lampGlow = Math.max(0, Math.min(1, opts.lampGlow));
 
-  // Cool slate-blue daytime shadows -> deeper indigo-black nocturnal shadows
+  // Cool slate-blue daytime shadows -> deeper indigo-black nocturnal shadows (converted sRGB -> true linear so HalfFloat pixelStyle RT never lifts shadows grey-blue!)
   const df = GLOBAL_SHADOW_LIGHT_STATE.daylightFactor;
   SHARED_SHADOW_COLOR_UNIFORM.value.setRGB(
     0.03 + df * 0.045,
     0.04 + df * 0.06,
     0.08 + df * 0.09,
+    THREE.SRGBColorSpace,
   );
 
   // Sync unified sun/moon direction, length & weather softness for ALL tree & plant silhouette shadows!
@@ -268,8 +270,8 @@ export function createDynamicSpriteShadowMesh(
     depthWrite: false,
     side: THREE.DoubleSide,
     polygonOffset: true,
-    polygonOffsetFactor: -14,
-    polygonOffsetUnits: -14,
+    polygonOffsetFactor: -16,
+    polygonOffsetUnits: -16,
   });
   mat.customProgramCacheKey = () => 'pk_hd2d_sprite_dual_silhouette_shadow_v2';
   const mesh = new THREE.Mesh(GROUND_SILHOUETTE_SHADOW_GEO, mat);
@@ -522,7 +524,7 @@ export function updateDynamicSpriteShadow3D(
   const ly = opts.localY ?? opts.worldY;
   const lz = opts.localZ ?? opts.worldZ;
 
-  shadow.position.set(lx, ly + 0.055, lz);
+  shadow.position.set(lx, ly + 0.085, lz);
   shadow.rotation.set(0, 0, 0);
   shadow.scale.set(boundR, 1, boundR);
 
@@ -648,6 +650,7 @@ const FLORA_SHADOW_FRAG = /* glsl */ `
     float finalAlpha = max(castAlpha, contactAlpha) * distFade;
     if (finalAlpha < 0.015) discard;
     gl_FragColor = vec4(uShadowColor, min(0.56, finalAlpha));
+    #include <colorspace_fragment>
   }
 `;
 

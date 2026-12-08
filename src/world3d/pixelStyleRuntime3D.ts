@@ -15,6 +15,7 @@ import {
 import { createPixelStylePipeline3D } from './pixelStylePipeline3D';
 import { createPixelSplatTerrain3D } from './pixelSplatTerrain3D';
 import { createPixelSplatWorld3D } from './pixelSplatWorld3D';
+import type { CinemaOpticsConfig } from './cinemaOpticsPost3D';
 
 export type PixelStyleRenderPrefs = Pick<GamePrefs, 'pixelStyle' | 'powerSaver' | 'graphicsQuality'>;
 
@@ -46,6 +47,7 @@ export interface PixelStyleRenderFrameInput {
   floraGroup: THREE.Object3D;
   townsGroup: THREE.Object3D;
   terrain?: PixelStyleTerrainFrameInput;
+  cinemaOptics?: CinemaOpticsConfig | null;
   onEffectiveConfig?: (effective: PixelStylePrefs) => void;
 }
 
@@ -159,7 +161,7 @@ export function createPixelStyleRuntime3D(
       splatTerrain.turfMesh.visible = false;
     }
 
-    pipeline.render(input.renderer, input.scene, input.camera, effective);
+    pipeline.render(input.renderer, input.scene, input.camera, effective, input.cinemaOptics);
     return effective;
   };
 

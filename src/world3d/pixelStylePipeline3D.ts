@@ -6,6 +6,11 @@ import {
   type PixelStyleCategory,
   type PixelStylePrefs,
 } from '../types/pet';
+import {
+  createCinemaOpticsPost3D,
+  type CinemaOpticsConfig,
+  type CinemaOpticsPost3D,
+} from './cinemaOpticsPost3D';
 
 export const PIXEL_STYLE_CAT_KEY = 'pixelStyleCat';
 
@@ -485,9 +490,10 @@ void main() {
       srgb = applyStylePalette(srgb, p, uDitherMode);
     }
 
-    // 1-pixel self-colored pixel-art sprite outline around outer silhouettes & overlapping small orbs!
+    // 1-pixel self-colored pixel-art sprite outline around solid 3D silhouettes & overlapping orbs
+    // (softly attenuated for low-alpha vapor/glow edges so translucent mist NEVER gets hard cardboard sticker borders!)
     if (uOutlineMode > 0) {
-      bool isOuterEdge = rawCol.a >= 0.36 && minNbA < 0.16;
+      bool isOuterEdge = rawCol.a >= 0.46 && minNbA < 0.16;
       bool isInnerOrbSeam = false;
       if (!isOuterEdge && rawDepth < 0.9998) {
         float cDist = linearizeDepth(rawDepth);
@@ -504,11 +510,12 @@ void main() {
       }
 
       if (isOuterEdge) {
+        float edgeWeight = smoothstep(0.42, 0.78, rawCol.a);
         bool litEdge = (aL < 0.16 || aU < 0.16) && !(aR < 0.16 || aD < 0.16);
         if (litEdge && uOutlineMode == 1) {
-          srgb = clamp(srgb * 1.14 + vec3(0.05, 0.04, 0.02), 0.0, 1.0);
+          srgb = clamp(srgb * (1.0 + 0.14 * edgeWeight) + vec3(0.05, 0.04, 0.02) * edgeWeight, 0.0, 1.0);
         } else {
-          float inkStr = uOutlineMode == 2 ? 0.78 : 0.62;
+          float inkStr = (uOutlineMode == 2 ? 0.78 : 0.62) * edgeWeight;
           vec3 deepSelf = srgb * vec3(0.32, 0.26, 0.40);
           vec3 inkTint = mix(deepSelf, vec3(0.09, 0.06, 0.16), 0.36);
           srgb = mix(srgb, inkTint, inkStr);
@@ -542,9 +549,17 @@ uniform sampler2D tDepth;
 uniform vec2 uResolution;
 uniform int uEnableClean;
 uniform int uIsVfxPass;
+uniform int uOutputLinear;
 
 in vec2 vUv;
 out vec4 fragColor;
+
+vec3 srgbToLinear(vec3 c) {
+  c = clamp(c, vec3(0.0), vec3(1.0));
+  vec3 lo = c / 12.92;
+  vec3 hi = pow((c + 0.055) / 1.055, vec3(2.4));
+  return mix(lo, hi, step(vec3(0.04045), c));
+}
 
 const ivec2 N8[8] = ivec2[8](
   ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1),
@@ -652,13 +667,15 @@ void main() {
     }
   }
 
+  vec3 outCol = uOutputLinear == 1 ? srgbToLinear(c0) : c0;
+
   if (uIsVfxPass == 1) {
     gl_FragDepth = rawDepth < 0.9999 ? rawDepth : 0.0001;
-    fragColor = vec4(c0, center.a);
+    fragColor = vec4(outCol, center.a);
   } else {
     gl_FragDepth = rawDepth < 0.9999 ? rawDepth : 0.99985;
     // Opaque geometry behind semi-transparent water/glass in worldRT must composite solidly at alpha 1.0!
-    fragColor = vec4(c0, rawDepth < 0.9998 ? 1.0 : center.a);
+    fragColor = vec4(outCol, rawDepth < 0.9998 ? 1.0 : center.a);
   }
 }
 `;
@@ -669,6 +686,7 @@ export interface PixelStylePipeline3D {
     scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
     config: PixelStylePrefs,
+    cinemaOptics?: CinemaOpticsConfig | null,
   ) => void;
   invalidateTargets: () => void;
   dispose: () => void;
@@ -678,6 +696,8 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
   let worldRT: THREE.WebGLRenderTarget | null = null;
   let styledRT: THREE.WebGLRenderTarget | null = null;
   let vfxRT: THREE.WebGLRenderTarget | null = null;
+  let cinemaPost: CinemaOpticsPost3D | null = null;
+  let lastCinemaEnabled = false;
   let rtWidth = 0;
   let rtHeight = 0;
   let lastLayersBypass = true;
@@ -723,6 +743,7 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
       uResolution: { value: new THREE.Vector2(320, 180) },
       uEnableClean: { value: 1 },
       uIsVfxPass: { value: 0 },
+      uOutputLinear: { value: 0 },
     },
   });
 
@@ -739,6 +760,7 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
       uResolution: { value: new THREE.Vector2(320, 180) },
       uEnableClean: { value: 0 },
       uIsVfxPass: { value: 1 },
+      uOutputLinear: { value: 0 },
     },
   });
 
@@ -794,6 +816,7 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
       vfxRT.dispose();
       vfxRT = null;
     }
+    cinemaPost?.invalidateTargets();
     rtWidth = 0;
     rtHeight = 0;
   };
@@ -826,8 +849,19 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
     scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
     config: PixelStylePrefs,
+    cinemaOptics?: CinemaOpticsConfig | null,
   ): void => {
     const isWebGL2 = renderer.capabilities.isWebGL2;
+    const useCinema = Boolean(isWebGL2 && cinemaOptics?.enabled);
+    if (!useCinema && lastCinemaEnabled) {
+      cinemaPost?.invalidateTargets();
+      lastCinemaEnabled = false;
+    }
+    if (useCinema) {
+      lastCinemaEnabled = true;
+      if (!cinemaPost) cinemaPost = createCinemaOpticsPost3D();
+    }
+
     const isOff = !isWebGL2 || config.preset === 'off' || !hasAnyPixelStyleTarget(config.targets);
 
     if (isOff) {
@@ -840,7 +874,23 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
         lastLayersBypass = true;
       }
       camera.layers.set(LAYER_NATIVE);
-      renderer.render(scene, camera);
+      if (useCinema && cinemaPost && cinemaOptics) {
+        renderer.getDrawingBufferSize(drawSize);
+        const cinemaRT = cinemaPost.prepareSceneTarget(renderer, drawSize.x, drawSize.y);
+        const prevAutoClear = renderer.autoClear;
+        try {
+          renderer.setRenderTarget(cinemaRT);
+          renderer.autoClear = true;
+          renderer.render(scene, camera);
+          renderer.autoClear = false;
+          cinemaPost.compositeToScreen(renderer, camera, cinemaOptics);
+        } finally {
+          renderer.setRenderTarget(null);
+          renderer.autoClear = prevAutoClear;
+        }
+      } else {
+        renderer.render(scene, camera);
+      }
       return;
     }
 
@@ -850,7 +900,23 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
     if (bypass) {
       restorePixelStyleLayers3D(movedNodes);
       camera.layers.set(LAYER_NATIVE);
-      renderer.render(scene, camera);
+      if (useCinema && cinemaPost && cinemaOptics) {
+        renderer.getDrawingBufferSize(drawSize);
+        const cinemaRT = cinemaPost.prepareSceneTarget(renderer, drawSize.x, drawSize.y);
+        const prevAutoClear = renderer.autoClear;
+        try {
+          renderer.setRenderTarget(cinemaRT);
+          renderer.autoClear = true;
+          renderer.render(scene, camera);
+          renderer.autoClear = false;
+          cinemaPost.compositeToScreen(renderer, camera, cinemaOptics);
+        } finally {
+          renderer.setRenderTarget(null);
+          renderer.autoClear = prevAutoClear;
+        }
+      } else {
+        renderer.render(scene, camera);
+      }
       return;
     }
 
@@ -863,6 +929,9 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
       config.pixelScale,
     );
     ensureTargets(renderer, lowW, lowH, hasStylizedWorld, hasStylizedVfx);
+    const compositeTarget =
+      useCinema && cinemaPost ? cinemaPost.prepareSceneTarget(renderer, drawSize.x, drawSize.y) : null;
+    const outputLinearFlag = compositeTarget ? 1 : 0;
 
     camera.updateMatrixWorld();
     const prevAutoClear = renderer.autoClear;
@@ -874,7 +943,7 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
     const outlineIdx = OUTLINE_MODE_INDEX[config.outlineMode] ?? 1;
 
     try {
-      renderer.setRenderTarget(null);
+      renderer.setRenderTarget(compositeTarget);
       if (savedBg && (savedBg as THREE.Color).isColor) {
         renderer.setClearColor(savedBg as THREE.Color, 1);
       } else {
@@ -910,17 +979,18 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
         fsQuad.material = lookMat;
         renderer.render(fsScene, fsCamera);
 
-        renderer.setRenderTarget(null);
+        renderer.setRenderTarget(compositeTarget);
         cleanBlitMat.uniforms.tStyled.value = styledRT.texture;
         cleanBlitMat.uniforms.tDepth.value = worldRT.depthTexture;
         cleanBlitMat.uniforms.uResolution.value.set(lowW, lowH);
         cleanBlitMat.uniforms.uEnableClean.value = config.ditherMode !== 'off' ? 1 : 0;
+        cleanBlitMat.uniforms.uOutputLinear.value = outputLinearFlag;
         fsQuad.material = cleanBlitMat;
         renderer.render(fsScene, fsCamera);
       }
 
       scene.background = null;
-      renderer.setRenderTarget(null);
+      renderer.setRenderTarget(compositeTarget);
       camera.layers.set(LAYER_NATIVE);
       renderer.render(scene, camera);
 
@@ -947,12 +1017,17 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
         fsQuad.material = lookMat;
         renderer.render(fsScene, fsCamera);
 
-        renderer.setRenderTarget(null);
+        renderer.setRenderTarget(compositeTarget);
         vfxBlitMat.uniforms.tStyled.value = styledRT.texture;
         vfxBlitMat.uniforms.tDepth.value = vfxRT.depthTexture;
         vfxBlitMat.uniforms.uResolution.value.set(lowW, lowH);
+        vfxBlitMat.uniforms.uOutputLinear.value = outputLinearFlag;
         fsQuad.material = vfxBlitMat;
         renderer.render(fsScene, fsCamera);
+      }
+
+      if (useCinema && cinemaPost && cinemaOptics && compositeTarget) {
+        cinemaPost.compositeToScreen(renderer, camera, cinemaOptics);
       }
     } finally {
       restorePixelStyleLayers3D(movedNodes);
@@ -966,6 +1041,8 @@ export function createPixelStylePipeline3D(): PixelStylePipeline3D {
 
   const dispose = (): void => {
     disposeTargets();
+    cinemaPost?.dispose();
+    cinemaPost = null;
     fsGeo.dispose();
     lookMat.dispose();
     cleanBlitMat.dispose();

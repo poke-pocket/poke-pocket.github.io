@@ -12,11 +12,29 @@ import {
   writeFractalLightningBolt,
 } from './fractalLightning3D';
 import {
+  createBearTrapJawGeometry,
+  createBeveledAxeHeadGeometry,
+  createBeveledCogwheelGeometry,
+  createBeveledCubeGeometry,
+  createBeveledWarhammerHeadGeometry,
+  createChainLinkGeometry,
+  createCrossguardHiltGeometry,
+  createCrustaceanPincerGeometry,
+  createCurvedShellShardGeometry,
+  createKobanCoinGeometry,
+  createNavalAnchorGeometry,
+  createSculptedBoneGeometry,
+  createSculptedEggGeometry,
+  createSculptedFistGeometry,
+  createShellMineDomeGeometry,
+} from './sculptedPropGeometries3D';
+import {
   attachElectricAuraOverlay,
   buildFangChompVfx,
   buildLifeSiphonVfx,
   buildSignatureStrikeVfx,
   buildStatusAuraRitualVfx,
+  createForwardCasterTracker,
   createPixelOrbCluster,
   createPixelOrbPaletteMats,
   GLOBAL_PUFF_TIME_UNIFORM,
@@ -221,15 +239,58 @@ export function resolveSkillWorldImpactDelaySec3D(params: {
     case 'steel_blade_barrage':
       return 0.3;
     case 'sonic_shockwave_burst':
-      return 0.28;
+      return id === 'giga_impact' ? 0.4 : 0.28;
     case 'fang_chomp':
       return 0.34;
     case 'life_siphon':
       return 0.24;
     case 'status_aura_ritual':
       return 0.16;
-    case 'signature_strike':
+    case 'signature_strike': {
+      const prof = resolveMoveStyleProfile3D({
+        skillId: params.skillId,
+        skillType: params.skillType,
+        behavior: params.behavior as SurvivorSkillMeta['behavior'] | undefined,
+      });
+      // ALL `leap_slam` skills (`bone_club`, `gigaton_hammer`, `wood_hammer`, `crabhammer`, `brave_bird`, `dragon_ascent`, `sky_attack`, `seismic_toss`, `body_slam`...):
+      // caster vaults across the battlefield (~0..0.53s) and slams down right at `0.54s`!
+      if (
+        prof.subStyle === 'anvil_slam' ||
+        prof.subStyle === 'timber_smash' ||
+        prof.subStyle === 'aerial_dive_plunge' ||
+        prof.subStyle === 'martial_throw_slam' ||
+        prof.subStyle === 'seismic_stomp'
+      ) {
+        return 0.54;
+      }
+      // ALL `spin_roll` skills (`mortal_spin`, `flame_wheel`, `rollout`, `gyro_ball`, `play_rough`...):
+      // caster rolls across the battlefield (`0..0.52s`) and impacts right at `0.50s`!
+      if (prof.subStyle === 'flame_wheel_roll' || prof.subStyle === 'play_rough_tumble') {
+        return 0.5;
+      }
+      // ALL `dash_through` skills (`volt_tackle`, `flare_blitz`, `drill_run`, `v_create`, `wing_attack`, `waterfall`...):
+      // caster crouches (`0..0.11s`) and rockets through target right at `0.40s`!
+      if (
+        prof.subStyle === 'comet_dash' ||
+        prof.subStyle === 'speed_dash' ||
+        prof.subStyle === 'drill_horn' ||
+        prof.subStyle === 'v_emblem_dive' ||
+        prof.subStyle === 'wing_gust_cleave' ||
+        prof.subStyle === 'aquatic_surge_dash'
+      ) {
+        return 0.4;
+      }
+      // Close-quarters axe / melee rush strikes land right after caster finishes sprint-in (~0.28s)!
+      if (
+        id === 'stone_axe' ||
+        id === 'mighty_cleave' ||
+        prof.subStyle === 'elemental_fist_barrage' ||
+        prof.subStyle === 'karate_palm_chop'
+      ) {
+        return 0.36;
+      }
       return 0.32;
+    }
     default:
       return 0.18;
   }
@@ -990,55 +1051,172 @@ function createTornadoFunnelGeometry(kind: 'tall' | 'bowl'): THREE.CylinderGeome
   return geo;
 }
 
-/** Sculpted asymmetric 3D curling ocean breaking wave crest (organic uneven crest peaks + hollow barrel curl + ragged apron) */
+/**
+ * Sculpted CLOSED 3D volumetric curling ocean breaking wave slab (asymmetric crest peaks + hollow barrel curl
+ * + thick ocean body underside + closed side caps so it NEVER looks like a 0-thickness curved sheet!).
+ */
 function createBreakingWaveGeometry(): THREE.BufferGeometry {
   const segW = 24;
   const segP = 16;
-  const geo = new THREE.PlaneGeometry(1, 1, segW, segP);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const u = pos.getX(i) + 0.5; // 0..1 across width
-    const v = pos.getY(i) + 0.5; // 0=back trough -> 0.70=crest peak -> 1.0=curling lip forward!
-    const lat = (u - 0.5) * 2; // -1..+1
-    // Asymmetric multi-frequency ocean swell profile so crest NEVER looks like a symmetric geometric rainbow arch!
-    const asymPeak =
-      1 -
-      lat * lat * 0.42 +
-      Math.sin(u * 9.3 + 0.7) * 0.12 +
-      Math.cos(u * 17.7 - 1.2) * 0.065 +
-      Math.sin(u * 3.9 + 2.1) * 0.1;
-    const arch = Math.max(0.18, asymPeak);
-    const sweepBack = -lat * lat * 0.34 + Math.sin(u * 7.1 + 1.4) * 0.08;
+  const cols = segW + 1;
+  const rows = segP + 1;
+  const topPts: THREE.Vector3[] = [];
+  const botPts: THREE.Vector3[] = [];
+  const uvs: number[] = [];
 
-    let z: number;
-    let y: number;
-    if (v <= 0.68) {
-      const t = v / 0.68;
-      z = -0.58 + t * 0.86;
-      y = Math.pow(t, 0.76) * 0.96;
-    } else {
-      const ct = (v - 0.68) / 0.32; // Breaking crest lip curls forward & tumbles irregularly!
-      const ang = ct * Math.PI * (0.76 + Math.sin(u * 11.4 + 0.5) * 0.14);
-      z = 0.28 + Math.sin(ang) * 0.42;
-      y = 0.96 - (1 - Math.cos(ang)) * 0.4;
+  for (let r = 0; r < rows; r++) {
+    const v = r / segP; // 0=back trough -> 0.68=crest peak -> 1.0=curling lip forward
+    for (let c = 0; c < cols; c++) {
+      const u = c / segW;
+      const lat = (u - 0.5) * 2;
+      const asymPeak =
+        1 -
+        lat * lat * 0.42 +
+        Math.sin(u * 9.3 + 0.7) * 0.12 +
+        Math.cos(u * 17.7 - 1.2) * 0.065 +
+        Math.sin(u * 3.9 + 2.1) * 0.1;
+      const arch = Math.max(0.18, asymPeak);
+      const sweepBack = -lat * lat * 0.34 + Math.sin(u * 7.1 + 1.4) * 0.08;
+
+      let z: number;
+      let y: number;
+      if (v <= 0.68) {
+        const t = v / 0.68;
+        z = -0.58 + t * 0.86;
+        y = Math.pow(t, 0.76) * 0.96;
+      } else {
+        const ct = (v - 0.68) / 0.32;
+        const ang = ct * Math.PI * (0.76 + Math.sin(u * 11.4 + 0.5) * 0.14);
+        z = 0.28 + Math.sin(ang) * 0.42;
+        y = 0.96 - (1 - Math.cos(ang)) * 0.4;
+      }
+      const chop =
+        (Math.sin(u * 23.1 + v * 7.4) * 0.032 + Math.cos(u * 13.7 - v * 11.2) * 0.024) * Math.sin(v * Math.PI);
+      const tx = u - 0.5;
+      const ty = Math.max(0.02, (y + chop) * arch);
+      const tz = z + sweepBack;
+      topPts.push(new THREE.Vector3(tx, ty, tz));
+
+      // Solid ocean-volume underside: grounded at rear, thick curling slab under crest, tapering into frothy lip
+      const edgeTaper = 0.35 + 0.65 * Math.sin(u * Math.PI);
+      const thickY = (v < 0.68 ? 0.18 + (v / 0.68) * 0.12 : 0.28 * (1 - ((v - 0.68) / 0.32) * 0.72)) * edgeTaper;
+      const thickZ = (v < 0.68 ? -0.14 : -0.18 * (1 - ((v - 0.68) / 0.32) * 0.55)) * edgeTaper;
+      botPts.push(new THREE.Vector3(tx, Math.max(0, ty - thickY), tz + thickZ));
+      uvs.push(u, v);
     }
-    const chop = (Math.sin(u * 23.1 + v * 7.4) * 0.032 + Math.cos(u * 13.7 - v * 11.2) * 0.024) * Math.sin(v * Math.PI);
-    pos.setXYZ(i, u - 0.5, Math.max(0, (y + chop) * arch), z + sweepBack);
   }
+
+  const positions: number[] = [];
+  const allUvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i < topPts.length; i++) {
+    positions.push(topPts[i].x, topPts[i].y, topPts[i].z);
+    allUvs.push(uvs[i * 2], uvs[i * 2 + 1]);
+  }
+  const botOffset = topPts.length;
+  for (let i = 0; i < botPts.length; i++) {
+    positions.push(botPts[i].x, botPts[i].y, botPts[i].z);
+    allUvs.push(uvs[i * 2], uvs[i * 2 + 1]);
+  }
+
+  // Top wave surface
+  for (let r = 0; r < segP; r++) {
+    for (let c = 0; c < segW; c++) {
+      const a = r * cols + c;
+      const b = a + 1;
+      const d = (r + 1) * cols + c;
+      const e = d + 1;
+      indices.push(a, d, b, b, d, e);
+    }
+  }
+  // Underside / back ocean body (reversed winding for outward normals)
+  for (let r = 0; r < segP; r++) {
+    for (let c = 0; c < segW; c++) {
+      const a = botOffset + r * cols + c;
+      const b = a + 1;
+      const d = botOffset + (r + 1) * cols + c;
+      const e = d + 1;
+      indices.push(a, b, d, b, e, d);
+    }
+  }
+  // Stitch leading curling lip (r = segP) & rear apron (r = 0)
+  for (let c = 0; c < segW; c++) {
+    const f0 = segP * cols + c;
+    const f1 = f0 + 1;
+    indices.push(f0, botOffset + f0, f1, f1, botOffset + f0, botOffset + f1);
+    const b0 = c;
+    const b1 = c + 1;
+    indices.push(b0, b1, botOffset + b0, b1, botOffset + b1, botOffset + b0);
+  }
+  // Stitch left (c = 0) & right (c = segW) side walls
+  for (let r = 0; r < segP; r++) {
+    const l0 = r * cols;
+    const l1 = (r + 1) * cols;
+    indices.push(l0, botOffset + l0, l1, l1, botOffset + l0, botOffset + l1);
+    const r0 = r * cols + segW;
+    const r1 = (r + 1) * cols + segW;
+    indices.push(r0, r1, botOffset + r0, r1, botOffset + r1, botOffset + r0);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(allUvs, 2));
+  geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
 }
 
-/** Gently arched horizontal ribbon geometry for wind-shear curtains (length along Z [0..1], height along Y) */
-function createWindRibbonGeometry(): THREE.PlaneGeometry {
-  const geo = new THREE.PlaneGeometry(1.0, 1.0, 10, 4);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i); // -0.5..0.5 along length
-    const y = pos.getY(i); // -0.5..0.5 height
-    const curveZ = Math.sin((x + 0.5) * Math.PI) * 0.24;
-    pos.setXYZ(i, x, y, curveZ);
+/**
+ * Closed 3D aerodynamic lenticular airfoil wind-stream ribbon (length along X [-0.5..0.5], height along Y,
+ * cambered Z arch with genuine 3D spine thickness so side/3-4 views catch volumetric sunlight!).
+ */
+function createWindRibbonGeometry(): THREE.BufferGeometry {
+  const segX = 12;
+  const segY = 4;
+  const cols = segX + 1;
+  const rows = segY + 1;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (const side of [1, -1]) {
+    for (let r = 0; r < rows; r++) {
+      const v = r / segY;
+      const y = v - 0.5;
+      const vEnv = Math.sin(v * Math.PI);
+      for (let c = 0; c < cols; c++) {
+        const u = c / segX;
+        const x = u - 0.5;
+        const uEnv = Math.sin(u * Math.PI);
+        const curveZ = uEnv * 0.24;
+        const thick = 0.085 * uEnv * vEnv;
+        positions.push(x, y * (0.22 + 0.78 * uEnv), curveZ + side * thick);
+        uvs.push(u, v);
+      }
+    }
   }
+
+  const stride = cols * rows;
+  for (let r = 0; r < segY; r++) {
+    for (let c = 0; c < segX; c++) {
+      const a = r * cols + c;
+      const b = a + 1;
+      const d = (r + 1) * cols + c;
+      const e = d + 1;
+      indices.push(a, b, d, b, e, d);
+      const ba = stride + a;
+      const bb = stride + b;
+      const bd = stride + d;
+      const be = stride + e;
+      indices.push(ba, bd, bb, bb, bd, be);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
 }
@@ -1064,23 +1242,56 @@ function createCrookedVineGeometry(): THREE.CylinderGeometry {
   return geo;
 }
 
-/** Razor-sharp curved crescent anime slash arc (tapers to needle tips at both ends!) */
-function createCrescentSlashGeometry(): THREE.PlaneGeometry {
+/**
+ * Closed 3D biconvex beveled crescent blade (4-facet lenticular cross-section with sculpted central spine ridge
+ * tapering cleanly to razor inner/outer edges and needle ends — ZERO paper-thin PlaneGeometry!).
+ */
+function createCrescentSlashGeometry(): THREE.BufferGeometry {
   const segU = 18;
-  const segV = 4;
-  const geo = new THREE.PlaneGeometry(1.0, 1.0, segU, segV);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const u = pos.getX(i) + 0.5; // 0..1 along sweeping arc
-    const v = pos.getY(i) + 0.5; // 0=inner edge, 1=outer razor blade edge
-    const arcSpan = Math.PI * 0.78;
+  const arcSpan = Math.PI * 0.78;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  // 4 vertices per cross-section ring: 0=inner edge, 1=upper bevel ridge, 2=outer razor edge, 3=lower bevel ridge
+  for (let i = 0; i <= segU; i++) {
+    const u = i / segU;
     const ang = (u - 0.5) * arcSpan;
+    const sinA = Math.sin(ang);
+    const cosA = Math.cos(ang);
     const bladeProfile = Math.sin(u * Math.PI);
     const width = 0.04 + Math.pow(bladeProfile, 0.72) * 0.46;
-    const r = 1.0 + (v - 0.5) * width;
-    const twistY = Math.sin(u * Math.PI * 1.5) * 0.08 * (v - 0.5);
-    pos.setXYZ(i, Math.sin(ang) * r, twistY, Math.cos(ang) * r - 0.65);
+    const ridgeThick = 0.095 * Math.pow(bladeProfile, 0.68);
+    const rInner = 1.0 - 0.5 * width;
+    const rMid = 1.0 + 0.04 * width;
+    const rOuter = 1.0 + 0.5 * width;
+    const twistIn = Math.sin(u * Math.PI * 1.5) * 0.08 * -0.5;
+    const twistMid = 0;
+    const twistOut = Math.sin(u * Math.PI * 1.5) * 0.08 * 0.5;
+
+    positions.push(
+      sinA * rInner, twistIn, cosA * rInner - 0.65,
+      sinA * rMid, twistMid + ridgeThick, cosA * rMid - 0.65,
+      sinA * rOuter, twistOut, cosA * rOuter - 0.65,
+      sinA * rMid, twistMid - ridgeThick, cosA * rMid - 0.65,
+    );
+    uvs.push(u, 0.0, u, 0.52, u, 1.0, u, 0.48);
   }
+
+  for (let i = 0; i < segU; i++) {
+    const a = i * 4;
+    const b = (i + 1) * 4;
+    // 4 beveled faces around the lenticular perimeter
+    for (let k = 0; k < 4; k++) {
+      const kNext = (k + 1) % 4;
+      indices.push(a + k, b + k, a + kNext, a + kNext, b + k, b + kNext);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
 }
@@ -1105,21 +1316,289 @@ function createClawTendrilGeometry(): THREE.CylinderGeometry {
   return geo;
 }
 
-/** Thin asymmetric undulating shockwave skirt (paired with FBM mode 5 so it NEVER looks like a solid rubber donut!) */
-function createRaggedBandGeometry(): THREE.CylinderGeometry {
-  const geo = new THREE.CylinderGeometry(1.0, 0.78, 0.36, 28, 3, true);
-  geo.translate(0, 0.18, 0);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const ang = Math.atan2(z, x);
-    // Asymmetric multi-harmonic non-circular warp so shockwaves NEVER look mechanically round!
-    const warp = 1.0 + 0.16 * Math.sin(ang * 3.0 + 0.7) + 0.11 * Math.cos(ang * 5.0 - 1.3) + 0.07 * Math.sin(ang * 7.0 + 2.2);
-    const waveY = y * (0.65 + 0.55 * (0.5 + 0.5 * Math.sin(ang * 4.0 - 0.9)));
-    pos.setXYZ(i, x * warp, waveY, z * warp);
+/**
+ * Closed 3D sculpted double-walled shockwave collar (genuine radial wall thickness + undulating top crest ridge
+ * so shockwaves have volumetric bevel depth instead of a zero-thickness hollow lampshade cylinder!).
+ */
+function createRaggedBandGeometry(): THREE.BufferGeometry {
+  const segA = 28;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  // 4-point closed cross-section around circumference:
+  // 0 = bottom-outer, 1 = top-crest-outer, 2 = top-crest-inner, 3 = bottom-inner
+  for (let i = 0; i <= segA; i++) {
+    const u = i / segA;
+    const ang = u * Math.PI * 2;
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    const warp =
+      1.0 +
+      0.16 * Math.sin(ang * 3.0 + 0.7) +
+      0.11 * Math.cos(ang * 5.0 - 1.3) +
+      0.07 * Math.sin(ang * 7.0 + 2.2);
+    const topH = 0.36 * (0.65 + 0.55 * (0.5 + 0.5 * Math.sin(ang * 4.0 - 0.9)));
+    const rBotOut = 0.84 * warp;
+    const rTopOut = 1.04 * warp;
+    const rTopIn = 0.88 * warp;
+    const rBotIn = 0.68 * warp;
+
+    positions.push(
+      ca * rBotOut, 0.0, sa * rBotOut,
+      ca * rTopOut, topH, sa * rTopOut,
+      ca * rTopIn, topH * 0.92, sa * rTopIn,
+      ca * rBotIn, 0.02, sa * rBotIn,
+    );
+    uvs.push(u, 0.0, u, 1.0, u, 0.92, u, 0.04);
   }
+
+  for (let i = 0; i < segA; i++) {
+    const a = i * 4;
+    const b = (i + 1) * 4;
+    for (let k = 0; k < 4; k++) {
+      const kNext = (k + 1) % 4;
+      indices.push(a + k, a + kNext, b + k, a + kNext, b + kNext, b + k);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Closed 3D thick beveled Mach shock cone (outer shell + inner recess wall + beveled rear rim,
+ * replacing open-ended paper-thin ConeGeometry).
+ */
+function createVolumetricShockConeGeometry(): THREE.BufferGeometry {
+  const segA = 14;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  // Cross-section along cone axis Y in [-0.5..0.5]:
+  // 0=tip(0,0.5), 1=mid-outer, 2=base-outer, 3=base-inner, 4=inner-apex
+  for (let i = 0; i <= segA; i++) {
+    const u = i / segA;
+    const ang = u * Math.PI * 2;
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    positions.push(
+      ca * 0.03, 0.5, sa * 0.03,
+      ca * 0.54, 0.02, sa * 0.54,
+      ca * 1.0, -0.5, sa * 1.0,
+      ca * 0.84, -0.48, sa * 0.84,
+      ca * 0.02, 0.32, sa * 0.02,
+    );
+    uvs.push(u, 1.0, u, 0.52, u, 0.0, u, 0.05, u, 0.85);
+  }
+
+  for (let i = 0; i < segA; i++) {
+    const a = i * 5;
+    const b = (i + 1) * 5;
+    for (let k = 0; k < 4; k++) {
+      indices.push(a + k, b + k, a + k + 1, a + k + 1, b + k, b + k + 1);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Cupped 3D sculpted petal / leaf / bird feather (closed diamond cross-section with central vein ridge
+ * and natural gentle longitudinal arch — ZERO flat plane!).
+ */
+function createSculptedPetalGeometry(): THREE.BufferGeometry {
+  const segL = 8;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segL; i++) {
+    const u = i / segL; // 0=stem -> 1=tip
+    const z = u - 0.5;
+    const widthProfile = Math.sin(Math.pow(u, 0.72) * Math.PI);
+    const hw = 0.02 + widthProfile * 0.34;
+    const cupY = Math.sin(u * Math.PI) * 0.14;
+    const thick = 0.065 * widthProfile;
+    // 0=left edge, 1=upper central vein, 2=right edge, 3=lower central vein
+    positions.push(
+      -hw, cupY + 0.03 * widthProfile, z,
+      0, cupY + thick, z,
+      hw, cupY + 0.03 * widthProfile, z,
+      0, cupY - thick, z,
+    );
+    uvs.push(0.0, u, 0.5, u, 1.0, u, 0.5, u);
+  }
+
+  for (let i = 0; i < segL; i++) {
+    const a = i * 4;
+    const b = (i + 1) * 4;
+    for (let k = 0; k < 4; k++) {
+      const kNext = (k + 1) % 4;
+      indices.push(a + k, b + k, a + kNext, a + kNext, b + k, b + kNext);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Crisp brilliant-cut 3D faceted diamond crystal gem (table crown + girdle + deep pavilion apex,
+ * for Diamond Storm / Power Gem / Prism Starburst / Sharpen).
+ */
+function createFacetedDiamondGeometry(): THREE.BufferGeometry {
+  const sides = 8;
+  const pts: number[] = [];
+  const uvs: number[] = [];
+  const idx: number[] = [];
+  // Vertex 0: top table center; 1..sides: crown rim; (sides+1)..(2*sides): girdle; (2*sides+1): bottom pavilion point
+  pts.push(0, 0.52, 0);
+  uvs.push(0.5, 1.0);
+  for (let k = 0; k < sides; k++) {
+    const a = (k / sides) * Math.PI * 2;
+    pts.push(Math.cos(a) * 0.32, 0.5, Math.sin(a) * 0.32);
+    uvs.push(k / sides, 0.85);
+  }
+  for (let k = 0; k < sides; k++) {
+    const a = ((k + 0.5) / sides) * Math.PI * 2;
+    pts.push(Math.cos(a) * 0.54, 0.16, Math.sin(a) * 0.54);
+    uvs.push((k + 0.5) / sides, 0.55);
+  }
+  const botIdx = 1 + sides * 2;
+  pts.push(0, -0.62, 0);
+  uvs.push(0.5, 0.0);
+
+  for (let k = 0; k < sides; k++) {
+    const kn = (k + 1) % sides;
+    const c0 = 1 + k;
+    const c1 = 1 + kn;
+    const g0 = 1 + sides + k;
+    const g1 = 1 + sides + kn;
+    idx.push(0, c1, c0);
+    idx.push(c0, c1, g0);
+    idx.push(c1, g1, g0);
+    idx.push(g0, g1, botIdx);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(idx);
+  const nonIdx = geo.toNonIndexed();
+  nonIdx.computeVertexNormals();
+  geo.dispose();
+  return nonIdx;
+}
+
+/**
+ * Thick 45°-beveled 3D 6-pointed crystalline snowflake star (`ExtrudeGeometry`, for Blizzard / Powder Snow / Icy Wind).
+ */
+function createVolumetricSnowCrystalGeometry(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  const points = 6;
+  const outerR = 0.52;
+  const innerR = 0.2;
+  for (let i = 0; i < points * 2; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = (i / (points * 2)) * Math.PI * 2;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    if (i === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  }
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.08,
+    bevelEnabled: true,
+    bevelThickness: 0.04,
+    bevelSize: 0.035,
+    bevelSegments: 1,
+    curveSegments: 1,
+  });
+  geo.translate(0, 0, -0.04);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Thick 3D beveled diamond-section sword / needle / broadblade (centered along Y in [0..1],
+ * crisp 4-facet metallic bevel catching specular highlights for Blade Cleave / X-Scissor / Toxic Stabs).
+ */
+function createBeveledSwordBladeGeometry(): THREE.BufferGeometry {
+  const rings: { y: number; wx: number; wz: number }[] = [
+    { y: 0.0, wx: 0.16, wz: 0.065 },
+    { y: 0.12, wx: 0.26, wz: 0.09 },
+    { y: 0.72, wx: 0.21, wz: 0.075 },
+    { y: 1.0, wx: 0.012, wz: 0.012 },
+  ];
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (const rg of rings) {
+    positions.push(
+      -rg.wx, rg.y, 0,
+      0, rg.y, rg.wz,
+      rg.wx, rg.y, 0,
+      0, rg.y, -rg.wz,
+    );
+    uvs.push(0, rg.y, 0.5, rg.y, 1, rg.y, 0.5, rg.y);
+  }
+
+  for (let r = 0; r < rings.length - 1; r++) {
+    const a = r * 4;
+    const b = (r + 1) * 4;
+    for (let k = 0; k < 4; k++) {
+      const kNext = (k + 1) % 4;
+      indices.push(a + k, a + kNext, b + k, a + kNext, b + kNext, b + k);
+    }
+  }
+  // Bottom cap
+  indices.push(0, 2, 1, 0, 3, 2);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  const nonIdx = geo.toNonIndexed();
+  nonIdx.computeVertexNormals();
+  geo.dispose();
+  return nonIdx;
+}
+
+/**
+ * Authentic 3D beveled spinning gyroscope / metallic flywheel body (`LatheGeometry` with upper/lower spindle tips
+ * and heavy equatorial flange — for Gyro Ball / Rapid Spin / Steel Roller / Ice Spinner).
+ */
+function createGyroTopGeometry(): THREE.BufferGeometry {
+  const profile: THREE.Vector2[] = [
+    new THREE.Vector2(0.0, -0.62),
+    new THREE.Vector2(0.14, -0.34),
+    new THREE.Vector2(0.42, -0.22),
+    new THREE.Vector2(0.62, -0.10),
+    new THREE.Vector2(0.66, 0.0),
+    new THREE.Vector2(0.62, 0.10),
+    new THREE.Vector2(0.42, 0.22),
+    new THREE.Vector2(0.14, 0.34),
+    new THREE.Vector2(0.0, 0.62),
+  ];
+  const geo = new THREE.LatheGeometry(profile, 10);
   geo.computeVertexNormals();
   return geo;
 }
@@ -1538,70 +2017,80 @@ void main() {
     return;
   }
 
+  vec3 sunDir = normalize(vec3(0.45, 0.82, 0.38));
+  float ndl = clamp(dot(n, sunDir) * 0.5 + 0.5, 0.0, 1.0);
+  vec3 halfVec = normalize(sunDir + vDir);
+  float specGlint = pow(max(0.0, dot(n, halfVec)), 14.0);
+
   if (uMode < 2.5) {
-    // MODE 2: Howling Blizzard snow-squall curtain (organic diagonal wind-sheared FBM snow sheets)
+    // MODE 2: Volumetric sunlit Blizzard snow-squall (LIT_3D_V2 directional cel-shading + glacial rim!)
     vec2 sqP = vec2(qW.x * 0.45 + qW.z * 0.45 + u * 2.8 + v * 2.4 - uTime * 3.6, v * 3.6 - uTime * 1.4) + vec2(uSeed * 2.1, 0.0);
     float nSq = fbm(sqP * 1.35);
     float env = smoothstep(0.0, 0.18, v) * smoothstep(1.0, 0.62, v);
-    float density = smoothstep(0.26, 0.78, nSq) * env;
-    if (density < 0.1) discard;
-    vec3 col = mix(uColDeep, uColMid, smoothstep(0.28, 0.56, nSq));
-    col = mix(col, uColCore, smoothstep(0.58, 0.82, nSq));
+    float density = smoothstep(0.22, 0.74, nSq) * env;
+    if (density < 0.12) discard;
+    float snowLit = floor(clamp(ndl * 0.58 + nSq * 0.36 + fresnel * 0.22, 0.0, 1.0) * 4.0) / 3.6;
+    vec3 col = mix(uColDeep, uColMid, smoothstep(0.18, 0.62, snowLit));
+    col = mix(col, uColCore, smoothstep(0.58, 0.94, snowLit + specGlint * 0.45));
     gl_FragColor = vec4(col, clamp(density * uOpacity, 0.0, 0.92));
     return;
   }
 
   if (uMode < 3.5) {
-    // MODE 3: Sweeping aerodynamic wind-shear ribbon (organic warped air-stream wisps!)
+    // MODE 3: 3D Volumetric aerodynamic wind-shear / mist flow (LIT_3D_V2 cylindrical wrap lighting + Fresnel catchlight!)
     vec2 wP = vec2(v * 3.4 - uTime * 5.2 + uSeed, u * 4.5 + qW.y * 0.6);
     float nW = fbm(wP * 1.25);
-    float env = smoothstep(0.0, 0.18, vUv.x) * smoothstep(1.0, 0.82, vUv.x) * smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.78, vUv.y);
-    float mask = smoothstep(0.34, 0.74, nW) * env;
-    if (mask < 0.08) discard;
-    vec3 col = mix(uColMid, uColCore, smoothstep(0.54, 0.78, nW));
+    float env = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x) * smoothstep(0.0, 0.16, vUv.y) * smoothstep(1.0, 0.84, vUv.y);
+    float mask = smoothstep(0.24, 0.68, nW + 0.12) * env;
+    if (mask < 0.1) discard;
+    float windLit = floor(clamp(ndl * 0.62 + nW * 0.32 + fresnel * 0.26, 0.0, 1.0) * 4.0) / 3.6;
+    vec3 col = mix(uColDeep, uColMid, smoothstep(0.14, 0.58, windLit));
+    col = mix(col, uColCore, smoothstep(0.56, 0.92, windLit + specGlint * 0.42));
     gl_FragColor = vec4(col, mask * uOpacity);
     return;
   }
 
   if (uMode < 4.5) {
-    // MODE 4: Blazing helical plasma / crystalline ice / solar energy beam!
+    // MODE 4: 3D Cylindrical helical plasma / crystalline ice / solar energy beam (LIT_3D_V2 volume core + specular ridge!)
     vec2 pCoord = vec2(u * 3.2 - v * 4.8 + uTime * 4.6 + uSeed, v * 6.5 - uTime * 6.2);
     float nP = fbm(pCoord * 1.35);
     float helix = 0.5 + 0.5 * sin(u * 12.56 - v * 18.0 + uTime * 22.0 + nP * 3.2 + uSeed);
-    float band = clamp(0.32 + helix * 0.42 + nP * 0.36, 0.0, 1.0);
+    float coreVol = pow(clamp(1.0 - fresnel, 0.0, 1.0), 1.25);
+    float band = clamp(0.22 + ndl * 0.34 + helix * 0.28 + nP * 0.24 + coreVol * 0.26, 0.0, 1.0);
     float endFade = smoothstep(0.0, 0.05, v) * smoothstep(1.0, 0.94, v);
-    vec3 col = mix(uColDeep, uColMid, smoothstep(0.16, 0.56, band));
-    col = mix(col, uColCore, smoothstep(0.56, 0.88, band + (1.0 - fresnel) * 0.32));
-    gl_FragColor = vec4(col, clamp((0.58 + band * 0.42) * endFade * uOpacity, 0.0, 1.0));
+    vec3 col = mix(uColDeep, uColMid, smoothstep(0.16, 0.58, band));
+    col = mix(col, uColCore, smoothstep(0.56, 0.90, band + specGlint * 0.48));
+    gl_FragColor = vec4(col, clamp((0.64 + band * 0.36) * endFade * uOpacity, 0.0, 1.0));
     return;
   }
 
   if (uMode < 5.5) {
-    // MODE 5: Ragged FBM-shattered organic shockwave / aurora / sonic arc (breaks circles into natural irregular wisps!)
-    vec2 rP = vec2(qW.x * 0.82 - qW.z * 0.67 + u * 3.6 - uTime * 2.4, v * 2.8 - uTime * 4.2) + vec2(uSeed * 2.9, uSeed * 1.3);
+    // MODE 5: 3D Sculpted beveled kinetic blade / shock-collar / crystal wave (LIT_3D_V2 strong directional bevel light!)
+    vec2 rP = vec2(qW.x * 0.82 - qW.z * 0.67 + u * 3.2 - uTime * 2.4, v * 2.6 - uTime * 4.0) + vec2(uSeed * 2.9, uSeed * 1.3);
     float nA = fbm(rP * 1.15);
-    float nB = fbm(rP * 2.45 + vec2(nA * 1.8, -uTime * 1.5));
-    float vEdge = smoothstep(0.0, 0.24, v) * smoothstep(1.0, 0.48 + nA * 0.32, v);
-    // Deliberately break ~50% of the circumference into organic drifting shards (ZERO solid rubber donuts!)
-    float shard = smoothstep(0.38, 0.72, nA * 0.62 + nB * 0.38) * vEdge;
+    float nB = fbm(rP * 2.35 + vec2(nA * 1.4, -uTime * 1.4));
+    float vEdge = smoothstep(0.0, 0.16, v) * smoothstep(1.0, 0.62 + nA * 0.22, v);
+    float shard = smoothstep(0.24, 0.64, nA * 0.58 + nB * 0.42 + 0.18) * vEdge;
     if (shard < 0.14) discard;
-    float cel = floor(clamp(nB * 0.65 + (1.0 - v) * 0.45, 0.0, 1.0) * 3.5) / 3.0;
-    vec3 col = mix(uColDeep, uColMid, smoothstep(0.15, 0.6, cel));
-    col = mix(col, uColCore, smoothstep(0.6, 0.92, cel));
-    gl_FragColor = vec4(col, clamp(shard * uOpacity, 0.0, 0.92));
+    float litBevel = clamp(ndl * 0.64 + nB * 0.28 + fresnel * 0.24, 0.0, 1.0);
+    float cel = floor(litBevel * 4.0) / 3.6;
+    vec3 col = mix(uColDeep, uColMid, smoothstep(0.14, 0.58, cel));
+    col = mix(col, uColCore, smoothstep(0.56, 0.92, cel + specGlint * 0.55));
+    gl_FragColor = vec4(col, clamp((0.62 + shard * 0.38) * uOpacity, 0.0, 0.96));
     return;
   }
 
-  // MODE 6: Torn abyssal / spectral smoky void matter (jagged dark core + crackling glowing rim veins!)
+  // MODE 6: 3D Volumetric abyssal / spectral void matter (LIT_3D_V2 directional shadow sculpt + eerie rim veins!)
   vec2 vP = vec2(qW.x * 1.1 + qW.z * 0.9 - uTime * 2.1, qW.y * 1.25 + v * 3.2 - uTime * 3.4) + vec2(uSeed * 3.7, uSeed * 2.1);
   float nV1 = fbm(vP * 1.35);
   float nV2 = fbm(vP * 2.75 + vec2(-nV1 * 2.0, uTime * 1.8));
-  float tear = smoothstep(0.26, 0.68, nV1 * 0.58 + nV2 * 0.42 + fresnel * 0.38);
+  float tear = smoothstep(0.22, 0.66, nV1 * 0.56 + nV2 * 0.44 + fresnel * 0.36);
   if (tear < 0.16) discard;
-  float vein = smoothstep(0.62, 0.86, nV2 + fresnel * 0.42);
-  vec3 col = mix(uColDeep, uColMid, smoothstep(0.28, 0.65, nV1 + fresnel * 0.3));
+  float voidLit = clamp(ndl * 0.55 + nV1 * 0.32 + fresnel * 0.34, 0.0, 1.0);
+  float vein = smoothstep(0.60, 0.86, nV2 + fresnel * 0.42 + specGlint * 0.35);
+  vec3 col = mix(uColDeep, uColMid, smoothstep(0.22, 0.68, voidLit));
   col = mix(col, uColCore, vein);
-  gl_FragColor = vec4(col, clamp(tear * uOpacity, 0.0, 0.95));
+  gl_FragColor = vec4(col, clamp(tear * uOpacity, 0.0, 0.96));
 }
 `;
 
@@ -1726,13 +2215,14 @@ export function createPhysicalSkillVfx3D(
   const microOrbGeo = new THREE.SphereGeometry(0.28, 8, 6);
   const waveCrestGeo = createBreakingWaveGeometry();
   const windRibbonGeo = createWindRibbonGeometry();
-  const openTubeGeo = new THREE.CylinderGeometry(1.0, 0.18, 1.0, 12, 10, true);
+  const openTubeGeo = new THREE.CylinderGeometry(1.0, 0.18, 1.0, 12, 10, false);
   openTubeGeo.translate(0, 0.5, 0);
-  const beamTubeGeo = new THREE.CylinderGeometry(1.0, 1.0, 1.0, 12, 8, true);
+  const beamTubeGeo = new THREE.CylinderGeometry(1.0, 1.0, 1.0, 12, 8, false);
   const ringArcGeo = new THREE.TorusGeometry(1.0, 0.13, 5, 16);
   ringArcGeo.rotateX(Math.PI * 0.5);
+  const sonicRingGeo = new THREE.TorusGeometry(1.0, 0.14, 7, 24);
   const slashGeo = new THREE.ConeGeometry(0.18, 2.2, 4, 1);
-  const shockConeGeo = new THREE.ConeGeometry(1.0, 1.0, 12, 1, true);
+  const shockConeGeo = createVolumetricShockConeGeometry();
   const tornadoTallGeo = createTornadoFunnelGeometry('tall');
   const tornadoBowlGeo = createTornadoFunnelGeometry('bowl');
   const crookedVineGeo = createCrookedVineGeometry();
@@ -1741,6 +2231,26 @@ export function createPhysicalSkillVfx3D(
   const raggedBandGeo = createRaggedBandGeometry();
   const crystalPaneGeo = createBeveledGlassPaneGeometry();
   const hexShieldGeo = createBeveledHexShieldGeometry();
+  const sculptedPetalGeo = createSculptedPetalGeometry();
+  const diamondGemGeo = createFacetedDiamondGeometry();
+  const snowCrystalGeo = createVolumetricSnowCrystalGeometry();
+  const beveledBladeGeo = createBeveledSwordBladeGeometry();
+  const gyroWheelGeo = createGyroTopGeometry();
+  const sculptedBoneGeo = createSculptedBoneGeometry();
+  const warhammerHeadGeo = createBeveledWarhammerHeadGeometry();
+  const pincerGeo = createCrustaceanPincerGeometry();
+  const beveledCubeGeo = createBeveledCubeGeometry();
+  const sculptedEggGeo = createSculptedEggGeometry();
+  const curvedShellShardGeo = createCurvedShellShardGeometry();
+  const beveledCogwheelGeo = createBeveledCogwheelGeometry();
+  const kobanCoinGeo = createKobanCoinGeometry();
+  const navalAnchorGeo = createNavalAnchorGeometry();
+  const chainLinkGeo = createChainLinkGeometry();
+  const beveledAxeHeadGeo = createBeveledAxeHeadGeometry();
+  const crossguardHiltGeo = createCrossguardHiltGeometry();
+  const sculptedFistGeo = createSculptedFistGeometry();
+  const bearTrapJawGeo = createBearTrapJawGeometry();
+  const shellMineDomeGeo = createShellMineDomeGeometry();
   const groundDecalGeo = new THREE.PlaneGeometry(1, 1);
   groundDecalGeo.rotateX(-Math.PI * 0.5);
 
@@ -1757,6 +2267,7 @@ export function createPhysicalSkillVfx3D(
     openTubeGeo,
     beamTubeGeo,
     ringArcGeo,
+    sonicRingGeo,
     slashGeo,
     shockConeGeo,
     tornadoTallGeo,
@@ -1767,6 +2278,26 @@ export function createPhysicalSkillVfx3D(
     raggedBandGeo,
     crystalPaneGeo,
     hexShieldGeo,
+    sculptedPetalGeo,
+    diamondGemGeo,
+    snowCrystalGeo,
+    beveledBladeGeo,
+    gyroWheelGeo,
+    sculptedBoneGeo,
+    warhammerHeadGeo,
+    pincerGeo,
+    beveledCubeGeo,
+    sculptedEggGeo,
+    curvedShellShardGeo,
+    beveledCogwheelGeo,
+    kobanCoinGeo,
+    navalAnchorGeo,
+    chainLinkGeo,
+    beveledAxeHeadGeo,
+    crossguardHiltGeo,
+    sculptedFistGeo,
+    bearTrapJawGeo,
+    shellMineDomeGeo,
     groundDecalGeo,
   ];
 
@@ -2094,6 +2625,30 @@ export function createPhysicalSkillVfx3D(
       return m;
     };
 
+    const makeLitEnergyMat = (
+      color: number,
+      opacity = 0.92,
+      additive = false,
+      emissiveHex = color,
+      emissiveIntensity = additive ? 0.56 : 0.42,
+    ): THREE.MeshPhongMaterial => {
+      const m = new THREE.MeshPhongMaterial({
+        color,
+        emissive: emissiveHex,
+        emissiveIntensity,
+        shininess: 108,
+        specular: new THREE.Color(0xffffff),
+        transparent: opacity < 0.99 || additive,
+        opacity,
+        depthWrite: !additive && opacity >= 0.92,
+        blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+        flatShading: true,
+        side: THREE.DoubleSide,
+      });
+      materials.push(m);
+      return m;
+    };
+
     const makeGroundDecalMat = (opts: {
       mode: 0 | 1 | 2;
       coreHex: number;
@@ -2158,7 +2713,7 @@ export function createPhysicalSkillVfx3D(
           uColDeep: { value: new THREE.Color(opts.deepHex) },
         },
       });
-      sm.customProgramCacheKey = () => 'elem_stream_v1';
+      sm.customProgramCacheKey = () => 'elem_stream_v2';
       materials.push(sm);
       return sm;
     };
@@ -2657,6 +3212,28 @@ export function createPhysicalSkillVfx3D(
       group.add(lipMesh);
       group.add(washMesh);
 
+      // 14 boiling 3D PIXEL_PUFF breaking whitecap foam billows tumbling along the thick curling barrel crest!
+      const isMuddy = styleProfile.subStyle === 'muddy_surge' || skillId === 'muddy_water';
+      const foamOrbMats = createPixelOrbPaletteMats(
+        makeBasicMat,
+        makeLambertMat,
+        isMuddy ? 0xf5ebe0 : 0xffffff,
+        isMuddy ? 0xc2a684 : 0xd0f4ff,
+        isMuddy ? 0x7c5c3e : 0x38bdf8,
+        isMuddy ? 0x45311e : 0x0a4482,
+      );
+      const foamPuffs: { mesh: THREE.Mesh; uLat: number; ph: number; sc: number }[] = [];
+      for (let fi = 0; fi < 14; fi++) {
+        const fm = new THREE.Mesh(microOrbGeo, fi % 3 === 0 ? foamOrbMats.coreMat : foamOrbMats.midMat);
+        group.add(fm);
+        foamPuffs.push({
+          mesh: fm,
+          uLat: ((fi + 0.5) / 14 - 0.5) * 1.85,
+          ph: fi * 1.73,
+          sc: rnd(0.55, 1.05) * Math.min(1.65, scaleBoost),
+        });
+      }
+
       // Start ocean swell cleanly IN FRONT of the Pokémon (never behind its back!)
       const travelStartX = from.x + dirX * 0.72;
       const travelStartZ = from.z + dirZ * 0.72;
@@ -2709,6 +3286,20 @@ export function createPhysicalSkillVfx3D(
           washMesh.scale.set(waveWidth * 1.2 * flipWaveX, Math.max(0.28, waveHeight * 0.34), waveDepth * 1.8);
           syncStreamMat(washMat, age * 1.2 + 1.4, fade * 0.7);
 
+          // Volumetric 3D whitecap foam billows cresting & tumbling along the breaking wave barrel!
+          foamOrbMats.setFade(fade);
+          for (const fp of foamPuffs) {
+            fp.mesh.visible = fade > 0.04;
+            const latDist = fp.uLat * waveWidth * 0.44;
+            const archDrop = 1 - Math.min(0.65, fp.uLat * fp.uLat * 0.42);
+            const fwdOff = waveDepth * (0.36 - fp.uLat * fp.uLat * 0.22);
+            const fx = cx + perpX * latDist + dirX * fwdOff;
+            const fz = cz + perpZ * latDist + dirZ * fwdOff;
+            const fy = sampleGroundY(fx, fz) + waveHeight * (0.68 * archDrop) + Math.sin(age * 9 + fp.ph) * 0.18;
+            fp.mesh.position.set(fx, fy, fz);
+            fp.mesh.scale.setScalar(fp.sc * (0.55 + 0.55 * crestHeightEnv) * fade);
+          }
+
           emitAcc += dt;
           if (p < 0.88 && emitAcc >= 0.032) {
             emitAcc = 0;
@@ -2755,45 +3346,75 @@ export function createPhysicalSkillVfx3D(
     else if (archetype === 'ice_spears') {
       const isBlizzard = skillId === 'blizzard' || skillId === 'sheer_cold';
       const duration = isBlizzard ? 3.8 : 1.75;
+      const disposableIceGeos: THREE.BufferGeometry[] = [];
       const beamSegs: THREE.Mesh[] = [];
       const beamHaloSegs: THREE.Mesh[] = [];
-      const beamCoreMat = makeBasicMat(0xf4feff, 0.96, true);
+      const beamCoreMat = makeLitEnergyMat(0xf4feff, 0.96, false, 0x99f6ff, 0.65);
       const beamHaloMat = makeElementalStreamMat({
         mode: 4,
         coreHex: 0xffffff,
         midHex: 0x72e6ff,
         deepHex: 0x268cd8,
         wobble: 0.03,
-        additive: true,
+        additive: false,
         opacity: 0.82,
       });
-      const frostRings: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number }[] = [];
+      const frostRings: { mesh: THREE.Mesh; mat: THREE.MeshPhongMaterial; phase: number }[] = [];
       const iceBeamDir = new THREE.Vector3(dirX, 0, dirZ).normalize();
       const iceRingQuat = new THREE.Quaternion().setFromUnitVectors(UP_VEC, iceBeamDir);
 
-      // For Blizzard: layered howling snow-squall funnel & sweeping whiteout mist curtains!
-      const squallSheets: { mesh: THREE.Mesh; mat: THREE.Material; baseR: number; h: number; spd: number }[] = [];
+      // For Blizzard: 18 swirling boiling 3D PIXEL_PUFF whiteout clouds + 16 3D beveled snow crystals + 4 helical 3D wind tubes!
+      const snowOrbMats = isBlizzard
+        ? createPixelOrbPaletteMats(makeBasicMat, makeLambertMat, 0xffffff, 0xd8f5ff, 0x7dd3fc, 0x3b82f6)
+        : null;
+      const snowCloudPuffs: { mesh: THREE.Mesh; ang0: number; r: number; h: number; spd: number; sc: number; ph: number }[] = [];
+      const snowCrystalMat = makeGlossyMat(0xe8fbff, 0x7dd3fc, 0.45, 160, 0xffffff, 0.96);
+      const snowCrystals: { mesh: THREE.Mesh; ang0: number; r: number; h: number; spd: number; sc: number; spin: number }[] = [];
+      const blizzardWindMat = makeLitEnergyMat(0xd0f4ff, 0.82, false, 0x7dd3fc, 0.52);
+      const blizzardTubes: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; pts: THREE.Vector3[]; radii: number[]; phase: number; rBase: number; hMax: number }[] = [];
 
       const beamJointZigs: { f: number; zig: number; vZig: number }[] = [];
-      if (isBlizzard) {
-        for (let si = 0; si < 2; si++) {
-          const sMat = makeElementalStreamMat({
-            mode: 2,
-            coreHex: 0xffffff,
-            midHex: si === 0 ? 0xd0efff : 0xe4f7ff,
-            deepHex: 0x7cbde4,
-            wobble: 0.16,
-            additive: false,
-            opacity: si === 0 ? 0.72 : 0.56,
+      if (isBlizzard && snowOrbMats) {
+        for (let ci = 0; ci < 18; ci++) {
+          const cm = new THREE.Mesh(microOrbGeo, ci % 3 === 0 ? snowOrbMats.coreMat : ci % 2 === 0 ? snowOrbMats.midMat : snowOrbMats.deepMat);
+          group.add(cm);
+          snowCloudPuffs.push({
+            mesh: cm,
+            ang0: (ci / 18) * Math.PI * 2 + rnd(-0.2, 0.2),
+            r: rnd(1.4, 5.4) * Math.min(1.65, scaleBoost),
+            h: rnd(0.55, 4.4) * Math.min(1.5, scaleBoost),
+            spd: castSpinSign * rnd(1.8, 3.6),
+            sc: rnd(0.85, 1.85) * Math.min(1.6, scaleBoost),
+            ph: rnd(0, Math.PI * 2),
           });
-          const sm = new THREE.Mesh(tornadoBowlGeo, sMat);
-          group.add(sm);
-          squallSheets.push({
-            mesh: sm,
-            mat: sMat,
-            baseR: (si === 0 ? 4.4 : 6.6) * Math.min(1.85, scaleBoost),
-            h: (si === 0 ? 6.2 : 8.4) * Math.min(1.65, scaleBoost),
-            spd: castSpinSign * (si === 0 ? 1.85 : -1.25),
+        }
+        for (let fi = 0; fi < 16; fi++) {
+          const fm = new THREE.Mesh(snowCrystalGeo, snowCrystalMat);
+          group.add(fm);
+          snowCrystals.push({
+            mesh: fm,
+            ang0: (fi / 16) * Math.PI * 2,
+            r: rnd(1.2, 5.8) * Math.min(1.65, scaleBoost),
+            h: rnd(0.65, 5.0) * Math.min(1.5, scaleBoost),
+            spd: castSpinSign * rnd(2.2, 4.6),
+            sc: rnd(0.45, 0.92) * Math.min(1.55, scaleBoost),
+            spin: randSign() * rnd(3.0, 6.5),
+          });
+        }
+        const BLIZ_PTS = 22;
+        for (let ti = 0; ti < 4; ti++) {
+          const g = createTaperedBoltGeometry(BLIZ_PTS, 5);
+          disposableIceGeos.push(g);
+          const tm = new THREE.Mesh(g, blizzardWindMat);
+          group.add(tm);
+          blizzardTubes.push({
+            geo: g,
+            mesh: tm,
+            pts: Array.from({ length: BLIZ_PTS }, () => new THREE.Vector3()),
+            radii: Array.from({ length: BLIZ_PTS }, () => 0.14),
+            phase: (ti / 4) * Math.PI * 2,
+            rBase: (2.2 + ti * 0.95) * Math.min(1.65, scaleBoost),
+            hMax: (3.6 + ti * 0.85) * Math.min(1.5, scaleBoost),
           });
         }
       } else {
@@ -2824,7 +3445,7 @@ export function createPhysicalSkillVfx3D(
           beamHaloSegs.push(h);
         }
         for (let ri = 0; ri < 4; ri++) {
-          const rMat = makeBasicMat(ri % 2 === 0 ? 0xe8fbff : 0x72e6ff, 0.84, true);
+          const rMat = makeLitEnergyMat(ri % 2 === 0 ? 0xe8fbff : 0x72e6ff, 0.88, false, 0x99f6ff, 0.58);
           const rm = new THREE.Mesh(ringArcGeo, rMat);
           rm.visible = false;
           group.add(rm);
@@ -2834,8 +3455,8 @@ export function createPhysicalSkillVfx3D(
 
       // Ground-embedded crystalline frost clusters (subtle natural frost shards for Blizzard; full frost ridge for Ice Beam)
       const spikeCount = Math.max(2, Math.min(28, Math.round(10 * entityCountMult)));
-      const outerIceMat = makeGlossyMat(0xa8f0ff, 0x38bdf8, 0.34, 108, 0xffffff, 0.9);
-      const innerIceMat = makeBasicMat(0xf4feff, 0.78, true);
+      const outerIceMat = makeGlossyMat(0xa8f0ff, 0x38bdf8, 0.34, 108, 0xffffff, 0.92);
+      const innerIceMat = makeGlossyMat(0xf4feff, 0xbae6fd, 0.58, 160, 0xffffff, 0.86);
       const spears: {
         outer: THREE.Mesh;
         inner: THREE.Mesh;
@@ -2889,23 +3510,59 @@ export function createPhysicalSkillVfx3D(
         age: 0,
         duration,
         materials,
+        geometries: disposableIceGeos,
         lightIndex: -1,
         update: (dt, age, p) => {
           const stormEnv = Math.min(1, age / 0.45) * Math.min(1, (1 - p) / 0.22);
 
-          // Swirling volumetric snow-squall walls & freezing ground fog for Blizzard!
-          if (isBlizzard) {
+          // Swirling volumetric 3D PIXEL_PUFF whiteout billows, 3D snow crystals & helical squall tubes for Blizzard!
+          if (isBlizzard && snowOrbMats) {
             const centerX = to.x;
             const centerZ = to.z;
             const centerY = sampleGroundY(centerX, centerZ);
-            for (let si = 0; si < squallSheets.length; si++) {
-              const sq = squallSheets[si];
-              sq.mesh.visible = stormEnv > 0.04;
-              sq.mesh.position.set(centerX, centerY - 0.25, centerZ);
-              sq.mesh.rotation.y = age * sq.spd;
-              const grow = 0.55 + stormEnv * 0.52;
-              sq.mesh.scale.set(sq.baseR * grow, sq.h * (0.45 + stormEnv * 0.6), sq.baseR * grow);
-              syncStreamMat(sq.mat, age * (si === 0 ? 1.1 : 0.85), stormEnv * (si === 0 ? 0.64 : 0.46));
+            snowOrbMats.setFade(stormEnv);
+            snowCrystalMat.opacity = stormEnv * 0.96;
+            blizzardWindMat.opacity = stormEnv * 0.82;
+            const grow = 0.55 + stormEnv * 0.52;
+            for (const cp of snowCloudPuffs) {
+              cp.mesh.visible = stormEnv > 0.04;
+              const a = cp.ang0 + age * cp.spd;
+              const rr = cp.r * grow;
+              cp.mesh.position.set(
+                centerX + Math.cos(a) * rr,
+                centerY + cp.h * (0.45 + 0.55 * stormEnv) + Math.sin(age * 4 + cp.ph) * 0.45,
+                centerZ + Math.sin(a) * rr,
+              );
+              cp.mesh.scale.setScalar(cp.sc * stormEnv);
+            }
+            for (const sc of snowCrystals) {
+              sc.mesh.visible = stormEnv > 0.04;
+              const a = sc.ang0 + age * sc.spd;
+              const rr = sc.r * grow;
+              sc.mesh.position.set(
+                centerX + Math.cos(a) * rr,
+                centerY + sc.h * (0.5 + 0.5 * stormEnv) + Math.cos(age * 3.5 + sc.ang0) * 0.55,
+                centerZ + Math.sin(a) * rr,
+              );
+              sc.mesh.rotation.set(age * sc.spin, -a, age * sc.spin * 0.7);
+              sc.mesh.scale.setScalar(sc.sc * stormEnv);
+            }
+            for (const bt of blizzardTubes) {
+              bt.mesh.visible = stormEnv > 0.04;
+              if (!bt.mesh.visible) continue;
+              const nPts = bt.pts.length;
+              for (let k = 0; k < nPts; k++) {
+                const u = k / (nPts - 1);
+                const ang = bt.phase + age * 4.2 * castSpinSign + u * Math.PI * 2.2;
+                const rr = bt.rBase * (0.72 + u * 0.55) * grow;
+                bt.pts[k].set(
+                  centerX + Math.cos(ang) * rr,
+                  centerY + 0.35 + u * bt.hMax * (0.55 + 0.45 * stormEnv),
+                  centerZ + Math.sin(ang) * rr,
+                );
+                bt.radii[k] = Math.max(0.03, (0.06 + Math.sin(u * Math.PI) * 0.16) * Math.min(1.5, scaleBoost) * stormEnv);
+              }
+              updateTaperedBoltGeometry(bt.geo, bt.pts, bt.radii, 5);
             }
           }
 
@@ -3173,15 +3830,21 @@ export function createPhysicalSkillVfx3D(
         });
       }
 
-      const cloudMat = makeLambertMat(0x303a4c, arcAccentHex, 0.25, 0.88);
+      // High-altitude airy ionized thunder-rim halo (strictly high >= 24m, open ring, translucent rim-glow
+      // so overhead thunder clouds NEVER sit low or form an opaque dark lid blocking the battlefield ground!)
+      const cloudMat = makeLambertMat(0x567094, arcAccentHex, 0.48, 0.32);
+      cloudMat.depthWrite = false;
       const stormClouds: THREE.Mesh[] = [];
+      const clampedSkyScale = Math.min(1.65, scaleBoost);
       if (isSkyBolt) {
         for (let ci = 0; ci < 5; ci++) {
-          const ang = (ci / 5) * Math.PI * 2;
-          const r = ci === 0 ? 0 : 2.2 * scaleBoost;
+          const ang = (ci / 5) * Math.PI * 2 + 0.3;
+          const r = (2.6 + (ci % 2) * 0.9) * clampedSkyScale;
           const cm = new THREE.Mesh(billowGeo, cloudMat);
-          cm.position.set(to.x + Math.cos(ang) * r, groundAtTo + 14.5 + (ci % 2) * 0.9, to.z + Math.sin(ang) * r);
-          cm.scale.set(2.9 * scaleBoost, 1.15 * scaleBoost, 2.6 * scaleBoost);
+          cm.name = `Thunder_HighRimCloud_${ci}`;
+          cm.userData.pixelStyleAlwaysNative = true;
+          cm.position.set(to.x + Math.cos(ang) * r, groundAtTo + 24.5 + (ci % 2) * 1.2, to.z + Math.sin(ang) * r);
+          cm.scale.set(1.75 * clampedSkyScale, 0.58 * clampedSkyScale, 1.55 * clampedSkyScale);
           group.add(cm);
           stormClouds.push(cm);
         }
@@ -3199,7 +3862,7 @@ export function createPhysicalSkillVfx3D(
       const rebuildBoltGeometry = (seedVal: number, tremorPhase = 0) => {
         const clampedScale = Math.min(2.1, scaleBoost);
         const startPt = isSkyBolt
-          ? TMP_A.set(to.x + skyTiltX, Math.max(groundAtTo, to.y) + 14.8, to.z + skyTiltZ)
+          ? TMP_A.set(to.x + skyTiltX, Math.max(groundAtTo, to.y) + 24.8, to.z + skyTiltZ)
           : computeMuzzlePos(0.46).add(new THREE.Vector3(0, 0.16, 0));
         const endPt = TMP_B.set(to.x, isSkyBolt ? to.y + 0.15 : to.y, to.z);
         const boltLen = Math.max(0.5, startPt.distanceTo(endPt));
@@ -3393,8 +4056,8 @@ export function createPhysicalSkillVfx3D(
             casterFlashMat.opacity = Math.max(0, strobe * 0.82 * (1 - p * 0.45));
           } else {
             const cloudFade = Math.min(1, (age + 0.06) / 0.18) * Math.min(1, (1 - p) / 0.25);
-            cloudMat.opacity = cloudFade * 0.86;
-            cloudMat.emissiveIntensity = 0.22 + strobe * 1.45;
+            cloudMat.opacity = cloudFade * 0.3;
+            cloudMat.emissiveIntensity = 0.42 + strobe * 1.55;
             for (const cm of stormClouds) cm.visible = cloudFade > 0.03;
           }
 
@@ -3465,6 +4128,7 @@ export function createPhysicalSkillVfx3D(
       for (let ri = 0; ri < 2; ri++) {
         const rm = makeBasicMat(ri === 0 ? 0xb59b78 : 0x8f7758, 0.34, false);
         const rMesh = new THREE.Mesh(ringArcGeo, rm);
+        rMesh.userData.pixelStyleAlwaysNative = true;
         rMesh.visible = false;
         group.add(rMesh);
         quakeRings.push({ mesh: rMesh, mat: rm, delay: ri * 0.24 });
@@ -3613,7 +4277,7 @@ export function createPhysicalSkillVfx3D(
       const boulders: {
         mesh: THREE.Mesh;
         telegraph: THREE.Mesh;
-        telegraphMat: THREE.MeshBasicMaterial;
+        telegraphMat: THREE.MeshPhongMaterial;
         tx: number;
         tz: number;
         ty: number;
@@ -3639,7 +4303,7 @@ export function createPhysicalSkillVfx3D(
         mesh.visible = false;
         group.add(mesh);
 
-        const telegraphMat = makeBasicMat(isAvalanche ? 0x38bdf8 : 0x28211b, 0.55, isAvalanche);
+        const telegraphMat = makeLitEnergyMat(isAvalanche ? 0x38bdf8 : 0x5c4a3a, 0.62, false, isAvalanche ? 0x7dd3fc : 0x3b2f26, isAvalanche ? 0.5 : 0.28);
         const telegraph = new THREE.Mesh(ringArcGeo, telegraphMat);
         telegraph.position.set(tx, ty + 0.09, tz);
         telegraph.visible = false;
@@ -3852,44 +4516,81 @@ export function createPhysicalSkillVfx3D(
     // 9A. GALE STREAM (`hurricane` / `暴风`) — Curved translucent pixel wind-shear ribbon curtains!
     // -------------------------------------------------------------------------
     else if (archetype === 'gale_stream') {
-      const duration = skillId === 'hurricane' ? 2.8 : 1.55;
-      const ribbonCount = 16;
-      const ribbons: {
+      const isHurricane = skillId === 'hurricane';
+      const duration = isHurricane ? 2.8 : 1.55;
+      const disposableGaleGeos: THREE.BufferGeometry[] = [];
+      const galeTubeMatA = makeLitEnergyMat(0xdbf4ff, 0.88, false, 0x99e9f2, 0.52);
+      const galeTubeMatB = makeLitEnergyMat(0x90d8f8, 0.84, false, 0x56b4e9, 0.46);
+      const windOrbMats = createPixelOrbPaletteMats(makeBasicMat, makeLambertMat, 0xffffff, 0xd8f5ff, 0x8ad6f5, 0x4b8fb8);
+      const leafMat = makeGlossyMat(0x69db4c, 0x2f9e44, 0.28, 92, 0xffffff, 0.96);
+
+      // 8 sculpted silky-smooth 3D helical rushing wind-stream tubes (`createTaperedBoltGeometry`) carving through the corridor!
+      const TUBE_PTS = 24;
+      const tubeCount = isHurricane ? 10 : 7;
+      const corridorLen = Math.max(13, horizDist + 7.5 * Math.min(1.6, scaleBoost));
+      const windTubes: {
+        geo: THREE.BufferGeometry;
         mesh: THREE.Mesh;
-        mat: THREE.Material;
+        pts: THREE.Vector3[];
+        radii: number[];
         delay: number;
         travelDur: number;
         lat: number;
         heightOff: number;
         len: number;
-        bandH: number;
-        roll: number;
+        swirlR: number;
+        phase: number;
       }[] = [];
-
-      const corridorLen = Math.max(15, horizDist + 9.0 * Math.min(1.6, scaleBoost));
-      for (let i = 0; i < ribbonCount; i++) {
-        const mat = makeElementalStreamMat({
-          mode: 3,
-          coreHex: 0xffffff,
-          midHex: i % 2 === 0 ? 0xc0ecff : 0x8ad6f5,
-          deepHex: 0x56a4d4,
-          wobble: 0.04,
-          additive: i % 3 === 0,
-          opacity: 0.76,
-        });
-        const mesh = new THREE.Mesh(windRibbonGeo, mat);
+      for (let i = 0; i < tubeCount; i++) {
+        const g = createTaperedBoltGeometry(TUBE_PTS, 5);
+        disposableGaleGeos.push(g);
+        const mesh = new THREE.Mesh(g, i % 2 === 0 ? galeTubeMatA : galeTubeMatB);
         mesh.visible = false;
         group.add(mesh);
-        ribbons.push({
+        windTubes.push({
+          geo: g,
           mesh,
-          mat,
-          delay: (i / ribbonCount) * 0.46 + rnd(0, 0.12),
-          travelDur: rnd(0.42, 0.72),
-          lat: rnd(-0.55, 0.55) * 6.8 * scaleBoost,
-          heightOff: rnd(0.45, 3.6) * Math.min(1.7, scaleBoost),
-          len: rnd(3.2, 7.4) * Math.min(1.8, scaleBoost),
-          bandH: rnd(0.55, 1.35) * Math.min(1.6, scaleBoost),
-          roll: rnd(-0.55, 0.55),
+          pts: Array.from({ length: TUBE_PTS }, () => new THREE.Vector3()),
+          radii: Array.from({ length: TUBE_PTS }, () => 0.12),
+          delay: (i / tubeCount) * 0.42 + rnd(0, 0.08),
+          travelDur: rnd(0.5, 0.78),
+          lat: rnd(-0.55, 0.55) * 5.2 * scaleBoost,
+          heightOff: rnd(0.55, 3.1) * Math.min(1.6, scaleBoost),
+          len: rnd(3.2, 6.2) * Math.min(1.65, scaleBoost),
+          swirlR: rnd(0.32, 0.85) * scaleBoost,
+          phase: rnd(0, Math.PI * 2),
+        });
+      }
+
+      // 14 rolling boiling 3D PIXEL_PUFF wind-cloud puffs + 8 tumbling 3D sculpted leaves caught in the gale!
+      const galePuffs: { mesh: THREE.Mesh; u0: number; travelDur: number; lat: number; hOff: number; sc: number; ph: number }[] = [];
+      for (let i = 0; i < 14; i++) {
+        const pm = new THREE.Mesh(microOrbGeo, i % 3 === 0 ? windOrbMats.coreMat : windOrbMats.midMat);
+        pm.visible = false;
+        group.add(pm);
+        galePuffs.push({
+          mesh: pm,
+          u0: i / 14,
+          travelDur: rnd(0.55, 0.85),
+          lat: rnd(-0.6, 0.6) * 4.8 * scaleBoost,
+          hOff: rnd(0.45, 2.8) * Math.min(1.5, scaleBoost),
+          sc: rnd(0.68, 1.35) * Math.min(1.6, scaleBoost),
+          ph: rnd(0, Math.PI * 2),
+        });
+      }
+      const galeLeaves: { mesh: THREE.Mesh; u0: number; travelDur: number; lat: number; hOff: number; sc: number; spin: number }[] = [];
+      for (let i = 0; i < 8; i++) {
+        const lm = new THREE.Mesh(sculptedPetalGeo, leafMat);
+        lm.visible = false;
+        group.add(lm);
+        galeLeaves.push({
+          mesh: lm,
+          u0: i / 8,
+          travelDur: rnd(0.48, 0.72),
+          lat: rnd(-0.55, 0.55) * 4.5 * scaleBoost,
+          hOff: rnd(0.5, 2.6) * Math.min(1.5, scaleBoost),
+          sc: rnd(0.52, 0.92) * Math.min(1.5, scaleBoost),
+          spin: randSign() * rnd(5.0, 9.5),
         });
       }
 
@@ -3901,11 +4602,17 @@ export function createPhysicalSkillVfx3D(
         age: 0,
         duration,
         materials,
+        geometries: disposableGaleGeos,
         lightIndex: -1,
         update: (dt, age, p) => {
           syncTrackedCaster(dt, 'rigid');
           const galeActive = age < duration - 0.42;
           const endFade = Math.min(1, (1 - p) / 0.18);
+          galeTubeMatA.opacity = 0.88 * endFade;
+          galeTubeMatB.opacity = 0.84 * endFade;
+          windOrbMats.setFade(endFade);
+          leafMat.opacity = 0.96 * endFade;
+
           emitAcc += dt;
           if (galeActive && emitAcc >= 0.055) {
             emitAcc = 0;
@@ -3917,46 +4624,82 @@ export function createPhysicalSkillVfx3D(
               y: sampleGroundY(sx, sz) + 0.55 + Math.random() * 1.6,
               z: sz,
               kind: PARTICLE_KIND.LEAF,
-              count: 10,
-              speedMin: 13.5,
-              speedMax: 23.0,
+              count: 8,
+              speedMin: 10.5,
+              speedMax: 18.0,
               dirX,
               dirY: 0.06,
               dirZ,
               upBias: 0.65,
-              spread: 0.22,
+              spread: 0.25,
               radiusMin: 0.09,
-              radiusMax: 0.18,
+              radiusMax: 0.17,
               lifeMin: 0.75,
-              lifeMax: 1.45,
+              lifeMax: 1.4,
               palette: [0xf4fcff, 0x9cd8f5, 0x69db4c, 0xd8f3ff],
             });
           }
 
-          for (const rb of ribbons) {
-            if (age < rb.delay) {
-              rb.mesh.visible = false;
+          for (const wt of windTubes) {
+            if (age < wt.delay) {
+              wt.mesh.visible = false;
               continue;
             }
-            const elapsed = age - rb.delay;
-            const cycleIdx = Math.floor(elapsed / rb.travelDur);
-            if (!galeActive && cycleIdx > Math.floor((duration - 0.42 - rb.delay) / rb.travelDur)) {
-              rb.mesh.visible = false;
+            const elapsed = age - wt.delay;
+            const cycleIdx = Math.floor(elapsed / wt.travelDur);
+            if (!galeActive && cycleIdx > Math.floor((duration - 0.42 - wt.delay) / wt.travelDur)) {
+              wt.mesh.visible = false;
               continue;
             }
-            const lt = (elapsed % rb.travelDur) / rb.travelDur;
-            rb.mesh.visible = true;
-            // Launch ribbons cleanly IN FRONT of the Pokémon (+0.85m) so wind never covers its back!
-            const distMid = 0.85 + lt * corridorLen;
-            const wobble = Math.sin(age * 16 + rb.delay * 22) * 0.35;
-            const mx = from.x + dirX * distMid + perpX * (rb.lat + wobble);
-            const mz = from.z + dirZ * distMid + perpZ * (rb.lat + wobble);
-            const my = sampleGroundY(mx, mz) + rb.heightOff + Math.sin(lt * Math.PI * 2 + rb.delay * 10) * 0.25;
-            rb.mesh.position.set(mx, my, mz);
-            rb.mesh.rotation.set(rb.roll, yaw + Math.PI * 0.5, 0, 'YXZ');
-            const envScale = 0.65 + Math.sin(lt * Math.PI) * 0.55;
-            rb.mesh.scale.set(rb.len * envScale, rb.bandH, 1.0);
-            syncStreamMat(rb.mat, age * 1.4 + rb.delay * 5.0, Math.sin(lt * Math.PI) * 0.76 * endFade);
+            const lt = (elapsed % wt.travelDur) / wt.travelDur;
+            const env = Math.sin(lt * Math.PI);
+            wt.mesh.visible = env > 0.04;
+            if (!wt.mesh.visible) continue;
+            const headDist = 0.85 + lt * corridorLen;
+            for (let k = 0; k < TUBE_PTS; k++) {
+              const u = k / (TUBE_PTS - 1);
+              const d = Math.max(0.4, headDist - (1 - u) * wt.len);
+              const twist = u * Math.PI * (isHurricane ? 2.15 : 1.45) + age * 9.5 + wt.phase;
+              const latWob = wt.lat + Math.cos(twist) * wt.swirlR;
+              const px = from.x + dirX * d + perpX * latWob;
+              const pz = from.z + dirZ * d + perpZ * latWob;
+              const py = sampleGroundY(px, pz) + wt.heightOff + Math.sin(twist) * wt.swirlR * 0.68;
+              wt.pts[k].set(px, py, pz);
+              wt.radii[k] = Math.max(0.025, (0.04 + Math.sin(u * Math.PI) * (isHurricane ? 0.16 : 0.12)) * scaleBoost * env * endFade);
+            }
+            updateTaperedBoltGeometry(wt.geo, wt.pts, wt.radii, 5);
+          }
+
+          for (const gp of galePuffs) {
+            const raw = age / gp.travelDur + gp.u0;
+            const u = raw - Math.floor(raw);
+            if (age < gp.u0 * 0.25 || (!galeActive && Math.floor(raw) > Math.floor((duration - 0.42) / gp.travelDur + gp.u0))) {
+              gp.mesh.visible = false;
+              continue;
+            }
+            gp.mesh.visible = endFade > 0.04;
+            const d = 0.85 + u * corridorLen * 0.92;
+            const wob = Math.sin(age * 9 + gp.ph) * 0.65 * scaleBoost;
+            const px = from.x + dirX * d + perpX * (gp.lat + wob);
+            const pz = from.z + dirZ * d + perpZ * (gp.lat + wob);
+            gp.mesh.position.set(px, sampleGroundY(px, pz) + gp.hOff + Math.cos(age * 7 + gp.ph) * 0.35, pz);
+            gp.mesh.scale.setScalar(gp.sc * Math.sin(u * Math.PI) * endFade);
+          }
+
+          for (const gl of galeLeaves) {
+            const raw = age / gl.travelDur + gl.u0;
+            const u = raw - Math.floor(raw);
+            if (age < gl.u0 * 0.25 || (!galeActive && Math.floor(raw) > Math.floor((duration - 0.42) / gl.travelDur + gl.u0))) {
+              gl.mesh.visible = false;
+              continue;
+            }
+            gl.mesh.visible = endFade > 0.04;
+            const d = 0.85 + u * corridorLen;
+            const px = from.x + dirX * d + perpX * (gl.lat + Math.sin(age * 11 + gl.u0 * 9) * 0.8 * scaleBoost);
+            const pz = from.z + dirZ * d + perpZ * (gl.lat + Math.sin(age * 11 + gl.u0 * 9) * 0.8 * scaleBoost);
+            gl.mesh.position.set(px, sampleGroundY(px, pz) + gl.hOff + Math.cos(age * 8 + gl.u0 * 7) * 0.4, pz);
+            gl.mesh.rotation.set(age * gl.spin, yaw + age * gl.spin * 0.8, age * gl.spin * 0.6);
+            gl.mesh.scale.setScalar(gl.sc * Math.sin(u * Math.PI) * endFade);
           }
         },
       };
@@ -4018,7 +4761,7 @@ export function createPhysicalSkillVfx3D(
       const crownHex = isWindTornado
         ? 0xd8eaf2
         : isMagma
-          ? 0x3b2624
+          ? 0x7c3e32
           : isFire
             ? 0xff922b
             : isWater
@@ -4091,9 +4834,10 @@ export function createPhysicalSkillVfx3D(
         });
       }
 
-      // Swirling storm crown clouds capping the wide upper funnel mouth!
+      // Swirling airy crown wisps capping the upper funnel mouth (translucent, never an opaque dark lid!)
       const crownCount = 7;
-      const crownMat = makeLambertMat(crownHex, isFire ? 0xd93a0c : 0x102030, isFire ? 0.45 : 0.08, 0.82);
+      const crownMat = makeLambertMat(crownHex, isFire ? 0xe84814 : 0x3b6078, isFire ? 0.58 : 0.2, 0.46);
+      crownMat.depthWrite = false;
       const crownPuffs: { mesh: THREE.Mesh; phase: number; rBase: number; sc: number }[] = [];
       for (let i = 0; i < crownCount; i++) {
         const m = new THREE.Mesh(billowGeo, crownMat);
@@ -4193,7 +4937,7 @@ export function createPhysicalSkillVfx3D(
           const topBend = swayAmp * curR;
           const topOffX = Math.sin(4.4 - age * 4.2 + castSeed * 0.07) * topBend;
           const topOffZ = Math.cos(3.8 - age * 3.7 + castSeed * 0.07 * 1.3) * topBend;
-          crownMat.opacity = env * 0.78;
+          crownMat.opacity = env * 0.42;
           for (const cr of crownPuffs) {
             const ang = cr.phase + age * castSpinSign * 3.8;
             const rr = cr.rBase * (0.6 + env * 0.45);
@@ -4654,7 +5398,7 @@ export function createPhysicalSkillVfx3D(
       const slashCount = Math.max(3, Math.min(28, Math.round(9 * entityCountMult)));
       const slashes: {
         mesh: THREE.Mesh;
-        mat: THREE.MeshBasicMaterial;
+        mat: THREE.MeshPhongMaterial;
         delay: number;
         angZ: number;
         angY: number;
@@ -4663,7 +5407,7 @@ export function createPhysicalSkillVfx3D(
       }[] = [];
 
       for (let i = 0; i < slashCount; i++) {
-        const mat = makeBasicMat(i % 2 === 0 ? 0xfff2c2 : 0xff6b2b, 0.95, true);
+        const mat = makeLitEnergyMat(i % 2 === 0 ? 0xfff2c2 : 0xff6b2b, 0.95, false, i % 2 === 0 ? 0xffe066 : 0xff922b, 0.56);
         const mesh = new THREE.Mesh(crescentSlashGeo, mat);
         mesh.visible = false;
         group.add(mesh);
@@ -4678,10 +5422,10 @@ export function createPhysicalSkillVfx3D(
         });
       }
 
-      // Forward punch-rush impact streaks bridging Pokémon -> strike zone + expanding FBM air-burst ring (ZERO rigid cone!)
-      const rushStreaks: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; delay: number; lat: number; offY: number }[] = [];
+      // Forward punch-rush impact streaks bridging Pokémon -> strike zone + expanding sculpted 3D shockwave ring!
+      const rushStreaks: { mesh: THREE.Mesh; mat: THREE.MeshPhongMaterial; delay: number; lat: number; offY: number }[] = [];
       for (let i = 0; i < 4; i++) {
-        const rMat = makeBasicMat(i % 2 === 0 ? 0xfff4cc : 0xff8c38, 0.86, true);
+        const rMat = makeLitEnergyMat(i % 2 === 0 ? 0xfff4cc : 0xff8c38, 0.9, false, 0xffd43b, 0.55);
         const rMesh = new THREE.Mesh(unitCylGeo, rMat);
         rMesh.visible = false;
         group.add(rMesh);
@@ -4693,16 +5437,8 @@ export function createPhysicalSkillVfx3D(
           offY: 0.45 + (i % 3) * 0.35,
         });
       }
-      const shockMat = makeElementalStreamMat({
-        mode: 5,
-        coreHex: 0xffffff,
-        midHex: 0xffe066,
-        deepHex: 0xff6b2b,
-        wobble: 0.06,
-        additive: true,
-        opacity: 0.85,
-      });
-      const shockWave = new THREE.Mesh(raggedBandGeo, shockMat);
+      const shockMat = makeLitEnergyMat(0xffe066, 0.9, false, 0xff6b2b, 0.55);
+      const shockWave = new THREE.Mesh(ringArcGeo, shockMat);
       shockWave.visible = false;
       group.add(shockWave);
 
@@ -5790,24 +6526,9 @@ export function createPhysicalSkillVfx3D(
         0xd0a6ff,
         0x9e7bd6,
       );
-      const moonHazeMat = makeElementalStreamMat({
-        mode: 5,
-        coreHex: 0xffffff,
-        midHex: 0xffb8dc,
-        deepHex: 0xd0bfff,
-        wobble: 0.05,
-        additive: true,
-        opacity: 0.68,
-      });
-      const auroraRibbonMat = makeElementalStreamMat({
-        mode: 3,
-        coreHex: 0xfff8dc,
-        midHex: 0xffb3d9,
-        deepHex: 0xc084fc,
-        wobble: 0.06,
-        additive: true,
-        opacity: 0.62,
-      });
+      const moonAuraMat = makeLitEnergyMat(0xffd6ec, 0.78, false, 0xd0bfff, 0.52);
+      const auroraTubeMat = makeLitEnergyMat(0xffb8e0, 0.8, false, 0xfff3bf, 0.56);
+      const disposableMoonGeos: THREE.BufferGeometry[] = [];
 
       const moonOffsetX = rnd(-0.75, 0.75) * scaleBoost;
       const moonOffsetZ = rnd(-0.75, 0.75) * scaleBoost;
@@ -5817,34 +6538,37 @@ export function createPhysicalSkillVfx3D(
         clusterRadius: 0.34,
         beadSize: 0.7,
       });
-      const moonAura = new THREE.Mesh(raggedBandGeo, moonHazeMat);
+      const moonAura = new THREE.Mesh(ringArcGeo, moonAuraMat);
       group.add(moonAura);
 
-      // 3–4 slanted wispy aurora moonbeam curtains drifting gracefully down from the moon!
-      const veilCount = Math.floor(rnd(3, 5));
-      const moonVeils: { mesh: THREE.Mesh; ox: number; oz: number; yawA: number; slant: number; w: number; h: number }[] = [];
+      // 4 sinuous 3D glowing aurora moonbeam tubes spiraling down from the moon!
+      const veilCount = 4;
+      const VEIL_PTS = 10;
+      const moonVeils: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; pts: THREE.Vector3[]; radii: number[]; ang0: number; rBase: number; h: number }[] = [];
       for (let i = 0; i < veilCount; i++) {
-        const mv = new THREE.Mesh(windRibbonGeo, auroraRibbonMat);
+        const g = createTaperedBoltGeometry(VEIL_PTS, 5);
+        disposableMoonGeos.push(g);
+        const mv = new THREE.Mesh(g, auroraTubeMat);
         group.add(mv);
         moonVeils.push({
+          geo: g,
           mesh: mv,
-          ox: rnd(-1.1, 1.1) * scaleBoost,
-          oz: rnd(-1.1, 1.1) * scaleBoost,
-          yawA: rnd(0, Math.PI * 2),
-          slant: rnd(-0.28, 0.28),
-          w: rnd(1.5, 2.8) * scaleBoost,
+          pts: Array.from({ length: VEIL_PTS }, () => new THREE.Vector3()),
+          radii: Array.from({ length: VEIL_PTS }, () => 0.1),
+          ang0: (i / veilCount) * Math.PI * 2,
+          rBase: rnd(0.85, 1.85) * scaleBoost,
           h: rnd(2.8, 4.4) * scaleBoost,
         });
       }
 
-      // Scattered uneven crystal prism shards sprouting organically in natural clusters!
+      // Scattered glossy rose-crystal prism shards sprouting organically in natural clusters!
       const shardCount = Math.max(3, Math.min(26, Math.round(rnd(7, 11) * entityCountMult)));
-      const shards: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; ox: number; oz: number; h: number; r: number; rx: number; rz: number; delay: number }[] = [];
+      const shards: { mesh: THREE.Mesh; mat: THREE.MeshPhongMaterial; ox: number; oz: number; h: number; r: number; rx: number; rz: number; delay: number }[] = [];
       const shardColors = [0xffdeeb, 0xffb3d9, 0xfff3bf, 0xe5dbff];
       for (let i = 0; i < shardCount; i++) {
         const a = rnd(0, Math.PI * 2);
         const rr = Math.pow(Math.random(), 0.72) * rnd(0.45, 2.55) * scaleBoost * entitySpreadMult;
-        const pm = makeBasicMat(shardColors[i % shardColors.length], 0.78, true);
+        const pm = makeGlossyMat(shardColors[i % shardColors.length], 0xf472b6, 0.44, 152, 0xffffff, 0.9);
         const mesh = new THREE.Mesh(spikeGeo, pm);
         mesh.visible = false;
         group.add(mesh);
@@ -5861,12 +6585,12 @@ export function createPhysicalSkillVfx3D(
         });
       }
 
-      // Twinkling asymmetric starlight motes fluttering down at uneven cadences
-      const starMat = makeBasicMat(0xfff9db, 0.94, true);
+      // Twinkling glossy faceted 3D starlight gems fluttering down at uneven cadences
+      const starMat = makeGlossyMat(0xfff9db, 0xffe066, 0.62, 160, 0xffffff, 0.96);
       const starCount = Math.max(5, Math.min(36, Math.round(rnd(12, 17) * entityCountMult)));
       const stars: { mesh: THREE.Mesh; ox: number; oz: number; startY: number; driftA: number; freq: number; baseSc: number; delay: number }[] = [];
       for (let i = 0; i < starCount; i++) {
-        const sm = new THREE.Mesh(microOrbGeo, starMat);
+        const sm = new THREE.Mesh(diamondGemGeo, starMat);
         group.add(sm);
         const a = rnd(0, Math.PI * 2);
         const rr = rnd(0.35, 3.0) * scaleBoost * entitySpreadMult;
@@ -5877,14 +6601,13 @@ export function createPhysicalSkillVfx3D(
           startY: rnd(2.2, 4.8) * scaleBoost,
           driftA: rnd(0, Math.PI * 2),
           freq: rnd(8, 19),
-          baseSc: rnd(0.22, 0.48) * entitySizeMult,
+          baseSc: rnd(0.22, 0.46) * entitySizeMult,
           delay: Math.min(0.35, rnd(0, 0.28) * entitySpreadMult),
         });
       }
 
-      // One gossamer FBM-broken rose-gold shimmer skirt (softly fractured wisps, opacity <= 0.58!)
-      const mistSkirt = new THREE.Mesh(raggedBandGeo, moonHazeMat);
-      mistSkirt.position.set(to.x, groundAtTo + 0.14, to.z);
+      const mistSkirt = new THREE.Mesh(ringArcGeo, moonAuraMat);
+      mistSkirt.position.set(to.x, groundAtTo + 0.18, to.z);
       group.add(mistSkirt);
 
       let emitAcc = 0;
@@ -5894,14 +6617,15 @@ export function createPhysicalSkillVfx3D(
         age: 0,
         duration,
         materials,
+        geometries: disposableMoonGeos,
         lightIndex: -1,
         update: (dt, age, p) => {
           const riseP = Math.min(1, p / 0.36);
           const riseS = riseP * riseP * (3 - 2 * riseP);
           const fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
 
-          syncStreamMat(moonHazeMat, age * 1.15, fade * 0.62);
-          syncStreamMat(auroraRibbonMat, age * 1.1, fade * 0.58);
+          moonAuraMat.opacity = fade * 0.78;
+          auroraTubeMat.opacity = fade * 0.8;
 
           const moonY = groundAtTo + (1.2 + riseS * 2.2) * Math.min(1.8, scaleBoost);
           moonCluster.root.position.set(to.x + moonOffsetX, moonY, to.z + moonOffsetZ);
@@ -5910,13 +6634,23 @@ export function createPhysicalSkillVfx3D(
 
           moonAura.position.set(to.x + moonOffsetX, moonY - 0.12, to.z + moonOffsetZ);
           moonAura.rotation.set(0.32, age * 2.4 * castSpinSign, -0.22);
-          moonAura.scale.setScalar((0.55 + riseS * 1.35) * scaleBoost * fade);
+          moonAura.scale.setScalar((0.55 + riseS * 1.15) * scaleBoost * fade);
 
           for (const mv of moonVeils) {
             mv.mesh.visible = p > 0.08 && fade > 0.04;
-            mv.mesh.position.set(to.x + mv.ox, groundAtTo + mv.h * 0.52, to.z + mv.oz);
-            mv.mesh.rotation.set(mv.slant, mv.yawA + age * 0.55 * castSpinSign, mv.slant * 0.7);
-            mv.mesh.scale.set(mv.w * (0.45 + 0.55 * riseS), mv.h * Math.sin(p * Math.PI), 1);
+            if (!mv.mesh.visible) continue;
+            for (let k = 0; k < VEIL_PTS; k++) {
+              const u = k / (VEIL_PTS - 1);
+              const ang = mv.ang0 + age * 1.3 * castSpinSign + u * Math.PI * 1.4;
+              const rr = mv.rBase * (0.35 + u * 0.85) * (0.5 + 0.5 * riseS);
+              mv.pts[k].set(
+                to.x + Math.cos(ang) * rr,
+                groundAtTo + 0.2 + (1 - u) * mv.h * Math.sin(p * Math.PI),
+                to.z + Math.sin(ang) * rr,
+              );
+              mv.radii[k] = Math.max(0.025, (0.04 + Math.sin(u * Math.PI) * 0.1) * scaleBoost * fade);
+            }
+            updateTaperedBoltGeometry(mv.geo, mv.pts, mv.radii, 5);
           }
 
           for (const sh of shards) {
@@ -5992,9 +6726,9 @@ export function createPhysicalSkillVfx3D(
       const duration = 1.75 + Math.min(1.3, Math.max(0, scaleBoost - 1) * 0.5);
       const launchFrom = computeMuzzlePos(0.55).clone();
 
-      const droneMatA = makeBasicMat(0x94d82d, 0.94, false);
-      const droneMatB = makeBasicMat(0xfcc419, 0.9, true);
-      const droneMatC = makeBasicMat(0x5c940d, 0.95, false);
+      const droneMatA = makeGlossyMat(0x94d82d, 0x4c9900, 0.36, 145, 0xffffff, 0.96);
+      const droneMatB = makeGlossyMat(0xfcc419, 0xd97706, 0.48, 155, 0xffffff, 0.95);
+      const droneMatC = makeGlossyMat(0x5c940d, 0x2b5e00, 0.32, 138, 0xd8f5a2, 0.96);
       const droneCount = Math.max(6, Math.min(54, Math.round(rnd(18, 25) * entityCountMult)));
       const drones: {
         mesh: THREE.Mesh;
@@ -6023,37 +6757,28 @@ export function createPhysicalSkillVfx3D(
         });
       }
 
-      // Razor-thin broken crescent sonic ripples sweeping toward target (ZERO solid tires!)
-      const sonicArcMat = makeElementalStreamMat({
-        mode: 5,
-        coreHex: 0xfff3bf,
-        midHex: 0xa9e34b,
-        deepHex: 0x5c940d,
-        wobble: 0.06,
-        additive: true,
-        opacity: 0.84,
-      });
+      // Sculpted 3D emerald-gold sonic resonance rings sweeping toward target + beveled 3D chitin scythes!
+      const sonicArcMat = makeLitEnergyMat(0xa9e34b, 0.9, false, 0xfff3bf, 0.54);
       const sonicCount = Math.max(2, Math.min(14, Math.round(rnd(4, 6) * entityCountMult)));
       const sonicArcs: { mesh: THREE.Mesh; delay: number; roll: number; pitch: number; sc: number; ox: number }[] = [];
       for (let i = 0; i < sonicCount; i++) {
-        const mesh = new THREE.Mesh(crescentSlashGeo, sonicArcMat);
+        const mesh = new THREE.Mesh(sonicRingGeo, sonicArcMat);
         mesh.visible = false;
         group.add(mesh);
         sonicArcs.push({
           mesh,
           delay: Math.min(0.55, i * rnd(0.09, 0.14) * entitySpreadMult),
-          roll: rnd(-0.75, 0.75),
-          pitch: rnd(-0.28, 0.28),
-          sc: rnd(1.05, 2.15) * scaleBoost * entitySizeMult,
-          ox: rnd(-0.55, 0.55) * scaleBoost * entitySpreadMult,
+          roll: rnd(-0.45, 0.45),
+          pitch: rnd(-0.22, 0.22),
+          sc: rnd(0.85, 1.55) * scaleBoost * entitySizeMult,
+          ox: rnd(-0.45, 0.45) * scaleBoost * entitySpreadMult,
         });
       }
 
-      // Rapid asymmetric curved emerald-gold scythe slashes tearing across the target!
       const scytheCount = Math.max(2, Math.min(14, Math.round(rnd(3, 6) * entityCountMult)));
       const scythes: { mesh: THREE.Mesh; ox: number; oy: number; oz: number; pitch: number; yawA: number; roll: number; delay: number; sc: number; dir: number }[] = [];
       for (let i = 0; i < scytheCount; i++) {
-        const sm = new THREE.Mesh(crescentSlashGeo, sonicArcMat);
+        const sm = new THREE.Mesh(beveledBladeGeo, droneMatB);
         sm.visible = false;
         group.add(sm);
         scythes.push({
@@ -6065,7 +6790,7 @@ export function createPhysicalSkillVfx3D(
           yawA: yaw + rnd(-1.2, 1.2),
           roll: rnd(-1.1, 1.1),
           delay: Math.min(0.58, rnd(0.28, 0.54) * entitySpreadMult),
-          sc: rnd(1.2, 2.25) * scaleBoost * entitySizeMult,
+          sc: rnd(1.0, 1.85) * scaleBoost * entitySizeMult,
           dir: randSign(),
         });
       }
@@ -6166,26 +6891,19 @@ export function createPhysicalSkillVfx3D(
 
     // -------------------------------------------------------------------------
     // 19. STEEL — STEEL BLADE BARRAGE (Behemoth Blade / Iron Tail / Meteor Mash / Heavy Slam)
-    //     Asymmetric jagged chrome broadsword shards plunge from wildly varied oblique angles
-    //     while dramatic curved metallic crescent energy slashes cleave the air (NO ice-blue tire!)
+    //     Complete sculpted chrome-and-gold 3D broadswords (beveled blade + winged crossguard hilt)
+    //     plunging obliquely into the earth + beveled steel crescent cleaves & 3D shockwave ring!
     // -------------------------------------------------------------------------
     else if (archetype === 'steel_blade_barrage') {
       const duration = 1.72 + Math.min(1.35, Math.max(0, scaleBoost - 1) * 0.5);
 
-      const bladeMat = makeGlossyMat(0xe2e8f0, 0x60a5fa, 0.48, 128, 0xffffff, 0.98);
-      const edgeMat = makeBasicMat(0xffffff, 0.95, true);
-      const slashTrailMat = makeElementalStreamMat({
-        mode: 5,
-        coreHex: 0xffffff,
-        midHex: 0xa5d8ff,
-        deepHex: 0x3b82f6,
-        wobble: 0.03,
-        additive: true,
-        opacity: 0.92,
-      });
+      const bladeMat = makeGlossyMat(0xe2e8f0, 0x60a5fa, 0.48, 165, 0xffffff, 0.98);
+      const hiltMat = makeGlossyMat(0xfbbf24, 0xd97706, 0.42, 150, 0xffffff, 0.98);
+      const edgeMat = makeGlossyMat(0xffffff, 0x93c5fd, 0.65, 180, 0xffffff, 0.98);
+      const slashTrailMat = makeLitEnergyMat(0xa5d8ff, 0.92, false, 0x3b82f6, 0.62);
 
       interface SteelBlade {
-        mesh: THREE.Mesh;
+        mesh: THREE.Group;
         startX: number;
         startY: number;
         startZ: number;
@@ -6200,9 +6918,14 @@ export function createPhysicalSkillVfx3D(
       const blades: SteelBlade[] = [];
       const bladeCount = Math.max(2, Math.min(24, Math.round(rnd(5, 9) * entityCountMult)));
       for (let i = 0; i < bladeCount; i++) {
-        const m = new THREE.Mesh(spikeGeo, i % 3 === 0 ? edgeMat : bladeMat);
-        m.visible = false;
-        group.add(m);
+        const swordGrp = new THREE.Group();
+        const bl = new THREE.Mesh(beveledBladeGeo, i % 3 === 0 ? edgeMat : bladeMat);
+        bl.scale.set(1.25, 1.0, 1.15);
+        const hi = new THREE.Mesh(crossguardHiltGeo, hiltMat);
+        hi.scale.set(1.15, 0.68, 1.15);
+        swordGrp.add(bl, hi);
+        swordGrp.visible = false;
+        group.add(swordGrp);
         const scatterA = rnd(0, Math.PI * 2);
         const scatterR = Math.pow(Math.random(), 0.7) * rnd(0.5, 2.35) * scaleBoost * entitySpreadMult;
         const ex = to.x + Math.cos(scatterA) * scatterR;
@@ -6211,15 +6934,15 @@ export function createPhysicalSkillVfx3D(
         const approachA = yaw + Math.PI + rnd(-1.35, 1.35);
         const approachDist = rnd(1.8, 4.2) * scaleBoost;
         blades.push({
-          mesh: m,
+          mesh: swordGrp,
           startX: ex + Math.sin(approachA) * approachDist,
           startY: ey + rnd(3.2, 6.2) * Math.min(1.8, scaleBoost),
           startZ: ez + Math.cos(approachA) * approachDist,
           endX: ex,
-          endY: ey - 0.16,
+          endY: ey + 0.72 * scaleBoost,
           endZ: ez,
-          width: rnd(0.22, 0.44) * scaleBoost * entitySizeMult,
-          len: rnd(1.55, 2.95) * scaleBoost * entitySizeMult,
+          width: rnd(0.85, 1.35) * scaleBoost * entitySizeMult,
+          len: rnd(1.55, 2.55) * scaleBoost * entitySizeMult,
           delay: Math.min(0.45, rnd(0, 0.34) * entitySpreadMult),
           hitFired: false,
         });
@@ -6246,11 +6969,12 @@ export function createPhysicalSkillVfx3D(
         });
       }
 
-      // One asymmetric shattered FBM metallic ground flash skirt (NO solid donut!)
-      const shatterSkirt = new THREE.Mesh(raggedBandGeo, slashTrailMat);
-      shatterSkirt.position.set(to.x, groundAtTo + 0.14, to.z);
-      shatterSkirt.visible = false;
-      group.add(shatterSkirt);
+      // Volumetric 3D steel shockwave ring expanding across the ground on impact!
+      const shatterRing = new THREE.Mesh(sonicRingGeo, slashTrailMat);
+      shatterRing.position.set(to.x, groundAtTo + 0.16, to.z);
+      shatterRing.rotation.x = Math.PI * 0.5;
+      shatterRing.visible = false;
+      group.add(shatterRing);
 
       actor = {
         archetype,
@@ -6261,7 +6985,10 @@ export function createPhysicalSkillVfx3D(
         lightIndex: -1,
         update: (_dt, age, p) => {
           const fade = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
-          syncStreamMat(slashTrailMat, age * 2.1, fade * 0.92);
+          bladeMat.opacity = fade * 0.98;
+          hiltMat.opacity = fade * 0.98;
+          edgeMat.opacity = fade * 0.98;
+          slashTrailMat.opacity = fade * 0.92;
 
           for (const b of blades) {
             const bp = (p - b.delay) / 0.44;
@@ -6277,20 +7004,20 @@ export function createPhysicalSkillVfx3D(
               THREE.MathUtils.lerp(b.startY, b.endY, ps),
               THREE.MathUtils.lerp(b.startZ, b.endZ, ps),
             );
-            TMP_B.set(b.endX, b.endY - 0.4, b.endZ);
+            TMP_B.set(b.endX, b.endY - 1.4, b.endZ);
             TMP_DIR.subVectors(TMP_B, TMP_A).normalize();
             TMP_QUAT.setFromUnitVectors(UP_VEC, TMP_DIR);
             b.mesh.position.copy(TMP_A);
             b.mesh.quaternion.copy(TMP_QUAT);
             const formIn = Math.min(1, bp / 0.22);
-            b.mesh.scale.set(b.width * formIn * fade, b.len * formIn * (0.45 + 0.55 * fade), b.width * 0.35 * formIn * fade);
+            b.mesh.scale.set(b.width * formIn * fade, b.len * formIn * (0.5 + 0.5 * fade), b.width * formIn * fade);
 
             if (plunge >= 1 && !b.hitFired) {
               b.hitFired = true;
               addShake(0.32);
               particles.spawnBurst({
                 x: b.endX,
-                y: b.endY + 0.35,
+                y: b.endY - 0.35,
                 z: b.endZ,
                 kind: PARTICLE_KIND.ROCK,
                 count: 6,
@@ -6321,9 +7048,11 @@ export function createPhysicalSkillVfx3D(
           }
 
           const sp = Math.max(0, Math.min(1, (p - 0.26) / 0.58));
-          shatterSkirt.visible = sp > 0 && sp < 1;
-          shatterSkirt.rotation.y = castSeed + age * 2.1;
-          shatterSkirt.scale.set((0.7 + easeOutCubic(sp) * 3.1) * scaleBoost, (0.6 + Math.sin(sp * Math.PI) * 1.1) * scaleBoost, (0.6 + easeOutCubic(sp) * 2.6) * scaleBoost);
+          const rEnv = Math.sin(sp * Math.PI);
+          shatterRing.visible = rEnv > 0.04;
+          const rSc = (0.7 + easeOutCubic(sp) * 2.85) * scaleBoost;
+          shatterRing.scale.set(rSc, rSc, (0.42 + 0.55 * rEnv) * scaleBoost);
+          shatterRing.rotation.z = castSeed + age * 2.1;
 
           if (actor.lightIndex >= 0) {
             const pl = lights[actor.lightIndex];
@@ -6343,78 +7072,90 @@ export function createPhysicalSkillVfx3D(
     else if (archetype === 'sonic_shockwave_burst') {
       const duration = 1.6 + Math.min(1.3, Math.max(0, scaleBoost - 1) * 0.5);
       const launchFrom = computeMuzzlePos(0.52).clone();
+      const disposableSonicGeos: THREE.BufferGeometry[] = [];
 
-      const vaporMat = makeElementalStreamMat({
-        mode: 3,
-        coreHex: 0xffffff,
-        midHex: 0xfef3c7,
-        deepHex: 0xd6d3d1,
-        wobble: 0.08,
-        additive: true,
-        opacity: 0.78,
-      });
-      const shockShredMat = makeElementalStreamMat({
-        mode: 5,
-        coreHex: 0xffffff,
-        midHex: 0xfef08a,
-        deepHex: 0xa8a29e,
-        wobble: 0.06,
-        additive: true,
-        opacity: 0.84,
-      });
+      const vaporTubeMat = makeLitEnergyMat(0xfef3c7, 0.9, false, 0xfde047, 0.56);
+      const shockRingMat = makeLitEnergyMat(0xffffff, 0.92, false, 0xfef08a, 0.62);
+      const blastOrbMats = createPixelOrbPaletteMats(makeBasicMat, makeLambertMat, 0xffffff, 0xfef08a, 0xf59e0b, 0x78716c);
 
-      // 6–8 torn supersonic Mach vapor ribbons streaming asymmetrically forward!
-      const ribbonCount = Math.floor(rnd(6, 9));
-      const vaporRibbons: { mesh: THREE.Mesh; lat: number; hOff: number; roll: number; len: number; delay: number }[] = [];
-      for (let i = 0; i < ribbonCount; i++) {
-        const mesh = new THREE.Mesh(windRibbonGeo, vaporMat);
+      // 6 sculpted 3D helical supersonic Mach vapor tubes streaming forward!
+      const MACH_PTS = 9;
+      const vaporTubes: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; pts: THREE.Vector3[]; radii: number[]; ang0: number; rBase: number; delay: number }[] = [];
+      for (let i = 0; i < 6; i++) {
+        const g = createTaperedBoltGeometry(MACH_PTS, 5);
+        disposableSonicGeos.push(g);
+        const mesh = new THREE.Mesh(g, vaporTubeMat);
         mesh.visible = false;
         group.add(mesh);
-        vaporRibbons.push({
+        vaporTubes.push({
+          geo: g,
           mesh,
-          lat: rnd(-1.45, 1.45) * scaleBoost,
-          hOff: rnd(0.35, 1.85) * scaleBoost,
-          roll: rnd(-1.2, 1.2),
-          len: rnd(1.8, 3.6) * scaleBoost,
-          delay: rnd(0, 0.16),
+          pts: Array.from({ length: MACH_PTS }, () => new THREE.Vector3()),
+          radii: Array.from({ length: MACH_PTS }, () => 0.1),
+          ang0: (i / 6) * Math.PI * 2,
+          rBase: rnd(0.45, 1.15) * scaleBoost,
+          delay: rnd(0, 0.14),
         });
       }
 
-      // 2 tilted, FBM-eroded wispy pressure gust skirts (50%+ broken into tattered shock-shreds!)
-      const gustSkirts: { mesh: THREE.Mesh; tiltX: number; tiltZ: number; delay: number; maxR: number; maxH: number }[] = [];
-      for (let i = 0; i < 2; i++) {
-        const mesh = new THREE.Mesh(raggedBandGeo, shockShredMat);
-        mesh.position.set(to.x + rnd(-0.35, 0.35), groundAtTo + 0.16 + i * 0.45, to.z + rnd(-0.35, 0.35));
+      // 3 sculpted 3D expanding golden-white Mach shock torus rings!
+      const gustRings: { mesh: THREE.Mesh; tiltX: number; tiltZ: number; delay: number; maxR: number }[] = [];
+      for (let i = 0; i < 3; i++) {
+        const mesh = new THREE.Mesh(ringArcGeo, shockRingMat);
+        mesh.position.set(to.x, groundAtTo + 0.25 + i * 0.45, to.z);
         mesh.visible = false;
         group.add(mesh);
-        gustSkirts.push({
+        gustRings.push({
           mesh,
-          tiltX: rnd(-0.24, 0.24),
-          tiltZ: rnd(-0.24, 0.24),
-          delay: 0.2 + i * 0.11,
-          maxR: rnd(2.8, 4.1) * scaleBoost,
-          maxH: rnd(0.85, 1.75) * scaleBoost,
+          tiltX: rnd(-0.22, 0.22),
+          tiltZ: rnd(-0.22, 0.22),
+          delay: 0.18 + i * 0.09,
+          maxR: rnd(2.2, 3.6) * scaleBoost,
         });
       }
 
-      // 9–13 jagged asymmetric radiating kinetic impact streaks blasting outward at uneven angles!
-      const streakCount = Math.floor(rnd(9, 14));
+      // Boiling 3D PIXEL_PUFF faceted impact blast cluster + 10 glossy 3D radiating impact spikes!
+      const blastCluster = createPixelOrbCluster(group, billowGeo, blastOrbMats, {
+        beadCount: 8,
+        tailCount: 0,
+        clusterRadius: 0.55,
+        beadSize: 0.65,
+      });
+      blastCluster.root.position.set(to.x, groundAtTo + 0.85, to.z);
+      blastCluster.root.visible = false;
+
+      const streakCount = 10;
       const streaks: { mesh: THREE.Mesh; ang: number; elev: number; reach: number; delay: number; len: number }[] = [];
-      const streakMat = makeBasicMat(0xfffbeb, 0.9, true);
+      const streakMat = makeGlossyMat(0xfffbeb, 0xfef08a, 0.6, 152, 0xffffff, 0.95);
       for (let i = 0; i < streakCount; i++) {
-        const sm = new THREE.Mesh(slashGeo, streakMat);
+        const sm = new THREE.Mesh(beveledBladeGeo, streakMat);
         sm.visible = false;
         group.add(sm);
         streaks.push({
           mesh: sm,
-          ang: rnd(0, Math.PI * 2),
-          elev: rnd(0.15, 0.85),
-          reach: rnd(1.6, 3.85) * scaleBoost,
-          delay: rnd(0.18, 0.36),
-          len: rnd(0.95, 2.2) * scaleBoost,
+          ang: (i / streakCount) * Math.PI * 2 + rnd(-0.2, 0.2),
+          elev: rnd(0.18, 0.82),
+          reach: rnd(1.5, 3.45) * scaleBoost,
+          delay: rnd(0.18, 0.34),
+          len: rnd(0.95, 2.0) * scaleBoost,
         });
       }
 
+      const isGigaDash = skillId.toLowerCase() === 'giga_impact';
+      const sonicTracker = isGigaDash
+        ? createForwardCasterTracker(
+            {
+              from,
+              to,
+              dirX,
+              dirZ,
+              groundAtTo,
+              sampleGroundY,
+              getCasterPos: params.getCasterPos,
+            },
+            { fallbackArrivalSec: 0.42, anticipationSec: 0.11, arriveProgress: 0.88 },
+          )
+        : null;
       let boomFired = false;
       actor = {
         archetype,
@@ -6422,35 +7163,74 @@ export function createPhysicalSkillVfx3D(
         age: 0,
         duration,
         materials,
+        geometries: disposableSonicGeos,
         lightIndex: -1,
         update: (_dt, age, p) => {
+          if (sonicTracker) sonicTracker.step(age);
           const fadeAll = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
-          syncStreamMat(vaporMat, age * 2.0, fadeAll * 0.76);
-          syncStreamMat(shockShredMat, age * 1.9, fadeAll * 0.82);
+          vaporTubeMat.opacity = fadeAll * 0.9;
+          shockRingMat.opacity = fadeAll * 0.92;
+          streakMat.opacity = fadeAll * 0.95;
+          blastOrbMats.setFade(fadeAll);
 
-          for (const vr of vaporRibbons) {
-            const rp = (p - vr.delay) / 0.44;
-            if (rp >= 0 && rp <= 1) {
-              const s = rp * rp * (3 - 2 * rp);
-              vr.mesh.visible = true;
-              vr.mesh.position.lerpVectors(launchFrom, to, s);
-              vr.mesh.position.x += perpX * vr.lat;
-              vr.mesh.position.z += perpZ * vr.lat;
-              vr.mesh.position.y = Math.max(vr.mesh.position.y, groundAtTo + vr.hOff);
-              vr.mesh.rotation.set(0, yaw + Math.PI * 0.5, vr.roll);
-              vr.mesh.scale.set(vr.len * Math.sin(rp * Math.PI), 0.75 * scaleBoost, 1);
+          for (const vt of vaporTubes) {
+            if (sonicTracker) {
+              const s = sonicTracker.progress;
+              const env = p < 0.84 ? Math.sin(Math.min(1, p / 0.84) * Math.PI) : 0;
+              vt.mesh.visible = env > 0.04 && fadeAll > 0.04;
+              if (vt.mesh.visible) {
+                const tailS = Math.max(0, s - 0.52);
+                const headX = sonicTracker.pos.x + dirX * 0.35 * scaleBoost;
+                const headZ = sonicTracker.pos.z + dirZ * 0.35 * scaleBoost;
+                for (let k = 0; k < MACH_PTS; k++) {
+                  const u = k / (MACH_PTS - 1);
+                  const t = THREE.MathUtils.lerp(tailS, s, u);
+                  const ang = vt.ang0 + u * Math.PI * 1.6 + age * 10 * castSpinSign;
+                  const rr = vt.rBase * (0.3 + (1 - u) * 0.85);
+                  const px = THREE.MathUtils.lerp(sonicTracker.startPos.x, headX, s > 1e-4 ? t / Math.max(1e-4, s) : u);
+                  const pz = THREE.MathUtils.lerp(sonicTracker.startPos.z, headZ, s > 1e-4 ? t / Math.max(1e-4, s) : u);
+                  vt.pts[k].set(
+                    px + perpX * Math.cos(ang) * rr,
+                    Math.max(sampleGroundY(px, pz) + 0.35, sonicTracker.pos.y + Math.sin(ang) * rr * 0.7),
+                    pz + perpZ * Math.cos(ang) * rr,
+                  );
+                  vt.radii[k] = Math.max(0.025, (0.04 + Math.sin(u * Math.PI) * 0.12) * scaleBoost * env * fadeAll);
+                }
+                updateTaperedBoltGeometry(vt.geo, vt.pts, vt.radii, 5);
+              }
             } else {
-              vr.mesh.visible = false;
+              const rp = (p - vt.delay) / 0.48;
+              if (rp >= 0 && rp <= 1) {
+                const s = rp * rp * (3 - 2 * rp);
+                const env = Math.sin(rp * Math.PI);
+                vt.mesh.visible = true;
+                const tailS = Math.max(0, s - 0.55);
+                for (let k = 0; k < MACH_PTS; k++) {
+                  const u = k / (MACH_PTS - 1);
+                  const t = THREE.MathUtils.lerp(tailS, s, u);
+                  const ang = vt.ang0 + u * Math.PI * 1.6 + age * 8 * castSpinSign;
+                  const rr = vt.rBase * (0.3 + (1 - u) * 0.85);
+                  vt.pts[k].set(
+                    THREE.MathUtils.lerp(launchFrom.x, to.x, t) + perpX * Math.cos(ang) * rr,
+                    Math.max(groundAtTo + 0.35, THREE.MathUtils.lerp(launchFrom.y + 0.2, groundAtTo + 0.95, t) + Math.sin(ang) * rr * 0.7),
+                    THREE.MathUtils.lerp(launchFrom.z, to.z, t) + perpZ * Math.cos(ang) * rr,
+                  );
+                  vt.radii[k] = Math.max(0.025, (0.04 + Math.sin(u * Math.PI) * 0.12) * scaleBoost * env * fadeAll);
+                }
+                updateTaperedBoltGeometry(vt.geo, vt.pts, vt.radii, 5);
+              } else {
+                vt.mesh.visible = false;
+              }
             }
           }
 
-          if (p >= 0.22 && !boomFired) {
+          if ((sonicTracker ? sonicTracker.arrived : p >= 0.22) && !boomFired) {
             boomFired = true;
             addShake(0.5);
             particles.spawnBurst({
-              x: to.x,
+              x: sonicTracker ? sonicTracker.pos.x : to.x,
               y: groundAtTo + 0.45,
-              z: to.z,
+              z: sonicTracker ? sonicTracker.pos.z : to.z,
               kind: PARTICLE_KIND.EARTH,
               count: 16,
               speedMin: 4.5,
@@ -6465,15 +7245,21 @@ export function createPhysicalSkillVfx3D(
             });
           }
 
-          for (const gs of gustSkirts) {
-            const rp = (p - gs.delay) / 0.58;
+          const bp = Math.max(0, Math.min(1, (p - 0.18) / 0.68));
+          blastCluster.root.visible = bp > 0.02 && bp < 1;
+          if (blastCluster.root.visible) {
+            blastCluster.update(age, (0.65 + Math.sin(bp * Math.PI) * 1.15) * scaleBoost * fadeAll, 0, 1, 0, 0);
+          }
+
+          for (const gr of gustRings) {
+            const rp = (p - gr.delay) / 0.56;
             if (rp >= 0 && rp <= 1) {
-              gs.mesh.visible = true;
-              const rr = 0.65 + easeOutCubic(rp) * gs.maxR;
-              gs.mesh.rotation.set(gs.tiltX, castSeed + age * 2.4 * castSpinSign, gs.tiltZ);
-              gs.mesh.scale.set(rr, gs.maxH * Math.sin(rp * Math.PI), rr * 0.84);
+              gr.mesh.visible = true;
+              const rr = 0.55 + easeOutCubic(rp) * gr.maxR;
+              gr.mesh.rotation.set(gr.tiltX, castSeed + age * 2.4 * castSpinSign, gr.tiltZ);
+              gr.mesh.scale.set(rr, (0.55 + Math.sin(rp * Math.PI) * 0.85) * scaleBoost, rr);
             } else {
-              gs.mesh.visible = false;
+              gr.mesh.visible = false;
             }
           }
 
@@ -6486,16 +7272,15 @@ export function createPhysicalSkillVfx3D(
               const rr = 0.35 + ss * st.reach;
               st.mesh.position.set(
                 to.x + Math.cos(st.ang) * rr,
-                groundAtTo + 0.4 + ss * st.reach * st.elev * 0.55,
+                groundAtTo + 0.45 + ss * st.reach * st.elev * 0.55,
                 to.z + Math.sin(st.ang) * rr,
               );
               st.mesh.rotation.set(Math.PI * 0.45 - st.elev * 0.45, -st.ang + Math.PI * 0.5, 0);
-              st.mesh.scale.set(0.24 * scaleBoost * env, st.len * env, 0.24 * scaleBoost * env);
+              st.mesh.scale.set(0.45 * scaleBoost * env, st.len * env, 0.45 * scaleBoost * env);
             } else {
               st.mesh.visible = false;
             }
           }
-          streakMat.opacity = fadeAll * 0.88;
 
           if (actor.lightIndex >= 0) {
             const pl = lights[actor.lightIndex];
@@ -6570,6 +7355,7 @@ export function createPhysicalSkillVfx3D(
         makeBasicMat,
         makeLambertMat,
         makeGlossyMat,
+        makeLitEnergyMat,
         makeElementalStreamMat,
         syncStreamMat,
         makeCrystalBarrierMat,
@@ -6587,6 +7373,8 @@ export function createPhysicalSkillVfx3D(
           windRibbonGeo,
           openTubeGeo,
           beamTubeGeo,
+          ringArcGeo,
+          sonicRingGeo,
           slashGeo,
           shockConeGeo,
           crookedVineGeo,
@@ -6595,6 +7383,26 @@ export function createPhysicalSkillVfx3D(
           raggedBandGeo,
           crystalPaneGeo,
           hexShieldGeo,
+          sculptedPetalGeo,
+          diamondGemGeo,
+          snowCrystalGeo,
+          beveledBladeGeo,
+          gyroWheelGeo,
+          sculptedBoneGeo,
+          warhammerHeadGeo,
+          pincerGeo,
+          beveledCubeGeo,
+          sculptedEggGeo,
+          curvedShellShardGeo,
+          beveledCogwheelGeo,
+          kobanCoinGeo,
+          navalAnchorGeo,
+          chainLinkGeo,
+          beveledAxeHeadGeo,
+          crossguardHiltGeo,
+          sculptedFistGeo,
+          bearTrapJawGeo,
+          shellMineDomeGeo,
         },
       };
       // Pre-allocate actor shell so `claimLight` binds directly to it!

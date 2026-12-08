@@ -274,12 +274,13 @@ void main() {
 
   vec3 worldPos;
   if (velLen > 2.2) {
-    // High-speed physical motion-streak aligned along screen-space flight axis
+    // Crisp chunky high-speed motion-streak aligned along screen-space flight axis
+    // (capped at 1.88x so fast particles never flatten into long outlined sticker bars!)
     vec2 dirV = velV / velLen;
     vec2 perpV = vec2(-dirV.y, dirV.x);
-    float stretch = min(2.95, 1.0 + (velLen - 2.2) * 0.15);
-    float streakT = clamp((stretch - 1.0) / 1.95, 0.0, 1.0);
-    float pinch = mix(1.0, 0.68, streakT);
+    float stretch = min(1.88, 1.0 + (velLen - 2.2) * 0.11);
+    float streakT = clamp((stretch - 1.0) / 0.88, 0.0, 1.0);
+    float pinch = mix(1.0, 0.78, streakT);
     vec2 oriented = dirV * (position.x * rad * stretch * 2.0) + perpV * (position.y * rad * pinch * 2.0);
     worldPos = aCenter + right * oriented.x + up * oriented.y;
     vStreak = streakT;

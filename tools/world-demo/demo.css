@@ -201,3 +201,447 @@
 .clab-slider-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:6px;padding:4px 6px;background:#121524;border:2px solid #12101a}
 .clab-slider-row label{display:flex;flex-direction:column;gap:2px;font-size:10px;font-weight:700;color:#dee2e6}
 .clab-slider-row input[type="range"]{width:100%;accent-color:#ffe066;margin:0}
+.clab-toggle.is-cinema{background:#ffe066;color:#12101a;border-color:#12101a;font-weight:900}
+.clab-toggle.is-cinema:hover{background:#ffec99}
+
+/* ---- Trailer Director Studio (Clean Stage + Compact Cinema Dock) ---- */
+body.trailer-clean-stage .demo-scene-selector,
+body.trailer-clean-stage .combat-lab-dock,
+body.trailer-clean-stage #demo-shared-hud,
+body.trailer-clean-stage .demo-event,
+body.trailer-clean-stage .demo-interaction-overlay,
+body.trailer-clean-stage .mobile-controls,
+body.trailer-clean-stage .panel{display:none !important}
+.trailer-director-dock{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:48;width:min(1080px,calc(100vw - 20px));box-sizing:border-box;padding:7px 10px;background:rgba(13,17,29,.92);border:2px solid #ffe066;box-shadow:0 8px 28px rgba(0,0,0,.65),3px 3px 0 #07080e;color:#f8f9fa;font-family:'Fusion Pixel',monospace;display:flex;flex-direction:column;gap:5px;backdrop-filter:blur(6px);transition:padding .18s ease,background .18s ease,opacity .26s cubic-bezier(.22,1,.36,1),transform .28s cubic-bezier(.22,1,.36,1)}
+body.trailer-dock-collapsed .trailer-director-dock{opacity:0;transform:translateX(-50%) translateY(115%);pointer-events:none}
+.trailer-mini-controls{position:absolute;right:14px;bottom:14px;z-index:50;display:inline-flex;align-items:center;gap:4px;padding:4px 6px;background:rgba(10,13,22,.72);border:1px solid rgba(255,224,102,.34);border-radius:999px;box-shadow:0 6px 22px rgba(0,0,0,.56);backdrop-filter:blur(8px);color:#e2e8f0;font-family:'Fusion Pixel',monospace;opacity:0;transform:translateY(12px) scale(.96);pointer-events:none;transition:opacity .22s ease,transform .24s cubic-bezier(.22,1,.36,1),border-color .16s ease,background .16s ease}
+.trailer-mini-controls[hidden]{display:none !important}
+body.trailer-dock-collapsed .trailer-mini-controls{opacity:.76;transform:translateY(0) scale(1);pointer-events:auto}
+body.trailer-dock-collapsed .trailer-mini-controls:hover,
+body.trailer-dock-collapsed .trailer-mini-controls:focus-within{opacity:1;background:rgba(12,16,28,.9);border-color:rgba(255,224,102,.76)}
+.trailer-mini-controls button,
+.trailer-mini-btn{font:inherit;font-size:10.5px;font-weight:800;padding:3px 9px;border-radius:999px;border:1px solid transparent;background:transparent;color:#f1f5f9;box-shadow:none;cursor:pointer;white-space:nowrap;transition:background .14s ease,color .14s ease,border-color .14s ease}
+.trailer-mini-controls button:hover,
+.trailer-mini-btn:hover{background:rgba(255,224,102,.18);color:#ffe066;border-color:rgba(255,224,102,.42)}
+.trailer-mini-controls button.is-stop:hover,
+.trailer-mini-btn.is-stop:hover{background:rgba(224,49,49,.26);color:#ffc9c9;border-color:rgba(255,107,107,.5)}
+.trailer-mini-controls button[hidden]{display:none !important}
+.trailer-mini-sep{width:1px;height:12px;background:rgba(255,255,255,.2);flex-shrink:0}
+.trailer-director-dock.is-playing{bottom:6px;padding:4px 10px;background:rgba(8,10,18,.82);border-color:rgba(255,224,102,.48);gap:4px}
+.trailer-director-dock.is-playing .td-row{display:none}
+.trailer-director-dock.is-playing .td-top-actions .td-btn:not(#td-stop):not(#td-rec-reel):not(#td-render-offline):not(#td-close){display:none}
+.trailer-director-dock.is-playing:hover .td-row{display:flex}
+.trailer-director-dock.is-playing:hover .td-top-actions .td-btn{display:inline-flex}
+.trailer-director-dock[hidden]{display:none !important}
+.td-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.td-brand{display:flex;align-items:center;gap:8px;min-width:0}
+.td-badge{padding:2px 7px;background:#ffe066;color:#12101a;font-size:11px;font-weight:900;white-space:nowrap}
+.td-status{font-size:11px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px}
+.td-top-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.td-btn{font:inherit;font-size:11px;font-weight:800;padding:4px 8px;background:#242b42;color:#f1f5f9;border:2px solid #0b0d16;box-shadow:2px 2px 0 #07080e;cursor:pointer;white-space:nowrap}
+.td-btn:hover{background:#343e5e}
+.td-btn.is-gold{background:#ffe066;color:#12101a}
+.td-btn.is-gold:hover{background:#ffec99}
+.td-btn.is-offline{background:#1c7ed6;color:#fff}
+.td-btn.is-offline:hover{background:#339af0}
+.td-btn.is-rec{background:#e03131;color:#fff}
+.td-btn.is-rec:hover{background:#f03e3e}
+.td-btn.is-recording{background:#c92a2a;color:#fff;animation:tdPulse 1s infinite alternate}
+.td-btn.is-close{background:#343a40;color:#dee2e6}
+.td-btn.is-collapse{background:#1b2236;color:#cbd5e1;border-color:#3b4668}
+.td-btn.is-collapse:hover{background:#28324e;color:#ffe066;border-color:#ffe066}
+.td-btn:disabled{opacity:.45;cursor:not-allowed}
+@keyframes tdPulse{from{box-shadow:0 0 0 0 rgba(255,77,79,.65)}to{box-shadow:0 0 10px 2px rgba(255,77,79,.9)}}
+.td-progress-wrap{height:4px;background:#1a2033;border:1px solid #0b0d16;overflow:hidden}
+.td-progress-bar{height:100%;width:0%;background:linear-gradient(90deg,#ffe066,#ff922b,#51cf66);transition:width .08s linear}
+.td-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.td-row.is-controls{padding-top:3px;border-top:1px solid rgba(255,255,255,.1)}
+.td-lbl{font-size:10px;color:#94a3b8;font-weight:800;white-space:nowrap}
+.td-group{display:flex;align-items:center;gap:4px}
+.td-pills{display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+.td-pill{font:inherit;font-size:10px;font-weight:800;padding:2px 6px;background:#1e2438;color:#e2e8f0;border:1.5px solid #3c4666;cursor:pointer;white-space:nowrap}
+.td-pill:hover{background:#2d3654;border-color:#ffe066}
+.td-pill.active{background:#ffe066;color:#12101a;border-color:#12101a}
+.td-select{font:inherit;font-size:10px;font-weight:700;padding:2px 5px;background:#151a2b;color:#fffdf5;border:1.5px solid #495477}
+.td-range{width:64px;accent-color:#ffe066;margin:0}
+.td-bpm{width:46px;font:inherit;font-size:10.5px;font-weight:800;padding:1px 4px;background:#151a2b;color:#ffe066;border:1.5px solid #495477;text-align:center}
+.td-chk{display:flex;align-items:center;gap:3px;font-size:10px;color:#e2e8f0;cursor:pointer;white-space:nowrap}
+.td-chk input{accent-color:#ffe066;margin:0}
+
+/* ---- Full-Screen Anime Ultimate Skill Cut-In, Pokéball Capture FX & 3D Handheld Console Reveal ---- */
+.trailer-cinema-fx-root{
+  --tcfx-primary:#ffe066;
+  --tcfx-secondary:#ff922b;
+  --tcfx-glow:#ffd43b;
+  --tcfx-stroke:#100e18;
+  --tcfx-watermark:rgba(255,224,102,.22);
+  --tcfx-ribbon-top:rgba(14,16,28,.88);
+  --tcfx-ribbon-bot:rgba(34,36,56,.8);
+  --tcfx-badge-bg:#ffe066;
+  --tcfx-badge-text:#100e18;
+  position:absolute;
+  inset:0;
+  z-index:32;
+  pointer-events:none;
+  overflow:hidden;
+  user-select:none;
+}
+
+/* Tightened cinema letterbox squeeze activated during ultimate cut-ins */
+.tcfx-letterbox-bar{
+  position:absolute;
+  left:0;
+  right:0;
+  height:0%;
+  background:#05060b;
+  z-index:6;
+  transition:border-color .16s ease;
+}
+.tcfx-letterbox-bar.is-top{
+  top:0;
+  border-bottom:0 solid transparent;
+}
+.tcfx-letterbox-bar.is-bottom{
+  bottom:0;
+  border-top:0 solid transparent;
+}
+.trailer-cinema-fx-root[data-cinema-cutin="active"] .tcfx-letterbox-bar.is-top{
+  border-bottom:2.5px solid var(--tcfx-primary);
+  box-shadow:0 3px 18px var(--tcfx-glow);
+}
+.trailer-cinema-fx-root[data-cinema-cutin="active"] .tcfx-letterbox-bar.is-bottom{
+  border-top:2.5px solid var(--tcfx-secondary);
+  box-shadow:0 -3px 18px var(--tcfx-glow);
+}
+
+/* Pure Film-Grade Floating Subtitles (ZERO grey background box / pill, cleanly above Director dock) */
+.trailer-subtitle-banner{
+  display:none;
+  position:absolute;
+  left:50%;
+  bottom:134px;
+  transform:translateX(-50%);
+  z-index:6;
+  max-width:min(82vw,860px);
+  padding:0;
+  margin:0;
+  background:transparent;
+  border:none;
+  box-shadow:none;
+  color:#f8fafc;
+  font-family:'PingFang SC','Hiragino Sans GB','Noto Sans SC','Microsoft YaHei',system-ui,sans-serif;
+  font-size:clamp(16px,1.9vw,22px);
+  font-weight:600;
+  letter-spacing:.14em;
+  line-height:1.45;
+  text-align:center;
+  text-shadow:
+    0 2px 10px rgba(0,0,0,.92),
+    0 0 2px rgba(0,0,0,.95),
+    0 1px 3px rgba(0,0,0,.85);
+  pointer-events:none;
+  white-space:nowrap;
+  will-change:opacity;
+  transition:bottom .26s cubic-bezier(.22,1,.36,1);
+}
+
+/* 1. Full-Screen Anime Ultimate Skill Cut-In Layer */
+.tcfx-cutin-layer{
+  display:none;
+  position:absolute;
+  inset:0;
+  z-index:4;
+  overflow:hidden;
+  will-change:opacity;
+}
+.tcfx-cutin-svg{
+  position:absolute;
+  inset:-4%;
+  width:108%;
+  height:108%;
+  object-fit:cover;
+  filter:drop-shadow(0 0 16px var(--tcfx-glow));
+  transform-origin:50% 50%;
+  will-change:transform;
+}
+.tcfx-cutin-watermark{
+  position:absolute;
+  left:50%;
+  top:52%;
+  width:150vw;
+  text-align:center;
+  font-family:'Fusion Pixel',system-ui,-apple-system,sans-serif;
+  font-size:clamp(76px,14vw,224px);
+  font-weight:900;
+  font-style:italic;
+  letter-spacing:.08em;
+  line-height:.92;
+  white-space:nowrap;
+  text-transform:uppercase;
+  color:var(--tcfx-watermark);
+  text-shadow:0 0 28px var(--tcfx-watermark);
+  transform-origin:50% 50%;
+  will-change:transform,opacity;
+}
+.tcfx-cutin-ribbon{
+  position:absolute;
+  left:-10%;
+  right:-10%;
+  top:60%;
+  height:clamp(108px,19vh,196px);
+  background:linear-gradient(90deg,transparent 0%,var(--tcfx-ribbon-top) 16%,var(--tcfx-ribbon-bot) 84%,transparent 100%);
+  border-top:4px solid var(--tcfx-primary);
+  border-bottom:3px solid var(--tcfx-secondary);
+  box-shadow:0 0 32px rgba(0,0,0,.62),0 0 22px var(--tcfx-glow),inset 0 0 26px rgba(255,255,255,.08);
+  transform-origin:50% 50%;
+  will-change:transform;
+}
+.tcfx-cutin-title-wrap{
+  position:absolute;
+  left:0;
+  right:0;
+  top:58%;
+  margin-top:clamp(-72px,-8vh,-44px);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  transform-origin:50% 50%;
+  will-change:transform;
+}
+.tcfx-cutin-eyebrow{
+  display:inline-block;
+  padding:3px 16px;
+  background:var(--tcfx-badge-bg);
+  color:var(--tcfx-badge-text);
+  border:2.5px solid var(--tcfx-stroke);
+  box-shadow:4px 4px 0 var(--tcfx-stroke),0 0 18px var(--tcfx-glow);
+  font-family:'Fusion Pixel',monospace;
+  font-size:clamp(12px,1.45vw,18px);
+  font-weight:900;
+  letter-spacing:.14em;
+  text-transform:uppercase;
+  white-space:nowrap;
+}
+.tcfx-cutin-title-stack{
+  position:relative;
+  display:inline-grid;
+  place-items:center;
+}
+.tcfx-cutin-title,
+.tcfx-cutin-title-ghost{
+  grid-area:1/1;
+  font-family:'Fusion Pixel','PingFang SC','Microsoft YaHei',system-ui,sans-serif;
+  font-size:clamp(60px,9.5vw,136px);
+  font-weight:900;
+  line-height:1.02;
+  letter-spacing:.04em;
+  white-space:nowrap;
+}
+.tcfx-cutin-title-ghost{
+  color:var(--tcfx-secondary);
+  opacity:.58;
+  transform:translate(8px,6px);
+  filter:blur(1.5px);
+}
+.tcfx-cutin-title{
+  position:relative;
+  color:#fffef5;
+  background:linear-gradient(180deg,#ffffff 8%,var(--tcfx-secondary) 52%,var(--tcfx-primary) 100%);
+  -webkit-background-clip:text;
+  background-clip:text;
+  -webkit-text-fill-color:transparent;
+  -webkit-text-stroke:3.5px var(--tcfx-stroke);
+  filter:
+    drop-shadow(5px 5px 0 var(--tcfx-stroke))
+    drop-shadow(-3px -3px 0 var(--tcfx-stroke))
+    drop-shadow(0 0 24px var(--tcfx-glow));
+}
+.tcfx-cutin-sub{
+  font-family:'Fusion Pixel',monospace;
+  font-size:clamp(13px,1.55vw,20px);
+  font-weight:800;
+  letter-spacing:.22em;
+  text-transform:uppercase;
+  color:#fffdf5;
+  text-shadow:2px 2px 0 var(--tcfx-stroke),-2px -2px 0 var(--tcfx-stroke),0 0 14px var(--tcfx-primary);
+  white-space:nowrap;
+}
+
+/* 2. Pokéball Capture Star-Burst & GOTCHA Flash Banner */
+.tcfx-capture-layer{
+  display:none;
+  position:absolute;
+  inset:0;
+  z-index:5;
+  overflow:hidden;
+  will-change:opacity;
+}
+.tcfx-capture-flash{
+  position:absolute;
+  inset:0;
+  background:radial-gradient(circle at 50% 48%,rgba(255,253,224,.96) 0%,rgba(255,224,102,.52) 42%,rgba(255,224,102,0) 76%);
+  opacity:0;
+  will-change:opacity;
+}
+.tcfx-capture-stars{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  transform-origin:50% 48%;
+  filter:drop-shadow(0 0 14px rgba(255,224,102,.88));
+  will-change:transform,opacity;
+}
+/* Capture phase subtitle bar styled after the original game's `.cap-cinema-subtitle` (dock-safe) */
+.tcfx-capture-badge{
+  position:absolute;
+  left:50%;
+  bottom:134px;
+  transform:translate3d(-50%,0,0);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:2px;
+  padding:8px 22px;
+  background:rgba(16,18,28,.88);
+  border:2.5px solid #ffe066;
+  box-shadow:3px 3px 0 #161420,0 8px 24px rgba(0,0,0,.55);
+  will-change:transform,opacity;
+}
+.tcfx-capture-title{
+  font-family:'Fusion Pixel','PingFang SC',monospace;
+  font-size:clamp(16px,2vw,24px);
+  font-weight:800;
+  letter-spacing:.08em;
+  color:#fffdf5;
+  text-shadow:2px 2px 0 #161420;
+  white-space:nowrap;
+}
+.tcfx-capture-sub{
+  font-family:'Fusion Pixel',monospace;
+  font-size:clamp(10px,1vw,12px);
+  font-weight:700;
+  letter-spacing:.18em;
+  color:#ffe066;
+  text-shadow:1.5px 1.5px 0 #161420;
+  white-space:nowrap;
+}
+
+/* 3. 3D Rotating, Zooming Real Original POKé POCKET Handheld Console Reveal (Shadow DOM + Studio Backdrop) */
+.tcfx-console-layer{
+  display:none;
+  position:absolute;
+  inset:0;
+  z-index:7;
+  align-items:center;
+  justify-content:center;
+  background:transparent;
+  pointer-events:none;
+  will-change:opacity;
+}
+.trailer-console-backdrop{
+  position:absolute;
+  inset:0;
+  z-index:1;
+  opacity:0;
+  pointer-events:none;
+  background:
+    radial-gradient(ellipse 36% 48% at 50% 49%,rgba(255,214,96,.22) 0%,rgba(255,196,64,.07) 42%,rgba(6,10,18,0) 72%),
+    radial-gradient(ellipse 68% 72% at 50% 48%,rgba(16,20,32,.84) 0%,rgba(6,10,18,.90) 58%,rgba(4,7,14,.96) 100%);
+  will-change:opacity;
+}
+/* Scaled & lifted slightly so the ENTIRE yellow handheld (top bezel -> bottom speaker grille) floats 100% above the open Director Studio dock at 1280x720! */
+.tcfx-real-console-mount{
+  position:relative;
+  z-index:2;
+  width:100%;
+  height:100%;
+  transform:translateY(-44px) scale(.82);
+  transform-origin:50% 50%;
+  pointer-events:none;
+  transition:transform .3s cubic-bezier(.22,1,.36,1);
+}
+.tcfx-console-lockup{
+  position:absolute;
+  z-index:4;
+  left:calc(50% + min(214px,24vw));
+  top:40%;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:6px;
+  opacity:0;
+  pointer-events:none;
+  will-change:transform,opacity;
+  transition:top .3s cubic-bezier(.22,1,.36,1),left .3s cubic-bezier(.22,1,.36,1);
+}
+.tcfx-console-lockup-badge{
+  padding:3px 10px;
+  background:#161420;
+  border:2px solid #ffe066;
+  color:#ffe066;
+  font-family:'Fusion Pixel',monospace;
+  font-size:11px;
+  font-weight:800;
+  letter-spacing:.14em;
+  box-shadow:3px 3px 0 #09080f;
+  white-space:nowrap;
+}
+.tcfx-console-lockup-title{
+  font-family:system-ui,-apple-system,sans-serif;
+  font-size:clamp(30px,3.8vw,56px);
+  font-weight:900;
+  font-style:italic;
+  letter-spacing:.04em;
+  line-height:1.05;
+  color:#ffe066;
+  -webkit-text-stroke:2px #161420;
+  text-shadow:4px 4px 0 #161420,0 0 26px rgba(255,216,77,.78);
+  white-space:nowrap;
+}
+.tcfx-console-lockup-sub{
+  font-family:'Fusion Pixel','PingFang SC',monospace;
+  font-size:clamp(16px,1.9vw,26px);
+  font-weight:800;
+  letter-spacing:.16em;
+  color:#fffdf5;
+  text-shadow:2.5px 2.5px 0 #161420,0 0 16px rgba(255,224,102,.52);
+  white-space:nowrap;
+}
+/* Full-Viewport Theatrical Premiere Mode (when Director dock is auto-collapsed during full-reel playback) */
+body.trailer-dock-collapsed .trailer-subtitle-banner{
+  bottom:58px;
+}
+body.trailer-dock-collapsed .tcfx-capture-badge{
+  bottom:62px;
+}
+body.trailer-dock-collapsed .tcfx-cutin-watermark{
+  top:50%;
+}
+body.trailer-dock-collapsed .tcfx-cutin-ribbon{
+  top:56%;
+}
+body.trailer-dock-collapsed .tcfx-cutin-title-wrap{
+  top:54%;
+}
+body.trailer-dock-collapsed .tcfx-real-console-mount{
+  transform:translateY(-4px) scale(0.94);
+}
+body.trailer-dock-collapsed .tcfx-console-lockup{
+  left:calc(50% + min(236px,25vw));
+  top:48%;
+}
+@media(max-width:920px){
+  .tcfx-console-lockup,
+  body.trailer-dock-collapsed .tcfx-console-lockup{
+    left:0;
+    right:0;
+    top:auto;
+    bottom:10%;
+    margin-inline:auto;
+    width:fit-content;
+    align-items:center;
+  }
+}

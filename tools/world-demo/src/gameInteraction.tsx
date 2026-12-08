@@ -8,7 +8,7 @@ import { buildNearbyInteractionActions, isCharacterInteraction, type NearbyInter
 type NavigationEntry = {key:string;targetId:string;action?:NearbyInteractionAction};
 
 export function createGameInteraction(viewport:HTMLElement,camera:THREE.Camera,onAction:(action:string,targetId:string)=>void){
- const container=document.createElement('div');container.style.cssText='position:absolute;inset:0;pointer-events:none;z-index:12';viewport.appendChild(container);
+ const container=document.createElement('div');container.className='demo-interaction-overlay';container.style.cssText='position:absolute;inset:0;pointer-events:none;z-index:12';viewport.appendChild(container);
  const root=createRoot(container),v=new THREE.Vector3();
  let selectedKey:string|null=null,menuTarget:string|null=null,menuIndex=0,nav:NavigationEntry[]=[],menuActions:NearbyInteractionAction[]=[],targets:NearbyInteractionTarget[]=[];
  let bubble:{text:string;until:number;position:THREE.Vector3}|null=null;

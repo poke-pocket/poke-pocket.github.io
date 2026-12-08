@@ -303,7 +303,10 @@ export function clearCombatLabUrlParams(params: URLSearchParams): void {
  * Features zero-scroll 3-tab navigation (`招式` / `连招` / `地形`), direct Click-on-Ground casting,
  * `1`–`6` & `F` hotkeys while walking with `WASD`, full URL query persistence, and a 1-click utility footer!
  */
-export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandle {
+export function createCombatLabPanel(
+  viewport: HTMLElement,
+  opts?: { onOpenDirector?: () => void },
+): CombatLabPanelHandle {
   const initialState = parseCombatLabUrlState(typeof window !== 'undefined' ? window.location.search : '');
 
   let controller: CombatLabController | null = null;
@@ -389,6 +392,7 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
         <span class="clab-scale-pill" id="clab-scale-pill" hidden>1.0×</span>
       </div>
       <div class="clab-head-actions">
+        <button type="button" class="clab-toggle is-cinema" id="clab-open-director" title="进入🎬宣传片导演片场（大木博士来电剧情 + 6镜电影运镜 + 慢放顿帧 + 一键导出60fps宣传片）">🎬 拍片</button>
         <button type="button" class="clab-toggle is-aim active" id="clab-aim-toggle" title="开启后左键点击或长按 3D 地面即可定点蓄力施法（拖动仍可旋转视角）">🎯 点地:开</button>
         <button type="button" class="clab-toggle" id="clab-open-drawer" title="展开技能强度面板" hidden>强度</button>
         <button type="button" class="clab-toggle" id="clab-collapse" aria-expanded="true">收起</button>
@@ -446,6 +450,10 @@ export function createCombatLabPanel(viewport: HTMLElement): CombatLabPanelHandl
   const tabsEl = panel.querySelector('.clab-tabs') as HTMLElement;
   const footerEl = panel.querySelector('#clab-footer') as HTMLElement;
   const collapseBtn = panel.querySelector('#clab-collapse') as HTMLButtonElement;
+  const openDirectorBtn = panel.querySelector('#clab-open-director') as HTMLButtonElement | null;
+  if (openDirectorBtn && opts?.onOpenDirector) {
+    openDirectorBtn.addEventListener('click', () => opts.onOpenDirector?.());
+  }
   const openDrawerBtn = panel.querySelector('#clab-open-drawer') as HTMLButtonElement;
   const aimToggleBtn = panel.querySelector('#clab-aim-toggle') as HTMLButtonElement;
   const activePillEl = panel.querySelector('#clab-active-pill') as HTMLElement;

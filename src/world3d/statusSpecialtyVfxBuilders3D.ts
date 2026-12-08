@@ -34,6 +34,21 @@ function makeMatGlossy(
   return ctx.makeLambertMat(color, emissive, emissiveIntensity, opacity);
 }
 
+function makeMatLitEnergy(
+  ctx: SignatureVfxBuilderContext,
+  color: number,
+  opacity = 0.92,
+  additive = false,
+): THREE.MeshPhongMaterial {
+  if (ctx.makeLitEnergyMat) {
+    return ctx.makeLitEnergyMat(color, opacity, additive, color, additive ? 0.56 : 0.48);
+  }
+  if (ctx.makeGlossyMat) {
+    return ctx.makeGlossyMat(color, color, 0.48, 112, 0xffffff, opacity);
+  }
+  return ctx.makeLambertMat(color, color, 0.48, opacity) as unknown as THREE.MeshPhongMaterial;
+}
+
 /**
  * Batch 1 (P0): Authentic 3D Orb-Weaver Spiderweb, Whipping Silk Streams & Woven Silk Cocoon Family (`web_silk_trap`)
  * Handles:
@@ -873,7 +888,7 @@ export function buildSporePowderCloudVfx(ctx: SignatureVfxBuilderContext): Built
 
   // Secondary distinctive accents: sleep bubbles / stun sparks / glowing spore caps / fragrant petals
   const accentCount = Math.max(6, Math.min(22, Math.round(12 * eCount)));
-  const accentGeo = isStun ? geos.spikeGeo : isSweet ? geos.crescentSlashGeo : geos.microOrbGeo;
+  const accentGeo = isStun ? geos.spikeGeo : isSweet ? (geos.sculptedPetalGeo ?? geos.crescentSlashGeo) : geos.microOrbGeo;
   const accents: { mesh: THREE.Mesh; ang: number; rad: number; rise: number; phase: number; sc: number }[] = [];
   for (let i = 0; i < accentCount; i++) {
     const m = new THREE.Mesh(accentGeo, moteMat);
@@ -1042,10 +1057,10 @@ export function buildSpectralWispCurseVfx(ctx: SignatureVfxBuilderContext): Buil
   const wispHaloHex = isPumpkin ? 0xf97316 : isForestCurse ? 0x40c057 : isCurseNail ? 0xc026d3 : colMid;
   const wispDeepHex = isPumpkin ? 0x7c2d12 : isForestCurse ? 0x1b4332 : 0x3b0764;
 
-  const coreMat = ctx.makeBasicMat(wispCoreHex, 0.96, true);
-  const haloMat = ctx.makeBasicMat(wispHaloHex, 0.72, true);
+  const coreMat = makeMatLitEnergy(ctx, wispCoreHex, 0.96, false);
+  const haloMat = makeMatLitEnergy(ctx, wispHaloHex, 0.78, false);
   const darkMat = ctx.makeLambertMat(wispDeepHex, wispHaloHex, 0.42, 0.9);
-  const tetherMat = ctx.makeBasicMat(wispHaloHex, 0.84, true);
+  const tetherMat = makeMatLitEnergy(ctx, wispHaloHex, 0.86, false);
 
   // Orbiting 3D spectral spirit flames (each with core orb + upward flame crown + curved tail ribbon!)
   const wispCount = Math.max(3, Math.min(12, Math.round((isWisp ? 6 : 4) * eCount)));
@@ -1094,9 +1109,9 @@ export function buildSpectralWispCurseVfx(ctx: SignatureVfxBuilderContext): Buil
 
   // Twin glowing phantom eyes for `nightmare` / `memento` / `spite`
   const hasEyes = !isWisp && !isCurseNail && !isForestCurse;
-  const eyeMat = ctx.makeBasicMat(0xf43f5e, 0.96, true);
-  const leftEye = hasEyes ? new THREE.Mesh(geos.crescentSlashGeo, eyeMat) : null;
-  const rightEye = hasEyes ? new THREE.Mesh(geos.crescentSlashGeo, eyeMat) : null;
+  const eyeMat = makeMatLitEnergy(ctx, 0xf43f5e, 0.96, false);
+  const leftEye = hasEyes ? new THREE.Mesh(geos.beveledBladeGeo ?? geos.crescentSlashGeo, eyeMat) : null;
+  const rightEye = hasEyes ? new THREE.Mesh(geos.beveledBladeGeo ?? geos.crescentSlashGeo, eyeMat) : null;
   if (leftEye && rightEye) group.add(leftEye, rightEye);
 
   const anchor = isBond ? from : to;
@@ -1255,7 +1270,7 @@ export function buildAcousticStatusWaveVfx(ctx: SignatureVfxBuilderContext): Bui
   const clampedScale = Math.min(2.05, scaleBoost);
 
   const ringColor = isPerish ? 0xc084fc : isMelodic ? 0xff85c0 : isHarsh ? 0x67e8f9 : 0xffb703;
-  const ringMat = ctx.makeBasicMat(ringColor, 0.9, true);
+  const ringMat = makeMatLitEnergy(ctx, ringColor, 0.9, false);
   const noteMat = makeMatGlossy(ctx, isPerish ? 0xe9d5ff : 0xffffff, ringColor, 0.55, 110, 0xffffff, 0.96);
 
   // Expanding directional 3D sound-wave hoops traveling from muzzle -> target!
@@ -1293,7 +1308,7 @@ export function buildAcousticStatusWaveVfx(ctx: SignatureVfxBuilderContext): Bui
     const stem = new THREE.Mesh(geos.unitCylGeo, noteMat);
     stem.position.set(0.14, 0.34, 0);
     stem.scale.set(0.045, 0.62, 0.045);
-    const flag = new THREE.Mesh(geos.crescentSlashGeo, noteMat);
+    const flag = new THREE.Mesh(geos.sculptedPetalGeo ?? geos.crescentSlashGeo, noteMat);
     flag.position.set(0.28, 0.56, 0);
     flag.rotation.set(0, 0, -0.5);
     flag.scale.set(0.26, 0.24, 0.14);
@@ -1444,18 +1459,20 @@ export function buildGazeIntimidateLockVfx(ctx: SignatureVfxBuilderContext): Bui
           ? 0x7dd3fc
           : 0xff4d6d;
   const subColor = isSpotlight ? 0xffd43b : isReticle ? 0xf43f5e : isTears ? 0xe0f2fe : 0xffb703;
-  const mainMat = ctx.makeBasicMat(mainColor, 0.94, true);
-  const subMat = ctx.makeBasicMat(subColor, 0.85, true);
+  const mainMat = makeMatLitEnergy(ctx, mainColor, 0.94, false);
+  const subMat = makeMatLitEnergy(ctx, subColor, 0.88, false);
 
   const lightIndex = ctx.claimLight(mainColor, 13 * clampedScale);
   let emitAcc = 0;
 
   // VARIANT A: `spotlight` — translucent theatrical golden stage light cone + crisp ground ring halo (keeps Pokémon inside 100% readable!)
   if (isSpotlight) {
-    const coneMat = ctx.makeBasicMat(0xfff3bf, 0.16, true);
-    coneMat.side = THREE.DoubleSide;
+    const coneMat = makeMatLitEnergy(ctx, 0xffe875, 0.14, true);
+    coneMat.side = THREE.FrontSide;
     coneMat.depthWrite = false;
     const beamCone = new THREE.Mesh(geos.taperedCylGeo, coneMat);
+    beamCone.name = 'Spotlight_GodRayCone';
+    beamCone.userData.pixelStyleAlwaysNative = true;
     const groundRingGeo = allocBoltGeo(25, 4);
     const groundRing = new THREE.Mesh(groundRingGeo, subMat);
     const groundPts = Array.from({ length: 25 }, () => new THREE.Vector3());
@@ -1678,8 +1695,8 @@ export function buildGazeIntimidateLockVfx(ctx: SignatureVfxBuilderContext): Bui
   const beamRGeo = allocBoltGeo(8, 4);
   const beamL = new THREE.Mesh(beamLGeo, mainMat);
   const beamR = new THREE.Mesh(beamRGeo, mainMat);
-  const eyeL = new THREE.Mesh(geos.crescentSlashGeo, subMat);
-  const eyeR = new THREE.Mesh(geos.crescentSlashGeo, subMat);
+  const eyeL = new THREE.Mesh(geos.beveledBladeGeo ?? geos.crescentSlashGeo, subMat);
+  const eyeR = new THREE.Mesh(geos.beveledBladeGeo ?? geos.crescentSlashGeo, subMat);
   const ptsL = Array.from({ length: 8 }, () => new THREE.Vector3());
   const ptsR = Array.from({ length: 8 }, () => new THREE.Vector3());
   const rads = new Array<number>(8).fill(0.05);
@@ -1847,7 +1864,7 @@ export function buildGaleRepelGustVfx(ctx: SignatureVfxBuilderContext): BuiltSig
   const eSize = Math.max(0.3, Math.min(3.5, ctx.entitySizeMult ?? 1.0));
   const clampedScale = Math.min(2.05, scaleBoost);
 
-  const windMat = ctx.makeBasicMat(isDefog ? 0xc3fae8 : 0xe0f7ff, 0.78, true);
+  const windMat = makeMatLitEnergy(ctx, isDefog ? 0xc3fae8 : 0xe0f7ff, 0.84, false);
   const streakCount = Math.max(5, Math.min(14, Math.round(8 * eCount)));
   const streaks: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; pts: THREE.Vector3[]; rads: number[]; phase: number; rBase: number; spd: number }[] = [];
   for (let i = 0; i < streakCount; i++) {
@@ -2119,8 +2136,8 @@ export function buildElectricStatusArcVfx(ctx: SignatureVfxBuilderContext): Buil
   const clampedScale = Math.min(2.0, scaleBoost);
 
   const ringCount = Math.max(2, Math.min(6, Math.round(3 * Math.sqrt(eCount))));
-  const goldMat = ctx.makeBasicMat(0xffe066, 0.94, true);
-  const cyanMat = ctx.makeBasicMat(0x22d3ee, 0.9, true);
+  const goldMat = makeMatLitEnergy(ctx, 0xffe066, 0.94, true);
+  const cyanMat = makeMatLitEnergy(ctx, 0x22d3ee, 0.9, true);
   const rings: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; pts: THREE.Vector3[]; rads: number[]; yBase: number; rMul: number }[] = [];
   for (let i = 0; i < ringCount; i++) {
     const geo = allocBoltGeo(21, 4);
@@ -2298,36 +2315,81 @@ export function buildGroundHazardTrapsVfx(ctx: SignatureVfxBuilderContext): Buil
     };
   }
 
-  // VARIANT B: Glossy multi-pronged metallic caltrops (`spikes`/`toxic_spikes`) & orbital jagged `stealth_rock`!
+  // VARIANT B: Sculpted 4-prong forged metallic caltrops (`spikes`/`toxic_spikes`) & crystal-veined orbital `stealth_rock`!
   const anchor = ctx.anchorMode === 'caster_fixed' ? from : to;
   const anchorY = ctx.anchorMode === 'caster_fixed' ? groundAtFrom : groundAtTo;
   const hazardMat = makeMatGlossy(
     ctx,
-    isRock ? 0x9c8b78 : isToxic ? 0x9b30ff : 0xdbeafe,
-    isRock ? 0x5c4b3c : isToxic ? 0x84cc16 : 0x64748b,
-    isToxic ? 0.52 : 0.22,
-    isRock ? 35 : 125,
+    isRock ? 0x8a7968 : isToxic ? 0x581c87 : 0xcbd5e1,
+    isRock ? 0x4b3d30 : isToxic ? 0x9333ea : 0x475569,
+    isToxic ? 0.38 : 0.22,
+    isRock ? 45 : 155,
     0xffffff,
     0.96,
+  );
+  const accentMat = makeMatGlossy(
+    ctx,
+    isRock ? 0xfbbf24 : isToxic ? 0x84cc16 : 0xf8fafc,
+    isRock ? 0xb45309 : isToxic ? 0xa3e635 : 0x94a3b8,
+    isToxic ? 0.68 : 0.42,
+    165,
+    0xffffff,
+    0.98,
   );
   const count = Math.max(5, Math.min(28, Math.round((isRock ? 10 : 12) * eCount)));
   const items: { root: THREE.Object3D; tx: number; tz: number; ty: number; delay: number; sc: number; ang: number; hover: number }[] = [];
   for (let i = 0; i < count; i++) {
     let root: THREE.Object3D;
     if (isRock) {
-      root = new THREE.Mesh(geos.rockSlabGeo, hazardMat);
+      // Sculpted orbiting mineral-spiked stealth rock shard!
+      const rockGrp = new THREE.Group();
+      const base = new THREE.Mesh(geos.rockSlabGeo, hazardMat);
+      base.scale.set(1.05, 0.85, 0.95);
+      const crystalA = new THREE.Mesh(geos.diamondGemGeo ?? geos.beveledBladeGeo ?? geos.spikeGeo, accentMat);
+      crystalA.position.set(0.18, 0.36, 0.08);
+      crystalA.rotation.set(0.25, 0.4, -0.32);
+      crystalA.scale.set(0.45, 0.95, 0.45);
+      const crystalB = new THREE.Mesh(geos.diamondGemGeo ?? geos.spikeGeo, hazardMat);
+      crystalB.position.set(-0.24, -0.18, -0.12);
+      crystalB.rotation.set(-0.4, -0.2, 0.65);
+      crystalB.scale.set(0.38, 0.78, 0.38);
+      rockGrp.add(base, crystalA, crystalB);
+      root = rockGrp;
     } else {
-      // Multi-pronged 3-spike 3D metallic caltrop cluster!
+      // Authentic 4-prong tetrahedral forged steel caltrop with beveled hub (plus glowing venom tips for `toxic_spikes`!)
       const caltrop = new THREE.Group();
-      const s0 = new THREE.Mesh(geos.spikeGeo, hazardMat);
-      s0.scale.set(0.62, 1.35, 0.62);
-      const s1 = new THREE.Mesh(geos.spikeGeo, hazardMat);
-      s1.rotation.set(0.72, 0, 0.45);
-      s1.scale.set(0.48, 1.05, 0.48);
-      const s2 = new THREE.Mesh(geos.spikeGeo, hazardMat);
-      s2.rotation.set(-0.62, 0.5, -0.52);
-      s2.scale.set(0.48, 1.05, 0.48);
-      caltrop.add(s0, s1, s2);
+      const coreHub = new THREE.Mesh(geos.beveledCubeGeo ?? geos.microOrbGeo, hazardMat);
+      coreHub.scale.setScalar(0.46);
+      caltrop.add(coreHub);
+      const prongs: [number, number, number][] = [
+        [0, 0, 0],
+        [1.92, 0, 0],
+        [1.92, (Math.PI * 2) / 3, 0],
+        [1.92, (Math.PI * 4) / 3, 0],
+      ];
+      for (const [rx, ry, rz] of prongs) {
+        const arm = new THREE.Group();
+        arm.rotation.set(0, ry, 0);
+        const tilt = new THREE.Group();
+        tilt.rotation.set(rx, 0, rz);
+        const spike = new THREE.Mesh(geos.beveledBladeGeo ?? geos.spikeGeo, hazardMat);
+        spike.position.set(0, 0.12, 0);
+        spike.scale.set(0.56, 1.12, 0.56);
+        tilt.add(spike);
+        if (isToxic) {
+          const venomTip = new THREE.Mesh(geos.diamondGemGeo ?? geos.microOrbGeo, accentMat);
+          venomTip.position.set(0, 1.08, 0);
+          venomTip.scale.setScalar(0.24);
+          tilt.add(venomTip);
+        } else {
+          const collar = new THREE.Mesh(geos.ringArcGeo ?? geos.unitCylGeo, accentMat);
+          collar.position.set(0, 0.24, 0);
+          collar.scale.set(0.18, 0.18, 0.18);
+          tilt.add(collar);
+        }
+        arm.add(tilt);
+        caltrop.add(arm);
+      }
       root = caltrop;
     }
     root.visible = false;
@@ -2342,9 +2404,9 @@ export function buildGroundHazardTrapsVfx(ctx: SignatureVfxBuilderContext): Buil
       tz,
       ty: ctx.sampleGroundY(tx, tz),
       delay: Math.min(0.28, (i / count) * 0.22),
-      sc: (isRock ? rnd(0.36, 0.62) : rnd(0.3, 0.52)) * clampedScale * eSize,
+      sc: (isRock ? rnd(0.42, 0.68) : rnd(0.38, 0.58)) * clampedScale * eSize,
       ang: a,
-      hover: isRock ? rnd(0.85, 1.95) * clampedScale : 0.06,
+      hover: isRock ? rnd(0.85, 1.95) * clampedScale : 0.16 * clampedScale,
     });
   }
 
@@ -2355,6 +2417,7 @@ export function buildGroundHazardTrapsVfx(ctx: SignatureVfxBuilderContext): Buil
     update: (_dt, age, p) => {
       const fade = p > 0.8 ? Math.max(0, 1 - (p - 0.8) / 0.2) : 1;
       (hazardMat as THREE.MeshLambertMaterial).opacity = fade * 0.96;
+      (accentMat as THREE.MeshLambertMaterial).opacity = fade * 0.98;
       for (const it of items) {
         const lp = (p - it.delay) / 0.24;
         if (lp < 0 || fade <= 0.02) {
@@ -2465,8 +2528,8 @@ export function buildPsychicSleepHypnosisVfx(ctx: SignatureVfxBuilderContext): B
   }
 
   // VARIANT B: `dark_void` (swirling pitch-black abyss vortex) OR `hypnosis` / `telekinesis` (concentric oscillating psychic spiral rings!)
-  const ringMat = ctx.makeBasicMat(mainHex, isDarkVoid ? 0.92 : 0.88, !isDarkVoid);
-  const accentMat = ctx.makeBasicMat(subHex, 0.86, true);
+  const ringMat = makeMatLitEnergy(ctx, mainHex, isDarkVoid ? 0.92 : 0.88, false);
+  const accentMat = makeMatLitEnergy(ctx, subHex, 0.88, false);
   const ringCount = Math.max(4, Math.min(10, Math.round(6 * eCount)));
   const rings: { geo: THREE.BufferGeometry; mesh: THREE.Mesh; pts: THREE.Vector3[]; rads: number[]; idx: number }[] = [];
   for (let i = 0; i < ringCount; i++) {
@@ -2481,7 +2544,7 @@ export function buildPsychicSleepHypnosisVfx(ctx: SignatureVfxBuilderContext): B
       idx: i,
     });
   }
-  const voidCore = isDarkVoid ? new THREE.Mesh(geos.unitCylGeo, ctx.makeBasicMat(0x05030a, 0.96, false)) : null;
+  const voidCore = isDarkVoid ? new THREE.Mesh(geos.unitCylGeo, makeMatGlossy(ctx, 0x0b0618, 0x3b0764, 0.28, 128, 0xc084fc, 0.96)) : null;
   if (voidCore) {
     voidCore.position.set(to.x, groundAtTo + 0.06, to.z);
     group.add(voidCore);
@@ -2578,7 +2641,7 @@ export function buildSealTauntDisruptVfx(ctx: SignatureVfxBuilderContext): Built
   const primaryHex = isAnger ? 0xff4d4f : isSealX ? 0xf43f5e : isFairyLock ? 0xfcc2d7 : 0xffd43b;
   const secondHex = isAnger ? 0xffb703 : isSealX ? 0x7c3aed : isFairyLock ? 0xfab005 : 0x38bdf8;
   const primaryMat = makeMatGlossy(ctx, primaryHex, primaryHex, 0.55, 110, 0xffffff, 0.95);
-  const secondMat = ctx.makeBasicMat(secondHex, 0.88, true);
+  const secondMat = makeMatLitEnergy(ctx, secondHex, 0.9, false);
 
   // VARIANT A: Sharp crimson 3D crossed X-Seal bars snapping tight in front of target + enclosing seal ring!
   const sealBarA = isSealX ? new THREE.Mesh(geos.unitCylGeo, primaryMat) : null;
@@ -2589,7 +2652,7 @@ export function buildSealTauntDisruptVfx(ctx: SignatureVfxBuilderContext): Built
   const burstCount = Math.max(4, Math.min(14, Math.round((isAnger ? 8 : 6) * eCount)));
   const bursts: { mesh: THREE.Mesh; ang: number; rad: number; yOff: number }[] = [];
   for (let i = 0; i < burstCount; i++) {
-    const m = new THREE.Mesh(isAnger ? geos.spikeGeo : geos.crescentSlashGeo, i % 2 === 0 ? primaryMat : secondMat);
+    const m = new THREE.Mesh(isAnger ? geos.spikeGeo : (geos.diamondGemGeo ?? geos.beveledBladeGeo ?? geos.crescentSlashGeo), i % 2 === 0 ? primaryMat : secondMat);
     group.add(m);
     bursts.push({
       mesh: m,
@@ -2700,8 +2763,8 @@ export function buildSwapTrickMimicVfx(ctx: SignatureVfxBuilderContext): BuiltSi
 
   const orbAMat = makeMatGlossy(ctx, 0x38bdf8, 0x0284c7, 0.55, 130, 0xffffff, 0.96);
   const orbBMat = makeMatGlossy(ctx, 0xf472b6, 0xdb2777, 0.55, 130, 0xffffff, 0.96);
-  const trailAMat = ctx.makeBasicMat(0x7dd3fc, 0.85, true);
-  const trailBMat = ctx.makeBasicMat(0xf9a8d4, 0.85, true);
+  const trailAMat = makeMatLitEnergy(ctx, 0x7dd3fc, 0.88, false);
+  const trailBMat = makeMatLitEnergy(ctx, 0xf9a8d4, 0.88, false);
 
   // Twin arcing trails & orbs visibly trading places between caster & target!
   const orbA = new THREE.Mesh(geos.microOrbGeo, orbAMat);

@@ -115,7 +115,7 @@ export function buildThemedArchitecture(theme:ArchitecturalTheme):THREE.Group {
  if(theme==='rural'||theme==='medieval'){
   const tower=voxelRoundTower(theme,p.wall,p.roof,p.glass);tower.position.set(lx,0,lz);root.add(tower);
   if(theme==='rural'){
-   const hub=new THREE.Group();hub.position.set(lx,10,lz+5.8);root.add(hub);
+   const hub=new THREE.Group();hub.name='Windmill_hub';hub.position.set(lx,10,lz+5.8);root.add(hub);
    for(let i=0;i<4;i++){const blade=add('windmill_sail',1.4,9,.2,0,0,0,mats.wood,hub);blade.position.y=5;const g=new THREE.Group();hub.add(g);hub.remove(blade);g.add(blade);g.rotation.z=i*Math.PI/2;add('sail_cloth',2.2,5,.1,.7,2.5,.12,mats.wall,g)}
   }else{for(let i=0;i<10;i++){const a=i*Math.PI/5;add('tower_battlement',1.8,1.1,1.8,lx+Math.cos(a)*5.5,13,lz+Math.sin(a)*5.5,mats.stone)}}
   colliders.push(makeObbCollider(lx,lz,6.4,6.4,0,14,theme,0,14));
